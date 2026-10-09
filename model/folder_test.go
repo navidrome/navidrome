@@ -34,12 +34,15 @@ var _ = Describe("Folder", func() {
 	)
 
 	It("FolderID handles multiple subdirs", func() {
-		Expect(model.FolderID(lib, filepath.FromSlash("/music/rock/metal"))).To(Equal(id.NewHash("1:rock/metal")))
+		// IDs are persisted and hashed with the OS separator, so changing
+		// this on Windows would need a migration.
+		Expect(model.FolderID(lib, filepath.FromSlash("/music/rock/metal"))).To(Equal(id.NewHash("1:" + filepath.FromSlash("rock/metal"))))
 	})
 
 	Describe("NewFolder", func() {
 		It("should create a new SubFolder with the correct attributes", func() {
-			folderPath := filepath.FromSlash("rock/metal")
+			// The scanner walks an fs.FS, so folder paths always use forward slashes
+			folderPath := "rock/metal"
 			folder := model.NewFolder(lib, folderPath)
 
 			Expect(folder.LibraryID).To(Equal(lib.ID))
