@@ -85,7 +85,7 @@ func WriteImage(w http.ResponseWriter, r *http.Request, img *artwork.Image) erro
 	}
 	log.Warn(r, "Aborting truncated image response", "written", n, err)
 	// The 200 is already sent, and a cut-off chunked body ends cleanly: only dropping the connection says "truncated".
-	panic(http.ErrAbortHandler) //nolint:forbidigo
+	panic(http.ErrAbortHandler)
 }
 
 func knownSize(r io.Reader) int64 {
