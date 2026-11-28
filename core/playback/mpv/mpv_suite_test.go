@@ -28,6 +28,8 @@ func TestMain(m *testing.M) {
 
 func TestMPV(t *testing.T) {
 	t.Setenv(mockMPVEnv, "1")
+	// Under -race, each fake mpv would otherwise sleep a second before exiting.
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	tests.Init(t, false)
 	log.SetLevel(log.LevelFatal)
 	RegisterFailHandler(Fail)
