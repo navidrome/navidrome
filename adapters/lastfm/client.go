@@ -25,7 +25,7 @@ const (
 	// and no rate-limit headers, so the body code is the only signal.
 	errCodeRateLimit = 29
 
-	// https://www.last.fm/api/errorcodes
+	// errorInvalidSessionKey asks the user to re-authenticate (https://www.last.fm/api/errorcodes).
 	errorInvalidSessionKey = 9
 )
 

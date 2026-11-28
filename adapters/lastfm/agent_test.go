@@ -580,7 +580,7 @@ var _ = Describe("lastfmAgent", func() {
 			It("unlinks the account when the session key is rejected", func() {
 				httpClient.Res = http.Response{
 					Body:       io.NopCloser(bytes.NewBufferString(lastfmError9)),
-					StatusCode: 403,
+					StatusCode: http.StatusForbidden,
 				}
 
 				err := agent.Scrobble(ctx, "user-1", scrobbler.Scrobble{MediaFile: *track, TimeStamp: time.Now()})
@@ -590,11 +590,19 @@ var _ = Describe("lastfmAgent", func() {
 			})
 		})
 
+		It("keeps a newer session key saved while the rejected request was in flight", func() {
+			rejected := &lastFMError{Code: errorInvalidSessionKey, Message: "Invalid session key"}
+
+			agent.dropSessionKeyIfInvalid(ctx, "user-1", "SK-OLD", rejected)
+
+			Expect(agent.IsAuthorized(ctx, "user-1")).To(BeTrue())
+		})
+
 		Describe("session key rejected during NowPlaying", func() {
 			It("unlinks the account", func() {
 				httpClient.Res = http.Response{
 					Body:       io.NopCloser(bytes.NewBufferString(lastfmError9)),
-					StatusCode: 403,
+					StatusCode: http.StatusForbidden,
 				}
 
 				err := agent.NowPlaying(ctx, "user-1", track, 0)
