@@ -585,6 +585,14 @@ var _ = Describe("lastfmAgent", func() {
 				Expect(agent.IsAuthorized(ctx, "user-1")).To(BeFalse())
 			})
 
+			It("keeps a newer session key saved while the rejected request was in flight", func() {
+				rejected := &lastFMError{Code: errCodeInvalidSession, Message: "Invalid session key"}
+
+				Expect(agent.unlinkIfInvalidSession(ctx, "user-1", "SK-OLD", rejected)).To(BeTrue())
+
+				Expect(agent.IsAuthorized(ctx, "user-1")).To(BeTrue())
+			})
+
 			It("returns ErrUnrecoverable on other errors", func() {
 				httpClient.Res = http.Response{
 					Body:       io.NopCloser(bytes.NewBufferString(`{"error":8,"message":"Operation failed - Something else went wrong"}`)),

@@ -377,7 +377,7 @@ func (l *lastfmAgent) NowPlaying(ctx context.Context, userId string, track *mode
 		albumArtist: l.getArtistForScrobble(track, model.RoleAlbumArtist, track.AlbumArtist),
 	})
 	if err != nil {
-		if l.unlinkIfInvalidSession(ctx, userId, err) {
+		if l.unlinkIfInvalidSession(ctx, userId, sk, err) {
 			return errors.Join(err, scrobbler.ErrNotAuthorized)
 		}
 		log.Debug(ctx, "Last.fm client.updateNowPlaying returned error", "track", track.Title, err)
@@ -416,7 +416,7 @@ func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.S
 		log.Warn(ctx, "Last.fm client.scrobble returned error", "track", s.Title, err)
 		return errors.Join(err, scrobbler.ErrRetryLater)
 	}
-	if l.unlinkIfInvalidSession(ctx, userId, err) {
+	if l.unlinkIfInvalidSession(ctx, userId, sk, err) {
 		return errors.Join(err, scrobbler.ErrNotAuthorized)
 	}
 	// 11: service offline; 16: temporarily unavailable. Rate limiting is mapped by the client.
@@ -427,13 +427,21 @@ func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.S
 }
 
 // unlinkIfInvalidSession drops a session key Last.fm rejected, so the UI shows the user as unlinked.
-func (l *lastfmAgent) unlinkIfInvalidSession(ctx context.Context, userId string, err error) bool {
+func (l *lastfmAgent) unlinkIfInvalidSession(ctx context.Context, userId, rejectedKey string, err error) bool {
 	lfErr, ok := errors.AsType[*lastFMError](err)
 	if !ok || lfErr.Code != errCodeInvalidSession {
 		return false
 	}
 	log.Warn(ctx, "Last.fm rejected the session key. User must link Last.fm again", "userId", userId, err)
-	if err := l.sessionKeys.Delete(ctx, userId); err != nil {
+	// IMMEDIATE takes the write lock first, so a re-link can't save a new key between the check and the delete.
+	err = l.ds.WithTxImmediate(func(tx model.DataStore) error {
+		current, err := tx.UserProps().DefaultGet(ctx, userId, sessionKeyProperty, "")
+		if err != nil || current != rejectedKey {
+			return err
+		}
+		return tx.UserProps().Delete(ctx, userId, sessionKeyProperty)
+	})
+	if err != nil {
 		log.Error(ctx, "Could not remove invalid Last.fm session key", "userId", userId, err)
 	}
 	return true
