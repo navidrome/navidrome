@@ -6,3 +6,6 @@ contact_links:
   - name: Support requests
     url: https://github.com/navidrome/navidrome/discussions/categories/q-a
     about: Ask for help with setup, configuration, or using Navidrome.
+  - name: Report a security vulnerability
+    url: https://github.com/navidrome/navidrome/blob/master/SECURITY.md
+    about: Read the policy and the known non-issues first, then report privately.
