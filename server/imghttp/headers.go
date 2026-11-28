@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/navidrome/navidrome/core/artwork"
+	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/req"
 )
 
@@ -53,16 +54,16 @@ func WriteImageHeaders(w http.ResponseWriter, r *http.Request, img *artwork.Imag
 	return false
 }
 
-// WriteImage writes the body after WriteImageHeaders, with a Content-Length when the size is known
-// or the image fits in a 4MiB buffer. When nothing was written, it withdraws the caching headers.
-func WriteImage(w http.ResponseWriter, img *artwork.Image) (int64, error) {
+// WriteImage writes the body after WriteImageHeaders, with a Content-Length when the size is known or
+// fits in a 4MiB buffer. It errors only before any byte is sent, and aborts the response after that.
+func WriteImage(w http.ResponseWriter, r *http.Request, img *artwork.Image) error {
 	var src io.Reader = img
 	size := knownSize(img.ReadCloser)
 	if size < 0 {
 		head, err := io.ReadAll(io.LimitReader(img, maxBufferedImage+1))
 		if err != nil {
 			withdrawCaching(w)
-			return 0, err
+			return err
 		}
 		src = bytes.NewReader(head)
 		if len(head) <= maxBufferedImage {
@@ -75,10 +76,16 @@ func WriteImage(w http.ResponseWriter, img *artwork.Image) (int64, error) {
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	}
 	n, err := io.Copy(w, src)
-	if err != nil && n == 0 {
-		withdrawCaching(w)
+	if err == nil {
+		return nil
 	}
-	return n, err
+	if n == 0 {
+		withdrawCaching(w)
+		return err
+	}
+	log.Warn(r, "Aborting truncated image response", "written", n, err)
+	// The 200 is already sent, and a cut-off chunked body ends cleanly: only dropping the connection says "truncated".
+	panic(http.ErrAbortHandler) //nolint:forbidigo
 }
 
 func knownSize(r io.Reader) int64 {

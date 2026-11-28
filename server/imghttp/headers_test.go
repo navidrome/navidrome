@@ -152,10 +152,12 @@ var _ = Describe("WriteImage", func() {
 		w = httptest.NewRecorder()
 	})
 
+	writeImage := func(img *artwork.Image) error {
+		return imghttp.WriteImage(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil), img)
+	}
+
 	write := func(rc io.ReadCloser) {
-		n, err := imghttp.WriteImage(w, &artwork.Image{ReadCloser: rc})
-		Expect(err).ToNot(HaveOccurred())
-		Expect(n).To(Equal(int64(w.Body.Len())))
+		Expect(writeImage(&artwork.Image{ReadCloser: rc})).To(Succeed())
 	}
 
 	It("streams a file of any size with its size as Content-Length", func() {
@@ -208,16 +210,28 @@ var _ = Describe("WriteImage", func() {
 		Expect(w.Body.Bytes()).To(Equal(data))
 	})
 
+	DescribeTable("aborts the response when the image fails after bytes were sent",
+		func(rc func() io.ReadCloser) {
+			Expect(func() { _ = writeImage(&artwork.Image{ReadCloser: rc()}) }).To(PanicWith(http.ErrAbortHandler))
+			Expect(w.Body.Len()).To(BeNumerically(">", 0))
+		},
+		Entry("unknown size, streamed without a Content-Length", func() io.ReadCloser {
+			return io.NopCloser(io.MultiReader(bytes.NewReader(make([]byte, 5<<20)), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		}),
+		Entry("known size", func() io.ReadCloser {
+			info, err := fs.Stat(fstest.MapFS{"cover.jpg": {Data: make([]byte, 10)}}, "cover.jpg")
+			Expect(err).ToNot(HaveOccurred())
+			return failingFile{Reader: io.MultiReader(bytes.NewReader(make([]byte, 5)), iotest.ErrReader(io.ErrUnexpectedEOF)), info: info}
+		}),
+	)
+
 	DescribeTable("writes nothing and withdraws the caching headers when the image cannot be read",
 		func(rc func() io.ReadCloser) {
 			img := found()
 			img.ReadCloser = rc()
 			Expect(imghttp.WriteImageHeaders(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil), img, testHash)).To(BeFalse())
 
-			n, err := imghttp.WriteImage(w, img)
-
-			Expect(err).To(MatchError(io.ErrUnexpectedEOF))
-			Expect(n).To(BeZero())
+			Expect(writeImage(img)).To(MatchError(io.ErrUnexpectedEOF))
 			h := w.Header()
 			Expect(h.Get("Content-Length")).To(BeEmpty())
 			Expect(h.Get("ETag")).To(BeEmpty())
