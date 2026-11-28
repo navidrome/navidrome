@@ -1,15 +1,15 @@
-// Package imghttp holds the HTTP caching contract shared by the subsonic, public, and jellyfin
-// image handlers, so they apply identical headers without importing each other.
+// Package imghttp holds the HTTP caching contract and body writer shared by the subsonic, public,
+// and jellyfin image handlers, so they behave identically without importing each other.
 package imghttp
 
 import (
+	"bytes"
 	"io"
 	"io/fs"
 	"net/http"
 	"strconv"
 
 	"github.com/navidrome/navidrome/core/artwork"
-	"github.com/navidrome/navidrome/utils/cache"
 	"github.com/navidrome/navidrome/utils/req"
 )
 
@@ -53,40 +53,38 @@ func WriteImageHeaders(w http.ResponseWriter, r *http.Request, img *artwork.Imag
 	return false
 }
 
+// WriteImage writes the body after WriteImageHeaders, with a Content-Length when the size is known
+// or the image fits in a 4MiB buffer. When nothing was written, it withdraws the caching headers.
 func WriteImage(w http.ResponseWriter, img *artwork.Image) (int64, error) {
-	if size := knownSize(img.ReadCloser); size >= 0 {
-		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
-		n, err := io.Copy(w, img)
-		if err != nil && n == 0 {
+	var src io.Reader = img
+	size := knownSize(img.ReadCloser)
+	if size < 0 {
+		head, err := io.ReadAll(io.LimitReader(img, maxBufferedImage+1))
+		if err != nil {
 			withdrawCaching(w)
+			return 0, err
 		}
-		return n, err
+		src = bytes.NewReader(head)
+		if len(head) <= maxBufferedImage {
+			size = int64(len(head))
+		} else {
+			src = io.MultiReader(src, img)
+		}
 	}
-
-	head, err := io.ReadAll(io.LimitReader(img, maxBufferedImage+1))
-	if err != nil {
+	if size >= 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	}
+	n, err := io.Copy(w, src)
+	if err != nil && n == 0 {
 		withdrawCaching(w)
-		return 0, err
 	}
-	if len(head) <= maxBufferedImage {
-		w.Header().Set("Content-Length", strconv.Itoa(len(head)))
-		n, err := w.Write(head)
-		return int64(n), err
-	}
-	n, err := w.Write(head)
-	if err != nil {
-		return int64(n), err
-	}
-	rest, err := io.Copy(w, img)
-	return int64(n) + rest, err
+	return n, err
 }
 
 func knownSize(r io.Reader) int64 {
 	switch v := r.(type) {
-	case *cache.CachedStream:
-		if sr, ok := v.Reader.(*io.SectionReader); ok {
-			return sr.Size()
-		}
+	case interface{ Size() int64 }:
+		return v.Size()
 	case interface{ Stat() (fs.FileInfo, error) }:
 		if fi, err := v.Stat(); err == nil && fi.Mode().IsRegular() {
 			return fi.Size()
