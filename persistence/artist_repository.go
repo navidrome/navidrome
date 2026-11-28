@@ -166,7 +166,7 @@ func NewArtistRepository(db dbx.Builder) model.ArtistRepository {
 func roleFilter(_ string, role any) Sqlizer {
 	if role, ok := role.(string); ok {
 		if safe, ok := sanitizeArtistStatsRole(role); ok && safe != "total" {
-			return Expr("JSON_EXTRACT(library_artist.stats, '$." + safe + ".m') IS NOT NULL")
+			return Expr("JSON_EXTRACT(library_artist.stats, ?) IS NOT NULL", "$."+safe+".m")
 		}
 	}
 	return Eq{"1": 2}
