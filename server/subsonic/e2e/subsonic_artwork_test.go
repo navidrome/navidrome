@@ -13,7 +13,6 @@ import (
 	"github.com/Masterminds/squirrel"
 	_ "github.com/navidrome/navidrome/adapters/gotaglib" // registers the "taglib" local-storage extractor
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core"
 	"github.com/navidrome/navidrome/core/agents"
@@ -30,12 +29,12 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/resources"
 	"github.com/navidrome/navidrome/scanner"
 	"github.com/navidrome/navidrome/server/events"
 	"github.com/navidrome/navidrome/server/public"
 	"github.com/navidrome/navidrome/server/subsonic"
-	"github.com/navidrome/navidrome/tests"
 	"github.com/navidrome/navidrome/tests/harness"
 	"github.com/navidrome/navidrome/utils/cache"
 	. "github.com/onsi/ginkgo/v2"
@@ -79,7 +78,7 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 	}
 
 	BeforeAll(func() {
-		DeferCleanup(configtest.SetupConfig())
+		DeferCleanup(conf.SnapshotConfig())
 		DeferCleanup(func() { Eventually(scanner.IsScanning).Should(BeFalse()) })
 		ctx = request.WithUser(GinkgoT().Context(), adminUser)
 
@@ -87,29 +86,28 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 		writeArtworkTrack(musicDir, "Artful Artist", "Artful Album", "01 - Come Together", true)
 		writeArtworkTrack(musicDir, "Artless Artist", "Artless Album", "01 - Lonely", false)
 
-		conf.Server.MusicFolder = musicDir
-		conf.Server.DevExternalScanner = false
-		conf.Server.DevEnableMediaFileProbe = false
-		conf.Server.CoverArtPriority = "cover.jpg"
-		conf.Server.ArtistArtPriority = "artist.png" // offline: artists resolve absent, out of scope here
-		conf.Server.EnableMediaFileCoverArt = false
-		conf.Server.DevArtworkWorkerConcurrency = 1
-		conf.Server.CacheFolder = conf.NewDir(GinkgoT().TempDir())
-		conf.Server.EnableSharing = true
-		conf.Server.DevArtworkMaxRequests = 100
-		conf.Server.DevArtworkThrottleBacklogLimit = 100
-		conf.Server.DevArtworkThrottleBacklogTimeout = time.Minute
-
-		goldenDB.Restore()
-		ds = &tests.MockDataStore{RealDS: persistence.New(db.Db())}
-		auth.Init(ds)
+		conf.Update(func(c *conf.Options) {
+			c.MusicFolder = musicDir
+			c.DevExternalScanner = false
+			c.DevEnableMediaFileProbe = false
+			c.CoverArtPriority = "cover.jpg"
+			c.ArtistArtPriority = "artist.png" // offline: artists resolve absent, out of scope here
+			c.EnableMediaFileCoverArt = false
+			c.DevArtworkWorkerConcurrency = 1
+			c.CacheFolder = conf.NewDir(GinkgoT().TempDir())
+			c.EnableSharing = true
+			c.DevArtworkMaxRequests = 100
+			c.DevArtworkThrottleBacklogLimit = 100
+			c.DevArtworkThrottleBacklogTimeout = time.Minute
+		})
 
 		// Re-scanning already-populated data deadlocks the parallel album-refresh phase at the
-		// harness's MaxOpenConns=1, so wipe the golden content and import this library fresh.
-		wipeScannedContent()
-		artLib := model.Library{Name: "Artwork Library", Path: musicDir}
-		Expect(ds.Library().Put(ctx, &artLib)).To(Succeed())
-		Expect(ds.User().SetUserLibraries(ctx, adminUser.ID, []int{artLib.ID})).To(Succeed())
+		// harness's MaxOpenConns=1, so start from before the golden scan and import this library fresh.
+		goldenDB.RestoreUnscanned(ctx)
+		ds = persistence.New(db.Db())
+		auth.Init(ctx, ds)
+		persistencetest.SetLibraries(ctx, ds, musicDir)
+		Expect(ds.User().SetUserLibraries(ctx, regularUser.ID, nil)).To(Succeed())
 
 		s := scanner.New(ctx, ds, events.NoopBroker(),
 			playlists.NewPlaylists(ds, artwork.NewUploader(ds)), metrics.NewNoopInstance())
@@ -117,7 +115,7 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 		Expect(err).ToNot(HaveOccurred())
 
 		// Focus the worker on the entities under test.
-		_, err = db.Db().Exec("DELETE FROM artwork_queue")
+		_, err = db.Db().ExecContext(ctx, "DELETE FROM artwork_queue")
 		Expect(err).ToNot(HaveOccurred())
 
 		artfulID = albumIDByName("Artful Album")
@@ -231,7 +229,7 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 		Expect(err).ToNot(HaveOccurred())
 
 		w := httptest.NewRecorder()
-		pubRouter.ServeHTTP(w, httptest.NewRequest("GET", "/img/"+token, nil))
+		pubRouter.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img/"+token, nil))
 		Expect(w.Code).To(Equal(http.StatusOK))
 		Expect(w.Body.Bytes()).To(Equal(readArtworkFixture("cover.jpg")))
 		Expect(w.Header().Get("Cache-Control")).To(Equal("public, max-age=31536000, immutable"))
@@ -243,7 +241,7 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 		Expect(err).ToNot(HaveOccurred())
 
 		w := httptest.NewRecorder()
-		pubRouter.ServeHTTP(w, httptest.NewRequest("GET", "/img/"+token, nil))
+		pubRouter.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img/"+token, nil))
 		Expect(w.Code).To(Equal(http.StatusNotFound))
 	})
 })
@@ -259,20 +257,6 @@ func buildArtworkRouter(art artwork.Artwork) *subsonic.Router {
 		scrobbler.NewPlayTracker(ds, events.NoopBroker(), nil), core.NewShare(ds),
 		playback.PlaybackServer(nil), metrics.NewNoopInstance(), lyrics.NewLyrics(ds, nil), decider, nil,
 	)
-}
-
-// wipeScannedContent clears all scanned content so the next scan is a clean import. FKs are
-// disabled for the bulk delete, mirroring harness.Restore.
-func wipeScannedContent() {
-	GinkgoHelper()
-	_, err := db.Db().Exec("PRAGMA foreign_keys = OFF")
-	Expect(err).ToNot(HaveOccurred())
-	for _, t := range []string{"media_file", "album", "artist", "folder", "item_artwork", "artwork_queue", "artwork", "library"} {
-		_, err = db.Db().Exec(`DELETE FROM "` + t + `"`)
-		Expect(err).ToNot(HaveOccurred(), "wiping %s", t)
-	}
-	_, err = db.Db().Exec("PRAGMA foreign_keys = ON")
-	Expect(err).ToNot(HaveOccurred())
 }
 
 func albumIDByName(name string) string {

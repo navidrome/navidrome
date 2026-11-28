@@ -3,35 +3,33 @@ package scanner_test
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing/fstest"
 	"time"
 
 	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/metrics"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/scanner"
 	"github.com/navidrome/navidrome/server/events"
-	"github.com/navidrome/navidrome/tests"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("Scanner - Multi-Library", Ordered, func() {
+var _ = Describe("Scanner - Multi-Library", func() {
 	var ctx context.Context
 	var lib1, lib2 model.Library
-	var ds *tests.MockDataStore
+	var ds model.DataStore
+	var spy *scannerSpy
 	var s model.Scanner
 
 	createFS := func(path string, files fstest.MapFS) storagetest.FakeFS {
@@ -41,31 +39,19 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 		return fs
 	}
 
-	BeforeAll(func() {
-		tests.SkipOnWindows("SQLite file lock blocks TempDir cleanup (#TBD-path-sep-scanner)")
-		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "123", IsAdmin: true})
-		tmpDir := GinkgoT().TempDir()
-		conf.Server.DbPath = filepath.Join(tmpDir, "test-scanner-multilibrary.db?_journal_mode=WAL")
-		log.Warn("Using DB at " + conf.Server.DbPath)
-		db.Db().SetMaxOpenConns(1)
-	})
-
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.MusicFolder = "default:///music" // Use a distinct schema for the default library
-		conf.Server.DevExternalScanner = false
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "123", IsAdmin: true})
+		conf.Update(func(c *conf.Options) { c.DevExternalScanner = false })
 
-		// Register an empty fake storage for the default library
-		emptyFS := storagetest.FakeFS{}
-		emptyFS.SetFiles(fstest.MapFS{})
-		storagetest.Register("default", &emptyFS)
+		// Storage registrations are global, so start every library empty, whatever earlier specs registered.
+		for _, scheme := range []string{"default", "rock", "jazz"} {
+			_ = createFS(scheme, fstest.MapFS{})
+		}
 
-		db.Init(ctx)
-		DeferCleanup(func() {
-			Expect(tests.ClearDB()).To(Succeed())
+		spy = &scannerSpy{}
+		ds = persistencetest.Overlay(persistence.New(db.Db()), func(ds model.DataStore) model.DataStore {
+			return &scannerSpyDS{DataStore: ds, spy: spy}
 		})
-
-		ds = &tests.MockDataStore{RealDS: persistence.New(db.Db())}
 
 		// Create the admin user in the database to match the context
 		adminUser := model.User{
@@ -76,6 +62,8 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 			NewPassword: "password",
 		}
 		Expect(ds.User().Put(ctx, &adminUser)).To(Succeed())
+		// Use a distinct schema for the default library
+		persistencetest.SetLibraries(ctx, ds, "default:///music")
 
 		s = scanner.New(ctx, ds, events.NoopBroker(),
 			playlists.NewPlaylists(ds, artwork.NewUploader(ds)), metrics.NewNoopInstance())
@@ -227,7 +215,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 				for _, artist := range allArtists {
 					// Check if artist is associated with rock library
 					var count int64
-					err := db.Db().QueryRow(
+					err := db.Db().QueryRowContext(ctx,
 						"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 						lib1.ID, artist.ID,
 					).Scan(&count)
@@ -237,7 +225,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 					}
 
 					// Check if artist is associated with jazz library
-					err = db.Db().QueryRow(
+					err = db.Db().QueryRowContext(ctx,
 						"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 						lib2.ID, artist.ID,
 					).Scan(&count)
@@ -373,7 +361,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 				jeffID := jeffArtists[0].ID
 
 				// Check rock library association
-				err = db.Db().QueryRow(
+				err = db.Db().QueryRowContext(ctx,
 					"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 					lib1.ID, jeffID,
 				).Scan(&rockCount)
@@ -381,7 +369,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 				Expect(rockCount).To(Equal(int64(1)))
 
 				// Check jazz library association
-				err = db.Db().QueryRow(
+				err = db.Db().QueryRowContext(ctx,
 					"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 					lib2.ID, jeffID,
 				).Scan(&jazzCount)
@@ -503,7 +491,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 				},
 			})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(missingJazzFiles).To(HaveLen(0))
+			Expect(missingJazzFiles).To(BeEmpty())
 
 			// Verify non-missing files
 			presentRockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
@@ -621,12 +609,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 			})
 
 			It("should propagate database errors and stop scanning", func() {
-				// Install mock repo that injects DB error
-				mfRepo := &mockMediaFileRepo{
-					MediaFileRepository:        ds.RealDS.MediaFile(),
-					GetMissingAndMatchingError: errors.New("database connection failed"),
-				}
-				ds.MockedMediaFile = mfRepo
+				spy.getMissingAndMatchingErr = errors.New("database connection failed")
 
 				// Scan should return the database error
 				Expect(runScanner(ctx, false)).To(MatchError(ContainSubstring("database connection failed")))
@@ -638,15 +621,10 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 			})
 
 			It("should preserve error information in scanner properties", func() {
-				// Install mock repo that injects DB error
-				mfRepo := &mockMediaFileRepo{
-					MediaFileRepository:        ds.RealDS.MediaFile(),
-					GetMissingAndMatchingError: errors.New("critical database error"),
-				}
-				ds.MockedMediaFile = mfRepo
+				spy.getMissingAndMatchingErr = errors.New("critical database error")
 
 				// Attempt scan (should fail)
-				Expect(runScanner(ctx, false)).To(HaveOccurred())
+				Expect(runScanner(ctx, false)).ToNot(Succeed())
 
 				// Check that error is recorded in scanner properties
 				lastError, err := ds.Property().DefaultGet(ctx, consts.LastScanErrorKey, "")
@@ -785,7 +763,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 				})
 				Expect(err).ToNot(HaveOccurred())
 				// The scanner should recover and import both rock files
-				Expect(len(rockFiles)).To(Equal(2))
+				Expect(rockFiles).To(HaveLen(2))
 
 				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
 					Filters: squirrel.Eq{"library_id": lib2.ID},
@@ -838,9 +816,6 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 	Context("Per-library PID config", func() {
 		albumsOf := func(libID int) model.Albums {
-			// The mock datastore's GC is a no-op, so run the real one to purge the albums left
-			// empty by a regroup, as the scanner does in production
-			Expect(ds.RealDS.GC(ctx)).To(Succeed())
 			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{
 				Filters: squirrel.Eq{"library_id": libID, "missing": false},
 				Sort:    "name",
@@ -931,7 +906,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 			changeRockInDB()
 			changeBlueTrainInDB()
 
-			conf.Server.PID.Album = "album"
+			conf.Update(func(c *conf.Options) { c.PID.Album = "album" })
 			Expect(runScanner(ctx, false)).To(Succeed())
 
 			// Rock follows the global config, so it was rescanned in full and its title restored

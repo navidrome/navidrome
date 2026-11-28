@@ -325,8 +325,8 @@ func runReprocess(ctx context.Context) {
 	// services. A preview must not reach the network, so init never runs here.
 	var imageAgents artwork.ImageAgentCount
 	if needsImageAgents(kinds) {
-		mgr := loadPluginAgents(ctx, false)
-		defer func() { _ = mgr.Stop() }()
+		mgr, stop := loadPluginAgents(ctx, false)
+		defer stop()
 		imageAgents = artwork.NewImageAgentCount(agents.GetAgents(ds, mgr))
 	}
 
@@ -342,7 +342,7 @@ func selectedKinds(kinds, sources []string, all bool) ([]model.Kind, error) {
 		return artwork.ReprocessKinds, nil
 	}
 	if len(kinds) == 0 {
-		return nil, fmt.Errorf("no selector given: pass --kind, --source or --all")
+		return nil, errors.New("no selector given: pass --kind, --source or --all")
 	}
 	return parseAll(kinds, func(s string) (model.Kind, error) {
 		return parseArtworkKind(s, artwork.ReprocessKinds)
@@ -399,12 +399,12 @@ func externalLookupLine(n int64) string {
 
 // loadPluginAgents loads the plugins named in Agents, so the CLI resolves through the same agents a
 // running server would. A load failure is reported, not fatal: the built-in agents still answer.
-func loadPluginAgents(ctx context.Context, runInit bool) *plugins.Manager {
-	mgr := getPluginManager()
+func loadPluginAgents(ctx context.Context, runInit bool) (mgr *plugins.Manager, stop func()) {
+	mgr = getPluginManager()
 	if err := mgr.LoadPlugins(ctx, configuredAgents(), runInit); err != nil {
 		log.Warn(ctx, "Could not load plugins; plugin-provided agents will be missing", err)
 	}
-	return mgr
+	return mgr, func() { _ = mgr.Stop(ctx) }
 }
 
 // needsImageAgents asks exactly what ExternalLookupsPerItem asks, so the gate cannot disagree with
@@ -416,7 +416,7 @@ func needsImageAgents(kinds []model.Kind) bool {
 // configuredAgents names the agents in priority order; one absent from it can never supply an image.
 func configuredAgents() []string {
 	var names []string
-	for name := range strings.SplitSeq(conf.Server.Agents, ",") {
+	for name := range strings.SplitSeq(conf.Server().Agents, ",") {
 		if name = strings.TrimSpace(name); name != "" {
 			names = append(names, name)
 		}
@@ -428,7 +428,7 @@ func promptConfirm(in io.Reader, verb string) confirmFunc {
 	return func(out io.Writer, total, external int64) bool {
 		var cost string
 		if external > 0 {
-			cost = fmt.Sprintf(" %s", externalLookupLine(external))
+			cost = " " + externalLookupLine(external)
 		}
 		fmt.Fprintf(out, "\nThis will %s %d items.%s Continue? [y/N] ", verb, total, cost)
 		var answer string
@@ -559,7 +559,7 @@ func cancelSelection(kinds, priorities []string, all bool) ([]model.Kind, []int,
 		return nil, nil, nil
 	}
 	if len(kinds) == 0 && len(priorities) == 0 {
-		return nil, nil, fmt.Errorf("no selector given: pass --kind, --priority or --all")
+		return nil, nil, errors.New("no selector given: pass --kind, --priority or --all")
 	}
 	// RefreshableKinds, not ReprocessKinds: media files are queued, so --kind must reach them.
 	outKinds, err := parseAll(kinds, func(s string) (model.Kind, error) {
@@ -811,13 +811,13 @@ func explainResult(source string, steps []artwork.TraceStep) string {
 func explainConfig(kind model.Kind) (name, value string) {
 	switch kind {
 	case model.KindArtistArtwork:
-		return "ArtistArtPriority", conf.Server.ArtistArtPriority
+		return "ArtistArtPriority", conf.Server().ArtistArtPriority
 	case model.KindAlbumArtwork:
-		return "CoverArtPriority", conf.Server.CoverArtPriority
+		return "CoverArtPriority", conf.Server().CoverArtPriority
 	case model.KindDiscArtwork:
-		return "DiscArtPriority", conf.Server.DiscArtPriority
+		return "DiscArtPriority", conf.Server().DiscArtPriority
 	case model.KindMediaFileArtwork:
-		return "EnableMediaFileCoverArt", strconv.FormatBool(conf.Server.EnableMediaFileCoverArt)
+		return "EnableMediaFileCoverArt", strconv.FormatBool(conf.Server().EnableMediaFileCoverArt)
 	}
 	return "", ""
 }
@@ -1000,9 +1000,9 @@ func runExplain(ctx context.Context, args []string) {
 		// Only artist and album reach an agent, and the load must precede the resolver, which reads
 		// the same manager.
 		if kind == model.KindArtistArtwork || kind == model.KindAlbumArtwork {
-			mgr := loadPluginAgents(ctx, explainLive)
-			defer func() { _ = mgr.Stop() }()
-			rep.agents = explainAgents(conf.Server.Agents, availableImageAgents(ds, mgr, kind))
+			mgr, stop := loadPluginAgents(ctx, explainLive)
+			defer stop()
+			rep.agents = explainAgents(conf.Server().Agents, availableImageAgents(ds, mgr, kind))
 		}
 		switch {
 		case rep.walked:

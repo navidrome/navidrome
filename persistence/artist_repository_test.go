@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -59,12 +59,11 @@ var _ = Describe("ArtistRepository", func() {
 	Context("Core Functionality", func() {
 		Describe("GetIndexKey", func() {
 			// Note: OrderArtistName should never be empty, so we don't need to test for that
-			r := artistRepository{indexGroups: utils.ParseIndexGroups(conf.Server.IndexGroups)}
+			r := artistRepository{indexGroups: utils.ParseIndexGroups(conf.Server().IndexGroups)}
 
 			DescribeTable("returns correct index key based on PreferSortTags setting",
 				func(preferSortTags bool, sortArtistName, orderArtistName, expectedKey string) {
-					DeferCleanup(configtest.SetupConfig())
-					conf.Server.PreferSortTags = preferSortTags
+					conf.Update(func(c *conf.Options) { c.PreferSortTags = preferSortTags })
 					a := model.Artist{SortArtistName: sortArtistName, OrderArtistName: orderArtistName, Name: "Test"}
 					idx := GetIndexKey(&r, a)
 					Expect(idx).To(Equal(expectedKey))
@@ -218,12 +217,27 @@ var _ = Describe("ArtistRepository", func() {
 			})
 
 			It("treats duplicate IDs as a set so a real subset still narrows", func() {
-				// {1,1,2} has 3 entries but is a strict subset of the user's 3 libraries.
-				Expect(scope(subsetUser, squirrel.Eq{"library_id": []int{1, 1, 2}})).To(Equal([]int{1, 1, 2}))
+				// An admin sees every library, so only the membership check can narrow here. The request
+				// has as many entries as there are libraries but misses the first one.
+				_, _, _ = restrictedFixture("dupscope")
+				var allLibs []int
+				Expect(NewLibraryRepository(GetDBXBuilder()).(*libraryRepository).
+					queryAllSlice(ctx, squirrel.Select("id").From("library"), &allLibs)).To(Succeed())
+				Expect(len(allLibs)).To(BeNumerically(">", 1))
+				req := append(slices.Clone(allLibs[1:]), allLibs[1])
+				admin := model.User{ID: "a", IsAdmin: true}
+				Expect(scope(admin, squirrel.Eq{"library_id": req})).To(Equal(req))
 			})
 
-			It("returns nil (fast-path) when the request covers all the user's libraries", func() {
-				Expect(scope(subsetUser, squirrel.Eq{"library_id": []int{1, 2, 3}})).To(BeNil())
+			It("still narrows when the request covers all the user's libraries but not every library", func() {
+				_, _, _ = restrictedFixture("coverscope")
+				var allLibs []int
+				Expect(NewLibraryRepository(GetDBXBuilder()).(*libraryRepository).
+					queryAllSlice(ctx, squirrel.Select("id").From("library"), &allLibs)).To(Succeed())
+				Expect(len(allLibs)).To(BeNumerically(">", 1))
+				granted := allLibs[1:]
+				user := model.User{ID: "c", Libraries: slice.Map(granted, func(id int) model.Library { return model.Library{ID: id} })}
+				Expect(scope(user, squirrel.Eq{"library_id": granted})).To(Equal(granted))
 			})
 
 			It("scopes to the user's libraries when no library filter is given", func() {
@@ -363,7 +377,7 @@ var _ = Describe("ArtistRepository", func() {
 			It("does not change the shared sort mappings", func() {
 				original := repo.(*artistRepository).sortMappings["song_count"]
 				var wg sync.WaitGroup
-				for i := 0; i < 20; i++ {
+				for i := range 20 {
 					role := "artist"
 					if i%2 == 1 {
 						role = "composer"
@@ -453,13 +467,13 @@ var _ = Describe("ArtistRepository", func() {
 		Describe("GetIndex", func() {
 			When("PreferSortTags is true", func() {
 				BeforeEach(func() {
-					conf.Server.PreferSortTags = true
+					conf.Update(func(c *conf.Options) { c.PreferSortTags = true })
 				})
 				It("returns the index when PreferSortTags is true and SortArtistName is not empty", func() {
 					// Set SortArtistName to "Foo" for Beatles
 					artistBeatles.SortArtistName = "Foo"
 					er := repo.Put(ctx, &artistBeatles)
-					Expect(er).To(BeNil())
+					Expect(er).ToNot(HaveOccurred())
 
 					idx, err := repo.GetIndex(ctx, false, []int{1})
 					Expect(err).ToNot(HaveOccurred())
@@ -480,7 +494,7 @@ var _ = Describe("ArtistRepository", func() {
 					// Restore the original value
 					artistBeatles.SortArtistName = ""
 					er = repo.Put(ctx, &artistBeatles)
-					Expect(er).To(BeNil())
+					Expect(er).ToNot(HaveOccurred())
 				})
 
 				// BFR Empty SortArtistName is not saved in the DB anymore
@@ -505,13 +519,13 @@ var _ = Describe("ArtistRepository", func() {
 
 			When("PreferSortTags is false", func() {
 				BeforeEach(func() {
-					conf.Server.PreferSortTags = false
+					conf.Update(func(c *conf.Options) { c.PreferSortTags = false })
 				})
 				It("returns the index when SortArtistName is NOT empty", func() {
 					// Set SortArtistName to "Foo" for Beatles
 					artistBeatles.SortArtistName = "Foo"
 					er := repo.Put(ctx, &artistBeatles)
-					Expect(er).To(BeNil())
+					Expect(er).ToNot(HaveOccurred())
 
 					idx, err := repo.GetIndex(ctx, false, []int{1})
 					Expect(err).ToNot(HaveOccurred())
@@ -532,7 +546,7 @@ var _ = Describe("ArtistRepository", func() {
 					// Restore the original value
 					artistBeatles.SortArtistName = ""
 					er = repo.Put(ctx, &artistBeatles)
-					Expect(er).To(BeNil())
+					Expect(er).ToNot(HaveOccurred())
 				})
 
 				It("returns the index when SortArtistName is empty", func() {
@@ -621,7 +635,7 @@ var _ = Describe("ArtistRepository", func() {
 				It("returns empty index when no artists have the specified role", func() {
 					idx, err := repo.GetIndex(ctx, false, []int{1}, model.RoleDirector)
 					Expect(err).ToNot(HaveOccurred())
-					Expect(idx).To(HaveLen(0))
+					Expect(idx).To(BeEmpty())
 				})
 			})
 
@@ -641,7 +655,7 @@ var _ = Describe("ArtistRepository", func() {
 					// With non-existent library ID, admin users see no content because no artists are associated with that library
 					idx, err = repo.GetIndex(ctx, false, []int{999})
 					Expect(err).ToNot(HaveOccurred())
-					Expect(idx).To(HaveLen(0)) // Even admin users need valid library associations
+					Expect(idx).To(BeEmpty()) // Even admin users need valid library associations
 				})
 			})
 		})
@@ -830,6 +844,102 @@ var _ = Describe("ArtistRepository", func() {
 						_, _ = raw.executeSQL(ctx, squirrel.Delete(raw.tableName).Where(squirrel.Eq{"id": inaccessibleArtist.ID}))
 					}
 				})
+
+				DescribeTable("narrows artist search to the requested library",
+					func(backend string, artist model.Artist, query string) {
+						if backend != "" {
+							conf.Update(func(c *conf.Options) { c.Search.Backend = backend })
+						}
+						Expect(createArtistWithLibrary(ctx, repo, &artist, lib2.ID)).To(Succeed())
+						DeferCleanup(func() {
+							raw := repo.(*artistRepository)
+							_, _ = raw.executeSQL(ctx, squirrel.Delete(raw.tableName).Where(squirrel.Eq{"id": artist.ID}))
+						})
+
+						search := func(filters squirrel.Sqlizer) model.Artists {
+							results, err := repo.Search(ctx, query, model.QueryOptions{Max: 100, Filters: filters})
+							Expect(err).ToNot(HaveOccurred())
+							return results
+						}
+						Expect(search(nil)).To(HaveLen(1))
+						Expect(search(squirrel.Eq{"library_id": []int{1}})).To(BeEmpty())
+						Expect(search(squirrel.Eq{"library_id": []int{lib2.ID}})).To(HaveLen(1))
+					},
+					Entry("legacy (LIKE) backend", "legacy",
+						model.Artist{ID: "legacy-search-lib2-artist", Name: "Folder Scope Zeta Artist"}, "Folder Scope"),
+					Entry("CJK LIKE fallback", "",
+						model.Artist{ID: "cjk-search-lib2-artist", Name: "文件夹范围测试艺术家"}, "文件夹"),
+					Entry("MBID match", "",
+						createTestArtistWithMBID("mbid-search-lib2-artist", "Folder Scope MBID Artist", "3f2b1e58-8a4c-4a1b-9c3d-7e2f5a1b9c04"),
+						"3f2b1e58-8a4c-4a1b-9c3d-7e2f5a1b9c04"),
+				)
+
+				Describe("library-scoped counts", func() {
+					const scopedMBID = "0b8e5d2a-6c1f-4e7b-9a3d-2f4c6e8a0b1d"
+
+					seedArtist := func(id, name, mbid string, statsByLib map[int]string) {
+						raw := repo.(*artistRepository)
+						artist := createTestArtistWithMBID(id, name, mbid)
+						Expect(raw.Put(ctx, &artist)).To(Succeed())
+						for libID, stats := range statsByLib {
+							_, err := raw.executeSQL(ctx, squirrel.Insert("library_artist").
+								Columns("library_id", "artist_id", "stats").
+								Values(libID, id, stats))
+							Expect(err).ToNot(HaveOccurred())
+						}
+						DeferCleanup(func() {
+							_, _ = raw.executeSQL(ctx, squirrel.Delete("library_artist").Where(squirrel.Eq{"artist_id": id}))
+							_, _ = raw.executeSQL(ctx, squirrel.Delete(raw.tableName).Where(squirrel.Eq{"id": id}))
+						})
+					}
+
+					BeforeEach(func() {
+						seedArtist("scoped-counts-artist", "Scoped Counts Artist", scopedMBID, map[int]string{
+							1:       `{"total":{"m":3,"a":1,"s":300}}`,
+							lib2.ID: `{"total":{"m":50,"a":5,"s":5000}}`,
+						})
+					})
+
+					DescribeTable("reports only the requested libraries' songs and albums",
+						func(backend, query string) {
+							conf.Update(func(c *conf.Options) { c.Search.Backend = backend })
+
+							counts := func(libIDs ...int) []int64 {
+								opts := model.QueryOptions{Max: 100}
+								if len(libIDs) > 0 {
+									opts.Filters = squirrel.Eq{"library_id": libIDs}
+								}
+								results, err := repo.Search(ctx, query, opts)
+								Expect(err).ToNot(HaveOccurred())
+								Expect(results).To(HaveLen(1))
+								a := results[0]
+								return []int64{int64(a.SongCount), int64(a.AlbumCount), a.Size}
+							}
+
+							Expect(counts(1)).To(Equal([]int64{3, 1, 300}))
+							Expect(counts(lib2.ID)).To(Equal([]int64{50, 5, 5000}))
+							Expect(counts()).To(Equal([]int64{53, 6, 5300}))
+						},
+						Entry("FTS", "fts", "Scoped Counts"),
+						Entry("legacy LIKE", "legacy", "Scoped Counts"),
+						Entry("MBID", "fts", scopedMBID),
+					)
+
+					It("ranks LIKE results by the requested library's song count", func() {
+						conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
+						seedArtist("scoped-counts-artist-b", "Scoped Counts Artist B", "", map[int]string{
+							1: `{"total":{"m":10,"a":2,"s":1000}}`,
+						})
+
+						results, err := repo.Search(ctx, "Scoped Counts", model.QueryOptions{
+							Max:     100,
+							Filters: squirrel.Eq{"library_id": []int{1}},
+						})
+						Expect(err).ToNot(HaveOccurred())
+						Expect(results).To(HaveLen(2))
+						Expect(results[0].ID).To(Equal("scoped-counts-artist-b"))
+					})
+				})
 			})
 
 			Context("Empty Query (sync pagination)", func() {
@@ -891,37 +1001,41 @@ var _ = Describe("ArtistRepository", func() {
 					}
 				})
 
-				It("paginates a restricted user's visible artists without gaps", func() {
-					// ID "25" sorts between base fixtures "2" and "3", so this lib2-only artist lands
-					// inside the restricted user's visible range — exercising the no-gap guarantee.
-					lib2Artist := model.Artist{ID: "25", Name: "Restricted Lib2 Artist"}
-					Expect(repo.Put(ctx, &lib2Artist)).To(Succeed())
-					Expect(lr.AddArtist(lrCtx, lib2.ID, lib2Artist.ID)).To(Succeed())
-					DeferCleanup(func() {
-						if raw, ok := repo.(*artistRepository); ok {
-							_, _ = raw.executeSQL(ctx, squirrel.Delete(raw.tableName).Where(squirrel.Eq{"id": lib2Artist.ID}))
-						}
-					})
+				DescribeTable("paginates a restricted user's visible artists without gaps",
+					func(filter squirrel.Sqlizer) {
+						// ID "25" sorts between base fixtures "2" and "3", so this lib2-only artist lands
+						// inside the restricted user's visible range — exercising the no-gap guarantee.
+						lib2Artist := model.Artist{ID: "25", Name: "Restricted Lib2 Artist"}
+						Expect(createArtistWithLibrary(ctx, repo, &lib2Artist, lib2.ID)).To(Succeed())
+						DeferCleanup(func() {
+							if raw, ok := repo.(*artistRepository); ok {
+								_, _ = raw.executeSQL(ctx, squirrel.Delete(raw.tableName).Where(squirrel.Eq{"id": lib2Artist.ID}))
+							}
+						})
 
-					all, err := restrictedRepo.Search(restrictedCtx, "", model.QueryOptions{Max: 1000})
-					Expect(err).ToNot(HaveOccurred())
-					Expect(len(all)).To(BeNumerically(">", 1))
-					for _, a := range all {
-						Expect(a.ID).ToNot(Equal(lib2Artist.ID))
-					}
-
-					var paged model.Artists
-					for offset := range len(all) {
-						page, err := restrictedRepo.Search(restrictedCtx, "", model.QueryOptions{Max: 1, Offset: offset})
+						all, err := restrictedRepo.Search(restrictedCtx, "", model.QueryOptions{Max: 1000, Filters: filter})
 						Expect(err).ToNot(HaveOccurred())
-						Expect(page).To(HaveLen(1), fmt.Sprintf("page at offset %d should be full", offset))
-						paged = append(paged, page...)
-					}
-					Expect(paged).To(HaveLen(len(all)))
-					for i := range all {
-						Expect(paged[i].ID).To(Equal(all[i].ID))
-					}
-				})
+						Expect(len(all)).To(BeNumerically(">", 1))
+						for _, a := range all {
+							Expect(a.ID).ToNot(Equal(lib2Artist.ID))
+						}
+
+						var paged model.Artists
+						for offset := range len(all) {
+							page, err := restrictedRepo.Search(restrictedCtx, "", model.QueryOptions{Max: 1, Offset: offset, Filters: filter})
+							Expect(err).ToNot(HaveOccurred())
+							Expect(page).To(HaveLen(1), fmt.Sprintf("page at offset %d should be full", offset))
+							paged = append(paged, page...)
+						}
+						Expect(paged).To(HaveLen(len(all)))
+						for i := range all {
+							Expect(paged[i].ID).To(Equal(all[i].ID))
+						}
+					},
+					Entry("with no library filter", nil),
+					// search3 sends the user's libraries as the filter when musicFolderId is absent.
+					Entry("filtered by all of the user's libraries", squirrel.Eq{"library_id": []int{1}}),
+				)
 			})
 
 			Context("Headless Processes (No User Context)", func() {
@@ -1087,7 +1201,7 @@ var _ = Describe("ArtistRepository", func() {
 			It("GetIndex returns empty index for users without library access", func() {
 				idx, err := restrictedRepo.GetIndex(restrictedCtx, false, []int{1})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(idx).To(HaveLen(0))
+				Expect(idx).To(BeEmpty())
 			})
 		})
 
@@ -1159,7 +1273,7 @@ var _ = Describe("ArtistRepository", func() {
 				// With non-existent library ID, should see nothing (non-admin user)
 				idx, err = restrictedRepo.GetIndex(restrictedCtx, false, []int{999})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(idx).To(HaveLen(0))
+				Expect(idx).To(BeEmpty())
 			})
 
 			It("takes the unfiltered fast-path when the user can access every library", func() {
@@ -1209,9 +1323,8 @@ var _ = Describe("ArtistRepository", func() {
 		var tmpDir string
 
 		BeforeEach(func() {
-			DeferCleanup(configtest.SetupConfig())
 			tmpDir = GinkgoT().TempDir()
-			conf.Server.DataFolder = conf.NewDir(tmpDir)
+			conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(tmpDir) })
 
 			ctx = request.WithUser(ctx, adminUser)
 			repo = NewArtistRepository(GetDBXBuilder()).(*artistRepository)

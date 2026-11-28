@@ -7,13 +7,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/deluan/rest"
 	"github.com/go-chi/jwtauth/v5"
@@ -26,8 +24,6 @@ import (
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gravatar"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/language"
 )
 
 var (
@@ -77,7 +73,7 @@ func buildAuthPayload(user *model.User) map[string]any {
 		"username": user.UserName,
 		"isAdmin":  user.IsAdmin,
 	}
-	if conf.Server.EnableGravatar && user.Email != "" {
+	if conf.Server().EnableGravatar && user.Email != "" {
 		payload["avatar"] = gravatar.Url(user.Email, 50)
 	}
 
@@ -96,7 +92,7 @@ func buildAuthPayload(user *model.User) map[string]any {
 	return payload
 }
 
-// MaxLoginBodySize bounds the payload of unauthenticated login routes across all APIs.
+// MaxLoginBodySize bounds the payload of login-type routes across all APIs.
 const MaxLoginBodySize = 8 << 10
 
 func LimitLoginBody(next http.Handler) http.Handler {
@@ -127,42 +123,17 @@ func createAdmin(ds model.DataStore) func(w http.ResponseWriter, r *http.Request
 			_ = rest.RespondWithError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
-		c, err := ds.User().CountAll(r.Context())
-		if err != nil {
-			_ = rest.RespondWithError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if c > 0 {
+		_, err = auth.CreateFirstAdmin(r.Context(), ds, username, password, nil)
+		if errors.Is(err, auth.ErrSetupComplete) {
 			_ = rest.RespondWithError(w, http.StatusForbidden, "Cannot create another first admin")
 			return
 		}
-		err = createAdminUser(r.Context(), ds, username, password)
 		if err != nil {
 			_ = rest.RespondWithError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		doLogin(ds, username, password, w, r)
 	}
-}
-
-func createAdminUser(ctx context.Context, ds model.DataStore, username, password string) error {
-	log.Warn(ctx, "Creating initial user", "user", username)
-	caser := cases.Title(language.Und)
-	initialUser := model.User{
-		ID:          id.NewRandom(),
-		UserName:    username,
-		Name:        caser.String(username),
-		Email:       "",
-		NewPassword: password,
-		IsAdmin:     true,
-		LastLoginAt: new(time.Now()),
-	}
-	err := ds.User().Put(ctx, &initialUser)
-	if err != nil {
-		log.Error(ctx, "Could not create initial user", "user", initialUser.UserName, err)
-		return fmt.Errorf("creating initial user: %w", err)
-	}
-	return nil
 }
 
 func validateLogin(ctx context.Context, userRepo model.UserRepository, userName, password string) (*model.User, error) {
@@ -210,7 +181,7 @@ func UsernameFromToken(r *http.Request) string {
 }
 
 func UsernameFromExtAuthHeader(r *http.Request) string {
-	if conf.Server.ExtAuth.TrustedSources == "" {
+	if conf.Server().ExtAuth.TrustedSources == "" {
 		return ""
 	}
 	reverseProxyIp, ok := request.ReverseProxyIpFrom(r.Context())
@@ -218,11 +189,11 @@ func UsernameFromExtAuthHeader(r *http.Request) string {
 		log.Error("ExtAuth enabled but no proxy IP found in request context. Please report this error.")
 		return ""
 	}
-	username := r.Header.Get(conf.Server.ExtAuth.UserHeader)
+	username := r.Header.Get(conf.Server().ExtAuth.UserHeader)
 	if username == "" {
 		return ""
 	}
-	if !validateIPAgainstList(reverseProxyIp, conf.Server.ExtAuth.TrustedSources) {
+	if !validateIPAgainstList(reverseProxyIp, conf.Server().ExtAuth.TrustedSources) {
 		log.Warn(r.Context(), "IP is not whitelisted for external authentication", "proxy-ip", reverseProxyIp, "client-ip", r.RemoteAddr)
 		return ""
 	}
@@ -240,7 +211,7 @@ func InternalAuth(r *http.Request) string {
 }
 
 func UsernameFromConfig(*http.Request) string {
-	return conf.Server.DevAutoLoginUsername
+	return conf.Server().DevAutoLoginUsername
 }
 
 func contextWithUser(ctx context.Context, ds model.DataStore, username string) (context.Context, error) {
@@ -254,7 +225,7 @@ func contextWithUser(ctx context.Context, ds model.DataStore, username string) (
 	return ctx, err
 }
 
-func authenticateRequest(ds model.DataStore, r *http.Request, findUsernameFns ...func(r *http.Request) string) (context.Context, error) {
+func authenticateRequest(ctx context.Context, ds model.DataStore, r *http.Request, findUsernameFns ...func(r *http.Request) string) (context.Context, error) {
 	var username string
 	for _, fn := range findUsernameFns {
 		username = fn(r)
@@ -266,13 +237,13 @@ func authenticateRequest(ds model.DataStore, r *http.Request, findUsernameFns ..
 		return nil, ErrUnauthenticated
 	}
 
-	return contextWithUser(r.Context(), ds, username)
+	return contextWithUser(ctx, ds, username)
 }
 
 func Authenticator(ds model.DataStore) func(next http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx, err := authenticateRequest(ds, r, UsernameFromConfig, UsernameFromToken, UsernameFromExtAuthHeader)
+			ctx, err := authenticateRequest(r.Context(), ds, r, UsernameFromConfig, UsernameFromToken, UsernameFromExtAuthHeader)
 			if err != nil || !tokenAllowed(ctx) {
 				_ = rest.RespondWithError(w, http.StatusUnauthorized, "Not authenticated")
 				return
@@ -424,7 +395,7 @@ func validateIPAgainstList(ip string, comaSeparatedList string) bool {
 
 	// Per https://github.com/golang/go/issues/49825, the remote address
 	// on a unix socket is '@'
-	if ip == "@" && strings.HasPrefix(conf.Server.Address, "unix:") {
+	if ip == "@" && strings.HasPrefix(conf.Server().Address, "unix:") {
 		return slices.Contains(cidrs, "@")
 	}
 
@@ -436,7 +407,7 @@ func validateIPAgainstList(ip string, comaSeparatedList string) bool {
 		return false
 	}
 
-	testedIP, _, err := net.ParseCIDR(fmt.Sprintf("%s/32", ip))
+	testedIP, _, err := net.ParseCIDR(ip + "/32")
 	if err != nil {
 		return false
 	}

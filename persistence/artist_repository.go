@@ -41,7 +41,7 @@ type dbSimilarArtist struct {
 }
 
 func (a *dbArtist) PostScan() error {
-	a.Artist.Stats = make(map[model.Role]model.ArtistStats)
+	a.Stats = make(map[model.Role]model.ArtistStats)
 
 	if a.LibraryStatsJSON != "" {
 		var rawLibStats map[string]map[string]map[string]int64
@@ -61,9 +61,9 @@ func (a *dbArtist) PostScan() error {
 
 				// Store total stats into the main attributes
 				if key == "total" {
-					a.Artist.Size += artistStats.Size
-					a.Artist.SongCount += artistStats.SongCount
-					a.Artist.AlbumCount += artistStats.AlbumCount
+					a.Size += artistStats.Size
+					a.SongCount += artistStats.SongCount
+					a.AlbumCount += artistStats.AlbumCount
 				}
 
 				role := model.RoleFromString(key)
@@ -71,11 +71,11 @@ func (a *dbArtist) PostScan() error {
 					continue
 				}
 
-				current := a.Artist.Stats[role]
+				current := a.Stats[role]
 				current.Size += artistStats.Size
 				current.SongCount += artistStats.SongCount
 				current.AlbumCount += artistStats.AlbumCount
-				a.Artist.Stats[role] = current
+				a.Stats[role] = current
 			}
 		}
 	}
@@ -102,7 +102,10 @@ func (a *dbArtist) PostMapArgs(m map[string]any) error {
 	for _, s := range a.Artist.SimilarArtists {
 		sa = append(sa, dbSimilarArtist{ID: s.ID, Name: s.Name})
 	}
-	similarArtists, _ := json.Marshal(sa)
+	similarArtists, err := json.Marshal(sa)
+	if err != nil {
+		return fmt.Errorf("marshalling similar artists: %w", err)
+	}
 	m["similar_artists"] = string(similarArtists)
 	// When adding a derived column here, also add it to the scanner's artist Put column list
 	// in phase_1_folders.go, or rescans will never update it (how search_normalized went stale).
@@ -133,7 +136,7 @@ func (dba dbArtists) toModels() model.Artists {
 func NewArtistRepository(db dbx.Builder) model.ArtistRepository {
 	r := &artistRepository{}
 	r.db = db
-	r.indexGroups = utils.ParseIndexGroups(conf.Server.IndexGroups)
+	r.indexGroups = utils.ParseIndexGroups(conf.Server().IndexGroups)
 	r.tableName = "artist" // To be used by the idFilter below
 	r.registerModel(&model.Artist{}, map[string]filterFunc{
 		"id":         idFilter(r.tableName),
@@ -309,7 +312,7 @@ func (r *artistRepository) GetCursor(ctx context.Context, options ...model.Query
 
 func (r *artistRepository) getIndexKey(a model.Artist) string {
 	source := a.OrderArtistName
-	if conf.Server.PreferSortTags {
+	if conf.Server().PreferSortTags {
 		source = cmp.Or(a.SortArtistName, a.OrderArtistName)
 	}
 	name := strings.ToLower(source)
@@ -397,6 +400,9 @@ func (r *artistRepository) purgeEmpty(ctx context.Context) error {
 	log.Debug(ctx, "Cleaning up artist images", "totalImages", len(imageFiles))
 	for _, filename := range imageFiles {
 		path := model.UploadedImagePath(consts.EntityArtist, filename)
+		if path == "" {
+			continue
+		}
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			log.Warn(ctx, "Failed to remove artist image during GC", "path", path, err)
 		}
@@ -613,7 +619,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	return totalRowsAffected, nil
 }
 
-// searchCfg builds the per-search config. scope is the set of library IDs the rowid Phase 1 must
+// searchCfg builds the per-search config. scope is the set of library IDs the search must
 // restrict artists to, or nil to skip the filter (fast-path). See [artistRepository.searchScope].
 func (r *artistRepository) searchCfg(scope []int) searchConfig {
 	return searchConfig{
@@ -655,13 +661,19 @@ func (r *artistRepository) Search(ctx context.Context, q string, options ...mode
 		opts = options[0]
 	}
 	// Artists have no library_id column, so the library_id filter callers pass (same as albums/songs)
-	// can't be applied directly: consume it and realize it as a join-free Phase-1 scope (searchCfg).
+	// can't be applied directly: consume it as the search scope.
 	scope := r.searchScope(ctx, opts.Filters)
 	if isLibraryIDFilter(opts.Filters) {
 		opts.Filters = nil
 	}
+	sq := r.selectArtist(ctx, opts)
+	if scope != nil {
+		// Scopes the full SELECT (LIKE and MBID have no Phase 1) and narrows the library_artist join,
+		// so stats and the LIKE ranking cover only the scoped libraries.
+		sq = sq.Where(artistLibraryIdFilter("library_id", scope))
+	}
 	var res dbArtists
-	err := r.doSearch(ctx, r.selectArtist(ctx, opts), q, &res, r.searchCfg(scope), opts)
+	err := r.doSearch(ctx, sq, q, &res, r.searchCfg(scope), opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching artist %q: %w", q, err)
 	}
@@ -670,29 +682,24 @@ func (r *artistRepository) Search(ctx context.Context, q string, options ...mode
 	return artists, nil
 }
 
-// searchScope returns the library IDs the search must be restricted to, or nil to skip the filter
-// entirely (the fast-path: the user sees everything the search could return, so a filter would be
-// pure O(offset) overhead). It intersects the requested libraries with what the user can see.
+// searchScope returns the requested libraries (default: the user's visible ones), or nil to skip
+// the O(offset) filter when that scope already covers every library that exists.
 func (r *artistRepository) searchScope(ctx context.Context, filter Sqlizer) []int {
+	requested := r.requestedLibraryIDs(filter)
 	visible, err := r.visibleLibraryIDs(ctx)
 	if err != nil {
-		return r.requestedLibraryIDs(filter) // fail safe: narrow to the request rather than widen
+		return requested // fail safe: narrow to the request rather than widen
 	}
-	requested := r.requestedLibraryIDs(filter)
 	if requested == nil {
-		// No explicit request: scope to the visible set, unless the user sees everything.
-		if r.userSeesAllLibraries(ctx, visible) {
-			return nil
-		}
-		return visible
+		requested = visible
 	}
-	// Narrow unless the request already covers everything the user can see. Compare by membership,
-	// not length: the requested IDs may contain duplicates.
+	// Compare by membership, not length: the requested IDs may contain duplicates.
 	requestedSet := slice.ToSet(requested)
-	if slices.ContainsFunc(visible, func(id int) bool { _, ok := requestedSet[id]; return !ok }) {
-		return requested
+	coversVisible := !slices.ContainsFunc(visible, func(id int) bool { _, ok := requestedSet[id]; return !ok })
+	if coversVisible && r.userSeesAllLibraries(ctx, visible) {
+		return nil
 	}
-	return nil
+	return requested
 }
 
 // requestedLibraryIDs extracts the []int from an Eq{"library_id": ids} filter, or nil if filter is

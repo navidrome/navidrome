@@ -1,7 +1,9 @@
 package ffmpeg
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -25,7 +27,7 @@ func TestFFmpeg(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)
 	appPath, _ := filepath.Abs(filepath.Join(filepath.Dir(file), "..", ".."))
 	confPath := filepath.Join(appPath, "tests", "navidrome-test.toml")
-	_ = os.Chdir(appPath)
+	t.Chdir(appPath)
 	conf.LoadFromFile(confPath)
 	log.SetLevel(log.LevelFatal)
 	RegisterFailHandler(Fail)
@@ -33,7 +35,10 @@ func TestFFmpeg(t *testing.T) {
 }
 
 var _ = Describe("ffmpeg", func() {
+	var ctx context.Context
+
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		_, _ = ffmpegCmd()
 		ffmpegPath = "ffmpeg"
 		ffmpegErr = nil
@@ -573,7 +578,7 @@ var _ = Describe("ffmpeg", func() {
 			if runtime.GOOS == "windows" {
 				Skip("uses /bin/sh")
 			}
-			_, err := exec.Command("/bin/sh", "-c", "echo '/music/foo.flac: Invalid data found' >&2; exit 1").Output()
+			_, err := exec.CommandContext(ctx, "/bin/sh", "-c", "echo '/music/foo.flac: Invalid data found' >&2; exit 1").Output()
 			Expect(err).To(HaveOccurred())
 			Expect(probeClientReason(err, "/music/foo.flac")).To(Equal("the file: Invalid data found"))
 		})
@@ -589,7 +594,7 @@ var _ = Describe("ffmpeg", func() {
 			if runtime.GOOS == "windows" {
 				Skip("uses /bin/sh")
 			}
-			_, err := exec.Command("/bin/sh", "-c", "echo 'boom detail' >&2; exit 1").Output()
+			_, err := exec.CommandContext(ctx, "/bin/sh", "-c", "echo 'boom detail' >&2; exit 1").Output()
 			Expect(err).To(HaveOccurred())
 			Expect(probeDetail(err)).To(Equal("boom detail"))
 		})
@@ -711,6 +716,23 @@ var _ = Describe("ffmpeg", func() {
 				out, err := io.ReadAll(stream)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(readTotalSamples(out)).To(Equal(uint64(2 * 44100)))
+			})
+
+			It("inserts an Info frame on a piped mp3 transcode", func() {
+				stream, err := ff.Transcode(GinkgoT().Context(), TranscodeOptions{
+					Command:  "ffmpeg -i %s -map 0:a:0 -v 0 -b:a 128k -f mp3 -",
+					Format:   "mp3",
+					FilePath: "tests/fixtures/test.flac",
+					Duration: 1, // the fixture is exactly 1s at 44100Hz
+				})
+				Expect(err).ToNot(HaveOccurred())
+				defer stream.Close()
+
+				out, err := io.ReadAll(stream)
+				Expect(err).ToNot(HaveOccurred())
+				at := bytes.Index(out, []byte("Info"))
+				Expect(at).To(BeNumerically(">", 0))
+				Expect(binary.BigEndian.Uint32(out[at+8:])).To(Equal(uint32(38)))
 			})
 		})
 

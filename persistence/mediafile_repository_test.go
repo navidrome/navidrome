@@ -10,7 +10,7 @@ import (
 	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -36,7 +36,6 @@ var _ = Describe("MediaRepository", func() {
 		var albumRoot, disc1, sibling *model.Folder
 
 		BeforeEach(func() {
-			ctx := request.WithUser(log.NewContext(context.TODO()), model.User{ID: "userid"})
 			libPtr, err := NewLibraryRepository(GetDBXBuilder()).Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			lib = *libPtr
@@ -98,7 +97,7 @@ var _ = Describe("MediaRepository", func() {
 	It("gets mediafile from the DB", func() {
 		actual, err := mr.Get(ctx, "1004")
 		Expect(err).ToNot(HaveOccurred())
-		actual.CreatedAt = time.Time{}
+		actual.CreatedAt, actual.AddedAt = time.Time{}, time.Time{}
 		Expect(actual).To(Equal(&songAntenna))
 	})
 
@@ -195,7 +194,7 @@ var _ = Describe("MediaRepository", func() {
 			},
 		})
 
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 		Expect(results).To(HaveLen(3))
 		Expect(results[0].Lyrics).To(Equal(`[{"lang":"xxx","line":[{"value":"This is a set of lyrics"}],"synced":false}]`))
 		for _, item := range results[1:] {
@@ -385,7 +384,7 @@ var _ = Describe("MediaRepository", func() {
 		Expect(mr.Put(ctx, &new2)).To(Succeed())
 		Expect(mr.MarkMissing(ctx, true, &new1, &new2)).To(Succeed())
 
-		adminCtx := request.WithUser(log.NewContext(context.TODO()), model.User{ID: "userid", IsAdmin: true})
+		adminCtx := request.WithUser(ctx, model.User{ID: "userid", IsAdmin: true})
 		adminRepo := NewMediaFileRepository(GetDBXBuilder())
 
 		// Ensure the files are marked as missing and we have 2 of them
@@ -406,12 +405,12 @@ var _ = Describe("MediaRepository", func() {
 	Context("Annotations", func() {
 		It("increments play count when the tracks does not have annotations", func() {
 			id := "incplay.firsttime"
-			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(BeNil())
+			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(Succeed())
 			playDate := time.Now()
-			Expect(mr.IncPlayCount(ctx, id, playDate)).To(BeNil())
+			Expect(mr.IncPlayCount(ctx, id, playDate)).To(Succeed())
 
 			mf, err := mr.Get(ctx, id)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 
 			Expect(mf.PlayDate.Unix()).To(Equal(playDate.Unix()))
 			Expect(mf.PlayCount).To(Equal(int64(1)))
@@ -487,38 +486,38 @@ var _ = Describe("MediaRepository", func() {
 
 		It("preserves play date if and only if provided date is older", func() {
 			id := "incplay.playdate"
-			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(BeNil())
+			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(Succeed())
 			playDate := time.Now()
-			Expect(mr.IncPlayCount(ctx, id, playDate)).To(BeNil())
+			Expect(mr.IncPlayCount(ctx, id, playDate)).To(Succeed())
 			mf, err := mr.Get(ctx, id)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(mf.PlayDate.Unix()).To(Equal(playDate.Unix()))
 			Expect(mf.PlayCount).To(Equal(int64(1)))
 
 			playDateLate := playDate.AddDate(0, 0, 1)
-			Expect(mr.IncPlayCount(ctx, id, playDateLate)).To(BeNil())
+			Expect(mr.IncPlayCount(ctx, id, playDateLate)).To(Succeed())
 			mf, err = mr.Get(ctx, id)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(mf.PlayDate.Unix()).To(Equal(playDateLate.Unix()))
 			Expect(mf.PlayCount).To(Equal(int64(2)))
 
 			playDateEarly := playDate.AddDate(0, 0, -1)
-			Expect(mr.IncPlayCount(ctx, id, playDateEarly)).To(BeNil())
+			Expect(mr.IncPlayCount(ctx, id, playDateEarly)).To(Succeed())
 			mf, err = mr.Get(ctx, id)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(mf.PlayDate.Unix()).To(Equal(playDateLate.Unix()))
 			Expect(mf.PlayCount).To(Equal(int64(3)))
 		})
 
 		It("increments play count on newly starred items", func() {
 			id := "star.incplay"
-			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(BeNil())
-			Expect(mr.SetStar(ctx, true, id)).To(BeNil())
+			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(Succeed())
+			Expect(mr.SetStar(ctx, true, id)).To(Succeed())
 			playDate := time.Now()
-			Expect(mr.IncPlayCount(ctx, id, playDate)).To(BeNil())
+			Expect(mr.IncPlayCount(ctx, id, playDate)).To(Succeed())
 
 			mf, err := mr.Get(ctx, id)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 
 			Expect(mf.PlayDate.Unix()).To(Equal(playDate.Unix()))
 			Expect(mf.PlayCount).To(Equal(int64(1)))
@@ -530,7 +529,6 @@ var _ = Describe("MediaRepository", func() {
 			var testMediaFiles []model.MediaFile
 
 			BeforeEach(func() {
-				DeferCleanup(configtest.SetupConfig())
 
 				// Create test media files with specific timestamps
 				testMediaFiles = []model.MediaFile{
@@ -572,6 +570,7 @@ var _ = Describe("MediaRepository", func() {
 					map[string]any{
 						"created_at": oldTime,
 						"updated_at": newTime,
+						"birth_time": middleTime,
 					},
 					dbx.HashExp{"id": testMediaFiles[0].ID}).Execute()
 				Expect(err).ToNot(HaveOccurred())
@@ -581,6 +580,7 @@ var _ = Describe("MediaRepository", func() {
 					map[string]any{
 						"created_at": middleTime,
 						"updated_at": middleTime,
+						"birth_time": newTime,
 					},
 					dbx.HashExp{"id": testMediaFiles[1].ID}).Execute()
 				Expect(err).ToNot(HaveOccurred())
@@ -590,6 +590,7 @@ var _ = Describe("MediaRepository", func() {
 					map[string]any{
 						"created_at": newTime,
 						"updated_at": oldTime,
+						"birth_time": oldTime,
 					},
 					dbx.HashExp{"id": testMediaFiles[2].ID}).Execute()
 				Expect(err).ToNot(HaveOccurred())
@@ -602,11 +603,11 @@ var _ = Describe("MediaRepository", func() {
 				}
 			})
 
-			When("RecentlyAddedByModTime is false", func() {
+			When("RecentlyAddedBy is scan", func() {
 				var testRepo model.MediaFileRepository
 
 				BeforeEach(func() {
-					conf.Server.RecentlyAddedByModTime = false
+					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByScan })
 					// Create repository AFTER setting config
 					testRepo = NewMediaFileRepository(GetDBXBuilder())
 				})
@@ -644,11 +645,11 @@ var _ = Describe("MediaRepository", func() {
 				})
 			})
 
-			When("RecentlyAddedByModTime is true", func() {
+			When("RecentlyAddedBy is modtime", func() {
 				var testRepo model.MediaFileRepository
 
 				BeforeEach(func() {
-					conf.Server.RecentlyAddedByModTime = true
+					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
 					// Create repository AFTER setting config
 					testRepo = NewMediaFileRepository(GetDBXBuilder())
 				})
@@ -670,8 +671,33 @@ var _ = Describe("MediaRepository", func() {
 				})
 			})
 
+			When("RecentlyAddedBy is birth", func() {
+				It("sorts by birth_time", func() {
+					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByBirth })
+					results, err := NewMediaFileRepository(GetDBXBuilder()).GetAll(ctx, model.QueryOptions{
+						Sort:    "recently_added",
+						Order:   "desc",
+						Filters: squirrel.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
+					})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(results).To(HaveLen(3))
+
+					Expect(results[0].Title).To(Equal("Middle Song")) // born 2022
+					Expect(results[1].Title).To(Equal("Old Song"))    // born 2021
+					Expect(results[2].Title).To(Equal("New Song"))    // born 2020
+				})
+
+				It("fills AddedAt with the birth time the sort uses", func() {
+					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByBirth })
+					mf, err := NewMediaFileRepository(GetDBXBuilder()).Get(ctx, testMediaFiles[2].ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(mf.AddedAt).To(BeTemporally("==", mf.BirthTime))
+					Expect(mf.AddedAt).ToNot(BeTemporally("==", mf.CreatedAt))
+				})
+			})
+
 			It("breaks ties deterministically when files share the same created_at", func() {
-				conf.Server.RecentlyAddedByModTime = false
+				conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByScan })
 				ctx := log.NewContext(GinkgoT().Context())
 				ctx = request.WithUser(ctx, model.User{ID: "userid"})
 				repo := NewMediaFileRepository(GetDBXBuilder())
@@ -922,7 +948,6 @@ var _ = Describe("MediaRepository", func() {
 		var pls model.Playlist
 
 		BeforeEach(func() {
-			ctx := request.WithUser(log.NewContext(context.TODO()), model.User{ID: "userid"})
 			pr = NewPlaylistRepository(GetDBXBuilder())
 			prev = model.MediaFile{ID: "reassign-prev", LibraryID: 1, Path: "reassign/prev.mp3", Title: "Prev"}
 			next = model.MediaFile{ID: "reassign-next", LibraryID: 1, Path: "reassign/next.mp3", Title: "Next"}
@@ -964,7 +989,6 @@ var _ = Describe("MediaRepository", func() {
 		})
 
 		It("moves scrobbles and buffered scrobbles onto the new id", func() {
-			ctx := request.WithUser(log.NewContext(context.TODO()), model.User{ID: "userid"})
 			scrobbles := NewScrobbleRepository(GetDBXBuilder())
 			buffer := NewScrobbleBufferRepository(GetDBXBuilder())
 			Expect(scrobbles.RecordScrobble(ctx, prev.ID, time.Now())).To(Succeed())
@@ -1205,6 +1229,73 @@ var _ = Describe("MediaRepository", func() {
 		})
 	})
 
+	Describe("FindRecentFilesByProperties", func() {
+		var adminCtx context.Context
+		var otherLib model.Library
+		var missing model.MediaFile
+		var since time.Time
+
+		BeforeEach(func() {
+			adminCtx, otherLib, _ = restrictedFixture("moved")
+			since = time.Now().Add(-time.Hour)
+			missing = model.MediaFile{
+				LibraryID: 1, Title: "Moved Song", Album: "Moved Album", Size: 1234,
+				Suffix: "flac", DiscNumber: 1, TrackNumber: 3,
+			}
+		})
+
+		candidate := func(id string, change func(*model.MediaFile)) {
+			mf := missing
+			mf.ID, mf.LibraryID, mf.Path, mf.CreatedAt = id, otherLib.ID, id+".flac", since.Add(time.Minute)
+			if change != nil {
+				change(&mf)
+			}
+			Expect(mr.Put(adminCtx, &mf)).To(Succeed())
+			DeferCleanup(func() { _ = mr.Delete(adminCtx, mf.ID) })
+		}
+
+		It("returns only recent, present, untagged copies from other libraries", func() {
+			candidate("moved-match", nil)
+			candidate("moved-same-lib", func(mf *model.MediaFile) { mf.LibraryID = 1 })
+			candidate("moved-tagged", func(mf *model.MediaFile) { mf.MbzReleaseTrackID = "some-mbid" })
+			candidate("moved-older", func(mf *model.MediaFile) { mf.CreatedAt = since.Add(-time.Minute) })
+			candidate("moved-missing", func(mf *model.MediaFile) { mf.Missing = true })
+			candidate("moved-other-title", func(mf *model.MediaFile) { mf.Title = "Another Song" })
+
+			results, err := mr.FindRecentFilesByProperties(adminCtx, missing, since)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(slice.Map(results, func(mf model.MediaFile) string { return mf.ID })).To(ConsistOf("moved-match"))
+			Expect(results[0].LibraryPath).To(Equal(otherLib.Path))
+		})
+
+		It("searches by title even when stats make the MBZ track ID index look more selective", func() {
+			conn := GetDBXBuilder().DB()
+			tx, err := conn.BeginTx(adminCtx, nil)
+			Expect(err).ToNot(HaveOccurred())
+			// The schema, and so the loaded stats, are shared by every connection to the in-memory DB
+			DeferCleanup(func(ctx context.Context) {
+				Expect(tx.Rollback()).To(Succeed())
+				_, err := conn.ExecContext(ctx, "ANALYZE sqlite_schema")
+				Expect(err).ToNot(HaveOccurred())
+			})
+			for _, stmt := range []string{
+				"ANALYZE media_file_title",
+				"DELETE FROM sqlite_stat1 WHERE tbl = 'media_file'",
+				"INSERT INTO sqlite_stat1 VALUES ('media_file', 'media_file_title', '40000 2'), ('media_file', 'media_file_mbz_release_track_id', '40000 1'), ('media_file', 'media_file_created_at', '40000 1')",
+				"ANALYZE sqlite_schema",
+			} {
+				_, err := tx.ExecContext(adminCtx, stmt)
+				Expect(err).ToNot(HaveOccurred(), stmt)
+			}
+
+			query, args, err := recentFilesByPropertiesQuery(missing, since).ToSql()
+			Expect(err).ToNot(HaveOccurred())
+			plan, err := queryPlan(tx, query, args...)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(plan).To(ContainElement(ContainSubstring("USING INDEX media_file_title")))
+		})
+	})
+
 	Describe("dbMediaFile.String", func() {
 		It("does not dereference a nil MediaFile", func() {
 			Expect(fmt.Sprint(dbMediaFile{})).To(Equal("<nil>"))
@@ -1216,7 +1307,7 @@ var _ = Describe("MediaRepository", func() {
 		It("does not panic when the cursor yields a dbMediaFile with nil MediaFile", func() {
 			// Simulate what queryWithStableResults does on the rows.Err() path:
 			// it yields a zero-value dbMediaFile (where MediaFile is nil) with an error.
-			dbErr := fmt.Errorf("database is locked")
+			dbErr := errors.New("database is locked")
 			cursor := func(yield func(dbMediaFile, error) bool) {
 				var empty dbMediaFile // MediaFile pointer is nil
 				yield(empty, dbErr)
@@ -1311,8 +1402,8 @@ var _ = Describe("MediaRepository", func() {
 		})
 
 		It("keeps the album state independent of the track's own art", func() {
-			mf := model.MediaFile{ID: "mf-2", AlbumID: "al-2"}
-			mf.ImageHash = "aaaaaaaaaaaaaaaa" // the track's own art
+			mf := model.MediaFile{ID: "mf-2", AlbumID: "al-2",
+				ImageHash: "aaaaaaaaaaaaaaaa"} // the track's own art
 			applyItemImage(
 				map[string]model.ItemArtworkInfo{"al-2": {ItemID: "al-2", Hash: "bbbbbbbbbbbbbbbb"}},
 				mf.AlbumID, &mf.AlbumImage,
