@@ -3,6 +3,7 @@ package internal
 import (
 	"go/format"
 	"os"
+	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -323,6 +324,31 @@ var _ = Describe("Generator", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(string(code)).NotTo(ContainSubstring(`"github.com/navidrome/navidrome/plugins/types"`))
 		})
+
+		It("converts stream params, results, and struct fields to handles", func() {
+			svc := parseTestdataService("stream_service.go.txt")
+
+			code, err := GenerateHost(svc, "testpkg")
+			Expect(err).NotTo(HaveOccurred())
+			actual, err := format.Source(code)
+			Expect(err).NotTo(HaveOccurred(), "generated code is not valid Go:\n%s", code)
+
+			expectedSrc, err := os.ReadFile(filepath.Join("..", "testdata", "stream_host_expected.go.txt"))
+			Expect(err).NotTo(HaveOccurred())
+			expected, err := format.Source(expectedSrc)
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(string(actual)).To(Equal(string(expected)))
+		})
+
+		It("does not reference streams for services without them", func() {
+			svc := parseTestdataService("users_service.go.txt")
+
+			code, err := GenerateHost(svc, "testpkg")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(code)).NotTo(ContainSubstring("plugins/streams"))
+			Expect(string(code)).NotTo(ContainSubstring("conv"))
+		})
 	})
 
 	Describe("toJSONName", func() {
@@ -467,6 +493,19 @@ var _ = Describe("Generator", func() {
 			Expect(ToSnakeCase("NewScheduleID")).To(Equal("new_schedule_id"))
 			Expect(ToSnakeCase("XMLParser")).To(Equal("xml_parser"))
 			Expect(ToSnakeCase("GetHTTPResponse")).To(Equal("get_http_response"))
+		})
+	})
+
+	Describe("Rust names", func() {
+		It("escapes Rust keywords as raw identifiers", func() {
+			Expect(Param{Name: "in"}.RustName()).To(Equal("r#in"))
+			Expect(FieldDef{Name: "Type"}.RustName()).To(Equal("r#type"))
+			Expect(Param{Name: "input"}.RustName()).To(Equal("input"))
+		})
+
+		It("escapes keyword capability packages in macro paths but not in macro names", func() {
+			Expect(rustMethodType("Input", "Type", nil)).To(Equal("$crate::r#type::Input"))
+			Expect(registerMacroName("Type", "GetInfo")).To(Equal("register_type_info"))
 		})
 	})
 
@@ -625,6 +664,14 @@ var _ = Describe("Generator", func() {
 			Expect(codeStr).To(ContainSubstring("github.com/navidrome/navidrome/plugins/pdk/go/pdk"))
 		})
 
+		It("does not import io or the stream package for services without streams", func() {
+			svc := parseTestdataService("users_service.go.txt")
+
+			code, err := GenerateClientGo(svc, "ndhost")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(code)).NotTo(ContainSubstring("plugins/pdk/go/stream"))
+			Expect(string(code)).NotTo(ContainSubstring(`"io"`))
+		})
 	})
 
 	Describe("GenerateClientGoStub", func() {
@@ -748,11 +795,31 @@ var _ = Describe("Generator", func() {
 			// Check bool return uses args.Bool(1)
 			Expect(codeStr).To(ContainSubstring("args.Bool(1)"))
 
-			// Check []byte return uses args.Get(0).([]byte)
-			Expect(codeStr).To(ContainSubstring("args.Get(0).([]byte)"))
+			// []byte is nil-able, so it gets a guarded extraction
+			Expect(codeStr).To(ContainSubstring("var r0 []byte"))
+			Expect(codeStr).To(ContainSubstring("r0 = v.([]byte)"))
 
 			// Check error returns use args.Error(N)
 			Expect(codeStr).To(ContainSubstring("args.Error("))
+		})
+
+		It("keeps author-facing stream types and guards nil stream returns", func() {
+			svc := parseTestdataService("stream_service.go.txt")
+
+			code, err := GenerateClientGoStub(svc, "ndhost")
+			Expect(err).NotTo(HaveOccurred())
+			_, err = format.Source(code)
+			Expect(err).NotTo(HaveOccurred(), "generated code is not valid Go:\n%s", code)
+
+			codeStr := string(code)
+			Expect(codeStr).To(MatchRegexp(`import \([^)]*"io"`))
+			Expect(codeStr).NotTo(ContainSubstring("plugins/pdk/go/stream"))
+			Expect(codeStr).NotTo(ContainSubstring("wireUpload"))
+			Expect(codeStr).To(ContainSubstring("Body io.ReadCloser"))
+			Expect(codeStr).To(ContainSubstring("func (m *mockBlobService) Open(name string) (io.ReadCloser, error) {\n" +
+				"\targs := m.Called(name)\n" +
+				"\tvar r0 io.ReadCloser\n" +
+				"\tif v := args.Get(0); v != nil {"))
 		})
 	})
 
@@ -1190,6 +1257,18 @@ var _ = Describe("Shared Types Generation", func() {
 		Expect(out).To(ContainSubstring("use base64::Engine as _"))
 		Expect(out).To(ContainSubstring(`#[serde(with = "base64_bytes")]`))
 	})
+
+	It("exposes the stream module in the Rust types crate", func() {
+		code, err := GenerateSharedTypesRust(nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(code)).To(ContainSubstring("pub mod stream;"))
+	})
+
+	It("exposes the hostcall module in the Rust types crate", func() {
+		code, err := GenerateSharedTypesRust(nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(code)).To(ContainSubstring("pub mod hostcall;"))
+	})
 })
 
 var _ = Describe("Rust Generation", func() {
@@ -1563,6 +1642,21 @@ var _ = Describe("Rust Generation", func() {
 			Expect(codeStr).To(ContainSubstring("Ok(None)"))
 		})
 
+		It("escapes a method name that is a Rust keyword", func() {
+			svc := Service{
+				Name:       "Matcher",
+				Permission: "matcher",
+				Interface:  "MatcherService",
+				Methods: []Method{
+					{Name: "Match", HasError: true, Params: []Param{{Name: "name", Type: "string", JSONName: "name"}}},
+				},
+			}
+
+			code, err := GenerateClientRust(svc)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(code)).To(ContainSubstring("pub fn r#match(name: &str)"))
+		})
+
 		It("should generate tuple for non-option multi-return", func() {
 			svc := Service{
 				Name:       "Test",
@@ -1699,8 +1793,155 @@ var _ = Describe("Rust Generation", func() {
 			Expect(codeStr).NotTo(ContainSubstring("use base64"))
 		})
 	})
+
+	Describe("stream types", func() {
+		It("uses nil as the zero value of stream types", func() {
+			Expect(zeroValue("io.ReadCloser")).To(Equal("nil"))
+			Expect(zeroValue("io.WriteCloser")).To(Equal("nil"))
+		})
+
+		It("treats stream types as nilable", func() {
+			Expect(isNilableType("io.ReadCloser")).To(BeTrue())
+			Expect(isNilableType("io.WriteCloser")).To(BeTrue())
+		})
+
+		It("maps stream types to an optional Rust Stream", func() {
+			Expect(toRustType("io.ReadCloser", nil, nil)).To(Equal("Option<nd_pdk_types::stream::Stream>"))
+			Expect(toRustType("io.WriteCloser", nil, nil)).To(Equal("Option<nd_pdk_types::stream::Stream>"))
+		})
+	})
+
+	Describe("nil-safe mock accessors", func() {
+		Describe("GenerateClientGoStub", func() {
+			It("guards pointer, slice and map returns so Return(nil, ...) does not panic", func() {
+				svc := Service{
+					Name:      "Paged",
+					Interface: "PagedService",
+					Methods: []Method{
+						{
+							Name:     "GetPage",
+							HasError: true,
+							Params:   []Param{NewParam("query", "string")},
+							Returns:  []Param{NewParam("items", "[]Item"), NewParam("next", "*PageOptions")},
+						},
+						{
+							Name:     "GetLabels",
+							HasError: true,
+							Params:   []Param{NewParam("id", "string")},
+							Returns:  []Param{NewParam("labels", "map[string]string")},
+						},
+					},
+				}
+
+				code, err := GenerateClientGoStub(svc, "host")
+				Expect(err).NotTo(HaveOccurred())
+				_, err = format.Source(code)
+				Expect(err).NotTo(HaveOccurred())
+
+				codeStr := string(code)
+				Expect(codeStr).To(ContainSubstring("var r0 []Item"))
+				Expect(codeStr).To(ContainSubstring("var r1 *PageOptions"))
+				Expect(codeStr).To(ContainSubstring("if v := args.Get(1); v != nil {"))
+				Expect(codeStr).To(ContainSubstring("r1 = v.(*PageOptions)"))
+				Expect(codeStr).To(ContainSubstring("return r0, r1, args.Error(2)"))
+				Expect(codeStr).To(ContainSubstring("var r0 map[string]string"))
+				Expect(codeStr).NotTo(ContainSubstring("args.Get(0).([]Item)"))
+				Expect(codeStr).NotTo(ContainSubstring("args.Get(1).(*PageOptions)"))
+			})
+
+			It("keeps non-nilable returns as inline accessors", func() {
+				svc := Service{
+					Name:      "Counter",
+					Interface: "CounterService",
+					Methods: []Method{
+						{
+							Name:     "Count",
+							HasError: true,
+							Params:   []Param{NewParam("id", "string")},
+							Returns:  []Param{NewParam("count", "int64"), NewParam("name", "string")},
+						},
+					},
+				}
+
+				code, err := GenerateClientGoStub(svc, "host")
+				Expect(err).NotTo(HaveOccurred())
+
+				codeStr := string(code)
+				Expect(codeStr).To(ContainSubstring("return args.Get(0).(int64), args.String(1), args.Error(2)"))
+				Expect(codeStr).NotTo(ContainSubstring("var r0"))
+			})
+		})
+
+		Describe("GeneratePDKGoStub", func() {
+			It("guards pointer and slice returns", func() {
+				symbols := &PDKSymbols{
+					Functions: []PDKFunc{
+						{
+							Name:    "NewHTTPRequest",
+							Params:  []PDKParam{{Name: "method", Type: "HTTPMethod"}, {Name: "url", Type: "string"}},
+							Returns: []PDKReturn{{Type: "*HTTPRequest"}},
+						},
+						{
+							Name:    "Input",
+							Returns: []PDKReturn{{Type: "[]byte"}},
+						},
+					},
+				}
+
+				code, err := GeneratePDKGoStub(symbols)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = format.Source(code)
+				Expect(err).NotTo(HaveOccurred())
+
+				codeStr := string(code)
+				Expect(codeStr).To(ContainSubstring("var r0 *HTTPRequest"))
+				Expect(codeStr).To(ContainSubstring("r0 = v.(*HTTPRequest)"))
+				Expect(codeStr).To(ContainSubstring("var r0 []byte"))
+				Expect(codeStr).NotTo(ContainSubstring("return args.Get(0).(*HTTPRequest)"))
+			})
+		})
+
+		Describe("Deprecated PDK functions", func() {
+			symbols := &PDKSymbols{
+				Functions: []PDKFunc{
+					{
+						Name:       "NewHTTPRequest",
+						Doc:        "NewHTTPRequest returns a new `HTTPRequest`.",
+						Params:     []PDKParam{{Name: "method", Type: "HTTPMethod"}, {Name: "url", Type: "string"}},
+						Returns:    []PDKReturn{{Type: "*HTTPRequest"}},
+						Deprecated: "Use host.HTTPSend instead.",
+					},
+				},
+			}
+
+			DescribeTable("emits a Deprecated paragraph after the doc line",
+				func(generate func(*PDKSymbols) ([]byte, error)) {
+					code, err := generate(symbols)
+					Expect(err).NotTo(HaveOccurred())
+					_, err = format.Source(code)
+					Expect(err).NotTo(HaveOccurred())
+					Expect(string(code)).To(ContainSubstring(
+						"// NewHTTPRequest NewHTTPRequest returns a new `HTTPRequest`.\n//\n// Deprecated: Use host.HTTPSend instead.\nfunc NewHTTPRequest("))
+				},
+				Entry("WASM wrapper", GeneratePDKGo),
+				Entry("native stub", GeneratePDKGoStub),
+			)
+		})
+	})
 })
 
 func writeFile(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0600)
+}
+
+func parseTestdataService(name string) Service {
+	GinkgoHelper()
+	src, err := os.ReadFile(filepath.Join("..", "testdata", name))
+	Expect(err).NotTo(HaveOccurred())
+	dir := GinkgoT().TempDir()
+	Expect(writeFile(filepath.Join(dir, "service.go"), string(src))).To(Succeed())
+	services, err := ParseDirectory(dir)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(services).To(HaveLen(1))
+	return services[0]
 }

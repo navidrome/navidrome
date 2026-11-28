@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,12 +14,16 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
 var _ = Describe("ThrottleBacklog", func() {
+	var ctx context.Context
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
 	It("is a passthrough when limit is 0", func() {
 		m := ThrottleBacklog(0, 10, time.Second)
 		r := chi.NewRouter()
@@ -28,7 +33,7 @@ var _ = Describe("ThrottleBacklog", func() {
 		})
 
 		w := httptest.NewRecorder()
-		req, _ := http.NewRequest("GET", "/test", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 		r.ServeHTTP(w, req)
 
 		Expect(w.Code).To(Equal(http.StatusOK))
@@ -51,19 +56,19 @@ var _ = Describe("ThrottleBacklog", func() {
 		r.Use(middleware.Recoverer)
 		r.Use(m)
 		r.Get("/panic", func(w http.ResponseWriter, r *http.Request) {
-			panic("boom")
+			panic("boom") //nolint:forbidigo
 		})
 		r.Get("/test", func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("ok"))
 		})
 
 		w := httptest.NewRecorder()
-		req, _ := http.NewRequest("GET", "/panic", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/panic", nil)
 		r.ServeHTTP(w, req)
 		Expect(w.Code).To(Equal(http.StatusInternalServerError))
 
 		w = httptest.NewRecorder()
-		req, _ = http.NewRequest("GET", "/test", nil)
+		req, _ = http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 		r.ServeHTTP(w, req)
 		Expect(w.Code).To(Equal(http.StatusOK))
 		Expect(w.Body.String()).To(Equal("ok"))
@@ -81,7 +86,7 @@ var _ = Describe("ThrottleBacklog", func() {
 		})
 
 		w := httptest.NewRecorder()
-		req, _ := http.NewRequest("GET", "/test", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 		r.ServeHTTP(w, req)
 
 		Expect(w.Code).To(Equal(http.StatusCreated))
@@ -101,7 +106,7 @@ var _ = Describe("ThrottleBacklog", func() {
 		})
 
 		w := httptest.NewRecorder()
-		req, _ := http.NewRequest("GET", "/test", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 		r.ServeHTTP(w, req)
 
 		Expect(w.Code).To(Equal(http.StatusCreated))
@@ -135,7 +140,7 @@ var _ = Describe("ThrottleBacklog", func() {
 		for range goroutines {
 			wg.Go(func() {
 				w := httptest.NewRecorder()
-				req, _ := http.NewRequest("GET", "/test", nil)
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 				r.ServeHTTP(w, req)
 			})
 		}
@@ -167,7 +172,7 @@ var _ = Describe("ThrottleBacklog", func() {
 			reqDone := make(chan struct{})
 			go func() {
 				defer close(reqDone)
-				req, _ := http.NewRequest("GET", "/test", nil)
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 				router.ServeHTTP(slow, req)
 			}()
 			<-handlerReached
@@ -180,7 +185,7 @@ var _ = Describe("ThrottleBacklog", func() {
 
 			Eventually(func() int {
 				w := httptest.NewRecorder()
-				req, _ := http.NewRequest("GET", "/test", nil)
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 				router.ServeHTTP(w, req)
 				return w.Code
 			}, 2*time.Second, 10*time.Millisecond).Should(Equal(http.StatusOK))
@@ -190,13 +195,12 @@ var _ = Describe("ThrottleBacklog", func() {
 		})
 
 		It("starves concurrent requests with Chi's original middleware", func() {
-			DeferCleanup(configtest.SetupConfig())
-			conf.Server.DevArtworkThrottleBuffered = false
+			conf.Update(func(c *conf.Options) { c.DevArtworkThrottleBuffered = false })
 
 			router, unblocked, reqDone := slowClientTest(ThrottleBacklog(1, 1, 500*time.Millisecond))
 
 			w := httptest.NewRecorder()
-			req, _ := http.NewRequest("GET", "/test", nil)
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 			router.ServeHTTP(w, req)
 			Expect(w.Code).To(Equal(http.StatusTooManyRequests))
 
@@ -209,6 +213,7 @@ var _ = Describe("ThrottleBacklog", func() {
 // runTwoRequests sends two concurrent requests through a throttled router. The
 // first request holds the token until the second has been dispatched.
 func runTwoRequests(m func(http.Handler) http.Handler) (firstStatus, secondStatus int) {
+	ctx := GinkgoT().Context()
 	held := make(chan struct{}, 1)
 	release := make(chan struct{})
 	r := chi.NewRouter()
@@ -225,14 +230,14 @@ func runTwoRequests(m func(http.Handler) http.Handler) (firstStatus, secondStatu
 	done := make(chan int)
 	go func() {
 		w := httptest.NewRecorder()
-		req, _ := http.NewRequest("GET", "/test", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 		r.ServeHTTP(w, req)
 		done <- w.Code
 	}()
 	<-held
 
 	w := httptest.NewRecorder()
-	req, _ := http.NewRequest("GET", "/test", nil)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/test", nil)
 	r.ServeHTTP(w, req)
 	secondStatus = w.Code
 

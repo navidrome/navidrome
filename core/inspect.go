@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"path/filepath"
 
 	"github.com/navidrome/navidrome/core/storage"
@@ -15,7 +16,7 @@ type InspectOutput struct {
 	MappedTags *model.MediaFile `json:"mappedTags,omitempty"`
 }
 
-func Inspect(filePath string, libraryId int, folderId string) (*InspectOutput, error) {
+func Inspect(ctx context.Context, filePath string, lib model.Library, folderId string) (*InspectOutput, error) {
 	path, file := filepath.Split(filePath)
 
 	s, err := storage.For(path)
@@ -35,16 +36,26 @@ func Inspect(filePath string, libraryId int, folderId string) (*InspectOutput, e
 
 	tag, ok := tags[file]
 	if !ok {
-		log.Error("Could not get tags for path", "path", filePath)
+		log.Error(ctx, "Could not get tags for path", "path", filePath)
 		return nil, model.ErrNotFound
 	}
 
-	md := metadata.New(path, tag)
+	md := metadata.New(scannerPath(lib, filePath), tag)
 	result := &InspectOutput{
 		File:       filePath,
 		RawTags:    tags[file].Tags,
-		MappedTags: new(md.ToMediaFile(libraryId, folderId)),
+		MappedTags: new(md.ToMediaFile(ctx, lib, folderId)),
 	}
 
 	return result, nil
+}
+
+// scannerPath returns the path the scanner uses for the file (relative to its library), so
+// folder-based PIDs match the DB. Files outside the library keep their absolute path.
+func scannerPath(lib model.Library, filePath string) string {
+	absPath, err := filepath.Abs(filePath)
+	if err != nil || lib.Path == "" {
+		return filePath
+	}
+	return model.LibraryRelativePath(lib.Path, absPath)
 }

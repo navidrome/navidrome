@@ -1,16 +1,16 @@
 package scanner_test
 
 import (
-	"context"
 	"io/fs"
-	"os"
 	"testing"
 
+	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/storage/local"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/metadata"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -31,20 +31,24 @@ func init() {
 }
 
 func TestScanner(t *testing.T) {
-	// Only run goleak checks when the GOLEAK env var is set
-	if os.Getenv("GOLEAK") != "" {
-		// Detect any goroutine leaks in the scanner code under test
-		defer goleak.VerifyNone(t,
-			goleak.IgnoreTopFunction("github.com/onsi/ginkgo/v2/internal/interrupt_handler.(*InterruptHandler).registerForInterrupts.func2"),
-			// The notify library creates internal goroutines for file watching that persist after Stop() is called.
-			// These are created by the plugins package tests and are expected behavior.
-			goleak.IgnoreTopFunction("github.com/rjeczalik/notify.(*recursiveTree).dispatch"),
-		)
-	}
+	// Detect any goroutine leaks in the scanner code under test
+	defer goleak.VerifyNone(t,
+		goleak.IgnoreTopFunction("github.com/onsi/ginkgo/v2/internal/interrupt_handler.(*InterruptHandler).registerForInterrupts.func2"),
+		// The notify library keeps internal goroutines alive after Stop(). The backend picks the tree per
+		// platform: recursive on macOS (FSEvents), nonrecursive on Linux (inotify), so ignore both.
+		goleak.IgnoreTopFunction("github.com/rjeczalik/notify.(*recursiveTree).dispatch"),
+		goleak.IgnoreTopFunction("github.com/rjeczalik/notify.(*nonrecursiveTree).dispatch"),
+		goleak.IgnoreTopFunction("github.com/rjeczalik/notify.(*nonrecursiveTree).internal"),
+	)
 
 	tests.Init(t, true)
-	defer db.Close(context.Background())
 	log.SetLevel(log.LevelFatal)
+	persistencetest.Init(t)
+	// goleak runs before t.Cleanup, so the DB must close before it
+	defer db.Close(t.Context())
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Scanner Suite")
 }
+
+var _ = configtest.RestoreAfterEachSpec()
+var _ = persistencetest.ResetBeforeEachSpec()

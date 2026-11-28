@@ -1,5 +1,3 @@
-//go:build !windows
-
 package plugins
 
 import (
@@ -9,7 +7,6 @@ import (
 	"path/filepath"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -24,16 +21,16 @@ var _ = Describe("Plugin Watcher", func() {
 		)
 
 		BeforeAll(func() {
-			ctx = GinkgoT().Context()
+			ctx = adminContext(GinkgoT().Context())
 
 			// Create manager for watcher lifecycle tests (no plugin preloaded - tests copy plugin as needed)
 			manager, tmpDir = createTestManager(nil)
 
 			// Remove the auto-loaded plugin so tests can control loading
-			_ = manager.unloadPlugin("test-metadata-agent")
+			_ = manager.unloadPlugin(ctx, "test-metadata-agent")
 			_ = os.Remove(filepath.Join(tmpDir, "test-metadata-agent"+PackageExtension))
 			// Also remove from DB so tests start with a clean slate
-			_ = manager.ds.Plugin(ctx).Delete("test-metadata-agent")
+			_ = manager.ds.Plugin().Delete(ctx, "test-metadata-agent")
 		})
 
 		// Helper to copy test plugin into the temp folder
@@ -51,21 +48,21 @@ var _ = Describe("Plugin Watcher", func() {
 
 			AfterEach(func() {
 				// Clean up: unload plugin if loaded, remove copied file, delete from DB
-				_ = manager.unloadPlugin("test-metadata-agent")
+				_ = manager.unloadPlugin(ctx, "test-metadata-agent")
 				_ = os.Remove(filepath.Join(tmpDir, "test-metadata-agent"+PackageExtension))
-				_ = manager.ds.Plugin(ctx).Delete("test-metadata-agent")
+				_ = manager.ds.Plugin().Delete(ctx, "test-metadata-agent")
 			})
 
 			It("adds plugin to DB when file exists", func() {
 				copyTestPlugin()
-				manager.processPluginEvent("test-metadata-agent")
+				manager.processPluginEvent(GinkgoT().Context(), "test-metadata-agent")
 
 				// Plugin should be in DB but not loaded (starts disabled)
 				Expect(manager.PluginNames(string(CapabilityMetadataAgent))).ToNot(ContainElement("test-metadata-agent"))
 
 				// Verify it was added to DB
-				repo := manager.ds.Plugin(ctx)
-				plugin, err := repo.Get("test-metadata-agent")
+				repo := manager.ds.Plugin()
+				plugin, err := repo.Get(ctx, "test-metadata-agent")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(plugin.ID).To(Equal("test-metadata-agent"))
 				Expect(plugin.Enabled).To(BeFalse())
@@ -75,28 +72,28 @@ var _ = Describe("Plugin Watcher", func() {
 				copyTestPlugin()
 
 				// First add and enable the plugin
-				manager.processPluginEvent("test-metadata-agent")
+				manager.processPluginEvent(GinkgoT().Context(), "test-metadata-agent")
 				err := manager.EnablePlugin(ctx, "test-metadata-agent")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(manager.PluginNames(string(CapabilityMetadataAgent))).To(ContainElement("test-metadata-agent"))
 
 				// Modify the stored SHA256 in DB to simulate a file change
 				// (In reality, the file would have different content)
-				repo := manager.ds.Plugin(ctx)
-				plugin, err := repo.Get("test-metadata-agent")
+				repo := manager.ds.Plugin()
+				plugin, err := repo.Get(ctx, "test-metadata-agent")
 				Expect(err).ToNot(HaveOccurred())
 				plugin.SHA256 = "different-hash-to-simulate-change"
-				err = repo.Put(plugin)
+				err = repo.Put(ctx, plugin)
 				Expect(err).ToNot(HaveOccurred())
 
 				// Simulate modification - the plugin should be disabled and unloaded
-				manager.processPluginEvent("test-metadata-agent")
+				manager.processPluginEvent(GinkgoT().Context(), "test-metadata-agent")
 
 				// Should be unloaded
 				Expect(manager.PluginNames(string(CapabilityMetadataAgent))).ToNot(ContainElement("test-metadata-agent"))
 
 				// But still in DB (just disabled)
-				plugin, err = repo.Get("test-metadata-agent")
+				plugin, err = repo.Get(ctx, "test-metadata-agent")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(plugin.Enabled).To(BeFalse())
 			})
@@ -105,20 +102,20 @@ var _ = Describe("Plugin Watcher", func() {
 				copyTestPlugin()
 
 				// First add and enable the plugin
-				manager.processPluginEvent("test-metadata-agent")
+				manager.processPluginEvent(GinkgoT().Context(), "test-metadata-agent")
 				err := manager.EnablePlugin(ctx, "test-metadata-agent")
 				Expect(err).ToNot(HaveOccurred())
 
 				// Remove the file - plugin should be unloaded and removed from DB
 				_ = os.Remove(filepath.Join(tmpDir, "test-metadata-agent"+PackageExtension))
-				manager.processPluginEvent("test-metadata-agent")
+				manager.processPluginEvent(GinkgoT().Context(), "test-metadata-agent")
 
 				// Should be unloaded
 				Expect(manager.PluginNames(string(CapabilityMetadataAgent))).ToNot(ContainElement("test-metadata-agent"))
 
 				// And removed from DB
-				repo := manager.ds.Plugin(ctx)
-				_, err = repo.Get("test-metadata-agent")
+				repo := manager.ds.Plugin()
+				_, err = repo.Get(ctx, "test-metadata-agent")
 				Expect(err).To(HaveOccurred())
 			})
 		})
@@ -130,18 +127,13 @@ var _ = Describe("Plugin Watcher", func() {
 			})
 
 			It("starts file watcher when AutoReload is enabled", func() {
-				_ = manager.Stop()
+				_ = manager.Stop(ctx)
 
-				conf.Server.Plugins.AutoReload = true
-
-				// Set up a mock DataStore for the auto-reload manager
-				mockPluginRepo := tests.CreateMockPluginRepo()
-				mockPluginRepo.Permitted = true
-				dataStore := &tests.MockDataStore{MockedPlugin: mockPluginRepo}
+				conf.Update(func(c *conf.Options) { c.Plugins.AutoReload = true })
 
 				autoReloadManager := &Manager{
 					plugins:        make(map[string]*plugin),
-					ds:             dataStore,
+					ds:             newTestDataStore(),
 					subsonicRouter: http.NotFoundHandler(),
 				}
 				err := autoReloadManager.Start(ctx)

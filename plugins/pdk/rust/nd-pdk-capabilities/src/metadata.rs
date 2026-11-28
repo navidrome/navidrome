@@ -24,6 +24,11 @@ pub type ArtistRef = nd_pdk_types::ArtistRef;
 
 #[deprecated(note = "use nd_pdk::types::SongRef")]
 pub type SongRef = nd_pdk_types::SongRef;
+/// MetadataAgentError represents an error type for metadata agent operations.
+pub type MetadataAgentError = &'static str;
+/// MetadataAgentErrorRetryLater indicates the provider is throttling; retry later.
+/// Append ":<seconds>" inside the parentheses to request a specific delay.
+pub const METADATA_AGENT_ERROR_RETRY_LATER: MetadataAgentError = "agent(retry_later)";
 /// AlbumImagesResponse is the response for GetAlbumImages.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -175,6 +180,10 @@ pub struct SimilarSongsByAlbumRequest {
     /// Count is the maximum number of similar songs to return.
     #[serde(default)]
     pub count: i32,
+    /// Username is the user who requested similar songs. Empty when there is no user, or the plugin
+    /// lacks the users permission or access to that user.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub username: String,
 }
 /// SimilarSongsByArtistRequest is the request for GetSimilarSongsByArtist.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -192,6 +201,10 @@ pub struct SimilarSongsByArtistRequest {
     /// Count is the maximum number of similar songs to return.
     #[serde(default)]
     pub count: i32,
+    /// Username is the user who requested similar songs. Empty when there is no user, or the plugin
+    /// lacks the users permission or access to that user.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub username: String,
 }
 /// SimilarSongsByTrackRequest is the request for GetSimilarSongsByTrack.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -212,6 +225,10 @@ pub struct SimilarSongsByTrackRequest {
     /// Count is the maximum number of similar songs to return.
     #[serde(default)]
     pub count: i32,
+    /// Username is the user who requested similar songs. Empty when there is no user, or the plugin
+    /// lacks the users permission or access to that user.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub username: String,
 }
 /// SimilarSongsResponse is the response for GetSimilarSongsBy* functions.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -18,6 +18,18 @@ type ArtistRef = types.ArtistRef
 // Deprecated: use types.SongRef.
 type SongRef = types.SongRef
 
+// MetadataAgentError represents an error type for metadata agent operations.
+type MetadataAgentError string
+
+const (
+	// MetadataAgentErrorRetryLater indicates the provider is throttling; retry later.
+	// Append ":<seconds>" inside the parentheses to request a specific delay.
+	MetadataAgentErrorRetryLater MetadataAgentError = "agent(retry_later)"
+)
+
+// Error implements the error interface for MetadataAgentError.
+func (e MetadataAgentError) Error() string { return string(e) }
+
 // AlbumImagesResponse is the response for GetAlbumImages.
 type AlbumImagesResponse struct {
 	// Images is the list of album images.
@@ -126,6 +138,9 @@ type SimilarSongsByAlbumRequest struct {
 	MBID string `json:"mbid,omitempty"`
 	// Count is the maximum number of similar songs to return.
 	Count int32 `json:"count"`
+	// Username is the user who requested similar songs. Empty when there is no user, or the plugin
+	// lacks the users permission or access to that user.
+	Username string `json:"username,omitempty"`
 }
 
 // SimilarSongsByArtistRequest is the request for GetSimilarSongsByArtist.
@@ -138,6 +153,9 @@ type SimilarSongsByArtistRequest struct {
 	MBID string `json:"mbid,omitempty"`
 	// Count is the maximum number of similar songs to return.
 	Count int32 `json:"count"`
+	// Username is the user who requested similar songs. Empty when there is no user, or the plugin
+	// lacks the users permission or access to that user.
+	Username string `json:"username,omitempty"`
 }
 
 // SimilarSongsByTrackRequest is the request for GetSimilarSongsByTrack.
@@ -152,6 +170,9 @@ type SimilarSongsByTrackRequest struct {
 	MBID string `json:"mbid,omitempty"`
 	// Count is the maximum number of similar songs to return.
 	Count int32 `json:"count"`
+	// Username is the user who requested similar songs. Empty when there is no user, or the plugin
+	// lacks the users permission or access to that user.
+	Username string `json:"username,omitempty"`
 }
 
 // SimilarSongsResponse is the response for GetSimilarSongsBy* functions.
@@ -186,6 +207,9 @@ type TopSongsResponse struct {
 //
 // Plugins implementing this capability can choose which methods to implement.
 // Each method is optional - plugins only need to provide the functionality they support.
+//
+// To say "no data for this item", return a nil response and a nil error. Return an error only when
+// the plugin itself failed, because Navidrome retries failed calls with backoff.
 type Metadata interface{}
 
 // ArtistMBIDProvider provides the GetArtistMBID function.

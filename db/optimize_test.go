@@ -19,44 +19,44 @@ var _ = Describe("Optimize", func() {
 	)
 
 	BeforeEach(func() {
-		ctx = context.Background()
+		ctx = GinkgoT().Context()
 		now = time.Date(2026, time.July, 9, 12, 0, 0, 0, time.UTC)
 		var err error
 		database, err = sql.Open(db.Dialect, "file::memory:")
 		Expect(err).ToNot(HaveOccurred())
 		DeferCleanup(database.Close)
 
-		_, err = database.Exec(`create table property(
+		_, err = database.ExecContext(ctx, `create table property(
 			id varchar(255) primary key,
 			value varchar(255) not null default ''
 		)`)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = database.Exec("create table analyze_probe(id integer primary key, flag int)")
+		_, err = database.ExecContext(ctx, "create table analyze_probe(id integer primary key, flag int)")
 		Expect(err).ToNot(HaveOccurred())
-		_, err = database.Exec(`insert into analyze_probe(flag)
+		_, err = database.ExecContext(ctx, `insert into analyze_probe(flag)
 			with recursive s(x) as (select 1 union all select x+1 from s where x < 3000)
 			select 0 from s`)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = database.Exec("create index probe_flag on analyze_probe(flag)")
+		_, err = database.ExecContext(ctx, "create index probe_flag on analyze_probe(flag)")
 		Expect(err).ToNot(HaveOccurred())
-		_, err = database.Exec("analyze")
+		_, err = database.ExecContext(ctx, "analyze")
 		Expect(err).ToNot(HaveOccurred())
 	})
 
 	putProperty := func(key, value string) {
-		_, err := database.Exec(`insert into property(id, value) values(?, ?)
+		_, err := database.ExecContext(ctx, `insert into property(id, value) values(?, ?)
 			on conflict(id) do update set value=excluded.value`, key, value)
 		Expect(err).ToNot(HaveOccurred())
 	}
 
 	getProperty := func(key string) string {
 		var value string
-		Expect(database.QueryRow("select value from property where id=?", key).Scan(&value)).To(Succeed())
+		Expect(database.QueryRowContext(ctx, "select value from property where id=?", key).Scan(&value)).To(Succeed())
 		return value
 	}
 
 	poisonStats := func() {
-		_, err := database.Exec("update sqlite_stat1 set stat='3000 50' where idx='probe_flag'")
+		_, err := database.ExecContext(ctx, "update sqlite_stat1 set stat='3000 50' where idx='probe_flag'")
 		Expect(err).ToNot(HaveOccurred())
 	}
 
@@ -67,12 +67,49 @@ var _ = Describe("Optimize", func() {
 		Expect(db.OptimizeDBAt(ctx, database, now)).To(Succeed())
 
 		var stat string
-		err := database.QueryRow("select stat from sqlite_stat1 where idx='probe_flag'").Scan(&stat)
+		err := database.QueryRowContext(ctx, "select stat from sqlite_stat1 where idx='probe_flag'").Scan(&stat)
 		Expect(err).ToNot(HaveOccurred())
 		// A full ANALYZE sees all 3000 rows share one value: avg rows per key = row count.
 		Expect(stat).To(Equal("3000 3000"))
 		Expect(getProperty(consts.LastDBAnalyzeAtKey)).To(Equal(now.Format(time.RFC3339Nano)))
 		Expect(getProperty(consts.DBAnalyzePendingKey)).To(Equal("0"))
+	})
+
+	It("produces the same statistics as a single full ANALYZE", func() {
+		putProperty(consts.DBAnalyzePendingKey, "1")
+		for _, stmt := range []string{
+			"create table unindexed(id integer primary key, v int)",
+			"insert into unindexed(v) select flag from analyze_probe",
+			"create table no_rowid(k text primary key, v int) without rowid",
+			"insert into no_rowid select 'k' || id, id % 7 from analyze_probe",
+			"create index no_rowid_v on no_rowid(v)",
+			"create table partial_only(id integer primary key, v int)",
+			"insert into partial_only(v) select id % 5 from analyze_probe",
+			"create index partial_only_v on partial_only(v) where v = 1",
+			"analyze",
+		} {
+			_, err := database.ExecContext(ctx, stmt)
+			Expect(err).ToNot(HaveOccurred())
+		}
+		statRows := func() []string {
+			rows, err := database.QueryContext(ctx, "select tbl || '|' || coalesce(idx, '') || '|' || stat from sqlite_stat1 order by 1")
+			Expect(err).ToNot(HaveOccurred())
+			defer rows.Close()
+			var res []string
+			for rows.Next() {
+				var s string
+				Expect(rows.Scan(&s)).To(Succeed())
+				res = append(res, s)
+			}
+			return res
+		}
+		fullAnalyze := statRows()
+		_, err := database.ExecContext(ctx, "delete from sqlite_stat1")
+		Expect(err).ToNot(HaveOccurred())
+
+		Expect(db.OptimizeDBAt(ctx, database, now)).To(Succeed())
+
+		Expect(statRows()).To(Equal(fullAnalyze))
 	})
 
 	It("runs when no previous analysis was recorded", func() {
@@ -94,7 +131,7 @@ var _ = Describe("Optimize", func() {
 		Expect(getProperty(consts.LastDBAnalyzeAtKey)).To(Equal(lastAnalyze.Format(time.RFC3339Nano)))
 
 		var stat string
-		Expect(database.QueryRow("select stat from sqlite_stat1 where idx='probe_flag'").Scan(&stat)).To(Succeed())
+		Expect(database.QueryRowContext(ctx, "select stat from sqlite_stat1 where idx='probe_flag'").Scan(&stat)).To(Succeed())
 		Expect(stat).To(Equal("3000 50"))
 	})
 

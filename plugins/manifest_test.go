@@ -158,6 +158,18 @@ var _ = Describe("Manifest", func() {
 			Expect(err.Error()).To(ContainSubstring("subsonicapi"))
 			Expect(err.Error()).To(ContainSubstring("users"))
 		})
+
+		It("reads taskqueue.maxTaskDuration and defaults it to 30", func() {
+			m, err := ParseManifest([]byte(`{"name":"t","author":"a","version":"1.0.0",
+				"permissions":{"taskqueue":{"maxTaskDuration":600}}}`))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(m.Permissions.Taskqueue.MaxTaskDuration).To(Equal(600))
+
+			m, err = ParseManifest([]byte(`{"name":"t","author":"a","version":"1.0.0",
+				"permissions":{"taskqueue":{}}}`))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(m.Permissions.Taskqueue.MaxTaskDuration).To(Equal(30))
+		})
 	})
 
 	Describe("Validate", func() {
@@ -220,6 +232,36 @@ var _ = Describe("Manifest", func() {
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("matcher"))
 			Expect(err.Error()).To(ContainSubstring("library"))
+		})
+
+		It("validates manifest with scrobbleRetriever and users permissions", func() {
+			m := &Manifest{
+				Name:    "Test",
+				Author:  "Author",
+				Version: "1.0.0",
+				Permissions: &Permissions{
+					ScrobbleRetriever: &ScrobbleRetrieverPermission{},
+					Users:             &UsersPermission{},
+				},
+			}
+
+			err := m.Validate()
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("returns error when scrobbleRetriever without users permission", func() {
+			m := &Manifest{
+				Name:    "Test",
+				Author:  "Author",
+				Version: "1.0.0",
+				Permissions: &Permissions{
+					ScrobbleRetriever: &ScrobbleRetrieverPermission{},
+				},
+			}
+
+			err := m.Validate()
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("scrobbleRetriever"))
 		})
 
 		It("validates manifest without subsonicapi", func() {

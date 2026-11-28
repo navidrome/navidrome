@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -244,7 +244,7 @@ func runPluginInfo(ctx context.Context, arg string) {
 	}
 	requirePluginsEnabled(ctx)
 	ds, ctx := getAdminContext(ctx)
-	p, err := ds.Plugin(ctx).Get(arg)
+	p, err := ds.Plugin().Get(ctx, arg)
 	if err != nil {
 		log.Fatal(ctx, "Plugin not found", "id", arg, err)
 	}
@@ -265,7 +265,7 @@ func runPluginValidate(ctx context.Context, arg string) {
 	}
 	requirePluginsEnabled(ctx)
 	ds, ctx := getAdminContext(ctx)
-	p, err := ds.Plugin(ctx).Get(arg)
+	p, err := ds.Plugin().Get(ctx, arg)
 	if err != nil {
 		log.Fatal(ctx, "Plugin not found", "id", arg, err)
 	}
@@ -308,13 +308,13 @@ func formatPluginList(list model.Plugins, format string) (string, error) {
 		_ = w.Write([]string{"id", "name", "version", "enabled", "last error"})
 		for _, p := range list {
 			name, version := manifestSummary(p)
-			_ = w.Write([]string{p.ID, name, version, fmt.Sprintf("%t", p.Enabled), p.LastError})
+			_ = w.Write([]string{p.ID, name, version, strconv.FormatBool(p.Enabled), p.LastError})
 		}
 		w.Flush()
 		return sb.String(), w.Error()
 	case "table":
 		var sb strings.Builder
-		w := tabwriter.NewWriter(&sb, 0, 4, 2, ' ', 0)
+		w := newTabWriter(&sb)
 		fmt.Fprintln(w, "ID\tNAME\tVERSION\tENABLED\tLAST ERROR")
 		for _, p := range list {
 			name, version := manifestSummary(p)
@@ -330,7 +330,7 @@ func formatPluginList(list model.Plugins, format string) (string, error) {
 func runPluginList(ctx context.Context) {
 	requirePluginsEnabled(ctx)
 	ds, ctx := getAdminContext(ctx)
-	list, err := ds.Plugin(ctx).GetAll()
+	list, err := ds.Plugin().GetAll(ctx)
 	if err != nil {
 		log.Fatal(ctx, "Failed to list plugins", err)
 	}
@@ -344,7 +344,7 @@ func runPluginList(ctx context.Context) {
 // requirePluginsEnabled gates DB/manager-backed commands; off-disk .ndp
 // inspection deliberately skips this so it works without a configured server.
 func requirePluginsEnabled(ctx context.Context) {
-	if !conf.Server.Plugins.Enabled {
+	if !conf.Server().Plugins.Enabled {
 		log.Fatal(ctx, "Plugin system is disabled (set Plugins.Enabled to use this command)")
 	}
 }
@@ -373,7 +373,7 @@ var pluginEditCmd = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 		requirePluginsEnabled(cmd.Context())
 		ds, ctx := getAdminContext(cmd.Context())
-		cur, err := ds.Plugin(ctx).Get(args[0])
+		cur, err := ds.Plugin().Get(ctx, args[0])
 		if err != nil {
 			log.Fatal(ctx, "Plugin not found", "id", args[0], err)
 		}
@@ -441,7 +441,7 @@ func readConfigFile(ctx context.Context, path string) string {
 func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
 	if opts.config == nil && opts.users == nil && opts.allUsers == nil &&
 		opts.libraries == nil && opts.allLibraries == nil && opts.writeAccess == nil {
-		return fmt.Errorf("nothing to update: provide at least one of --config/--users/--libraries/--write-access")
+		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access")
 	}
 	id := cur.ID
 	if opts.config != nil {
@@ -500,18 +500,18 @@ func usersToJSON(value string) (string, error) {
 	}
 	if strings.HasPrefix(strings.TrimSpace(value), "[") {
 		if !json.Valid([]byte(value)) {
-			return "", fmt.Errorf("invalid JSON in --users")
+			return "", errors.New("invalid JSON in --users")
 		}
 		return value, nil
 	}
 	var names []string
-	for _, u := range strings.Split(value, ",") {
+	for u := range strings.SplitSeq(value, ",") {
 		if u = strings.TrimSpace(u); u != "" {
 			names = append(names, u)
 		}
 	}
-	b, _ := json.Marshal(names)
-	return string(b), nil
+	b, err := json.Marshal(names)
+	return string(b), err
 }
 
 // librariesToJSON accepts either a JSON array (starts with '[') or a
@@ -522,12 +522,12 @@ func librariesToJSON(value string) (string, error) {
 	}
 	if strings.HasPrefix(strings.TrimSpace(value), "[") {
 		if !json.Valid([]byte(value)) {
-			return "", fmt.Errorf("invalid JSON in --libraries")
+			return "", errors.New("invalid JSON in --libraries")
 		}
 		return value, nil
 	}
 	ids := []int{}
-	for _, l := range strings.Split(value, ",") {
+	for l := range strings.SplitSeq(value, ",") {
 		if l = strings.TrimSpace(l); l != "" {
 			id, err := strconv.Atoi(l)
 			if err != nil {
@@ -536,8 +536,8 @@ func librariesToJSON(value string) (string, error) {
 			ids = append(ids, id)
 		}
 	}
-	b, _ := json.Marshal(ids)
-	return string(b), nil
+	b, err := json.Marshal(ids)
+	return string(b), err
 }
 
 var pluginRescanCmd = &cobra.Command{
