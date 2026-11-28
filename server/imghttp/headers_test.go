@@ -170,7 +170,7 @@ var _ = Describe("WriteImage", func() {
 
 		write(f)
 
-		Expect(w.Header().Get("Content-Length")).To(Equal(strconv.Itoa(len(data))))
+		Expect(w.Result().Header.Get("Content-Length")).To(Equal(strconv.Itoa(len(data))))
 		Expect(w.Body.Bytes()).To(Equal(data))
 	})
 
@@ -180,7 +180,7 @@ var _ = Describe("WriteImage", func() {
 
 		write(f)
 
-		Expect(w.Header().Get("Content-Length")).To(Equal("2"))
+		Expect(w.Result().Header.Get("Content-Length")).To(Equal("2"))
 		Expect(w.Body.String()).To(Equal("PH"))
 	})
 
@@ -190,14 +190,14 @@ var _ = Describe("WriteImage", func() {
 
 		write(&cache.CachedStream{Reader: sr, Seeker: sr, Cached: true})
 
-		Expect(w.Header().Get("Content-Length")).To(Equal(strconv.Itoa(len(data))))
+		Expect(w.Result().Header.Get("Content-Length")).To(Equal(strconv.Itoa(len(data))))
 		Expect(w.Body.Bytes()).To(Equal(data))
 	})
 
 	It("buffers a small image of unknown size to send its Content-Length", func() {
 		write(io.NopCloser(strings.NewReader("IMG")))
 
-		Expect(w.Header().Get("Content-Length")).To(Equal("3"))
+		Expect(w.Result().Header.Get("Content-Length")).To(Equal("3"))
 		Expect(w.Body.String()).To(Equal("IMG"))
 	})
 
@@ -206,7 +206,7 @@ var _ = Describe("WriteImage", func() {
 
 		write(io.NopCloser(bytes.NewReader(data)))
 
-		Expect(w.Header().Get("Content-Length")).To(BeEmpty())
+		Expect(w.Result().Header.Get("Content-Length")).To(BeEmpty())
 		Expect(w.Body.Bytes()).To(Equal(data))
 	})
 
