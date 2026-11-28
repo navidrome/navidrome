@@ -2,6 +2,7 @@ package imghttp_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"io/fs"
 	"net/http"
@@ -53,6 +54,11 @@ func unvalidated() *artwork.Image {
 }
 
 var _ = Describe("WriteImageHeaders", func() {
+	var ctx context.Context
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
 	type testCase struct {
 		img           *artwork.Image
 		requestedHash string
@@ -66,7 +72,7 @@ var _ = Describe("WriteImageHeaders", func() {
 	DescribeTable("applies the artwork caching contract",
 		func(c testCase) {
 			w := httptest.NewRecorder()
-			r := httptest.NewRequest(http.MethodGet, "/img", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil)
 			if c.ifNoneMatch != "" {
 				r.Header.Set("If-None-Match", c.ifNoneMatch)
 			}
@@ -141,9 +147,11 @@ func (f failingFile) Stat() (fs.FileInfo, error) { return f.info, nil }
 func (failingFile) Close() error { return nil }
 
 var _ = Describe("WriteImage", func() {
+	var ctx context.Context
 	var w *httptest.ResponseRecorder
 
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		w = httptest.NewRecorder()
 	})
 
@@ -218,7 +226,7 @@ var _ = Describe("WriteImage", func() {
 	It("writes nothing and withdraws the caching headers when an unknown-size image cannot be read", func() {
 		img := found()
 		img.ReadCloser = io.NopCloser(failingReader{})
-		Expect(imghttp.WriteImageHeaders(w, httptest.NewRequest(http.MethodGet, "/img", nil), img, testHash)).To(BeFalse())
+		Expect(imghttp.WriteImageHeaders(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil), img, testHash)).To(BeFalse())
 
 		n, err := imghttp.WriteImage(w, img)
 
@@ -232,7 +240,7 @@ var _ = Describe("WriteImage", func() {
 		Expect(err).ToNot(HaveOccurred())
 		img := found()
 		img.ReadCloser = failingFile{info: info}
-		Expect(imghttp.WriteImageHeaders(w, httptest.NewRequest(http.MethodGet, "/img", nil), img, testHash)).To(BeFalse())
+		Expect(imghttp.WriteImageHeaders(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil), img, testHash)).To(BeFalse())
 
 		n, err := imghttp.WriteImage(w, img)
 

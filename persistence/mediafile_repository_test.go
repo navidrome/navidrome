@@ -97,7 +97,7 @@ var _ = Describe("MediaRepository", func() {
 	It("gets mediafile from the DB", func() {
 		actual, err := mr.Get(ctx, "1004")
 		Expect(err).ToNot(HaveOccurred())
-		actual.CreatedAt = time.Time{}
+		actual.CreatedAt, actual.AddedAt = time.Time{}, time.Time{}
 		Expect(actual).To(Equal(&songAntenna))
 	})
 
@@ -686,6 +686,14 @@ var _ = Describe("MediaRepository", func() {
 					Expect(results[1].Title).To(Equal("Old Song"))    // born 2021
 					Expect(results[2].Title).To(Equal("New Song"))    // born 2020
 				})
+
+				It("fills AddedAt with the birth time the sort uses", func() {
+					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByBirth })
+					mf, err := NewMediaFileRepository(GetDBXBuilder()).Get(ctx, testMediaFiles[2].ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(mf.AddedAt).To(BeTemporally("==", mf.BirthTime))
+					Expect(mf.AddedAt).ToNot(BeTemporally("==", mf.CreatedAt))
+				})
 			})
 
 			It("breaks ties deterministically when files share the same created_at", func() {
@@ -1265,9 +1273,9 @@ var _ = Describe("MediaRepository", func() {
 			tx, err := conn.BeginTx(adminCtx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			// The schema, and so the loaded stats, are shared by every connection to the in-memory DB
-			DeferCleanup(func() {
+			DeferCleanup(func(ctx context.Context) {
 				Expect(tx.Rollback()).To(Succeed())
-				_, err := conn.Exec("ANALYZE sqlite_schema")
+				_, err := conn.ExecContext(ctx, "ANALYZE sqlite_schema")
 				Expect(err).ToNot(HaveOccurred())
 			})
 			for _, stmt := range []string{
@@ -1276,7 +1284,7 @@ var _ = Describe("MediaRepository", func() {
 				"INSERT INTO sqlite_stat1 VALUES ('media_file', 'media_file_title', '40000 2'), ('media_file', 'media_file_mbz_release_track_id', '40000 1'), ('media_file', 'media_file_created_at', '40000 1')",
 				"ANALYZE sqlite_schema",
 			} {
-				_, err := tx.Exec(stmt)
+				_, err := tx.ExecContext(adminCtx, stmt)
 				Expect(err).ToNot(HaveOccurred(), stmt)
 			}
 

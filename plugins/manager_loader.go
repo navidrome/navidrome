@@ -28,18 +28,6 @@ type serviceContext struct {
 	libraries   libraryAccess
 }
 
-// baseCtx returns the manager's lifecycle context, for host services that
-// outlive the plugin call that created them. It falls back to
-// context.Background() when the manager was never started, which is the case
-// for CLI commands (e.g. `navidrome plugin enable`) that load plugins without
-// calling Start.
-func (c *serviceContext) baseCtx() context.Context {
-	if c.manager.ctx == nil {
-		return context.Background()
-	}
-	return c.manager.ctx
-}
-
 // hostServiceEntry defines a host service for table-driven registration.
 type hostServiceEntry struct {
 	name          string
@@ -79,7 +67,7 @@ var hostServices = []hostServiceEntry{
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Websocket != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
 			perm := ctx.permissions.Websocket
-			service := newWebSocketService(ctx.baseCtx(), ctx.pluginName, ctx.manager, perm)
+			service := newWebSocketService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.manager, perm)
 			return host.RegisterWebSocketHostFunctions(service), service, nil
 		},
 	},
@@ -113,7 +101,7 @@ var hostServices = []hostServiceEntry{
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Kvstore != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
 			perm := ctx.permissions.Kvstore
-			service, err := newKVStoreService(ctx.baseCtx(), ctx.pluginName, perm)
+			service, err := newKVStoreService(ctx.manager.lifecycleCtx(), ctx.pluginName, perm)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -159,7 +147,7 @@ var hostServices = []hostServiceEntry{
 			if perm.MaxConcurrency > 0 {
 				maxConcurrency = int32(perm.MaxConcurrency)
 			}
-			service, err := newTaskQueueService(ctx.baseCtx(), ctx.pluginName, ctx.manager, maxConcurrency)
+			service, err := newTaskQueueService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.manager, maxConcurrency)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -290,8 +278,7 @@ func (m *Manager) loadEnabledPlugins(ctx context.Context) error {
 // loadPluginWithConfig loads a plugin with configuration from DB.
 // The p.Path should point to an .ndp package file.
 func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
-	// NewContext falls back to context.Background() when m.ctx is nil (unstarted manager)
-	ctx := log.NewContext(m.ctx, "plugin", p.ID)
+	ctx := log.NewContext(m.lifecycleCtx(), "plugin", p.ID)
 
 	if m.stopped.Load() {
 		return errors.New("manager is stopped")
@@ -368,8 +355,8 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 		fsConfig = buildFSConfig(mounts)
 	}
 
-	// Build host functions based on permissions from manifest
-	var hostFunctions []extism.HostFunction
+	// Stream functions are for every plugin; the rest depend on manifest permissions
+	hostFunctions := streamHostFunctions()
 	var closers []io.Closer
 	loaded := false
 	// On success the closers are owned by the registered plugin; on any
@@ -433,18 +420,20 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 		return fmt.Errorf("manifest validation: %w", err)
 	}
 
+	streams := newStreamTable()
 	loadedPlugin := &plugin{
 		name:         p.ID,
 		path:         p.Path,
 		manifest:     pkg.Manifest,
 		compiled:     compiled,
 		capabilities: capabilities,
-		closers:      closers,
+		closers:      append(closers, streams),
 		metrics:      m.metrics,
 		users:        users,
 		libraries:    libraries,
 		fsConfig:     fsConfig,
 		lyricsSem:    make(chan struct{}, maxConcurrentLyricsCalls),
+		streams:      streams,
 	}
 	m.mu.Lock()
 	m.plugins[p.ID] = loadedPlugin
@@ -496,12 +485,18 @@ func parsePluginConfig(configJSON string) (map[string]string, error) {
 	return pluginConfig, nil
 }
 
+// extismMaxMemoryPages caps each plugin memory in 64 KiB pages; 0 means no cap. Tests lower it.
+var extismMaxMemoryPages uint32
+
 // buildExtismManifest describes the plugin to extism. It must never set AllowedPaths (extism would replace our
 // jailed FSConfig) nor AllowedHosts (extism's http_request has no SSRF guard; plugins must use host.HTTPSend).
 func buildExtismManifest(pkg *ndpPackage, pluginConfig map[string]string) extism.Manifest {
-	return extism.Manifest{
-		Wasm:    []extism.Wasm{extism.WasmData{Data: pkg.WasmBytes, Name: "main"}},
-		Config:  pluginConfig,
-		Timeout: uint64(defaultTimeout.Milliseconds()),
+	m := extism.Manifest{
+		Wasm:   []extism.Wasm{extism.WasmData{Data: pkg.WasmBytes, Name: "main"}},
+		Config: pluginConfig,
 	}
+	if extismMaxMemoryPages > 0 {
+		m.Memory = &extism.ManifestMemory{MaxPages: extismMaxMemoryPages}
+	}
+	return m
 }

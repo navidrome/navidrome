@@ -65,6 +65,17 @@ var _ = Describe("Uploader", func() {
 			Expect(newPath).To(BeAnExistingFile())
 		})
 
+		It("refuses an id that would put the file outside the artwork folder", func() {
+			oldFile := filepath.Join(tmpDir, "artwork", "radio", "rd-1_old.png")
+			Expect(os.MkdirAll(filepath.Dir(oldFile), 0755)).To(Succeed())
+			Expect(os.WriteFile(oldFile, []byte("old"), 0600)).To(Succeed())
+
+			_, err := svc.SetImage(ctx, consts.EntityRadio, "../../evil", "", oldFile, strings.NewReader("data"), ".png")
+			Expect(err).To(HaveOccurred())
+			Expect(filepath.Join(tmpDir, "evil.png")).ToNot(BeAnExistingFile())
+			Expect(oldFile).To(BeAnExistingFile())
+		})
+
 		It("ignores missing old file without error", func() {
 			reader := strings.NewReader("data")
 			_, err := svc.SetImage(ctx, consts.EntityArtist, "ar-1", "Name", "/nonexistent/path.jpg", reader, ".jpg")
