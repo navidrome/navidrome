@@ -496,7 +496,7 @@ func (p *phaseFolders) persistAlbum(repo model.AlbumRepository, a *model.Album, 
 	log.Trace(p.ctx, "Reassigning album annotations", "from", prevID, "to", a.ID, "album", a.Name)
 	if err := repo.ReassignAnnotation(p.ctx, prevID, a.ID); err != nil {
 		log.Warn(p.ctx, "Scanner: Could not reassign annotations", "from", prevID, "to", a.ID, "album", a.Name, err)
-		p.state.sendWarning(fmt.Sprintf("Could not reassign annotations from %s to %s ('%s'): %v", prevID, a.ID, a.Name, err))
+		p.state.sendWarning(fmt.Sprintf("Could not reassign annotations from %s to %s (%q): %v", prevID, a.ID, a.Name, err))
 	}
 
 	// Keep the recently-added timestamps from the previous instance of the album
@@ -504,7 +504,7 @@ func (p *phaseFolders) persistAlbum(repo model.AlbumRepository, a *model.Album, 
 		// Silently ignore when the previous album is not found
 		if !errors.Is(err, model.ErrNotFound) {
 			log.Warn(p.ctx, "Scanner: Could not copy fields", "from", prevID, "to", a.ID, "album", a.Name, err)
-			p.state.sendWarning(fmt.Sprintf("Could not copy fields from %s to %s ('%s'): %v", prevID, a.ID, a.Name, err))
+			p.state.sendWarning(fmt.Sprintf("Could not copy fields from %s to %s (%q): %v", prevID, a.ID, a.Name, err))
 		}
 	}
 	// Don't keep track of this mapping anymore

@@ -443,7 +443,7 @@ func runUserList(ctx context.Context) {
 				user.UpdatedAt.Format(time.RFC3339Nano),
 				lastAccess,
 				lastLogin,
-				fmt.Sprintf("'%s'", strings.Join(paths, "|")),
+				fmt.Sprintf("'%s'", strings.Join(paths, "|")), //nolint:sqlquote // CSV output, not SQL
 			})
 		}
 		w.Flush()

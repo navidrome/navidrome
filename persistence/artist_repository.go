@@ -744,9 +744,10 @@ func (r *artistRepository) sortMappingsForRole(options ...rest.QueryOptions) map
 		}
 	}
 	mappings := maps.Clone(r.sortMappings)
-	mappings["song_count"] = "sum(stats->>'" + role + "'->>'m')"
-	mappings["album_count"] = "sum(stats->>'" + role + "'->>'a')"
-	mappings["size"] = "sum(stats->>'" + role + "'->>'s')"
+	stats := "stats->>'" + role + "'" //nolint:sqlquote // ORDER BY takes no args; sanitizeArtistStatsRole allowlists role
+	mappings["song_count"] = "sum(" + stats + "->>'m')"
+	mappings["album_count"] = "sum(" + stats + "->>'a')"
+	mappings["size"] = "sum(" + stats + "->>'s')"
 	return mappings
 }
 

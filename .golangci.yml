@@ -33,6 +33,7 @@ linters:
     - nolintlint
     - perfsprint
     - rowserrcheck
+    - sqlquote
     - staticcheck
     - thelper
     - unconvert
@@ -44,6 +45,9 @@ linters:
       ctxvariant:
         type: module
         description: Reports calls to F when a FContext or FWithContext sibling takes the same parameters after a leading ctx, and known ctx-less stdlib calls
+      sqlquote:
+        type: module
+        description: Reports non-constant values concatenated or formatted between SQL single quotes; bind them as ? arguments
     depguard:
       rules:
         api-subsonic:
@@ -200,6 +204,7 @@ linters:
       - path: _test\.go
         linters:
           - containedctx
+          - sqlquote
       # log calls take ctx as their first `any` argument, which contextcheck cannot follow
       - linters:
           - contextcheck

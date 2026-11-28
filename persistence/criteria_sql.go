@@ -902,9 +902,9 @@ func sortExpr(sortField string) (string, bool) {
 	var mapped string
 	switch {
 	case info.IsTag:
-		mapped = "COALESCE(json_extract(media_file.tags, '$." + info.Name() + "[0].value'), '')"
+		mapped = "COALESCE(json_extract(media_file.tags, '$." + info.Name() + "[0].value'), '')" //nolint:sqlquote // ORDER BY takes no args; LookupField only returns registered fields
 	case info.IsRole:
-		mapped = "COALESCE(json_extract(media_file.participants, '$." + info.Name() + "[0].name'), '')"
+		mapped = "COALESCE(json_extract(media_file.participants, '$." + info.Name() + "[0].name'), '')" //nolint:sqlquote // ORDER BY takes no args; LookupField only returns registered fields
 	default:
 		field, ok := smartPlaylistFieldFor(info.Name())
 		if !ok || field.expr == "" {
