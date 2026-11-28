@@ -176,6 +176,7 @@ var _ = Describe("WriteImage", func() {
 		Expect(os.WriteFile(path, data, 0600)).To(Succeed())
 		f, err := os.Open(path)
 		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(f.Close)
 
 		n, err := imghttp.WriteImage(w, &artwork.Image{ReadCloser: f})
 
