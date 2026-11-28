@@ -150,6 +150,76 @@ var _ = Describe("RadioRepository", func() {
 				Expect(item.StreamUrl).To(Equal(radio.StreamUrl))
 				Expect(item.HomePageUrl).To(Equal(radio.HomePageUrl))
 			})
+
+			Context("when the client sends an uploaded image", func() {
+				var radio model.Radio
+				planted := model.Radio{Name: "Renamed", StreamUrl: "https://example.com/new", UploadedImage: "../../navidrome.db"}
+
+				BeforeEach(func() {
+					radio = radioWithHomePage
+					radio.UploadedImage = "cover.png"
+					Expect(repo.Put(ctx, &radio)).To(Succeed())
+				})
+
+				It("ignores it when listed with other columns", func() {
+					Expect(repo.Update(ctx, radio.ID, planted, "name", "uploadedImage")).To(Succeed())
+
+					item, err := repo.Get(ctx, radio.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(item.Name).To(Equal("Renamed"))
+					Expect(item.UploadedImage).To(Equal("cover.png"))
+				})
+
+				It("changes nothing when it is the only column", func() {
+					Expect(repo.Update(ctx, radio.ID, planted, "uploadedImage")).To(Succeed())
+
+					item, err := repo.Get(ctx, radio.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(item.Name).To(Equal(radio.Name))
+					Expect(item.UploadedImage).To(Equal("cover.png"))
+				})
+
+				It("ignores it when no columns are listed", func() {
+					Expect(repo.Update(ctx, radio.ID, planted)).To(Succeed())
+
+					item, err := repo.Get(ctx, radio.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(item.Name).To(Equal("Renamed"))
+					Expect(item.StreamUrl).To(Equal("https://example.com/new"))
+					Expect(item.UploadedImage).To(Equal("cover.png"))
+				})
+
+				It("does not store it when the update creates a new radio", func() {
+					Expect(repo.Update(ctx, "new-radio-id", planted, "name", "streamUrl", "uploadedImage")).To(Succeed())
+
+					item, err := repo.Get(ctx, "new-radio-id")
+					Expect(err).ToNot(HaveOccurred())
+					Expect(item.Name).To(Equal("Renamed"))
+					Expect(item.UploadedImage).To(BeEmpty())
+				})
+			})
+		})
+
+		Describe("Save", func() {
+			It("creates a new radio without the client's id or uploaded image", func() {
+				id, err := repo.Save(ctx, &model.Radio{
+					ID:            radioWithHomePage.ID,
+					Name:          "Created",
+					StreamUrl:     "https://example.com/created",
+					UploadedImage: "../../navidrome.db",
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(id).ToNot(Equal(radioWithHomePage.ID))
+
+				item, err := repo.Get(ctx, id)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(item.Name).To(Equal("Created"))
+				Expect(item.UploadedImage).To(BeEmpty())
+
+				existing, err := repo.Get(ctx, radioWithHomePage.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(existing.Name).To(Equal(radioWithHomePage.Name))
+			})
 		})
 	})
 

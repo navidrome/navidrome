@@ -400,6 +400,9 @@ func (r *artistRepository) purgeEmpty(ctx context.Context) error {
 	log.Debug(ctx, "Cleaning up artist images", "totalImages", len(imageFiles))
 	for _, filename := range imageFiles {
 		path := model.UploadedImagePath(consts.EntityArtist, filename)
+		if path == "" {
+			continue
+		}
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			log.Warn(ctx, "Failed to remove artist image during GC", "path", path, err)
 		}

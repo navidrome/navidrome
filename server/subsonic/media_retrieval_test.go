@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -18,6 +20,8 @@ import (
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
+	"github.com/navidrome/navidrome/server/subsonic/responses"
+	"github.com/navidrome/navidrome/utils/gravatar"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -48,6 +52,7 @@ var _ = Describe("MediaRetrievalController", func() {
 			Expect(artwork.recvSize).To(Equal(128))
 			Expect(artwork.recvSquare).To(BeTrue())
 			Expect(w.Body.String()).To(Equal(artwork.data))
+			Expect(w.Result().Header.Get("Content-Length")).To(Equal(strconv.Itoa(len(artwork.data))))
 		})
 
 		It("should return placeholder if id parameter is missing (mimicking Subsonic)", func() {
@@ -169,6 +174,51 @@ var _ = Describe("MediaRetrievalController", func() {
 				Expect(w.Header().Get("ETag")).To(BeEmpty())
 				Expect(w.Body.String()).To(Equal(artwork.data))
 			})
+		})
+	})
+
+	Describe("GetAvatar", func() {
+		regular := model.User{ID: "u1", UserName: "regular", Email: "regular@example.com"}
+		other := model.User{ID: "u2", UserName: "other", Email: "other@example.com"}
+		admin := model.User{ID: "u3", UserName: "admin", IsAdmin: true}
+
+		BeforeEach(func() {
+			conf.Update(func(c *conf.Options) { c.EnableGravatar = true })
+		})
+
+		getAvatar := func(caller model.User, username string) error {
+			GinkgoHelper()
+			r := newGetRequest("username=" + username)
+			r = r.WithContext(request.WithUser(r.Context(), caller))
+			_, err := router.GetAvatar(w, r)
+			return err
+		}
+
+		expectNotAuthorized := func(err error) {
+			GinkgoHelper()
+			var subErr subError
+			Expect(errors.As(err, &subErr)).To(BeTrue())
+			Expect(subErr.code).To(Equal(responses.ErrorAuthorizationFail))
+			Expect(w.Header().Get("Location")).To(BeEmpty())
+		}
+
+		It("redirects to the caller's own gravatar", func() {
+			Expect(getAvatar(regular, "REGULAR")).To(Succeed())
+
+			Expect(w.Code).To(Equal(http.StatusFound))
+			Expect(w.Header().Get("Location")).To(Equal(gravatar.Url(regular.Email, 0)))
+		})
+
+		It("refuses a regular user another user's avatar", func() {
+			expectNotAuthorized(getAvatar(regular, other.UserName))
+		})
+
+		It("refuses an unknown username the same way", func() {
+			expectNotAuthorized(getAvatar(regular, "no-such-user"))
+		})
+
+		It("refuses an admin another user's avatar, like getUser", func() {
+			expectNotAuthorized(getAvatar(admin, other.UserName))
 		})
 	})
 

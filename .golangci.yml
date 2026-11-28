@@ -214,6 +214,11 @@ linters:
         linters:
           - forbidigo
         text: "in tests use"
+      # net/http's documented way to abort a response whose status is already sent
+      - linters:
+          - forbidigo
+        text: "don't panic"
+        source: '^\s*panic\(http\.ErrAbortHandler\)$'
       # the host must keep reading and writing these deprecated fields for older plugins
       - path: ^plugins/
         linters:

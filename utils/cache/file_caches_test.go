@@ -74,12 +74,14 @@ var _ = Describe("File Caches", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(s.Cached).To(BeFalse())
 			Expect(s.Closer).To(BeNil())
+			Expect(s.Size()).To(Equal(int64(-1)))
 			Expect(io.ReadAll(s)).To(Equal([]byte("test")))
 
 			// Second call is a HIT
 			called = false
 			s, err = fc.Get(ctx, &testArg{"test"})
 			Expect(err).ToNot(HaveOccurred())
+			Expect(s.Size()).To(Equal(int64(4)))
 			Expect(io.ReadAll(s)).To(Equal([]byte("test")))
 			Expect(s.Cached).To(BeTrue())
 			Expect(s.Closer).ToNot(BeNil())
