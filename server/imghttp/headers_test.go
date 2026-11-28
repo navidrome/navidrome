@@ -134,26 +134,35 @@ var _ = Describe("WriteImageHeaders", func() {
 	)
 })
 
-type failingFile struct {
+// statFile reports a regular file of the given size while serving r, so a read can fail partway.
+type statFile struct {
 	io.Reader
 	info fs.FileInfo
 }
 
-func (f failingFile) Stat() (fs.FileInfo, error) { return f.info, nil }
+func newStatFile(size int, r io.Reader) statFile {
+	info, err := fs.Stat(fstest.MapFS{"cover.jpg": {Data: make([]byte, size)}}, "cover.jpg")
+	Expect(err).ToNot(HaveOccurred())
+	return statFile{Reader: r, info: info}
+}
 
-func (failingFile) Close() error { return nil }
+func (f statFile) Stat() (fs.FileInfo, error) { return f.info, nil }
+
+func (statFile) Close() error { return nil }
 
 var _ = Describe("WriteImage", func() {
 	var ctx context.Context
 	var w *httptest.ResponseRecorder
+	var r *http.Request
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		w = httptest.NewRecorder()
+		r = httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil)
 	})
 
 	writeImage := func(img *artwork.Image) error {
-		return imghttp.WriteImage(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil), img)
+		return imghttp.WriteImage(w, r, img)
 	}
 
 	write := func(rc io.ReadCloser) {
@@ -219,9 +228,7 @@ var _ = Describe("WriteImage", func() {
 			return io.NopCloser(io.MultiReader(bytes.NewReader(make([]byte, 5<<20)), iotest.ErrReader(io.ErrUnexpectedEOF)))
 		}),
 		Entry("known size", func() io.ReadCloser {
-			info, err := fs.Stat(fstest.MapFS{"cover.jpg": {Data: make([]byte, 10)}}, "cover.jpg")
-			Expect(err).ToNot(HaveOccurred())
-			return failingFile{Reader: io.MultiReader(bytes.NewReader(make([]byte, 5)), iotest.ErrReader(io.ErrUnexpectedEOF)), info: info}
+			return newStatFile(10, io.MultiReader(bytes.NewReader(make([]byte, 5)), iotest.ErrReader(io.ErrUnexpectedEOF)))
 		}),
 	)
 
@@ -229,7 +236,7 @@ var _ = Describe("WriteImage", func() {
 		func(rc func() io.ReadCloser) {
 			img := found()
 			img.ReadCloser = rc()
-			Expect(imghttp.WriteImageHeaders(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil), img, testHash)).To(BeFalse())
+			Expect(imghttp.WriteImageHeaders(w, r, img, testHash)).To(BeFalse())
 
 			Expect(writeImage(img)).To(MatchError(io.ErrUnexpectedEOF))
 			h := w.Header()
@@ -243,9 +250,7 @@ var _ = Describe("WriteImage", func() {
 			return io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
 		}),
 		Entry("known size", func() io.ReadCloser {
-			info, err := fs.Stat(fstest.MapFS{"cover.jpg": {Data: []byte("0123456789")}}, "cover.jpg")
-			Expect(err).ToNot(HaveOccurred())
-			return failingFile{Reader: iotest.ErrReader(io.ErrUnexpectedEOF), info: info}
+			return newStatFile(10, iotest.ErrReader(io.ErrUnexpectedEOF))
 		}),
 	)
 })

@@ -11,6 +11,7 @@ import (
 
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/utils/cache"
 	"github.com/navidrome/navidrome/utils/req"
 )
 
@@ -55,7 +56,7 @@ func WriteImageHeaders(w http.ResponseWriter, r *http.Request, img *artwork.Imag
 }
 
 // WriteImage writes the body after WriteImageHeaders, with a Content-Length when the size is known or
-// fits in a 4MiB buffer. It errors only before any byte is sent, and aborts the response after that.
+// small enough to buffer. It errors only before any byte is sent, and aborts the response after that.
 func WriteImage(w http.ResponseWriter, r *http.Request, img *artwork.Image) error {
 	var src io.Reader = img
 	size := knownSize(img.ReadCloser)
@@ -90,7 +91,7 @@ func WriteImage(w http.ResponseWriter, r *http.Request, img *artwork.Image) erro
 
 func knownSize(r io.Reader) int64 {
 	switch v := r.(type) {
-	case interface{ Size() int64 }:
+	case *cache.CachedStream:
 		return v.Size()
 	case interface{ Stat() (fs.FileInfo, error) }:
 		if fi, err := v.Stat(); err == nil && fi.Mode().IsRegular() {
