@@ -377,6 +377,9 @@ func (l *lastfmAgent) NowPlaying(ctx context.Context, userId string, track *mode
 		albumArtist: l.getArtistForScrobble(track, model.RoleAlbumArtist, track.AlbumArtist),
 	})
 	if err != nil {
+		if l.unlinkIfInvalidSession(ctx, userId, err) {
+			return errors.Join(err, scrobbler.ErrNotAuthorized)
+		}
 		log.Debug(ctx, "Last.fm client.updateNowPlaying returned error", "track", track.Title, err)
 		return errors.Join(err, scrobbler.ErrUnrecoverable)
 	}
@@ -413,11 +416,27 @@ func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.S
 		log.Warn(ctx, "Last.fm client.scrobble returned error", "track", s.Title, err)
 		return errors.Join(err, scrobbler.ErrRetryLater)
 	}
+	if l.unlinkIfInvalidSession(ctx, userId, err) {
+		return errors.Join(err, scrobbler.ErrNotAuthorized)
+	}
 	// 11: service offline; 16: temporarily unavailable. Rate limiting is mapped by the client.
 	if lfErr.Code == 11 || lfErr.Code == 16 || errors.Is(err, scrobbler.ErrRetryLater) {
 		return errors.Join(err, scrobbler.ErrRetryLater)
 	}
 	return errors.Join(err, scrobbler.ErrUnrecoverable)
+}
+
+// unlinkIfInvalidSession drops a session key Last.fm rejected, so the UI shows the user as unlinked.
+func (l *lastfmAgent) unlinkIfInvalidSession(ctx context.Context, userId string, err error) bool {
+	lfErr, ok := errors.AsType[*lastFMError](err)
+	if !ok || lfErr.Code != errCodeInvalidSession {
+		return false
+	}
+	log.Warn(ctx, "Last.fm rejected the session key. User must link Last.fm again", "userId", userId, err)
+	if err := l.sessionKeys.Delete(ctx, userId); err != nil {
+		log.Error(ctx, "Could not remove invalid Last.fm session key", "userId", userId, err)
+	}
+	return true
 }
 
 func (l *lastfmAgent) IsAuthorized(ctx context.Context, userId string) bool {

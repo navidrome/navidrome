@@ -24,6 +24,8 @@ const (
 	// errCodeRateLimit is Last.fm's "rate limit exceeded"; it arrives in the body, with HTTP 200
 	// and no rate-limit headers, so the body code is the only signal.
 	errCodeRateLimit = 29
+	// errCodeInvalidSession asks the user to re-authenticate, e.g. after they revoke access on Last.fm.
+	errCodeInvalidSession = 9
 )
 
 type lastFMError struct {

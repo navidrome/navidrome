@@ -25,6 +25,7 @@ import (
 const (
 	lastfmError3 = `{"error":3,"message":"Invalid Method - No method with that name in this package","links":[]}`
 	lastfmError6 = `{"error":6,"message":"The artist you supplied could not be found","links":[]}`
+	lastfmError9 = `{"error":9,"message":"Invalid session key - Please re-authenticate","links":[]}`
 )
 
 var _ = Describe("lastfmAgent", func() {
@@ -410,6 +411,15 @@ var _ = Describe("lastfmAgent", func() {
 				Expect(err).To(MatchError(scrobbler.ErrNotAuthorized))
 			})
 
+			It("unlinks the user when Last.fm rejects the session key", func() {
+				httpClient.Res = http.Response{Body: io.NopCloser(bytes.NewBufferString(lastfmError9)), StatusCode: http.StatusForbidden}
+
+				err := agent.NowPlaying(ctx, "user-1", track, 0)
+
+				Expect(err).To(MatchError(scrobbler.ErrNotAuthorized))
+				Expect(agent.IsAuthorized(ctx, "user-1")).To(BeFalse())
+			})
+
 			When("ScrobbleFirstArtistOnly is true", func() {
 				BeforeEach(func() {
 					conf.Update(func(c *conf.Options) { c.LastFM.ScrobbleFirstArtistOnly = true })
@@ -564,6 +574,15 @@ var _ = Describe("lastfmAgent", func() {
 
 				err := agent.Scrobble(ctx, "user-1", scrobbler.Scrobble{MediaFile: *track, TimeStamp: time.Now()})
 				Expect(err).To(MatchError(scrobbler.ErrRetryLater))
+			})
+
+			It("unlinks the user when Last.fm rejects the session key", func() {
+				httpClient.Res = http.Response{Body: io.NopCloser(bytes.NewBufferString(lastfmError9)), StatusCode: http.StatusForbidden}
+
+				err := agent.Scrobble(ctx, "user-1", scrobbler.Scrobble{MediaFile: *track, TimeStamp: time.Now()})
+
+				Expect(err).To(MatchError(scrobbler.ErrNotAuthorized))
+				Expect(agent.IsAuthorized(ctx, "user-1")).To(BeFalse())
 			})
 
 			It("returns ErrUnrecoverable on other errors", func() {
