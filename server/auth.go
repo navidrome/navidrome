@@ -180,7 +180,20 @@ func UsernameFromToken(r *http.Request) string {
 	return sub
 }
 
+// UsernameFromExtAuthHeader ignores the header on requests that another site started. The proxy derives the
+// header from a browser credential, and browsers attach it to those requests too.
 func UsernameFromExtAuthHeader(r *http.Request) string {
+	username := usernameFromExtAuthHeaderAnyOrigin(r)
+	if username != "" && isCrossOrigin(r) {
+		log.Warn(r.Context(), "Ignoring ExtAuth.UserHeader on a request started by another site", "username", username,
+			"secFetchSite", r.Header.Get("Sec-Fetch-Site"), "origin", r.Header.Get("Origin"))
+		return ""
+	}
+	return username
+}
+
+// usernameFromExtAuthHeaderAnyOrigin is only for the index page, so links from other sites still log in.
+func usernameFromExtAuthHeaderAnyOrigin(r *http.Request) string {
 	if conf.Server().ExtAuth.TrustedSources == "" {
 		return ""
 	}
@@ -199,6 +212,15 @@ func UsernameFromExtAuthHeader(r *http.Request) string {
 	}
 	log.Trace(r, "Found username in ExtAuth.UserHeader", "username", username)
 	return username
+}
+
+var crossOriginProtection = http.NewCrossOriginProtection()
+
+// isCrossOrigin checks the request as a POST, because Check passes safe methods and Subsonic writes are GETs.
+func isCrossOrigin(r *http.Request) bool {
+	post := *r
+	post.Method = http.MethodPost
+	return crossOriginProtection.Check(&post) != nil
 }
 
 func InternalAuth(r *http.Request) string {
@@ -342,7 +364,7 @@ func JWTRefresher(next http.Handler) http.Handler {
 func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any {
 	username := UsernameFromConfig(r)
 	if username == "" {
-		username = UsernameFromExtAuthHeader(r)
+		username = usernameFromExtAuthHeaderAnyOrigin(r)
 		if username == "" {
 			return nil
 		}

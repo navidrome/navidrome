@@ -261,6 +261,7 @@ func (r *userRepository) Save(ctx context.Context, u *model.User) (string, error
 	if !usr.IsAdmin {
 		return "", rest.ErrPermissionDenied
 	}
+	u.ID = ""
 	if err := validateUsernameUnique(ctx, r, u); err != nil {
 		return "", err
 	}
@@ -287,6 +288,9 @@ func (r *userRepository) Update(ctx context.Context, id string, entity model.Use
 		}
 		u.IsAdmin = false
 		u.UserName = usr.UserName
+	}
+	if err := r.requireRow(ctx, id); err != nil {
+		return err
 	}
 
 	// Decrypt the user's existing password before validating. This is required otherwise the existing password entered by the user will never match.

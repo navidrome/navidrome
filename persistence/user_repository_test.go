@@ -291,6 +291,41 @@ var _ = Describe("UserRepository", func() {
 		})
 	})
 
+	Describe("Save", func() {
+		It("ignores an id sent by the client", func() {
+			adminCtx := request.WithUser(ctx, adminUser)
+			adminRepo := NewUserRepository(GetDBXBuilder()).(*userRepository)
+			id, err := adminRepo.Save(adminCtx, &model.User{ID: "client-picked", UserName: "save-client-id", NewPassword: "pass"})
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() { _ = adminRepo.Delete(adminCtx, id) })
+
+			Expect(id).ToNot(Equal("client-picked"))
+			_, err = adminRepo.Get(adminCtx, "client-picked")
+			Expect(err).To(MatchError(model.ErrNotFound))
+			saved, err := adminRepo.Get(adminCtx, id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.UserName).To(Equal("save-client-id"))
+		})
+	})
+
+	Describe("Update", func() {
+		It("does not create a user for an unknown id", func() {
+			adminRepo := NewUserRepository(GetDBXBuilder()).(*userRepository)
+			admin := model.User{UserName: "update-admin", NewPassword: "adminpass", IsAdmin: true}
+			Expect(adminRepo.Put(ctx, &admin)).To(Succeed())
+			DeferCleanup(func() { _ = adminRepo.Delete(ctx, admin.ID) })
+			stored, err := adminRepo.Get(ctx, admin.ID)
+			Expect(err).ToNot(HaveOccurred())
+			adminCtx := request.WithUser(ctx, *stored)
+			err = adminRepo.Update(adminCtx, "x'unknown", model.User{UserName: "update-unknown-id", NewPassword: "pass"})
+			DeferCleanup(func() { _ = adminRepo.Delete(adminCtx, "x'unknown") })
+
+			Expect(err).To(MatchError(model.ErrNotFound))
+			_, err = adminRepo.FindByUsername(adminCtx, "update-unknown-id")
+			Expect(err).To(MatchError(model.ErrNotFound))
+		})
+	})
+
 	Describe("ReadAll name filter", func() {
 		var adminRepo model.UserRepository
 		var adminCtx context.Context

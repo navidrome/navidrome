@@ -150,6 +150,22 @@ func (f statFile) Stat() (fs.FileInfo, error) { return f.info, nil }
 
 func (statFile) Close() error { return nil }
 
+var (
+	pngBytes  = append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0}, 1024)...)
+	jpegBytes = append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{0}, 1024)...)
+	htmlBytes = []byte("<html><script>alert(localStorage.getItem('token'))</script>" + strings.Repeat(" ", 1024) + "</html>")
+	svgBytes  = []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+	avifBytes = []byte("\x00\x00\x00\x1cftypavif\x00\x00\x00\x00avifmif1miaf")
+	heicBytes = []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic")
+	jxlBytes  = []byte("\x00\x00\x00\x0cJXL \r\n\x87\n\x00\x00\x00\x14ftypjxl ")
+)
+
+func unknownSize(data []byte) io.ReadCloser { return io.NopCloser(bytes.NewReader(data)) }
+
+func knownSizeFile(data []byte) io.ReadCloser {
+	return newStatFile(len(data), bytes.NewReader(data))
+}
+
 var _ = Describe("WriteImage", func() {
 	var ctx context.Context
 	var w *httptest.ResponseRecorder
@@ -219,6 +235,26 @@ var _ = Describe("WriteImage", func() {
 		Expect(w.Body.Bytes()).To(Equal(data))
 	})
 
+	DescribeTable("labels the body by its sniffed bytes, never as a renderable document",
+		func(rc func([]byte) io.ReadCloser, data []byte, contentType string) {
+			write(rc(data))
+
+			Expect(w.Header().Get("Content-Type")).To(Equal(contentType))
+			Expect(w.Header().Get("Content-Security-Policy")).To(Equal("sandbox; default-src 'none'"))
+			Expect(w.Body.Bytes()).To(Equal(data))
+		},
+		Entry("PNG", unknownSize, pngBytes, "image/png"),
+		Entry("JPEG", unknownSize, jpegBytes, "image/jpeg"),
+		Entry("AVIF", unknownSize, avifBytes, "image/avif"),
+		Entry("HEIC", unknownSize, heicBytes, "image/heic"),
+		Entry("JPEG XL", unknownSize, jxlBytes, "image/jxl"),
+		Entry("JPEG XL codestream", unknownSize, []byte{0xFF, 0x0A, 0xFA, 0x7F}, "image/jxl"),
+		Entry("HTML in a cover file", unknownSize, htmlBytes, "application/octet-stream"),
+		Entry("SVG with a script", unknownSize, svgBytes, "application/octet-stream"),
+		Entry("HTML in a cover file of known size", knownSizeFile, htmlBytes, "application/octet-stream"),
+		Entry("PNG of known size", knownSizeFile, pngBytes, "image/png"),
+	)
+
 	DescribeTable("aborts the response when the image fails after bytes were sent",
 		func(rc func() io.ReadCloser) {
 			Expect(func() { _ = writeImage(&artwork.Image{ReadCloser: rc()}) }).To(PanicWith(http.ErrAbortHandler))
@@ -228,7 +264,7 @@ var _ = Describe("WriteImage", func() {
 			return io.NopCloser(io.MultiReader(bytes.NewReader(make([]byte, 5<<20)), iotest.ErrReader(io.ErrUnexpectedEOF)))
 		}),
 		Entry("known size", func() io.ReadCloser {
-			return newStatFile(10, io.MultiReader(bytes.NewReader(make([]byte, 5)), iotest.ErrReader(io.ErrUnexpectedEOF)))
+			return newStatFile(2048, io.MultiReader(bytes.NewReader(make([]byte, 1024)), iotest.ErrReader(io.ErrUnexpectedEOF)))
 		}),
 	)
 
