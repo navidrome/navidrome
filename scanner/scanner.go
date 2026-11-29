@@ -32,6 +32,7 @@ type scanState struct {
 	targets           map[int][]string // Optional: map[libraryID][]folderPaths for selective scans
 	totalLibraryCount int              // Total number of libraries (unfiltered), for cross-library move detection
 	failedLibs        map[int]bool     // Libraries that could not be scanned in this run
+	resumed           bool             // A library continued an interrupted scan, so this run skipped work
 }
 
 func (s *scanState) sendProgress(info *ProgressInfo) {
@@ -46,6 +47,11 @@ func (s *scanState) isSelectiveScan() bool {
 
 func (s *scanState) sendWarning(msg string) {
 	s.sendProgress(&ProgressInfo{Warning: msg})
+}
+
+// isCompleteRun reports whether every library was scanned from the start, so the run's duration is comparable.
+func (s *scanState) isCompleteRun() bool {
+	return !s.isSelectiveScan() && !s.resumed && len(s.failedLibs) == 0
 }
 
 func (s *scanState) markFailed(libID int) {
@@ -186,14 +192,12 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 	}
 
 	_ = s.ds.Property().Put(ctx, consts.LastScanErrorKey, "")
-	// A quick scan that resumed an interrupted full scan did partial work, so it records neither
-	if !state.isSelectiveScan() {
-		switch {
-		case !state.fullScan:
-			_ = s.ds.Property().Put(ctx, consts.LastQuickScanDurationKey, time.Since(startTime).String())
-		case fullScan:
-			_ = s.ds.Property().Put(ctx, consts.LastFullScanDurationKey, time.Since(startTime).String())
+	if state.isCompleteRun() {
+		key := consts.LastQuickScanDurationKey
+		if state.fullScan {
+			key = consts.LastFullScanDurationKey
 		}
+		_ = s.ds.Property().Put(ctx, key, time.Since(startTime).String())
 	}
 
 	if state.changesDetected.Load() {
@@ -225,6 +229,7 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 			if err != nil {
 				log.Error(ctx, "Scanner: Error marking scan start", "lib", lib.Name, err)
 				state.sendWarning(err.Error())
+				state.markFailed(lib.ID)
 				continue
 			}
 
@@ -233,11 +238,12 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 			if err != nil {
 				log.Error(ctx, "Scanner: Error reloading library", "lib", lib.Name, err)
 				state.sendWarning(err.Error())
+				state.markFailed(lib.ID)
 				continue
 			}
 			lib = *reloadedLib
 		} else {
-			// This is a resumed scan
+			state.resumed = true
 			log.Debug(ctx, "Scanner: Resuming previous scan", "lib", lib.Name,
 				"lastScanStartedAt", lib.LastScanStartedAt, "fullScan", lib.FullScanInProgress)
 		}

@@ -846,6 +846,28 @@ var _ = Describe("Scanner - Multi-Library", func() {
 
 				Expect(ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")).To(Equal("1h0m0s"))
 			})
+
+			It("is not changed by a full scan that resumes an interrupted scan", func() {
+				Expect(ds.Property().Put(ctx, consts.LastFullScanDurationKey, "1h0m0s")).To(Succeed())
+				_, err := db.Db().ExecContext(ctx,
+					"UPDATE library SET last_scan_started_at = ?, full_scan_in_progress = true WHERE id = ?",
+					time.Now().Add(-time.Hour), lib1.ID)
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(runScanner(ctx, true)).To(Succeed())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
+
+			It("is not changed when a library could not be scanned", func() {
+				Expect(ds.Property().Put(ctx, consts.LastFullScanDurationKey, "1h0m0s")).To(Succeed())
+				broken := model.Library{Name: "Broken", Path: "unregistered:///music"}
+				Expect(ds.Library().Put(ctx, &broken)).To(Succeed())
+
+				_ = runScanner(ctx, true)
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
 		})
 
 		Describe("last quick scan duration", func() {
@@ -881,7 +903,9 @@ var _ = Describe("Scanner - Multi-Library", func() {
 
 			It("is not changed by a quick scan that resumes an interrupted full scan", func() {
 				Expect(ds.Property().Put(ctx, consts.LastFullScanDurationKey, "2h0m0s")).To(Succeed())
-				_, err := db.Db().ExecContext(ctx, "UPDATE library SET full_scan_in_progress = true WHERE id = ?", lib1.ID)
+				_, err := db.Db().ExecContext(ctx,
+					"UPDATE library SET last_scan_started_at = ?, full_scan_in_progress = true WHERE id = ?",
+					time.Now().Add(-time.Hour), lib1.ID)
 				Expect(err).ToNot(HaveOccurred())
 
 				Expect(runScanner(ctx, false)).To(Succeed())
@@ -889,6 +913,34 @@ var _ = Describe("Scanner - Multi-Library", func() {
 				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
 				Expect(ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")).To(Equal("2h0m0s"))
 				Expect(ds.Property().DefaultGet(ctx, consts.LastScanTypeKey, "")).To(Equal("full"))
+			})
+
+			It("is not changed by a quick scan that resumes an interrupted quick scan", func() {
+				_, err := db.Db().ExecContext(ctx,
+					"UPDATE library SET last_scan_started_at = ?, full_scan_in_progress = false WHERE id = ?",
+					time.Now().Add(-time.Hour), lib1.ID)
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(runScanner(ctx, false)).To(Succeed())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
+
+			It("is not changed when a library could not be scanned", func() {
+				broken := model.Library{Name: "Broken", Path: "unregistered:///music"}
+				Expect(ds.Library().Put(ctx, &broken)).To(Succeed())
+
+				_ = runScanner(ctx, false)
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
+
+			It("is not changed when a library could not start its scan", func() {
+				spy.failLibraryGetID = lib2.ID
+
+				Expect(runScanner(ctx, false)).To(Succeed())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
 			})
 		})
 	})

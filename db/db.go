@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -41,9 +42,18 @@ var registerDriverOnce sync.Once
 
 // FilePath returns the database file a DSN opens, or "" for an in-memory database.
 func FilePath(dsn string) string {
-	path, _, _ := strings.Cut(strings.TrimPrefix(dsn, "file:"), "?")
-	if strings.HasPrefix(path, ":memory:") {
+	uri, isURI := strings.CutPrefix(dsn, "file:")
+	if strings.HasPrefix(uri, ":memory:") {
 		return ""
+	}
+	if !isURI {
+		path, _, _ := strings.Cut(dsn, "?")
+		return path
+	}
+	// SQLite ends a URI path at '?' or '#', and decodes %HH escapes in it
+	path := uri[:strings.IndexAny(uri+"?", "?#")]
+	if decoded, err := url.PathUnescape(path); err == nil {
+		path = decoded
 	}
 	return path
 }
