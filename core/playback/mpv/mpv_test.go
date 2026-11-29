@@ -3,13 +3,13 @@ package mpv
 import (
 	"context"
 	"io"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/tests/fakeproc"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -28,10 +28,7 @@ var _ = Describe("MPV", func() {
 		mpvPath = ""
 		mpvErr = nil
 
-		// The test binary echoes its arguments when run as mpv, see TestMain
-		var err error
-		mockMPV, err = os.Executable()
-		Expect(err).ToNot(HaveOccurred())
+		mockMPV = fakeproc.Install(GinkgoT(), fakeproc.Behavior{EchoArgs: true})
 
 		// Configure test MPV path
 		conf.Update(func(c *conf.Options) { c.MPVPath = mockMPV })

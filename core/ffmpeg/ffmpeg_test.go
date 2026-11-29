@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -19,6 +17,7 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/tests/fakeproc"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -30,53 +29,13 @@ func TestFFmpeg(t *testing.T) {
 	appPath, _ := filepath.Abs(filepath.Join(filepath.Dir(file), "..", ".."))
 	confPath := filepath.Join(appPath, "tests", "navidrome-test.toml")
 	t.Chdir(appPath)
-	// Under -race, a fake ffmpeg that exits 0 would otherwise sleep a second first.
-	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	conf.LoadFromFile(confPath)
 	log.SetLevel(log.LevelFatal)
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "FFmpeg Suite")
 }
 
-const fakeFFmpegEnv = "NAVIDROME_FFMPEG_TEST_FAKE"
-
-// TestMain lets specs run this test binary as a portable stand-in for ffmpeg.
-func TestMain(m *testing.M) {
-	if spec := os.Getenv(fakeFFmpegEnv); spec != "" {
-		var f fakeFFmpeg
-		if err := json.Unmarshal([]byte(spec), &f); err != nil {
-			fmt.Fprintln(os.Stderr, "invalid", fakeFFmpegEnv, err)
-			os.Exit(2)
-		}
-		f.run()
-	}
-	os.Exit(m.Run())
-}
-
-// fakeFFmpeg is what the test binary does when it runs as a fake ffmpeg.
-type fakeFFmpeg struct {
-	Stdout, Stderr string
-	ExitCode       int
-	Sleep          time.Duration
-}
-
-func (f fakeFFmpeg) run() {
-	fmt.Fprint(os.Stderr, f.Stderr)
-	fmt.Print(f.Stdout)
-	time.Sleep(f.Sleep)
-	os.Exit(f.ExitCode)
-}
-
-// install makes processes started by the current spec behave as f, and returns the binary to start.
-func (f fakeFFmpeg) install() string {
-	GinkgoHelper()
-	spec, err := json.Marshal(f)
-	Expect(err).ToNot(HaveOccurred())
-	GinkgoT().Setenv(fakeFFmpegEnv, string(spec))
-	exe, err := os.Executable()
-	Expect(err).ToNot(HaveOccurred())
-	return exe
-}
+func TestMain(m *testing.M) { fakeproc.Main(m) }
 
 var _ = Describe("ffmpeg", func() {
 	BeforeEach(func() {
@@ -774,7 +733,7 @@ var _ = Describe("ffmpeg", func() {
 				ff := &ffmpeg{}
 				ctx := GinkgoT().Context()
 
-				args := []string{fakeFFmpeg{Stderr: "codec not found: libopus\n", ExitCode: 1}.install()}
+				args := []string{fakeproc.Install(GinkgoT(), fakeproc.Behavior{Stderr: "codec not found: libopus\n", ExitCode: 1})}
 				stream, err := ff.start(ctx, args)
 				Expect(err).ToNot(HaveOccurred())
 				defer stream.Close()
@@ -789,7 +748,7 @@ var _ = Describe("ffmpeg", func() {
 				ff := &ffmpeg{}
 				ctx := GinkgoT().Context()
 
-				args := []string{fakeFFmpeg{Stdout: "output", Stderr: "warning: something\n"}.install()}
+				args := []string{fakeproc.Install(GinkgoT(), fakeproc.Behavior{Stdout: "output", Stderr: "warning: something\n"})}
 				stream, err := ff.start(ctx, args)
 				Expect(err).ToNot(HaveOccurred())
 				defer stream.Close()
@@ -803,7 +762,7 @@ var _ = Describe("ffmpeg", func() {
 
 		Context("with mock process behavior", func() {
 			It("should terminate the underlying process when context is cancelled", func() {
-				ffmpegPath = fakeFFmpeg{Sleep: 10 * time.Second}.install()
+				ffmpegPath = fakeproc.Install(GinkgoT(), fakeproc.Behavior{Sleep: 10 * time.Second})
 				ff := New()
 				ctx, cancel := context.WithTimeout(GinkgoT().Context(), 5*time.Second)
 				defer cancel()
@@ -868,7 +827,7 @@ var _ = Describe("ffmpeg", func() {
 	Describe("ConvertAnimatedImage", func() {
 		It("returns ErrAnimatedWebPUnsupported when the binary lacks libwebp_anim", func() {
 			// Empty `-encoders` output, so the encoder probe finds no libwebp_anim
-			ffmpegPath = fakeFFmpeg{}.install()
+			ffmpegPath = fakeproc.Install(GinkgoT(), fakeproc.Behavior{})
 
 			ff := &ffmpeg{}
 			_, err := ff.ConvertAnimatedImage(GinkgoT().Context(), strings.NewReader("x"), 100, 75)
