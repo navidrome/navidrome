@@ -537,6 +537,15 @@ func (r sqlRepository) exists(ctx context.Context, cond Sqlizer) (bool, error) {
 	return res.Exist > 0, err
 }
 
+// requireRow returns model.ErrNotFound for an unknown id, so a REST update cannot insert a row with a client-picked id.
+func (r sqlRepository) requireRow(ctx context.Context, id string) error {
+	ok, err := r.exists(ctx, Eq{"id": id})
+	if err == nil && !ok {
+		err = model.ErrNotFound
+	}
+	return err
+}
+
 // updateOwned performs an atomic, ownership-restricted update of the row identified by id, for
 // repositories whose table has a user_id column. Non-admins can only update rows they own: the
 // ownership predicate is part of the UPDATE's WHERE clause, so a row owned by another user simply
