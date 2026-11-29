@@ -50,8 +50,11 @@ func FilePath(dsn string) string {
 		path, _, _ := strings.Cut(dsn, "?")
 		return path
 	}
-	// SQLite ends a URI path at '?' or '#', and decodes %HH escapes in it
+	// SQLite ends a URI path at '?' or '#', drops an authority ("//localhost"), and decodes %HH escapes
 	path := uri[:strings.IndexAny(uri+"?", "?#")]
+	if rest, ok := strings.CutPrefix(path, "//"); ok {
+		path = rest[strings.IndexByte(rest+"/", '/'):]
+	}
 	if decoded, err := url.PathUnescape(path); err == nil {
 		path = decoded
 	}
