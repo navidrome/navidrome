@@ -935,6 +935,16 @@ var _ = Describe("Scanner - Multi-Library", func() {
 				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
 			})
 
+			It("is not changed by a quick scan that rescans a library after a PID change", func() {
+				Expect(runScanner(ctx, true)).To(Succeed())
+				lib2.PIDAlbum = "folder"
+				Expect(ds.Library().Put(ctx, &lib2)).To(Succeed())
+
+				Expect(runScanner(ctx, false)).To(Succeed())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
+
 			It("is not changed when a library could not start its scan", func() {
 				spy.failLibraryGetID = lib2.ID
 

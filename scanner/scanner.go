@@ -32,7 +32,7 @@ type scanState struct {
 	targets           map[int][]string // Optional: map[libraryID][]folderPaths for selective scans
 	totalLibraryCount int              // Total number of libraries (unfiltered), for cross-library move detection
 	failedLibs        map[int]bool     // Libraries that could not be scanned in this run
-	resumed           bool             // A library continued an interrupted scan, so this run skipped work
+	partial           bool             // A library resumed an interrupted scan, or ran a full PID rescan in a quick scan
 }
 
 func (s *scanState) sendProgress(info *ProgressInfo) {
@@ -51,7 +51,7 @@ func (s *scanState) sendWarning(msg string) {
 
 // isCompleteRun reports whether every library was scanned from the start, so the run's duration is comparable.
 func (s *scanState) isCompleteRun() bool {
-	return !s.isSelectiveScan() && !s.resumed && len(s.failedLibs) == 0
+	return !s.isSelectiveScan() && !s.partial && len(s.failedLibs) == 0
 }
 
 func (s *scanState) markFailed(libID int) {
@@ -221,6 +221,9 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 		// A library with a changed PID config restarts its scan: resuming would skip the folders that
 		// the interrupted scan already processed with the old config
 		pidRescan := lib.NeedsPIDRescan()
+		if pidRescan && !state.fullScan {
+			state.partial = true
+		}
 		if lib.LastScanStartedAt.IsZero() || pidRescan {
 			// This is a new scan - mark it as started
 			err := s.ds.WithTxRetry(ctx, func(ctx context.Context, tx model.DataStore) error {
@@ -243,7 +246,7 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 			}
 			lib = *reloadedLib
 		} else {
-			state.resumed = true
+			state.partial = true
 			log.Debug(ctx, "Scanner: Resuming previous scan", "lib", lib.Name,
 				"lastScanStartedAt", lib.LastScanStartedAt, "fullScan", lib.FullScanInProgress)
 		}
