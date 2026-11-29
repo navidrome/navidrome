@@ -390,6 +390,7 @@ var _ = Describe("AlbumRepository", func() {
 				{ID: "rd-full", Name: "Full", ReleaseDate: "2020-06-15", Date: "2020-06-15", MaxYear: 2020},
 				{ID: "rd-year-2019", Name: "Year 2019", Date: "2019", MaxYear: 2019},
 				{ID: "rd-year-2021", Name: "Year 2021", Date: "2021", MaxYear: 2021},
+				{ID: "rd-mixed-dates", Name: "Mixed Dates", MaxYear: 2022},
 				{ID: "rd-no-date", Name: "No Date"},
 			} {
 				a.LibraryID = 1
@@ -403,7 +404,7 @@ var _ = Describe("AlbumRepository", func() {
 
 		It("falls back to the date and then the year when the release date is empty", func() {
 			Expect(sortedIDs(model.QueryOptions{Sort: "releaseDate", Order: "desc"})).To(Equal(
-				[]string{"rd-year-2021", "rd-full", "rd-year-2019", "rd-no-date"}))
+				[]string{"rd-mixed-dates", "rd-year-2021", "rd-full", "rd-year-2019", "rd-no-date"}))
 		})
 	})
 
