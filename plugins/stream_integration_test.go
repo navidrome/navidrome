@@ -832,8 +832,10 @@ var _ = Describe("Storage and HTTP stream host functions", Ordered, func() {
 			})
 			DeferCleanup(release) // after requestEnds: it must run before srv.Close, which waits on the handler
 			got, out := callReturning("fetch_return", streamsInput{URL: url})
+			body, ok := got.(io.ReadCloser)
+			Expect(ok).To(BeTrue())
+			DeferCleanup(func() { _ = body.Close() })
 			Expect(out.Status).To(Equal(int32(http.StatusOK)))
-			body := got.(io.ReadCloser)
 
 			release()
 			buf := make([]byte, len("hello world"))
