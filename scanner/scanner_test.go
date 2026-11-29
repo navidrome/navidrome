@@ -273,6 +273,9 @@ var _ = Describe("Scanner", func() {
 				queue := ds.ArtworkQueue()
 				Expect(queue.Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "mf", ItemID: trackID,
 					ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityBump})).To(Succeed())
+				// Backdated, so the scan's reset cannot reuse this retry_at within one coarse Windows clock tick.
+				_, err = db.Db().ExecContext(ctx, "UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID)
+				Expect(err).ToNot(HaveOccurred())
 				seen, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
 				Expect(err).ToNot(HaveOccurred())
 
