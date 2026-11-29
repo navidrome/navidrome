@@ -157,7 +157,7 @@ func (e *ffmpeg) ProbeAudioStream(ctx context.Context, filePath string) (*AudioP
 	}
 	args := createFFmpegCommand(probeAudioStreamCmd, filePath, 0, 0)
 	log.Trace(ctx, "Executing ffprobe command", "args", args)
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...) // #nosec
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // the program and its arguments come from server-side command templates, not from requests
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, &ProbeError{Path: filePath, Reason: probeClientReason(err, filePath), err: err}
@@ -325,7 +325,7 @@ func (e *ffmpeg) Version(ctx context.Context) string {
 	if err != nil {
 		return "N/A"
 	}
-	out, err := exec.CommandContext(ctx, cmd, "-version").CombinedOutput() // #nosec
+	out, err := exec.CommandContext(ctx, cmd, "-version").CombinedOutput()
 	if err != nil {
 		return "N/A"
 	}
@@ -361,7 +361,7 @@ type ffCmd struct {
 }
 
 func (j *ffCmd) start(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, j.args[0], j.args[1:]...) // #nosec
+	cmd := exec.CommandContext(ctx, j.args[0], j.args[1:]...) //nolint:gosec // the program and its arguments come from server-side command templates, not from requests
 	cmd.Stdout = j.out
 	if j.input != nil {
 		cmd.Stdin = j.input
@@ -649,7 +649,7 @@ func (p *encoderProbe) has(ctx context.Context, cmdPath, encoder string) bool {
 	// Detached so a cancelled request does not abort a probe that later callers would rerun.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, cmdPath, "-hide_banner", "-encoders").Output() // #nosec
+	out, err := exec.CommandContext(ctx, cmdPath, "-hide_banner", "-encoders").Output()
 	if err != nil {
 		log.Warn(ctx, "Could not probe ffmpeg encoders; will retry on next animated cover", err)
 		return false

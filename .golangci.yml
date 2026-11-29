@@ -163,6 +163,10 @@ linters:
         - G401
         - G505
         - G115
+      config:
+        global:
+          # Ignore #nosec, so suppressions use //nolint:gosec, which nolintlint reports once unused
+          nosec: true
     exhaustive:
       # third-party enums: listing every value only adds noise; our own enums must be listed in full
       ignore-enum-types: ^(reflect\.Kind|go\.senan\.xyz/taglib\.FileFormat)$

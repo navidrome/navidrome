@@ -137,8 +137,7 @@ func (s *ImageStore) Sweep(ctx context.Context, cutoff time.Time, keep func(hash
 			remove = !keep(strings.TrimSuffix(name, ext), ext)
 		}
 		if remove {
-			// #nosec G122 -- path comes from WalkDir over our own store root, no attacker-controlled symlinks
-			if err := os.Remove(path); err != nil {
+			if err := os.Remove(path); err != nil { //nolint:gosec // path comes from WalkDir over our own store root, no attacker-controlled symlinks
 				// One unremovable file must not strand the rest of the store until the next prune.
 				failed, lastErr = failed+1, err
 				return nil //nolint:nilerr // counted and reported in aggregate below
