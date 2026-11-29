@@ -20,6 +20,7 @@ const (
 	LastScanErrorKey              = "LastScanError"
 	LastScanTypeKey               = "LastScanType"
 	LastScanStartTimeKey          = "LastScanStartTime"
+	LastFullScanDurationKey       = "LastFullScanDuration"
 	LastDBAnalyzeAtKey            = "LastDBAnalyzeAt"
 	LastDBAnalyzeAttemptAtKey     = "LastDBAnalyzeAttemptAt"
 	DBAnalyzePendingKey           = "DBAnalyzePending"

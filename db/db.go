@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +38,15 @@ const migrationsFolder = "migrations"
 // registerDriverOnce guards sql.Register, which panics if called twice: the singleton instance can be
 // reset (tests/benchmarks) and rebuilt, but the driver is process-global and registers only once.
 var registerDriverOnce sync.Once
+
+// FilePath returns the database file a DSN opens, or "" for an in-memory database.
+func FilePath(dsn string) string {
+	path, _, _ := strings.Cut(strings.TrimPrefix(dsn, "file:"), "?")
+	if strings.HasPrefix(path, ":memory:") {
+		return ""
+	}
+	return path
+}
 
 func Db() *sql.DB {
 	return singleton.GetInstance(func() *sql.DB {

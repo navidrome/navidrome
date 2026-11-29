@@ -812,6 +812,41 @@ var _ = Describe("Scanner - Multi-Library", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(lastError).To(BeEmpty())
 		})
+
+		Describe("last full scan duration", func() {
+			BeforeEach(func() {
+				rock := template(_t{"albumartist": "AC/DC", "album": "Back in Black", "year": 1980, "genre": "Rock"})
+				_ = createFS("rock", fstest.MapFS{
+					"AC-DC/Back in Black/01 - Hells Bells.mp3": rock(track(1, "Hells Bells")),
+				})
+			})
+
+			It("is saved by a full scan", func() {
+				Expect(runScanner(ctx, true)).To(Succeed())
+
+				durationStr, _ := ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")
+				duration, err := time.ParseDuration(durationStr)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(duration).To(BeNumerically(">", 0))
+			})
+
+			It("is not changed by a quick scan", func() {
+				Expect(ds.Property().Put(ctx, consts.LastFullScanDurationKey, "1h0m0s")).To(Succeed())
+
+				Expect(runScanner(ctx, false)).To(Succeed())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
+
+			It("is not changed by a selective full scan", func() {
+				Expect(ds.Property().Put(ctx, consts.LastFullScanDurationKey, "1h0m0s")).To(Succeed())
+
+				_, err := s.ScanFolders(ctx, true, []model.ScanTarget{{LibraryID: lib1.ID, FolderPath: "AC-DC"}})
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
+		})
 	})
 
 	Context("Per-library PID config", func() {

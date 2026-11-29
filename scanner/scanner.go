@@ -186,6 +186,10 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 	}
 
 	_ = s.ds.Property().Put(ctx, consts.LastScanErrorKey, "")
+	// Uses the requested fullScan, so a quick scan that resumes an interrupted full scan does not count
+	if fullScan && !state.isSelectiveScan() {
+		_ = s.ds.Property().Put(ctx, consts.LastFullScanDurationKey, time.Since(startTime).String())
+	}
 
 	if state.changesDetected.Load() {
 		state.sendProgress(&ProgressInfo{ChangesDetected: true})
