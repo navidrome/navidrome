@@ -57,7 +57,13 @@ func fromInternalOrProxyAuth(r *http.Request) (string, bool) {
 		return username, true
 	}
 
-	return server.UsernameFromExtAuthHeader(r), false
+	username = server.UsernameFromExtAuthHeader(r)
+	// Any site can read a JSONP response, and plain-HTTP script loads carry no Origin to check.
+	if username != "" && req.Params(r).StringOr("f", "") == "jsonp" {
+		log.Warn(r.Context(), "Ignoring ExtAuth.UserHeader on a JSONP request", "username", username)
+		return "", false
+	}
+	return username, false
 }
 
 func checkRequiredParameters(next http.Handler) http.Handler {
