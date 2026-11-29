@@ -8,7 +8,7 @@ import (
 )
 
 func get(in input) (*ndhost.HTTPStreamResponse, error) {
-	return ndhost.HTTPSendStream(ndhost.HTTPStreamRequest{Method: "GET", URL: in.URL, TimeoutMs: in.TimeoutMs})
+	return ndhost.HTTPExecute(ndhost.HTTPStreamRequest{Method: "GET", URL: in.URL, TimeoutMs: in.TimeoutMs})
 }
 
 // download copies a response body into a stored file inside Navidrome, with stream_copy.
@@ -79,7 +79,7 @@ func upload() int32 {
 		if err != nil {
 			return fail(err)
 		}
-		resp, err := ndhost.HTTPSendStream(ndhost.HTTPStreamRequest{Method: "PUT", URL: in.URL, Headers: in.Headers, Body: body})
+		resp, err := ndhost.HTTPExecute(ndhost.HTTPStreamRequest{Method: "PUT", URL: in.URL, Headers: in.Headers, Body: body})
 		_, reuseErr := body.Read(make([]byte, 1))
 		out := output{Error: errString(err), Data: errString(reuseErr)}
 		if err == nil {

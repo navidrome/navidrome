@@ -37,32 +37,32 @@ type HTTPResponse struct {
 
 // HTTPStreamRequest represents the HTTPStreamRequest data structure.
 // HTTPStreamRequest is an outbound HTTP request whose body, if any, is a stream. The body is consumed:
-// its handle stops working for the plugin once SendStream starts.
+// its handle stops working for the plugin once Execute starts.
 type HTTPStreamRequest struct {
-	Method            string            `json:"method"`
-	URL               string            `json:"url"`
-	Headers           map[string]string `json:"headers"`
-	NoFollowRedirects bool              `json:"noFollowRedirects"`
-	Body              io.ReadCloser     `json:"body"`
-	TimeoutMs         int32             `json:"timeoutMs"`
+	Method            string              `json:"method"`
+	URL               string              `json:"url"`
+	Headers           map[string][]string `json:"headers"`
+	NoFollowRedirects bool                `json:"noFollowRedirects"`
+	Body              io.ReadCloser       `json:"body"`
+	TimeoutMs         int32               `json:"timeoutMs"`
 }
 
 // HTTPStreamResponse represents the HTTPStreamResponse data structure.
 // HTTPStreamResponse is the response to an HTTPStreamRequest, with its body as a stream.
 type HTTPStreamResponse struct {
-	StatusCode int32             `json:"statusCode"`
-	Headers    map[string]string `json:"headers"`
-	Body       io.ReadCloser     `json:"body"`
+	StatusCode int32               `json:"statusCode"`
+	Headers    map[string][]string `json:"headers"`
+	Body       io.ReadCloser       `json:"body"`
 }
 
 // wireHTTPStreamRequest is the wire form of HTTPStreamRequest: streams travel as handles.
 type wireHTTPStreamRequest struct {
-	Method            string            `json:"method"`
-	URL               string            `json:"url"`
-	Headers           map[string]string `json:"headers"`
-	NoFollowRedirects bool              `json:"noFollowRedirects"`
-	Body              uint32            `json:"body"`
-	TimeoutMs         int32             `json:"timeoutMs"`
+	Method            string              `json:"method"`
+	URL               string              `json:"url"`
+	Headers           map[string][]string `json:"headers"`
+	NoFollowRedirects bool                `json:"noFollowRedirects"`
+	Body              uint32              `json:"body"`
+	TimeoutMs         int32               `json:"timeoutMs"`
 }
 
 func hTTPStreamRequestFromWire(w wireHTTPStreamRequest) HTTPStreamRequest {
@@ -111,9 +111,9 @@ func hTTPStreamRequestPtrToWire(v *HTTPStreamRequest) (*wireHTTPStreamRequest, e
 
 // wireHTTPStreamResponse is the wire form of HTTPStreamResponse: streams travel as handles.
 type wireHTTPStreamResponse struct {
-	StatusCode int32             `json:"statusCode"`
-	Headers    map[string]string `json:"headers"`
-	Body       uint32            `json:"body"`
+	StatusCode int32               `json:"statusCode"`
+	Headers    map[string][]string `json:"headers"`
+	Body       uint32              `json:"body"`
 }
 
 func hTTPStreamResponseFromWire(w wireHTTPStreamResponse) HTTPStreamResponse {
@@ -159,10 +159,10 @@ func hTTPStreamResponsePtrToWire(v *HTTPStreamResponse) (*wireHTTPStreamResponse
 //go:wasmimport extism:host/user http_send
 func http_send(uint64) uint64
 
-// http_sendstream is the host function provided by Navidrome.
+// http_execute is the host function provided by Navidrome.
 //
-//go:wasmimport extism:host/user http_sendstream
-func http_sendstream(uint64) uint64
+//go:wasmimport extism:host/user http_execute
+func http_execute(uint64) uint64
 
 type hTTPSendRequest struct {
 	Request HTTPRequest `json:"request"`
@@ -173,11 +173,11 @@ type hTTPSendResponse struct {
 	Error  string        `json:"error,omitempty"`
 }
 
-type hTTPSendStreamRequest struct {
+type hTTPExecuteRequest struct {
 	Request wireHTTPStreamRequest `json:"request"`
 }
 
-type hTTPSendStreamResponse struct {
+type hTTPExecuteResponse struct {
 	Result *wireHTTPStreamResponse `json:"result,omitempty"`
 	Error  string                  `json:"error,omitempty"`
 }
@@ -225,17 +225,18 @@ func HTTPSend(request HTTPRequest) (*HTTPResponse, error) {
 	return response.Result, nil
 }
 
-// HTTPSendStream calls the http_sendstream host function.
-// SendStream executes an HTTP request with streamed request and response bodies.
+// HTTPExecute calls the http_execute host function.
+// Execute sends an HTTP request with streamed request and response bodies, and headers that keep
+// every value.
 //
 // It applies the same host checks as Send, but the response body has no size limit, and
 // TimeoutMs only bounds the wait for the response headers. A request with a body does not
 // follow 307/308 redirects, since the body cannot be sent again.
 // Closing the response body ends the request; the call's end closes it if the plugin
 // still holds it.
-func HTTPSendStream(request HTTPStreamRequest) (*HTTPStreamResponse, error) {
+func HTTPExecute(request HTTPStreamRequest) (*HTTPStreamResponse, error) {
 	// Marshal request to JSON
-	req := hTTPSendStreamRequest{}
+	req := hTTPExecuteRequest{}
 	var err error
 	if req.Request, err = hTTPStreamRequestToWire(request); err != nil {
 		return nil, err
@@ -248,7 +249,7 @@ func HTTPSendStream(request HTTPStreamRequest) (*HTTPStreamResponse, error) {
 	defer reqMem.Free()
 
 	// Call the host function
-	responsePtr := http_sendstream(reqMem.Offset())
+	responsePtr := http_execute(reqMem.Offset())
 
 	// Read the response from memory
 	responseMem := pdk.FindMemory(responsePtr)
@@ -256,7 +257,7 @@ func HTTPSendStream(request HTTPStreamRequest) (*HTTPStreamResponse, error) {
 	responseMem.Free()
 
 	// Parse the response
-	var response hTTPSendStreamResponse
+	var response hTTPExecuteResponse
 	if err := json.Unmarshal(responseBytes, &response); err != nil {
 		return nil, err
 	}

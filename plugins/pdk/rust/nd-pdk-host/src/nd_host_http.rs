@@ -59,14 +59,14 @@ pub struct HTTPResponse {
 }
 
 /// HTTPStreamRequest is an outbound HTTP request whose body, if any, is a stream. The body is consumed:
-/// its handle stops working for the plugin once SendStream starts.
+/// its handle stops working for the plugin once Execute starts.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HTTPStreamRequest {
     pub method: String,
     pub url: String,
     #[serde(default)]
-    pub headers: std::collections::HashMap<String, String>,
+    pub headers: std::collections::HashMap<String, Vec<String>>,
     #[serde(default)]
     pub no_follow_redirects: bool,
     #[serde(rename = "body", default, with = "nd_pdk_types::stream::optional")]
@@ -81,7 +81,7 @@ pub struct HTTPStreamRequest {
 pub struct HTTPStreamResponse {
     pub status_code: i32,
     #[serde(default)]
-    pub headers: std::collections::HashMap<String, String>,
+    pub headers: std::collections::HashMap<String, Vec<String>>,
     #[serde(rename = "body", default, with = "nd_pdk_types::stream::optional")]
     pub body: Option<nd_pdk_types::stream::Stream>,
 }
@@ -103,13 +103,13 @@ struct HTTPSendResponse {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct HTTPSendStreamRequest {
+struct HTTPExecuteRequest {
     request: HTTPStreamRequest,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct HTTPSendStreamResponse {
+struct HTTPExecuteResponse {
     #[serde(default)]
     result: Option<HTTPStreamResponse>,
     #[serde(default)]
@@ -119,7 +119,7 @@ struct HTTPSendStreamResponse {
 #[link(wasm_import_module = "extism:host/user")]
 extern "C" {
     fn http_send(input: u64) -> u64;
-    fn http_sendstream(input: u64) -> u64;
+    fn http_execute(input: u64) -> u64;
 }
 
 /// Send executes an HTTP request and returns the response.
@@ -151,7 +151,8 @@ pub fn send(request: HTTPRequest) -> Result<Option<HTTPResponse>, Error> {
     Ok(response.result)
 }
 
-/// SendStream executes an HTTP request with streamed request and response bodies.
+/// Execute sends an HTTP request with streamed request and response bodies, and headers that keep
+/// every value.
 /// 
 /// It applies the same host checks as Send, but the response body has no size limit, and
 /// TimeoutMs only bounds the wait for the response headers. A request with a body does not
@@ -167,8 +168,8 @@ pub fn send(request: HTTPRequest) -> Result<Option<HTTPResponse>, Error> {
 ///
 /// # Errors
 /// Returns an error if the host function call fails.
-pub fn send_stream(request: HTTPStreamRequest) -> Result<Option<HTTPStreamResponse>, Error> {
-    let response: HTTPSendStreamResponse = unsafe { nd_pdk_types::hostcall::call(http_sendstream, &HTTPSendStreamRequest {
+pub fn execute(request: HTTPStreamRequest) -> Result<Option<HTTPStreamResponse>, Error> {
+    let response: HTTPExecuteResponse = unsafe { nd_pdk_types::hostcall::call(http_execute, &HTTPExecuteRequest {
         request: request,
     }) }?;
 

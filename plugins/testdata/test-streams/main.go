@@ -12,15 +12,15 @@ import (
 )
 
 type input struct {
-	Handle    uint32            `json:"handle"`
-	Dst       uint32            `json:"dst"`
-	Size      int64             `json:"size"`
-	Chunk     int               `json:"chunk"`
-	Text      string            `json:"text"`
-	URL       string            `json:"url"`
-	Path      string            `json:"path"`
-	Headers   map[string]string `json:"headers"`
-	TimeoutMs int32             `json:"timeoutMs"`
+	Handle    uint32              `json:"handle"`
+	Dst       uint32              `json:"dst"`
+	Size      int64               `json:"size"`
+	Chunk     int                 `json:"chunk"`
+	Text      string              `json:"text"`
+	URL       string              `json:"url"`
+	Path      string              `json:"path"`
+	Headers   map[string][]string `json:"headers"`
+	TimeoutMs int32               `json:"timeoutMs"`
 }
 
 type output struct {

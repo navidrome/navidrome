@@ -98,9 +98,12 @@ func (s *httpServiceImpl) Send(ctx context.Context, request host.HTTPRequest) (*
 	if len(request.Body) > 0 {
 		body = bytes.NewReader(request.Body)
 	}
-	httpReq, err := newHTTPRequest(ctx, request.Method, request.URL, request.Headers, request.NoFollowRedirects, body)
+	httpReq, err := newHTTPRequest(ctx, request.Method, request.URL, request.NoFollowRedirects, body)
 	if err != nil {
 		return nil, err
+	}
+	for k, v := range request.Headers {
+		httpReq.Header.Set(k, v)
 	}
 
 	// Execute request
@@ -127,9 +130,9 @@ func (s *httpServiceImpl) Send(ctx context.Context, request host.HTTPRequest) (*
 
 var errHeaderTimeout = fmt.Errorf("timed out waiting for the response headers: %w", context.DeadlineExceeded)
 
-// SendStream ties the request to the call through a pending entry in its scope until the headers arrive.
+// Execute ties the request to the call through a pending entry in its scope until the headers arrive.
 // The request ctx is detached, so a response body handed to host code does not keep the plugin instance alive.
-func (s *httpServiceImpl) SendStream(ctx context.Context, request host.HTTPStreamRequest) (*host.HTTPStreamResponse, error) {
+func (s *httpServiceImpl) Execute(ctx context.Context, request host.HTTPStreamRequest) (*host.HTTPStreamResponse, error) {
 	scope := callScopeFrom(ctx)
 	if scope == nil {
 		if request.Body != nil {
@@ -169,7 +172,7 @@ func (s *httpServiceImpl) SendStream(ctx context.Context, request host.HTTPStrea
 	log.Trace(ctx, "HTTP stream request", "plugin", s.pluginName, "method", httpReq.Method, "url", request.URL, "status", resp.StatusCode)
 	return &host.HTTPStreamResponse{
 		StatusCode: int32(resp.StatusCode),
-		Headers:    flattenHeaders(resp.Header),
+		Headers:    resp.Header,
 		Body:       &responseBody{ReadCloser: resp.Body, cancel: cancel},
 	}, nil
 }
@@ -178,9 +181,14 @@ func (s *httpServiceImpl) newStreamRequest(ctx, reqCtx context.Context, request 
 	if err := s.validateURL(ctx, request.URL); err != nil {
 		return nil, err
 	}
-	httpReq, err := newHTTPRequest(reqCtx, request.Method, request.URL, request.Headers, request.NoFollowRedirects, request.Body)
+	httpReq, err := newHTTPRequest(reqCtx, request.Method, request.URL, request.NoFollowRedirects, request.Body)
 	if err != nil {
 		return nil, err
+	}
+	for k, values := range request.Headers {
+		for _, v := range values {
+			httpReq.Header.Add(k, v)
+		}
 	}
 	// net/http sends ContentLength, not the header; without it a body goes chunked, which S3-style PUTs refuse.
 	if cl := httpReq.Header.Get("Content-Length"); cl != "" && request.Body != nil {
@@ -193,7 +201,7 @@ func (s *httpServiceImpl) newStreamRequest(ctx, reqCtx context.Context, request 
 	return httpReq, nil
 }
 
-// pendingRequest is a SendStream request waiting for its response headers. The first of promote (headers
+// pendingRequest is an Execute request waiting for its response headers. The first of promote (headers
 // arrived) and abort (header timeout or the call ended) settles it; abort is a no-op once settled.
 type pendingRequest struct {
 	mu      sync.Mutex
@@ -254,16 +262,13 @@ func (s *httpServiceImpl) validateURL(ctx context.Context, rawURL string) error 
 	return s.validateHost(ctx, parsedURL.Host)
 }
 
-func newHTTPRequest(ctx context.Context, method, rawURL string, headers map[string]string, noFollowRedirects bool, body io.Reader) (*http.Request, error) {
+func newHTTPRequest(ctx context.Context, method, rawURL string, noFollowRedirects bool, body io.Reader) (*http.Request, error) {
 	if noFollowRedirects {
 		ctx = context.WithValue(ctx, noFollowRedirectsKey, true)
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, strings.ToUpper(method), rawURL, body)
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
-	}
-	for k, v := range headers {
-		httpReq.Header.Set(k, v)
 	}
 	return httpReq, nil
 }

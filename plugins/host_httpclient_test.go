@@ -709,7 +709,7 @@ var _ = Describe("pendingRequest", func() {
 	})
 })
 
-var _ = Describe("httpServiceImpl.SendStream", func() {
+var _ = Describe("httpServiceImpl.Execute", func() {
 	var (
 		ctx   context.Context
 		table *streamTable
@@ -729,15 +729,34 @@ var _ = Describe("httpServiceImpl.SendStream", func() {
 		Expect(err).ToNot(HaveOccurred())
 		DeferCleanup(scope.close)
 
-		_, err = svc.SendStream(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "PUT", URL: "http://not-allowed.invalid/", Body: body})
+		_, err = svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "PUT", URL: "http://not-allowed.invalid/", Body: body})
 		Expect(err).To(MatchError(`host "not-allowed.invalid" is not allowed`))
 		Expect(body.closed()).To(BeTrue())
 		Expect(table.open).To(BeZero())
 	})
 
 	It("closes the request body outside a plugin call", func() {
-		_, err := svc.SendStream(ctx, host.HTTPStreamRequest{Method: "PUT", URL: "http://127.0.0.1/", Body: body})
+		_, err := svc.Execute(ctx, host.HTTPStreamRequest{Method: "PUT", URL: "http://127.0.0.1/", Body: body})
 		Expect(err).To(MatchError("no plugin call in progress"))
 		Expect(body.closed()).To(BeTrue())
+	})
+	It("keeps every value of a repeated header, in both directions", func() {
+		scope, err := table.newScope(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(scope.close)
+		var sent []string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sent = r.Header.Values("X-Multi")
+			w.Header().Add("Set-Cookie", "a=1")
+			w.Header().Add("Set-Cookie", "b=2")
+		}))
+		DeferCleanup(ts.Close)
+
+		resp, err := svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "GET", URL: ts.URL,
+			Headers: map[string][]string{"x-multi": {"one", "two"}}})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(resp.Body.Close()).To(Succeed())
+		Expect(sent).To(Equal([]string{"one", "two"}))
+		Expect(resp.Headers["Set-Cookie"]).To(Equal([]string{"a=1", "b=2"}))
 	})
 })

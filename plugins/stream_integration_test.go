@@ -30,15 +30,15 @@ import (
 )
 
 type streamsInput struct {
-	Handle    uint32            `json:"handle,omitempty"`
-	Dst       uint32            `json:"dst,omitempty"`
-	Size      int64             `json:"size,omitempty"`
-	Chunk     int               `json:"chunk,omitempty"`
-	Text      string            `json:"text,omitempty"`
-	URL       string            `json:"url,omitempty"`
-	Path      string            `json:"path,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
-	TimeoutMs int32             `json:"timeoutMs,omitempty"`
+	Handle    uint32              `json:"handle,omitempty"`
+	Dst       uint32              `json:"dst,omitempty"`
+	Size      int64               `json:"size,omitempty"`
+	Chunk     int                 `json:"chunk,omitempty"`
+	Text      string              `json:"text,omitempty"`
+	URL       string              `json:"url,omitempty"`
+	Path      string              `json:"path,omitempty"`
+	Headers   map[string][]string `json:"headers,omitempty"`
+	TimeoutMs int32               `json:"timeoutMs,omitempty"`
 }
 
 type streamsOutput struct {
@@ -799,7 +799,7 @@ var _ = Describe("Storage and HTTP stream host functions", Ordered, func() {
 		})
 	})
 
-	Describe("HTTP.SendStream", func() {
+	Describe("HTTP.Execute", func() {
 		It("downloads a response body into storage with stream_copy", func() {
 			const size = 3 << 20
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -939,7 +939,7 @@ var _ = Describe("Storage and HTTP stream host functions", Ordered, func() {
 
 			It("sends a declared Content-Length", func() {
 				out := call("upload", streamsInput{URL: url, Path: "upload.bin",
-					Headers: map[string]string{"content-length": strconv.Itoa(size)}})
+					Headers: map[string][]string{"content-length": {strconv.Itoa(size)}}})
 				Expect(out.Error).To(BeEmpty())
 				var got received
 				Expect(uploads).To(Receive(&got))

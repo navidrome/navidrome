@@ -8,7 +8,7 @@
       "reason": "Storage.Open and Storage.Create tests"
     },
     "http": {
-      "reason": "HTTP.SendStream tests against a local server",
+      "reason": "HTTP.Execute tests against a local server",
       "requiredHosts": ["127.0.0.1"]
     }
   }

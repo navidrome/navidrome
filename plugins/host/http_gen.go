@@ -12,12 +12,12 @@ import (
 
 // wireHTTPStreamRequest is the wire form of HTTPStreamRequest: streams travel as handles.
 type wireHTTPStreamRequest struct {
-	Method            string            `json:"method"`
-	URL               string            `json:"url"`
-	Headers           map[string]string `json:"headers,omitempty"`
-	NoFollowRedirects bool              `json:"noFollowRedirects,omitempty"`
-	Body              uint32            `json:"body"`
-	TimeoutMs         int32             `json:"timeoutMs,omitempty"`
+	Method            string              `json:"method"`
+	URL               string              `json:"url"`
+	Headers           map[string][]string `json:"headers,omitempty"`
+	NoFollowRedirects bool                `json:"noFollowRedirects,omitempty"`
+	Body              uint32              `json:"body"`
+	TimeoutMs         int32               `json:"timeoutMs,omitempty"`
 }
 
 func hTTPStreamRequestFromWire(w wireHTTPStreamRequest, conv *streams.Conv) HTTPStreamRequest {
@@ -60,9 +60,9 @@ func hTTPStreamRequestPtrToWire(v *HTTPStreamRequest, conv *streams.Conv) *wireH
 
 // wireHTTPStreamResponse is the wire form of HTTPStreamResponse: streams travel as handles.
 type wireHTTPStreamResponse struct {
-	StatusCode int32             `json:"statusCode"`
-	Headers    map[string]string `json:"headers,omitempty"`
-	Body       uint32            `json:"body"`
+	StatusCode int32               `json:"statusCode"`
+	Headers    map[string][]string `json:"headers,omitempty"`
+	Body       uint32              `json:"body"`
 }
 
 func hTTPStreamResponseFromWire(w wireHTTPStreamResponse, conv *streams.Conv) HTTPStreamResponse {
@@ -108,13 +108,13 @@ type HTTPSendResponse struct {
 	Error  string        `json:"error,omitempty"`
 }
 
-// HTTPSendStreamRequest is the request type for HTTP.SendStream.
-type HTTPSendStreamRequest struct {
+// HTTPExecuteRequest is the request type for HTTP.Execute.
+type HTTPExecuteRequest struct {
 	Request wireHTTPStreamRequest `json:"request"`
 }
 
-// HTTPSendStreamResponse is the response type for HTTP.SendStream.
-type HTTPSendStreamResponse struct {
+// HTTPExecuteResponse is the response type for HTTP.Execute.
+type HTTPExecuteResponse struct {
 	Result *wireHTTPStreamResponse `json:"result,omitempty"`
 	Error  string                  `json:"error,omitempty"`
 }
@@ -124,7 +124,7 @@ type HTTPSendStreamResponse struct {
 func RegisterHTTPHostFunctions(service HTTPService) []extism.HostFunction {
 	return []extism.HostFunction{
 		newHTTPSendHostFunction(service),
-		newHTTPSendStreamHostFunction(service),
+		newHTTPExecuteHostFunction(service),
 	}
 }
 
@@ -162,9 +162,9 @@ func newHTTPSendHostFunction(service HTTPService) extism.HostFunction {
 	)
 }
 
-func newHTTPSendStreamHostFunction(service HTTPService) extism.HostFunction {
+func newHTTPExecuteHostFunction(service HTTPService) extism.HostFunction {
 	return extism.NewHostFunctionWithStack(
-		"http_sendstream",
+		"http_execute",
 		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
 			conv := streams.NewConv(ctx)
 
@@ -174,7 +174,7 @@ func newHTTPSendStreamHostFunction(service HTTPService) extism.HostFunction {
 				httpWriteError(p, stack, err)
 				return
 			}
-			var req HTTPSendStreamRequest
+			var req HTTPExecuteRequest
 			if err := json.Unmarshal(reqBytes, &req); err != nil {
 				httpWriteError(p, stack, err)
 				return
@@ -186,13 +186,13 @@ func newHTTPSendStreamHostFunction(service HTTPService) extism.HostFunction {
 			}
 
 			// Call the service method
-			result, svcErr := service.SendStream(ctx, argRequest)
+			result, svcErr := service.Execute(ctx, argRequest)
 			if svcErr != nil {
 				conv.Fail(svcErr)
 			}
 
 			// Write JSON response to plugin memory
-			resp := HTTPSendStreamResponse{
+			resp := HTTPExecuteResponse{
 				Result: hTTPStreamResponsePtrToWire(result, conv),
 			}
 			if err := conv.Err(); err != nil {

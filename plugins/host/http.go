@@ -23,21 +23,21 @@ type HTTPResponse struct {
 }
 
 // HTTPStreamRequest is an outbound HTTP request whose body, if any, is a stream. The body is consumed:
-// its handle stops working for the plugin once SendStream starts.
+// its handle stops working for the plugin once Execute starts.
 type HTTPStreamRequest struct {
-	Method            string            `json:"method"`
-	URL               string            `json:"url"`
-	Headers           map[string]string `json:"headers,omitempty"`
-	NoFollowRedirects bool              `json:"noFollowRedirects,omitempty"`
-	Body              io.ReadCloser     `json:"body,omitempty"`
-	TimeoutMs         int32             `json:"timeoutMs,omitempty"`
+	Method            string              `json:"method"`
+	URL               string              `json:"url"`
+	Headers           map[string][]string `json:"headers,omitempty"`
+	NoFollowRedirects bool                `json:"noFollowRedirects,omitempty"`
+	Body              io.ReadCloser       `json:"body,omitempty"`
+	TimeoutMs         int32               `json:"timeoutMs,omitempty"`
 }
 
 // HTTPStreamResponse is the response to an HTTPStreamRequest, with its body as a stream.
 type HTTPStreamResponse struct {
-	StatusCode int32             `json:"statusCode"`
-	Headers    map[string]string `json:"headers,omitempty"`
-	Body       io.ReadCloser     `json:"body,omitempty"`
+	StatusCode int32               `json:"statusCode"`
+	Headers    map[string][]string `json:"headers,omitempty"`
+	Body       io.ReadCloser       `json:"body,omitempty"`
 }
 
 // HTTPService provides outbound HTTP request capabilities for plugins.
@@ -60,7 +60,8 @@ type HTTPService interface {
 	//nd:hostfunc
 	Send(ctx context.Context, request HTTPRequest) (*HTTPResponse, error)
 
-	// SendStream executes an HTTP request with streamed request and response bodies.
+	// Execute sends an HTTP request with streamed request and response bodies, and headers that keep
+	// every value.
 	//
 	// It applies the same host checks as Send, but the response body has no size limit, and
 	// TimeoutMs only bounds the wait for the response headers. A request with a body does not
@@ -68,5 +69,5 @@ type HTTPService interface {
 	// Closing the response body ends the request; the call's end closes it if the plugin
 	// still holds it.
 	//nd:hostfunc
-	SendStream(ctx context.Context, request HTTPStreamRequest) (*HTTPStreamResponse, error)
+	Execute(ctx context.Context, request HTTPStreamRequest) (*HTTPStreamResponse, error)
 }
