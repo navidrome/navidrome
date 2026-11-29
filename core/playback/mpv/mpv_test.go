@@ -326,6 +326,38 @@ var _ = Describe("MPV", func() {
 		})
 	})
 
+	Describe("Version", func() {
+		BeforeEach(func() {
+			mpvOnce = sync.Once{}
+			mpvPath = ""
+			mpvErr = nil
+		})
+
+		It("returns the version token from mpv --version", func() {
+			fake := fakeproc.Install(GinkgoT(), fakeproc.Behavior{
+				Stdout: "mpv v0.38.0-525-g1a2b3c Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects\n built on Jan  1 2024\n",
+			})
+			conf.Update(func(c *conf.Options) { c.MPVPath = fake })
+
+			Expect(IsAvailable()).To(BeTrue())
+			Expect(Version(ctx)).To(Equal("v0.38.0-525-g1a2b3c"))
+		})
+
+		It("returns empty when mpv fails", func() {
+			fake := fakeproc.Install(GinkgoT(), fakeproc.Behavior{Stdout: "mpv 0.38.0\n", ExitCode: 1})
+			conf.Update(func(c *conf.Options) { c.MPVPath = fake })
+
+			Expect(Version(ctx)).To(BeEmpty())
+		})
+
+		It("is not available when the binary does not exist", func() {
+			conf.Update(func(c *conf.Options) { c.MPVPath = "/nonexistent/mpv" })
+
+			Expect(IsAvailable()).To(BeFalse())
+			Expect(Version(ctx)).To(BeEmpty())
+		})
+	})
+
 	Describe("NewTrack integration", func() {
 		var testMediaFile model.MediaFile
 
