@@ -196,6 +196,15 @@ func restrictedFixture(name string) (context.Context, model.Library, model.User)
 	return adminCtx, lib, user
 }
 
+// quoteUserCtx stores an admin user whose id contains a quote and returns ctx logged in as them.
+func quoteUserCtx(ctx context.Context) context.Context {
+	user := model.User{ID: "o'neil", UserName: "o'neil", IsAdmin: true}
+	ur := NewUserRepository(GetDBXBuilder())
+	Expect(ur.Put(ctx, &user)).To(Succeed())
+	DeferCleanup(func() { _ = ur.Delete(ctx, user.ID) })
+	return request.WithUser(ctx, user)
+}
+
 var _ = BeforeSuite(func() {
 	conn := GetDBXBuilder()
 	ctx := log.NewContext(GinkgoT().Context())

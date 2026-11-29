@@ -296,6 +296,29 @@ var _ = Describe("Middlewares", func() {
 				Expect(w.Body.String()).To(ContainSubstring(`code="40"`))
 				Expect(next.called).To(BeFalse())
 			})
+
+			It("ignores the header on a request that another site started", func() {
+				r := newGetRequest("u=admin")
+				r.Header.Add("Remote-User", "admin")
+				r.Header.Add("Sec-Fetch-Site", "cross-site")
+				r = r.WithContext(request.WithReverseProxyIp(r.Context(), "192.168.1.1"))
+				cp := authenticate(ds)(next)
+				cp.ServeHTTP(w, r)
+
+				Expect(w.Body.String()).To(ContainSubstring(`code="40"`))
+				Expect(next.called).To(BeFalse())
+			})
+
+			It("ignores the header for JSONP responses", func() {
+				r := newGetRequest("u=admin", "f=jsonp", "callback=cb")
+				r.Header.Add("Remote-User", "admin")
+				r = r.WithContext(request.WithReverseProxyIp(r.Context(), "192.168.1.1"))
+				cp := authenticate(ds)(next)
+				cp.ServeHTTP(w, r)
+
+				Expect(w.Body.String()).To(ContainSubstring(`"code":40`))
+				Expect(next.called).To(BeFalse())
+			})
 		})
 
 		When("using internal authentication", func() {

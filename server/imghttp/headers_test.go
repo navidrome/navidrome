@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing/fstest"
+	"testing/iotest"
 	"time"
 
 	"github.com/navidrome/navidrome/core/artwork"
@@ -133,41 +134,55 @@ var _ = Describe("WriteImageHeaders", func() {
 	)
 })
 
-type failingReader struct{}
-
-func (failingReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
-
-type failingFile struct {
-	failingReader
+// statFile reports a regular file of the given size while serving r, so a read can fail partway.
+type statFile struct {
+	io.Reader
 	info fs.FileInfo
 }
 
-func (f failingFile) Stat() (fs.FileInfo, error) { return f.info, nil }
+func newStatFile(size int, r io.Reader) statFile {
+	info, err := fs.Stat(fstest.MapFS{"cover.jpg": {Data: make([]byte, size)}}, "cover.jpg")
+	Expect(err).ToNot(HaveOccurred())
+	return statFile{Reader: r, info: info}
+}
 
-func (failingFile) Close() error { return nil }
+func (f statFile) Stat() (fs.FileInfo, error) { return f.info, nil }
+
+func (statFile) Close() error { return nil }
+
+var (
+	pngBytes  = append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{0}, 1024)...)
+	jpegBytes = append([]byte{0xFF, 0xD8, 0xFF, 0xE0}, bytes.Repeat([]byte{0}, 1024)...)
+	htmlBytes = []byte("<html><script>alert(localStorage.getItem('token'))</script>" + strings.Repeat(" ", 1024) + "</html>")
+	svgBytes  = []byte(`<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
+	avifBytes = []byte("\x00\x00\x00\x1cftypavif\x00\x00\x00\x00avifmif1miaf")
+	heicBytes = []byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic")
+	jxlBytes  = []byte("\x00\x00\x00\x0cJXL \r\n\x87\n\x00\x00\x00\x14ftypjxl ")
+)
+
+func unknownSize(data []byte) io.ReadCloser { return io.NopCloser(bytes.NewReader(data)) }
+
+func knownSizeFile(data []byte) io.ReadCloser {
+	return newStatFile(len(data), bytes.NewReader(data))
+}
 
 var _ = Describe("WriteImage", func() {
 	var ctx context.Context
 	var w *httptest.ResponseRecorder
+	var r *http.Request
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		w = httptest.NewRecorder()
+		r = httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil)
 	})
 
-	write := func(r io.Reader) {
-		n, err := imghttp.WriteImage(w, &artwork.Image{ReadCloser: io.NopCloser(r)})
-		Expect(err).ToNot(HaveOccurred())
-		Expect(n).To(Equal(int64(w.Body.Len())))
+	writeImage := func(img *artwork.Image) error {
+		return imghttp.WriteImage(w, r, img)
 	}
 
-	expectWithdrawn := func() {
-		h := w.Header()
-		Expect(h.Get("Content-Length")).To(BeEmpty())
-		Expect(h.Get("ETag")).To(BeEmpty())
-		Expect(h.Get("Last-Modified")).To(BeEmpty())
-		Expect(h.Get("Cache-Control")).To(Equal("no-store"))
-		Expect(w.Body.Len()).To(BeZero())
+	write := func(rc io.ReadCloser) {
+		Expect(writeImage(&artwork.Image{ReadCloser: rc})).To(Succeed())
 	}
 
 	It("streams a file of any size with its size as Content-Length", func() {
@@ -178,11 +193,9 @@ var _ = Describe("WriteImage", func() {
 		Expect(err).ToNot(HaveOccurred())
 		DeferCleanup(f.Close)
 
-		n, err := imghttp.WriteImage(w, &artwork.Image{ReadCloser: f})
+		write(f)
 
-		Expect(err).ToNot(HaveOccurred())
-		Expect(n).To(Equal(int64(len(data))))
-		Expect(w.Header().Get("Content-Length")).To(Equal(strconv.Itoa(len(data))))
+		Expect(w.Result().Header.Get("Content-Length")).To(Equal(strconv.Itoa(len(data))))
 		Expect(w.Body.Bytes()).To(Equal(data))
 	})
 
@@ -190,63 +203,90 @@ var _ = Describe("WriteImage", func() {
 		f, err := fstest.MapFS{"placeholder.webp": {Data: []byte("PH")}}.Open("placeholder.webp")
 		Expect(err).ToNot(HaveOccurred())
 
-		_, err = imghttp.WriteImage(w, &artwork.Image{ReadCloser: f})
+		write(f)
 
-		Expect(err).ToNot(HaveOccurred())
-		Expect(w.Header().Get("Content-Length")).To(Equal("2"))
+		Expect(w.Result().Header.Get("Content-Length")).To(Equal("2"))
 		Expect(w.Body.String()).To(Equal("PH"))
 	})
 
-	It("streams a cache hit with the section size as Content-Length", func() {
-		sr := io.NewSectionReader(strings.NewReader("CACHED"), 0, 6)
-		stream := &cache.CachedStream{Reader: sr, Seeker: sr, Cached: true}
+	It("streams a cache hit of any size with its size as Content-Length", func() {
+		data := bytes.Repeat([]byte{0xEF}, 5<<20)
+		sr := io.NewSectionReader(bytes.NewReader(data), 0, int64(len(data)))
 
-		_, err := imghttp.WriteImage(w, &artwork.Image{ReadCloser: stream})
+		write(&cache.CachedStream{Reader: sr, Seeker: sr, Cached: true})
 
-		Expect(err).ToNot(HaveOccurred())
-		Expect(w.Header().Get("Content-Length")).To(Equal("6"))
-		Expect(w.Body.String()).To(Equal("CACHED"))
+		Expect(w.Result().Header.Get("Content-Length")).To(Equal(strconv.Itoa(len(data))))
+		Expect(w.Body.Bytes()).To(Equal(data))
 	})
 
 	It("buffers a small image of unknown size to send its Content-Length", func() {
-		write(strings.NewReader("IMG"))
+		write(io.NopCloser(strings.NewReader("IMG")))
 
-		Expect(w.Header().Get("Content-Length")).To(Equal("3"))
+		Expect(w.Result().Header.Get("Content-Length")).To(Equal("3"))
 		Expect(w.Body.String()).To(Equal("IMG"))
 	})
 
 	It("streams a large image of unknown size without Content-Length", func() {
 		data := bytes.Repeat([]byte{0xAB}, 5<<20)
 
-		write(bytes.NewReader(data))
+		write(io.NopCloser(bytes.NewReader(data)))
 
-		Expect(w.Header().Get("Content-Length")).To(BeEmpty())
+		Expect(w.Result().Header.Get("Content-Length")).To(BeEmpty())
 		Expect(w.Body.Bytes()).To(Equal(data))
 	})
 
-	It("writes nothing and withdraws the caching headers when an unknown-size image cannot be read", func() {
-		img := found()
-		img.ReadCloser = io.NopCloser(failingReader{})
-		Expect(imghttp.WriteImageHeaders(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil), img, testHash)).To(BeFalse())
+	DescribeTable("labels the body by its sniffed bytes, never as a renderable document",
+		func(rc func([]byte) io.ReadCloser, data []byte, contentType string) {
+			write(rc(data))
 
-		n, err := imghttp.WriteImage(w, img)
+			Expect(w.Header().Get("Content-Type")).To(Equal(contentType))
+			Expect(w.Header().Get("Content-Security-Policy")).To(Equal("sandbox; default-src 'none'"))
+			Expect(w.Body.Bytes()).To(Equal(data))
+		},
+		Entry("PNG", unknownSize, pngBytes, "image/png"),
+		Entry("JPEG", unknownSize, jpegBytes, "image/jpeg"),
+		Entry("AVIF", unknownSize, avifBytes, "image/avif"),
+		Entry("HEIC", unknownSize, heicBytes, "image/heic"),
+		Entry("JPEG XL", unknownSize, jxlBytes, "image/jxl"),
+		Entry("JPEG XL codestream", unknownSize, []byte{0xFF, 0x0A, 0xFA, 0x7F}, "image/jxl"),
+		Entry("HTML in a cover file", unknownSize, htmlBytes, "application/octet-stream"),
+		Entry("SVG with a script", unknownSize, svgBytes, "application/octet-stream"),
+		Entry("HTML in a cover file of known size", knownSizeFile, htmlBytes, "application/octet-stream"),
+		Entry("PNG of known size", knownSizeFile, pngBytes, "image/png"),
+	)
 
-		Expect(err).To(MatchError(io.ErrUnexpectedEOF))
-		Expect(n).To(BeZero())
-		expectWithdrawn()
-	})
+	DescribeTable("aborts the response when the image fails after bytes were sent",
+		func(rc func() io.ReadCloser) {
+			Expect(func() { _ = writeImage(&artwork.Image{ReadCloser: rc()}) }).To(PanicWith(http.ErrAbortHandler))
+			Expect(w.Body.Len()).To(BeNumerically(">", 0))
+		},
+		Entry("unknown size, streamed without a Content-Length", func() io.ReadCloser {
+			return io.NopCloser(io.MultiReader(bytes.NewReader(make([]byte, 5<<20)), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		}),
+		Entry("known size", func() io.ReadCloser {
+			return newStatFile(2048, io.MultiReader(bytes.NewReader(make([]byte, 1024)), iotest.ErrReader(io.ErrUnexpectedEOF)))
+		}),
+	)
 
-	It("writes nothing and withdraws the caching headers when a known-size image cannot be read", func() {
-		info, err := fs.Stat(fstest.MapFS{"cover.jpg": {Data: []byte("0123456789")}}, "cover.jpg")
-		Expect(err).ToNot(HaveOccurred())
-		img := found()
-		img.ReadCloser = failingFile{info: info}
-		Expect(imghttp.WriteImageHeaders(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img", nil), img, testHash)).To(BeFalse())
+	DescribeTable("writes nothing and withdraws the caching headers when the image cannot be read",
+		func(rc func() io.ReadCloser) {
+			img := found()
+			img.ReadCloser = rc()
+			Expect(imghttp.WriteImageHeaders(w, r, img, testHash)).To(BeFalse())
 
-		n, err := imghttp.WriteImage(w, img)
-
-		Expect(err).To(MatchError(io.ErrUnexpectedEOF))
-		Expect(n).To(BeZero())
-		expectWithdrawn()
-	})
+			Expect(writeImage(img)).To(MatchError(io.ErrUnexpectedEOF))
+			h := w.Header()
+			Expect(h.Get("Content-Length")).To(BeEmpty())
+			Expect(h.Get("ETag")).To(BeEmpty())
+			Expect(h.Get("Last-Modified")).To(BeEmpty())
+			Expect(h.Get("Cache-Control")).To(Equal("no-store"))
+			Expect(w.Body.Len()).To(BeZero())
+		},
+		Entry("unknown size", func() io.ReadCloser {
+			return io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+		}),
+		Entry("known size", func() io.ReadCloser {
+			return newStatFile(10, iotest.ErrReader(io.ErrUnexpectedEOF))
+		}),
+	)
 })

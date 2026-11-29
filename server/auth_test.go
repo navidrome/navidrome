@@ -322,6 +322,55 @@ var _ = Describe("Auth", func() {
 			Expect(warnings()).To(HaveLen(1))
 			Expect(warnings()[0].Message).To(Equal("IP is not whitelisted for external authentication"))
 		})
+
+		DescribeTable("accepts the user header only when no other site started the request",
+			func(secFetchSite, origin, expected string) {
+				r.Header.Set("Remote-User", "janedoe")
+				r.Header.Set("Sec-Fetch-Site", secFetchSite)
+				r.Header.Set("Origin", origin)
+				r = r.WithContext(request.WithReverseProxyIp(r.Context(), "192.168.0.42"))
+				Expect(UsernameFromExtAuthHeader(r)).To(Equal(expected))
+			},
+			Entry("non-browser client", "", "", "janedoe"),
+			Entry("same-origin request", "same-origin", "", "janedoe"),
+			Entry("address bar or bookmark", "none", "", "janedoe"),
+			Entry("cross-site request", "cross-site", "", ""),
+			Entry("same-site request", "same-site", "", ""),
+			Entry("cross-site request with a matching Origin", "cross-site", "http://example.com", ""),
+			Entry("plain-HTTP same-origin request", "", "http://example.com", "janedoe"),
+			Entry("plain-HTTP cross-site request", "", "http://evil.example.net", ""),
+			Entry("opaque origin", "", "null", ""),
+		)
+	})
+
+	Describe("Authenticator with reverse-proxy authentication", func() {
+		var ds model.DataStore
+
+		BeforeEach(func() {
+			conf.Update(func(c *conf.Options) { c.ExtAuth.TrustedSources = "192.168.0.0/16" })
+			ds = persistence.New(db.Db())
+			Expect(ds.User().Put(ctx, &model.User{ID: "u1", UserName: "johndoe", NewPassword: "pw"})).To(Succeed())
+		})
+
+		serve := func(secFetchSite string) int {
+			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/user", nil)
+			r.Header.Set("Remote-User", "johndoe")
+			r.Header.Set("Sec-Fetch-Site", secFetchSite)
+			r = r.WithContext(request.WithReverseProxyIp(r.Context(), "192.168.0.42"))
+			w := httptest.NewRecorder()
+			Authenticator(ds)(http.HandlerFunc(
+				func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) },
+			)).ServeHTTP(w, r)
+			return w.Code
+		}
+
+		It("accepts the user header on a same-origin request", func() {
+			Expect(serve("same-origin")).To(Equal(http.StatusOK))
+		})
+
+		It("rejects a request that another site started", func() {
+			Expect(serve("cross-site")).To(Equal(http.StatusUnauthorized))
+		})
 	})
 
 	Describe("tokenFromHeader", func() {
@@ -449,6 +498,12 @@ var _ = Describe("Auth", func() {
 			u, err := ds.User().FindByUsername(ctx, "seconduser")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(u.IsAdmin).To(BeFalse())
+		})
+
+		It("logs in when a link on another site opened the page", func() {
+			req.Header.Set("Remote-User", "firstuser")
+			req.Header.Set("Sec-Fetch-Site", "cross-site")
+			Expect(handleLoginFromHeaders(ds, req)).ToNot(BeNil())
 		})
 	})
 

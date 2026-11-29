@@ -72,6 +72,16 @@ var _ = Describe("sqlBookmarks", func() {
 		})
 	})
 
+	It("reads the bookmark of a user whose id contains a quote", func() {
+		quoteCtx := quoteUserCtx(ctx)
+		Expect(mr.AddBookmark(quoteCtx, songAntenna.ID, "", 42)).To(Succeed())
+		DeferCleanup(func() { _ = mr.DeleteBookmark(quoteCtx, songAntenna.ID) })
+
+		song, err := mr.Get(quoteCtx, songAntenna.ID)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(song.BookmarkPosition).To(Equal(int64(42)))
+	})
+
 	Describe("library access", func() {
 		var otherLib model.Library
 		var restrictedUser model.User

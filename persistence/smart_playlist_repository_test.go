@@ -29,8 +29,11 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		repo = NewPlaylistRepository(GetDBXBuilder())
 	})
 
-	trackIDsOf := func(rules *criteria.Criteria) []string {
+	trackIDsOf := func(rules *criteria.Criteria, id ...string) []string {
 		newPls := model.Playlist{Name: "Track IDs", OwnerID: "userid", Rules: rules}
+		if len(id) > 0 {
+			newPls.ID = id[0]
+		}
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
 
@@ -57,6 +60,13 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				savedPls, err := repo.Get(ctx, newPls.ID)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(savedPls.Rules).To(Equal(rules))
+			})
+
+			It("refreshes a playlist whose id contains a quote", func() {
+				rules := &criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "a"}}}
+				want := trackIDsOf(rules)
+				Expect(want).ToNot(BeEmpty())
+				Expect(trackIDsOf(rules, "o'pls")).To(Equal(want))
 			})
 		})
 
