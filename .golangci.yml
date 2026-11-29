@@ -165,7 +165,7 @@ linters:
         - G115
       config:
         global:
-          # Ignore #nosec, so suppressions use //nolint:gosec, which nolintlint reports once unused
+          # use //nolint:gosec instead of #nosec, so nolintlint flags unused suppressions
           nosec: true
     exhaustive:
       # third-party enums: listing every value only adds noise; our own enums must be listed in full

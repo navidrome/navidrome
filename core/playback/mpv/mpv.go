@@ -45,7 +45,7 @@ type Executor struct {
 }
 
 func (j *Executor) start(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, j.args[0], j.args[1:]...) //nolint:gosec // the program and its arguments come from the MPVCmdTemplate setting, not from requests
+	cmd := exec.CommandContext(ctx, j.args[0], j.args[1:]...) //nolint:gosec // args come from the MPVCmdTemplate setting
 	cmd.Stdout = j.out
 	if log.IsGreaterOrEqualTo(log.LevelTrace) {
 		cmd.Stderr = os.Stderr

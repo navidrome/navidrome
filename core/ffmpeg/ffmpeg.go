@@ -157,7 +157,7 @@ func (e *ffmpeg) ProbeAudioStream(ctx context.Context, filePath string) (*AudioP
 	}
 	args := createFFmpegCommand(probeAudioStreamCmd, filePath, 0, 0)
 	log.Trace(ctx, "Executing ffprobe command", "args", args)
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // the program and its arguments come from server-side command templates, not from requests
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...) //nolint:gosec // args come from server-side command templates
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, &ProbeError{Path: filePath, Reason: probeClientReason(err, filePath), err: err}
@@ -361,7 +361,7 @@ type ffCmd struct {
 }
 
 func (j *ffCmd) start(ctx context.Context) error {
-	cmd := exec.CommandContext(ctx, j.args[0], j.args[1:]...) //nolint:gosec // the program and its arguments come from server-side command templates, not from requests
+	cmd := exec.CommandContext(ctx, j.args[0], j.args[1:]...) //nolint:gosec // args come from server-side command templates
 	cmd.Stdout = j.out
 	if j.input != nil {
 		cmd.Stdin = j.input
