@@ -542,7 +542,7 @@ Persistent key-value storage backed by SQLite. Survives server restarts. Each pl
 }
 ```
 
-- `maxSize`: Maximum storage size (e.g., `"1MB"`, `"500KB"`). Default: 1MB
+- `maxSize`: Maximum storage size (e.g., `"1MB"`, `"500KB"`), counting the bytes of both keys and values. Default: 1MB
 
 **Key constraints:** Maximum 256 bytes, must be valid UTF-8.
 

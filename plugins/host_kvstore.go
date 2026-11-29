@@ -102,6 +102,7 @@ func createKVStoreSchema(ctx context.Context, db *sql.DB) error {
 		)`,
 		`ALTER TABLE kvstore ADD COLUMN expires_at DATETIME DEFAULT NULL`,
 		`CREATE INDEX idx_kvstore_expires_at ON kvstore(expires_at)`,
+		`UPDATE kvstore SET size = length(CAST(key AS BLOB)) + length(value)`,
 	})
 }
 
@@ -142,7 +143,7 @@ func (s *kvstoreServiceImpl) setValue(ctx context.Context, key string, value []b
 		return fmt.Errorf("key exceeds maximum length of %d bytes", maxKeyLength)
 	}
 
-	newValueSize := int64(len(value))
+	newValueSize := int64(len(key) + len(value))
 
 	// Get current size of this key (if it exists and not expired) to calculate delta
 	var oldSize int64

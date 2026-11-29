@@ -181,14 +181,14 @@ var _ = Describe("KVStoreService", func() {
 
 			used, err = service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(4 + 5)))
 
 			err = service.Set(ctx, "key2", []byte("67890"))
 			Expect(err).ToNot(HaveOccurred())
 
 			used, err = service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(10)))
+			Expect(used).To(Equal(int64(4 + 4 + 5 + 5)))
 		})
 
 		It("updates storage when value is overwritten", func() {
@@ -196,14 +196,14 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			used, _ := service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(4 + 5)))
 
 			// Overwrite with smaller value
 			err = service.Set(ctx, "key1", []byte("ab"))
 			Expect(err).ToNot(HaveOccurred())
 
 			used, _ = service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(2)))
+			Expect(used).To(Equal(int64(4 + 2)))
 		})
 
 		It("decreases storage when key is deleted", func() {
@@ -212,13 +212,13 @@ var _ = Describe("KVStoreService", func() {
 
 			used, err := service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(10)))
+			Expect(used).To(Equal(int64(4 + 4 + 5 + 5)))
 
 			Expect(service.Delete(ctx, "key1")).To(Succeed())
 
 			used, err = service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(4 + 5)))
 		})
 
 		It("updates storage when value is overwritten with larger value", func() {
@@ -226,14 +226,14 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			used, _ := service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(2)))
+			Expect(used).To(Equal(int64(4 + 2)))
 
 			// Overwrite with larger value
 			err = service.Set(ctx, "key1", []byte("12345"))
 			Expect(err).ToNot(HaveOccurred())
 
 			used, _ = service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(4 + 5)))
 		})
 
 		It("restores correct size after service restart", func() {
@@ -242,7 +242,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(service.Set(ctx, "key2", []byte("67890"))).To(Succeed())
 
 			used, _ := service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(10)))
+			Expect(used).To(Equal(int64(4 + 4 + 5 + 5)))
 
 			// Close and reopen the service (simulating restart)
 			Expect(service.Close()).To(Succeed())
@@ -254,7 +254,23 @@ var _ = Describe("KVStoreService", func() {
 			// Size should be restored from database
 			used, err = service2.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(10)))
+			Expect(used).To(Equal(int64(4 + 4 + 5 + 5)))
+		})
+
+		It("reports extended character size in key", func() {
+			err := service.Set(ctx, "ção", []byte("1234"))
+			Expect(err).ToNot(HaveOccurred())
+
+			used, _ := service.GetStorageUsed(ctx)
+			Expect(used).To(Equal(int64(5 + 4)))
+		})
+
+		It("reports extended character size in value", func() {
+			err := service.Set(ctx, "key", []byte("ção"))
+			Expect(err).ToNot(HaveOccurred())
+
+			used, _ := service.GetStorageUsed(ctx)
+			Expect(used).To(Equal(int64(3 + 5)))
 		})
 	})
 
@@ -276,6 +292,14 @@ var _ = Describe("KVStoreService", func() {
 			// Overwrite with same size should work
 			err = service.Set(ctx, "big", almostFull)
 			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("rejects key and value when storage limit would be exceeded", func() {
+			almostFull := make([]byte, 900)
+			largeKey := strings.Repeat("a", 256)
+			err := service.Set(ctx, largeKey, almostFull)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("storage limit exceeded"))
 		})
 	})
 
@@ -538,7 +562,7 @@ var _ = Describe("KVStoreService", func() {
 
 			used, err := service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(9 + 5)))
 		})
 	})
 
@@ -581,7 +605,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			usedAfter, _ := service.GetStorageUsed(ctx)
-			Expect(usedAfter).To(Equal(int64(4)))
+			Expect(usedAfter).To(Equal(int64(14 + 4)))
 		})
 
 		It("handles special LIKE characters in prefix", func() {
