@@ -9,7 +9,6 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/core/ffmpeg"
 	"github.com/navidrome/navidrome/core/metrics/insights"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
@@ -92,6 +91,17 @@ var _ = DescribeTable("ffmpegMajorVersion",
 	Entry("unknown", "N/A", "other"),
 )
 
+var _ = DescribeTable("mpvMinorVersion",
+	func(version, expected string) {
+		Expect(mpvMinorVersion(version)).To(Equal(expected))
+	},
+	Entry("release", "0.38.0", "0.38"),
+	Entry("git build", "v0.38.0-525-g1a2b3c", "0.38"),
+	Entry("distro build", "0.35.1+dfsg-1", "0.35"),
+	Entry("unknown", "unknown", "other"),
+	Entry("empty", "", "other"),
+)
+
 var _ = Describe("dbFileSize", func() {
 	It("returns the size of the database file, ignoring DSN options", func() {
 		path := filepath.Join(GinkgoT().TempDir(), "navidrome.db")
@@ -109,14 +119,13 @@ var _ = Describe("dbFileSize", func() {
 	})
 })
 
-type fakeFFmpeg struct {
-	ffmpeg.FFmpeg
+type fakeBinary struct {
 	available bool
 	version   string
 }
 
-func (f fakeFFmpeg) IsAvailable() bool                { return f.available }
-func (f fakeFFmpeg) Version(_ context.Context) string { return f.version }
+func (f fakeBinary) IsAvailable() bool                { return f.available }
+func (f fakeBinary) Version(_ context.Context) string { return f.version }
 
 var _ = Describe("insightsCollector.collect", func() {
 	var ctx context.Context
@@ -129,12 +138,16 @@ var _ = Describe("insightsCollector.collect", func() {
 		DeferCleanup(func() { staticDataOnce = sync.Once{} })
 	})
 
-	collect := func(ff ffmpeg.FFmpeg) insights.Data {
+	collectWith := func(ff, mp fakeBinary) insights.Data {
 		GinkgoHelper()
-		c := &insightsCollector{ds: ds, ffmpeg: ff}
+		c := &insightsCollector{ds: ds, ffmpeg: ff, mpv: mp}
 		var data insights.Data
 		Expect(json.Unmarshal(c.collect(ctx), &data)).To(Succeed())
 		return data
+	}
+	collect := func() insights.Data {
+		GinkgoHelper()
+		return collectWith(fakeBinary{}, fakeBinary{})
 	}
 
 	It("sums missing files and total size across all libraries", func() {
@@ -142,37 +155,47 @@ var _ = Describe("insightsCollector.collect", func() {
 		_, err := db.Db().ExecContext(ctx, "UPDATE library SET total_missing_files = id * 3, total_size = id * 1000")
 		Expect(err).ToNot(HaveOccurred())
 
-		data := collect(fakeFFmpeg{})
+		data := collect()
 
 		Expect(data.Library.MissingFiles).To(Equal(int64(9)))
 		Expect(data.Library.TotalSize).To(Equal(int64(3000)))
 	})
 
-	It("reports the last full scan duration in seconds", func() {
+	It("reports the last scan durations in milliseconds", func() {
 		Expect(ds.Property().Put(ctx, consts.LastFullScanDurationKey, "2m5.9s")).To(Succeed())
+		Expect(ds.Property().Put(ctx, consts.LastQuickScanDurationKey, "1.25s")).To(Succeed())
 
-		Expect(collect(fakeFFmpeg{}).Library.LastFullScanDuration).To(Equal(int64(125)))
+		data := collect()
+
+		Expect(data.Library.LastFullScanDuration).To(Equal(int64(125900)))
+		Expect(data.Library.LastQuickScanDuration).To(Equal(int64(1250)))
 	})
 
-	It("leaves the last full scan duration empty when no full scan finished", func() {
-		Expect(collect(fakeFFmpeg{}).Library.LastFullScanDuration).To(BeZero())
+	It("leaves the scan durations empty when no scan finished", func() {
+		data := collect()
+
+		Expect(data.Library.LastFullScanDuration).To(BeZero())
+		Expect(data.Library.LastQuickScanDuration).To(BeZero())
 	})
 
 	It("reports the size of the database file", func() {
-		Expect(collect(fakeFFmpeg{}).DBSize).To(BeNumerically(">", 0))
+		Expect(collect().DBSize).To(BeNumerically(">", 0))
 	})
 
-	It("reports the ffmpeg major version when ffmpeg is available", func() {
-		data := collect(fakeFFmpeg{available: true, version: "6.1.1-3ubuntu5"})
+	It("reports the ffmpeg major version and the mpv major.minor version", func() {
+		data := collectWith(
+			fakeBinary{available: true, version: "6.1.1-3ubuntu5"},
+			fakeBinary{available: true, version: "v0.38.0-525-g1a2b3c"},
+		)
 
-		Expect(data.FFmpeg.Available).To(BeTrue())
-		Expect(data.FFmpeg.Version).To(Equal("6"))
+		Expect(data.FFmpeg).To(Equal(insights.BinaryInfo{Available: true, Version: "6"}))
+		Expect(data.MPV).To(Equal(insights.BinaryInfo{Available: true, Version: "0.38"}))
 	})
 
-	It("reports no ffmpeg version when ffmpeg is not available", func() {
-		data := collect(fakeFFmpeg{available: false, version: "7.0"})
+	It("reports no version for programs that are not available", func() {
+		data := collectWith(fakeBinary{version: "7.0"}, fakeBinary{version: "0.38.0"})
 
-		Expect(data.FFmpeg.Available).To(BeFalse())
-		Expect(data.FFmpeg.Version).To(BeEmpty())
+		Expect(data.FFmpeg).To(Equal(insights.BinaryInfo{}))
+		Expect(data.MPV).To(Equal(insights.BinaryInfo{}))
 	})
 })

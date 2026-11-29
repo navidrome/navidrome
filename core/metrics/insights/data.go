@@ -22,12 +22,10 @@ type Data struct {
 		NumCPU        int    `json:"numCPU"`
 		Package       string `json:"package,omitempty"`
 	} `json:"os"`
-	FFmpeg struct {
-		Available bool `json:"available"`
-		// Version is the major version only, or "other" for git and date-stamped builds
-		Version string `json:"version,omitempty"`
-	} `json:"ffmpeg"`
-	Mem struct {
+	// FFmpeg.Version is the major version only; MPV.Version is major.minor, as mpv is still 0.x
+	FFmpeg BinaryInfo `json:"ffmpeg"`
+	MPV    BinaryInfo `json:"mpv"`
+	Mem    struct {
 		Alloc      uint64 `json:"alloc"`
 		TotalAlloc uint64 `json:"totalAlloc"`
 		Sys        uint64 `json:"sys"`
@@ -52,8 +50,9 @@ type Data struct {
 		FileSuffixes  map[string]int64 `json:"fileSuffixes,omitempty"`
 		MissingFiles  int64            `json:"missingFiles"`
 		TotalSize     int64            `json:"totalSize"`
-		// LastFullScanDuration is in seconds, from the last full scan of all libraries that succeeded
-		LastFullScanDuration int64 `json:"lastFullScanDuration,omitempty"`
+		// Scan durations are in milliseconds, from the last successful scan of all libraries of each type
+		LastFullScanDuration  int64 `json:"lastFullScanDuration,omitempty"`
+		LastQuickScanDuration int64 `json:"lastQuickScanDuration,omitempty"`
 	} `json:"library"`
 	Config struct {
 		LogLevel                 string `json:"logLevel,omitempty"`
@@ -111,6 +110,12 @@ type Data struct {
 type PluginInfo struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+}
+
+// BinaryInfo describes an external program. Version is "other" for git and date-stamped builds.
+type BinaryInfo struct {
+	Available bool   `json:"available"`
+	Version   string `json:"version,omitempty"`
 }
 
 type FSInfo struct {

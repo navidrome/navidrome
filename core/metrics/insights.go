@@ -24,6 +24,7 @@ import (
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/ffmpeg"
 	"github.com/navidrome/navidrome/core/metrics/insights"
+	"github.com/navidrome/navidrome/core/playback/mpv"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -45,7 +46,8 @@ var (
 
 type insightsCollector struct {
 	ds         model.DataStore
-	ffmpeg     ffmpeg.FFmpeg
+	ffmpeg     binary
+	mpv        binary
 	lastRun    atomic.Int64
 	lastStatus atomic.Bool
 }
@@ -62,7 +64,7 @@ func GetInstance(ds model.DataStore, ff ffmpeg.FFmpeg) Insights {
 			}
 		}
 		insightsID = id
-		return &insightsCollector{ds: ds, ffmpeg: ff}
+		return &insightsCollector{ds: ds, ffmpeg: ff, mpv: mpvBinary{}}
 	})
 }
 
@@ -192,13 +194,47 @@ func ffmpegMajorVersion(version string) string {
 	return major
 }
 
-func (c *insightsCollector) lastFullScanDuration(ctx context.Context) int64 {
-	value, _ := c.ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")
+// mpvMinorVersion keeps major.minor, as every mpv release so far is 0.x.
+func mpvMinorVersion(version string) string {
+	parts := strings.SplitN(strings.TrimPrefix(version, "v"), ".", 3)
+	if len(parts) < 2 {
+		return "other"
+	}
+	if _, err := strconv.Atoi(parts[0]); err != nil {
+		return "other"
+	}
+	if _, err := strconv.Atoi(parts[1]); err != nil {
+		return "other"
+	}
+	return parts[0] + "." + parts[1]
+}
+
+// binary is the part of an external program that insights reports.
+type binary interface {
+	IsAvailable() bool
+	Version(ctx context.Context) string
+}
+
+type mpvBinary struct{}
+
+func (mpvBinary) IsAvailable() bool                  { return mpv.IsAvailable() }
+func (mpvBinary) Version(ctx context.Context) string { return mpv.Version(ctx) }
+
+func binaryInfo(ctx context.Context, b binary, version func(string) string) insights.BinaryInfo {
+	info := insights.BinaryInfo{Available: b.IsAvailable()}
+	if info.Available {
+		info.Version = version(b.Version(ctx))
+	}
+	return info
+}
+
+func (c *insightsCollector) lastScanDuration(ctx context.Context, key string) int64 {
+	value, _ := c.ds.Property().DefaultGet(ctx, key, "")
 	d, err := time.ParseDuration(value)
 	if err != nil {
 		return 0
 	}
-	return int64(d.Seconds())
+	return d.Milliseconds()
 }
 
 var (
@@ -206,12 +242,12 @@ var (
 	staticDataVal  insights.Data
 )
 
-func staticData(ctx context.Context, ff ffmpeg.FFmpeg) insights.Data {
-	staticDataOnce.Do(func() { staticDataVal = buildStaticData(ctx, ff) })
+func staticData(ctx context.Context, ff, mp binary) insights.Data {
+	staticDataOnce.Do(func() { staticDataVal = buildStaticData(ctx, ff, mp) })
 	return staticDataVal
 }
 
-func buildStaticData(ctx context.Context, ff ffmpeg.FFmpeg) insights.Data {
+func buildStaticData(ctx context.Context, ff, mp binary) insights.Data {
 	// Basic info
 	data := insights.Data{
 		InsightsID: insightsID,
@@ -232,11 +268,9 @@ func buildStaticData(ctx context.Context, ff ffmpeg.FFmpeg) insights.Data {
 	data.OS.NumCPU = runtime.NumCPU()
 	data.OS.Version, data.OS.Distro = getOSVersion(ctx)
 
-	// FFmpeg info
-	data.FFmpeg.Available = ff.IsAvailable()
-	if data.FFmpeg.Available {
-		data.FFmpeg.Version = ffmpegMajorVersion(ff.Version(ctx))
-	}
+	// External programs
+	data.FFmpeg = binaryInfo(ctx, ff, ffmpegMajorVersion)
+	data.MPV = binaryInfo(ctx, mp, mpvMinorVersion)
 
 	// FS info
 	data.FS.Music = getFSInfo(conf.Server().MusicFolder)
@@ -301,7 +335,7 @@ func buildStaticData(ctx context.Context, ff ffmpeg.FFmpeg) insights.Data {
 }
 
 func (c *insightsCollector) collect(ctx context.Context) []byte {
-	data := staticData(ctx, c.ffmpeg)
+	data := staticData(ctx, c.ffmpeg, c.mpv)
 	data.Uptime = time.Since(consts.ServerStart).Milliseconds() / 1000
 	data.DBSize = dbFileSize(conf.Server().DbPath)
 
@@ -340,7 +374,8 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 		data.Library.MissingFiles += int64(lib.TotalMissingFiles)
 		data.Library.TotalSize += lib.TotalSize
 	}
-	data.Library.LastFullScanDuration = c.lastFullScanDuration(ctx)
+	data.Library.LastFullScanDuration = c.lastScanDuration(ctx, consts.LastFullScanDurationKey)
+	data.Library.LastQuickScanDuration = c.lastScanDuration(ctx, consts.LastQuickScanDurationKey)
 	if slices.ContainsFunc(libs, func(lib model.Library) bool { return lib.PIDAlbum != "" || lib.PIDTrack != "" }) {
 		data.Config.HasCustomPID = true
 	}

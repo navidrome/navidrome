@@ -847,6 +847,50 @@ var _ = Describe("Scanner - Multi-Library", func() {
 				Expect(ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")).To(Equal("1h0m0s"))
 			})
 		})
+
+		Describe("last quick scan duration", func() {
+			BeforeEach(func() {
+				rock := template(_t{"albumartist": "AC/DC", "album": "Back in Black", "year": 1980, "genre": "Rock"})
+				_ = createFS("rock", fstest.MapFS{
+					"AC-DC/Back in Black/01 - Hells Bells.mp3": rock(track(1, "Hells Bells")),
+				})
+				Expect(ds.Property().Put(ctx, consts.LastQuickScanDurationKey, "1h0m0s")).To(Succeed())
+			})
+
+			It("is saved by a quick scan", func() {
+				Expect(runScanner(ctx, false)).To(Succeed())
+
+				durationStr, _ := ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")
+				duration, err := time.ParseDuration(durationStr)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(duration).To(BeNumerically("<", time.Hour))
+			})
+
+			It("is not changed by a full scan", func() {
+				Expect(runScanner(ctx, true)).To(Succeed())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
+
+			It("is not changed by a selective quick scan", func() {
+				_, err := s.ScanFolders(ctx, false, []model.ScanTarget{{LibraryID: lib1.ID, FolderPath: "AC-DC"}})
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
+			})
+
+			It("is not changed by a quick scan that resumes an interrupted full scan", func() {
+				Expect(ds.Property().Put(ctx, consts.LastFullScanDurationKey, "2h0m0s")).To(Succeed())
+				_, err := db.Db().ExecContext(ctx, "UPDATE library SET full_scan_in_progress = true WHERE id = ?", lib1.ID)
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(runScanner(ctx, false)).To(Succeed())
+
+				Expect(ds.Property().DefaultGet(ctx, consts.LastQuickScanDurationKey, "")).To(Equal("1h0m0s"))
+				Expect(ds.Property().DefaultGet(ctx, consts.LastFullScanDurationKey, "")).To(Equal("2h0m0s"))
+				Expect(ds.Property().DefaultGet(ctx, consts.LastScanTypeKey, "")).To(Equal("full"))
+			})
+		})
 	})
 
 	Context("Per-library PID config", func() {

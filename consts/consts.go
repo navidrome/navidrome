@@ -21,6 +21,7 @@ const (
 	LastScanTypeKey               = "LastScanType"
 	LastScanStartTimeKey          = "LastScanStartTime"
 	LastFullScanDurationKey       = "LastFullScanDuration"
+	LastQuickScanDurationKey      = "LastQuickScanDuration"
 	LastDBAnalyzeAtKey            = "LastDBAnalyzeAt"
 	LastDBAnalyzeAttemptAtKey     = "LastDBAnalyzeAttemptAt"
 	DBAnalyzePendingKey           = "DBAnalyzePending"
