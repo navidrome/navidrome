@@ -18,6 +18,10 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
+// maxLyricsFileSize keeps a huge sidecar file from exhausting memory. It is the same as the
+// lyrics tag's default maxLength in resources/mappings.yaml, which caps embedded lyrics.
+var maxLyricsFileSize int64 = 1 << 20
+
 func fromEmbedded(ctx context.Context, mf *model.MediaFile) (model.LyricList, error) {
 	if mf.Lyrics != "" {
 		log.Trace(ctx, "embedded lyrics found in file", "title", mf.Title)
@@ -60,9 +64,13 @@ func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []st
 	// Log the name that is really on disk, so a parse error points at the right file.
 	ctx = log.NewContext(ctx, "file", openedPath)
 
-	contents, err := io.ReadAll(ioutils.UTF8Reader(f))
+	contents, err := io.ReadAll(io.LimitReader(ioutils.UTF8Reader(f), maxLyricsFileSize+1))
 	if err != nil {
 		return nil, err
+	}
+	if int64(len(contents)) > maxLyricsFileSize {
+		log.Warn(ctx, "Ignoring lyrics file larger than the size cap", "maxSize", maxLyricsFileSize)
+		return nil, nil
 	}
 
 	list, err := model.ParseLyrics(ctx, suffix, "xxx", contents)

@@ -155,14 +155,13 @@ func (r sqlRepository) applyOptions(sq SelectBuilder, options ...model.QueryOpti
 			sq = sq.Offset(uint64(options[0].Offset))
 		}
 		if options[0].Sort != "" {
-			sort, order := options[0].Sort, options[0].Order
-			// Per-key directions are absolute, so buildSortOrder gets an ascending baseline.
+			sort := options[0].Sort
 			// resetSeededRandom has already rewritten "random" to SEEDEDRAND by here.
 			if len(options[0].SortOrders) > 0 && sort != "random" && !strings.HasPrefix(sort, "SEEDEDRAND(") {
-				sort = r.sortWithKeyOrders(sort, options[0].SortOrders)
-				order = ""
+				sq = sq.OrderBy(r.sortWithKeyOrders(sort, options[0].SortOrders))
+			} else {
+				sq = sq.OrderBy(r.buildSortOrder(sort, options[0].Order))
 			}
-			sq = sq.OrderBy(r.buildSortOrder(sort, order))
 		}
 	}
 	return sq
@@ -204,8 +203,8 @@ func (r sqlRepository) lookupSortMapping(sort string) (mapping, snakeCased strin
 	return mapping, snakeCased, ok
 }
 
-// sortWithKeyOrders maps each logical sort key, then marks descending keys so buildSortOrder
-// keeps that direction on every column the mapping expands into.
+// sortWithKeyOrders maps each logical sort key, then marks descending keys so that direction
+// applies to every column the mapping expands into. Per-key directions are absolute.
 func (r sqlRepository) sortWithKeyOrders(sort string, orders []string) string {
 	keys := strings.FieldsFunc(sort, splitFunc(','))
 	out := make([]string, 0, len(keys))
@@ -223,7 +222,7 @@ func (r sqlRepository) sortWithKeyOrders(sort string, orders []string) string {
 			out = append(out, strings.TrimSpace(col)+" desc")
 		}
 	}
-	return strings.Join(out, ", ")
+	return applySortDirection(strings.Join(out, ", "), "")
 }
 
 func descendingOrder(i int, orders []string) bool {
@@ -238,7 +237,12 @@ func descendingOrder(i int, orders []string) bool {
 }
 
 func (r sqlRepository) buildSortOrder(sort, order string) string {
-	sort = r.sortMapping(sort)
+	return applySortDirection(r.sortMapping(sort), order)
+}
+
+// applySortDirection takes an already mapped ORDER BY, so a mapped column that is also a
+// sort key is not expanded a second time.
+func applySortDirection(sort, order string) string {
 	order = strings.ToLower(strings.TrimSpace(order))
 	var reverseOrder string
 	if order == "desc" {
@@ -531,6 +535,15 @@ func (r sqlRepository) exists(ctx context.Context, cond Sqlizer) (bool, error) {
 	var res struct{ Exist int64 }
 	err := r.queryOne(ctx, existsQuery, &res)
 	return res.Exist > 0, err
+}
+
+// requireRow returns model.ErrNotFound for an unknown id, so a REST update cannot insert a row with a client-picked id.
+func (r sqlRepository) requireRow(ctx context.Context, id string) error {
+	ok, err := r.exists(ctx, Eq{"id": id})
+	if err == nil && !ok {
+		err = model.ErrNotFound
+	}
+	return err
 }
 
 // updateOwned performs an atomic, ownership-restricted update of the row identified by id, for

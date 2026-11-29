@@ -153,6 +153,7 @@ type libraryRepositoryWrapper struct {
 }
 
 func (r *libraryRepositoryWrapper) Save(ctx context.Context, lib *model.Library) (string, error) {
+	lib.ID = 0
 	if err := r.validateLibrary(ctx, lib); err != nil {
 		return "", err
 	}

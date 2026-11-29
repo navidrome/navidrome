@@ -89,9 +89,9 @@ func (api *Router) GetCoverArt(w http.ResponseWriter, r *http.Request) (*respons
 	if imghttp.WriteImageHeaders(w, r, img, artID.Hash) {
 		return nil, nil
 	}
-	cnt, err := io.Copy(w, img)
+	err = imghttp.WriteImage(w, r, img)
 	if err != nil {
-		log.Warn(ctx, "Error sending image", "count", cnt, err)
+		log.Warn(ctx, "Error sending image", err)
 	}
 
 	return nil, err

@@ -135,13 +135,16 @@ func (r *radioRepository) Save(ctx context.Context, t *model.Radio) (string, err
 	return t.ID, err
 }
 
-// Update clears the uploaded image too, because put inserts the full row for an unknown id.
+// Update clears the uploaded image too, in case the row is deleted after requireRow and put inserts the full row.
 func (r *radioRepository) Update(ctx context.Context, id string, entity model.Radio, cols ...string) error {
 	t := &entity
 	t.ID = id
 	t.UploadedImage = ""
 	if !r.isPermitted(ctx) {
 		return rest.ErrPermissionDenied
+	}
+	if err := r.requireRow(ctx, id); err != nil {
+		return err
 	}
 	if len(cols) == 0 {
 		cols = radioRESTColumns

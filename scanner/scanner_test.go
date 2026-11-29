@@ -273,6 +273,9 @@ var _ = Describe("Scanner", func() {
 				queue := ds.ArtworkQueue()
 				Expect(queue.Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "mf", ItemID: trackID,
 					ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityBump})).To(Succeed())
+				// Backdated, so the scan's reset cannot reuse this retry_at within one coarse Windows clock tick.
+				_, err = db.Db().ExecContext(ctx, "UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID)
+				Expect(err).ToNot(HaveOccurred())
 				seen, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
 				Expect(err).ToNot(HaveOccurred())
 
@@ -1451,9 +1454,10 @@ func createFindByPath(ctx context.Context, ds model.DataStore) func(string) (*mo
 	}
 }
 
-// scannerSpy fails GetMissingAndMatching or skips GC on demand, and records cursor reads and artist stats refreshes.
+// scannerSpy fails GetMissingAndMatching or one library's Get, or skips GC on demand, and records cursor reads and artist stats refreshes.
 type scannerSpy struct {
 	getMissingAndMatchingErr error
+	failLibraryGetID         int
 	cursorCalls              atomic.Int32
 	refreshStatsCalls        []bool
 	skipGC                   bool
@@ -1473,6 +1477,22 @@ func (d *scannerSpyDS) GC(ctx context.Context, libraryIDs ...int) error {
 		return nil
 	}
 	return d.DataStore.GC(ctx, libraryIDs...)
+}
+
+func (d *scannerSpyDS) Library() model.LibraryRepository {
+	return &spyLibraryRepo{LibraryRepository: d.DataStore.Library(), spy: d.spy}
+}
+
+type spyLibraryRepo struct {
+	model.LibraryRepository
+	spy *scannerSpy
+}
+
+func (r *spyLibraryRepo) Get(ctx context.Context, id int) (*model.Library, error) {
+	if r.spy.failLibraryGetID != 0 && id == r.spy.failLibraryGetID {
+		return nil, errors.New("library get failed")
+	}
+	return r.LibraryRepository.Get(ctx, id)
 }
 
 func (d *scannerSpyDS) Artist() model.ArtistRepository {

@@ -80,12 +80,15 @@ func (r *transcodingRepository) Save(ctx context.Context, t *model.Transcoding) 
 	if !loggedUser(ctx).IsAdmin {
 		return "", rest.ErrPermissionDenied
 	}
-	return r.put(ctx, t.ID, t)
+	return r.put(ctx, "", t)
 }
 
 func (r *transcodingRepository) Update(ctx context.Context, id string, entity model.Transcoding, cols ...string) error {
 	if !loggedUser(ctx).IsAdmin {
 		return rest.ErrPermissionDenied
+	}
+	if err := r.requireRow(ctx, id); err != nil {
+		return err
 	}
 	t := &entity
 	t.ID = id

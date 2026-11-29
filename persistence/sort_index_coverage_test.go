@@ -70,10 +70,11 @@ var _ = Describe("Sort index coverage", func() {
 				return &NewAlbumRepository(GetDBXBuilder()).(*albumRepository).sqlRepository
 			},
 			exceptions: map[string]string{
-				"random":     "not a column sort",
-				"starred_at": "sorts on annotation join columns",
-				"rated_at":   "sorts on annotation join columns",
-				"max_year":   "coalesce expression over original_date/max_year, no expression index",
+				"random":       "not a column sort",
+				"starred_at":   "sorts on annotation join columns",
+				"rated_at":     "sorts on annotation join columns",
+				"max_year":     "coalesce expression over original_date/max_year, no expression index",
+				"release_date": "coalesce expression over release_date/date/max_year, no expression index",
 			},
 		},
 		{
