@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/navidrome/navidrome/conf"
@@ -76,31 +77,6 @@ func writePackageFile(content string) {
 	path := filepath.Join(conf.Server().DataFolder.String(), ".package")
 	Expect(os.WriteFile(path, []byte(content), 0600)).To(Succeed())
 }
-
-var _ = DescribeTable("ffmpegMajorVersion",
-	func(version, expected string) {
-		Expect(ffmpegMajorVersion(version)).To(Equal(expected))
-	},
-	Entry("release", "7.1.1", "7"),
-	Entry("release tag with n prefix", "n7.0.2", "7"),
-	Entry("distro build", "6.1.1-3ubuntu5", "6"),
-	Entry("major only", "8", "8"),
-	Entry("major with distro suffix", "5-static", "5"),
-	Entry("git build", "N-113000-gabcdef", "other"),
-	Entry("date-stamped build", "2023-08-07-git-d295b6b693", "other"),
-	Entry("unknown", "N/A", "other"),
-)
-
-var _ = DescribeTable("mpvMinorVersion",
-	func(version, expected string) {
-		Expect(mpvMinorVersion(version)).To(Equal(expected))
-	},
-	Entry("release", "0.38.0", "0.38"),
-	Entry("git build", "v0.38.0-525-g1a2b3c", "0.38"),
-	Entry("distro build", "0.35.1+dfsg-1", "0.35"),
-	Entry("unknown", "unknown", "other"),
-	Entry("empty", "", "other"),
-)
 
 var _ = Describe("dbFileSize", func() {
 	It("returns the size of the database file, ignoring DSN options", func() {
@@ -182,14 +158,22 @@ var _ = Describe("insightsCollector.collect", func() {
 		Expect(collect().DBSize).To(BeNumerically(">", 0))
 	})
 
-	It("reports the ffmpeg major version and the mpv major.minor version", func() {
+	It("reports the version of each available program", func() {
 		data := collectWith(
 			fakeBinary{available: true, version: "6.1.1-3ubuntu5"},
 			fakeBinary{available: true, version: "v0.38.0-525-g1a2b3c"},
 		)
 
-		Expect(data.FFmpeg).To(Equal(insights.BinaryInfo{Available: true, Version: "6"}))
-		Expect(data.MPV).To(Equal(insights.BinaryInfo{Available: true, Version: "0.38"}))
+		Expect(data.FFmpeg).To(Equal(insights.BinaryInfo{Available: true, Version: "6.1.1-3ubuntu5"}))
+		Expect(data.MPV).To(Equal(insights.BinaryInfo{Available: true, Version: "v0.38.0-525-g1a2b3c"}))
+	})
+
+	It("caps the length of a version", func() {
+		long := strings.Repeat("7", maxBinaryVersionLength+10)
+
+		data := collectWith(fakeBinary{available: true, version: long}, fakeBinary{})
+
+		Expect(data.FFmpeg.Version).To(Equal(long[:maxBinaryVersionLength]))
 	})
 
 	It("reports no version for programs that are not available", func() {

@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,6 +32,7 @@ import (
 	"github.com/navidrome/navidrome/server/events"
 	"github.com/navidrome/navidrome/utils/httpclient"
 	"github.com/navidrome/navidrome/utils/singleton"
+	"github.com/navidrome/navidrome/utils/str"
 )
 
 type Insights interface {
@@ -184,31 +184,6 @@ func dbFileSize(dsn string) int64 {
 	return info.Size()
 }
 
-// ffmpegMajorVersion maps git builds ("N-113000-g...") and date-stamped builds to "other".
-func ffmpegMajorVersion(version string) string {
-	major, _, _ := strings.Cut(strings.TrimPrefix(version, "n"), ".")
-	major, _, _ = strings.Cut(major, "-")
-	if n, err := strconv.Atoi(major); err != nil || n < 1 || n > 99 {
-		return "other"
-	}
-	return major
-}
-
-// mpvMinorVersion keeps major.minor, as every mpv release so far is 0.x.
-func mpvMinorVersion(version string) string {
-	parts := strings.SplitN(strings.TrimPrefix(version, "v"), ".", 3)
-	if len(parts) < 2 {
-		return "other"
-	}
-	if _, err := strconv.Atoi(parts[0]); err != nil {
-		return "other"
-	}
-	if _, err := strconv.Atoi(parts[1]); err != nil {
-		return "other"
-	}
-	return parts[0] + "." + parts[1]
-}
-
 // binary is the part of an external program that insights reports.
 type binary interface {
 	IsAvailable() bool
@@ -220,10 +195,13 @@ type mpvBinary struct{}
 func (mpvBinary) IsAvailable() bool                  { return mpv.IsAvailable() }
 func (mpvBinary) Version(ctx context.Context) string { return mpv.Version(ctx) }
 
-func binaryInfo(ctx context.Context, b binary, version func(string) string) insights.BinaryInfo {
+// maxBinaryVersionLength bounds the version, as custom builds can put anything in it.
+const maxBinaryVersionLength = 64
+
+func binaryInfo(ctx context.Context, b binary) insights.BinaryInfo {
 	info := insights.BinaryInfo{Available: b.IsAvailable()}
 	if info.Available {
-		info.Version = version(b.Version(ctx))
+		info.Version = str.TruncateRunes(b.Version(ctx), maxBinaryVersionLength, "")
 	}
 	return info
 }
@@ -269,8 +247,8 @@ func buildStaticData(ctx context.Context, ff, mp binary) insights.Data {
 	data.OS.Version, data.OS.Distro = getOSVersion(ctx)
 
 	// External programs
-	data.FFmpeg = binaryInfo(ctx, ff, ffmpegMajorVersion)
-	data.MPV = binaryInfo(ctx, mp, mpvMinorVersion)
+	data.FFmpeg = binaryInfo(ctx, ff)
+	data.MPV = binaryInfo(ctx, mp)
 
 	// FS info
 	data.FS.Music = getFSInfo(conf.Server().MusicFolder)

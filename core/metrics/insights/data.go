@@ -22,7 +22,6 @@ type Data struct {
 		NumCPU        int    `json:"numCPU"`
 		Package       string `json:"package,omitempty"`
 	} `json:"os"`
-	// FFmpeg.Version is the major version only; MPV.Version is major.minor, as mpv is still 0.x
 	FFmpeg BinaryInfo `json:"ffmpeg"`
 	MPV    BinaryInfo `json:"mpv"`
 	Mem    struct {
@@ -112,7 +111,7 @@ type PluginInfo struct {
 	Version string `json:"version"`
 }
 
-// BinaryInfo describes an external program. Version is "other" for git and date-stamped builds.
+// BinaryInfo describes an external program. Version is its raw version token, capped in length.
 type BinaryInfo struct {
 	Available bool   `json:"available"`
 	Version   string `json:"version,omitempty"`
