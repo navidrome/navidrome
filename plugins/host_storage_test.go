@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	extism "github.com/extism/go-sdk"
 	"github.com/navidrome/navidrome/conf"
@@ -119,15 +120,43 @@ var _ = Describe("storageServiceImpl", func() {
 		Expect(readFile(rc)).To(Equal("hello"))
 	})
 
-	It("creates missing parent folders and truncates an existing file", func() {
-		for _, text := range []string{"a longer first version", "second"} {
-			wc, err := svc.Create(ctx, "a/b/c.txt")
+	Describe("Create", func() {
+		var scope *callScope
+
+		BeforeEach(func() {
+			var err error
+			scope, err = newStreamTable().newScope(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			_, err = io.WriteString(wc, text)
+			DeferCleanup(scope.close)
+		})
+
+		It("creates missing parent folders and truncates an existing file", func() {
+			for _, text := range []string{"a longer first version", "second"} {
+				wc, err := svc.Create(ctx, "a/b/c.txt")
+				Expect(err).ToNot(HaveOccurred())
+				h, err := scope.RegisterWriter(wc)
+				Expect(err).ToNot(HaveOccurred())
+				w, err := scope.lookup(h, streamWrite)
+				Expect(err).ToNot(HaveOccurred())
+				_, err = io.WriteString(w, text)
+				Expect(err).ToNot(HaveOccurred())
+				scope.Release(h)
+			}
+			Expect(os.ReadFile(filepath.Join(root, "a", "b", "c.txt"))).To(Equal([]byte("second")))
+		})
+
+		It("keeps the old contents when the stream is refused", func() {
+			Expect(os.WriteFile(filepath.Join(root, "f.txt"), []byte("keep me"), 0600)).To(Succeed())
+			for range maxOpenStreams {
+				_, err := scope.RegisterReader(io.NopCloser(strings.NewReader("")))
+				Expect(err).ToNot(HaveOccurred())
+			}
+			wc, err := svc.Create(ctx, "f.txt")
 			Expect(err).ToNot(HaveOccurred())
-			Expect(wc.Close()).To(Succeed())
-		}
-		Expect(os.ReadFile(filepath.Join(root, "a", "b", "c.txt"))).To(Equal([]byte("second")))
+			_, err = scope.RegisterWriter(wc)
+			Expect(err).To(MatchError(errTooManyStreams))
+			Expect(os.ReadFile(filepath.Join(root, "f.txt"))).To(Equal([]byte("keep me")))
+		})
 	})
 
 	It("keeps files opened before Close usable and opens nothing after", func() {

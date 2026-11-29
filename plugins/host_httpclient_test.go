@@ -740,6 +740,27 @@ var _ = Describe("httpServiceImpl.Execute", func() {
 		Expect(err).To(MatchError("no plugin call in progress"))
 		Expect(body.closed()).To(BeTrue())
 	})
+	It("sends a declared zero Content-Length instead of a chunked body", func() {
+		scope, err := table.newScope(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(scope.close)
+		var gotLength int64
+		var gotEncoding []string
+		ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			gotLength, gotEncoding = r.ContentLength, r.TransferEncoding
+		}))
+		DeferCleanup(ts.Close)
+		empty := &trackingReader{Reader: strings.NewReader("")}
+
+		resp, err := svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "PUT", URL: ts.URL,
+			Headers: map[string][]string{"Content-Length": {"0"}}, Body: empty})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(resp.Body.Close()).To(Succeed())
+		Expect(gotEncoding).To(BeEmpty())
+		Expect(gotLength).To(BeZero())
+		Expect(empty.closed()).To(BeTrue())
+	})
+
 	It("keeps every value of a repeated header, in both directions", func() {
 		scope, err := table.newScope(ctx)
 		Expect(err).ToNot(HaveOccurred())

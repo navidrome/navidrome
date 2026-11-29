@@ -435,7 +435,7 @@ Make HTTP requests to external services, with timeouts, redirect control, and pr
 - The response body has no size cap. `timeoutMs` covers only the wait for the response headers, including sending the request body; reading the body has no time limit of its own.
 - Closing the response body ends the request. If the plugin does not close or return it, it is closed when the call ends.
 - The request body is handed over: the plugin cannot use its handle again, and Navidrome closes it, also when the request fails or is cancelled. Pass a `Content-Length` header if the server needs one; otherwise the body is sent chunked.
-- A request with a body does not follow `307`/`308` redirects, since the body cannot be sent twice. The plugin gets the redirect response.
+- A request with a body does not follow `307`/`308` redirects, since the body cannot be sent twice. The plugin gets the redirect response. A body declared with `Content-Length: 0` counts as no body.
 - Headers map to a list of values, as in Go's `http.Header`, so repeated headers such as `Set-Cookie` keep every value. `http_send` keeps only the first.
 
 **Usage:**

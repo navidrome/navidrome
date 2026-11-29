@@ -822,17 +822,20 @@ var _ = Describe("Storage and HTTP stream host functions", Ordered, func() {
 
 		It("keeps a returned body working after the call, and closing it ends the request", func() {
 			more := make(chan struct{})
+			var releaseOnce sync.Once
+			release := func() { releaseOnce.Do(func() { close(more) }) }
 			url, ended := requestEnds(func(w http.ResponseWriter, _ *http.Request, wait func()) {
 				flushed(w, "hello ")
 				<-more
 				flushed(w, "world")
 				wait()
 			})
+			DeferCleanup(release) // after requestEnds: it must run before srv.Close, which waits on the handler
 			got, out := callReturning("fetch_return", streamsInput{URL: url})
 			Expect(out.Status).To(Equal(int32(http.StatusOK)))
 			body := got.(io.ReadCloser)
 
-			close(more)
+			release()
 			buf := make([]byte, len("hello world"))
 			_, err := io.ReadFull(body, buf)
 			Expect(err).ToNot(HaveOccurred())

@@ -87,12 +87,22 @@ func (s *callScope) checkOpenLocked() error {
 	return nil
 }
 
+// registeredHook is for a stream value with a side effect that must wait until the stream holds a slot.
+type registeredHook interface{ registered() error }
+
 func (s *callScope) register(b *streamBackend) (uint32, error) {
 	h, err := s.insert(b)
 	if err != nil {
 		_ = b.Close()
+		return 0, err
 	}
-	return h, err
+	if hook, ok := b.c.(registeredHook); ok {
+		if err := hook.registered(); err != nil {
+			s.Release(h)
+			return 0, err
+		}
+	}
+	return h, nil
 }
 
 func (s *callScope) insert(b *streamBackend) (uint32, error) {

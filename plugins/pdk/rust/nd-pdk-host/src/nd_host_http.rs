@@ -156,7 +156,7 @@ pub fn send(request: HTTPRequest) -> Result<Option<HTTPResponse>, Error> {
 /// 
 /// It applies the same host checks as Send, but the response body has no size limit, and
 /// TimeoutMs only bounds the wait for the response headers. A request with a body does not
-/// follow 307/308 redirects, since the body cannot be sent again.
+/// follow 307/308 redirects, since the body cannot be sent again; "Content-Length: 0" counts as no body.
 /// Closing the response body ends the request; the call's end closes it if the plugin
 /// still holds it.
 ///

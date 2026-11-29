@@ -53,8 +53,17 @@ func (s *storageServiceImpl) Create(_ context.Context, path string) (io.WriteClo
 	if err := s.root.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return nil, err
 	}
-	return s.root.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0600)
+	f, err := s.root.OpenFile(p, os.O_WRONLY|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	return createdFile{f}, nil
 }
+
+// createdFile truncates only once its stream holds a slot, so a refused Create keeps the old contents.
+type createdFile struct{ *os.File }
+
+func (f createdFile) registered() error { return f.Truncate(0) }
 
 // Close closes the storage root; files already opened from it stay usable.
 func (s *storageServiceImpl) Close() error {

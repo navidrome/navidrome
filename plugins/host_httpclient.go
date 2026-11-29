@@ -197,6 +197,11 @@ func (s *httpServiceImpl) newStreamRequest(ctx, reqCtx context.Context, request 
 			return nil, fmt.Errorf("invalid Content-Length %q", cl)
 		}
 		httpReq.ContentLength = n
+		// net/http reads a zero length with a body as unknown and would send it chunked.
+		if n == 0 {
+			_ = request.Body.Close()
+			httpReq.Body = http.NoBody
+		}
 	}
 	return httpReq, nil
 }
