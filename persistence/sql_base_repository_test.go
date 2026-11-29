@@ -74,6 +74,15 @@ var _ = Describe("sqlRepository", func() {
 			Expect(sql).To(Equal("SELECT * FROM test ORDER BY duration desc, title asc, " +
 				"coalesce(nullif(original_date,''), cast(max_year as text)) desc, release_date desc, play_count desc"))
 		})
+
+		It("maps each key only once in multi-key sorts", func() {
+			r.sortMappings["max_year"] = "coalesce(nullif(original_date,''), cast(max_year as text)), release_date"
+			r.sortMappings["release_date"] = "coalesce(nullif(release_date,''), nullif(date,''))"
+			sq = r.applyOptions(sq, model.QueryOptions{Sort: "max_year", SortOrders: []string{"asc"}})
+			sql, _, _ := sq.ToSql()
+			Expect(sql).To(Equal("SELECT * FROM test ORDER BY " +
+				"coalesce(nullif(original_date,''), cast(max_year as text)) asc, release_date asc"))
+		})
 	})
 
 	Describe("toSQL", func() {
