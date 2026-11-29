@@ -6,6 +6,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +39,27 @@ const migrationsFolder = "migrations"
 // registerDriverOnce guards sql.Register, which panics if called twice: the singleton instance can be
 // reset (tests/benchmarks) and rebuilt, but the driver is process-global and registers only once.
 var registerDriverOnce sync.Once
+
+// FilePath returns the database file a DSN opens, or "" for an in-memory database.
+func FilePath(dsn string) string {
+	uri, isURI := strings.CutPrefix(dsn, "file:")
+	if strings.HasPrefix(uri, ":memory:") {
+		return ""
+	}
+	if !isURI {
+		path, _, _ := strings.Cut(dsn, "?")
+		return path
+	}
+	// SQLite ends a URI path at '?' or '#', drops an authority ("//localhost"), and decodes %HH escapes
+	path := uri[:strings.IndexAny(uri+"?", "?#")]
+	if rest, ok := strings.CutPrefix(path, "//"); ok {
+		path = rest[strings.IndexByte(rest+"/", '/'):]
+	}
+	if decoded, err := url.PathUnescape(path); err == nil {
+		path = decoded
+	}
+	return path
+}
 
 func Db() *sql.DB {
 	return singleton.GetInstance(func() *sql.DB {
