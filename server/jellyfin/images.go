@@ -60,7 +60,6 @@ func (api *Router) getItemImage(w http.ResponseWriter, r *http.Request) {
 	if imghttp.WriteImageHeaders(w, r, img, hashFromTag(r)) {
 		return
 	}
-	// Leave Content-Type unset so net/http sniffs it (covers may be PNG/WebP/JPEG).
 	if err := imghttp.WriteImage(w, r, img); err != nil {
 		log.Warn(ctx, "Error sending image", "id", itemId, err)
 		http.Error(w, "Error sending image", http.StatusInternalServerError)

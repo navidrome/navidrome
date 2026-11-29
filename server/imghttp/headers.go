@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/log"
@@ -15,7 +16,10 @@ import (
 	"github.com/navidrome/navidrome/utils/req"
 )
 
-const maxBufferedImage = 4 << 20
+const (
+	maxBufferedImage = 4 << 20
+	sniffLen         = 512
+)
 
 // WriteImageHeaders applies the artwork caching contract and reports whether a 304 was written
 // (the caller must then not write a body). requestedHash is the hash the client asserted, or "".
@@ -55,28 +59,36 @@ func WriteImageHeaders(w http.ResponseWriter, r *http.Request, img *artwork.Imag
 	return false
 }
 
-// WriteImage writes the body after WriteImageHeaders, with a Content-Length when the size is known or
-// small enough to buffer. It errors only before any byte is sent, and aborts the response after that.
+// WriteImage writes the body after WriteImageHeaders, typed by its sniffed bytes, with a Content-Length when
+// the size is known or small enough to buffer. It errors only before any byte is sent, and aborts after that.
 func WriteImage(w http.ResponseWriter, r *http.Request, img *artwork.Image) error {
-	var src io.Reader = img
 	size := knownSize(img.ReadCloser)
+	headLen := int64(sniffLen)
 	if size < 0 {
-		head, err := io.ReadAll(io.LimitReader(img, maxBufferedImage+1))
-		if err != nil {
-			withdrawCaching(w)
-			return err
-		}
-		src = bytes.NewReader(head)
-		if len(head) <= maxBufferedImage {
-			size = int64(len(head))
-		} else {
-			src = io.MultiReader(src, img)
-		}
+		headLen = maxBufferedImage + 1
 	}
+	head, err := io.ReadAll(io.LimitReader(img, headLen))
+	if err != nil {
+		withdrawCaching(w)
+		return err
+	}
+	complete := int64(len(head)) < headLen
+	if complete {
+		size = int64(len(head))
+	}
+	h := w.Header()
+	h.Set("Content-Type", imageContentType(head))
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	if size >= 0 {
-		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+		h.Set("Content-Length", strconv.FormatInt(size, 10))
 	}
-	n, err := io.Copy(w, src)
+	written, err := w.Write(head)
+	n := int64(written)
+	if err == nil && !complete {
+		var rest int64
+		rest, err = io.Copy(w, img)
+		n += rest
+	}
 	if err == nil {
 		return nil
 	}
@@ -87,6 +99,35 @@ func WriteImage(w http.ResponseWriter, r *http.Request, img *artwork.Image) erro
 	log.Warn(r, "Aborting truncated image response", "written", n, err)
 	// The 200 is already sent, and a cut-off chunked body ends cleanly: only dropping the connection says "truncated".
 	panic(http.ErrAbortHandler)
+}
+
+// isoImageBrands maps the ftyp major brands of the cover formats DetectContentType does not know.
+var isoImageBrands = map[string]string{
+	"avif": "image/avif", "avis": "image/avif",
+	"heic": "image/heic", "heix": "image/heic",
+	"mif1": "image/heif", "msf1": "image/heif",
+}
+
+var (
+	jxlCodestream = []byte{0xFF, 0x0A}
+	jxlContainer  = []byte("\x00\x00\x00\x0cJXL \r\n\x87\n")
+)
+
+// imageContentType never returns a type a browser renders as a document: library files are
+// untrusted, and an HTML or SVG "cover" would otherwise run script in the app's origin.
+func imageContentType(head []byte) string {
+	if ct := http.DetectContentType(head); strings.HasPrefix(ct, "image/") {
+		return ct
+	}
+	if len(head) >= 12 && string(head[4:8]) == "ftyp" {
+		if ct, ok := isoImageBrands[string(head[8:12])]; ok {
+			return ct
+		}
+	}
+	if bytes.HasPrefix(head, jxlCodestream) || bytes.HasPrefix(head, jxlContainer) {
+		return "image/jxl"
+	}
+	return "application/octet-stream"
 }
 
 func knownSize(r io.Reader) int64 {
