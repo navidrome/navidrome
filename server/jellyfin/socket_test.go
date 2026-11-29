@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"time"
 
@@ -65,6 +66,73 @@ var _ = Describe("handleSocket", func() {
 		var reply map[string]any
 		Expect(conn.ReadJSON(&reply)).To(Succeed())
 		Expect(reply["MessageType"]).To(Equal("KeepAlive"))
+	})
+
+	Context("message size", func() {
+		var conn *websocket.Conn
+
+		BeforeEach(func() {
+			srv := httptest.NewServer(http.HandlerFunc(api.handleSocket))
+			DeferCleanup(srv.Close)
+
+			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+			var err error
+			conn, _, err = websocket.DefaultDialer.DialContext(ctx, wsURL, nil)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(conn.Close)
+
+			Expect(conn.SetReadDeadline(time.Now().Add(2 * time.Second))).To(Succeed())
+			var handshake map[string]any
+			Expect(conn.ReadJSON(&handshake)).To(Succeed())
+		})
+
+		const paddedPrefix = `{"MessageType":"KeepAlive","Pad":"`
+
+		// keepAliveWithPadding builds a KeepAlive message whose JSON encoding is exactly size bytes.
+		keepAliveWithPadding := func(size int) []byte {
+			const suffix = `"}`
+			return []byte(paddedPrefix + strings.Repeat("a", size-len(paddedPrefix)-len(suffix)) + suffix)
+		}
+
+		It("still answers a KeepAlive exactly at the limit", func() {
+			Expect(conn.WriteMessage(websocket.TextMessage, keepAliveWithPadding(socketMaxMessageSize))).To(Succeed())
+
+			Expect(conn.SetReadDeadline(time.Now().Add(2 * time.Second))).To(Succeed())
+			var reply map[string]any
+			Expect(conn.ReadJSON(&reply)).To(Succeed())
+			Expect(reply["MessageType"]).To(Equal("KeepAlive"))
+		})
+
+		// expectClosedByServer accepts any read error but a timeout: closing with unread data can
+		// surface as a TCP reset instead of the "message too big" close frame.
+		expectClosedByServer := func() {
+			Expect(conn.SetReadDeadline(time.Now().Add(2 * time.Second))).To(Succeed())
+			_, data, err := conn.ReadMessage()
+			Expect(err).To(HaveOccurred(), "server replied instead of closing: %s", data)
+			Expect(os.IsTimeout(err)).To(BeFalse(), "server did not close the connection: %v", err)
+		}
+
+		It("closes the connection when a message is over the limit", func() {
+			_ = conn.WriteMessage(websocket.TextMessage, keepAliveWithPadding(socketMaxMessageSize+1))
+			expectClosedByServer()
+		})
+
+		// The final frame is never sent, so a server that buffers the whole message times out instead.
+		It("closes the connection before the oversized message is complete", func() {
+			w, err := conn.NextWriter(websocket.TextMessage)
+			Expect(err).ToNot(HaveOccurred())
+			_, err = w.Write([]byte(paddedPrefix))
+			Expect(err).ToNot(HaveOccurred())
+			// Write errors are expected once the server closes the connection.
+			chunk := []byte(strings.Repeat("a", 4096))
+			for range 2 * socketMaxMessageSize / len(chunk) {
+				if _, err := w.Write(chunk); err != nil {
+					break
+				}
+			}
+
+			expectClosedByServer()
+		})
 	})
 
 	It("closes the connection when the client disconnects, without leaving the handler hanging", func() {
