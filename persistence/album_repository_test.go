@@ -377,6 +377,37 @@ var _ = Describe("AlbumRepository", func() {
 		})
 	})
 
+	Describe("release_date sort", func() {
+		sortedIDs := func(opts model.QueryOptions) []string {
+			opts.Filters = squirrel.Like{"album.id": "rd-%"}
+			albums, err := albumRepo.GetAll(ctx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			return slice.Map(albums, func(a model.Album) string { return a.ID })
+		}
+
+		BeforeEach(func() {
+			for _, a := range []model.Album{
+				{ID: "rd-full", Name: "Full", ReleaseDate: "2020-06-15", Date: "2020-06-15", MaxYear: 2020},
+				{ID: "rd-year-2019", Name: "Year 2019", Date: "2019", MaxYear: 2019},
+				{ID: "rd-year-2021", Name: "Year 2021", Date: "2021", MaxYear: 2021},
+				{ID: "rd-mixed-dates", Name: "Mixed Dates", MaxYear: 2022},
+				{ID: "rd-no-date", Name: "No Date"},
+			} {
+				a.LibraryID = 1
+				Expect(albumRepo.Put(ctx, &a)).To(Succeed())
+			}
+		})
+
+		AfterEach(func() {
+			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Like{"id": "rd-%"}))
+		})
+
+		It("falls back to the date and then the year when the release date is empty", func() {
+			Expect(sortedIDs(model.QueryOptions{Sort: "releaseDate", Order: "desc"})).To(Equal(
+				[]string{"rd-mixed-dates", "rd-year-2021", "rd-full", "rd-year-2019", "rd-no-date"}))
+		})
+	})
+
 	Context("Filters", func() {
 		var albumWithoutAnnotation model.Album
 

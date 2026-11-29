@@ -117,6 +117,7 @@ func NewAlbumRepository(db dbx.Builder) model.AlbumRepository {
 		"album_artist": "compilation, order_album_artist_name, order_album_name",
 		// TODO Rename this to just year (or date)
 		"max_year":       "coalesce(nullif(original_date,''), cast(max_year as text)), release_date, " + naturalSort("album.name"),
+		"release_date":   "coalesce(nullif(release_date,''), nullif(date,''), cast(max_year as text)), " + naturalSort("album.name"),
 		"random":         "random",
 		"recently_added": recentlyAddedSort("album"),
 		"starred_at":     "starred, starred_at",
