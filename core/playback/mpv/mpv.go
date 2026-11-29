@@ -114,7 +114,7 @@ func Version(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	out, err := exec.CommandContext(ctx, cmd, "--version").Output() // #nosec
+	out, err := exec.CommandContext(ctx, cmd, "--version").Output()
 	if err != nil {
 		return ""
 	}
