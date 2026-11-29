@@ -26,6 +26,22 @@ func TestDB(t *testing.T) {
 
 var _ = configtest.RestoreAfterEachSpec()
 
+var _ = DescribeTable("FilePath",
+	func(dsn, expected string) {
+		Expect(db.FilePath(dsn)).To(Equal(expected))
+	},
+	Entry("plain path", "/data/navidrome.db", "/data/navidrome.db"),
+	Entry("path with DSN options", "/data/navidrome.db?cache=shared&_journal_mode=WAL", "/data/navidrome.db"),
+	Entry("file URI", "file:/data/navidrome.db?cache=shared", "/data/navidrome.db"),
+	Entry("file URI with escapes", "file:/data/navidrome%20data.db?mode=rw", "/data/navidrome data.db"),
+	Entry("file URI with a fragment", "file:/data/navidrome.db#frag", "/data/navidrome.db"),
+	Entry("file URI with localhost authority", "file://localhost/data/navidrome.db?mode=ro", "/data/navidrome.db"),
+	Entry("file URI with empty authority", "file:///data/navidrome.db", "/data/navidrome.db"),
+	Entry("plain path with a percent sign", "/data/100%25/navidrome.db?cache=shared", "/data/100%25/navidrome.db"),
+	Entry("in-memory", ":memory:", ""),
+	Entry("in-memory URI", "file::memory:?cache=shared&_foreign_keys=on", ""),
+)
+
 var _ = DescribeTable("IsBusy",
 	func(err error, expected bool) {
 		Expect(db.IsBusy(err)).To(Equal(expected))

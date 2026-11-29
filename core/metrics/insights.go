@@ -21,7 +21,10 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
+	"github.com/navidrome/navidrome/core/ffmpeg"
 	"github.com/navidrome/navidrome/core/metrics/insights"
+	"github.com/navidrome/navidrome/core/playback/mpv"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -29,6 +32,7 @@ import (
 	"github.com/navidrome/navidrome/server/events"
 	"github.com/navidrome/navidrome/utils/httpclient"
 	"github.com/navidrome/navidrome/utils/singleton"
+	"github.com/navidrome/navidrome/utils/str"
 )
 
 type Insights interface {
@@ -42,11 +46,13 @@ var (
 
 type insightsCollector struct {
 	ds         model.DataStore
+	ffmpeg     binary
+	mpv        binary
 	lastRun    atomic.Int64
 	lastStatus atomic.Bool
 }
 
-func GetInstance(ds model.DataStore) Insights {
+func GetInstance(ds model.DataStore, ff ffmpeg.FFmpeg) Insights {
 	return singleton.GetInstance(func() *insightsCollector {
 		id, err := ds.Property().Get(context.TODO(), consts.InsightsIDKey)
 		if err != nil {
@@ -58,7 +64,7 @@ func GetInstance(ds model.DataStore) Insights {
 			}
 		}
 		insightsID = id
-		return &insightsCollector{ds: ds}
+		return &insightsCollector{ds: ds, ffmpeg: ff, mpv: mpvBinary{}}
 	})
 }
 
@@ -165,17 +171,61 @@ func hostingPlatform() string {
 	return strings.TrimSpace(os.Getenv("ND_PLATFORM"))
 }
 
+// dbFileSize returns 0 for in-memory databases and for paths it cannot stat.
+func dbFileSize(dsn string) int64 {
+	path := db.FilePath(dsn)
+	if path == "" {
+		return 0
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// binary is the part of an external program that insights reports.
+type binary interface {
+	IsAvailable() bool
+	Version(ctx context.Context) string
+}
+
+type mpvBinary struct{}
+
+func (mpvBinary) IsAvailable() bool                  { return mpv.IsAvailable() }
+func (mpvBinary) Version(ctx context.Context) string { return mpv.Version(ctx) }
+
+// maxBinaryVersionLength bounds the version, as custom builds can put anything in it.
+const maxBinaryVersionLength = 64
+
+func binaryInfo(ctx context.Context, b binary) insights.BinaryInfo {
+	info := insights.BinaryInfo{Available: b.IsAvailable()}
+	if info.Available {
+		info.Version = str.TruncateRunes(b.Version(ctx), maxBinaryVersionLength, "")
+	}
+	return info
+}
+
+func (c *insightsCollector) lastScanDuration(ctx context.Context, key string) int64 {
+	value, _ := c.ds.Property().DefaultGet(ctx, key, "")
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return 0
+	}
+	return d.Milliseconds()
+}
+
 var (
 	staticDataOnce sync.Once
 	staticDataVal  insights.Data
 )
 
-func staticData(ctx context.Context) insights.Data {
-	staticDataOnce.Do(func() { staticDataVal = buildStaticData(ctx) })
+func staticData(ctx context.Context, ff, mp binary) insights.Data {
+	staticDataOnce.Do(func() { staticDataVal = buildStaticData(ctx, ff, mp) })
 	return staticDataVal
 }
 
-func buildStaticData(ctx context.Context) insights.Data {
+func buildStaticData(ctx context.Context, ff, mp binary) insights.Data {
 	// Basic info
 	data := insights.Data{
 		InsightsID: insightsID,
@@ -195,6 +245,10 @@ func buildStaticData(ctx context.Context) insights.Data {
 	data.OS.Arch = runtime.GOARCH
 	data.OS.NumCPU = runtime.NumCPU()
 	data.OS.Version, data.OS.Distro = getOSVersion(ctx)
+
+	// External programs
+	data.FFmpeg = binaryInfo(ctx, ff)
+	data.MPV = binaryInfo(ctx, mp)
 
 	// FS info
 	data.FS.Music = getFSInfo(conf.Server().MusicFolder)
@@ -243,17 +297,25 @@ func buildStaticData(ctx context.Context) insights.Data {
 	data.Config.ScanSchedule = conf.Server().Scanner.Schedule
 	data.Config.ScanWatcherWait = uint64(math.Trunc(conf.Server().Scanner.WatcherWait.Seconds()))
 	data.Config.ScanOnStartup = conf.Server().Scanner.ScanOnStartup
+	data.Config.ScanPurgeMissing = conf.Server().Scanner.PurgeMissing
+	data.Config.ScanFollowSymlinks = conf.Server().Scanner.FollowSymlinks
+	data.Config.ScanIgnoreDotFolders = conf.Server().Scanner.IgnoreDotFolders
+	data.Config.ScanRespectNoMedia = conf.Server().Scanner.RespectNoMedia
 	data.Config.EnableScheduledDBAnalyze = conf.Server().EnableScheduledDBAnalyze
 	data.Config.ReverseProxyConfigured = conf.Server().ExtAuth.TrustedSources != ""
 	data.Config.HasCustomPID = conf.Server().PID.Track != consts.DefaultTrackPID || conf.Server().PID.Album != consts.DefaultAlbumPID
 	data.Config.HasCustomTags = len(conf.Server().Tags) > 0
+	data.Config.EnableJellyfin = conf.Server().Jellyfin.Enabled
+	data.Config.JellyfinQuickConnect = conf.Server().Jellyfin.QuickConnect
+	data.Config.JellyfinAutoDiscovery = conf.Server().Jellyfin.AutoDiscovery
 
 	return data
 }
 
 func (c *insightsCollector) collect(ctx context.Context) []byte {
-	data := staticData(ctx)
+	data := staticData(ctx, c.ffmpeg, c.mpv)
 	data.Uptime = time.Since(consts.ServerStart).Milliseconds() / 1000
+	data.DBSize = dbFileSize(conf.Server().DbPath)
 
 	// Library info
 	var err error
@@ -286,6 +348,12 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 		log.Trace(ctx, "Error reading libraries", err)
 	}
 	data.Library.Libraries = int64(len(libs))
+	for _, lib := range libs {
+		data.Library.MissingFiles += int64(lib.TotalMissingFiles)
+		data.Library.TotalSize += lib.TotalSize
+	}
+	data.Library.LastFullScanDuration = c.lastScanDuration(ctx, consts.LastFullScanDurationKey)
+	data.Library.LastQuickScanDuration = c.lastScanDuration(ctx, consts.LastQuickScanDurationKey)
 	if slices.ContainsFunc(libs, func(lib model.Library) bool { return lib.PIDAlbum != "" || lib.PIDTrack != "" }) {
 		data.Config.HasCustomPID = true
 	}
