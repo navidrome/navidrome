@@ -1534,6 +1534,51 @@ var _ = Describe("phaseMissingTracks", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(kept.LibraryID).To(Equal(2))
 			})
+
+			It("should skip purging missing files in finalize when user history lookup failed", func() {
+				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = consts.PurgeMissingAlways })
+				spy := &historySpy{err: errors.New("history query failed")}
+				withStub(spy.repos())
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingTrack := model.MediaFile{
+					ID:                "nopurge-missing",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-nopurge-1",
+					Title:             "No Purge Song",
+					Size:              1900,
+					Suffix:            "flac",
+					Path:              "/lib1/nopurge.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				candidateTrack := model.MediaFile{
+					ID:                "nopurge-cand",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-nopurge-1",
+					Title:             "No Purge Song",
+					Size:              1900,
+					Suffix:            "flac",
+					Path:              "/lib2/nopurge.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+				putTracks(&missingTrack, &candidateTrack)
+
+				_, err := phase.processCrossLibraryMoves(&missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missingTrack},
+				})
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(phase.finalize(nil)).To(Succeed())
+				Expect(state.changesDetected.Load()).To(BeFalse())
+				Expect(missingCount()).To(Equal(int64(1)))
+
+				stillMissing, err := ds.MediaFile().Get(ctx, missingTrack.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stillMissing.Missing).To(BeTrue())
+			})
 		}) // End of Context "with multiple libraries"
 	})
 

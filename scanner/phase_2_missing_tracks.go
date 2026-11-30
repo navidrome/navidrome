@@ -380,6 +380,10 @@ func (p *phaseMissingTracks) finalize(err error) error {
 	if err != nil {
 		return err
 	}
+	if p.historyErr != nil {
+		log.Warn(p.ctx, "Scanner: Skipping purge of missing items after user history lookup error", p.historyErr)
+		return nil
+	}
 
 	// Check if we should purge missing items
 	if conf.Server().Scanner.PurgeMissing == consts.PurgeMissingAlways || (conf.Server().Scanner.PurgeMissing == consts.PurgeMissingFull && p.state.fullScan) {
