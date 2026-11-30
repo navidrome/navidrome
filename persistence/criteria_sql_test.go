@@ -102,12 +102,12 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		// numeric list case) — otherwise a NULL column would diverge from the original.
 		Entry("is bool list keeps coalesce", criteria.Is{"loved": []any{true}},
 			"COALESCE(annotation.starred, false) IN (?)", true),
-		Entry("tag is", criteria.Is{"genre": "Rock"}, "exists (select 1 from json_tree(media_file.tags, ?) where key='value' and value = ?)", "$.genre", "Rock"),
-		Entry("tag is not", criteria.IsNot{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, ?) where key='value' and value = ?)", "$.genre", "Rock"),
-		Entry("tag contains", criteria.Contains{"genre": "Rock"}, "exists (select 1 from json_tree(media_file.tags, ?) where key='value' and value LIKE ?)", "$.genre", "%Rock%"),
-		Entry("tag not contains", criteria.NotContains{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, ?) where key='value' and value LIKE ?)", "$.genre", "%Rock%"),
-		Entry("numeric tag", criteria.Lt{"rate": 6}, "exists (select 1 from json_tree(media_file.tags, ?) where key='value' and CAST(value AS REAL) < ?)", "$.rate", 6),
-		Entry("tag alias", criteria.Is{"albumtype": "album"}, "exists (select 1 from json_tree(media_file.tags, ?) where key='value' and value = ?)", "$.releasetype", "album"),
+		Entry("tag is", criteria.Is{"genre": "Rock"}, "exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value = ?)", "Rock"),
+		Entry("tag is not", criteria.IsNot{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value = ?)", "Rock"),
+		Entry("tag contains", criteria.Contains{"genre": "Rock"}, "exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value LIKE ?)", "%Rock%"),
+		Entry("tag not contains", criteria.NotContains{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value LIKE ?)", "%Rock%"),
+		Entry("numeric tag", criteria.Lt{"rate": 6}, "exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and CAST(value AS REAL) < ?)", 6),
+		Entry("tag alias", criteria.Is{"albumtype": "album"}, "exists (select 1 from json_tree(media_file.tags, '$.releasetype') where key='value' and value = ?)", "album"),
 		Entry("field alias via tag registration", criteria.Is{"recordingdate": "2024-01-01"}, "media_file.date = ?", "2024-01-01"),
 		Entry("role is", criteria.Is{"artist": "u2"}, "exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name = ?)", "artist", "u2"),
 		Entry("role contains", criteria.Contains{"composer": "Lennon"}, "exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name LIKE ?)", "composer", "%Lennon%"),
@@ -118,9 +118,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Entry("rgTrackPeak lt", criteria.Lt{"rgTrackPeak": 1.0}, "media_file.rg_track_peak < ?", 1.0),
 		// isMissing — tags
 		Entry("isMissing tag [true]", criteria.IsMissing{"genre": true},
-			"not exists (select 1 from json_tree(media_file.tags, ?) where key='value')", "$.genre"),
+			"not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value')"),
 		Entry("isMissing tag [false]", criteria.IsMissing{"genre": false},
-			"exists (select 1 from json_tree(media_file.tags, ?) where key='value')", "$.genre"),
+			"exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value')"),
 		// isMissing — roles
 		Entry("isMissing role [true]", criteria.IsMissing{"artist": true},
 			"not exists (select 1 from media_file_artists mfa where mfa.media_file_id = media_file.id and mfa.role = ?)", "artist"),
@@ -128,9 +128,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			"exists (select 1 from media_file_artists mfa where mfa.media_file_id = media_file.id and mfa.role = ?)", "artist"),
 		// isPresent — tags
 		Entry("isPresent tag [true]", criteria.IsPresent{"genre": true},
-			"exists (select 1 from json_tree(media_file.tags, ?) where key='value')", "$.genre"),
+			"exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value')"),
 		Entry("isPresent tag [false]", criteria.IsPresent{"genre": false},
-			"not exists (select 1 from json_tree(media_file.tags, ?) where key='value')", "$.genre"),
+			"not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value')"),
 		// isPresent — roles
 		Entry("isPresent role [true]", criteria.IsPresent{"composer": true},
 			"exists (select 1 from media_file_artists mfa where mfa.media_file_id = media_file.id and mfa.role = ?)", "composer"),
@@ -455,8 +455,8 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 
 			sql, args, err := sqlizer.ToSql()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(Equal("(exists (select 1 from json_tree(media_file.tags, ?) where key='value' and (value LIKE ? OR value LIKE ? OR value LIKE ?)))"))
-			Expect(args).To(HaveExactElements("$.genre", "%Rock%", "%Metal%", "%Punk%"))
+			Expect(sql).To(Equal("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? OR value LIKE ? OR value LIKE ?)))"))
+			Expect(args).To(HaveExactElements("%Rock%", "%Metal%", "%Punk%"))
 		})
 
 		It("does not merge tag conditions from different tags", func() {
@@ -501,7 +501,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(strings.Count(sql, "exists")).To(Equal(2))
 			Expect(sql).To(ContainSubstring("artist.name LIKE ? OR artist.name LIKE ?"))
 			Expect(sql).To(ContainSubstring("value LIKE ? OR value LIKE ?"))
-			Expect(args).To(HaveLen(1 + 2 + 2 + 1)) // tag path + 2 tag patterns + 2 role patterns + 1 role name
+			Expect(args).To(HaveLen(2 + 2 + 1)) // 2 tag patterns + 2 role patterns + 1 role name
 		})
 
 		It("merges negated role conditions in an AND group into a single NOT EXISTS", func() {
@@ -547,7 +547,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(strings.Count(sql, "not exists")).To(Equal(1))
 			Expect(sql).To(ContainSubstring("value LIKE ? OR value LIKE ?"))
-			Expect(args).To(HaveExactElements("$.genre", "%Rock%", "%Metal%"))
+			Expect(args).To(HaveExactElements("%Rock%", "%Metal%"))
 		})
 
 		It("does not merge a single negated condition with a positive one of the same role in AND", func() {

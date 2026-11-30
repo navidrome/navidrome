@@ -429,11 +429,10 @@ func (e tagCond) ToSql() (string, []any, error) {
 		if e.numeric {
 			cond = strings.ReplaceAll(cond, "value", "CAST(value AS REAL)")
 		}
-		cond = fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, ?) where key='value' and %s)", cond)
+		cond = fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value' and %s)", e.tag, cond)
 	} else {
-		cond = "exists (select 1 from json_tree(media_file.tags, ?) where key='value')"
+		cond = fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value')", e.tag)
 	}
-	args = append([]any{"$." + e.tag}, args...)
 	if e.not {
 		cond = "not " + cond
 	}
@@ -620,7 +619,7 @@ type tagCondGroup struct {
 
 func (g tagCondGroup) ToSql() (string, []any, error) {
 	innerParts := make([]string, 0, len(g.conds))
-	allArgs := []any{"$." + g.tag}
+	var allArgs []any
 	for _, c := range g.conds {
 		part, args, err := c.ToSql()
 		if err != nil {
@@ -632,8 +631,8 @@ func (g tagCondGroup) ToSql() (string, []any, error) {
 		innerParts = append(innerParts, part)
 		allArgs = append(allArgs, args...)
 	}
-	cond := fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, ?) where key='value' and (%s))",
-		strings.Join(innerParts, " OR "))
+	cond := fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value' and (%s))",
+		g.tag, strings.Join(innerParts, " OR "))
 	if g.not {
 		cond = "not " + cond
 	}

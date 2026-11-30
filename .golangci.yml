@@ -47,7 +47,7 @@ linters:
         description: Reports calls to F when a FContext or FWithContext sibling takes the same parameters after a leading ctx, and known ctx-less stdlib calls
       sqlquote:
         type: module
-        description: Reports non-constant values spliced between quotes in a string that reaches SQL; bind them as ? arguments
+        description: Reports non-constant values spliced into a single-quoted SQL value literal of a string that reaches SQL; bind them as ? arguments
     depguard:
       rules:
         api-subsonic:

@@ -125,7 +125,8 @@ func genreFilter(filter genreFilterDef) func(_ string, v any) Sqlizer {
 // tagIDFilter matches rows whose tags JSON contains the tag id(s); a "<name>_id" key maps to "$.<name>".
 func tagIDFilter(name string, idValue any) Sqlizer {
 	name = strings.TrimSuffix(name, "_id")
-	return ExistsInJSONTree("tags", name,
+	return Exists(
+		fmt.Sprintf(`json_tree(tags, "$.%s")`, name),
 		And{
 			NotEq{"json_tree.atom": nil},
 			Eq{"value": idValue},

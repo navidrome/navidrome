@@ -80,7 +80,7 @@ var _ = Describe("ArtistRepository", func() {
 				func(role string, shouldBeValid bool) {
 					result := roleFilter("", role)
 					if shouldBeValid {
-						expectedExpr := squirrel.Expr("JSON_EXTRACT(library_artist.stats, ?) IS NOT NULL", "$."+role+".m")
+						expectedExpr := squirrel.Expr("JSON_EXTRACT(library_artist.stats, '$." + role + ".m') IS NOT NULL")
 						Expect(result).To(Equal(expectedExpr))
 					} else {
 						expectedInvalid := squirrel.Eq{"1": 2}

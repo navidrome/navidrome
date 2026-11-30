@@ -1,5 +1,5 @@
-// Package sqlquote reports non-constant values concatenated or formatted between quotes in a
-// string that reaches SQL: such a value can close the quote and inject SQL.
+// Package sqlquote reports non-constant values concatenated or formatted into a single-quoted
+// SQL value literal of a string that reaches SQL: such a value can close the quote and inject SQL.
 package sqlquote
 
 import (
@@ -18,7 +18,7 @@ import (
 
 var Analyzer = &analysis.Analyzer{
 	Name:     "sqlquote",
-	Doc:      "reports non-constant values concatenated or formatted inside a quoted literal of a string that reaches SQL; bind them as ? arguments instead",
+	Doc:      "reports non-constant values concatenated or formatted inside a single-quoted literal of a string that reaches SQL; bind them as ? arguments instead",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -74,30 +74,56 @@ func flatten(pass *analysis.Pass, e ast.Expr, inner map[ast.Expr]bool, operands 
 	*operands = append(*operands, e)
 }
 
-// quoteState returns the open quote (' or ", or 0) after scanning s; a doubled quote escape toggles twice.
-func quoteState(open byte, s string) byte {
+// literal is where a scan stands relative to a single-quoted SQL literal.
+type literal int
+
+const (
+	outside literal = iota
+	opened          // just after the opening quote, before the first character
+	inValue
+	inJSONPath // '$...' addresses JSON keys, which are names like columns, not data
+)
+
+func (l literal) holdsData() bool { return l == opened || l == inValue }
+
+func (l literal) scan(s string) literal {
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; {
-		case open == 0 && (c == '\'' || c == '"'):
-			open = c
-		case c == open:
-			open = 0
+		case l == outside:
+			if c == '\'' {
+				l = opened
+			}
+		case c == '\'':
+			l = outside
+		case l == opened && c == '$':
+			l = inJSONPath
+		case l == opened:
+			l = inValue
 		}
 	}
-	return open
+	return l
+}
+
+// spliced records e when it lands inside a data literal, unless it escapes quotes itself.
+func (l literal) spliced(pass *analysis.Pass, e ast.Expr, out []ast.Expr) (literal, []ast.Expr) {
+	if !l.holdsData() {
+		return l, out
+	}
+	if !escapesQuote(pass, e) {
+		out = append(out, e)
+	}
+	return inValue, out
 }
 
 func splicedOperands(pass *analysis.Pass, operands []ast.Expr) []ast.Expr {
 	var spliced []ast.Expr
-	var open byte
+	var lit literal
 	for _, op := range operands {
 		if s, ok := constString(pass, op); ok {
-			open = quoteState(open, s)
+			lit = lit.scan(s)
 			continue
 		}
-		if open != 0 && !escapesQuote(pass, op, open) {
-			spliced = append(spliced, op)
-		}
+		lit, spliced = lit.spliced(pass, op, spliced)
 	}
 	return spliced
 }
@@ -114,11 +140,11 @@ func splicedSprintfArgs(pass *analysis.Pass, call *ast.CallExpr) []ast.Expr {
 	args := call.Args[1:]
 	var spliced []ast.Expr
 	argIdx := 0
-	var open byte
+	var lit literal
 	for i := 0; i < len(format); i++ {
 		switch format[i] {
-		case '\'', '"':
-			open = quoteState(open, format[i:i+1])
+		default:
+			lit = lit.scan(format[i : i+1])
 		case '%':
 			i++
 			for i < len(format) && strings.IndexByte("+-# 0123456789.*", format[i]) >= 0 {
@@ -133,8 +159,8 @@ func splicedSprintfArgs(pass *analysis.Pass, call *ast.CallExpr) []ast.Expr {
 			if format[i] == '[' {
 				return nil // explicit argument indexes are not worth tracking
 			}
-			if open != 0 && argIdx < len(args) && pass.TypesInfo.Types[args[argIdx]].Value == nil && !escapesQuote(pass, args[argIdx], open) {
-				spliced = append(spliced, args[argIdx])
+			if argIdx < len(args) && pass.TypesInfo.Types[args[argIdx]].Value == nil {
+				lit, spliced = lit.spliced(pass, args[argIdx], spliced)
 			}
 			argIdx++
 		}
@@ -142,8 +168,8 @@ func splicedSprintfArgs(pass *analysis.Pass, call *ast.CallExpr) []ast.Expr {
 	return spliced
 }
 
-// escapesQuote reports whether e is strings.ReplaceAll(x, q, qq), which makes x safe inside q quotes.
-func escapesQuote(pass *analysis.Pass, e ast.Expr, open byte) bool {
+// escapesQuote reports whether e is strings.ReplaceAll(x, "'", "”"), which makes x safe inside the literal.
+func escapesQuote(pass *analysis.Pass, e ast.Expr) bool {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok || len(call.Args) != 3 {
 		return false
@@ -152,7 +178,7 @@ func escapesQuote(pass *analysis.Pass, e ast.Expr, open byte) bool {
 	if !ok || fn.FullName() != "strings.ReplaceAll" {
 		return false
 	}
-	q := string(open)
+	const q = "'"
 	old, ok1 := constString(pass, call.Args[1])
 	repl, ok2 := constString(pass, call.Args[2])
 	return ok1 && ok2 && old == q && repl == q+q

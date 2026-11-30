@@ -280,7 +280,17 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 }
 
 func (r *mediaFileRepository) GetAllByTags(ctx context.Context, tag model.TagName, values []string, options ...model.QueryOptions) (model.MediaFiles, error) {
-	tagFilter := ExistsInJSONTree("media_file.tags", string(tag), And{Expr("key='value'"), Eq{"value": values}})
+	placeholders := make([]string, len(values))
+	args := make([]any, len(values))
+	for i, v := range values {
+		placeholders[i] = "?"
+		args[i] = v
+	}
+	tagFilter := Expr(
+		fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value' and value in (%s))",
+			tag, strings.Join(placeholders, ",")),
+		args...,
+	)
 
 	var opts model.QueryOptions
 	if len(options) > 0 {

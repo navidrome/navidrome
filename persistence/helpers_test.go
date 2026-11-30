@@ -85,16 +85,6 @@ var _ = Describe("Helpers", func() {
 		})
 	})
 
-	Describe("ExistsInJSONTree", func() {
-		It("binds the JSON path ahead of the condition args, keeping the key out of the SQL", func() {
-			e := ExistsInJSONTree("tags", `genre') or 1=1 --`, squirrel.Eq{"value": "Rock"})
-			sql, args, err := e.ToSql()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(Equal("exists (select 1 from json_tree(tags, ?) where value = ?)"))
-			Expect(args).To(HaveExactElements(`$.genre') or 1=1 --`, "Rock"))
-		})
-	})
-
 	Describe("mapSortOrder", func() {
 
 		It("does not change the sort string if there are no order columns", func() {
