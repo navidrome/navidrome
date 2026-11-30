@@ -1236,7 +1236,10 @@ var _ = Describe("MediaRepository", func() {
 		var since time.Time
 
 		BeforeEach(func() {
-			adminCtx, otherLib, _ = restrictedFixture("moved")
+			var sharedUser model.User
+			adminCtx, otherLib, sharedUser = restrictedFixture("moved")
+			// Share a non-admin user between Library 1 and otherLib so property predicates are exercised.
+			Expect(NewUserRepository(GetDBXBuilder()).SetUserLibraries(adminCtx, sharedUser.ID, []int{1, otherLib.ID})).To(Succeed())
 			since = time.Now().Add(-time.Hour)
 			missing = model.MediaFile{
 				LibraryID: 1, Title: "Moved Song", Album: "Moved Album", Size: 1234,
@@ -1268,6 +1271,91 @@ var _ = Describe("MediaRepository", func() {
 			Expect(results[0].LibraryPath).To(Equal(otherLib.Path))
 		})
 
+		Context("library user isolation", func() {
+			var libA, libB model.Library
+
+			createLib := func(name string) model.Library {
+				lib := model.Library{Name: name, Path: "/" + name}
+				lr := NewLibraryRepository(GetDBXBuilder())
+				Expect(lr.Put(adminCtx, &lib)).To(Succeed())
+				DeferCleanup(func() {
+					_ = NewLibraryRepository(GetDBXBuilder()).(*libraryRepository).delete(adminCtx, squirrel.Eq{"id": lib.ID})
+				})
+				return lib
+			}
+
+			createNonAdmin := func(name string, libIDs []int) {
+				u := createUserWithLibraries(name, libIDs)
+				ur := NewUserRepository(GetDBXBuilder())
+				Expect(ur.Put(adminCtx, &u)).To(Succeed())
+				Expect(ur.SetUserLibraries(adminCtx, u.ID, libIDs)).To(Succeed())
+				DeferCleanup(func() { _ = ur.Delete(adminCtx, u.ID) })
+			}
+
+			BeforeEach(func() {
+				libA = createLib("props-iso-a")
+				libB = createLib("props-iso-b")
+			})
+
+			It("blocks matching across disjoint non-admin libraries even with zero user history", func() {
+				createNonAdmin("props-alice", []int{libA.ID})
+				createNonAdmin("props-bob", []int{libB.ID})
+
+				missingInA := missing
+				missingInA.LibraryID = libA.ID
+				candidate("props-iso-disjoint", func(mf *model.MediaFile) { mf.LibraryID = libB.ID })
+
+				results, err := mr.FindRecentFilesByProperties(adminCtx, missingInA, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(results).To(BeEmpty())
+			})
+
+			It("blocks matching between an admin-only library and a non-admin library in both directions", func() {
+				// libA has 0 non-admin users (admin-only); libB is assigned to bob
+				createNonAdmin("props-bob-only", []int{libB.ID})
+
+				missingInA := missing
+				missingInA.LibraryID = libA.ID
+				candidate("props-iso-in-b", func(mf *model.MediaFile) { mf.LibraryID = libB.ID })
+
+				results, err := mr.FindRecentFilesByProperties(adminCtx, missingInA, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(results).To(BeEmpty())
+
+				missingInB := missing
+				missingInB.LibraryID = libB.ID
+				candidate("props-iso-in-a", func(mf *model.MediaFile) { mf.LibraryID = libA.ID })
+
+				results, err = mr.FindRecentFilesByProperties(adminCtx, missingInB, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(results).To(BeEmpty())
+			})
+
+			It("allows matching between two libraries when neither has non-admin users (single-admin setup)", func() {
+				// Both libA and libB have 0 non-admin users (admin has access to all libraries)
+				missingInA := missing
+				missingInA.LibraryID = libA.ID
+				candidate("props-iso-admin-only", func(mf *model.MediaFile) { mf.LibraryID = libB.ID })
+
+				results, err := mr.FindRecentFilesByProperties(adminCtx, missingInA, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(slice.Map(results, func(mf model.MediaFile) string { return mf.ID })).To(ConsistOf("props-iso-admin-only"))
+			})
+
+			It("allows matching when a non-admin user has access to both libraries", func() {
+				createNonAdmin("props-shared-alice", []int{libA.ID, libB.ID})
+				createNonAdmin("props-isolated-bob", []int{libB.ID})
+
+				missingInA := missing
+				missingInA.LibraryID = libA.ID
+				candidate("props-iso-shared", func(mf *model.MediaFile) { mf.LibraryID = libB.ID })
+
+				results, err := mr.FindRecentFilesByProperties(adminCtx, missingInA, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(slice.Map(results, func(mf model.MediaFile) string { return mf.ID })).To(ConsistOf("props-iso-shared"))
+			})
+		})
+
 		It("searches by title even when stats make the MBZ track ID index look more selective", func() {
 			conn := GetDBXBuilder().DB()
 			tx, err := conn.BeginTx(adminCtx, nil)
@@ -1293,6 +1381,298 @@ var _ = Describe("MediaRepository", func() {
 			plan, err := queryPlan(tx, query, args...)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(plan).To(ContainElement(ContainSubstring("USING INDEX media_file_title")))
+		})
+	})
+
+	Describe("FindRecentFilesByMBZTrackID", func() {
+		var adminCtx context.Context
+		var otherLib model.Library
+		var missing model.MediaFile
+		var since time.Time
+
+		BeforeEach(func() {
+			var sharedUser model.User
+			adminCtx, otherLib, sharedUser = restrictedFixture("moved-mbz")
+			Expect(NewUserRepository(GetDBXBuilder()).SetUserLibraries(adminCtx, sharedUser.ID, []int{1, otherLib.ID})).To(Succeed())
+			since = time.Now().Add(-time.Hour)
+			missing = model.MediaFile{
+				LibraryID:         1,
+				MbzReleaseTrackID: "mbz-guard-track-1",
+				Title:             "Moved MBZ Song",
+				Suffix:            "flac",
+			}
+		})
+
+		candidate := func(id string, change func(*model.MediaFile)) {
+			mf := missing
+			mf.ID, mf.LibraryID, mf.Path, mf.CreatedAt = id, otherLib.ID, id+".flac", since.Add(time.Minute)
+			if change != nil {
+				change(&mf)
+			}
+			Expect(mr.Put(adminCtx, &mf)).To(Succeed())
+			DeferCleanup(func() { _ = mr.Delete(adminCtx, mf.ID) })
+		}
+
+		Context("library user isolation", func() {
+			var libA, libB model.Library
+
+			createLib := func(name string) model.Library {
+				lib := model.Library{Name: name, Path: "/" + name}
+				lr := NewLibraryRepository(GetDBXBuilder())
+				Expect(lr.Put(adminCtx, &lib)).To(Succeed())
+				DeferCleanup(func() {
+					_ = NewLibraryRepository(GetDBXBuilder()).(*libraryRepository).delete(adminCtx, squirrel.Eq{"id": lib.ID})
+				})
+				return lib
+			}
+
+			createNonAdmin := func(name string, libIDs []int) {
+				u := createUserWithLibraries(name, libIDs)
+				ur := NewUserRepository(GetDBXBuilder())
+				Expect(ur.Put(adminCtx, &u)).To(Succeed())
+				Expect(ur.SetUserLibraries(adminCtx, u.ID, libIDs)).To(Succeed())
+				DeferCleanup(func() { _ = ur.Delete(adminCtx, u.ID) })
+			}
+
+			BeforeEach(func() {
+				libA = createLib("mbz-iso-a")
+				libB = createLib("mbz-iso-b")
+			})
+
+			It("blocks matching across disjoint non-admin libraries even with zero user history", func() {
+				createNonAdmin("mbz-alice", []int{libA.ID})
+				createNonAdmin("mbz-bob", []int{libB.ID})
+
+				missingInA := missing
+				missingInA.LibraryID = libA.ID
+				candidate("mbz-iso-disjoint", func(mf *model.MediaFile) { mf.LibraryID = libB.ID })
+
+				results, err := mr.FindRecentFilesByMBZTrackID(adminCtx, missingInA, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(results).To(BeEmpty())
+			})
+
+			It("blocks matching between an admin-only library and a non-admin library in both directions", func() {
+				createNonAdmin("mbz-bob-only", []int{libB.ID})
+
+				missingInA := missing
+				missingInA.LibraryID = libA.ID
+				candidate("mbz-iso-in-b", func(mf *model.MediaFile) { mf.LibraryID = libB.ID })
+
+				results, err := mr.FindRecentFilesByMBZTrackID(adminCtx, missingInA, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(results).To(BeEmpty())
+
+				missingInB := missing
+				missingInB.LibraryID = libB.ID
+				candidate("mbz-iso-in-a", func(mf *model.MediaFile) { mf.LibraryID = libA.ID })
+
+				results, err = mr.FindRecentFilesByMBZTrackID(adminCtx, missingInB, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(results).To(BeEmpty())
+			})
+
+			It("allows matching between two libraries when neither has non-admin users (single-admin setup)", func() {
+				missingInA := missing
+				missingInA.LibraryID = libA.ID
+				candidate("mbz-iso-admin-only", func(mf *model.MediaFile) { mf.LibraryID = libB.ID })
+
+				results, err := mr.FindRecentFilesByMBZTrackID(adminCtx, missingInA, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(slice.Map(results, func(mf model.MediaFile) string { return mf.ID })).To(ConsistOf("mbz-iso-admin-only"))
+			})
+
+			It("allows matching when a non-admin user has access to both libraries", func() {
+				createNonAdmin("mbz-shared-alice", []int{libA.ID, libB.ID})
+				createNonAdmin("mbz-isolated-bob", []int{libB.ID})
+
+				missingInA := missing
+				missingInA.LibraryID = libA.ID
+				candidate("mbz-iso-shared", func(mf *model.MediaFile) { mf.LibraryID = libB.ID })
+
+				results, err := mr.FindRecentFilesByMBZTrackID(adminCtx, missingInA, since)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(slice.Map(results, func(mf model.MediaFile) string { return mf.ID })).To(ConsistOf("mbz-iso-shared"))
+			})
+		})
+	})
+
+	Describe("GetMissingAndMatching", func() {
+		It("does not return tracks from another library with the same PID", func() {
+			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "admin-gmm", UserName: "admingmm", IsAdmin: true})
+			lr := NewLibraryRepository(GetDBXBuilder())
+
+			scanStarted := time.Now().Add(-10 * time.Minute)
+			libA := model.Library{Name: "gmm-lib-a", Path: "/gmm-a", LastScanStartedAt: scanStarted}
+			libB := model.Library{Name: "gmm-lib-b", Path: "/gmm-b", LastScanStartedAt: scanStarted}
+			Expect(lr.Put(adminCtx, &libA)).To(Succeed())
+			Expect(lr.Put(adminCtx, &libB)).To(Succeed())
+			DeferCleanup(func() {
+				_ = lr.(*libraryRepository).delete(adminCtx, squirrel.Eq{"id": []int{libA.ID, libB.ID}})
+			})
+
+			missingInA := model.MediaFile{
+				ID:        "gmm-missing-a",
+				PID:       "gmm-shared-pid",
+				LibraryID: libA.ID,
+				Path:      "a/old.flac",
+				Title:     "Same PID Song",
+				Missing:   true,
+				CreatedAt: scanStarted.Add(-time.Hour),
+			}
+			recentInA := model.MediaFile{
+				ID:        "gmm-recent-a",
+				PID:       "gmm-shared-pid",
+				LibraryID: libA.ID,
+				Path:      "a/new.flac",
+				Title:     "Same PID Song",
+				Missing:   false,
+				CreatedAt: scanStarted.Add(time.Minute),
+			}
+			recentInB := model.MediaFile{
+				ID:        "gmm-recent-b",
+				PID:       "gmm-shared-pid",
+				LibraryID: libB.ID,
+				Path:      "b/other.flac",
+				Title:     "Same PID Song",
+				Missing:   false,
+				CreatedAt: scanStarted.Add(time.Minute),
+			}
+			for _, mf := range []*model.MediaFile{&missingInA, &recentInA, &recentInB} {
+				Expect(mr.Put(adminCtx, mf)).To(Succeed())
+				DeferCleanup(func(id string) func() {
+					return func() { _ = mr.Delete(adminCtx, id) }
+				}(mf.ID))
+			}
+
+			cursor, err := mr.GetMissingAndMatching(adminCtx, libA.ID)
+			Expect(err).ToNot(HaveOccurred())
+			var ids []string
+			for mf, err := range cursor {
+				Expect(err).ToNot(HaveOccurred())
+				ids = append(ids, mf.ID)
+			}
+			Expect(ids).To(ConsistOf("gmm-missing-a", "gmm-recent-a"))
+		})
+	})
+
+	Describe("GetIDsWithUserHistory", func() {
+		It("returns IDs with active history across all tables, users, and libraries", func() {
+			adminCtx, otherLib, restrictedUser := restrictedFixture("user-hist")
+			otherUser := createUserWithLibraries("user-hist-other", []int{otherLib.ID})
+			ur := NewUserRepository(GetDBXBuilder())
+			Expect(ur.Put(adminCtx, &otherUser)).To(Succeed())
+			Expect(ur.SetUserLibraries(adminCtx, otherUser.ID, []int{otherLib.ID})).To(Succeed())
+			DeferCleanup(func() { _ = ur.Delete(adminCtx, otherUser.ID) })
+
+			otherCtx := request.WithUser(log.NewContext(GinkgoT().Context()), otherUser)
+			otherMr := NewMediaFileRepository(GetDBXBuilder())
+			pr := NewPlaylistRepository(GetDBXBuilder())
+			sr := NewScrobbleRepository(GetDBXBuilder())
+			sbr := NewScrobbleBufferRepository(GetDBXBuilder())
+			ar := NewAlbumRepository(GetDBXBuilder())
+
+			ids := []string{
+				"uh-clean", "uh-cleared-ann", "uh-rated", "uh-starred", "uh-played",
+				"uh-playlist", "uh-scrobbled", "uh-buffered", "uh-bookmarked",
+			}
+			for _, id := range ids {
+				mf := model.MediaFile{ID: id, LibraryID: otherLib.ID, Path: id + ".flac", Title: id}
+				Expect(mr.Put(adminCtx, &mf)).To(Succeed())
+				DeferCleanup(func(id string) func() {
+					return func() { _ = mr.Delete(adminCtx, id) }
+				}(id))
+			}
+
+			// Cleared annotation (play_count=0, rating=0, starred=false) must not count as history
+			Expect(otherMr.SetStar(otherCtx, false, "uh-cleared-ann")).To(Succeed())
+			Expect(otherMr.SetRating(otherCtx, 4, "uh-rated")).To(Succeed())
+			Expect(otherMr.SetStar(otherCtx, true, "uh-starred")).To(Succeed())
+			Expect(otherMr.IncPlayCount(otherCtx, "uh-played", time.Now())).To(Succeed())
+
+			pls := model.Playlist{Name: "User History Playlist", OwnerID: otherUser.ID}
+			pls.AddMediaFilesByID([]string{"uh-playlist"})
+			Expect(pr.Put(otherCtx, &pls)).To(Succeed())
+
+			Expect(sr.RecordScrobble(otherCtx, "uh-scrobbled", time.Now())).To(Succeed())
+			Expect(sbr.Enqueue(otherCtx, "lastfm", otherUser.ID, "uh-buffered", time.Now())).To(Succeed())
+			Expect(otherMr.AddBookmark(otherCtx, "uh-bookmarked", "resume here", 1500)).To(Succeed())
+			Expect(ar.SetStar(otherCtx, true, "uh-non-mf-album")).To(Succeed())
+
+			DeferCleanup(func() {
+				_ = pr.Delete(adminCtx, pls.ID)
+				raw := mr.(*mediaFileRepository)
+				_, _ = raw.executeSQL(adminCtx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": append(ids, "uh-non-mf-album")}))
+				_, _ = raw.executeSQL(adminCtx, squirrel.Delete("bookmark").Where(squirrel.Eq{"item_id": ids}))
+				_, _ = raw.executeSQL(adminCtx, squirrel.Delete("scrobbles").Where(squirrel.Eq{"media_file_id": ids}))
+				_, _ = raw.executeSQL(adminCtx, squirrel.Delete("scrobble_buffer").Where(squirrel.Eq{"media_file_id": ids}))
+			})
+
+			// Query as a different non-admin user to verify no library/user scoping is applied
+			restrictedCtx := request.WithUser(log.NewContext(GinkgoT().Context()), restrictedUser)
+			historyIDs, err := mr.GetIDsWithUserHistory(restrictedCtx)
+			Expect(err).ToNot(HaveOccurred())
+
+			for _, expected := range []string{"uh-rated", "uh-starred", "uh-played", "uh-playlist", "uh-scrobbled", "uh-buffered", "uh-bookmarked"} {
+				Expect(historyIDs).To(HaveKey(expected))
+			}
+			Expect(historyIDs).ToNot(HaveKey("uh-clean"))
+			Expect(historyIDs).ToNot(HaveKey("uh-cleared-ann"))
+			Expect(historyIDs).ToNot(HaveKey("uh-non-mf-album"))
+		})
+
+		It("includes tracks from static playlists and excludes tracks only in smart playlists", func() {
+			adminCtx, otherLib, _ := restrictedFixture("user-hist-pls")
+			owner := createUserWithLibraries("user-hist-pls-owner", []int{otherLib.ID})
+			ur := NewUserRepository(GetDBXBuilder())
+			Expect(ur.Put(adminCtx, &owner)).To(Succeed())
+			Expect(ur.SetUserLibraries(adminCtx, owner.ID, []int{otherLib.ID})).To(Succeed())
+			DeferCleanup(func() { _ = ur.Delete(adminCtx, owner.ID) })
+
+			ownerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), owner)
+			pr := NewPlaylistRepository(GetDBXBuilder())
+
+			ids := []string{"uh-static-null", "uh-static-empty", "uh-smart-only"}
+			for _, id := range ids {
+				mf := model.MediaFile{ID: id, LibraryID: otherLib.ID, Path: id + ".flac", Title: id}
+				Expect(mr.Put(adminCtx, &mf)).To(Succeed())
+				DeferCleanup(func(id string) func() {
+					return func() { _ = mr.Delete(adminCtx, id) }
+				}(id))
+			}
+
+			staticNull := model.Playlist{Name: "Static Null Rules", OwnerID: owner.ID}
+			staticNull.AddMediaFilesByID([]string{"uh-static-null"})
+			Expect(pr.Put(ownerCtx, &staticNull)).To(Succeed())
+			DeferCleanup(func() { _ = pr.Delete(adminCtx, staticNull.ID) })
+
+			staticEmpty := model.Playlist{Name: "Static Empty Rules", OwnerID: owner.ID}
+			staticEmpty.AddMediaFilesByID([]string{"uh-static-empty"})
+			Expect(pr.Put(ownerCtx, &staticEmpty)).To(Succeed())
+			DeferCleanup(func() { _ = pr.Delete(adminCtx, staticEmpty.ID) })
+			_, err := mr.(*mediaFileRepository).executeSQL(adminCtx,
+				squirrel.Update("playlist").Set("rules", "").Where(squirrel.Eq{"id": staticEmpty.ID}))
+			Expect(err).ToNot(HaveOccurred())
+
+			smart := model.Playlist{
+				Name:    "Smart Only",
+				OwnerID: owner.ID,
+				Rules: &criteria.Criteria{
+					Expression: criteria.All{criteria.Is{"title": "uh-smart-only"}},
+				},
+			}
+			Expect(pr.Put(ownerCtx, &smart)).To(Succeed())
+			DeferCleanup(func() { _ = pr.Delete(adminCtx, smart.ID) })
+
+			materialized, err := pr.GetWithTracks(ownerCtx, smart.ID, true, false)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(materialized.Tracks).To(ContainElement(HaveField("MediaFileID", "uh-smart-only")))
+
+			historyIDs, err := mr.GetIDsWithUserHistory(adminCtx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(historyIDs).To(HaveKey("uh-static-null"))
+			Expect(historyIDs).To(HaveKey("uh-static-empty"))
+			Expect(historyIDs).ToNot(HaveKey("uh-smart-only"))
 		})
 	})
 

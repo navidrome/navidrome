@@ -39,6 +39,10 @@ type phaseMissingTracks struct {
 	state                     *scanState
 	processedAlbumAnnotations map[string]bool // Track processed album annotation reassignments
 	annotationMutex           sync.RWMutex    // Protects processedAlbumAnnotations
+	historyOnce               sync.Once
+	historyIDs                map[string]struct{}
+	historyErr                error
+	historyFailed             atomic.Bool
 }
 
 func createPhaseMissingTracks(ctx context.Context, state *scanState, ds model.DataStore) *phaseMissingTracks {
@@ -198,6 +202,11 @@ func (p *phaseMissingTracks) processCrossLibraryMoves(in *missingTracks) (*missi
 		return nil, nil
 	}
 
+	if !conf.Server().Scanner.DetectCrossLibraryMoves {
+		log.Debug(p.ctx, "Scanner: Skipping cross-library move detection (disabled in config)")
+		return in, nil
+	}
+
 	// Skip cross-library move detection when only one library is configured
 	// since there are no other libraries to search in.
 	if p.state.totalLibraryCount == 1 {
@@ -205,9 +214,16 @@ func (p *phaseMissingTracks) processCrossLibraryMoves(in *missingTracks) (*missi
 		return in, nil
 	}
 
+	if p.historyFailed.Load() {
+		return in, nil
+	}
+
 	log.Debug(p.ctx, "Scanner: Processing cross-library moves", "pid", in.pid, "missing", len(in.missing), "lib", in.lib.Name)
 
 	for _, missing := range in.missing {
+		if p.historyFailed.Load() {
+			break
+		}
 		found, err := p.findCrossLibraryMatch(missing)
 		if err != nil {
 			log.Error(p.ctx, "Scanner: Error searching for cross-library matches", "missing", missing.Path, "lib", in.lib.Name, err)
@@ -228,14 +244,46 @@ func (p *phaseMissingTracks) processCrossLibraryMoves(in *missingTracks) (*missi
 	return in, nil
 }
 
+// filterCandidatesWithoutHistory drops candidates with user history so a cross-library move
+// never overwrites them. Loads history once on first non-empty batch and fails closed on error.
+func (p *phaseMissingTracks) filterCandidatesWithoutHistory(matches model.MediaFiles) model.MediaFiles {
+	if len(matches) == 0 {
+		return nil
+	}
+	p.historyOnce.Do(func() {
+		p.historyIDs, p.historyErr = p.ds.MediaFile().GetIDsWithUserHistory(p.ctx)
+		if p.historyErr != nil {
+			p.historyFailed.Store(true)
+			log.Warn(p.ctx, "Scanner: Error loading media file user history, skipping cross-library candidates", p.historyErr)
+		}
+	})
+	if p.historyFailed.Load() {
+		return nil
+	}
+	filtered := make(model.MediaFiles, 0, len(matches))
+	for _, match := range matches {
+		if _, hasHistory := p.historyIDs[match.ID]; !hasHistory {
+			filtered = append(filtered, match)
+		}
+	}
+	return filtered
+}
+
 // findCrossLibraryMatch searches for a missing file in other libraries using two-tier matching
 func (p *phaseMissingTracks) findCrossLibraryMatch(missing model.MediaFile) (model.MediaFile, error) {
+	if p.historyFailed.Load() {
+		return model.MediaFile{}, nil
+	}
 	// First tier: Search by MusicBrainz Track ID if available
 	if missing.MbzReleaseTrackID != "" {
 		matches, err := p.ds.MediaFile().FindRecentFilesByMBZTrackID(p.ctx, missing, missing.CreatedAt)
 		if err != nil {
 			log.Error(p.ctx, "Scanner: Error searching for recent files by MBZ Track ID", "mbzTrackID", missing.MbzReleaseTrackID, err)
 		} else {
+			matches = p.filterCandidatesWithoutHistory(matches)
+			if p.historyFailed.Load() {
+				return model.MediaFile{}, nil
+			}
 			// Apply the same matching logic as within-library matching
 			for _, match := range matches {
 				if missing.Equals(match) {
@@ -256,6 +304,8 @@ func (p *phaseMissingTracks) findCrossLibraryMatch(missing model.MediaFile) (mod
 		log.Error(p.ctx, "Scanner: Error searching for recent files by properties", "missing", missing.Path, err)
 		return model.MediaFile{}, err
 	}
+
+	matches = p.filterCandidatesWithoutHistory(matches)
 
 	// Apply the same matching logic as within-library matching
 	for _, match := range matches {
@@ -345,9 +395,10 @@ func (p *phaseMissingTracks) finalize(err error) error {
 	if err != nil {
 		return err
 	}
-
 	// Check if we should purge missing items
-	if conf.Server().Scanner.PurgeMissing == consts.PurgeMissingAlways || (conf.Server().Scanner.PurgeMissing == consts.PurgeMissingFull && p.state.fullScan) {
+	if p.historyFailed.Load() {
+		log.Warn(p.ctx, "Scanner: Skipping purge of missing items after user history lookup error", p.historyErr)
+	} else if conf.Server().Scanner.PurgeMissing == consts.PurgeMissingAlways || (conf.Server().Scanner.PurgeMissing == consts.PurgeMissingFull && p.state.fullScan) {
 		if err = p.purgeMissing(); err != nil {
 			log.Error(p.ctx, "Scanner: Error purging missing items", err)
 		}

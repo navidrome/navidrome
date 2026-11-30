@@ -168,19 +168,20 @@ type Options struct {
 }
 
 type scannerOptions struct {
-	Enabled               bool
-	Schedule              string
-	WatcherWait           time.Duration
-	ScanOnStartup         bool
-	Extractor             string
-	ArtistJoiner          string
-	ArtistSplitExceptions []string // Artist names never split by tag separators
-	GenreSeparators       string   // Deprecated: Use Tags.genre.Split instead
-	GroupAlbumReleases    bool     // Deprecated: Use PID.Album instead
-	FollowSymlinks        bool     // Whether to follow symlinks when scanning directories
-	IgnoreDotFolders      bool     // Whether to ignore folders whose name starts with a dot when scanning
-	RespectNoMedia        bool     // Whether to skip folders (and their subfolders) containing a .nomedia file
-	PurgeMissing          string   // Values: "never", "always", "full"
+	Enabled                 bool
+	Schedule                string
+	WatcherWait             time.Duration
+	ScanOnStartup           bool
+	Extractor               string
+	ArtistJoiner            string
+	ArtistSplitExceptions   []string // Artist names never split by tag separators
+	GenreSeparators         string   // Deprecated: Use Tags.genre.Split instead
+	GroupAlbumReleases      bool     // Deprecated: Use PID.Album instead
+	FollowSymlinks          bool     // Whether to follow symlinks when scanning directories
+	IgnoreDotFolders        bool     // Whether to ignore folders whose name starts with a dot when scanning
+	RespectNoMedia          bool     // Whether to skip folders (and their subfolders) containing a .nomedia file
+	PurgeMissing            string   // Values: "never", "always", "full"
+	DetectCrossLibraryMoves bool     // Whether to detect and preserve metadata for files moved across libraries
 }
 
 type transcodingOptions struct {
@@ -1083,6 +1084,7 @@ func setViperDefaults() {
 	viper.SetDefault("scanner.ignoredotfolders", true)
 	viper.SetDefault("scanner.respectnomedia", false)
 	viper.SetDefault("scanner.purgemissing", consts.PurgeMissingNever)
+	viper.SetDefault("scanner.detectcrosslibrarymoves", true)
 	viper.SetDefault("subsonic.appendsubtitle", true)
 	viper.SetDefault("subsonic.appendalbumversion", true)
 	viper.SetDefault("subsonic.artistparticipations", false)

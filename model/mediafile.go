@@ -605,6 +605,7 @@ type MediaFileRepository interface {
 	GetMissingAndMatching(ctx context.Context, libId int) (MediaFileCursor, error)
 	FindRecentFilesByMBZTrackID(ctx context.Context, missing MediaFile, since time.Time) (MediaFiles, error)
 	FindRecentFilesByProperties(ctx context.Context, missing MediaFile, since time.Time) (MediaFiles, error)
+	GetIDsWithUserHistory(ctx context.Context) (map[string]struct{}, error)
 
 	AnnotatedRepository
 	BookmarkableRepository

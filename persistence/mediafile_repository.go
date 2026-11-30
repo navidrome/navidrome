@@ -502,6 +502,7 @@ func (r *mediaFileRepository) GetMissingAndMatching(ctx context.Context, libId i
 	sel := r.newSelect(ctx).Columns("media_file.*", "library.path as library_path", "library.name as library_name").
 		LeftJoin("library on media_file.library_id = library.id").
 		Where("pid in ("+subQText+")", subQArgs...).
+		Where(Eq{"media_file.library_id": libId}).
 		Where(Or{
 			Eq{"missing": true},
 			ConcatExpr("media_file.created_at > library.last_scan_started_at"),
@@ -518,8 +519,59 @@ func wrapMediaFileCursor(cursor iter.Seq2[dbMediaFile, error]) model.MediaFileCu
 	return model.MediaFileCursor(wrapCursor(cursor, func(m dbMediaFile) *model.MediaFile { return m.MediaFile }))
 }
 
-// FindRecentFilesByMBZTrackID finds recently added files by MusicBrainz Track ID in other libraries
-// It uses a lightweight query without annotation/bookmark joins since those are not needed for matching
+// GetIDsWithUserHistory scans all users and libraries in one pass so cross-library
+// move detection skips candidates with existing state without per-track probes.
+func (r *mediaFileRepository) GetIDsWithUserHistory(ctx context.Context) (map[string]struct{}, error) {
+	sq := Select("item_id").
+		From(annotationTable).
+		Where(And{
+			Eq{"item_type": "media_file"},
+			Or{
+				Gt{"play_count": 0},
+				Gt{"rating": 0},
+				Eq{"starred": true},
+			},
+		}).
+		Suffix("UNION SELECT pt.media_file_id FROM playlist_tracks pt JOIN playlist p ON p.id = pt.playlist_id WHERE p.rules IS NULL OR p.rules = ''").
+		Suffix("UNION SELECT media_file_id FROM scrobbles").
+		Suffix("UNION SELECT media_file_id FROM scrobble_buffer").
+		Suffix("UNION SELECT item_id FROM "+bookmarkTable+" WHERE item_type = ?", "media_file")
+
+	var ids []string
+	if err := r.queryAllSlice(ctx, sq, &ids); err != nil {
+		return nil, err
+	}
+	res := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		res[id] = struct{}{}
+	}
+	return res, nil
+}
+
+// sharedLibraryUserFilter ignores admin users because they implicitly access all libraries,
+// preventing moves across disjoint non-admin libraries while preserving admin-only setups.
+func sharedLibraryUserFilter(missingLibID int) Sqlizer {
+	return Or{
+		Exists("user_library ul1 JOIN user_library ul2 ON ul1.user_id = ul2.user_id JOIN user u ON u.id = ul1.user_id", And{
+			Eq{"ul1.library_id": missingLibID},
+			Expr("ul2.library_id = media_file.library_id"),
+			Eq{"u.is_admin": false},
+		}),
+		And{
+			NotExists("user_library ul JOIN user u ON u.id = ul.user_id", And{
+				Eq{"ul.library_id": missingLibID},
+				Eq{"u.is_admin": false},
+			}),
+			NotExists("user_library ul JOIN user u ON u.id = ul.user_id", And{
+				Expr("ul.library_id = media_file.library_id"),
+				Eq{"u.is_admin": false},
+			}),
+		},
+	}
+}
+
+// FindRecentFilesByMBZTrackID skips annotation/bookmark joins and limits candidates
+// to libraries sharing a non-admin user (or pairs with none).
 func (r *mediaFileRepository) FindRecentFilesByMBZTrackID(ctx context.Context, missing model.MediaFile, since time.Time) (model.MediaFiles, error) {
 	sel := r.newSelect(ctx).Columns("media_file.*", "library.path as library_path", "library.name as library_name").
 		LeftJoin("library on media_file.library_id = library.id").
@@ -530,6 +582,7 @@ func (r *mediaFileRepository) FindRecentFilesByMBZTrackID(ctx context.Context, m
 			Eq{"media_file.suffix": missing.Suffix},
 			Gt{"media_file.created_at": since},
 			Eq{"media_file.missing": false},
+			sharedLibraryUserFilter(missing.LibraryID),
 		}).OrderBy("media_file.created_at DESC")
 
 	var res dbMediaFiles
@@ -540,8 +593,8 @@ func (r *mediaFileRepository) FindRecentFilesByMBZTrackID(ctx context.Context, m
 	return res.toModels(), nil
 }
 
-// FindRecentFilesByProperties finds recently added files by intrinsic properties in other libraries
-// It uses a lightweight query without annotation/bookmark joins since those are not needed for matching
+// FindRecentFilesByProperties skips annotation/bookmark joins and limits candidates
+// to libraries sharing a non-admin user (or pairs with none).
 func (r *mediaFileRepository) FindRecentFilesByProperties(ctx context.Context, missing model.MediaFile, since time.Time) (model.MediaFiles, error) {
 	var res dbMediaFiles
 	err := r.queryAll(ctx, recentFilesByPropertiesQuery(missing, since), &res)
@@ -567,6 +620,7 @@ func recentFilesByPropertiesQuery(missing model.MediaFile, since time.Time) Sele
 			Eq{"media_file.mbz_release_track_id": ""}, // Exclude files with MBZ Track ID
 			Gt{"media_file.created_at": since},
 			Eq{"media_file.missing": false},
+			sharedLibraryUserFilter(missing.LibraryID),
 		}).OrderBy("media_file.created_at DESC")
 }
 
