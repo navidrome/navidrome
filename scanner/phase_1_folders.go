@@ -248,18 +248,18 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 	// Get list of files to import, based on modtime (or all if fullScan),
 	// leave in dbTracks only tracks that are missing (not found in the FS)
 	filesToImport := make(map[string]*model.MediaFile, len(entry.audioFiles))
-	changedAudioPaths := make(map[string]struct{})
+	changedAudioPaths := make(map[string]string)
 	for afPath, af := range entry.audioFiles {
 		fullPath := path.Join(entry.path, afPath)
 		dbTrack, foundInDB := dbTracks[fullPath]
 		switch {
 		case !foundInDB:
 			filesToImport[fullPath] = dbTrack
-			changedAudioPaths[fullPath] = struct{}{}
+			changedAudioPaths[fullPath] = ""
 		case entry.job.lib.FullScanInProgress:
 			filesToImport[fullPath] = dbTrack
-			if audioFileContentChanged(p.ctx, entry, af, dbTrack) {
-				changedAudioPaths[fullPath] = struct{}{}
+			if audioFileContentChanged(p.ctx, entry, fullPath, dbTrack) {
+				changedAudioPaths[fullPath] = dbTrack.AlbumID
 			}
 		default:
 			info, err := af.Info()
@@ -270,7 +270,7 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 			}
 			if info.ModTime().After(dbTrack.UpdatedAt) || dbTrack.Missing {
 				filesToImport[fullPath] = dbTrack
-				changedAudioPaths[fullPath] = struct{}{}
+				changedAudioPaths[fullPath] = dbTrack.AlbumID
 			}
 		}
 		delete(dbTracks, fullPath)
@@ -470,6 +470,29 @@ func (p *phaseFolders) persistFolder(ctx context.Context, tx model.DataStore, en
 		}
 	}
 
+	// A track that changed albums leaves artwork behind on its previous album, which is
+	// no longer one of this folder's persisted albums. Queue it as well while it exists,
+	// so a full scan resolves its artwork again instead of leaving the old image cached.
+	if entry.job.lib.FullScanInProgress {
+		changedAlbums, _ := changedArtworkIDs(entry)
+		queuedAlbums := make(map[string]struct{}, len(entry.albums))
+		for _, item := range queueItems {
+			if item.ItemKind == model.KindAlbumArtwork.Prefix() {
+				queuedAlbums[item.ItemID] = struct{}{}
+			}
+		}
+		for albumID := range changedAlbums {
+			if _, ok := queuedAlbums[albumID]; ok {
+				continue
+			}
+			exists, err := albumRepo.Exists(ctx, albumID)
+			if err != nil || !exists {
+				continue
+			}
+			queueItems = append(queueItems, scanArtworkItem(model.KindAlbumArtwork, albumID))
+		}
+	}
+
 	// Enqueue artwork resolution for changed albums/artists. Never fails the scan.
 	// A full scan re-imports every track, so a re-import alone is no evidence the
 	// art changed. Tracks whose files actually changed still need a forced enqueue,
@@ -484,15 +507,18 @@ func (p *phaseFolders) persistFolder(ctx context.Context, tx model.DataStore, en
 }
 
 // audioFileContentChanged reports whether an already-known file is missing or newer
-// than the stored row. A Stat error is treated as "unchanged" so a full scan can
-// still re-import the file; incremental scans handle that error in the caller.
-func audioFileContentChanged(ctx context.Context, entry *folderEntry, af fs.DirEntry, dbTrack *model.MediaFile) bool {
+// than the stored row. The file is stat'ed through the library filesystem so a
+// symlinked track is compared with its target's mtime, which is the mtime
+// ReadTags stored, instead of the link's own. A Stat error is treated as
+// "unchanged" so a full scan can still re-import the file; incremental scans
+// handle that error in the caller.
+func audioFileContentChanged(ctx context.Context, entry *folderEntry, fullPath string, dbTrack *model.MediaFile) bool {
 	if dbTrack.Missing {
 		return true
 	}
-	info, err := af.Info()
+	info, err := fs.Stat(entry.job.fs, fullPath)
 	if err != nil {
-		log.Warn(ctx, "Scanner: Error getting file info", "folder", entry.path, "file", af.Name(), err)
+		log.Warn(ctx, "Scanner: Error getting file info", "folder", entry.path, "file", fullPath, err)
 		return false
 	}
 	return info.ModTime().After(dbTrack.UpdatedAt)
@@ -535,10 +561,16 @@ func changedArtworkIDs(entry *folderEntry) (albums, artists map[string]struct{})
 		return albums, artists
 	}
 	for _, track := range entry.tracks {
-		if _, ok := entry.changedAudioPaths[track.Path]; !ok {
+		previousAlbumID, ok := entry.changedAudioPaths[track.Path]
+		if !ok {
 			continue
 		}
 		albums[track.AlbumID] = struct{}{}
+		// A track that changed albums leaves artwork behind on its previous album,
+		// which has to be resolved again as well.
+		if previousAlbumID != "" {
+			albums[previousAlbumID] = struct{}{}
+		}
 		for _, artist := range track.Participants.AllArtists() {
 			artists[artist.ID] = struct{}{}
 		}
