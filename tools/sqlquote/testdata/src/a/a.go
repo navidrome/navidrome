@@ -1,6 +1,8 @@
 package a
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -9,29 +11,56 @@ import (
 
 const kind = "media_file"
 
-func concat(id, id2, role, col string, n int) {
-	_ = squirrel.Expr("user_id = '" + id + "'")      // want `id is spliced inside a quoted SQL literal`
-	_ = "a = '" + id + "' AND b = '" + id2 + "'"     // want `id is spliced` `id2 is spliced`
-	_ = "JSON_EXTRACT(s, '$." + role + ".m')"        // want `role is spliced`
-	_ = ("a = '" + id) + "'"                         // want `id is spliced`
-	_ = "f(" + strings.ToUpper("a = '"+id+"'") + ")" // want `id is spliced`
-	_ = "x = '" + fmt.Sprint(n) + "'"                // want `fmt.Sprint\(n\) is spliced`
+type existsCond struct{ sub string }
 
-	_ = "t." + col + " = 'x'"
-	_ = "x = 'it''s' AND " + col
-	_ = "x = '" + kind + "'"
-	_ = "a = ?" + id
-	_ = `json_tree(tags, "$.` + role + `")` // want `role is spliced`
-	_ = `"` + col + `" = 'x'`               // want `col is spliced`
-	_ = "x = 'say \"hi\"' AND " + col
+func (e existsCond) ToSql() (string, []any, error) { return e.sub, nil, nil }
+
+func exists(sub string) existsCond { return existsCond{sub: sub} }
+
+type tagCond struct{ tag string }
+
+func (c tagCond) ToSql() (string, []any, error) {
+	return fmt.Sprintf("json_tree(t, '$.%s')", c.tag), nil, nil // want `c.tag is spliced`
 }
 
-func sprintf(key, table string, n int) {
-	_ = fmt.Sprintf("SEEDEDRAND('%s', %s.id)", key, table) // want `key is spliced`
-	_ = fmt.Sprintf("x = '%d' AND y = %d", n, n)           // want `n is spliced`
-	_ = fmt.Sprintf("%s LIKE '%%'", table)
-	_ = fmt.Sprintf("x = '%s'", kind)
-	_ = fmt.Sprintf("%*s = '%s'", n, table, key)    // want `key is spliced`
-	_ = fmt.Sprintf(`json_tree(tags, "$.%s")`, key) // want `key is spliced`
-	_ = fmt.Sprintf(`x = '"' AND %s = 1`, key)
+func reported(db *sql.DB, id, id2, role, key string, n int) {
+	_ = squirrel.Expr("user_id = '" + id + "'")                     // want `id is spliced inside a quoted SQL literal`
+	_ = squirrel.Select("a").LeftJoin("t on (t.u = '" + id + "')")  // want `id is spliced`
+	_ = squirrel.Expr("a = '" + id + "' AND b = '" + id2 + "'")     // want `id is spliced` `id2 is spliced`
+	_ = squirrel.Expr("JSON_EXTRACT(s, '$." + role + ".m')")        // want `role is spliced`
+	_ = squirrel.Expr(("a = '" + id) + "'")                         // want `id is spliced`
+	_ = squirrel.Expr("f(" + strings.ToUpper("a = '"+id+"'") + ")") // want `id is spliced`
+	_ = squirrel.Expr("x = '" + fmt.Sprint(n) + "'")                // want `fmt.Sprint\(n\) is spliced`
+	_ = squirrel.Expr(fmt.Sprintf("x = '%d' AND y = %d", n, n))     // want `n is spliced`
+	_ = squirrel.Expr(fmt.Sprintf("%*s = '%s'", n, role, key))      // want `key is spliced`
+	_ = exists(fmt.Sprintf(`json_tree(tags, "$.%s")`, key))         // want `key is spliced`
+	_ = exists(`json_tree(tags, "$.` + role + `")`)                 // want `role is spliced`
+	_, _ = db.Exec("DELETE FROM t WHERE id = '" + id + "'")         // want `id is spliced`
+	_, _ = db.Exec(fmt.Sprintf("DELETE FROM main.\"%s\"", role))    // want `role is spliced`
+
+	q := "x = '" + id + "'" // want `id is spliced`
+	_ = squirrel.Expr(q)
+
+	cond := fmt.Sprintf("x = '%s'", key) // want `key is spliced`
+	cond = "not " + cond
+	_ = squirrel.Expr(cond)
+}
+
+func notReported(db *sql.DB, id, role, col, table string, paths []string) error {
+	_ = fmt.Sprintf("'%s'", strings.Join(paths, "|"))
+	fmt.Println("user '" + id + "'")
+	m := map[string]string{}
+	m["size"] = "sum(stats->>'" + role + "')"
+	local := "x = '" + id + "'"
+	fmt.Println(local)
+
+	_ = squirrel.Expr("t." + col + " = 'x'")
+	_ = squirrel.Expr("x = 'it''s' AND " + col)
+	_ = squirrel.Expr("x = '" + kind + "'")
+	_ = squirrel.Expr("x = 'say \"hi\"' AND " + col)
+	_ = squirrel.Expr(fmt.Sprintf("%s LIKE '%%'", col))
+	_ = squirrel.Expr(fmt.Sprintf("x = '%s'", kind))
+	_ = squirrel.Expr("a = ?", id)
+	_, _ = db.Exec(`ANALYZE "` + strings.ReplaceAll(table, `"`, `""`) + `"`)
+	return errors.New("schema '" + id + "' not registered")
 }

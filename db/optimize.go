@@ -166,7 +166,7 @@ func analyzeInSteps(ctx context.Context, db *sql.DB) error {
 	}
 	for _, target := range targets {
 		start := time.Now()
-		if _, err := db.ExecContext(ctx, `ANALYZE "`+strings.ReplaceAll(target, `"`, `""`)+`"`); err != nil { //nolint:sqlquote // identifier, quotes doubled
+		if _, err := db.ExecContext(ctx, `ANALYZE "`+strings.ReplaceAll(target, `"`, `""`)+`"`); err != nil {
 			return fmt.Errorf("analyzing %s: %w", target, err)
 		}
 		select {

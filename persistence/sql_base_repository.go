@@ -368,7 +368,7 @@ func (r sqlRepository) resetSeededRandom(ctx context.Context, options []model.Qu
 	}
 	// CAST: playlist_tracks.id is an INTEGER (unlike other tables' TEXT ids); passing it to
 	// SEEDEDRAND's string param uncast silently drops every row (go-sqlite3 binding gotcha).
-	options[0].Sort = fmt.Sprintf("SEEDEDRAND('%s', CAST(%s.id AS TEXT))", r.seedKey(ctx), r.tableName) //nolint:sqlquote // sort takes no args; seedKey is the table name and a hex hash
+	options[0].Sort = fmt.Sprintf("SEEDEDRAND('%s', CAST(%s.id AS TEXT))", r.seedKey(ctx), r.tableName)
 	if options[0].Seed != "" {
 		hasher.SetSeed(r.seedKey(ctx), options[0].Seed)
 		return

@@ -9,5 +9,5 @@ import (
 )
 
 func TestAnalyzer(t *testing.T) {
-	analysistest.Run(t, analysistest.TestData(), sqlquote.Analyzer, "a", "b")
+	analysistest.Run(t, analysistest.TestData(), sqlquote.Analyzer, "a")
 }

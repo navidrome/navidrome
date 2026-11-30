@@ -1,5 +1,5 @@
-// Package sqlquote reports non-constant values concatenated or formatted between SQL quotes,
-// in files that import a SQL package: such a value can close the quote and inject SQL.
+// Package sqlquote reports non-constant values concatenated or formatted between quotes in a
+// string that reaches SQL: such a value can close the quote and inject SQL.
 package sqlquote
 
 import (
@@ -7,18 +7,18 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
-	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/analysis/passes/inspect"
+	"golang.org/x/tools/go/ast/edge"
 	"golang.org/x/tools/go/ast/inspector"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
 var Analyzer = &analysis.Analyzer{
 	Name:     "sqlquote",
-	Doc:      "reports non-constant values concatenated or formatted inside a quoted SQL string literal; bind them as ? arguments instead",
+	Doc:      "reports non-constant values concatenated or formatted inside a quoted literal of a string that reaches SQL; bind them as ? arguments instead",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -31,34 +31,27 @@ var sqlPackages = map[string]bool{
 
 func run(pass *analysis.Pass) (any, error) {
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
-	for file := range insp.Root().Children() {
-		if !importsSQL(file.Node().(*ast.File)) {
-			continue
+	inner := map[ast.Expr]bool{}
+	for cur := range insp.Root().Preorder((*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil)) {
+		var spliced []ast.Expr
+		switch n := cur.Node().(type) {
+		case *ast.BinaryExpr:
+			if inner[n] || !isStringConcat(pass, n) {
+				continue
+			}
+			var operands []ast.Expr
+			flatten(pass, n, inner, &operands)
+			spliced = splicedOperands(pass, operands)
+		case *ast.CallExpr:
+			spliced = splicedSprintfArgs(pass, n)
 		}
-		inner := map[ast.Expr]bool{}
-		for cur := range file.Preorder((*ast.BinaryExpr)(nil), (*ast.CallExpr)(nil)) {
-			switch n := cur.Node().(type) {
-			case *ast.BinaryExpr:
-				if !inner[n] && isStringConcat(pass, n) {
-					var operands []ast.Expr
-					flatten(pass, n, inner, &operands)
-					checkConcat(pass, operands)
-				}
-			case *ast.CallExpr:
-				checkSprintf(pass, n)
+		if len(spliced) > 0 && reachesSQL(pass, cur, map[*types.Var]bool{}) {
+			for _, e := range spliced {
+				report(pass, e)
 			}
 		}
 	}
 	return nil, nil
-}
-
-func importsSQL(file *ast.File) bool {
-	for _, imp := range file.Imports {
-		if path, err := strconv.Unquote(imp.Path.Value); err == nil && sqlPackages[path] {
-			return true
-		}
-	}
-	return false
 }
 
 func isStringConcat(pass *analysis.Pass, e *ast.BinaryExpr) bool {
@@ -94,29 +87,32 @@ func quoteState(open byte, s string) byte {
 	return open
 }
 
-func checkConcat(pass *analysis.Pass, operands []ast.Expr) {
+func splicedOperands(pass *analysis.Pass, operands []ast.Expr) []ast.Expr {
+	var spliced []ast.Expr
 	var open byte
 	for _, op := range operands {
 		if s, ok := constString(pass, op); ok {
 			open = quoteState(open, s)
 			continue
 		}
-		if open != 0 {
-			report(pass, op)
+		if open != 0 && !escapesQuote(pass, op, open) {
+			spliced = append(spliced, op)
 		}
 	}
+	return spliced
 }
 
-func checkSprintf(pass *analysis.Pass, call *ast.CallExpr) {
+func splicedSprintfArgs(pass *analysis.Pass, call *ast.CallExpr) []ast.Expr {
 	fn, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
 	if !ok || fn.FullName() != "fmt.Sprintf" || len(call.Args) == 0 {
-		return
+		return nil
 	}
 	format, ok := constString(pass, call.Args[0])
 	if !ok {
-		return
+		return nil
 	}
 	args := call.Args[1:]
+	var spliced []ast.Expr
 	argIdx := 0
 	var open byte
 	for i := 0; i < len(format); i++ {
@@ -135,14 +131,117 @@ func checkSprintf(pass *analysis.Pass, call *ast.CallExpr) {
 				continue
 			}
 			if format[i] == '[' {
-				return // explicit argument indexes are not worth tracking
+				return nil // explicit argument indexes are not worth tracking
 			}
-			if open != 0 && argIdx < len(args) && pass.TypesInfo.Types[args[argIdx]].Value == nil {
-				report(pass, args[argIdx])
+			if open != 0 && argIdx < len(args) && pass.TypesInfo.Types[args[argIdx]].Value == nil && !escapesQuote(pass, args[argIdx], open) {
+				spliced = append(spliced, args[argIdx])
 			}
 			argIdx++
 		}
 	}
+	return spliced
+}
+
+// escapesQuote reports whether e is strings.ReplaceAll(x, q, qq), which makes x safe inside q quotes.
+func escapesQuote(pass *analysis.Pass, e ast.Expr, open byte) bool {
+	call, ok := ast.Unparen(e).(*ast.CallExpr)
+	if !ok || len(call.Args) != 3 {
+		return false
+	}
+	fn, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
+	if !ok || fn.FullName() != "strings.ReplaceAll" {
+		return false
+	}
+	q := string(open)
+	old, ok1 := constString(pass, call.Args[1])
+	repl, ok2 := constString(pass, call.Args[2])
+	return ok1 && ok2 && old == q && repl == q+q
+}
+
+// reachesSQL follows the string at c up the expression and through local variables, and reports
+// whether it ends up as an argument of a SQL call or as the result of a ToSql method.
+func reachesSQL(pass *analysis.Pass, c inspector.Cursor, seen map[*types.Var]bool) bool {
+	for {
+		kind, idx := c.ParentEdge()
+		parent := c.Parent()
+		switch n := parent.Node().(type) {
+		case *ast.ParenExpr:
+		case *ast.BinaryExpr:
+			if !isStringConcat(pass, n) {
+				return false
+			}
+		case *ast.CallExpr:
+			if kind != edge.CallExpr_Args {
+				return false
+			}
+			if isSQLCall(pass, n) {
+				return true
+			}
+		case *ast.ReturnStmt:
+			return inToSqlMethod(parent)
+		case *ast.AssignStmt:
+			if kind != edge.AssignStmt_Rhs || len(n.Lhs) != len(n.Rhs) {
+				return false
+			}
+			return varReachesSQL(pass, parent, n.Lhs[idx], seen)
+		case *ast.ValueSpec:
+			if kind != edge.ValueSpec_Values || len(n.Names) != len(n.Values) {
+				return false
+			}
+			return varReachesSQL(pass, parent, n.Names[idx], seen)
+		default:
+			return false
+		}
+		c = parent
+	}
+}
+
+func varReachesSQL(pass *analysis.Pass, at inspector.Cursor, lhs ast.Expr, seen map[*types.Var]bool) bool {
+	id, ok := lhs.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := pass.TypesInfo.ObjectOf(id).(*types.Var)
+	if !ok || seen[v] {
+		return false
+	}
+	seen[v] = true
+	for fn := range at.Enclosing((*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)) {
+		for use := range fn.Preorder((*ast.Ident)(nil)) {
+			if pass.TypesInfo.Uses[use.Node().(*ast.Ident)] == v && reachesSQL(pass, use, seen) {
+				return true
+			}
+		}
+		break
+	}
+	return false
+}
+
+// isSQLCall reports whether call belongs to a SQL package, or builds a value with a ToSql method from its arguments.
+func isSQLCall(pass *analysis.Pass, call *ast.CallExpr) bool {
+	if fn, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Func); ok && fn.Pkg() != nil && sqlPackages[fn.Pkg().Path()] {
+		return true
+	}
+	t := pass.TypesInfo.TypeOf(call)
+	return t != nil && hasToSql(t)
+}
+
+func hasToSql(t types.Type) bool {
+	obj, _, _ := types.LookupFieldOrMethod(t, true, nil, "ToSql")
+	fn, ok := obj.(*types.Func)
+	if !ok {
+		return false
+	}
+	res := fn.Signature().Results()
+	return res.Len() == 3 && types.Identical(res.At(0).Type(), types.Typ[types.String])
+}
+
+func inToSqlMethod(c inspector.Cursor) bool {
+	for fn := range c.Enclosing((*ast.FuncDecl)(nil), (*ast.FuncLit)(nil)) {
+		decl, ok := fn.Node().(*ast.FuncDecl)
+		return ok && decl.Recv != nil && decl.Name.Name == "ToSql"
+	}
+	return false
 }
 
 func constString(pass *analysis.Pass, e ast.Expr) (string, bool) {
