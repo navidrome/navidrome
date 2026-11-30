@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/Masterminds/squirrel"
@@ -918,7 +919,7 @@ var _ = Describe("phaseMissingTracks", func() {
 			It("should not overwrite a cross-library candidate that already has user history", func() {
 				otherUser := model.User{ID: "user-b", UserName: "userb"}
 				Expect(ds.User().Put(ctx, &otherUser)).To(Succeed())
-				// Grant access to both libraries so sharedLibraryUserFilter permits the pair and noUserHistoryFilter is tested.
+				// Grant access to both libraries so sharedLibraryUserFilter permits the pair.
 				Expect(ds.User().SetUserLibraries(ctx, otherUser.ID, []int{1, 2})).To(Succeed())
 				userBCtx := request.WithUser(GinkgoT().Context(), otherUser)
 
@@ -1259,6 +1260,280 @@ var _ = Describe("phaseMissingTracks", func() {
 				Expect(moved.Path).To(Equal("/lib2/admin-multi.flac"))
 				Expect(moved.Missing).To(BeFalse())
 			})
+
+			It("should filter candidates with user history in both MBZ and properties tiers before equivalence matching", func() {
+				otherUser := model.User{ID: "hist-tier-user", UserName: "histtieruser"}
+				Expect(ds.User().Put(ctx, &otherUser)).To(Succeed())
+				Expect(ds.User().SetUserLibraries(ctx, otherUser.ID, []int{1, 2, 3})).To(Succeed())
+				userCtx := request.WithUser(GinkgoT().Context(), otherUser)
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingProps := model.MediaFile{
+					ID:          "missing-props-hist",
+					LibraryID:   1,
+					Title:       "Props Hist Song",
+					Album:       "Props Album",
+					Artist:      "Original Artist",
+					Size:        2100,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 2,
+					Path:        "/lib1/props-hist.flac",
+					Missing:     true,
+					CreatedAt:   scanStartTime.Add(-30 * time.Minute),
+				}
+				// Candidate with history must be filtered out before len(matches) == 1 && IsEquivalent
+				propsWithHistory := model.MediaFile{
+					ID:          "props-has-history",
+					LibraryID:   2,
+					Title:       "Props Hist Song",
+					Album:       "Props Album",
+					Artist:      "Original Artist",
+					Size:        2100,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 2,
+					Path:        "/lib2/props-hist.flac",
+					Missing:     false,
+					CreatedAt:   scanStartTime.Add(-5 * time.Minute),
+				}
+				propsCleanEquivalent := model.MediaFile{
+					ID:          "props-clean-equiv",
+					LibraryID:   3,
+					Title:       "Props Hist Song",
+					Album:       "Props Album",
+					Artist:      "Retagged Artist",
+					Size:        2100,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 2,
+					Path:        "/lib3/props-hist.flac",
+					Missing:     false,
+					CreatedAt:   scanStartTime.Add(-10 * time.Minute),
+				}
+				missingPropsBlocked := model.MediaFile{
+					ID:          "missing-props-blocked",
+					LibraryID:   1,
+					Title:       "Only History Song",
+					Album:       "Blocked Album",
+					Size:        2200,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 3,
+					Path:        "/lib1/only-hist.flac",
+					Missing:     true,
+					CreatedAt:   scanStartTime.Add(-30 * time.Minute),
+				}
+				propsBlockedCandidate := model.MediaFile{
+					ID:          "props-only-history",
+					LibraryID:   2,
+					Title:       "Only History Song",
+					Album:       "Blocked Album",
+					Size:        2200,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 3,
+					Path:        "/lib2/only-hist.flac",
+					Missing:     false,
+					CreatedAt:   scanStartTime.Add(-10 * time.Minute),
+				}
+				missingMBZ := model.MediaFile{
+					ID:                "missing-mbz-hist-equiv",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-equiv-hist-1",
+					Title:             "MBZ Hist Song",
+					Artist:            "Original MBZ Artist",
+					Size:              2300,
+					Suffix:            "flac",
+					Path:              "/lib1/mbz-hist.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				mbzWithHistory := model.MediaFile{
+					ID:                "mbz-has-history",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-equiv-hist-1",
+					Title:             "MBZ Hist Song",
+					Artist:            "Original MBZ Artist",
+					Size:              2300,
+					Suffix:            "flac",
+					Path:              "/lib2/mbz-hist.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-5 * time.Minute),
+				}
+				mbzCleanEquivalent := model.MediaFile{
+					ID:                "mbz-clean-equiv",
+					LibraryID:         3,
+					MbzReleaseTrackID: "mbz-equiv-hist-1",
+					Title:             "MBZ Hist Song",
+					Artist:            "Retagged MBZ Artist",
+					Size:              2300,
+					Suffix:            "flac",
+					Path:              "/lib3/mbz-hist.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+
+				putTracks(&missingProps, &propsWithHistory, &propsCleanEquivalent, &missingPropsBlocked, &propsBlockedCandidate, &missingMBZ, &mbzWithHistory, &mbzCleanEquivalent)
+				Expect(ds.MediaFile().SetStar(userCtx, true, propsWithHistory.ID)).To(Succeed())
+				Expect(ds.MediaFile().IncPlayCount(userCtx, propsBlockedCandidate.ID, time.Now())).To(Succeed())
+				Expect(ds.MediaFile().SetRating(userCtx, 5, mbzWithHistory.ID)).To(Succeed())
+
+				in := &missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missingProps, missingPropsBlocked, missingMBZ},
+				}
+
+				_, err := phase.processCrossLibraryMoves(in)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(2)))
+
+				movedProps, err := ds.MediaFile().Get(ctx, missingProps.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(movedProps.LibraryID).To(Equal(3))
+				Expect(movedProps.Path).To(Equal("/lib3/props-hist.flac"))
+
+				movedMBZ, err := ds.MediaFile().Get(ctx, missingMBZ.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(movedMBZ.LibraryID).To(Equal(3))
+				Expect(movedMBZ.Path).To(Equal("/lib3/mbz-hist.flac"))
+
+				for _, id := range []string{propsWithHistory.ID, propsBlockedCandidate.ID, mbzWithHistory.ID} {
+					kept, err := ds.MediaFile().Get(ctx, id)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(kept.LibraryID).To(Equal(2))
+				}
+
+				stillMissing, err := ds.MediaFile().Get(ctx, missingPropsBlocked.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stillMissing.Missing).To(BeTrue())
+			})
+
+			It("should lazily load user history 0 times with no candidates and once across multiple tracks", func() {
+				spy := &historySpy{}
+				withStub(spy.repos())
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				noCandidateMissing := model.MediaFile{
+					ID:                "lazy-no-match",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-lazy-none",
+					Title:             "No Match Song",
+					Size:              1500,
+					Suffix:            "flac",
+					Path:              "/lib1/no-match.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				putTracks(&noCandidateMissing)
+
+				_, err := phase.processCrossLibraryMoves(&missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{noCandidateMissing},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(spy.calls.Load()).To(Equal(int32(0)))
+
+				missingMBZ := model.MediaFile{
+					ID:                "lazy-mbz-missing",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-lazy-1",
+					Title:             "Lazy MBZ Song",
+					Size:              1600,
+					Suffix:            "flac",
+					Path:              "/lib1/lazy-mbz.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				candidateMBZ := model.MediaFile{
+					ID:                "lazy-mbz-cand",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-lazy-1",
+					Title:             "Lazy MBZ Song",
+					Size:              1600,
+					Suffix:            "flac",
+					Path:              "/lib2/lazy-mbz.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+				missingProps := model.MediaFile{
+					ID:          "lazy-props-missing",
+					LibraryID:   1,
+					Title:       "Lazy Props Song",
+					Album:       "Lazy Album",
+					Size:        1700,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 1,
+					Path:        "/lib1/lazy-props.flac",
+					Missing:     true,
+					CreatedAt:   scanStartTime.Add(-30 * time.Minute),
+				}
+				candidateProps := model.MediaFile{
+					ID:          "lazy-props-cand",
+					LibraryID:   2,
+					Title:       "Lazy Props Song",
+					Album:       "Lazy Album",
+					Size:        1700,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 1,
+					Path:        "/lib2/lazy-props.flac",
+					Missing:     false,
+					CreatedAt:   scanStartTime.Add(-10 * time.Minute),
+				}
+				putTracks(&missingMBZ, &candidateMBZ, &missingProps, &candidateProps)
+
+				_, err = phase.processCrossLibraryMoves(&missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missingMBZ, missingProps},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(2)))
+				Expect(spy.calls.Load()).To(Equal(int32(1)))
+			})
+
+			It("should fail closed when loading user history returns an error", func() {
+				spy := &historySpy{err: errors.New("history query failed")}
+				withStub(spy.repos())
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingTrack := model.MediaFile{
+					ID:                "failclosed-missing",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-failclosed-1",
+					Title:             "Fail Closed Song",
+					Size:              1800,
+					Suffix:            "flac",
+					Path:              "/lib1/failclosed.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				candidateTrack := model.MediaFile{
+					ID:                "failclosed-cand",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-failclosed-1",
+					Title:             "Fail Closed Song",
+					Size:              1800,
+					Suffix:            "flac",
+					Path:              "/lib2/failclosed.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+				putTracks(&missingTrack, &candidateTrack)
+
+				_, err := phase.processCrossLibraryMoves(&missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missingTrack},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(0)))
+				Expect(spy.calls.Load()).To(Equal(int32(1)))
+
+				kept, err := ds.MediaFile().Get(ctx, candidateTrack.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(kept.LibraryID).To(Equal(2))
+			})
 		}) // End of Context "with multiple libraries"
 	})
 
@@ -1515,6 +1790,31 @@ func (r *failingMediaFileRepo) FindRecentFilesByMBZTrackID(context.Context, mode
 
 func (r *failingMediaFileRepo) FindRecentFilesByProperties(context.Context, model.MediaFile, time.Time) (model.MediaFiles, error) {
 	return nil, r.err
+}
+
+// historySpy counts GetIDsWithUserHistory calls and can inject an error.
+type historySpy struct {
+	calls atomic.Int32
+	err   error
+}
+
+func (s *historySpy) repos() persistencetest.Repos {
+	return persistencetest.Repos{MediaFile: func(r model.MediaFileRepository) model.MediaFileRepository {
+		return &historySpyRepo{MediaFileRepository: r, spy: s}
+	}}
+}
+
+type historySpyRepo struct {
+	model.MediaFileRepository
+	spy *historySpy
+}
+
+func (r *historySpyRepo) GetIDsWithUserHistory(ctx context.Context) (map[string]struct{}, error) {
+	r.spy.calls.Add(1)
+	if r.spy.err != nil {
+		return nil, r.spy.err
+	}
+	return r.MediaFileRepository.GetIDsWithUserHistory(ctx)
 }
 
 // albumSpy records album annotation reassignments and attribute copies (from -> to), and can fail them.
