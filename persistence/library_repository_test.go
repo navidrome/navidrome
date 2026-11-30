@@ -190,6 +190,18 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(libAfter.Path).To(Equal(conf.Server().MusicFolder))
 			Expect(libAfter.UpdatedAt).ToNot(Equal(libBefore.UpdatedAt))
 		})
+
+		It("keeps the default library path when another library already uses the configured path", func() {
+			other := &model.Library{Name: "Other Library", Path: libBefore.Path + "-other"}
+			Expect(repo.Put(ctx, other)).To(Succeed())
+			conf.Update(func(c *conf.Options) { c.MusicFolder = other.Path })
+
+			Expect(repo.StoreMusicFolder(ctx)).To(Succeed())
+
+			libAfter, err := repo.Get(ctx, model.DefaultLibraryID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(libAfter.Path).To(Equal(libBefore.Path))
+		})
 	})
 
 	It("refreshes stats", func() {

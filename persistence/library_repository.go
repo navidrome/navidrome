@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"sync"
@@ -144,19 +145,30 @@ ON CONFLICT (user_id, library_id) DO NOTHING;`,
 // StoreMusicFolder is a temporary method to store the music folder path from the config in the DB
 // TODO Remove this method when we have a proper UI to add libraries
 func (r *libraryRepository) StoreMusicFolder(ctx context.Context) error {
-	changed := And{Eq{"id": model.DefaultLibraryID}, NotEq{"path": conf.Server().MusicFolder}}
+	folder := conf.Server().MusicFolder
+	changed := And{Eq{"id": model.DefaultLibraryID}, NotEq{"path": folder}}
 	// An UPDATE takes the write lock even when nothing matches, and a startup scan may be holding it
 	if needsUpdate, err := r.exists(ctx, changed); err != nil || !needsUpdate {
 		return err
 	}
-	sq := Update(r.tableName).Set("path", conf.Server().MusicFolder).
+	var owner model.Library
+	err := r.queryOne(ctx, r.newSelect(ctx).Columns("id", "name").Where(Eq{"path": folder}), &owner)
+	switch {
+	case err == nil:
+		log.Error(ctx, "MusicFolder is already used by another library. Not changing the default library path",
+			"musicFolder", folder, "library", owner.Name, "libraryID", owner.ID)
+		return nil
+	case !errors.Is(err, model.ErrNotFound):
+		return err
+	}
+	sq := Update(r.tableName).Set("path", folder).
 		Set("updated_at", time.Now()).
 		Where(changed)
 	rowsAffected, err := r.executeSQL(ctx, sq)
 	if err == nil && rowsAffected > 0 {
 		libLock.Lock()
 		defer libLock.Unlock()
-		libCache[model.DefaultLibraryID] = conf.Server().MusicFolder
+		libCache[model.DefaultLibraryID] = folder
 	}
 	return err
 }
