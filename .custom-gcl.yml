@@ -5,3 +5,5 @@ destination: ./bin
 plugins:
   - module: github.com/navidrome/navidrome/tools/ctxvariant
     path: ./tools/ctxvariant
+  - module: github.com/navidrome/navidrome/tools/sqltext
+    path: ./tools/sqltext
