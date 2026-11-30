@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -167,7 +168,7 @@ func queryPlan(conn interface {
 	return details, rows.Err()
 }
 
-func checkSortUsesIndex(conn *sql.DB, table, orderBy string) error {
+func checkSortUsesIndex(conn *sql.DB, table string, orderBy sqlb.SQL) error {
 	details, err := queryPlan(conn, fmt.Sprintf("select * from %s order by %s limit 15", table, orderBy))
 	if err != nil {
 		return fmt.Errorf("explain query plan failed for order by %q: %w", orderBy, err)

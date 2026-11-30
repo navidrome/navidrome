@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 )
@@ -25,26 +25,25 @@ type flatParticipant struct {
 
 // ParticipantIDFilter matches rows of table where the artist participates in any of the given roles
 // (any role when empty). Semi-joins <table>_artists; json_tree over the JSON is far slower at scale.
-func ParticipantIDFilter(table string, artistID any, roles ...model.Role) Sqlizer {
+func ParticipantIDFilter(table SQL, artistID any, roles ...model.Role) Sqlizer {
 	return participantIDFilter(table, artistID, false, roles)
 }
 
 // NotParticipantIDFilter is the negation of ParticipantIDFilter.
-func NotParticipantIDFilter(table string, artistID any, roles ...model.Role) Sqlizer {
+func NotParticipantIDFilter(table SQL, artistID any, roles ...model.Role) Sqlizer {
 	return participantIDFilter(table, artistID, true, roles)
 }
 
-func participantIDFilter(table string, artistID any, negate bool, roles []model.Role) Sqlizer {
+func participantIDFilter(table SQL, artistID any, negate bool, roles []model.Role) Sqlizer {
 	sel := Select(table + "_id").From(table + "_artists").Where(Eq{"artist_id": artistID})
 	if len(roles) > 0 {
 		sel = sel.Where(Eq{"role": slice.Map(roles, func(r model.Role) string { return r.String() })})
 	}
-	sql, args, _ := sel.ToSql()
-	op := " IN ("
+	var op SQL = " IN (?)"
 	if negate {
-		op = " NOT IN ("
+		op = " NOT IN (?)"
 	}
-	return Expr(table+".id"+op+sql+")", args...)
+	return Expr(table+".id"+op, sel)
 }
 
 func marshalParticipants(participants model.Participants) (string, error) {
@@ -109,9 +108,10 @@ func (r sqlRepository) updateParticipants(ctx context.Context, itemID string, pa
 
 	// Build the INSERT query using json_each and INNER JOIN to artist table
 	// to automatically filter out non-existent artist IDs
-	query := fmt.Sprintf(`
-		INSERT INTO %[1]s_artists (%[1]s_id, artist_id, role, sub_role)
-		SELECT ?, 
+	t := r.tableName
+	query := `
+		INSERT INTO ` + t + `_artists (` + t + `_id, artist_id, role, sub_role)
+		SELECT ?,
 		       json_extract(value, '$.artist_id') as artist_id,
 		       json_extract(value, '$.role') as role,
 		       COALESCE(json_extract(value, '$.sub_role'), '') as sub_role
@@ -120,8 +120,8 @@ func (r sqlRepository) updateParticipants(ctx context.Context, itemID string, pa
 		-- CRITICAL: Only insert records for artists that actually exist in the database
 		JOIN artist ON artist.id = json_extract(value, '$.artist_id')  -- Filter out non-existent artist IDs via INNER JOIN
 		-- Handle duplicate insertions gracefully (e.g., if called multiple times)
-		ON CONFLICT (artist_id, %[1]s_id, role, sub_role) DO NOTHING   -- Ignore duplicates
-	`, r.tableName)
+		ON CONFLICT (artist_id, ` + t + `_id, role, sub_role) DO NOTHING   -- Ignore duplicates
+	`
 
 	_, err = r.executeSQL(ctx, Expr(query, itemID, string(participantsJSON)))
 	return err

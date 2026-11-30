@@ -8,8 +8,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/sanitize"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/str"
@@ -188,82 +188,82 @@ func buildFTS5Query(userInput string) (string, bool) {
 	return result, ftsQueryDegraded(userInput, prefixQuery)
 }
 
-// ftsColumn pairs an FTS5 column name with its BM25 relevance weight.
+// ftsColumn pairs an FTS5 column name with its BM25 relevance weight, a SQL numeric literal.
 type ftsColumn struct {
 	Name   string
-	Weight float64
+	Weight SQL
 }
 
 // ftsColumnDefs defines FTS5 columns and their BM25 relevance weights.
 // The order MUST match the column order in the FTS5 table definition (see migrations).
 // All columns are both searched and ranked. When adding indexed-but-not-searched
-// columns in the future, use Weight: 0 to exclude from the search column filter.
-var ftsColumnDefs = map[string][]ftsColumn{
+// columns in the future, use Weight: "0" to exclude from the search column filter.
+var ftsColumnDefs = map[SQL][]ftsColumn{
 	"media_file": {
-		{"title", 10.0},
-		{"album", 5.0},
-		{"artist", 3.0},
-		{"album_artist", 3.0},
-		{"sort_title", 1.0},
-		{"sort_album_name", 1.0},
-		{"sort_artist_name", 1.0},
-		{"sort_album_artist_name", 1.0},
-		{"disc_subtitle", 1.0},
-		{"search_participants", 2.0},
-		{"search_normalized", 1.0},
+		{"title", "10.0"},
+		{"album", "5.0"},
+		{"artist", "3.0"},
+		{"album_artist", "3.0"},
+		{"sort_title", "1.0"},
+		{"sort_album_name", "1.0"},
+		{"sort_artist_name", "1.0"},
+		{"sort_album_artist_name", "1.0"},
+		{"disc_subtitle", "1.0"},
+		{"search_participants", "2.0"},
+		{"search_normalized", "1.0"},
 	},
 	"album": {
-		{"name", 10.0},
-		{"sort_album_name", 1.0},
-		{"album_artist", 3.0},
-		{"search_participants", 2.0},
-		{"discs", 1.0},
-		{"catalog_num", 1.0},
-		{"album_version", 1.0},
-		{"search_normalized", 1.0},
+		{"name", "10.0"},
+		{"sort_album_name", "1.0"},
+		{"album_artist", "3.0"},
+		{"search_participants", "2.0"},
+		{"discs", "1.0"},
+		{"catalog_num", "1.0"},
+		{"album_version", "1.0"},
+		{"search_normalized", "1.0"},
 	},
 	"artist": {
-		{"name", 10.0},
-		{"sort_artist_name", 1.0},
+		{"name", "10.0"},
+		{"sort_artist_name", "1.0"},
 		// Same weight as name: for artists this column is purely the name in
 		// alternate spelling (unlike media_file/album, where it mixes
 		// title/album/artist variants and full weight would distort ranking).
-		{"search_normalized", 10.0},
+		{"search_normalized", "10.0"},
 	},
 }
 
 // ftsColumnFilters and ftsBM25Weights are precomputed from ftsColumnDefs at init time
 // to avoid per-query allocations.
 var (
-	ftsColumnFilters = map[string]string{}
-	ftsBM25Weights   = map[string]string{}
+	ftsColumnFilters = map[SQL]string{}
+	ftsBM25Weights   = map[SQL]SQL{}
 )
 
 func init() {
 	for table, cols := range ftsColumnDefs {
 		var names []string
-		weights := make([]string, len(cols))
+		weights := make([]SQL, len(cols))
 		for i, c := range cols {
-			if c.Weight > 0 {
+			if c.Weight != "0" {
 				names = append(names, c.Name)
 			}
-			weights[i] = fmt.Sprintf("%.1f", c.Weight)
+			weights[i] = c.Weight
 		}
 		ftsColumnFilters[table] = "{" + strings.Join(names, " ") + "}"
-		ftsBM25Weights[table] = strings.Join(weights, ", ")
+		ftsBM25Weights[table] = Join(weights, ", ")
 	}
 }
 
 // ftsSearch implements searchStrategy using FTS5 full-text search with BM25 ranking.
 type ftsSearch struct {
-	tableName string
-	ftsTable  string
+	tableName SQL
+	ftsTable  SQL
 	matchExpr string
-	rankExpr  string
+	rankExpr  SQL
 }
 
-// ToSql returns a single-query fallback for the REST filter path (no two-phase split).
-func (s *ftsSearch) ToSql() (string, []any, error) {
+// ToSQL returns a single-query fallback for the REST filter path (no two-phase split).
+func (s *ftsSearch) ToSQL() (SQL, []any, error) {
 	sql := s.tableName + ".rowid IN (SELECT rowid FROM " + s.ftsTable + " WHERE " + s.ftsTable + " MATCH ?)"
 	return sql, []any{s.matchExpr}, nil
 }
@@ -272,7 +272,7 @@ func (s *ftsSearch) ToSql() (string, []any, error) {
 // FTS MATCH join and BM25 rank ordering. Complex ORDER BY (function calls, aggregations) are
 // dropped from Phase 1.
 func (s *ftsSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuilder, dest any, cfg searchConfig, options model.QueryOptions) error {
-	qualifiedOrderBys := []string{s.rankExpr}
+	qualifiedOrderBys := []SQL{s.rankExpr}
 	for _, ob := range cfg.OrderBy {
 		if qualified := qualifyOrderBy(s.tableName, ob); qualified != "" {
 			qualifiedOrderBys = append(qualifiedOrderBys, qualified)
@@ -288,16 +288,15 @@ func (s *ftsSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuild
 
 // qualifyOrderBy prepends tableName to a simple column name. Returns empty string for
 // complex expressions (function calls, aggregations) that can't be used in Phase 1.
-func qualifyOrderBy(tableName, orderBy string) string {
-	orderBy = strings.TrimSpace(orderBy)
-	if orderBy == "" || strings.ContainsAny(orderBy, "(,") {
+func qualifyOrderBy(tableName, orderBy SQL) SQL {
+	parts := Split(orderBy, ' ')
+	if len(parts) == 0 || strings.ContainsAny(string(orderBy), "(,") {
 		return ""
 	}
-	parts := strings.Fields(orderBy)
-	if !strings.Contains(parts[0], ".") {
+	if !strings.Contains(string(parts[0]), ".") {
 		parts[0] = tableName + "." + parts[0]
 	}
-	return strings.Join(parts, " ")
+	return Join(parts, " ")
 }
 
 // ftsQueryDegraded returns true when the FTS query lost significant discriminating
@@ -356,7 +355,7 @@ func ftsQueryDegraded(original, ftsQuery string) bool {
 // query produces no FTS tokens (e.g., punctuation-only like "!!!!!!!") or if FTS
 // tokenization stripped significant content from the query (e.g., "1+" → "1*").
 // Returns nil when the query produces no searchable tokens at all.
-func newFTSSearch(tableName, query string) searchStrategy {
+func newFTSSearch(tableName SQL, query string) searchStrategy {
 	q, degraded := buildFTS5Query(query)
 	if q == "" || degraded {
 		// Fallback: try LIKE search with the raw query

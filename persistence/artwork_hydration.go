@@ -5,8 +5,8 @@ import (
 	"iter"
 	"slices"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/pocketbase/dbx"
@@ -38,7 +38,7 @@ func streamByIDs[S ~[]T, T any](ids []string, fetch func(chunk []string) (S, err
 
 // chunkOptions narrows options to a chunk of ids, dropping Max/Offset (the id pre-pass already
 // consumed them) and reusing Sort, which may be a seeded random expression by now.
-func chunkOptions(options []model.QueryOptions, idField string) func([]string) model.QueryOptions {
+func chunkOptions(options []model.QueryOptions, idField SQL) func([]string) model.QueryOptions {
 	var base model.QueryOptions
 	if len(options) > 0 {
 		base = model.QueryOptions{

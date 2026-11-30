@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/pocketbase/dbx"
@@ -21,7 +21,7 @@ func NewGrantRepository(db dbx.Builder) model.GrantRepository {
 	return r
 }
 
-const grantLastActivity = "COALESCE(last_used_at, created_at)"
+const grantLastActivity SQL = "COALESCE(last_used_at, created_at)"
 
 func (r *grantRepository) Put(ctx context.Context, g *model.Grant) error {
 	if g.ID == "" {

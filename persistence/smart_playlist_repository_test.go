@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -594,7 +594,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				for _, songID := range songIDs {
 					_ = mfRepo.Delete(ctx, songID)
 				}
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": albumID}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": albumID}))
 			})
 			for range 4 {
 				Expect(albumRepo.IncPlayCount(ctx, albumID, time.Now())).To(Succeed())

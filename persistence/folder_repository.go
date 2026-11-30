@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -291,7 +291,7 @@ func (r folderRepository) GetTouchedWithPlaylists(ctx context.Context) (model.Fo
 	query := r.selectFolder(ctx).Where(And{
 		Eq{"missing": false},
 		Gt{"num_playlists": 0},
-		ConcatExpr("folder.updated_at > library.last_scan_at"),
+		Expr("folder.updated_at > library.last_scan_at"),
 	})
 	cursor, err := queryWithStableResults[dbFolder](ctx, r.sqlRepository, query)
 	if err != nil {
@@ -321,8 +321,8 @@ func (r folderRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) err
 		Eq{"num_audio_files": 0},
 		Eq{"num_playlists": 0},
 		Eq{"image_files": "[]"},
-		ConcatExpr("id not in (select parent_id from folder)"),
-		ConcatExpr("id not in (select folder_id from media_file)"),
+		Expr("id not in (select parent_id from folder)"),
+		Expr("id not in (select folder_id from media_file)"),
 	})
 	// If libraryIDs are specified, only purge folders from those libraries
 	if len(libraryIDs) > 0 {

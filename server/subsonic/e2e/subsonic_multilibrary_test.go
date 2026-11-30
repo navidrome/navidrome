@@ -7,13 +7,13 @@ import (
 	"sync"
 	"testing/fstest"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/metrics"
 	"github.com/navidrome/navidrome/core/playback"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/scanner"
 	"github.com/navidrome/navidrome/server/events"
@@ -188,7 +188,7 @@ var _ = Describe("Multi-Library Support", Ordered, func() {
 		BeforeAll(func() {
 			// Look up one song from each library
 			lib1Songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"media_file.library_id": lib.ID},
+				Filters: sqlb.Eq{"media_file.library_id": lib.ID},
 				Max:     1, Sort: "title",
 			})
 			Expect(err).ToNot(HaveOccurred())
@@ -196,7 +196,7 @@ var _ = Describe("Multi-Library Support", Ordered, func() {
 			lib1SongID = lib1Songs[0].ID
 
 			lib2Songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"media_file.library_id": lib2.ID},
+				Filters: sqlb.Eq{"media_file.library_id": lib2.ID},
 				Max:     1, Sort: "title",
 			})
 			Expect(err).ToNot(HaveOccurred())
@@ -251,7 +251,7 @@ var _ = Describe("Multi-Library Support", Ordered, func() {
 
 		It("songIndexToRemove counts only the tracks the owner can still access (issue #6461)", func() {
 			lib1Songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"media_file.library_id": lib.ID},
+				Filters: sqlb.Eq{"media_file.library_id": lib.ID},
 				Max:     2, Sort: "title",
 			})
 			Expect(err).ToNot(HaveOccurred())
@@ -296,7 +296,7 @@ var _ = Describe("Multi-Library Support", Ordered, func() {
 
 		BeforeAll(func() {
 			lib2Albums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"album.library_id": lib2.ID},
+				Filters: sqlb.Eq{"album.library_id": lib2.ID},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(lib2Albums).ToNot(BeEmpty())
@@ -326,7 +326,7 @@ var _ = Describe("Multi-Library Support", Ordered, func() {
 		songIDsIn := func(libID int) []string {
 			GinkgoHelper()
 			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"media_file.library_id": libID},
+				Filters: sqlb.Eq{"media_file.library_id": libID},
 				Sort:    "id",
 			})
 			Expect(err).ToNot(HaveOccurred())

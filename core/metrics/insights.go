@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
@@ -25,6 +24,7 @@ import (
 	"github.com/navidrome/navidrome/core/metrics/insights"
 	"github.com/navidrome/navidrome/core/playback/mpv"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -358,7 +358,7 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 		data.Config.HasCustomPID = true
 	}
 	data.Library.ActiveUsers, err = c.ds.User().CountAll(ctx, model.QueryOptions{
-		Filters: squirrel.Gt{"last_access_at": time.Now().Add(-7 * 24 * time.Hour)},
+		Filters: sqlb.Gt{"last_access_at": time.Now().Add(-7 * 24 * time.Hour)},
 	})
 	if err != nil {
 		log.Trace(ctx, "Error reading active users count", err)
@@ -382,7 +382,7 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 	// Collect active players if permitted
 	if conf.Server().DevEnablePlayerInsights {
 		data.Library.ActivePlayers, err = c.ds.Player().CountByClient(ctx, model.QueryOptions{
-			Filters: squirrel.Gt{"last_seen": time.Now().Add(-7 * 24 * time.Hour)},
+			Filters: sqlb.Gt{"last_seen": time.Now().Add(-7 * 24 * time.Hour)},
 		})
 		if err != nil {
 			log.Trace(ctx, "Error reading active players count", err)
@@ -409,7 +409,7 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 // hasSmartPlaylists checks if there are any smart playlists (playlists with rules)
 func (c *insightsCollector) hasSmartPlaylists(ctx context.Context) (bool, error) {
 	count, err := c.ds.Playlist().CountAll(ctx, model.QueryOptions{
-		Filters: squirrel.And{squirrel.NotEq{"rules": ""}, squirrel.NotEq{"rules": nil}},
+		Filters: sqlb.And{sqlb.NotEq{"rules": ""}, sqlb.NotEq{"rules": nil}},
 	})
 	return count > 0, err
 }

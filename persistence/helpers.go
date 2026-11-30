@@ -2,23 +2,22 @@ package persistence
 
 import (
 	"database/sql/driver"
-	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/fatih/structs"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 )
 
 type PostMapper interface {
 	PostMapArgs(map[string]any) error
 }
 
-func toSQLArgs(rec any) (map[string]any, error) {
+func toSQLArgs(rec any) (map[sqlb.SQL]any, error) {
 	m := structs.Map(rec)
 	for k, v := range m {
 		switch t := v.(type) {
@@ -40,7 +39,15 @@ func toSQLArgs(rec any) (map[string]any, error) {
 			return nil, err
 		}
 	}
-	return m, nil
+	args := make(map[sqlb.SQL]any, len(m))
+	for k, v := range m {
+		col, err := sqlb.Ident(k)
+		if err != nil {
+			return nil, err
+		}
+		args[col] = v
+	}
+	return args, nil
 }
 
 var matchFirstCap = regexp.MustCompile("(.)([A-Z][a-z]+)")
@@ -60,43 +67,28 @@ func toCamelCase(str string) string {
 	})
 }
 
-func Exists(subTable string, cond squirrel.Sqlizer) existsCond {
-	return existsCond{subTable: subTable, cond: cond, not: false}
+func Exists(subTable sqlb.SQL, cond sqlb.Sqlizer) sqlb.Sqlizer {
+	return sqlb.Expr("exists (select 1 from "+subTable+" where ?)", cond)
 }
 
-func NotExists(subTable string, cond squirrel.Sqlizer) existsCond {
-	return existsCond{subTable: subTable, cond: cond, not: true}
-}
-
-type existsCond struct {
-	subTable string
-	cond     squirrel.Sqlizer
-	not      bool
-}
-
-func (e existsCond) ToSql() (string, []any, error) {
-	sql, args, err := e.cond.ToSql()
-	sql = fmt.Sprintf("exists (select 1 from %s where %s)", e.subTable, sql)
-	if e.not {
-		sql = "not " + sql
-	}
-	return sql, args, err
+func NotExists(subTable sqlb.SQL, cond sqlb.Sqlizer) sqlb.Sqlizer {
+	return sqlb.Expr("not exists (select 1 from "+subTable+" where ?)", cond)
 }
 
 var sortOrderRegex = regexp.MustCompile(`order_([a-z_]+)`)
 
 // naturalSort makes a plain text column sort numbers by value, leaving it alone
 // otherwise so it keeps its declared collation. Parens guard buildSortOrder's space split.
-func naturalSort(col string) string {
+func naturalSort(col sqlb.SQL) sqlb.SQL {
 	if !conf.Server().EnableNaturalSorting {
 		return col
 	}
-	return fmt.Sprintf("(%s collate %s)", col, db.NaturalCollation)
+	return "(" + col + " collate " + db.NaturalCollation + ")"
 }
 
 // recentlyAddedSort orders album and media_file rows by the RecentlyAddedBy timestamp, with id as tiebreaker.
-func recentlyAddedSort(table string) string {
-	col := "created_at"
+func recentlyAddedSort(table sqlb.SQL) sqlb.SQL {
+	var col sqlb.SQL = "created_at"
 	switch conf.Server().RecentlyAddedBy {
 	case consts.RecentlyAddedByModTime:
 		col = "updated_at"
@@ -110,15 +102,14 @@ func recentlyAddedSort(table string) string {
 // sort_* column when those are preferred. Example:
 // order_album_name -> (coalesce(nullif(sort_album_name,”),order_album_name) collate nocase)
 // It finds order column names anywhere in the substring
-func mapSortOrder(tableName, order string) string {
+func mapSortOrder(tableName, order sqlb.SQL) sqlb.SQL {
 	col := tableName + ".order_$1"
 	if conf.Server().PreferSortTags {
-		col = fmt.Sprintf("coalesce(nullif(%[1]s.sort_$1,''),%[1]s.order_$1)", tableName)
+		col = "coalesce(nullif(" + tableName + ".sort_$1,'')," + tableName + ".order_$1)"
 	}
-	collation := "nocase"
+	var collation sqlb.SQL = "nocase"
 	if conf.Server().EnableNaturalSorting {
 		collation = db.NaturalCollation
 	}
-	repl := fmt.Sprintf("(%s collate %s)", col, collation)
-	return sortOrderRegex.ReplaceAllString(strings.ToLower(order), repl)
+	return sqlb.ReplaceAllRegexp(sortOrderRegex, sqlb.ToLower(order), "("+col+" collate "+collation+")")
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -99,7 +99,7 @@ var _ = Describe("ScrobbleRepository", func() {
 			})
 
 			It("returns scrobbles in a range", func() {
-				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: squirrel.LtOrEq{"submission_time": 1}})).To(Equal(int64(1)))
+				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: sqlb.LtOrEq{"submission_time": 1}})).To(Equal(int64(1)))
 			})
 		})
 
@@ -144,7 +144,7 @@ var _ = Describe("ScrobbleRepository", func() {
 
 			It("returns scrobbles in a range", func() {
 				scrobbles, err := repo.GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.GtOrEq{"submission_time": 1}})
+					Filters: sqlb.GtOrEq{"submission_time": 1}})
 
 				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobbles).To(HaveLen(1))
@@ -168,7 +168,7 @@ var _ = Describe("ScrobbleRepository", func() {
 			})
 
 			It("returns scrobbles in a range", func() {
-				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: squirrel.LtOrEq{"submission_time": 1}})).To(Equal(int64(0)))
+				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: sqlb.LtOrEq{"submission_time": 1}})).To(Equal(int64(0)))
 			})
 		})
 
@@ -208,7 +208,7 @@ var _ = Describe("ScrobbleRepository", func() {
 
 			It("returns scrobbles in a range", func() {
 				scrobbles, err := repo.GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.GtOrEq{"submission_time": 1}})
+					Filters: sqlb.GtOrEq{"submission_time": 1}})
 
 				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobbles).To(HaveLen(1))

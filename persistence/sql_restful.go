@@ -8,14 +8,14 @@ import (
 	"strings"
 	"sync"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/fatih/structs"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
-type filterFunc = func(field string, value any) Sqlizer
+type filterFunc = func(field SQL, value any) Sqlizer
 
 func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.QueryOptions) Sqlizer {
 	if len(options.Filters) == 0 {
@@ -27,10 +27,15 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 		if v == "" {
 			continue
 		}
-		// Look for a custom filter function
 		f = strings.ToLower(f)
+		col, err := Ident(f)
+		if err != nil {
+			log.Warn(ctx, "Ignoring invalid filter", "filter", f, "table", r.tableName)
+			continue
+		}
+		// Look for a custom filter function
 		if ff, ok := r.filterMappings[f]; ok {
-			if filter := ff(f, v); filter != nil {
+			if filter := ff(col, v); filter != nil {
 				filters = append(filters, filter)
 			}
 			continue
@@ -42,11 +47,11 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 		}
 		// For fields ending in "id", use an exact match
 		if strings.HasSuffix(f, "id") {
-			filters = append(filters, eqFilter(f, v))
+			filters = append(filters, eqFilter(col, v))
 			continue
 		}
 		// Default to a "starts with" filter
-		filters = append(filters, Like{f: fmt.Sprintf("%s%%", v)})
+		filters = append(filters, Like{col: fmt.Sprintf("%s%%", v)})
 	}
 	return filters
 }
@@ -71,7 +76,7 @@ func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (st
 		sort = toSnakeCase(sort)
 		// Validate only: buildSortOrder resolves the mapping later, and mapping here as well would
 		// feed sortMapping its own output.
-		if _, _, known := r.lookupSortMapping(sort); !known && !r.isFieldWhiteListed(sort) {
+		if _, known := r.lookupSortMapping(sort); !known && !r.isFieldWhiteListed(sort) {
 			log.Warn(ctx, "Ignoring sort not whitelisted", "sort", sort, "table", r.tableName)
 			sort = ""
 		}
@@ -85,29 +90,29 @@ func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (st
 	return sort, order
 }
 
-func eqFilter(field string, value any) Sqlizer {
+func eqFilter(field SQL, value any) Sqlizer {
 	return Eq{field: value}
 }
 
-func startsWithFilter(field string) func(string, any) Sqlizer {
-	return func(_ string, value any) Sqlizer {
+func startsWithFilter(field SQL) filterFunc {
+	return func(_ SQL, value any) Sqlizer {
 		return Like{field: fmt.Sprintf("%s%%", value)}
 	}
 }
 
-func containsFilter(field string) func(string, any) Sqlizer {
-	return func(_ string, value any) Sqlizer {
+func containsFilter(field SQL) filterFunc {
+	return func(_ SQL, value any) Sqlizer {
 		return Like{field: fmt.Sprintf("%%%s%%", value)}
 	}
 }
 
-func booleanFilter(field string, value any) Sqlizer {
+func booleanFilter(field SQL, value any) Sqlizer {
 	v := strings.ToLower(value.(string))
 	return Eq{field: v == "true"}
 }
 
-func fullTextFilter(tableName string, mbidFields ...string) func(string, any) Sqlizer {
-	return func(field string, value any) Sqlizer {
+func fullTextFilter(tableName SQL, mbidFields ...SQL) filterFunc {
+	return func(_ SQL, value any) Sqlizer {
 		v := strings.ToLower(value.(string))
 		return cmp.Or[Sqlizer](
 			mbidExpr(tableName, v, mbidFields...),
@@ -116,7 +121,7 @@ func fullTextFilter(tableName string, mbidFields ...string) func(string, any) Sq
 	}
 }
 
-func substringFilter(field string, value any) Sqlizer {
+func substringFilter(field SQL, value any) Sqlizer {
 	parts := strings.Fields(value.(string))
 	filters := And{}
 	for _, part := range parts {
@@ -125,11 +130,11 @@ func substringFilter(field string, value any) Sqlizer {
 	return filters
 }
 
-func idFilter(tableName string) func(string, any) Sqlizer {
-	return func(field string, value any) Sqlizer { return Eq{tableName + ".id": value} }
+func idFilter(tableName SQL) filterFunc {
+	return func(_ SQL, value any) Sqlizer { return Eq{tableName + ".id": value} }
 }
 
-func invalidFilter(field string, value any) Sqlizer {
+func invalidFilter(field SQL, value any) Sqlizer {
 	log.Warn("Invalid filter", "fieldName", field, "value", value)
 	return Eq{"1": "0"}
 }

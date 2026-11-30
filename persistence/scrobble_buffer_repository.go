@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/pocketbase/dbx"
@@ -50,7 +50,7 @@ func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) 
 }
 
 func (r *scrobbleBufferRepository) Enqueue(ctx context.Context, service, userId, mediaFileId string, playTime time.Time) error {
-	ins := Insert(r.tableName).SetMap(map[string]any{
+	ins := Insert(r.tableName).SetMap(map[SQL]any{
 		"id":            id.NewRandom(),
 		"user_id":       userId,
 		"service":       service,

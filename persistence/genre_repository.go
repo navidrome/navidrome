@@ -3,8 +3,8 @@ package persistence
 import (
 	"context"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/pocketbase/dbx"
 )

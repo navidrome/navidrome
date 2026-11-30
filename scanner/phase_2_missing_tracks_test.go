@@ -5,10 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -47,7 +47,7 @@ var _ = Describe("phaseMissingTracks", func() {
 	}
 	missingCount := func() int64 {
 		GinkgoHelper()
-		n, err := ds.MediaFile().CountAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"missing": true}})
+		n, err := ds.MediaFile().CountAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"missing": true}})
 		Expect(err).ToNot(HaveOccurred())
 		return n
 	}

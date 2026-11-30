@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -115,14 +115,14 @@ func benchmarkUnmergedNegatedJSONTree(b *testing.B, ctx context.Context) {
 }
 
 // benchmarkCriteriaPipeline runs the criteria through the actual production code path:
-// newSmartPlaylistCriteria → Where() → ToSql(), then executes the resulting query.
+// newSmartPlaylistCriteria → Where() → ToSQL(), then executes the resulting query.
 func benchmarkCriteriaPipeline(b *testing.B, ctx context.Context, expr criteria.Criteria) {
 	b.Helper()
 
 	cSQL := newSmartPlaylistCriteria(expr)
 
 	// Build the full query matching buildSmartPlaylistQuery + addCriteria
-	sq := squirrel.Select("media_file.id").From("media_file")
+	sq := sqlb.Select("media_file.id").From("media_file")
 	cond, err := cSQL.where()
 	if err != nil {
 		b.Fatal(err)
@@ -135,12 +135,12 @@ func benchmarkCriteriaPipeline(b *testing.B, ctx context.Context, expr criteria.
 		sq = sq.OrderBy(order)
 	}
 
-	query, args, err := sq.PlaceholderFormat(squirrel.Question).ToSql()
+	query, args, err := sq.ToSQL()
 	if err != nil {
 		b.Fatal(err)
 	}
 
-	runBenchQuery(b, ctx, query, args)
+	runBenchQuery(b, ctx, string(query), args)
 }
 
 // benchmarkUnmergedJSONTree builds the old-style query with N separate json_tree EXISTS

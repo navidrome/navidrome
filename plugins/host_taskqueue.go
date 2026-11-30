@@ -14,6 +14,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/plugins/capabilities"
@@ -125,7 +126,7 @@ func newTaskQueueService(ctx context.Context, pluginName string, manager *Manage
 // createTaskQueueSchema applies schema migrations to the taskqueue database.
 // New migrations must be appended at the end of the slice.
 func createTaskQueueSchema(ctx context.Context, db *sql.DB) error {
-	return migrateDB(ctx, db, []string{
+	return migrateDB(ctx, db, []sqlb.SQL{
 		`CREATE TABLE IF NOT EXISTS queues (
 			name TEXT PRIMARY KEY,
 			concurrency INTEGER NOT NULL DEFAULT 1,

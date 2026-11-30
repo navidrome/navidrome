@@ -6,7 +6,7 @@ import (
 	"slices"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/pocketbase/dbx"
 )
@@ -80,7 +80,7 @@ func (r *artworkRepository) PurgeOrphans(ctx context.Context, createdBefore time
 }
 
 // artworkOwnerTables maps an artwork kind to the table that owns the entity.
-var artworkOwnerTables = map[model.Kind]string{
+var artworkOwnerTables = map[model.Kind]SQL{
 	model.KindAlbumArtwork:     "album",
 	model.KindArtistArtwork:    "artist",
 	model.KindPlaylistArtwork:  "playlist",

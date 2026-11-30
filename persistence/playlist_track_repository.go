@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"slices"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -52,7 +52,7 @@ func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refr
 		"library_id": libraryIdFilter,
 	})
 	p.setSortMappings(
-		map[string]string{
+		map[string]SQL{
 			"id":           "playlist_tracks.id",
 			"artist":       "order_artist_name",
 			"album_artist": "order_album_artist_name",
@@ -156,7 +156,7 @@ func (r *playlistTrackRepository) GetAlbumIDs(ctx context.Context, options ...mo
 	return r.selectColumn(ctx, "distinct f.album_id", options...)
 }
 
-func (r *playlistTrackRepository) selectColumn(ctx context.Context, column string, options ...model.QueryOptions) ([]string, error) {
+func (r *playlistTrackRepository) selectColumn(ctx context.Context, column SQL, options ...model.QueryOptions) ([]string, error) {
 	query := r.newSelect(ctx, options...).Columns(column).
 		Join("media_file f on f.id = media_file_id").
 		Where(Eq{"playlist_id": r.playlistId})

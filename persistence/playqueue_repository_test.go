@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -430,7 +430,7 @@ var _ = Describe("PlayQueueRepository", func() {
 func countPlayQueues(repo model.PlayQueueRepository, userId string) int {
 	GinkgoHelper()
 	r := repo.(*playQueueRepository)
-	c, err := r.count(GinkgoT().Context(), squirrel.Select().Where(squirrel.Eq{"user_id": userId}))
+	c, err := r.count(GinkgoT().Context(), sqlb.Select().Where(sqlb.Eq{"user_id": userId}))
 	Expect(err).ToNot(HaveOccurred())
 	return int(c)
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"strconv"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -128,7 +128,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 
 			Expect(tracks.GetPositionIDs(ctx, model.QueryOptions{Sort: "id"})).
 				To(Equal([]string{"1", "2"}))
-			Expect(tracks.GetPositionIDs(ctx, model.QueryOptions{Sort: "id", Filters: squirrel.Eq{"missing": false}})).
+			Expect(tracks.GetPositionIDs(ctx, model.QueryOptions{Sort: "id", Filters: sqlb.Eq{"missing": false}})).
 				To(Equal([]string{"2"}))
 		})
 	})

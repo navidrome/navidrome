@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -191,7 +191,7 @@ func restrictedFixture(name string) (context.Context, model.Library, model.User)
 
 	DeferCleanup(func() {
 		_ = NewUserRepository(db).Delete(adminCtx, user.ID) //nolint:contextcheck // the password key is set up once per process, by a constructor with no ctx
-		_ = NewLibraryRepository(db).(*libraryRepository).delete(adminCtx, squirrel.Eq{"id": lib.ID})
+		_ = NewLibraryRepository(db).(*libraryRepository).delete(adminCtx, sqlb.Eq{"id": lib.ID})
 	})
 	return adminCtx, lib, user
 }
@@ -238,7 +238,7 @@ var _ = BeforeSuite(func() {
 		if a.AlbumArtistID == "" || !artistIDs[a.AlbumArtistID] {
 			continue
 		}
-		_, err := alr.executeSQL(ctx, squirrel.Insert("album_artists").SetMap(map[string]any{
+		_, err := alr.executeSQL(ctx, sqlb.Insert("album_artists").SetMap(map[sqlb.SQL]any{
 			"album_id":  a.ID,
 			"artist_id": a.AlbumArtistID,
 			"role":      "artist",
@@ -301,7 +301,7 @@ var _ = BeforeSuite(func() {
 
 	scrobbleRepo := NewScrobbleRepository(conn).(*scrobbleRepository)
 	for _, s := range scrobbles {
-		_, err := scrobbleRepo.executeSQL(ctx, squirrel.Insert("scrobbles").SetMap(map[string]any{
+		_, err := scrobbleRepo.executeSQL(ctx, sqlb.Insert("scrobbles").SetMap(map[sqlb.SQL]any{
 			"media_file_id":   s.MediaFileID,
 			"user_id":         s.UserID,
 			"submission_time": s.SubmissionTime,

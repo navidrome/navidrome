@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -361,8 +361,8 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(adminRepo.AddArtist(adminCtx, 1, sharedArtist.ID)).To(Succeed())
 			DeferCleanup(func() {
 				if raw, ok := artistRepo.(*artistRepository); ok {
-					_, _ = raw.executeSQL(adminCtx, squirrel.Delete("artist").
-						Where(squirrel.Eq{"id": []string{orphanArtist.ID, sharedArtist.ID}}))
+					_, _ = raw.executeSQL(adminCtx, sqlb.Delete("artist").
+						Where(sqlb.Eq{"id": []string{orphanArtist.ID, sharedArtist.ID}}))
 				}
 			})
 

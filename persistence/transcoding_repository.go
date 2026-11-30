@@ -3,8 +3,8 @@ package persistence
 import (
 	"context"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/pocketbase/dbx"
 )
@@ -16,6 +16,7 @@ type transcodingRepository struct {
 func NewTranscodingRepository(db dbx.Builder) model.TranscodingRepository {
 	r := &transcodingRepository{}
 	r.db = db
+	r.tableName = "transcoding"
 	r.registerModel(&model.Transcoding{}, nil)
 	return r
 }

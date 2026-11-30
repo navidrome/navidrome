@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/str"
@@ -17,8 +17,8 @@ type likeSearch struct {
 	filter Sqlizer
 }
 
-func (s *likeSearch) ToSql() (string, []any, error) {
-	return s.filter.ToSql()
+func (s *likeSearch) ToSQL() (SQL, []any, error) {
+	return s.filter.ToSQL()
 }
 
 func (s *likeSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuilder, dest any, cfg searchConfig, options model.QueryOptions) error {
@@ -29,7 +29,7 @@ func (s *likeSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuil
 
 // newLegacySearch creates a LIKE search against the full_text column.
 // Returns nil when the query produces no searchable tokens.
-func newLegacySearch(tableName, query string) searchStrategy {
+func newLegacySearch(tableName SQL, query string) searchStrategy {
 	filter := legacySearchExpr(tableName, query)
 	if filter == nil {
 		return nil
@@ -40,7 +40,7 @@ func newLegacySearch(tableName, query string) searchStrategy {
 // newLikeSearch creates a LIKE search against core entity columns (CJK, punctuation fallback).
 // No minimum length is enforced, since single CJK characters are meaningful words.
 // Returns nil when the query produces no searchable tokens.
-func newLikeSearch(tableName, query string) searchStrategy {
+func newLikeSearch(tableName SQL, query string) searchStrategy {
 	filter := likeSearchExpr(tableName, query)
 	if filter == nil {
 		return nil
@@ -50,7 +50,7 @@ func newLikeSearch(tableName, query string) searchStrategy {
 
 // legacySearchExpr generates LIKE-based search filters against the full_text column.
 // This is the original search implementation, used when Search.Backend="legacy".
-func legacySearchExpr(tableName string, s string) Sqlizer {
+func legacySearchExpr(tableName SQL, s string) Sqlizer {
 	q := str.SanitizeStrings(s)
 	if q == "" {
 		log.Trace("Search using legacy backend, query is empty", "table", tableName)
@@ -72,7 +72,7 @@ func legacySearchExpr(tableName string, s string) Sqlizer {
 // likeSearchColumns defines the core columns to search with LIKE queries.
 // These are the primary user-visible fields for each entity type.
 // Used as a fallback when FTS5 cannot handle the query (e.g., CJK text, punctuation-only input).
-var likeSearchColumns = map[string][]string{
+var likeSearchColumns = map[SQL][]SQL{
 	"media_file": {"title", "album", "artist", "album_artist"},
 	"album":      {"name", "album_artist"},
 	"artist":     {"name"},
@@ -82,7 +82,7 @@ var likeSearchColumns = map[string][]string{
 // Each word in the query must match at least one column (AND between words),
 // and each word can match any column (OR within a word).
 // Used as a fallback when FTS5 cannot handle the query (e.g., CJK text, punctuation-only input).
-func likeSearchExpr(tableName string, s string) Sqlizer {
+func likeSearchExpr(tableName SQL, s string) Sqlizer {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		log.Trace("Search using LIKE backend, query is empty", "table", tableName)

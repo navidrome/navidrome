@@ -3,7 +3,7 @@ package agents
 import (
 	"context"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -28,11 +28,11 @@ func (p *localAgent) GetArtistTopSongs(ctx context.Context, id, artistName, mbid
 		Sort:  "playCount",
 		Order: "desc",
 		Max:   count,
-		Filters: squirrel.And{
-			squirrel.Eq{"artist_id": id},
-			squirrel.Or{
-				squirrel.Eq{"starred": true},
-				squirrel.Eq{"rating": 5},
+		Filters: sqlb.And{
+			sqlb.Eq{"artist_id": id},
+			sqlb.Or{
+				sqlb.Eq{"starred": true},
+				sqlb.Eq{"rating": 5},
 			},
 		},
 	})
@@ -54,9 +54,9 @@ func (p *localAgent) GetSimilarSongsByTrack(ctx context.Context, id, name, artis
 	}
 	// Ask for extra so we can drop the seed itself and still fill the count.
 	candidates, err := p.ds.MediaFile().GetRandom(ctx, model.QueryOptions{
-		Filters: squirrel.And{
+		Filters: sqlb.And{
 			persistence.SongGenres.ByID(genreIDs),
-			squirrel.Eq{"missing": false},
+			sqlb.Eq{"missing": false},
 		},
 		Max: count + 1,
 	})

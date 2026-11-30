@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
@@ -37,6 +37,7 @@ func ClearLibraryPathCache() {
 func NewLibraryRepository(db dbx.Builder) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
+	r.tableName = "library"
 	r.registerModel(&model.Library{}, nil)
 	return r
 }
@@ -97,7 +98,7 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 		err = r.db.Model(l).Insert()
 	} else {
 		// Try to update first
-		cols := selectUpdateColumns(map[string]any{
+		cols := selectUpdateColumns(map[SQL]any{
 			"name":              l.Name,
 			"path":              l.Path,
 			"remote_path":       l.RemotePath,
