@@ -155,9 +155,12 @@ func (r *libraryRepository) StoreMusicFolder(ctx context.Context) error {
 	err := r.queryOne(ctx, r.newSelect(ctx).Columns("id", "name").Where(Eq{"path": folder}), &owner)
 	switch {
 	case err == nil:
-		log.Error(ctx, "MusicFolder is already used by another library. Not changing the default library path",
-			"musicFolder", folder, "library", owner.Name, "libraryID", owner.ID)
-		return nil
+		defaultLib, err := r.Get(ctx, model.DefaultLibraryID)
+		if err != nil {
+			return err
+		}
+		return fmt.Errorf("the configured MusicFolder %q is already used by library %q (id %d): set MusicFolder back to %q, or change or remove library %q",
+			folder, owner.Name, owner.ID, defaultLib.Path, owner.Name)
 	case !errors.Is(err, model.ErrNotFound):
 		return err
 	}
