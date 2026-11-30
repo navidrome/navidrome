@@ -1,6 +1,6 @@
 // Package sqltext keeps runtime text out of SQL. SQL text is typed as sqlb.SQL, and this
-// analyzer closes the two ways around that type: converting a runtime string to sqlb.SQL, and
-// handing a computed string straight to a query method of database/sql or dbx.
+// analyzer closes the ways around that type: converting a runtime string to sqlb.SQL, handing a
+// computed string straight to a query method of database/sql or dbx, and building SQL with dbx.
 package sqltext
 
 import (
@@ -14,11 +14,30 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-const sqlbPath = "github.com/navidrome/navidrome/db/sqlb"
+const (
+	sqlbPath = "github.com/navidrome/navidrome/db/sqlb"
+	dbxPath  = "github.com/pocketbase/dbx"
+)
+
+// dbxBuilders are the dbx functions, methods and types that build SQL. dbx still runs queries.
+var dbxBuilders = map[string]bool{}
+
+func init() {
+	for name := range strings.FieldsSeq(`
+		Select Model Insert Upsert Update Delete QueryBuilder GeneratePlaceholder
+		Quote QuoteSimpleTableName QuoteSimpleColumnName
+		CreateTable CreateIndex CreateUniqueIndex DropTable DropIndex TruncateTable RenameTable
+		AddColumn AlterColumn DropColumn RenameColumn
+		AddForeignKey DropForeignKey AddPrimaryKey DropPrimaryKey
+		NewExp HashExp Not And Or In NotIn Like NotLike OrLike OrNotLike
+		Exists NotExists Between NotBetween Enclose NewSelectQuery NewModelQuery`) {
+		dbxBuilders[name] = true
+	}
+}
 
 var Analyzer = &analysis.Analyzer{
 	Name:     "sqltext",
-	Doc:      "reports conversions of non-constant strings to sqlb.SQL, and query methods called with SQL text that is neither a constant nor a sqlb.SQL",
+	Doc:      "reports conversions of non-constant strings to sqlb.SQL, query methods called with SQL text that is neither a constant nor a sqlb.SQL, and SQL built with dbx",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -46,6 +65,11 @@ func init() {
 func run(pass *analysis.Pass) (any, error) {
 	if pass.Pkg.Path() == sqlbPath {
 		return nil, nil
+	}
+	for id, obj := range pass.TypesInfo.Uses {
+		if obj.Pkg() != nil && obj.Pkg().Path() == dbxPath && dbxBuilders[obj.Name()] {
+			pass.Reportf(id.Pos(), "build SQL with sqlb, not dbx's %s", obj.Name())
+		}
 	}
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 	insp.Preorder([]ast.Node{(*ast.CallExpr)(nil)}, func(n ast.Node) {

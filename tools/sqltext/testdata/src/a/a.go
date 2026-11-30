@@ -34,3 +34,12 @@ func queries(ctx context.Context, db *sql.DB, tx *sql.Tx, conn *sql.Conn, b dbx.
 	_ = tx.QueryRowContext(ctx, string(q))
 	_, _ = conn.ExecContext(ctx, "ANALYZE "+raw) // want `pass sql.Conn.ExecContext SQL text`
 }
+
+func dbxBuilding(b dbx.Builder, id string, v any) {
+	_ = b.NewQuery("select 1").Execute()
+	_ = dbx.Params{"id": id}
+	_ = b.Select("id")           // want `build SQL with sqlb, not dbx's Select`
+	_ = b.Model(v).Insert()      // want `build SQL with sqlb, not dbx's Model` `build SQL with sqlb, not dbx's Insert`
+	_ = dbx.HashExp{"id": id}    // want `build SQL with sqlb, not dbx's HashExp`
+	_ = dbx.NewExp("id = {:id}") // want `build SQL with sqlb, not dbx's NewExp`
+}

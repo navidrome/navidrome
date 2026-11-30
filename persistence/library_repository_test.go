@@ -54,6 +54,26 @@ var _ = Describe("LibraryRepository", func() {
 			})
 		})
 
+		It("inserts every field of a new library", func() {
+			scanned := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			lib := &model.Library{
+				Name: "All Fields", Path: "/music/all", RemotePath: "/remote/all",
+				LastScanAt: scanned, LastScanStartedAt: scanned, FullScanInProgress: true,
+				TotalSongs: 1, TotalAlbums: 2, TotalArtists: 3, TotalFolders: 4, TotalFiles: 5,
+				TotalMissingFiles: 6, TotalSize: 7, TotalDuration: 8.5, DefaultNewUsers: true,
+				PIDAlbum: "album_pid", PIDTrack: "track_pid", ScannedPIDAlbum: "s_album", ScannedPIDTrack: "s_track",
+			}
+			Expect(repo.Put(ctx, lib)).To(Succeed())
+
+			saved, err := repo.Get(ctx, lib.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.LastScanAt).To(BeTemporally("==", scanned))
+			Expect(saved.LastScanStartedAt).To(BeTemporally("==", scanned))
+			saved.LastScanAt, saved.LastScanStartedAt = lib.LastScanAt, lib.LastScanStartedAt
+			saved.CreatedAt, saved.UpdatedAt = lib.CreatedAt, lib.UpdatedAt
+			Expect(*saved).To(Equal(*lib))
+		})
+
 		Context("when colsToUpdate is specified", func() {
 			It("only writes the requested columns", func() {
 				lib := &model.Library{

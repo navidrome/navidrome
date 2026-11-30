@@ -5,10 +5,9 @@ import (
 	"database/sql"
 
 	_ "github.com/mattn/go-sqlite3"
+	"github.com/navidrome/navidrome/db/sqlb"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-
-	"github.com/navidrome/navidrome/db/sqlb"
 )
 
 var _ = Describe("migrateDB", func() {
