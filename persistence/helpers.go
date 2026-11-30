@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,8 +69,15 @@ func NotExists(subTable string, cond squirrel.Sqlizer) existsCond {
 	return existsCond{subTable: subTable, cond: cond, not: true}
 }
 
+// ExistsInJSONTree matches rows with an entry under column's "$.<key>" path that satisfies cond.
+// The path is bound as an argument, so key never becomes SQL text.
+func ExistsInJSONTree(column, key string, cond squirrel.Sqlizer) existsCond {
+	return existsCond{subTable: "json_tree(" + column + ", ?)", subArgs: []any{"$." + key}, cond: cond}
+}
+
 type existsCond struct {
 	subTable string
+	subArgs  []any
 	cond     squirrel.Sqlizer
 	not      bool
 }
@@ -77,6 +85,9 @@ type existsCond struct {
 func (e existsCond) ToSql() (string, []any, error) {
 	sql, args, err := e.cond.ToSql()
 	sql = fmt.Sprintf("exists (select 1 from %s where %s)", e.subTable, sql)
+	if len(e.subArgs) > 0 {
+		args = append(slices.Clone(e.subArgs), args...)
+	}
 	if e.not {
 		sql = "not " + sql
 	}

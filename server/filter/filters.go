@@ -205,7 +205,7 @@ func ArtistsByGenreID(genreIds []string) Sqlizer {
 // tagIDFilter builds an EXISTS over the given tag role's entries in the tags JSON, matching each
 // entry against cond (its name via Like, or its tag id via Eq/IN).
 func tagIDFilter(tagName string, cond Sqlizer) Sqlizer {
-	return persistence.Exists(`json_tree(tags, "$.`+tagName+`")`, And{NotEq{"atom": nil}, cond})
+	return persistence.ExistsInJSONTree("tags", tagName, And{NotEq{"atom": nil}, cond})
 }
 
 // ByStudioID matches items (albums or songs) whose record-label tag id is in ids.
