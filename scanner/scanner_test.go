@@ -657,6 +657,18 @@ var _ = Describe("Scanner", func() {
 			Expect(mf.Title).To(Equal("Eleanor Rigby (remix)"))
 		})
 
+		It("updates the size of a file that grew without changing its modtime", func() {
+			// A file indexed while still being copied, then completed by a copy that
+			// preserves the source mtime (rsync -a, cp -p)
+			origModTime := fsys.MapFS["The Beatles/Revolver/01 - Taxman.mp3"].ModTime
+			fsys.UpdateTags("The Beatles/Revolver/01 - Taxman.mp3", _t{"comment": "rest of the file"}, origModTime)
+			newSize := int64(len(fsys.MapFS["The Beatles/Revolver/01 - Taxman.mp3"].Data))
+
+			Expect(runScanner(ctx, false)).To(Succeed())
+			mf, _ := findByPath("The Beatles/Revolver/01 - Taxman.mp3")
+			Expect(mf.Size).To(Equal(newSize))
+		})
+
 		It("upgrades file with same format in the library", func() {
 			fsys.Add("The Beatles/Revolver/01 - Taxman.mp3", revolver(track(1, "Taxman", _t{"bitrate": 640})))
 
@@ -1291,11 +1303,11 @@ var _ = Describe("Scanner", func() {
 			})
 
 			It("should not rescan unchanged folders during quick scan", func() {
-				// Update a tag without changing the folder hash by preserving the original modtime.
+				// Update a tag without changing the folder hash by preserving the original modtime and size.
 				// This simulates editing tags in a file (e.g., with a tag editor) without modifying its timestamp.
 				// In a quick scan, this should NOT be detected because the folder hash remains unchanged.
 				origModTime := fsys.MapFS["The Beatles/Help!/01 - Help!.mp3"].ModTime
-				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"comment": "should not appear"}, origModTime)
+				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"title": "Help?"}, origModTime)
 
 				// Do a quick scan - unchanged folders should be skipped
 				Expect(runScanner(ctx, false)).To(Succeed())
@@ -1306,7 +1318,7 @@ var _ = Describe("Scanner", func() {
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mfs).To(HaveLen(1))
-				Expect(mfs[0].Comment).To(BeEmpty())
+				Expect(mfs[0].Title).To(Equal("Help!"))
 			})
 		})
 	})

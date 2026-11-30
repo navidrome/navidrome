@@ -262,7 +262,9 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 				p.state.sendWarning(fmt.Sprintf("Error getting file info for %s/%s: %v", entry.path, af.Name(), err))
 				return entry, nil
 			}
-			if info.ModTime().After(dbTrack.UpdatedAt) || dbTrack.Missing {
+			// A size mismatch catches a file indexed while it was still being copied,
+			// when the copy preserves the source mtime (rsync -a, cp -p)
+			if info.ModTime().After(dbTrack.UpdatedAt) || info.Size() != dbTrack.Size || dbTrack.Missing {
 				filesToImport[fullPath] = dbTrack
 			}
 		}
