@@ -862,6 +862,403 @@ var _ = Describe("phaseMissingTracks", func() {
 				Expect(phase.totalMatched.Load()).To(Equal(uint32(0)))
 				Expect(state.changesDetected.Load()).To(BeFalse())
 			})
+
+			It("should skip cross-library move detection when Scanner.DetectCrossLibraryMoves is false", func() {
+				conf.Update(func(c *conf.Options) { c.Scanner.DetectCrossLibraryMoves = false })
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingTrack := model.MediaFile{
+					ID:                "missing-disabled",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-disabled-123",
+					Title:             "Disabled Track",
+					Size:              1000,
+					Suffix:            "mp3",
+					Path:              "/lib1/disabled.mp3",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				candidateTrack := model.MediaFile{
+					ID:                "candidate-disabled",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-disabled-123",
+					Title:             "Disabled Track",
+					Size:              1000,
+					Suffix:            "mp3",
+					Path:              "/lib2/disabled.mp3",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+
+				putTracks(&missingTrack, &candidateTrack)
+
+				in := &missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missingTrack},
+				}
+
+				result, err := phase.processCrossLibraryMoves(in)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(result).To(Equal(in))
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(0)))
+				Expect(state.changesDetected.Load()).To(BeFalse())
+
+				// Both tracks should remain untouched
+				stillMissing, err := ds.MediaFile().Get(ctx, "missing-disabled")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stillMissing.LibraryID).To(Equal(1))
+				Expect(stillMissing.Missing).To(BeTrue())
+
+				stillPresent, err := ds.MediaFile().Get(ctx, "candidate-disabled")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stillPresent.LibraryID).To(Equal(2))
+				Expect(stillPresent.Path).To(Equal("/lib2/disabled.mp3"))
+			})
+
+			It("should not overwrite a cross-library candidate that already has user history", func() {
+				otherUser := model.User{ID: "user-b", UserName: "userb"}
+				Expect(ds.User().Put(ctx, &otherUser)).To(Succeed())
+				// Grant access to both libraries so sharedLibraryUserFilter permits the pair and noUserHistoryFilter is tested.
+				Expect(ds.User().SetUserLibraries(ctx, otherUser.ID, []int{1, 2})).To(Succeed())
+				userBCtx := request.WithUser(GinkgoT().Context(), otherUser)
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingTrack := model.MediaFile{
+					ID:                "missing-hist",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-hist-123",
+					Title:             "Shared Song",
+					Size:              1000,
+					Suffix:            "mp3",
+					Path:              "/lib1/shared.mp3",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				userBTrack := model.MediaFile{
+					ID:                "userb-track",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-hist-123",
+					Title:             "Shared Song",
+					Size:              1000,
+					Suffix:            "mp3",
+					Path:              "/lib2/shared.mp3",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+
+				putTracks(&missingTrack, &userBTrack)
+				Expect(ds.MediaFile().SetRating(userBCtx, 5, userBTrack.ID)).To(Succeed())
+				Expect(ds.Scrobble().RecordScrobble(userBCtx, userBTrack.ID, time.Now())).To(Succeed())
+
+				in := &missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missingTrack},
+				}
+
+				result, err := phase.processCrossLibraryMoves(in)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(result).To(Equal(in))
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(0)))
+				Expect(state.changesDetected.Load()).To(BeFalse())
+
+				// User B's track and its rating/scrobble must remain intact
+				preserved, err := ds.MediaFile().Get(ctx, userBTrack.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(preserved.LibraryID).To(Equal(2))
+				Expect(preserved.AverageRating).To(Equal(5.0))
+
+				scrobbles, err := ds.Scrobble().GetAll(userBCtx)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(scrobbles).To(HaveLen(1))
+				Expect(scrobbles[0].MediaFileID).To(Equal(userBTrack.ID))
+			})
+
+			It("should not match untouched tracks across disjoint non-admin libraries", func() {
+				alice := model.User{ID: "alice", UserName: "alice"}
+				bob := model.User{ID: "bob", UserName: "bob"}
+				Expect(ds.User().Put(ctx, &alice)).To(Succeed())
+				Expect(ds.User().Put(ctx, &bob)).To(Succeed())
+				Expect(ds.User().SetUserLibraries(ctx, alice.ID, []int{2})).To(Succeed())
+				Expect(ds.User().SetUserLibraries(ctx, bob.ID, []int{3})).To(Succeed())
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingMBZ := model.MediaFile{
+					ID:                "alice-mbz",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-disjoint-1",
+					Title:             "Disjoint MBZ Song",
+					Size:              1500,
+					Suffix:            "flac",
+					Path:              "/lib2/disjoint-mbz.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				bobMBZ := model.MediaFile{
+					ID:                "bob-mbz",
+					LibraryID:         3,
+					MbzReleaseTrackID: "mbz-disjoint-1",
+					Title:             "Disjoint MBZ Song",
+					Size:              1500,
+					Suffix:            "flac",
+					Path:              "/lib3/disjoint-mbz.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+				missingProps := model.MediaFile{
+					ID:          "alice-props",
+					LibraryID:   2,
+					Title:       "Disjoint Props Song",
+					Album:       "Disjoint Album",
+					Size:        2500,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 1,
+					Path:        "/lib2/disjoint-props.flac",
+					Missing:     true,
+					CreatedAt:   scanStartTime.Add(-30 * time.Minute),
+				}
+				bobProps := model.MediaFile{
+					ID:          "bob-props",
+					LibraryID:   3,
+					Title:       "Disjoint Props Song",
+					Album:       "Disjoint Album",
+					Size:        2500,
+					Suffix:      "flac",
+					DiscNumber:  1,
+					TrackNumber: 1,
+					Path:        "/lib3/disjoint-props.flac",
+					Missing:     false,
+					CreatedAt:   scanStartTime.Add(-10 * time.Minute),
+				}
+
+				putTracks(&missingMBZ, &bobMBZ, &missingProps, &bobProps)
+
+				in := &missingTracks{
+					lib:     model.Library{ID: 2, Name: "Library 2"},
+					missing: []model.MediaFile{missingMBZ, missingProps},
+				}
+
+				result, err := phase.processCrossLibraryMoves(in)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(result).To(Equal(in))
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(0)))
+				Expect(state.changesDetected.Load()).To(BeFalse())
+
+				// Bob's untouched copies must retain their original IDs and library
+				for _, id := range []string{bobMBZ.ID, bobProps.ID} {
+					kept, err := ds.MediaFile().Get(ctx, id)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(kept.LibraryID).To(Equal(3))
+					Expect(kept.Missing).To(BeFalse())
+				}
+				// Alice's missing tracks must remain missing in Library 2
+				for _, id := range []string{missingMBZ.ID, missingProps.ID} {
+					stillMissing, err := ds.MediaFile().Get(ctx, id)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(stillMissing.LibraryID).To(Equal(2))
+					Expect(stillMissing.Missing).To(BeTrue())
+				}
+			})
+
+			It("should not match tracks between an admin-only library and a non-admin library in either direction", func() {
+				bob := model.User{ID: "bob-dir", UserName: "bobdir"}
+				Expect(ds.User().Put(ctx, &bob)).To(Succeed())
+				// Library 2 has 0 non-admin users (admin-only); Library 3 has Bob
+				Expect(ds.User().SetUserLibraries(ctx, bob.ID, []int{3})).To(Succeed())
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingAdminLib := model.MediaFile{
+					ID:                "admin-lib-missing",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-dir-1",
+					Title:             "Admin To Bob Song",
+					Size:              1100,
+					Suffix:            "mp3",
+					Path:              "/lib2/dir1.mp3",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				bobLibTrack := model.MediaFile{
+					ID:                "bob-lib-track",
+					LibraryID:         3,
+					MbzReleaseTrackID: "mbz-dir-1",
+					Title:             "Admin To Bob Song",
+					Size:              1100,
+					Suffix:            "mp3",
+					Path:              "/lib3/dir1.mp3",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+				missingBobLib := model.MediaFile{
+					ID:                "bob-lib-missing",
+					LibraryID:         3,
+					MbzReleaseTrackID: "mbz-dir-2",
+					Title:             "Bob To Admin Song",
+					Size:              1200,
+					Suffix:            "mp3",
+					Path:              "/lib3/dir2.mp3",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				adminLibTrack := model.MediaFile{
+					ID:                "admin-lib-track",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-dir-2",
+					Title:             "Bob To Admin Song",
+					Size:              1200,
+					Suffix:            "mp3",
+					Path:              "/lib2/dir2.mp3",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+
+				putTracks(&missingAdminLib, &bobLibTrack, &missingBobLib, &adminLibTrack)
+
+				// Direction 1: missing in admin-only Library 2 -> candidate in Bob's Library 3
+				_, err := phase.processCrossLibraryMoves(&missingTracks{
+					lib:     model.Library{ID: 2, Name: "Library 2"},
+					missing: []model.MediaFile{missingAdminLib},
+				})
+				Expect(err).ToNot(HaveOccurred())
+
+				// Direction 2: missing in Bob's Library 3 -> candidate in admin-only Library 2
+				_, err = phase.processCrossLibraryMoves(&missingTracks{
+					lib:     model.Library{ID: 3, Name: "Library 3"},
+					missing: []model.MediaFile{missingBobLib},
+				})
+				Expect(err).ToNot(HaveOccurred())
+
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(0)))
+				Expect(state.changesDetected.Load()).To(BeFalse())
+
+				keptBob, err := ds.MediaFile().Get(ctx, bobLibTrack.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(keptBob.LibraryID).To(Equal(3))
+
+				keptAdmin, err := ds.MediaFile().Get(ctx, adminLibTrack.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(keptAdmin.LibraryID).To(Equal(2))
+			})
+
+			It("should match cross-library moves when a non-admin user has access to both libraries", func() {
+				alice := model.User{ID: "alice-shared", UserName: "aliceshared"}
+				bob := model.User{ID: "bob-isolated", UserName: "bobisolated"}
+				Expect(ds.User().Put(ctx, &alice)).To(Succeed())
+				Expect(ds.User().Put(ctx, &bob)).To(Succeed())
+				Expect(ds.User().SetUserLibraries(ctx, alice.ID, []int{1, 2})).To(Succeed())
+				Expect(ds.User().SetUserLibraries(ctx, bob.ID, []int{3})).To(Succeed())
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingTrack := model.MediaFile{
+					ID:                "alice-shared-missing",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-shared-user-1",
+					Title:             "Shared User Move",
+					Size:              1800,
+					Suffix:            "flac",
+					Path:              "/lib1/shared-move.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				movedToLib2 := model.MediaFile{
+					ID:                "alice-lib2-copy",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-shared-user-1",
+					Title:             "Shared User Move",
+					Size:              1800,
+					Suffix:            "flac",
+					Path:              "/lib2/shared-move.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+				// Even with a newer copy in Bob's isolated Library 3, only Alice's Library 2 matches
+				bobLib3Copy := model.MediaFile{
+					ID:                "bob-lib3-copy",
+					LibraryID:         3,
+					MbzReleaseTrackID: "mbz-shared-user-1",
+					Title:             "Shared User Move",
+					Size:              1800,
+					Suffix:            "flac",
+					Path:              "/lib3/shared-move.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-5 * time.Minute),
+				}
+
+				putTracks(&missingTrack, &movedToLib2, &bobLib3Copy)
+
+				in := &missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missingTrack},
+				}
+
+				result, err := phase.processCrossLibraryMoves(in)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(result).To(Equal(in))
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(1)))
+				Expect(state.changesDetected.Load()).To(BeTrue())
+
+				moved, err := ds.MediaFile().Get(ctx, missingTrack.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(moved.LibraryID).To(Equal(2))
+				Expect(moved.Path).To(Equal("/lib2/shared-move.flac"))
+				Expect(moved.Missing).To(BeFalse())
+
+				// Bob's copy in Library 3 must remain completely untouched
+				bobKept, err := ds.MediaFile().Get(ctx, bobLib3Copy.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(bobKept.LibraryID).To(Equal(3))
+				Expect(bobKept.Path).To(Equal("/lib3/shared-move.flac"))
+			})
+
+			It("should match cross-library moves between two admin-only libraries even when another library has a non-admin user", func() {
+				bob := model.User{ID: "bob-other-lib", UserName: "bobotherlib"}
+				Expect(ds.User().Put(ctx, &bob)).To(Succeed())
+				// Only Library 3 has a non-admin user; Libraries 1 and 2 have zero non-admin users
+				Expect(ds.User().SetUserLibraries(ctx, bob.ID, []int{3})).To(Succeed())
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missingTrack := model.MediaFile{
+					ID:                "admin-multi-missing",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-admin-multi-1",
+					Title:             "Admin Multi Move",
+					Size:              1900,
+					Suffix:            "flac",
+					Path:              "/lib1/admin-multi.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				movedToLib2 := model.MediaFile{
+					ID:                "admin-multi-lib2",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-admin-multi-1",
+					Title:             "Admin Multi Move",
+					Size:              1900,
+					Suffix:            "flac",
+					Path:              "/lib2/admin-multi.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+
+				putTracks(&missingTrack, &movedToLib2)
+
+				in := &missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missingTrack},
+				}
+
+				result, err := phase.processCrossLibraryMoves(in)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(result).To(Equal(in))
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(1)))
+				Expect(state.changesDetected.Load()).To(BeTrue())
+
+				moved, err := ds.MediaFile().Get(ctx, missingTrack.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(moved.LibraryID).To(Equal(2))
+				Expect(moved.Path).To(Equal("/lib2/admin-multi.flac"))
+				Expect(moved.Missing).To(BeFalse())
+			})
 		}) // End of Context "with multiple libraries"
 	})
 

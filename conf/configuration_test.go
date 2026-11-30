@@ -76,6 +76,19 @@ var _ = Describe("Configuration", func() {
 		})
 	})
 
+	Describe("Scanner.DetectCrossLibraryMoves", func() {
+		It("is enabled by default", func() {
+			conf.Load(true)
+			Expect(conf.Server().Scanner.DetectCrossLibraryMoves).To(BeTrue())
+		})
+
+		It("can be disabled", func() {
+			viper.Set("scanner.detectcrosslibrarymoves", false)
+			conf.Load(true)
+			Expect(conf.Server().Scanner.DetectCrossLibraryMoves).To(BeFalse())
+		})
+	})
+
 	Describe("ValidateURL", func() {
 		It("accepts a valid http URL", func() {
 			fn := conf.ValidateURL("TestOption", "http://example.com/path")

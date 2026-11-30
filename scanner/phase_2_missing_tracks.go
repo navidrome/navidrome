@@ -198,6 +198,12 @@ func (p *phaseMissingTracks) processCrossLibraryMoves(in *missingTracks) (*missi
 		return nil, nil
 	}
 
+	// Skip cross-library move detection when disabled in configuration
+	if !conf.Server().Scanner.DetectCrossLibraryMoves {
+		log.Debug(p.ctx, "Scanner: Skipping cross-library move detection (disabled in config)")
+		return in, nil
+	}
+
 	// Skip cross-library move detection when only one library is configured
 	// since there are no other libraries to search in.
 	if p.state.totalLibraryCount == 1 {
