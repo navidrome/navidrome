@@ -532,7 +532,7 @@ func (r *mediaFileRepository) GetIDsWithUserHistory(ctx context.Context) (map[st
 				Eq{"starred": true},
 			},
 		}).
-		Suffix("UNION SELECT media_file_id FROM playlist_tracks").
+		Suffix("UNION SELECT pt.media_file_id FROM playlist_tracks pt JOIN playlist p ON p.id = pt.playlist_id WHERE p.rules IS NULL OR p.rules = ''").
 		Suffix("UNION SELECT media_file_id FROM scrobbles").
 		Suffix("UNION SELECT media_file_id FROM scrobble_buffer").
 		Suffix("UNION SELECT item_id FROM "+bookmarkTable+" WHERE item_type = ?", "media_file")

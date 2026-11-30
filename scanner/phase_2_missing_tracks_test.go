@@ -1579,6 +1579,77 @@ var _ = Describe("phaseMissingTracks", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(stillMissing.Missing).To(BeTrue())
 			})
+
+			It("should short-circuit further cross-library lookups after user history lookup fails", func() {
+				spy := &historySpy{err: errors.New("history query failed")}
+				withStub(spy.repos())
+
+				scanStartTime := time.Now().Add(-1 * time.Hour)
+				missing1 := model.MediaFile{
+					ID:                "shortcircuit-missing-1",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-shortcircuit-1",
+					Title:             "Short Circuit Song 1",
+					Size:              1900,
+					Suffix:            "flac",
+					Path:              "/lib1/sc1.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				cand1 := model.MediaFile{
+					ID:                "shortcircuit-cand-1",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-shortcircuit-1",
+					Title:             "Short Circuit Song 1",
+					Size:              1900,
+					Suffix:            "flac",
+					Path:              "/lib2/sc1.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+				missing2 := model.MediaFile{
+					ID:                "shortcircuit-missing-2",
+					LibraryID:         1,
+					MbzReleaseTrackID: "mbz-shortcircuit-2",
+					Title:             "Short Circuit Song 2",
+					Size:              2000,
+					Suffix:            "flac",
+					Path:              "/lib1/sc2.flac",
+					Missing:           true,
+					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
+				}
+				cand2 := model.MediaFile{
+					ID:                "shortcircuit-cand-2",
+					LibraryID:         2,
+					MbzReleaseTrackID: "mbz-shortcircuit-2",
+					Title:             "Short Circuit Song 2",
+					Size:              2000,
+					Suffix:            "flac",
+					Path:              "/lib2/sc2.flac",
+					Missing:           false,
+					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
+				}
+				putTracks(&missing1, &cand1, &missing2, &cand2)
+
+				_, err := phase.processCrossLibraryMoves(&missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missing1, missing2},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(phase.totalMatched.Load()).To(Equal(uint32(0)))
+				Expect(spy.calls.Load()).To(Equal(int32(1)))
+				Expect(spy.mbzCalls.Load()).To(Equal(int32(1)))
+				Expect(spy.propsCalls.Load()).To(Equal(int32(0)))
+
+				// Subsequent batches also skip candidate queries once history loading failed
+				_, err = phase.processCrossLibraryMoves(&missingTracks{
+					lib:     model.Library{ID: 1, Name: "Library 1"},
+					missing: []model.MediaFile{missing2},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(spy.mbzCalls.Load()).To(Equal(int32(1)))
+				Expect(spy.propsCalls.Load()).To(Equal(int32(0)))
+			})
 		}) // End of Context "with multiple libraries"
 	})
 
@@ -1837,10 +1908,12 @@ func (r *failingMediaFileRepo) FindRecentFilesByProperties(context.Context, mode
 	return nil, r.err
 }
 
-// historySpy counts GetIDsWithUserHistory calls and can inject an error.
+// historySpy counts user-history and candidate lookup calls and can inject an error.
 type historySpy struct {
-	calls atomic.Int32
-	err   error
+	calls      atomic.Int32
+	mbzCalls   atomic.Int32
+	propsCalls atomic.Int32
+	err        error
 }
 
 func (s *historySpy) repos() persistencetest.Repos {
@@ -1860,6 +1933,16 @@ func (r *historySpyRepo) GetIDsWithUserHistory(ctx context.Context) (map[string]
 		return nil, r.spy.err
 	}
 	return r.MediaFileRepository.GetIDsWithUserHistory(ctx)
+}
+
+func (r *historySpyRepo) FindRecentFilesByMBZTrackID(ctx context.Context, missing model.MediaFile, since time.Time) (model.MediaFiles, error) {
+	r.spy.mbzCalls.Add(1)
+	return r.MediaFileRepository.FindRecentFilesByMBZTrackID(ctx, missing, since)
+}
+
+func (r *historySpyRepo) FindRecentFilesByProperties(ctx context.Context, missing model.MediaFile, since time.Time) (model.MediaFiles, error) {
+	r.spy.propsCalls.Add(1)
+	return r.MediaFileRepository.FindRecentFilesByProperties(ctx, missing, since)
 }
 
 // albumSpy records album annotation reassignments and attribute copies (from -> to), and can fail them.

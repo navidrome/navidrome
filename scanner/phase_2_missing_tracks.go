@@ -42,6 +42,7 @@ type phaseMissingTracks struct {
 	historyOnce               sync.Once
 	historyIDs                map[string]struct{}
 	historyErr                error
+	historyFailed             atomic.Bool
 }
 
 func createPhaseMissingTracks(ctx context.Context, state *scanState, ds model.DataStore) *phaseMissingTracks {
@@ -213,9 +214,16 @@ func (p *phaseMissingTracks) processCrossLibraryMoves(in *missingTracks) (*missi
 		return in, nil
 	}
 
+	if p.historyFailed.Load() {
+		return in, nil
+	}
+
 	log.Debug(p.ctx, "Scanner: Processing cross-library moves", "pid", in.pid, "missing", len(in.missing), "lib", in.lib.Name)
 
 	for _, missing := range in.missing {
+		if p.historyFailed.Load() {
+			break
+		}
 		found, err := p.findCrossLibraryMatch(missing)
 		if err != nil {
 			log.Error(p.ctx, "Scanner: Error searching for cross-library matches", "missing", missing.Path, "lib", in.lib.Name, err)
@@ -245,10 +253,11 @@ func (p *phaseMissingTracks) filterCandidatesWithoutHistory(matches model.MediaF
 	p.historyOnce.Do(func() {
 		p.historyIDs, p.historyErr = p.ds.MediaFile().GetIDsWithUserHistory(p.ctx)
 		if p.historyErr != nil {
+			p.historyFailed.Store(true)
 			log.Warn(p.ctx, "Scanner: Error loading media file user history, skipping cross-library candidates", p.historyErr)
 		}
 	})
-	if p.historyErr != nil {
+	if p.historyFailed.Load() {
 		return nil
 	}
 	filtered := make(model.MediaFiles, 0, len(matches))
@@ -262,6 +271,9 @@ func (p *phaseMissingTracks) filterCandidatesWithoutHistory(matches model.MediaF
 
 // findCrossLibraryMatch searches for a missing file in other libraries using two-tier matching
 func (p *phaseMissingTracks) findCrossLibraryMatch(missing model.MediaFile) (model.MediaFile, error) {
+	if p.historyFailed.Load() {
+		return model.MediaFile{}, nil
+	}
 	// First tier: Search by MusicBrainz Track ID if available
 	if missing.MbzReleaseTrackID != "" {
 		matches, err := p.ds.MediaFile().FindRecentFilesByMBZTrackID(p.ctx, missing, missing.CreatedAt)
@@ -269,6 +281,9 @@ func (p *phaseMissingTracks) findCrossLibraryMatch(missing model.MediaFile) (mod
 			log.Error(p.ctx, "Scanner: Error searching for recent files by MBZ Track ID", "mbzTrackID", missing.MbzReleaseTrackID, err)
 		} else {
 			matches = p.filterCandidatesWithoutHistory(matches)
+			if p.historyFailed.Load() {
+				return model.MediaFile{}, nil
+			}
 			// Apply the same matching logic as within-library matching
 			for _, match := range matches {
 				if missing.Equals(match) {
@@ -381,7 +396,7 @@ func (p *phaseMissingTracks) finalize(err error) error {
 		return err
 	}
 	// Check if we should purge missing items
-	if p.historyErr != nil {
+	if p.historyFailed.Load() {
 		log.Warn(p.ctx, "Scanner: Skipping purge of missing items after user history lookup error", p.historyErr)
 	} else if conf.Server().Scanner.PurgeMissing == consts.PurgeMissingAlways || (conf.Server().Scanner.PurgeMissing == consts.PurgeMissingFull && p.state.fullScan) {
 		if err = p.purgeMissing(); err != nil {

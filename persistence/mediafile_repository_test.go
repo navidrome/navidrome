@@ -1620,6 +1620,60 @@ var _ = Describe("MediaRepository", func() {
 			Expect(historyIDs).ToNot(HaveKey("uh-cleared-ann"))
 			Expect(historyIDs).ToNot(HaveKey("uh-non-mf-album"))
 		})
+
+		It("includes tracks from static playlists and excludes tracks only in smart playlists", func() {
+			adminCtx, otherLib, _ := restrictedFixture("user-hist-pls")
+			owner := createUserWithLibraries("user-hist-pls-owner", []int{otherLib.ID})
+			ur := NewUserRepository(GetDBXBuilder())
+			Expect(ur.Put(adminCtx, &owner)).To(Succeed())
+			Expect(ur.SetUserLibraries(adminCtx, owner.ID, []int{otherLib.ID})).To(Succeed())
+			DeferCleanup(func() { _ = ur.Delete(adminCtx, owner.ID) })
+
+			ownerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), owner)
+			pr := NewPlaylistRepository(GetDBXBuilder())
+
+			ids := []string{"uh-static-null", "uh-static-empty", "uh-smart-only"}
+			for _, id := range ids {
+				mf := model.MediaFile{ID: id, LibraryID: otherLib.ID, Path: id + ".flac", Title: id}
+				Expect(mr.Put(adminCtx, &mf)).To(Succeed())
+				DeferCleanup(func(id string) func() {
+					return func() { _ = mr.Delete(adminCtx, id) }
+				}(id))
+			}
+
+			staticNull := model.Playlist{Name: "Static Null Rules", OwnerID: owner.ID}
+			staticNull.AddMediaFilesByID([]string{"uh-static-null"})
+			Expect(pr.Put(ownerCtx, &staticNull)).To(Succeed())
+			DeferCleanup(func() { _ = pr.Delete(adminCtx, staticNull.ID) })
+
+			staticEmpty := model.Playlist{Name: "Static Empty Rules", OwnerID: owner.ID}
+			staticEmpty.AddMediaFilesByID([]string{"uh-static-empty"})
+			Expect(pr.Put(ownerCtx, &staticEmpty)).To(Succeed())
+			DeferCleanup(func() { _ = pr.Delete(adminCtx, staticEmpty.ID) })
+			_, err := mr.(*mediaFileRepository).executeSQL(adminCtx,
+				squirrel.Update("playlist").Set("rules", "").Where(squirrel.Eq{"id": staticEmpty.ID}))
+			Expect(err).ToNot(HaveOccurred())
+
+			smart := model.Playlist{
+				Name:    "Smart Only",
+				OwnerID: owner.ID,
+				Rules: &criteria.Criteria{
+					Expression: criteria.All{criteria.Is{"title": "uh-smart-only"}},
+				},
+			}
+			Expect(pr.Put(ownerCtx, &smart)).To(Succeed())
+			DeferCleanup(func() { _ = pr.Delete(adminCtx, smart.ID) })
+
+			materialized, err := pr.GetWithTracks(ownerCtx, smart.ID, true, false)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(materialized.Tracks).To(ContainElement(HaveField("MediaFileID", "uh-smart-only")))
+
+			historyIDs, err := mr.GetIDsWithUserHistory(adminCtx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(historyIDs).To(HaveKey("uh-static-null"))
+			Expect(historyIDs).To(HaveKey("uh-static-empty"))
+			Expect(historyIDs).ToNot(HaveKey("uh-smart-only"))
+		})
 	})
 
 	Describe("dbMediaFile.String", func() {
