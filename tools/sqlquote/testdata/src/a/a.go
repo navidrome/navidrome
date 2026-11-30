@@ -21,6 +21,9 @@ func concat(id, id2, role, col string, n int) {
 	_ = "x = 'it''s' AND " + col
 	_ = "x = '" + kind + "'"
 	_ = "a = ?" + id
+	_ = `json_tree(tags, "$.` + role + `")` // want `role is spliced`
+	_ = `"` + col + `" = 'x'`               // want `col is spliced`
+	_ = "x = 'say \"hi\"' AND " + col
 }
 
 func sprintf(key, table string, n int) {
@@ -28,5 +31,7 @@ func sprintf(key, table string, n int) {
 	_ = fmt.Sprintf("x = '%d' AND y = %d", n, n)           // want `n is spliced`
 	_ = fmt.Sprintf("%s LIKE '%%'", table)
 	_ = fmt.Sprintf("x = '%s'", kind)
-	_ = fmt.Sprintf("%*s = '%s'", n, table, key) // want `key is spliced`
+	_ = fmt.Sprintf("%*s = '%s'", n, table, key)    // want `key is spliced`
+	_ = fmt.Sprintf(`json_tree(tags, "$.%s")`, key) // want `key is spliced`
+	_ = fmt.Sprintf(`x = '"' AND %s = 1`, key)
 }

@@ -115,7 +115,7 @@ func RestoreFrom(ctx context.Context, path string) error {
 		}
 	}()
 	for _, table := range names {
-		// Table names come from sqlite_master, not user input.
+		//nolint:sqlquote // table names are identifiers from sqlite_master, not user input
 		for _, query := range []string{
 			`DELETE FROM main."` + table + `"`,
 			`INSERT INTO main."` + table + `" SELECT * FROM snapshot."` + table + `"`,

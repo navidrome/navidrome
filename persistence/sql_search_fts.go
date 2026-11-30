@@ -79,10 +79,10 @@ func processPunctuatedWords(input string, phrases []string) (string, []string) {
 		}
 		// Dotted abbreviations (R.E.M., U.K.) — all single letters separated by dots only
 		if isDottedAbbreviation(w, subTokens) {
-			phrases = append(phrases, fmt.Sprintf(`"%s"`, strings.Join(subTokens, " ")))
+			phrases = append(phrases, fmt.Sprintf(`"%s"`, strings.Join(subTokens, " "))) //nolint:sqlquote // FTS5 phrase, bound as the MATCH argument
 		} else {
 			// Punctuated names (a-ha, AC/DC, Jay-Z) — phrase for adjacency + concat for search_normalized
-			phrases = append(phrases, fmt.Sprintf(`("%s" OR %s*)`, strings.Join(subTokens, " "), concat))
+			phrases = append(phrases, fmt.Sprintf(`("%s" OR %s*)`, strings.Join(subTokens, " "), concat)) //nolint:sqlquote // FTS5 phrase, bound as the MATCH argument
 		}
 		result = append(result, fmt.Sprintf("\x00PHRASE%d\x00", len(phrases)-1))
 	}
