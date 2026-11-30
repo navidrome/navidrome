@@ -16,6 +16,32 @@ AI tools are fine for finding issues, but you must verify every claim yourself b
 
 For hardening advice, see [Security Considerations](https://www.navidrome.org/docs/usage/admin/security/) in the docs.
 
+### How to write the report
+
+1. Start with an **Overview**, written for the public. Say what is affected and what an attacker can do, in a few sentences. We use it as the description of the published advisory.
+2. Follow with the **Details**: the reproduction steps, the code you looked at, and a fix if you have one.
+
+Give the severity score (CVSS) that the issue really has. A high score does not get a faster fix, and an inflated score makes us check everything twice.
+
+### Bounties and response time
+
+We do not pay bounties. Navidrome is a volunteer project, and nobody who fixes these issues is paid either.
+
+Because of that, a reply can take some time, and so can a fix. Please do not set a disclosure deadline. A polite follow-up on the advisory is welcome if you get no reply.
+
+## Scope
+
+- Plugins in the [navidrome organization](https://github.com/navidrome) (for example `apple-music-plugin`): report through that plugin's repository.
+- Third-party plugins and clients: report to their authors. A bug in how Navidrome runs or isolates a plugin is a Navidrome issue.
+
+## Report these as regular issues
+
+These do not need a private security report. Open a [regular issue](https://github.com/navidrome/navidrome/issues) for them.
+
+- **Bugs that need admin access.** An admin can already create users, change any user's password, and change what every user can see. Only make someone an admin if you trust them with the whole server. A bug that needs admin access and gives nothing more is low priority.
+- **Bugs that need local access.** If the attack needs a shell on the server, write access to the config file, or a manual change to the database, it is a low-priority bug. A crafted media file or tag in the music library is not local access: that is attacker input, and it is in scope.
+- **Bugs and requests with no attacker.** UI errors, crashes that need no attacker, feature requests, and base image upgrades.
+
 ## Before you report: known non-issues
 
 These come up often. Each one is a deliberate trade-off, not a vulnerability. Reports about them will be closed with a link to this section.
@@ -50,11 +76,11 @@ Claims: a scanner (Trivy, Grype, Dependabot, Dynatrace, and so on) lists a CVE i
 
 Dependabot bumps these weekly. A finding is only a Navidrome vulnerability if Navidrome calls the vulnerable code. If [`govulncheck`](https://go.dev/doc/tutorial/govulncheck) reports a reachable call path, report it with that output. Otherwise, open a regular issue or a pull request with the bump.
 
-### Not security issues
-
-UI errors, crashes that need no attacker, feature requests, and base image upgrades belong in [regular issues](https://github.com/navidrome/navidrome/issues).
-
 ## Duplicates and credit
 
 - Credit goes to the first report of an issue. Later reports of the same issue are closed as duplicates.
 - A report about a bug that is already fixed in a public commit or pull request is closed as a duplicate, without credit.
+
+## Disclosure
+
+We publish the advisory at least 14 days after the release that has the fix. This gives users time to update. Please wait for the advisory before you publish anything about the issue, such as a blog post or a talk.
