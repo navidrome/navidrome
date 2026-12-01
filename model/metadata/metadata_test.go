@@ -79,7 +79,7 @@ var _ = Describe("Metadata", func() {
 				props.Tags = model.RawTags{"initialkey": {"Ebm"}}
 				md = metadata.New(filePath, props)
 
-				Expect(md.String(model.TagName("key"))).To(Equal("Ebm"))
+				Expect(md.String("key")).To(Equal("Ebm"))
 			})
 
 			It("should clean the tags map correctly", func() {

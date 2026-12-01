@@ -64,7 +64,7 @@ type TypeAlias struct {
 
 // IsDeprecated reports whether the alias carries a `Deprecated:` doc line.
 func (t TypeAlias) IsDeprecated() bool {
-	for _, line := range strings.Split(t.Doc, "\n") {
+	for line := range strings.SplitSeq(t.Doc, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(line), "Deprecated:") {
 			return true
 		}
