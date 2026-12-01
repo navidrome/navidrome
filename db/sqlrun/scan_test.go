@@ -63,6 +63,18 @@ var _ = Describe("ScanStruct", func() {
 		Expect(row.posted).To(BeTrue())
 	})
 
+	It("does not fill writeonly or ignored fields", func() {
+		var row struct {
+			ID      string
+			Secret  string `db:"secret,writeonly"`
+			Ignored string `db:"-"`
+		}
+		Expect(scanOne(`SELECT 'a' AS id, 's' AS secret, 'i' AS ignored, 'i' AS "-"`, &row)).To(Succeed())
+		Expect(row.ID).To(Equal("a"))
+		Expect(row.Secret).To(BeEmpty())
+		Expect(row.Ignored).To(BeEmpty())
+	})
+
 	It("returns the PostScan error", func() {
 		Expect(scanOne(`SELECT 'a' AS id`, &failingRow{})).To(MatchError("bad row"))
 	})
