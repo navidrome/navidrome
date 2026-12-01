@@ -114,6 +114,7 @@ var _ = Describe("Runner functions", func() {
 			names, err := sqlrun.Column[string](GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(names).ToNot(BeNil())
+			Expect(names).To(BeEmpty())
 		})
 	})
 
