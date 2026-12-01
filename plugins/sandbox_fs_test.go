@@ -155,6 +155,47 @@ var _ = Describe("Plugin filesystem sandbox", Ordered, ContinueOnFailure, func()
 	})
 })
 
+var _ = Describe("Plugin filesystem sandbox with read-only access", Ordered, ContinueOnFailure, func() {
+	var manager *Manager
+	var libraryDir string
+
+	BeforeAll(func() {
+		tmpDir := GinkgoT().TempDir()
+		libraryDir = filepath.Join(tmpDir, "music-library")
+		Expect(os.MkdirAll(libraryDir, 0755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(libraryDir, "track.mp3"), []byte("audio"), 0600)).To(Succeed())
+
+		manager = startSandboxManager(tmpDir, libraryDir, func(p *model.Plugin) { p.AllLibraries = true })
+	})
+
+	call := func(op, file string) sandboxOutput {
+		GinkgoHelper()
+		return callSandbox(manager, sandboxInput{Operation: op, MountPoint: toPluginMountPoint(1), FilePath: file})
+	}
+
+	It("can read library files", func() {
+		out := call("read_file", "track.mp3")
+
+		Expect(out.Error).To(BeNil())
+		Expect(out.FileContent).To(Equal("audio"))
+	})
+
+	It("cannot write library files", func() {
+		Expect(call("write_file", "new.txt").Error).ToNot(BeNil())
+		Expect(filepath.Join(libraryDir, "new.txt")).ToNot(BeAnExistingFile())
+	})
+
+	It("cannot truncate a library file by opening it for reading", func() {
+		Expect(call("truncate_file", "track.mp3").Error).ToNot(BeNil())
+		Expect(os.ReadFile(filepath.Join(libraryDir, "track.mp3"))).To(BeEquivalentTo("audio"))
+	})
+
+	It("cannot create a library file by opening it for reading", func() {
+		Expect(call("create_file", "planted.txt").Error).ToNot(BeNil())
+		Expect(filepath.Join(libraryDir, "planted.txt")).ToNot(BeAnExistingFile())
+	})
+})
+
 var _ = Describe("Plugin filesystem sandbox without library access", Ordered, func() {
 	var manager *Manager
 	var libraryDir string
