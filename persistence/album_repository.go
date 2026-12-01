@@ -337,7 +337,7 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 		cols[i] = col
 		sel[i] = "cast(" + col + " as text) as " + col
 	}
-	from, err := r.queryMap(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}))
+	from, err := r.queryOneMap(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}))
 	if err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}

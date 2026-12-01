@@ -67,9 +67,9 @@ var _ = Describe("Runner functions", func() {
 		})
 	})
 
-	Describe("Map", func() {
+	Describe("OneMap", func() {
 		It("returns the first row by column name", func() {
-			m, err := sqlrun.Map(GinkgoT().Context(), db, sqlb.Select("name", "size", "NULL AS missing").From("item").Where(sqlb.Eq{"id": "a"}))
+			m, err := sqlrun.OneMap(GinkgoT().Context(), db, sqlb.Select("name", "size", "NULL AS missing").From("item").Where(sqlb.Eq{"id": "a"}))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(m).To(Equal(sqlrun.NullStringMap{
 				"name":    {String: "first", Valid: true},
@@ -79,7 +79,7 @@ var _ = Describe("Runner functions", func() {
 		})
 
 		It("returns sql.ErrNoRows when nothing matches", func() {
-			_, err := sqlrun.Map(GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}))
+			_, err := sqlrun.OneMap(GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}))
 			Expect(err).To(MatchError(sql.ErrNoRows))
 		})
 	})

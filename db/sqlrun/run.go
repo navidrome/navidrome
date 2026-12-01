@@ -51,8 +51,8 @@ func One[T any](ctx context.Context, db Runner, q sqlb.Sqlizer) (T, error) {
 	return zero, sql.ErrNoRows
 }
 
-// Map returns the first row of q by column name. It returns sql.ErrNoRows when q returns no rows.
-func Map(ctx context.Context, db Runner, q sqlb.Sqlizer) (NullStringMap, error) {
+// OneMap returns the first row of q by column name. It returns sql.ErrNoRows when q returns no rows.
+func OneMap(ctx context.Context, db Runner, q sqlb.Sqlizer) (NullStringMap, error) {
 	rows, err := Query(ctx, db, q)
 	if err != nil {
 		return nil, err

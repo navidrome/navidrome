@@ -385,8 +385,8 @@ func (r sqlRepository) queryOne[T any](ctx context.Context, sq Sqlizer) (T, erro
 	return r.queryRow(ctx, sq, sqlrun.One[T])
 }
 
-func (r sqlRepository) queryMap(ctx context.Context, sq Sqlizer) (sqlrun.NullStringMap, error) {
-	return r.queryRow(ctx, sq, sqlrun.Map)
+func (r sqlRepository) queryOneMap(ctx context.Context, sq Sqlizer) (sqlrun.NullStringMap, error) {
+	return r.queryRow(ctx, sq, sqlrun.OneMap)
 }
 
 // queryRow logs a single-row read and reports a missing row as model.ErrNotFound.
