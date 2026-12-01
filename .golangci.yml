@@ -55,6 +55,18 @@ linters:
           deny:
             - pkg: github.com/Masterminds/squirrel
               desc: "Build SQL with github.com/navidrome/navidrome/db/sqlb, which types SQL text."
+        sql-leaf:
+          list-mode: lax
+          files:
+            - "**/db/sqlb/**"
+            - "**/db/sqlrun/**"
+            - "!$test"
+          allow:
+            - github.com/navidrome/navidrome/db/sqlb
+            - github.com/navidrome/navidrome/log
+          deny:
+            - pkg: github.com/navidrome/navidrome
+              desc: "db/sqlb and db/sqlrun are leaf packages: they may import only db/sqlb and log from this module."
         api-subsonic:
           list-mode: lax
           files:
