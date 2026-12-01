@@ -26,7 +26,7 @@ const annotationTable = "annotation"
 // base table, not the annotation join.
 var annotationColumns = sync.OnceValue(func() map[string]struct{} {
 	cols := map[string]struct{}{}
-	for _, name := range sqlrun.Columns(model.Annotations{}) {
+	for _, name := range sqlrun.Columns[model.Annotations]() {
 		if name == "average_rating" {
 			continue
 		}

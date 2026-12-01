@@ -23,12 +23,12 @@ var _ = Describe("TagRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		tagRepo := NewTagRepository(GetDB())
+		tagRepo := NewTagRepository(testDB())
 		repo = tagRepo
 		restRepo = tagRepo
 
 		// Clean the database before each test to ensure isolation
-		db := GetDB()
+		db := testDB()
 		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
 		Expect(err).ToNot(HaveOccurred())
 		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM library_tag"))
@@ -127,7 +127,7 @@ var _ = Describe("TagRepository", func() {
 
 		It("should handle empty database gracefully", func() {
 			// Clear the database first
-			db := GetDB()
+			db := testDB()
 			_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
 			Expect(err).ToNot(HaveOccurred())
 
@@ -138,7 +138,7 @@ var _ = Describe("TagRepository", func() {
 		It("should handle albums with non-existent tag IDs in JSON gracefully", func() {
 			// Regression test for foreign key constraint error
 			// Create an album with tag IDs in JSON that don't exist in tag table
-			db := GetDB()
+			db := testDB()
 
 			// First, create a non-existent tag ID (this simulates tags in JSON that aren't in tag table)
 			nonExistentTagID := id.NewTagID("genre", "nonexistent-genre")
@@ -161,7 +161,7 @@ var _ = Describe("TagRepository", func() {
 
 		It("should handle media files with non-existent tag IDs in JSON gracefully", func() {
 			// Regression test for foreign key constraint error with media files
-			db := GetDB()
+			db := testDB()
 
 			// Create a non-existent tag ID
 			nonExistentTagID := id.NewTagID("genre", "another-nonexistent-genre")

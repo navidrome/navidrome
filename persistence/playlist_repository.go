@@ -54,7 +54,7 @@ func NewPlaylistRepository(db sqlrun.Runner) model.PlaylistRepository {
 	r := &playlistRepository{}
 	r.db = db
 	r.tableName = "playlist"
-	r.registerModel(&model.Playlist{}, map[string]filterFunc{
+	r.registerModel[model.Playlist](map[string]filterFunc{
 		"id":      idFilter("playlist"),
 		"q":       playlistFilter,
 		"smart":   smartPlaylistFilter,
@@ -114,7 +114,7 @@ func (r *playlistRepository) Put(ctx context.Context, p *model.Playlist, cols ..
 		if pls.ID == "" {
 			return errors.New("playlist id is required for partial update")
 		}
-		_, err := r.put(ctx, pls.ID, pls, cols...)
+		_, err := r.put(ctx, pls.ID, &pls, cols...)
 		return err
 	}
 	isNew := pls.ID == ""
@@ -123,7 +123,7 @@ func (r *playlistRepository) Put(ctx context.Context, p *model.Playlist, cols ..
 	}
 	pls.UpdatedAt = time.Now()
 
-	id, err := r.put(ctx, pls.ID, pls)
+	id, err := r.put(ctx, pls.ID, &pls)
 	if err != nil {
 		return err
 	}
@@ -175,8 +175,7 @@ func (r *playlistRepository) FindByPath(ctx context.Context, path string) (*mode
 
 func (r *playlistRepository) findBy(ctx context.Context, sql Sqlizer) (*model.Playlist, error) {
 	sel := r.selectPlaylist(ctx).Where(sql)
-	var pls []dbPlaylist
-	err := r.queryAll(ctx, sel, &pls)
+	pls, err := r.queryAll[[]dbPlaylist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -196,8 +195,7 @@ func (r *playlistRepository) hydrateArtwork(ctx context.Context, playlists model
 
 func (r *playlistRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Playlists, error) {
 	sel := r.selectPlaylist(ctx, options...).Where(r.userFilter(ctx))
-	var res []dbPlaylist
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[[]dbPlaylist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -218,9 +216,7 @@ func (r *playlistRepository) getAllIDs(ctx context.Context, options ...model.Que
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "playlist.id")
 	}
-	ids := []string{}
-	err := r.queryAllSlice(ctx, sq, &ids)
-	return ids, err
+	return r.queryColumn[string](ctx, sq)
 }
 
 func (r *playlistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistCursor, error) {
@@ -239,8 +235,7 @@ func (r *playlistRepository) GetPlaylists(ctx context.Context, mediaFileId strin
 	sel := r.selectPlaylist(ctx, model.QueryOptions{Sort: "name"}).
 		Join("playlist_tracks on playlist.id = playlist_tracks.playlist_id").
 		Where(And{Eq{"playlist_tracks.media_file_id": mediaFileId}, r.userFilter(ctx)})
-	var res []dbPlaylist
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[[]dbPlaylist](ctx, sel)
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
 			return model.Playlists{}, nil
@@ -312,8 +307,8 @@ func (r *playlistRepository) keepAccessible(ctx context.Context, mediaFileIds []
 	accessible := make(map[string]struct{}, len(mediaFileIds))
 	for chunk := range slices.Chunk(slice.Unique(mediaFileIds), 200) {
 		sq := r.applyLibraryFilter(ctx, Select("id").From("media_file").Where(Eq{"id": chunk}), "media_file")
-		var found []string
-		if err := r.queryAllSlice(ctx, sq, &found); err != nil {
+		found, err := r.queryColumn[string](ctx, sq)
+		if err != nil {
 			return nil, err
 		}
 		for _, id := range found {
@@ -336,8 +331,7 @@ func (r *playlistRepository) refreshCounters(ctx context.Context, pls *model.Pla
 		From("media_file").
 		Join("playlist_tracks f on f.media_file_id = media_file.id").
 		Where(Eq{"playlist_id": pls.ID})
-	var res struct{ Duration, Size, Count float32 }
-	err := r.queryOne(ctx, statsSql, &res)
+	res, err := r.queryOne[struct{ Duration, Size, Count float32 }](ctx, statsSql)
 	if err != nil {
 		return err
 	}
@@ -398,8 +392,7 @@ func (r *playlistRepository) tracksQuery(ctx context.Context, query SelectBuilde
 }
 
 func (r *playlistRepository) loadTracks(ctx context.Context, query SelectBuilder, id string) (model.PlaylistTracks, error) {
-	tracks := dbPlaylistTracks{}
-	err := r.queryAll(ctx, r.tracksQuery(ctx, query, id), &tracks)
+	tracks, err := r.queryAll[dbPlaylistTracks](ctx, r.tracksQuery(ctx, query, id))
 	if err != nil {
 		return nil, err
 	}
@@ -433,7 +426,7 @@ func (r *playlistRepository) Update(ctx context.Context, id string, entity model
 	pls := dbPlaylist{Playlist: entity}
 	pls.ID = id
 	pls.UpdatedAt = time.Now()
-	_, err := r.put(ctx, id, pls, append(cols, "updatedAt")...)
+	_, err := r.put(ctx, id, &pls, append(cols, "updatedAt")...)
 	return err
 }
 
@@ -444,8 +437,7 @@ func (r *playlistRepository) removeOrphans(ctx context.Context) error {
 		Where(Eq{"mf.id": nil}).
 		GroupBy("playlist_tracks.playlist_id")
 
-	var pls []struct{ Id, Name string }
-	err := r.queryAll(ctx, sel, &pls)
+	pls, err := r.queryAll[[]struct{ Id, Name string }](ctx, sel)
 	if err != nil {
 		return fmt.Errorf("fetching playlists with orphan tracks: %w", err)
 	}

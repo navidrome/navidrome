@@ -93,8 +93,7 @@ func (r folderRepository) selectFolder(ctx context.Context, options ...model.Que
 
 func (r folderRepository) Get(ctx context.Context, id string) (*model.Folder, error) {
 	sq := r.selectFolder(ctx).Where(Eq{"folder.id": id})
-	var res dbFolder
-	err := r.queryOne(ctx, sq, &res)
+	res, err := r.queryOne[dbFolder](ctx, sq)
 	return res.Folder, err
 }
 
@@ -105,8 +104,7 @@ func (r folderRepository) GetByPath(ctx context.Context, lib model.Library, path
 
 func (r folderRepository) GetAll(ctx context.Context, opt ...model.QueryOptions) ([]model.Folder, error) {
 	sq := r.selectFolder(ctx, opt...)
-	var res dbFolders
-	err := r.queryAll(ctx, sq, &res)
+	res, err := r.queryAll[dbFolders](ctx, sq)
 	return res.toModels(), err
 }
 
@@ -191,14 +189,13 @@ func (r folderRepository) getFolderUpdateInfoBatch(ctx context.Context, lib mode
 // queryFolderUpdateInfo executes the query and returns the result map
 func (r folderRepository) queryFolderUpdateInfo(ctx context.Context, where And) (map[string]model.FolderUpdateInfo, error) {
 	sq := r.newSelect(ctx).Columns("id", "updated_at", "hash", "image_files", "images_updated_at").Where(where)
-	var res []struct {
+	res, err := r.queryAll[[]struct {
 		ID              string
 		UpdatedAt       time.Time
 		Hash            string
 		ImageFiles      string
 		ImagesUpdatedAt time.Time
-	}
-	err := r.queryAll(ctx, sq, &res)
+	}](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
@@ -293,7 +290,7 @@ func (r folderRepository) GetTouchedWithPlaylists(ctx context.Context) (model.Fo
 		Gt{"num_playlists": 0},
 		Expr("folder.updated_at > library.last_scan_at"),
 	})
-	cursor, err := queryWithStableResults[dbFolder](ctx, r.sqlRepository, query)
+	cursor, err := r.queryWithStableResults[dbFolder](ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +302,7 @@ func (r folderRepository) GetAllWithPlaylists(ctx context.Context) (model.Folder
 		Eq{"missing": false},
 		Gt{"num_playlists": 0},
 	})
-	cursor, err := queryWithStableResults[dbFolder](ctx, r.sqlRepository, query)
+	cursor, err := r.queryWithStableResults[dbFolder](ctx, query)
 	if err != nil {
 		return nil, err
 	}

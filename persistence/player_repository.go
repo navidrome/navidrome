@@ -24,7 +24,7 @@ func NewPlayerRepository(db sqlrun.Runner) model.PlayerRepository {
 	r := &playerRepository{}
 	r.db = db
 	r.tableName = "player"
-	r.registerModel(&model.Player{}, map[string]filterFunc{
+	r.registerModel[model.Player](map[string]filterFunc{
 		"name":      containsFilter("player.name"),
 		"hasapikey": hasAPIKeyFilter,
 	})
@@ -55,8 +55,7 @@ func (r *playerRepository) selectPlayer(ctx context.Context, options ...model.Qu
 
 func (r *playerRepository) Get(ctx context.Context, id string) (*model.Player, error) {
 	sel := r.selectPlayer(ctx).Where(Eq{"player.id": id})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
@@ -66,8 +65,7 @@ func (r *playerRepository) FindMatch(ctx context.Context, userId, client, userAg
 		Eq{"user_agent": userAgent},
 		Eq{"user_id": userId},
 	})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
@@ -82,11 +80,10 @@ func (r *playerRepository) CountByClient(ctx context.Context, options ...model.Q
 			"case when client = 'NavidromeUI' then name else client end as player",
 			"count(*) as count",
 		).GroupBy("client")
-	var res []struct {
+	res, err := r.queryAll[[]struct {
 		Player string
 		Count  int64
-	}
-	err := r.queryAll(ctx, sel, &res)
+	}](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -107,16 +104,13 @@ func (r *playerRepository) Count(ctx context.Context, options ...rest.QueryOptio
 
 func (r *playerRepository) Read(ctx context.Context, id string) (*model.Player, error) {
 	sel := r.newRestSelect(ctx).Where(Eq{"player.id": id})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
 func (r *playerRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Player, error) {
 	sel := r.newRestSelect(ctx, r.parseRestOptions(ctx, options...))
-	res := model.Players{}
-	err := r.queryAll(ctx, sel, &res)
-	return res, err
+	return r.queryAll[model.Players](ctx, sel)
 }
 
 var apiKeyFormat = regexp.MustCompile(`^` + consts.APIKeyPrefix + `[0-9A-Za-z]{22}$`)
@@ -147,7 +141,7 @@ func (r *playerRepository) Save(ctx context.Context, t *model.Player) (string, e
 	if err := validateAPIKey(*t.APIKey); err != nil {
 		return "", err
 	}
-	values, err := sqlrun.Values(t)
+	values, err := sqlrun.ColumnValues(t)
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +178,7 @@ func (r *playerRepository) inTx(ctx context.Context, block func(tx *playerReposi
 	if !ok {
 		return block(r) // already inside a transaction
 	}
-	return transactional(ctx, conn, func(tx *sql.Tx) error {
+	return runInTx(ctx, conn, func(tx *sql.Tx) error {
 		return block(NewPlayerRepository(tx).(*playerRepository))
 	})
 }
@@ -202,8 +196,8 @@ func hashAPIKey(key string) string {
 
 func (r *playerRepository) FindByAPIKey(ctx context.Context, key string) (*model.Player, error) {
 	sel := r.selectPlayer(ctx).Where(Eq{"player.api_key_hash": hashAPIKey(key)})
-	var res model.Player
-	if err := r.queryOne(ctx, sel, &res); err != nil {
+	res, err := r.queryOne[model.Player](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil

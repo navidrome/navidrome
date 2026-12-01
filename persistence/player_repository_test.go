@@ -39,7 +39,7 @@ var _ = Describe("PlayerRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 
-		database = GetDB()
+		database = testDB()
 		adminRepo = NewPlayerRepository(database).(*playerRepository)
 
 		for idx := range players {
@@ -275,10 +275,10 @@ var _ = Describe("PlayerRepository", func() {
 		})
 
 		storedHash := func(id string) string {
-			var row struct {
+			row, err := sqlrun.One[struct {
 				Hash string `db:"api_key_hash"`
-			}
-			Expect(sqlrun.One(ctx, database, sqlb.Expr("select coalesce(api_key_hash, '') as api_key_hash from player where id = ?", id), &row)).To(Succeed())
+			}](ctx, database, sqlb.Expr("select coalesce(api_key_hash, '') as api_key_hash from player where id = ?", id))
+			Expect(err).ToNot(HaveOccurred())
 			return row.Hash
 		}
 

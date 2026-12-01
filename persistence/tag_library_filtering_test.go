@@ -51,7 +51,7 @@ var _ = Describe("Tag Library Filtering", func() {
 		uniqueSuffix := time.Now().Format("20060102150405.000")
 
 		// Clean up database
-		db := GetDB()
+		db := testDB()
 		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM library_tag"))
 		Expect(err).ToNot(HaveOccurred())
 		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
@@ -75,7 +75,7 @@ var _ = Describe("Tag Library Filtering", func() {
 
 		// Create test tags
 		adminCtx := request.WithUser(log.NewContext(ctx), adminUser)
-		tagRepo := NewTagRepository(GetDB())
+		tagRepo := NewTagRepository(testDB())
 
 		createTag := func(libraryID int, name, value string) {
 			tag := model.Tag{ID: id.NewTagID(name, value), TagName: model.TagName(name), TagValue: value}
@@ -112,7 +112,7 @@ var _ = Describe("Tag Library Filtering", func() {
 				userCtx = request.WithUser(log.NewContext(ctx), *user)
 			}
 
-			repo := NewTagRepository(GetDB())
+			repo := NewTagRepository(testDB())
 
 			var opts rest.QueryOptions
 			if len(filters) > 0 {
@@ -131,7 +131,7 @@ var _ = Describe("Tag Library Filtering", func() {
 				userCtx = request.WithUser(log.NewContext(ctx), *user)
 			}
 
-			repo := NewTagRepository(GetDB())
+			repo := NewTagRepository(testDB())
 
 			count, err := repo.Count(userCtx)
 			Expect(err).ToNot(HaveOccurred())

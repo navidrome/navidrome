@@ -4,7 +4,6 @@ package sqlrun
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"iter"
 	"reflect"
 
@@ -38,35 +37,36 @@ func Query(ctx context.Context, db Runner, q sqlb.Sqlizer) (*sql.Rows, error) {
 // NullStringMap holds a row's values by column name, for queries whose columns are only known at run time.
 type NullStringMap map[string]sql.NullString
 
-// One scans the first row of q into dest, a pointer to a struct (see ScanStruct) or to a NullStringMap.
-// It returns sql.ErrNoRows when q returns no rows.
-func One(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
+// One returns the first row of q as a T, a struct scanned as by Iter. It returns sql.ErrNoRows
+// when q returns no rows.
+func One[T any](ctx context.Context, db Runner, q sqlb.Sqlizer) (T, error) {
+	var zero T
 	rows, err := Query(ctx, db, q)
 	if err != nil {
-		return err
+		return zero, err
+	}
+	for row, err := range Iter[T](rows) {
+		return row, err
+	}
+	return zero, sql.ErrNoRows
+}
+
+// OneMap returns the first row of q by column name. It returns sql.ErrNoRows when q returns no rows.
+func OneMap(ctx context.Context, db Runner, q sqlb.Sqlizer) (NullStringMap, error) {
+	rows, err := Query(ctx, db, q)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
-			return err
+			return nil, err
 		}
-		return sql.ErrNoRows
+		return nil, sql.ErrNoRows
 	}
-	if m, ok := dest.(*NullStringMap); ok {
-		err = scanMap(rows, m)
-	} else {
-		err = ScanStruct(rows, dest)
-	}
-	if err != nil {
-		return err
-	}
-	return rows.Close()
-}
-
-func scanMap(rows *sql.Rows, dest *NullStringMap) error {
 	cols, err := rows.Columns()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	values := make([]sql.NullString, len(cols))
 	refs := make([]any, len(cols))
@@ -74,89 +74,60 @@ func scanMap(rows *sql.Rows, dest *NullStringMap) error {
 		refs[i] = &values[i]
 	}
 	if err := rows.Scan(refs...); err != nil {
-		return err
+		return nil, err
 	}
-	*dest = make(NullStringMap, len(cols))
+	m := make(NullStringMap, len(cols))
 	for i, c := range cols {
-		(*dest)[c] = values[i]
+		m[c] = values[i]
 	}
-	return nil
+	return m, rows.Close()
 }
 
-// All scans every row of q into dest, a pointer to a slice of structs or of struct pointers.
-// With no rows, dest becomes an empty, non-nil slice.
-func All(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
-	v := reflect.ValueOf(dest)
-	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Slice {
-		return errors.New("sqlrun.All: dest must be a pointer to a slice")
-	}
-	slice := v.Elem()
-	et := slice.Type().Elem()
-	ptrs := et.Kind() == reflect.Pointer
-	if ptrs {
-		et = et.Elem()
-	}
-	if et.Kind() != reflect.Struct {
-		return errors.New("sqlrun.All: dest must be a slice of structs or struct pointers")
-	}
+// All returns every row of q, each scanned as by Iter. With no rows it returns an empty, non-nil slice.
+func All[S ~[]E, E any](ctx context.Context, db Runner, q sqlb.Sqlizer) (S, error) {
 	rows, err := Query(ctx, db, q)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer rows.Close()
-	if slice.IsNil() {
-		slice.Set(reflect.MakeSlice(slice.Type(), 0, 0))
-	}
-	cols, err := rows.Columns()
-	if err != nil {
-		return err
-	}
-	fields := structFields(et).byColumns(cols)
-	for rows.Next() {
-		ev := reflect.New(et)
-		if err := scanInto(rows, ev, fields); err != nil {
-			return err
+	all := S{}
+	for row, err := range Iter[E](rows) {
+		if err != nil {
+			return nil, err
 		}
-		if !ptrs {
-			ev = ev.Elem()
-		}
-		slice.Set(reflect.Append(slice, ev))
+		all = append(all, row)
 	}
-	return rows.Err()
+	return all, nil
 }
 
-// Column scans the first column of each row of q into dest, a pointer to a slice.
-func Column(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
-	v := reflect.ValueOf(dest)
-	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Slice {
-		return errors.New("sqlrun.Column: dest must be a pointer to a slice")
-	}
-	slice := v.Elem()
+// Column returns the first column of each row of q. With no rows it returns an empty, non-nil slice.
+func Column[E any](ctx context.Context, db Runner, q sqlb.Sqlizer) ([]E, error) {
 	rows, err := Query(ctx, db, q)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	refs := make([]any, len(cols))
 	for i := 1; i < len(refs); i++ {
 		refs[i] = new(sql.NullString)
 	}
+	all := []E{}
 	for rows.Next() {
-		ev := reflect.New(slice.Type().Elem())
-		refs[0] = ev.Interface()
+		var v E
+		refs[0] = &v
 		if err := rows.Scan(refs...); err != nil {
-			return err
+			return nil, err
 		}
-		slice.Set(reflect.Append(slice, ev.Elem()))
+		all = append(all, v)
 	}
-	return rows.Err()
+	return all, rows.Err()
 }
 
-// Iter yields each row as a T, a struct scanned as by ScanStruct, and closes rows when done.
+// Iter yields each row as a T, calling its PostScan, and closes rows when done. T's fields match
+// columns by `db` tag or columnName, through embedded structs; unmatched columns are dropped.
 func Iter[T any](rows *sql.Rows) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		defer rows.Close()
@@ -166,10 +137,16 @@ func Iter[T any](rows *sql.Rows) iter.Seq2[T, error] {
 			yield(zero, err)
 			return
 		}
-		fields := structFields(reflect.TypeFor[T]()).byColumns(cols)
+		si := structInfoFor(reflect.TypeFor[T]())
+		if si.err != nil {
+			var zero T
+			yield(zero, si.err)
+			return
+		}
+		fields := si.byColumns(cols)
 		for rows.Next() {
 			var row T
-			err := scanInto(rows, reflect.ValueOf(&row), fields)
+			err := scanInto(rows, &row, fields)
 			if !yield(row, err) || err != nil {
 				return
 			}

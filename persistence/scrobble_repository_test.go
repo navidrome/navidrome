@@ -31,7 +31,7 @@ var _ = Describe("ScrobbleRepository", func() {
 			fileID = id.NewRandom()
 			userID = id.NewRandom()
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: userID, UserName: "johndoe", IsAdmin: true})
-			db := GetDB()
+			db := testDB()
 			repo = NewScrobbleRepository(db)
 
 			rawRepo = sqlRepository{
@@ -72,14 +72,12 @@ var _ = Describe("ScrobbleRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Verify insertion
-			var scrobble struct {
+			scrobble, err := sqlrun.One[struct {
 				MediaFileID    string `db:"media_file_id"`
 				UserID         string `db:"user_id"`
 				SubmissionTime int64  `db:"submission_time"`
-			}
-			err = sqlrun.One(ctx, rawRepo.db, sqlb.Select("*").From("scrobbles").
-				Where(sqlb.Eq{"media_file_id": fileID, "user_id": userID}),
-				&scrobble)
+			}](ctx, rawRepo.db, sqlb.Select("*").From("scrobbles").
+				Where(sqlb.Eq{"media_file_id": fileID, "user_id": userID}))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(scrobble.MediaFileID).To(Equal(fileID))
 			Expect(scrobble.UserID).To(Equal(userID))
@@ -90,7 +88,7 @@ var _ = Describe("ScrobbleRepository", func() {
 	Context("admin user (id userid)", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), adminUser)
-			repo = NewScrobbleRepository(GetDB())
+			repo = NewScrobbleRepository(testDB())
 		})
 
 		Describe("Count", func() {
@@ -159,7 +157,7 @@ var _ = Describe("ScrobbleRepository", func() {
 	Context("non-admin user", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), regularUser)
-			repo = NewScrobbleRepository(GetDB())
+			repo = NewScrobbleRepository(testDB())
 		})
 
 		Describe("Count", func() {

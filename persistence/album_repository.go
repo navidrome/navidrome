@@ -104,7 +104,7 @@ func NewAlbumRepository(db sqlrun.Runner) model.AlbumRepository {
 	r := &albumRepository{}
 	r.db = db
 	r.tableName = "album"
-	r.registerModel(&model.Album{}, albumFilters())
+	r.registerModel[model.Album](albumFilters())
 	r.setSortMappings(map[string]SQL{
 		"name":         "order_album_name, order_album_artist_name",
 		"artist":       "compilation, order_album_artist_name, order_album_name",
@@ -244,8 +244,7 @@ func (r *albumRepository) Get(ctx context.Context, id string) (*model.Album, err
 
 func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Albums, error) {
 	sq := r.selectAlbum(ctx, options...)
-	var res dbAlbums
-	err := r.queryAll(ctx, sq, &res)
+	res, err := r.queryAll[dbAlbums](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
@@ -265,9 +264,7 @@ func (r *albumRepository) getAllIDs(ctx context.Context, options ...model.QueryO
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "album.id")
 	}
-	ids := []string{}
-	err := r.queryAllSlice(ctx, sq, &ids)
-	return ids, err
+	return r.queryColumn[string](ctx, sq)
 }
 
 // soleAlbumArtistFilter matches albums with exactly one album artist. The artist artwork
@@ -294,8 +291,8 @@ func (r *albumRepository) GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, l
 		// Sole album artist, so participants[0] is the only one.
 		sq := Select("distinct json_extract(participants, '$.albumartist[0].id')").From("album").
 			Where(And{soleAlbumArtistFilter, inSubtree})
-		var chunkIDs []string
-		if err := r.queryAllSlice(ctx, sq, &chunkIDs); err != nil {
+		chunkIDs, err := r.queryColumn[string](ctx, sq)
+		if err != nil {
 			return nil, err
 		}
 		ids = append(ids, chunkIDs...)
@@ -320,8 +317,7 @@ func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]in
 		cond = append(cond, Eq{"library_id": libraryIDs})
 	}
 	sq := r.applyLibraryFilter(ctx, Select("distinct max_year").From("album").Where(cond).OrderBy("max_year"))
-	years := []int{}
-	err := r.queryAllSlice(ctx, sq, &years)
+	years, err := r.queryColumn[int](ctx, sq)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return nil, err
 	}
@@ -341,8 +337,8 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 		cols[i] = col
 		sel[i] = "cast(" + col + " as text) as " + col
 	}
-	var from sqlrun.NullStringMap
-	if err := r.queryOne(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), &from); err != nil {
+	from, err := r.queryOneMap(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}))
+	if err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}
 	to := make(map[SQL]any)
@@ -357,7 +353,7 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 	if len(to) == 0 {
 		return nil
 	}
-	_, err := r.executeSQL(ctx, Update(r.tableName).SetMap(to).Where(Eq{"id": toID}))
+	_, err = r.executeSQL(ctx, Update(r.tableName).SetMap(to).Where(Eq{"id": toID}))
 	return err
 }
 
@@ -401,7 +397,7 @@ func (r *albumRepository) GetTouchedAlbums(ctx context.Context, libID int) (mode
 			Eq{"library.id": libID},
 			Expr("album.imported_at > library.last_scan_at"),
 		})
-	cursor, err := queryWithStableResults[dbAlbum](ctx, r.sqlRepository, query)
+	cursor, err := r.queryWithStableResults[dbAlbum](ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -460,8 +456,7 @@ func (r *albumRepository) Search(ctx context.Context, q string, options ...model
 	if len(options) > 0 {
 		opts = options[0]
 	}
-	var res dbAlbums
-	err := r.doSearch(ctx, r.selectAlbum(ctx, options...), q, &res, albumSearchConfig, opts)
+	res, err := r.doSearch[dbAlbums](ctx, r.selectAlbum(ctx, options...), q, albumSearchConfig, opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching album %q: %w", q, err)
 	}

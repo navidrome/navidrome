@@ -107,7 +107,7 @@ var _ = Describe("Legacy Integration Search", func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 		conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
 
-		conn := GetDB()
+		conn := testDB()
 		mr = NewMediaFileRepository(conn)
 	})
 

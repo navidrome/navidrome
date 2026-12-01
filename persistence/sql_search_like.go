@@ -21,10 +21,10 @@ func (s *likeSearch) ToSQL() (SQL, []any, error) {
 	return s.filter.ToSQL()
 }
 
-func (s *likeSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuilder, dest any, cfg searchConfig, options model.QueryOptions) error {
+func (s *likeSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuilder, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
 	sq = sq.Where(s.filter)
 	sq = sq.OrderBy(cfg.OrderBy...)
-	return r.queryAll(ctx, sq, dest, options)
+	return fetch(sq, options)
 }
 
 // newLegacySearch creates a LIKE search against the full_text column.

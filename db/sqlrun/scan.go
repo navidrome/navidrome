@@ -2,7 +2,6 @@ package sqlrun
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -19,22 +18,8 @@ type PostScanner interface {
 	PostScan() error
 }
 
-// ScanStruct scans the current row into dest, a pointer to a struct, then calls its PostScan. Columns
-// match fields by `db` tag name or ColumnName, through embedded structs; others are dropped.
-func ScanStruct(rows *sql.Rows, dest any) error {
-	v := reflect.ValueOf(dest)
-	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
-		return errors.New("sqlrun.ScanStruct: dest must be a pointer to a struct")
-	}
-	cols, err := rows.Columns()
-	if err != nil {
-		return err
-	}
-	return scanInto(rows, v, structFields(v.Elem().Type()).byColumns(cols))
-}
-
-func scanInto(rows *sql.Rows, ptr reflect.Value, fields []*fieldInfo) error {
-	elem := ptr.Elem()
+func scanInto[T any](rows *sql.Rows, row *T, fields []*fieldInfo) error {
+	elem := reflect.ValueOf(row).Elem()
 	refs := make([]any, len(fields))
 	for i, fi := range fields {
 		if fi == nil {
@@ -46,7 +31,7 @@ func scanInto(rows *sql.Rows, ptr reflect.Value, fields []*fieldInfo) error {
 	if err := rows.Scan(refs...); err != nil {
 		return err
 	}
-	if ps, ok := reflect.TypeAssert[PostScanner](ptr); ok {
+	if ps, ok := any(row).(PostScanner); ok {
 		return ps.PostScan()
 	}
 	return nil
@@ -54,9 +39,9 @@ func scanInto(rows *sql.Rows, ptr reflect.Value, fields []*fieldInfo) error {
 
 var fieldWordRE = regexp.MustCompile(`([^A-Z_])([A-Z])`)
 
-// ColumnName is the column for a field with no `db` tag: "MyID" maps to "my_id", but "RGAlbumGain"
+// columnName is the column for a field with no `db` tag: "MyID" maps to "my_id", but "RGAlbumGain"
 // to "rgalbum_gain", as only a capital after a non-capital starts a word.
-func ColumnName(field string) string {
+func columnName(field string) string {
 	return strings.ToLower(fieldWordRE.ReplaceAllString(field, "${1}_$2"))
 }
 
@@ -98,12 +83,16 @@ func (si *structInfo) byColumns(cols []string) []*fieldInfo {
 
 var structInfos sync.Map // reflect.Type -> *structInfo
 
-func structFields(t reflect.Type) *structInfo {
+func structInfoFor(t reflect.Type) *structInfo {
 	if si, ok := structInfos.Load(t); ok {
 		return si.(*structInfo)
 	}
 	si := &structInfo{byColumn: map[string]*fieldInfo{}, writes: map[string]*fieldInfo{}}
-	si.build(t, map[string]*fieldInfo{}, nil, false)
+	if t.Kind() == reflect.Struct {
+		si.build(t, map[string]*fieldInfo{}, nil, false)
+	} else {
+		si.err = fmt.Errorf("sqlrun: %s is not a struct", t)
+	}
 	actual, _ := structInfos.LoadOrStore(t, si)
 	return actual.(*structInfo)
 }
@@ -131,7 +120,7 @@ func (si *structInfo) build(t reflect.Type, byName map[string]*fieldInfo, path [
 			continue
 		}
 		if col == "" {
-			col = ColumnName(f.Name)
+			col = columnName(f.Name)
 		}
 		fi := &fieldInfo{
 			path:      fpath,

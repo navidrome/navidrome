@@ -23,7 +23,7 @@ var _ = Describe("LibraryRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
-		conn = GetDB()
+		conn = testDB()
 		repo = NewLibraryRepository(conn)
 	})
 
@@ -235,18 +235,22 @@ var _ = Describe("LibraryRepository", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(libAfter.UpdatedAt).To(BeTemporally(">", libBefore.UpdatedAt))
 
-		var songsRes, albumsRes, artistsRes, foldersRes, filesRes, missingRes struct{ Count int64 }
-		var sizeRes struct{ Sum int64 }
-		var durationRes struct{ Sum float64 }
-
-		Expect(sqlrun.One(ctx, conn, sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 0", 1), &songsRes)).To(Succeed())
-		Expect(sqlrun.One(ctx, conn, sqlb.Expr("select count(*) as count from album where library_id = ? and missing = 0", 1), &albumsRes)).To(Succeed())
-		Expect(sqlrun.One(ctx, conn, sqlb.Expr("select count(*) as count from library_artist la join artist a on la.artist_id = a.id where la.library_id = ? and a.missing = 0", 1), &artistsRes)).To(Succeed())
-		Expect(sqlrun.One(ctx, conn, sqlb.Expr("select count(*) as count from folder where library_id = ? and missing = 0", 1), &foldersRes)).To(Succeed())
-		Expect(sqlrun.One(ctx, conn, sqlb.Expr("select ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count from folder where library_id = ? and missing = 0", 1), &filesRes)).To(Succeed())
-		Expect(sqlrun.One(ctx, conn, sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 1", 1), &missingRes)).To(Succeed())
-		Expect(sqlrun.One(ctx, conn, sqlb.Expr("select ifnull(sum(size),0) as sum from album where library_id = ? and missing = 0", 1), &sizeRes)).To(Succeed())
-		Expect(sqlrun.One(ctx, conn, sqlb.Expr("select ifnull(sum(duration),0) as sum from album where library_id = ? and missing = 0", 1), &durationRes)).To(Succeed())
+		songsRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 0", 1))
+		Expect(err).ToNot(HaveOccurred())
+		albumsRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from album where library_id = ? and missing = 0", 1))
+		Expect(err).ToNot(HaveOccurred())
+		artistsRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from library_artist la join artist a on la.artist_id = a.id where la.library_id = ? and a.missing = 0", 1))
+		Expect(err).ToNot(HaveOccurred())
+		foldersRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from folder where library_id = ? and missing = 0", 1))
+		Expect(err).ToNot(HaveOccurred())
+		filesRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count from folder where library_id = ? and missing = 0", 1))
+		Expect(err).ToNot(HaveOccurred())
+		missingRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 1", 1))
+		Expect(err).ToNot(HaveOccurred())
+		sizeRes, err := sqlrun.One[struct{ Sum int64 }](ctx, conn, sqlb.Expr("select ifnull(sum(size),0) as sum from album where library_id = ? and missing = 0", 1))
+		Expect(err).ToNot(HaveOccurred())
+		durationRes, err := sqlrun.One[struct{ Sum float64 }](ctx, conn, sqlb.Expr("select ifnull(sum(duration),0) as sum from album where library_id = ? and missing = 0", 1))
+		Expect(err).ToNot(HaveOccurred())
 
 		Expect(libAfter.TotalSongs).To(Equal(int(songsRes.Count)))
 		Expect(libAfter.TotalAlbums).To(Equal(int(albumsRes.Count)))

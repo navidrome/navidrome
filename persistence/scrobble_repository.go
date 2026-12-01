@@ -34,7 +34,7 @@ func NewScrobbleRepository(db sqlrun.Runner) model.ScrobbleRepository {
 	r := &scrobbleRepository{}
 	r.db = db
 	r.tableName = "scrobbles"
-	r.registerModel(&model.Scrobble{}, map[string]filterFunc{
+	r.registerModel[model.Scrobble](map[string]filterFunc{
 		"from": fromTs,
 		"to":   toTs,
 	})
@@ -66,16 +66,13 @@ func (r *scrobbleRepository) Count(ctx context.Context, options ...rest.QueryOpt
 
 func (r *scrobbleRepository) Get(ctx context.Context, id string) (*model.Scrobble, error) {
 	sel := r.baseQuery(ctx).Where(Eq{"id": id})
-	var res model.Scrobble
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Scrobble](ctx, sel)
 	return &res, err
 }
 
 func (r *scrobbleRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Scrobbles, error) {
 	sel := r.baseQuery(ctx, options...)
-	var scrobbles model.Scrobbles
-	err := r.queryAll(ctx, sel, &scrobbles)
-	return scrobbles, err
+	return r.queryAll[model.Scrobbles](ctx, sel)
 }
 
 func (r *scrobbleRepository) Read(ctx context.Context, id string) (*model.Scrobble, error) {

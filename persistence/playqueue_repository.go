@@ -68,7 +68,7 @@ func (r *playQueueRepository) Store(ctx context.Context, q *model.PlayQueue, col
 		pq.CreatedAt = time.Now()
 	}
 	pq.UpdatedAt = time.Now()
-	_, err = r.put(ctx, pq.ID, pq, colNames...)
+	_, err = r.put(ctx, pq.ID, &pq, colNames...)
 	if err != nil {
 		log.Error(ctx, "Error saving playqueue", "user", u.UserName, err)
 		return err
@@ -78,8 +78,7 @@ func (r *playQueueRepository) Store(ctx context.Context, q *model.PlayQueue, col
 
 func (r *playQueueRepository) RetrieveWithMediaFiles(ctx context.Context, userId string) (*model.PlayQueue, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"user_id": userId})
-	var res playQueue
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[playQueue](ctx, sel)
 	q := r.toModel(&res)
 	stored := q.Items
 	var loadErr error
@@ -114,8 +113,7 @@ func remapCurrent(stored, loaded model.MediaFiles, current int, position int64) 
 
 func (r *playQueueRepository) Retrieve(ctx context.Context, userId string) (*model.PlayQueue, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"user_id": userId})
-	var res playQueue
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[playQueue](ctx, sel)
 	return new(r.toModel(&res)), err
 }
 

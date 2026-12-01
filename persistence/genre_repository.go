@@ -25,15 +25,12 @@ func (r *genreRepository) selectGenre(ctx context.Context, opt ...model.QueryOpt
 
 func (r *genreRepository) GetAll(ctx context.Context, opt ...model.QueryOptions) (model.Genres, error) {
 	sq := r.selectGenre(ctx, opt...)
-	res := model.Genres{}
-	err := r.queryAll(ctx, sq, &res)
-	return res, err
+	return r.queryAll[model.Genres](ctx, sq)
 }
 
 func (r *genreRepository) Get(ctx context.Context, id string) (*model.Genre, error) {
 	sel := r.selectGenre(ctx).Where(Eq{"tag.id": id})
-	var res model.Genre
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Genre](ctx, sel)
 	return &res, err
 }
 

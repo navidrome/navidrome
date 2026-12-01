@@ -42,13 +42,13 @@ func (failingValues) PostValues(map[sqlb.SQL]any) error { return errors.New("bad
 var _ = Describe("Values", func() {
 	now := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
 
-	It("maps written fields by tag or ColumnName, then calls PostValues", func() {
+	It("maps written fields by tag or default column name, then calls PostValues", func() {
 		row := &valuedRow{
 			valuedInner: &valuedInner{ID: "1", AlbumID: "a", Computed: 9, Secret: "s", Ignored: "x", UpdatedAt: &now},
 			Name:        "n",
 			Extras:      "e",
 		}
-		values, err := sqlrun.Values(row)
+		values, err := sqlrun.ColumnValues(row)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(values).To(Equal(map[sqlb.SQL]any{
 			"id":         "1",
@@ -61,13 +61,13 @@ var _ = Describe("Values", func() {
 	})
 
 	It("leaves out empty omitempty fields and fields behind a nil embedded pointer", func() {
-		values, err := sqlrun.Values(valuedRow{Name: "n"})
+		values, err := sqlrun.ColumnValues(&valuedRow{Name: "n"})
 		Expect(err).ToNot(HaveOccurred())
-		Expect(values).To(Equal(map[sqlb.SQL]any{"name": "UP:n"}))
+		Expect(values).To(Equal(map[sqlb.SQL]any{"name": "UP:n", "extras": "post:"}))
 	})
 
 	It("leaves out an omitempty field holding its zero value", func() {
-		values, err := sqlrun.Values(valuedRow{valuedInner: &valuedInner{ID: "1"}})
+		values, err := sqlrun.ColumnValues(&valuedRow{valuedInner: &valuedInner{ID: "1"}})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(values).ToNot(HaveKey(sqlb.SQL("secret")))
 		Expect(values).To(HaveKeyWithValue(sqlb.SQL("id"), "1"))
@@ -75,7 +75,7 @@ var _ = Describe("Values", func() {
 
 	It("writes a named struct field as one column", func() {
 		type rules struct{ Limit int }
-		values, err := sqlrun.Values(struct {
+		values, err := sqlrun.ColumnValues(&struct {
 			Rules rules `db:"rules"`
 		}{Rules: rules{Limit: 5}})
 		Expect(err).ToNot(HaveOccurred())
@@ -83,19 +83,20 @@ var _ = Describe("Values", func() {
 	})
 
 	It("returns the PostValues error", func() {
-		_, err := sqlrun.Values(failingValues{ID: "1"})
+		_, err := sqlrun.ColumnValues(&failingValues{ID: "1"})
 		Expect(err).To(MatchError("bad values"))
 	})
 
 	It("rejects a value that is not a struct", func() {
-		_, err := sqlrun.Values("x")
+		s := "x"
+		_, err := sqlrun.ColumnValues(&s)
 		Expect(err).To(HaveOccurred())
 	})
 })
 
 var _ = Describe("Columns", func() {
 	It("lists only the columns that are both read and written", func() {
-		Expect(sqlrun.Columns(valuedRow{})).To(ConsistOf(
+		Expect(sqlrun.Columns[valuedRow]()).To(ConsistOf(
 			sqlb.SQL("id"), sqlb.SQL("album_id"), sqlb.SQL("updated_at"), sqlb.SQL("name"),
 		))
 	})

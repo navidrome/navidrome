@@ -166,8 +166,8 @@ func (r *playlistRepository) resolvePercentageLimit(ctx context.Context, pls *mo
 	}
 	countSq = countSq.Where(cond)
 
-	var res struct{ Count int64 }
-	if err = r.queryOne(ctx, countSq, &res); err != nil {
+	res, err := r.queryOne[struct{ Count int64 }](ctx, countSq)
+	if err != nil {
 		log.Error(ctx, "Error counting matching tracks for percentage limit", "playlist", pls.Name, "id", pls.ID, err)
 		return err
 	}

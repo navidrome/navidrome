@@ -28,7 +28,7 @@ var _ = Describe("UserRepository", func() {
 
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
-		repo = NewUserRepository(GetDB())
+		repo = NewUserRepository(testDB())
 	})
 
 	Describe("Put/Get/FindByUsername", func() {
@@ -81,7 +81,7 @@ var _ = Describe("UserRepository", func() {
 			logs := captureTraceLogs()
 			storedPassword := func(id string) string {
 				var enc string
-				Expect(GetDB().QueryRowContext(ctx, "select password from user where id = ?", id).Scan(&enc)).To(Succeed())
+				Expect(testDB().QueryRowContext(ctx, "select password from user where id = ?", id).Scan(&enc)).To(Succeed())
 				return enc
 			}
 			u := model.User{ID: "u-logged", UserName: "logged-user-name", NewPassword: "first-secret"}
@@ -109,7 +109,7 @@ var _ = Describe("UserRepository", func() {
 		})
 		It("reads back a user row inserted without scrobble_filter", func() {
 			// Guards the column's NOT NULL DEFAULT '': rows predating the migration must stay scannable
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("insert into user (id, user_name, name, email, password, created_at, updated_at) "+
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr("insert into user (id, user_name, name, email, password, created_at, updated_at) "+
 				"values ('u-rawsql', 'u-rawsql', 'Raw', '', '', datetime('now'), datetime('now'))"))
 			Expect(err).ToNot(HaveOccurred())
 
@@ -125,7 +125,7 @@ var _ = Describe("UserRepository", func() {
 			keySum := fmt.Sprintf("%x", sha256.Sum256(keyTo32Bytes(conf.Server().PasswordEncryptionKey)))
 			previousKey := encKey
 			DeferCleanup(func() { encKey = previousKey })
-			tx, err := GetDB().BeginTx(ctx, nil)
+			tx, err := testDB().BeginTx(ctx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = tx.Rollback() })
 			_, err = sqlrun.Exec(ctx, tx, sqlb.Expr("delete from user"))
@@ -284,7 +284,7 @@ var _ = Describe("UserRepository", func() {
 	Describe("Delete", func() {
 		It("returns not found for a missing user", func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			adminRepo := NewUserRepository(GetDB()).(*userRepository)
+			adminRepo := NewUserRepository(testDB()).(*userRepository)
 			Expect(adminRepo.Delete(adminCtx, "does-not-exist")).To(MatchError(model.ErrNotFound))
 		})
 	})
@@ -292,7 +292,7 @@ var _ = Describe("UserRepository", func() {
 	Describe("Save", func() {
 		It("ignores an id sent by the client", func() {
 			adminCtx := request.WithUser(ctx, adminUser)
-			adminRepo := NewUserRepository(GetDB()).(*userRepository)
+			adminRepo := NewUserRepository(testDB()).(*userRepository)
 			id, err := adminRepo.Save(adminCtx, &model.User{ID: "client-picked", UserName: "save-client-id", NewPassword: "pass"})
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = adminRepo.Delete(adminCtx, id) })
@@ -308,7 +308,7 @@ var _ = Describe("UserRepository", func() {
 
 	Describe("Update", func() {
 		It("does not create a user for an unknown id", func() {
-			adminRepo := NewUserRepository(GetDB()).(*userRepository)
+			adminRepo := NewUserRepository(testDB()).(*userRepository)
 			admin := model.User{UserName: "update-admin", NewPassword: "adminpass", IsAdmin: true}
 			Expect(adminRepo.Put(ctx, &admin)).To(Succeed())
 			DeferCleanup(func() { _ = adminRepo.Delete(ctx, admin.ID) })
@@ -330,7 +330,7 @@ var _ = Describe("UserRepository", func() {
 
 		BeforeEach(func() {
 			adminCtx = request.WithUser(ctx, model.User{ID: "admin-id", UserName: "admin", IsAdmin: true})
-			adminRepo = NewUserRepository(GetDB())
+			adminRepo = NewUserRepository(testDB())
 
 			for _, u := range []model.User{
 				{ID: "filter-alice", UserName: "alice_filter", Name: "Alice Filter", NewPassword: "x"},
@@ -420,7 +420,7 @@ var _ = Describe("UserRepository", func() {
 			library2 = model.Library{ID: 0, Name: "Library 501", Path: "/path/501"}
 
 			// Create test libraries
-			libRepo := NewLibraryRepository(GetDB())
+			libRepo := NewLibraryRepository(testDB())
 			Expect(libRepo.Put(ctx, &library1)).To(Succeed())
 			Expect(libRepo.Put(ctx, &library2)).To(Succeed())
 		})
@@ -430,7 +430,7 @@ var _ = Describe("UserRepository", func() {
 			_ = repo.SetUserLibraries(ctx, userID, []int{})
 
 			// Clean up test libraries to ensure isolation between test groups
-			libRepo := NewLibraryRepository(GetDB())
+			libRepo := NewLibraryRepository(testDB())
 			_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": []int{library1.ID, library2.ID}})
 		})
 
@@ -505,7 +505,7 @@ var _ = Describe("UserRepository", func() {
 		)
 
 		BeforeEach(func() {
-			libRepo = NewLibraryRepository(GetDB())
+			libRepo = NewLibraryRepository(testDB())
 
 			// Count initial libraries
 			existingLibs, err := libRepo.GetAll(ctx)
@@ -620,7 +620,7 @@ var _ = Describe("UserRepository", func() {
 		)
 
 		BeforeEach(func() {
-			libRepo = NewLibraryRepository(GetDB())
+			libRepo = NewLibraryRepository(testDB())
 			library1 = model.Library{ID: 0, Name: "Field Test Library 1", Path: "/field/test/path1"}
 			library2 = model.Library{ID: 0, Name: "Field Test Library 2", Path: "/field/test/path2"}
 
@@ -827,7 +827,7 @@ var _ = Describe("UserRepository", func() {
 
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, model.User{ID: "userid", IsAdmin: true})
-			repo = NewUserRepository(GetDB())
+			repo = NewUserRepository(testDB())
 			usr = newUser()
 			Expect(repo.Put(ctx, &usr)).To(Succeed())
 		})
@@ -873,7 +873,7 @@ var _ = Describe("UserRepository", func() {
 				wg.Go(func() {
 					ctx := request.WithUser(ctx, model.User{ID: usr.ID})
 					ctx = request.WithTokenEpochHolder(ctx)
-					own := NewUserRepository(GetDB())
+					own := NewUserRepository(testDB())
 
 					u := usr
 					u.NewPassword = "concurrent"
@@ -900,7 +900,7 @@ var _ = Describe("UserRepository", func() {
 		newRepo := func(actingUserID string) (context.Context, model.UserRepository) {
 			ctx := request.WithUser(ctx, model.User{ID: actingUserID, IsAdmin: true})
 			ctx = request.WithTokenEpochHolder(ctx)
-			return ctx, NewUserRepository(GetDB())
+			return ctx, NewUserRepository(testDB())
 		}
 
 		It("does not bump when creating a user", func() {

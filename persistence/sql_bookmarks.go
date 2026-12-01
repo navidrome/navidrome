@@ -105,8 +105,7 @@ func (r sqlRepository) GetBookmarks(ctx context.Context) (model.Bookmarks, error
 	sq = r.withAnnotation(ctx, sq, idField)
 	sq = r.withBookmark(ctx, sq, idField).Where(NotEq{bookmarkTable + ".item_id": nil})
 	sq = r.applyLibraryFilter(ctx, sq)
-	var mfs dbMediaFiles // TODO Decouple from media_file
-	err := r.queryAll(ctx, sq, &mfs)
+	mfs, err := r.queryAll[dbMediaFiles](ctx, sq) // TODO Decouple from media_file
 	if err != nil {
 		log.Error(ctx, "Error getting mediafiles with bookmarks", "user", user.UserName, err)
 		return nil, err
@@ -120,8 +119,7 @@ func (r sqlRepository) GetBookmarks(ctx context.Context) (model.Bookmarks, error
 	}
 
 	sq = Select("*").From(bookmarkTable).Where(r.bmkID(ctx, ids...))
-	var bmks []bookmark
-	err = r.queryAll(ctx, sq, &bmks)
+	bmks, err := r.queryAll[[]bookmark](ctx, sq)
 	if err != nil {
 		log.Error(ctx, "Error getting bookmarks", "user", user.UserName, "ids", ids, err)
 		return nil, err

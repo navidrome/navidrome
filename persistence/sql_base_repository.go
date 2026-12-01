@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"reflect"
 	"strings"
 	"time"
 
@@ -99,8 +98,8 @@ func (r sqlRepository) ownedRow(ctx context.Context, rowID string, access writeA
 	return r.addRestriction(ctx, Eq{"id": rowID})
 }
 
-func (r *sqlRepository) registerModel(instance any, filters map[string]filterFunc) {
-	r.isFieldWhiteListed = registerModelWhiteList(instance)
+func (r *sqlRepository) registerModel[T any](filters map[string]filterFunc) {
+	r.isFieldWhiteListed = registerModelWhiteList[T]()
 	r.filterMappings = filters
 }
 
@@ -328,8 +327,7 @@ func (r sqlRepository) userSeesAllLibraries(ctx context.Context, visible []int) 
 	if user.IsAdmin || user.ID == invalidUserId {
 		return true // visible is the whole library table
 	}
-	var res struct{ Count int64 }
-	err := r.queryOne(ctx, Select("count(*) as count").From("library"), &res)
+	res, err := r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From("library"))
 	if err != nil || res.Count == 0 {
 		return false
 	}
@@ -341,9 +339,7 @@ func (r sqlRepository) userSeesAllLibraries(ctx context.Context, visible []int) 
 func (r sqlRepository) visibleLibraryIDs(ctx context.Context) ([]int, error) {
 	user := loggedUser(ctx)
 	if user.IsAdmin || user.ID == invalidUserId {
-		var ids []int
-		err := r.queryAllSlice(ctx, Select("id").From("library"), &ids)
-		return ids, err
+		return r.queryColumn[int](ctx, Select("id").From("library"))
 	}
 	return slice.Map(user.Libraries, func(lib model.Library) int { return lib.ID }), nil
 }
@@ -385,15 +381,24 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	return c, nil
 }
 
-func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) error {
+func (r sqlRepository) queryOne[T any](ctx context.Context, sq Sqlizer) (T, error) {
+	return r.queryRow(ctx, sq, sqlrun.One[T])
+}
+
+func (r sqlRepository) queryOneMap(ctx context.Context, sq Sqlizer) (sqlrun.NullStringMap, error) {
+	return r.queryRow(ctx, sq, sqlrun.OneMap)
+}
+
+// queryRow logs a single-row read and reports a missing row as model.ErrNotFound.
+func (r sqlRepository) queryRow[T any](ctx context.Context, sq Sqlizer, fetch func(context.Context, sqlrun.Runner, Sqlizer) (T, error)) (T, error) {
 	start := time.Now()
-	err := sqlrun.One(ctx, r.db, sq, response)
+	res, err := fetch(ctx, r.db, sq)
 	if errors.Is(err, sql.ErrNoRows) {
 		r.logSQL(ctx, sq, nil, 0, start)
-		return model.ErrNotFound
+		return res, model.ErrNotFound
 	}
 	r.logSQL(ctx, sq, err, 1, start)
-	return err
+	return res, err
 }
 
 // wrapCursor adapts a cursor over db rows into one over their models. toModel pulls out the row's
@@ -417,7 +422,7 @@ func wrapCursor[D, T any](cursor iter.Seq2[D, error], toModel func(D) *T) iter.S
 
 // queryWithStableResults is a helper function to execute a query and return an iterator that will yield its results
 // from a cursor, guaranteeing that the results will be stable, even if the underlying data changes.
-func queryWithStableResults[T any](ctx context.Context, r sqlRepository, sq SelectBuilder, options ...model.QueryOptions) (iter.Seq2[T, error], error) {
+func (r sqlRepository) queryWithStableResults[T any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) (iter.Seq2[T, error], error) {
 	if len(options) > 0 && options[0].Offset > 0 {
 		sq = r.optimizePagination(sq, options[0])
 	}
@@ -430,22 +435,22 @@ func queryWithStableResults[T any](ctx context.Context, r sqlRepository, sq Sele
 	return sqlrun.Iter[T](rows), nil
 }
 
-func (r sqlRepository) queryAll(ctx context.Context, sq SelectBuilder, response any, options ...model.QueryOptions) error {
+func (r sqlRepository) queryAll[S ~[]E, E any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) (S, error) {
 	if len(options) > 0 && options[0].Offset > 0 {
 		sq = r.optimizePagination(sq, options[0])
 	}
 	start := time.Now()
-	err := sqlrun.All(ctx, r.db, sq, response)
-	r.logSQL(ctx, sq, err, int64(reflect.ValueOf(response).Elem().Len()), start)
-	return err
+	res, err := sqlrun.All[S](ctx, r.db, sq)
+	r.logSQL(ctx, sq, err, int64(len(res)), start)
+	return res, err
 }
 
-// queryAllSlice is a helper function to query a single column and return the result in a slice
-func (r sqlRepository) queryAllSlice(ctx context.Context, sq SelectBuilder, response any) error {
+// queryColumn returns the first column of each row of sq.
+func (r sqlRepository) queryColumn[E any](ctx context.Context, sq SelectBuilder) ([]E, error) {
 	start := time.Now()
-	err := sqlrun.Column(ctx, r.db, sq, response)
-	r.logSQL(ctx, sq, err, int64(reflect.ValueOf(response).Elem().Len()), start)
-	return err
+	res, err := sqlrun.Column[E](ctx, r.db, sq)
+	r.logSQL(ctx, sq, err, int64(len(res)), start)
+	return res, err
 }
 
 // optimizePagination uses a less inefficient pagination, by not using OFFSET.
@@ -461,8 +466,7 @@ func (r sqlRepository) optimizePagination(sq SelectBuilder, options model.QueryO
 
 func (r sqlRepository) exists(ctx context.Context, cond Sqlizer) (bool, error) {
 	existsQuery := Select("count(*) as exist").From(r.tableName).Where(cond)
-	var res struct{ Exist int64 }
-	err := r.queryOne(ctx, existsQuery, &res)
+	res, err := r.queryOne[struct{ Exist int64 }](ctx, existsQuery)
 	return res.Exist > 0, err
 }
 
@@ -486,8 +490,8 @@ func (r sqlRepository) requireRow(ctx context.Context, id string) error {
 // another user it returns rest.ErrPermissionDenied, otherwise rest.ErrNotFound. The write itself is
 // still atomic; the extra lookup happens only on the failure path (count == 0), where no write
 // occurred, so there is no TOCTOU on the update.
-func (r sqlRepository) updateOwned(ctx context.Context, id string, m any, colsToUpdate ...string) error {
-	values, err := sqlrun.Values(m)
+func (r sqlRepository) updateOwned[T any](ctx context.Context, id string, m *T, colsToUpdate ...string) error {
+	values, err := sqlrun.ColumnValues(m)
 	if err != nil {
 		return fmt.Errorf("error preparing values to write to DB: %w", err)
 	}
@@ -552,19 +556,17 @@ func (r sqlRepository) count(ctx context.Context, countQuery SelectBuilder, opti
 		OrderBy(r.tableName + ".id"). // To remove any ORDER BY clause that could slow down the query
 		From(r.tableName)
 	countQuery = r.applyFilters(countQuery, options...)
-	var res struct{ Count int64 }
-	err := r.queryOne(ctx, countQuery, &res)
+	res, err := r.queryOne[struct{ Count int64 }](ctx, countQuery)
 	return res.Count, err
 }
 
-func (r sqlRepository) putByMatch(ctx context.Context, filter Sqlizer, id string, m any, colsToUpdate ...string) (string, error) {
+func (r sqlRepository) putByMatch[T any](ctx context.Context, filter Sqlizer, id string, m *T, colsToUpdate ...string) (string, error) {
 	if id != "" {
 		return r.put(ctx, id, m, colsToUpdate...)
 	}
 	existsQuery := r.newSelect(ctx).Columns("id").From(r.tableName).Where(filter)
 
-	var res struct{ ID string }
-	err := r.queryOne(ctx, existsQuery, &res)
+	res, err := r.queryOne[struct{ ID string }](ctx, existsQuery)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return "", err
 	}
@@ -598,8 +600,8 @@ func filterUpdateValues(values map[SQL]any, id string, colsToUpdate ...string) m
 	return updateValues
 }
 
-func (r sqlRepository) put(ctx context.Context, id string, m any, colsToUpdate ...string) (newId string, err error) {
-	values, err := sqlrun.Values(m)
+func (r sqlRepository) put[T any](ctx context.Context, id string, m *T, colsToUpdate ...string) (newId string, err error) {
+	values, err := sqlrun.ColumnValues(m)
 	if err != nil {
 		return "", fmt.Errorf("error preparing values to write to DB: %w", err)
 	}

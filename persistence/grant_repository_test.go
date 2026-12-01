@@ -25,10 +25,10 @@ var _ = Describe("GrantRepository", func() {
 
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
-		repo = NewGrantRepository(GetDB())
+		repo = NewGrantRepository(testDB())
 		now = time.Now().UTC().Truncate(time.Second)
 		DeferCleanup(func() {
-			_, _ = sqlrun.Exec(ctx, GetDB(), sqlb.Expr("delete from api_grant"))
+			_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Expr("delete from api_grant"))
 		})
 	})
 
@@ -195,7 +195,7 @@ var _ = Describe("GrantRepository", func() {
 	})
 
 	It("deletes a user's grants when the user is deleted", func() {
-		users := NewUserRepository(GetDB())
+		users := NewUserRepository(testDB())
 		u := model.User{ID: "grant-owner", UserName: "grant-owner", NewPassword: "pw"}
 		Expect(users.Put(ctx, &u)).To(Succeed())
 		g := newGrant(u.ID, "h-cascade")
