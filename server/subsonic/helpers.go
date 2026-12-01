@@ -413,12 +413,8 @@ func buildDiscSubtitles(a model.Album) []responses.DiscTitle {
 		return nil
 	}
 	var discTitles []responses.DiscTitle
-	// Hoist UpdatedAt to a single stack-local so &updatedAt doesn't force the
-	// whole model.Album parameter onto the heap.
-	updatedAt := a.UpdatedAt
 	for num, title := range a.Discs {
-		artID := model.NewArtworkID(model.KindDiscArtwork,
-			model.DiscArtworkID(a.ID, num), &updatedAt)
+		artID := a.DiscCoverArtID(num)
 		discTitles = append(discTitles, responses.DiscTitle{
 			Disc:     int32(num),
 			Title:    title,

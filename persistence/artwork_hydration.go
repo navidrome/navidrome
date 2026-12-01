@@ -9,6 +9,7 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/pocketbase/dbx"
 )
 
@@ -92,6 +93,31 @@ func hydrateItems[T any](ctx context.Context, db dbx.Builder, kind model.Kind, i
 	}
 }
 
+// hydrateDiscStamps returns, per album, the newest image change in its folders, so a dc- id changes
+// when a disc folder gains or loses art without the album image changing.
+func hydrateDiscStamps(ctx context.Context, db dbx.Builder, albumIDs []string) map[string]string {
+	res := map[string]string{}
+	for chunk := range slices.Chunk(slices.Compact(slices.Sorted(slices.Values(albumIDs))), artworkBatchSize) {
+		var rows []struct {
+			ID    string `db:"id"`
+			Stamp string `db:"stamp"`
+		}
+		err := db.Select("album.id", "max(f.images_updated_at) AS stamp").
+			From("album").InnerJoin("json_each(album.folder_ids) je", nil).
+			InnerJoin("folder f", dbx.NewExp("f.id = je.value")).
+			Where(dbx.In("album.id", slice.Map(chunk, func(id string) any { return id })...)).
+			GroupBy("album.id").WithContext(ctx).All(&rows)
+		if err != nil {
+			log.Error(ctx, "Failed to hydrate disc artwork stamps onto page", err)
+			return map[string]string{}
+		}
+		for _, r := range rows {
+			res[r.ID] = r.Stamp
+		}
+	}
+	return res
+}
+
 // hydrateMediaFileArtwork mirrors MediaFile.CoverArtID: an embedded-eligible file with resolved own
 // art uses it, else it falls back to the album's.
 func hydrateMediaFileArtwork(ctx context.Context, db dbx.Builder, mfs model.MediaFiles) {
@@ -99,18 +125,23 @@ func hydrateMediaFileArtwork(ctx context.Context, db dbx.Builder, mfs model.Medi
 		return
 	}
 	albumIDs := make([]string, len(mfs))
-	var eligibleIDs []string
+	var eligibleIDs, discAlbumIDs []string
 	for i := range mfs {
 		albumIDs[i] = mfs[i].AlbumID
+		if mfs[i].DiscNumber > 0 {
+			discAlbumIDs = append(discAlbumIDs, mfs[i].AlbumID)
+		}
 		if mfs[i].HasCoverArt && conf.Server().EnableMediaFileCoverArt {
 			eligibleIDs = append(eligibleIDs, mfs[i].ID)
 		}
 	}
 	albumInfos := hydrateItemImages(ctx, db, model.KindAlbumArtwork, albumIDs)
+	stamps := hydrateDiscStamps(ctx, db, discAlbumIDs)
 	mfInfos := hydrateItemImages(ctx, db, model.KindMediaFileArtwork, eligibleIDs)
 	for i := range mfs {
 		mf := &mfs[i]
 		applyItemImage(albumInfos, mf.AlbumID, &mf.AlbumImage)
+		mf.DiscStamp = stamps[mf.AlbumID]
 		eligible := mf.HasCoverArt && conf.Server().EnableMediaFileCoverArt
 		ownInfo, ownResolved := mfInfos[mf.ID]
 		if eligible && ownResolved && !ownInfo.Absent() {

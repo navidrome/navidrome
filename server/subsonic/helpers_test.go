@@ -141,6 +141,15 @@ var _ = Describe("helpers", func() {
 			expectedArtID2 := model.NewArtworkID(model.KindDiscArtwork, "album1:2", &updatedAt)
 			Expect(result[1].CoverArt).To(Equal(expectedArtID2.String()))
 		})
+		It("versions disc cover art like the songs of that disc", func() {
+			album := model.Album{ID: "album1", Discs: map[int]string{1: "Disc 1", 2: "Disc 2"}}
+			before := buildDiscSubtitles(album)
+			album.ImageHash = "0123456789abcdef"
+			after := buildDiscSubtitles(album)
+			Expect(after[0].CoverArt).ToNot(Equal(before[0].CoverArt))
+			mf := model.MediaFile{AlbumID: "album1", DiscNumber: 1, AlbumImage: album.ItemImage}
+			Expect(after[0].CoverArt).To(Equal(mf.CoverArtID().String()))
+		})
 	})
 
 	DescribeTable("toItemDate",
