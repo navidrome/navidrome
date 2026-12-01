@@ -58,6 +58,17 @@ var _ = Describe("Runner functions", func() {
 			Expect(err).To(MatchError(sql.ErrNoRows))
 		})
 
+		It("scans into a NullStringMap by column name", func() {
+			var m sqlrun.NullStringMap
+			err := sqlrun.One(GinkgoT().Context(), db, sqlb.Select("name", "size", "NULL AS missing").From("item").Where(sqlb.Eq{"id": "a"}), &m)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(m).To(Equal(sqlrun.NullStringMap{
+				"name":    {String: "first", Valid: true},
+				"size":    {String: "10", Valid: true},
+				"missing": {},
+			}))
+		})
+
 		It("returns the render error without running the query", func() {
 			var it item
 			Expect(sqlrun.One(GinkgoT().Context(), db, sqlb.Select("*"), &it)).ToNot(Succeed())
@@ -106,23 +117,6 @@ var _ = Describe("Runner functions", func() {
 			Expect(names).To(Equal([]string{"first", "second"}))
 		})
 	})
-	Describe("Row", func() {
-		It("scans the first row into the given values", func() {
-			var name string
-			var size int
-			err := sqlrun.Row(GinkgoT().Context(), db, sqlb.Select("name", "size").From("item").OrderBy("id desc"), &name, &size)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(name).To(Equal("second"))
-			Expect(size).To(Equal(20))
-		})
-
-		It("returns sql.ErrNoRows when nothing matches", func() {
-			var name string
-			err := sqlrun.Row(GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}), &name)
-			Expect(err).To(MatchError(sql.ErrNoRows))
-		})
-	})
-
 	Describe("Iter", func() {
 		query := func() *sql.Rows {
 			rows, err := sqlrun.Query(GinkgoT().Context(), db, sqlb.Select("*").From("item").OrderBy("id"))

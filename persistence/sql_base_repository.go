@@ -386,18 +386,8 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 }
 
 func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) error {
-	return r.queryFirst(ctx, sq, func() error { return sqlrun.One(ctx, r.db, sq, response) })
-}
-
-// queryRow scans the columns of the first row of sq into dest, or returns model.ErrNotFound when it has none.
-func (r sqlRepository) queryRow(ctx context.Context, sq Sqlizer, dest ...any) error {
-	return r.queryFirst(ctx, sq, func() error { return sqlrun.Row(ctx, r.db, sq, dest...) })
-}
-
-// queryFirst times and logs a first-row read of sq, mapping sql.ErrNoRows to model.ErrNotFound.
-func (r sqlRepository) queryFirst(ctx context.Context, sq Sqlizer, read func() error) error {
 	start := time.Now()
-	err := read()
+	err := sqlrun.One(ctx, r.db, sq, response)
 	if errors.Is(err, sql.ErrNoRows) {
 		r.logSQL(ctx, sq, nil, 0, start)
 		return model.ErrNotFound

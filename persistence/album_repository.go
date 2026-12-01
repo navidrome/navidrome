@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -348,17 +347,13 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 		cols[i] = col
 		sel[i] = "cast(" + col + " as text) as " + col
 	}
-	from := make([]sql.NullString, len(cols))
-	refs := make([]any, len(cols))
-	for i := range from {
-		refs[i] = &from[i]
-	}
-	if err := r.queryRow(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), refs...); err != nil {
+	var from sqlrun.NullStringMap
+	if err := r.queryOne(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), &from); err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}
 	to := make(map[SQL]any)
-	for i, col := range cols {
-		v := from[i]
+	for _, col := range cols {
+		v := from[string(col)]
 		// A zero recently-added timestamp would propagate forward on every metadata-driven album ID change.
 		if (col == "created_at" || col == "birth_time") && (!v.Valid || v.String == "" || strings.HasPrefix(v.String, "0001-") || strings.HasPrefix(v.String, "0000-")) {
 			continue
