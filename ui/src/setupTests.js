@@ -23,8 +23,10 @@ const localStorageMock = (function () {
   }
 })()
 
-Object.defineProperty(window, 'localStorage', {
-  value: localStorageMock,
-})
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'localStorage', {
+    value: localStorageMock,
+  })
 
-localStorage.setItem('username', 'admin')
+  localStorage.setItem('username', 'admin')
+}
