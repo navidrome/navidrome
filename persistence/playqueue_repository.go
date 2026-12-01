@@ -8,6 +8,7 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -17,7 +18,7 @@ type playQueueRepository struct {
 	sqlRepository
 }
 
-func NewPlayQueueRepository(db Runner) model.PlayQueueRepository {
+func NewPlayQueueRepository(db sqlrun.Runner) model.PlayQueueRepository {
 	r := &playQueueRepository{}
 	r.db = db
 	r.tableName = "playqueue"

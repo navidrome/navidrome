@@ -7,6 +7,7 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -28,17 +29,17 @@ var _ = Describe("TagRepository", func() {
 
 		// Clean the database before each test to ensure isolation
 		db := GetDB()
-		_, err := sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
+		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
 		Expect(err).ToNot(HaveOccurred())
-		_, err = sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM library_tag"))
+		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM library_tag"))
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure library 1 exists (if it doesn't already)
-		_, err = sqlb.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)"))
+		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)"))
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure the admin user has access to library 1
-		_, err = sqlb.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)"))
+		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)"))
 		Expect(err).ToNot(HaveOccurred())
 
 		// Add comprehensive test data that covers all test scenarios
@@ -127,7 +128,7 @@ var _ = Describe("TagRepository", func() {
 		It("should handle empty database gracefully", func() {
 			// Clear the database first
 			db := GetDB()
-			_, err := sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
+			_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
 			Expect(err).ToNot(HaveOccurred())
 
 			err = repo.UpdateCounts(ctx)
@@ -146,7 +147,7 @@ var _ = Describe("TagRepository", func() {
 			albumWithBadTags := `{"genre":[{"id":"` + nonExistentTagID + `","value":"nonexistent-genre"}]}`
 
 			// Insert album directly into database with the problematic JSON
-			_, err := sqlb.Exec(ctx, db, sqlb.Expr("INSERT INTO album (id, name, library_id, tags) VALUES (?, ?, ?, ?)", "test-album-bad-tags", "Album With Bad Tags", 1, albumWithBadTags))
+			_, err := sqlrun.Exec(ctx, db, sqlb.Expr("INSERT INTO album (id, name, library_id, tags) VALUES (?, ?, ?, ?)", "test-album-bad-tags", "Album With Bad Tags", 1, albumWithBadTags))
 			Expect(err).ToNot(HaveOccurred())
 
 			// This should not fail with foreign key constraint error
@@ -154,7 +155,7 @@ var _ = Describe("TagRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Cleanup
-			_, err = sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM album WHERE id = ?", "test-album-bad-tags"))
+			_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM album WHERE id = ?", "test-album-bad-tags"))
 			Expect(err).ToNot(HaveOccurred())
 		})
 
@@ -169,7 +170,7 @@ var _ = Describe("TagRepository", func() {
 			mediaFileWithBadTags := `{"genre":[{"id":"` + nonExistentTagID + `","value":"another-nonexistent-genre"}]}`
 
 			// Insert media file directly into database with the problematic JSON
-			_, err := sqlb.Exec(ctx, db, sqlb.Expr("INSERT INTO media_file (id, title, library_id, tags) VALUES (?, ?, ?, ?)", "test-media-bad-tags", "Media File With Bad Tags", 1, mediaFileWithBadTags))
+			_, err := sqlrun.Exec(ctx, db, sqlb.Expr("INSERT INTO media_file (id, title, library_id, tags) VALUES (?, ?, ?, ?)", "test-media-bad-tags", "Media File With Bad Tags", 1, mediaFileWithBadTags))
 			Expect(err).ToNot(HaveOccurred())
 
 			// This should not fail with foreign key constraint error
@@ -177,7 +178,7 @@ var _ = Describe("TagRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Cleanup
-			_, err = sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM media_file WHERE id = ?", "test-media-bad-tags"))
+			_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM media_file WHERE id = ?", "test-media-bad-tags"))
 			Expect(err).ToNot(HaveOccurred())
 		})
 	})

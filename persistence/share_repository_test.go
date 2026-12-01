@@ -6,6 +6,7 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -29,7 +30,7 @@ var _ = Describe("ShareRepository", func() {
 
 		// Clean up shares
 		db := GetDB()
-		_, err = sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM share"))
+		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM share"))
 		Expect(err).ToNot(HaveOccurred())
 	})
 
@@ -50,7 +51,7 @@ var _ = Describe("ShareRepository", func() {
 			It("should handle GetAll for headless processes", func() {
 				// Create a simple share directly in database
 				shareID := "headless-test-share"
-				_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr(`
+				_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
 					INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at) 
 					VALUES (?, ?, ?, ?, ?, ?, ?)
 				`,
@@ -82,7 +83,7 @@ var _ = Describe("ShareRepository", func() {
 			It("should handle individual share retrieval for headless processes", func() {
 				// Create a simple share
 				shareID := "headless-get-share"
-				_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr(`
+				_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
 					INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at) 
 					VALUES (?, ?, ?, ?, ?, ?, ?)
 				`,
@@ -113,7 +114,7 @@ var _ = Describe("ShareRepository", func() {
 
 			// Create a share that would trigger the loadMedia function
 			shareID := "sql-test-share"
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr(`
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
 				INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at) 
 				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`,
@@ -168,7 +169,7 @@ var _ = Describe("ShareRepository", func() {
 			Expect(pr.Put(ownerCtx, pls)).To(Succeed())
 
 			// Share row owned by the non-admin owner
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr(`
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
 				INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`,
@@ -186,7 +187,7 @@ var _ = Describe("ShareRepository", func() {
 		AfterEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 			b := GetDB()
-			_, _ = sqlb.Exec(ctx, b, sqlb.Expr(`DELETE FROM share WHERE id = 'share-scope'`))
+			_, _ = sqlrun.Exec(ctx, b, sqlb.Expr(`DELETE FROM share WHERE id = 'share-scope'`))
 			pr := NewPlaylistRepository(b)
 			_ = pr.Delete(adminCtx, plsID)
 			mr := NewMediaFileRepository(b).(*mediaFileRepository)
@@ -221,7 +222,7 @@ var _ = Describe("ShareRepository", func() {
 			Expect(pr.Put(adminCtx, privatePls)).To(Succeed())
 			DeferCleanup(func() { _ = pr.Delete(adminCtx, privatePlsID) })
 
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr(`
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
 				INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`,
@@ -234,7 +235,7 @@ var _ = Describe("ShareRepository", func() {
 				time.Now(),
 			))
 			Expect(err).ToNot(HaveOccurred())
-			DeferCleanup(func() { _, _ = sqlb.Exec(ctx, GetDB(), sqlb.Expr(`DELETE FROM share WHERE id = 'share-private'`)) })
+			DeferCleanup(func() { _, _ = sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`DELETE FROM share WHERE id = 'share-private'`)) })
 
 			adminRepo := NewShareRepository(GetDB())
 			share, err := adminRepo.Get(adminCtx, "share-private")
@@ -287,7 +288,7 @@ var _ = Describe("ShareRepository", func() {
 				{"art-album-share", "album", "art-album-ok,art-album-other"},
 				{"art-mf-share", "media_file", "art-ok,art-other"},
 			} {
-				_, err := sqlb.Exec(ctx, b, sqlb.Expr(`
+				_, err := sqlrun.Exec(ctx, b, sqlb.Expr(`
 					INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at)
 					VALUES (?, ?, ?, ?, ?, ?, ?)
 				`,
@@ -306,7 +307,7 @@ var _ = Describe("ShareRepository", func() {
 		AfterEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 			b := GetDB()
-			_, _ = sqlb.Exec(ctx, b, sqlb.Expr(`DELETE FROM share WHERE id IN ('art-share', 'art-album-share', 'art-mf-share')`))
+			_, _ = sqlrun.Exec(ctx, b, sqlb.Expr(`DELETE FROM share WHERE id IN ('art-share', 'art-album-share', 'art-mf-share')`))
 			mr := NewMediaFileRepository(b).(*mediaFileRepository)
 			_, _ = mr.executeSQL(adminCtx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": []string{"art-ok", "art-other"}}))
 			alr := NewAlbumRepository(b).(*albumRepository)
@@ -360,7 +361,7 @@ var _ = Describe("ShareRepository", func() {
 		var otherUser = model.User{ID: "3333", UserName: "third-user"}
 
 		insertShare := func(shareID, userID string) {
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr(`
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
 				INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`,

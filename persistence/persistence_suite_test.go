@@ -14,6 +14,7 @@ import (
 	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -330,7 +331,7 @@ func GetDB() *sql.DB {
 func storedRows(playlistID string) []string {
 	GinkgoHelper()
 	var rows []string
-	Expect(sqlb.Column(GinkgoT().Context(), GetDB(), sqlb.Expr("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY id", playlistID),
+	Expect(sqlrun.Column(GinkgoT().Context(), GetDB(), sqlb.Expr("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY id", playlistID),
 		&rows)).To(Succeed())
 	return rows
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
@@ -33,7 +34,7 @@ func ClearLibraryPathCache() {
 	clear(libCache)
 }
 
-func NewLibraryRepository(db Runner) model.LibraryRepository {
+func NewLibraryRepository(db sqlrun.Runner) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
 	r.tableName = "library"

@@ -9,6 +9,7 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -26,7 +27,7 @@ func seedAnnotations(itemType string, ids ...string) {
 	when := time.Date(2024, 3, 1, 12, 0, 0, 0, time.UTC)
 	for i, id := range ids {
 		d := when.Add(time.Duration(i) * time.Hour)
-		_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr(`insert or replace into annotation
+		_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`insert or replace into annotation
 			(user_id, item_id, item_type, play_count, play_date, rating, rated_at, starred, starred_at)
 			values (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 			adminUser.ID, id, itemType, i+1, d, 4+i, d, d))
@@ -34,7 +35,7 @@ func seedAnnotations(itemType string, ids ...string) {
 	}
 	DeferCleanup(func() {
 		for _, id := range ids {
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("delete from annotation where user_id=? and item_type=? and item_id=?", adminUser.ID, itemType, id))
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("delete from annotation where user_id=? and item_type=? and item_id=?", adminUser.ID, itemType, id))
 			Expect(err).ToNot(HaveOccurred())
 		}
 	})
@@ -226,7 +227,7 @@ var _ = Describe("Artwork hydration", func() {
 		var repo model.MediaFileRepository
 
 		setCover := func(id string, v bool) {
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("UPDATE media_file SET has_cover_art=? WHERE id=?", v, id))
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("UPDATE media_file SET has_cover_art=? WHERE id=?", v, id))
 			Expect(err).ToNot(HaveOccurred())
 		}
 

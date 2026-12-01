@@ -7,6 +7,7 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -17,7 +18,7 @@ type radioRepository struct {
 	sqlRepository
 }
 
-func NewRadioRepository(db Runner) model.RadioRepository {
+func NewRadioRepository(db sqlrun.Runner) model.RadioRepository {
 	r := &radioRepository{}
 	r.db = db
 	r.tableName = "radio"

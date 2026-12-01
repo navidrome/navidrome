@@ -11,6 +11,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -19,7 +20,7 @@ type playerRepository struct {
 	sqlRepository
 }
 
-func NewPlayerRepository(db Runner) model.PlayerRepository {
+func NewPlayerRepository(db sqlrun.Runner) model.PlayerRepository {
 	r := &playerRepository{}
 	r.db = db
 	r.tableName = "player"

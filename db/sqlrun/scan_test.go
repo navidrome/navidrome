@@ -1,4 +1,4 @@
-package sqlb_test
+package sqlrun_test
 
 import (
 	"database/sql"
@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -42,7 +43,7 @@ var _ = Describe("ScanStruct", func() {
 		Expect(err).ToNot(HaveOccurred())
 		defer rows.Close()
 		Expect(rows.Next()).To(BeTrue())
-		return sqlb.ScanStruct(rows, dest)
+		return sqlrun.ScanStruct(rows, dest)
 	}
 
 	It("maps columns through embedded pointers, db tags and ColumnName, and calls PostScan", func() {
@@ -73,7 +74,7 @@ var _ = Describe("ScanStruct", func() {
 })
 
 var _ = DescribeTable("ColumnName",
-	func(field, column string) { Expect(sqlb.ColumnName(field)).To(Equal(column)) },
+	func(field, column string) { Expect(sqlrun.ColumnName(field)).To(Equal(column)) },
 	Entry(nil, "ID", "id"),
 	Entry(nil, "FirstName", "first_name"),
 	Entry(nil, "MyID", "my_id"),

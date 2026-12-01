@@ -7,6 +7,7 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -29,13 +30,13 @@ var _ = Describe("GenreRepository", func() {
 
 		// Clear any existing tags to ensure test isolation
 		db := GetDB()
-		_, err := sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
+		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure library 1 exists and user has access to it
-		_, err = sqlb.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)"))
+		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)"))
 		Expect(err).ToNot(HaveOccurred())
-		_, err = sqlb.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)"))
+		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)"))
 		Expect(err).ToNot(HaveOccurred())
 
 		// Add comprehensive test data that covers all test scenarios
@@ -90,7 +91,7 @@ var _ = Describe("GenreRepository", func() {
 
 		It("should handle empty results gracefully", func() {
 			// Clear all genre tags
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
 			Expect(err).ToNot(HaveOccurred())
 
 			genres, err := repo.GetAll(ctx)
@@ -155,7 +156,7 @@ var _ = Describe("GenreRepository", func() {
 
 		It("should handle zero count", func() {
 			// Clear all genre tags
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
 			Expect(err).ToNot(HaveOccurred())
 
 			count, err := restRepo.Count(ctx)
@@ -250,7 +251,7 @@ var _ = Describe("GenreRepository", func() {
 
 				// Add genres to different libraries
 				db := GetDB()
-				_, err := sqlb.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Test Library 2', '/test2')"))
+				_, err := sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Test Library 2', '/test2')"))
 				Expect(err).ToNot(HaveOccurred())
 
 				// Add tags to different libraries

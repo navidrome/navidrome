@@ -8,6 +8,7 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -17,7 +18,7 @@ type shareRepository struct {
 	sqlRepository
 }
 
-func NewShareRepository(db Runner) model.ShareRepository {
+func NewShareRepository(db sqlrun.Runner) model.ShareRepository {
 	r := &shareRepository{}
 	r.db = db
 	r.tableName = "share"

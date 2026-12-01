@@ -14,6 +14,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	id2 "github.com/navidrome/navidrome/model/id"
@@ -36,7 +37,7 @@ import (
 // defined in the mappings will be allowed.
 type sqlRepository struct {
 	tableName SQL
-	db        Runner
+	db        sqlrun.Runner
 
 	// Do not set these fields manually, they are set by the registerModel method
 	filterMappings     map[string]filterFunc
@@ -373,7 +374,7 @@ func (r sqlRepository) resetSeededRandom(ctx context.Context, options []model.Qu
 func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error) {
 	start := time.Now()
 	var c int64
-	res, err := Exec(ctx, r.db, sq)
+	res, err := sqlrun.Exec(ctx, r.db, sq)
 	if res != nil {
 		c, _ = res.RowsAffected()
 	}
@@ -388,7 +389,7 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 
 func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) error {
 	start := time.Now()
-	err := One(ctx, r.db, sq, response)
+	err := sqlrun.One(ctx, r.db, sq, response)
 	if errors.Is(err, sql.ErrNoRows) {
 		r.logSQL(ctx, sq, nil, 0, start)
 		return model.ErrNotFound
@@ -400,7 +401,7 @@ func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) e
 // queryTextRow returns the columns of the first row of sq, or model.ErrNotFound when it has none.
 func (r sqlRepository) queryTextRow(ctx context.Context, sq Sqlizer) ([]sql.NullString, error) {
 	start := time.Now()
-	rows, err := Query(ctx, r.db, sq)
+	rows, err := sqlrun.Query(ctx, r.db, sq)
 	if err != nil {
 		r.logSQL(ctx, sq, err, 0, start)
 		return nil, err
@@ -454,7 +455,7 @@ func queryWithStableResults[T any](ctx context.Context, r sqlRepository, sq Sele
 		sq = r.optimizePagination(sq, options[0])
 	}
 	start := time.Now()
-	rows, err := Query(ctx, r.db, sq)
+	rows, err := sqlrun.Query(ctx, r.db, sq)
 	r.logSQL(ctx, sq, err, -1, start)
 	if err != nil {
 		return nil, err
@@ -468,7 +469,7 @@ func scanRows[T any](rows *sql.Rows) iter.Seq2[T, error] {
 		defer rows.Close()
 		for rows.Next() {
 			var row T
-			err := ScanStruct(rows, &row)
+			err := sqlrun.ScanStruct(rows, &row)
 			if !yield(row, err) || err != nil {
 				return
 			}
@@ -485,7 +486,7 @@ func (r sqlRepository) queryAll(ctx context.Context, sq SelectBuilder, response 
 		sq = r.optimizePagination(sq, options[0])
 	}
 	start := time.Now()
-	err := All(ctx, r.db, sq, response)
+	err := sqlrun.All(ctx, r.db, sq, response)
 	r.logSQL(ctx, sq, err, int64(reflect.ValueOf(response).Elem().Len()), start)
 	return err
 }
@@ -493,7 +494,7 @@ func (r sqlRepository) queryAll(ctx context.Context, sq SelectBuilder, response 
 // queryAllSlice is a helper function to query a single column and return the result in a slice
 func (r sqlRepository) queryAllSlice(ctx context.Context, sq SelectBuilder, response any) error {
 	start := time.Now()
-	err := Column(ctx, r.db, sq, response)
+	err := sqlrun.Column(ctx, r.db, sq, response)
 	r.logSQL(ctx, sq, err, int64(reflect.ValueOf(response).Elem().Len()), start)
 	return err
 }

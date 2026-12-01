@@ -7,6 +7,7 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -14,7 +15,7 @@ type pluginRepository struct {
 	sqlRepository
 }
 
-func NewPluginRepository(db Runner) model.PluginRepository {
+func NewPluginRepository(db sqlrun.Runner) model.PluginRepository {
 	r := &pluginRepository{}
 	r.db = db
 	r.tableName = "plugin"

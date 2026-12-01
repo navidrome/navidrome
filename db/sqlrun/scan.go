@@ -1,4 +1,4 @@
-package sqlb
+package sqlrun
 
 import (
 	"database/sql"

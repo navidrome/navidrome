@@ -14,6 +14,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -52,7 +53,7 @@ var (
 	encKey []byte
 )
 
-func NewUserRepository(db Runner) model.UserRepository {
+func NewUserRepository(db sqlrun.Runner) model.UserRepository {
 	r := &userRepository{}
 	r.db = db
 	r.tableName = "user"

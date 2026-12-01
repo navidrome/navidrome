@@ -9,14 +9,14 @@ import (
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
 )
 
 type SQLStore struct {
-	db           sqlb.Runner
+	db           sqlrun.Runner
 	library      func() model.LibraryRepository
 	folder       func() model.FolderRepository
 	album        func() model.AlbumRepository
@@ -43,7 +43,7 @@ type SQLStore struct {
 
 // newSQLStore builds repositories on first use, so a transaction store only pays for the ones its block
 // touches.
-func newSQLStore(db sqlb.Runner) *SQLStore {
+func newSQLStore(db sqlrun.Runner) *SQLStore {
 	return &SQLStore{
 		db:           db,
 		library:      sync.OnceValue(func() model.LibraryRepository { return NewLibraryRepository(db) }),

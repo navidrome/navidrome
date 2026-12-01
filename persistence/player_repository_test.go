@@ -7,6 +7,7 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -277,7 +278,7 @@ var _ = Describe("PlayerRepository", func() {
 			var row struct {
 				Hash string `db:"api_key_hash"`
 			}
-			Expect(sqlb.One(ctx, database, sqlb.Expr("select coalesce(api_key_hash, '') as api_key_hash from player where id = ?", id), &row)).To(Succeed())
+			Expect(sqlrun.One(ctx, database, sqlb.Expr("select coalesce(api_key_hash, '') as api_key_hash from player where id = ?", id), &row)).To(Succeed())
 			return row.Hash
 		}
 
@@ -436,11 +437,11 @@ var _ = Describe("PlayerRepository", func() {
 
 		Describe("Update (edit)", func() {
 			It("rolls back the key change when the rest of the edit fails", func() {
-				_, err := sqlb.Exec(ctx, database, sqlb.Expr(`create trigger fail_player_rename before update of name on player
+				_, err := sqlrun.Exec(ctx, database, sqlb.Expr(`create trigger fail_player_rename before update of name on player
 					when new.name = 'boom' begin select raise(abort, 'boom'); end`))
 				Expect(err).ToNot(HaveOccurred())
 				DeferCleanup(func() {
-					_, _ = sqlb.Exec(ctx, database, sqlb.Expr("drop trigger if exists fail_player_rename"))
+					_, _ = sqlrun.Exec(ctx, database, sqlb.Expr("drop trigger if exists fail_player_rename"))
 				})
 
 				plr := regularPlayer

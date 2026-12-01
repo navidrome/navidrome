@@ -5,6 +5,7 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -13,7 +14,7 @@ type grantRepository struct {
 	sqlRepository
 }
 
-func NewGrantRepository(db Runner) model.GrantRepository {
+func NewGrantRepository(db sqlrun.Runner) model.GrantRepository {
 	r := &grantRepository{}
 	r.db = db
 	r.tableName = "api_grant"

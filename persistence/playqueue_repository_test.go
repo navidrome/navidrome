@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -314,7 +315,7 @@ var _ = Describe("PlayQueueRepository", func() {
 			tx, err := GetDB().BeginTx(ctx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = tx.Rollback() })
-			_, err = sqlb.Exec(ctx, tx, sqlb.Expr("ALTER TABLE media_file RENAME TO media_file_unavailable"))
+			_, err = sqlrun.Exec(ctx, tx, sqlb.Expr("ALTER TABLE media_file RENAME TO media_file_unavailable"))
 			Expect(err).ToNot(HaveOccurred())
 
 			actual, err := NewPlayQueueRepository(tx).RetrieveWithMediaFiles(ctx, "userid")

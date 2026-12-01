@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -14,7 +15,7 @@ import (
 func clearArtworkTables(ctx context.Context) {
 	db := GetDB()
 	for _, t := range []sqlb.SQL{"artwork_queue", "item_artwork", "artwork"} {
-		_, err := sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM "+t))
+		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM "+t))
 		Expect(err).ToNot(HaveOccurred())
 	}
 }
@@ -120,7 +121,7 @@ var _ = Describe("ArtworkRepository", func() {
 
 		It("refreshes created_at when reacquiring an existing hash", func() {
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "reacq", Mime: "image/jpeg"})).To(Succeed())
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("UPDATE artwork SET created_at=? WHERE hash='reacq'", "2000-01-01 00:00:00"))
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("UPDATE artwork SET created_at=? WHERE hash='reacq'", "2000-01-01 00:00:00"))
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "reacq", Mime: "image/png"})).To(Succeed())

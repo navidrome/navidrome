@@ -7,6 +7,7 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -20,7 +21,7 @@ type artworkRepository struct {
 	items sqlRepository
 }
 
-func NewArtworkRepository(db Runner) model.ArtworkRepository {
+func NewArtworkRepository(db sqlrun.Runner) model.ArtworkRepository {
 	r := &artworkRepository{}
 	r.db = db
 	r.tableName = "artwork"

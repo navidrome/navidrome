@@ -1,10 +1,13 @@
-package sqlb
+// Package sqlrun runs sqlb statements on database/sql and scans their rows into structs.
+package sqlrun
 
 import (
 	"context"
 	"database/sql"
 	"errors"
 	"reflect"
+
+	"github.com/navidrome/navidrome/db/sqlb"
 )
 
 // Runner runs SQL text. *sql.DB, *sql.Tx and *sql.Conn satisfy it.
@@ -14,7 +17,7 @@ type Runner interface {
 }
 
 // Exec renders q and runs it on db.
-func Exec(ctx context.Context, db Runner, q Sqlizer) (sql.Result, error) {
+func Exec(ctx context.Context, db Runner, q sqlb.Sqlizer) (sql.Result, error) {
 	query, args, err := q.ToSQL()
 	if err != nil {
 		return nil, err
@@ -23,7 +26,7 @@ func Exec(ctx context.Context, db Runner, q Sqlizer) (sql.Result, error) {
 }
 
 // Query renders q and runs it on db. The caller must close the rows.
-func Query(ctx context.Context, db Runner, q Sqlizer) (*sql.Rows, error) {
+func Query(ctx context.Context, db Runner, q sqlb.Sqlizer) (*sql.Rows, error) {
 	query, args, err := q.ToSQL()
 	if err != nil {
 		return nil, err
@@ -33,7 +36,7 @@ func Query(ctx context.Context, db Runner, q Sqlizer) (*sql.Rows, error) {
 
 // One scans the first row of q into dest, a pointer to a struct (see ScanStruct).
 // It returns sql.ErrNoRows when q returns no rows.
-func One(ctx context.Context, db Runner, q Sqlizer, dest any) error {
+func One(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 	rows, err := Query(ctx, db, q)
 	if err != nil {
 		return err
@@ -53,7 +56,7 @@ func One(ctx context.Context, db Runner, q Sqlizer, dest any) error {
 
 // All scans every row of q into dest, a pointer to a slice of structs or of struct pointers.
 // With no rows, dest becomes an empty, non-nil slice.
-func All(ctx context.Context, db Runner, q Sqlizer, dest any) error {
+func All(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Slice {
 		return errors.New("sqlb.All: dest must be a pointer to a slice")
@@ -97,7 +100,7 @@ func All(ctx context.Context, db Runner, q Sqlizer, dest any) error {
 }
 
 // Column scans the first column of each row of q into dest, a pointer to a slice.
-func Column(ctx context.Context, db Runner, q Sqlizer, dest any) error {
+func Column(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Slice {
 		return errors.New("sqlb.Column: dest must be a pointer to a slice")

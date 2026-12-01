@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -27,7 +28,7 @@ var _ = Describe("GrantRepository", func() {
 		repo = NewGrantRepository(GetDB())
 		now = time.Now().UTC().Truncate(time.Second)
 		DeferCleanup(func() {
-			_, _ = sqlb.Exec(ctx, GetDB(), sqlb.Expr("delete from api_grant"))
+			_, _ = sqlrun.Exec(ctx, GetDB(), sqlb.Expr("delete from api_grant"))
 		})
 	})
 

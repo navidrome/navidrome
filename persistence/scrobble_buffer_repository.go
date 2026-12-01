@@ -6,6 +6,7 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -28,7 +29,7 @@ func (t *dbScrobbleBuffer) PostScan() error {
 	return nil
 }
 
-func NewScrobbleBufferRepository(db Runner) model.ScrobbleBufferRepository {
+func NewScrobbleBufferRepository(db sqlrun.Runner) model.ScrobbleBufferRepository {
 	r := &scrobbleBufferRepository{}
 	r.db = db
 	r.tableName = "scrobble_buffer"

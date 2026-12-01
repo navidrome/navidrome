@@ -16,6 +16,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils"
@@ -132,7 +133,7 @@ func (dba dbArtists) toModels() model.Artists {
 	return res
 }
 
-func NewArtistRepository(db Runner) model.ArtistRepository {
+func NewArtistRepository(db sqlrun.Runner) model.ArtistRepository {
 	r := &artistRepository{}
 	r.db = db
 	r.indexGroups = utils.ParseIndexGroups(conf.Server().IndexGroups)
@@ -474,7 +475,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	if allArtists {
 		// Refresh stats for all artists
 		const allArtistsQuerySQL = `SELECT DISTINCT id FROM artist WHERE id <> ''`
-		if err := Column(ctx, r.db, Expr(allArtistsQuerySQL), &allTouchedArtistIDs); err != nil {
+		if err := sqlrun.Column(ctx, r.db, Expr(allArtistsQuerySQL), &allTouchedArtistIDs); err != nil {
 			return 0, fmt.Errorf("fetching all artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing all artists.", "count", len(allTouchedArtistIDs))
@@ -485,7 +486,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
         FROM artist
         WHERE updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)
         `
-		if err := Column(ctx, r.db, Expr(touchedArtistsQuerySQL), &allTouchedArtistIDs); err != nil {
+		if err := sqlrun.Column(ctx, r.db, Expr(touchedArtistsQuerySQL), &allTouchedArtistIDs); err != nil {
 			return 0, fmt.Errorf("fetching touched artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing touched artists.", "count", len(allTouchedArtistIDs))

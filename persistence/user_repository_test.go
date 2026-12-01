@@ -12,6 +12,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -108,7 +109,7 @@ var _ = Describe("UserRepository", func() {
 		})
 		It("reads back a user row inserted without scrobble_filter", func() {
 			// Guards the column's NOT NULL DEFAULT '': rows predating the migration must stay scannable
-			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("insert into user (id, user_name, name, email, password, created_at, updated_at) "+
+			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("insert into user (id, user_name, name, email, password, created_at, updated_at) "+
 				"values ('u-rawsql', 'u-rawsql', 'Raw', '', '', datetime('now'), datetime('now'))"))
 			Expect(err).ToNot(HaveOccurred())
 
@@ -127,7 +128,7 @@ var _ = Describe("UserRepository", func() {
 			tx, err := GetDB().BeginTx(ctx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = tx.Rollback() })
-			_, err = sqlb.Exec(ctx, tx, sqlb.Expr("delete from user"))
+			_, err = sqlrun.Exec(ctx, tx, sqlb.Expr("delete from user"))
 			Expect(err).ToNot(HaveOccurred())
 			txRepo := NewUserRepository(tx).(*userRepository)
 			Expect(txRepo.Put(ctx, &model.User{ID: "u-rekey", UserName: "rekeyed-user", NewPassword: "rekeyed-password"})).To(Succeed())

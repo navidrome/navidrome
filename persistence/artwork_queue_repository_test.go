@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
@@ -168,7 +169,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		Expect(repo.Enqueue(ctx, item("al", "e1", model.ArtworkPriorityScan))).To(Succeed())
 		backOff("al", "e1", time.Now().Add(-time.Hour))
 		stale := time.Now().Add(-48 * time.Hour)
-		_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("UPDATE artwork_queue SET enqueued_at = ? WHERE item_id = 'e1'", stale))
+		_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("UPDATE artwork_queue SET enqueued_at = ? WHERE item_id = 'e1'", stale))
 		Expect(err).ToNot(HaveOccurred())
 
 		Expect(repo.Enqueue(ctx, item("al", "e1", model.ArtworkPriorityScan))).To(Succeed())
@@ -203,7 +204,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 			Expect(seen).To(HaveLen(1))
 			Expect(repo.MarkFailedIfUnchanged(ctx, "mf", "t2", model.ImageTypePrimary, seen[0].RetryAt,
 				time.Now().Add(time.Hour), `[{"c":"read","o":"error"}]`)).To(Succeed())
-			_, err = sqlb.Exec(ctx, GetDB(), sqlb.Expr("UPDATE artwork_queue SET enqueued_at = ? WHERE item_id = 't2'", time.Now().Add(-48*time.Hour)))
+			_, err = sqlrun.Exec(ctx, GetDB(), sqlb.Expr("UPDATE artwork_queue SET enqueued_at = ? WHERE item_id = 't2'", time.Now().Add(-48*time.Hour)))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(repo.DequeueBatch(ctx, 10)).To(BeEmpty())
 
