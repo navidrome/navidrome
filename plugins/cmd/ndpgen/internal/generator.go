@@ -321,8 +321,8 @@ func GenerateClientRust(svc Service) ([]byte, error) {
 // firstLine returns the first line of a multi-line string, with the first word removed.
 func firstLine(s string) string {
 	line := s
-	if idx := strings.Index(s, "\n"); idx >= 0 {
-		line = s[:idx]
+	if before, _, ok := strings.Cut(s, "\n"); ok {
+		line = before
 	}
 	// Remove the first word (service name like "ArtworkService")
 	if idx := strings.Index(line, " "); idx >= 0 {

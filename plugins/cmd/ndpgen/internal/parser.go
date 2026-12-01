@@ -958,9 +958,9 @@ func parseStructField(field *ast.Field) []FieldDef {
 // parseJSONTag extracts the json field name and omitempty flag from a struct tag.
 func parseJSONTag(tag string) (name string, omitEmpty bool) {
 	// Find json:"..." in the tag
-	for _, part := range strings.Split(tag, " ") {
-		if strings.HasPrefix(part, `json:"`) {
-			value := strings.TrimPrefix(part, `json:"`)
+	for part := range strings.SplitSeq(tag, " ") {
+		if after, ok := strings.CutPrefix(part, `json:"`); ok {
+			value := after
 			value = strings.TrimSuffix(value, `"`)
 			parts := strings.Split(value, ",")
 			if len(parts) > 0 && parts[0] != "-" {
@@ -1061,7 +1061,7 @@ func getMethodDocComment(field *ast.Field) (docText, rawText string) {
 
 // parseHostServiceAnnotation extracts //nd:hostservice annotation parameters.
 func parseHostServiceAnnotation(doc string) map[string]string {
-	for _, line := range strings.Split(doc, "\n") {
+	for line := range strings.SplitSeq(doc, "\n") {
 		line = strings.TrimSpace(line)
 		match := hostServicePattern.FindStringSubmatch(line)
 		if match != nil {
@@ -1073,7 +1073,7 @@ func parseHostServiceAnnotation(doc string) map[string]string {
 
 // parseHostFuncAnnotation extracts //nd:hostfunc annotation parameters.
 func parseHostFuncAnnotation(doc string) map[string]string {
-	for _, line := range strings.Split(doc, "\n") {
+	for line := range strings.SplitSeq(doc, "\n") {
 		line = strings.TrimSpace(line)
 		match := hostFuncPattern.FindStringSubmatch(line)
 		if match != nil {
@@ -1089,7 +1089,7 @@ func parseHostFuncAnnotation(doc string) map[string]string {
 
 // parseCapabilityAnnotation extracts //nd:capability annotation parameters.
 func parseCapabilityAnnotation(doc string) map[string]string {
-	for _, line := range strings.Split(doc, "\n") {
+	for line := range strings.SplitSeq(doc, "\n") {
 		line = strings.TrimSpace(line)
 		match := capabilityPattern.FindStringSubmatch(line)
 		if match != nil {
@@ -1101,7 +1101,7 @@ func parseCapabilityAnnotation(doc string) map[string]string {
 
 // parseExportAnnotation extracts //nd:export annotation parameters.
 func parseExportAnnotation(doc string) map[string]string {
-	for _, line := range strings.Split(doc, "\n") {
+	for line := range strings.SplitSeq(doc, "\n") {
 		line = strings.TrimSpace(line)
 		match := exportPattern.FindStringSubmatch(line)
 		if match != nil {
@@ -1215,7 +1215,7 @@ func typeToString(expr ast.Expr) string {
 // cleanDoc removes annotation lines from documentation.
 func cleanDoc(doc string) string {
 	var lines []string
-	for _, line := range strings.Split(doc, "\n") {
+	for line := range strings.SplitSeq(doc, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "//nd:") {
 			continue
