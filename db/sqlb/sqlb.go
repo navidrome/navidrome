@@ -2,7 +2,7 @@
 //
 // SQL text has its own type, SQL. A string constant converts to it implicitly, but a string
 // variable does not, so runtime values reach a statement only as bound arguments. Runtime names
-// become SQL only through Ident and JSONPath, which accept nothing but identifier characters.
+// become SQL only through Ident and JSONPath, which reject anything that could end the literal.
 package sqlb
 
 import (
@@ -118,13 +118,13 @@ func Float(f float64, prec int) SQL {
 }
 
 var (
-	jsonKeyRE   = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	jsonKeyRE   = regexp.MustCompile(`^[^'"\\.\[\]\x00-\x1f]+$`)
 	jsonIndexRE = regexp.MustCompile(`^\[[0-9]+\]$`)
 )
 
 // JSONPath renders the SQLite JSON path literal for keys, such as '$.genre' or '$.artist[0].m'.
-// A key is an array index like "[0]", or else only letters, digits and "_", since keys are often
-// names from config.
+// A key is an array index like "[0]", or else a name from config, such as "custom-tag", without
+// quotes, backslashes, path syntax (".", "[", "]") or control characters.
 func JSONPath(keys ...string) (SQL, error) {
 	var path strings.Builder
 	path.WriteString("'$")

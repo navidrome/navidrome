@@ -909,6 +909,10 @@ func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
 		}
 		parts = append(parts, mapped+" "+dir)
 	}
+	if len(parts) == 0 {
+		// An empty ORDER BY breaks the playlist query; this matches OrderByFields' own fallback.
+		return "media_file.title asc"
+	}
 	return sqlb.Join(parts, ", ")
 }
 

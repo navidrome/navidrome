@@ -76,3 +76,10 @@ func dbxBuilding(b dbx.Builder, d *dbx.DB, id string, v any) {
 	_ = d.QuoteTableName(id)      // want `build SQL with sqlb, not dbx's DB.QuoteTableName`
 	_ = dbx.NewQuery(d, nil, "x") // want `build SQL with sqlb, not dbx's NewQuery`
 }
+
+func methodExprs(ctx context.Context, db *sql.DB, raw string) {
+	_, _ = (*sql.DB).Exec(db, "select 1")
+	_, _ = (*sql.DB).Exec(db, raw) // want `pass sql.DB.Exec SQL text`
+	_, _ = (*sql.DB).ExecContext(db, ctx, "select 1")
+	_, _ = (*sql.DB).ExecContext(db, ctx, raw) // want `pass sql.DB.ExecContext SQL text`
+}

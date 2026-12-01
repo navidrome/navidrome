@@ -90,6 +90,7 @@ var _ = Describe("JSONPath", func() {
 		Expect(sqlb.JSONPath("artist", "m")).To(BeEquivalentTo("'$.artist.m'"))
 		Expect(sqlb.JSONPath()).To(BeEquivalentTo("'$'"))
 		Expect(sqlb.JSONPath("genre", "[0]", "value")).To(BeEquivalentTo("'$.genre[0].value'"))
+		Expect(sqlb.JSONPath("custom-tag", "my tag")).To(BeEquivalentTo("'$.custom-tag.my tag'"))
 	})
 	DescribeTable("rejects keys that could leave the literal",
 		func(key string) {
@@ -97,6 +98,10 @@ var _ = Describe("JSONPath", func() {
 			Expect(err).To(HaveOccurred())
 		},
 		Entry("quote", "x')--"),
+		Entry("double quote", `a"b`),
+		Entry("backslash", `a\b`),
+		Entry("closing bracket", "a]"),
+		Entry("newline", "a\nb"),
 		Entry("dot", "a.b"),
 		Entry("bad index", "[0"),
 		Entry("empty", ""),

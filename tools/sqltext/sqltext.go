@@ -56,6 +56,12 @@ func run(pass *analysis.Pass) (any, error) {
 			return
 		}
 		i := sqlParam(fn)
+		// A method expression, (*sql.DB).Exec(db, q), passes the receiver as the first argument.
+		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && i >= 0 {
+			if s, ok := pass.TypesInfo.Selections[sel]; ok && s.Kind() == types.MethodExpr {
+				i++
+			}
+		}
 		if i < 0 || i >= len(call.Args) {
 			return
 		}

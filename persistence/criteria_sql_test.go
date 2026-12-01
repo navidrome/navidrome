@@ -303,6 +303,25 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		It("drops the field from the sort", func() {
 			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bad')tag,title"}).orderBy()).To(BeEquivalentTo("media_file.title asc"))
 		})
+
+		It("sorts by title when it was the only sort field", func() {
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bad')tag"}).orderBy()).To(BeEquivalentTo("media_file.title asc"))
+		})
+	})
+
+	Context("with a configured tag name that has a hyphen", func() {
+		BeforeEach(func() {
+			criteria.AddTagNames([]string{"custom-tag"})
+		})
+
+		It("renders the name into the JSON path", func() {
+			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.Is{"custom-tag": "x"}}).where()
+			Expect(err).ToNot(HaveOccurred())
+			sql, args, err := sqlizer.ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(ContainSubstring("json_tree(media_file.tags, '$.custom-tag')"))
+			Expect(args).To(ContainElement("x"))
+		})
 	})
 
 	Describe("sort", func() {
