@@ -12,6 +12,7 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/utils/hasher"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -665,11 +666,28 @@ var _ = Describe("Artwork hydration", func() {
 			Expect(slice.Map(got, func(mf model.MediaFile) string { return mf.ID })).
 				To(Equal(slice.Map(want, func(mf model.MediaFile) string { return mf.ID })))
 		})
+
+		It("keeps the caller's random seed while hydrating", func() {
+			key := mfRepo.(*mediaFileRepository).seedKey(ctx)
+			collectCursor(mfRepo.GetCursorWithArtwork(ctx, model.QueryOptions{Sort: "random", Seed: "fixed"}))
+			Expect(hasher.CurrentSeed(key)).To(Equal("fixed"))
+		})
+
+		It("does not repeat songs on the next random page", func() {
+			ids := func(offset int) []string {
+				opts := model.QueryOptions{Sort: "random", Max: 5, Offset: offset}
+				return slice.Map(collectCursor(mfRepo.GetCursorWithArtwork(ctx, opts)), func(mf model.MediaFile) string { return mf.ID })
+			}
+			page1, page2 := ids(0), ids(5)
+			Expect(page1).To(HaveLen(5))
+			Expect(page2).ToNot(BeEmpty())
+			Expect(page2).ToNot(ContainElement(BeElementOf(page1)))
+		})
 	})
 
 	Describe("chunkOptions", func() {
-		It("carries Sort, Order and the caller's filters, but never Max/Offset", func() {
-			base := model.QueryOptions{Sort: "name", Order: "desc", Max: 10, Offset: 20,
+		It("carries Sort, Order, Seed and the caller's filters, but never Max/Offset", func() {
+			base := model.QueryOptions{Sort: "name", Order: "desc", Seed: "s", Max: 10, Offset: 20,
 				Filters: sqlb.Eq{"missing": false}}
 
 			got := chunkOptions([]model.QueryOptions{base}, "album.id")([]string{"al-1", "al-2"})
@@ -678,6 +696,7 @@ var _ = Describe("Artwork hydration", func() {
 			Expect(got.Offset).To(BeZero())
 			Expect(got.Sort).To(Equal("name"))
 			Expect(got.Order).To(Equal("desc"))
+			Expect(got.Seed).To(Equal("s"))
 			Expect(got.Filters).To(Equal(sqlb.And{
 				base.Filters, sqlb.Eq{"album.id": []string{"al-1", "al-2"}},
 			}))

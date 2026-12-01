@@ -361,13 +361,16 @@ func (r sqlRepository) resetSeededRandom(ctx context.Context, options []model.Qu
 	if len(options) == 0 || options[0].Sort != "random" {
 		return
 	}
+	key := r.seedKey(ctx)
 	if options[0].Seed != "" {
-		hasher.SetSeed(r.seedKey(ctx), options[0].Seed)
+		hasher.SetSeed(key, options[0].Seed)
 		return
 	}
-	if options[0].Offset == 0 {
-		hasher.Reseed(r.seedKey(ctx))
+	if options[0].Offset == 0 || hasher.CurrentSeed(key) == "" {
+		hasher.Reseed(key)
 	}
+	// Later queries that reuse these options, like cursor hydration chunks, must not reseed.
+	options[0].Seed = hasher.CurrentSeed(key)
 }
 
 func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error) {

@@ -321,6 +321,12 @@ var _ = Describe("sqlRepository", func() {
 			r.resetSeededRandom(ctx, options)
 			Expect(hasher.CurrentSeed(id)).To(Equal("seed"))
 		})
+		It("records the seed it picked, so queries that reuse the options don't reseed", func() {
+			options := []model.QueryOptions{{Sort: "random"}}
+			r.resetSeededRandom(ctx, options)
+			Expect(options[0].Seed).ToNot(BeEmpty())
+			Expect(options[0].Seed).To(Equal(hasher.CurrentSeed(id)))
+		})
 		It("keeps seed when paginating", func() {
 			options := []model.QueryOptions{{Sort: "random", Seed: "seed", Offset: 0}}
 			r.resetSeededRandom(ctx, options)
