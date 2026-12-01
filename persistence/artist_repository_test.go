@@ -13,6 +13,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils"
@@ -354,14 +355,12 @@ var _ = Describe("ArtistRepository", func() {
 				})
 
 				It("does not override empty sort_artist_name and mbz_artist_id", func() {
-					m := map[sqlb.SQL]any{
-						"sort_artist_name": "",
-						"mbz_artist_id":    "",
-					}
-					err := dba.PostValues(m)
+					artist.SortArtistName = ""
+					m, err := sqlrun.Values(dba)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(m).ToNot(HaveKey(sqlb.SQL("sort_artist_name")))
 					Expect(m).ToNot(HaveKey(sqlb.SQL("mbz_artist_id")))
+					Expect(m).To(HaveKey(sqlb.SQL("name")))
 				})
 			})
 		})

@@ -20,7 +20,7 @@ type PostScanner interface {
 }
 
 // ScanStruct scans the current row into dest, a pointer to a struct, then calls its PostScan. Columns
-// match fields by `db` tag name or ColumnName, through embedded and nested structs; others are dropped.
+// match fields by `db` tag name or ColumnName, through embedded structs; others are dropped.
 func ScanStruct(rows *sql.Rows, dest any) error {
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
@@ -64,6 +64,7 @@ type fieldInfo struct {
 	path      []int
 	column    sqlb.SQL
 	omitempty bool
+	writeonly bool
 }
 
 // field returns the field in v, allocating nil pointers to the structs that lead to it.
@@ -79,21 +80,6 @@ func (fi *fieldInfo) field(v reflect.Value) reflect.Value {
 		}
 	}
 	return v.Field(fi.path[last])
-}
-
-// value returns the field in v, or false when a nil pointer leads to it.
-func (fi *fieldInfo) value(v reflect.Value) (reflect.Value, bool) {
-	last := len(fi.path) - 1
-	for _, i := range fi.path[:last] {
-		v = v.Field(i)
-		for v.Kind() == reflect.Pointer {
-			if v.IsNil() {
-				return reflect.Value{}, false
-			}
-			v = v.Elem()
-		}
-	}
-	return v.Field(fi.path[last]), true
 }
 
 type structInfo struct {
@@ -117,68 +103,61 @@ func structFields(t reflect.Type) *structInfo {
 		return si.(*structInfo)
 	}
 	si := &structInfo{byColumn: map[string]*fieldInfo{}, writes: map[string]*fieldInfo{}}
-	si.build(t, map[string]*fieldInfo{}, nil, "", "", false)
+	si.build(t, map[string]*fieldInfo{}, nil, false)
 	actual, _ := structInfos.LoadOrStore(t, si)
 	return actual.(*structInfo)
 }
 
-// build walks t depth-first. When an embedded struct's field shares its Go name with a shallower
-// field, the shallower one wins, as with Go's own field promotion.
-func (si *structInfo) build(t reflect.Type, byName map[string]*fieldInfo, path []int, namePrefix, colPrefix string, readonly bool) {
+// build walks t depth-first, flattening embedded structs. When an embedded struct's field shares its
+// Go name with a shallower field, the shallower one wins, as with Go's own field promotion.
+func (si *structInfo) build(t reflect.Type, byName map[string]*fieldInfo, path []int, readonly bool) {
 	for i := range t.NumField() {
 		f := t.Field(i)
 		col, opts, _ := strings.Cut(f.Tag.Get("db"), ",")
 		if !f.Anonymous && !f.IsExported() || col == "-" {
 			continue
 		}
-		fReadonly := readonly || hasOption(opts, "readonly")
+		options := strings.Split(opts, ",")
+		fReadonly := readonly || slices.Contains(options, "readonly")
 		fpath := append(slices.Clip(path), i)
 		ft := f.Type
 		if ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
-		name := f.Name
-		if col == "" && !f.Anonymous {
-			col = ColumnName(f.Name)
-		}
 		if f.Anonymous {
-			name = ""
-		}
-		if f.Anonymous && isNestedStruct(ft) {
-			si.build(ft, byName, fpath, dotted(namePrefix, name), dotted(colPrefix, col), fReadonly)
+			if isNestedStruct(ft) {
+				si.build(ft, byName, fpath, fReadonly)
+			}
 			continue
 		}
 		if col == "" {
+			col = ColumnName(f.Name)
+		}
+		fi := &fieldInfo{
+			path:      fpath,
+			omitempty: slices.Contains(options, "omitempty"),
+			writeonly: slices.Contains(options, "writeonly"),
+		}
+		if prev, ok := byName[f.Name]; ok && len(fpath) >= len(prev.path) {
 			continue
 		}
-		column, err := sqlb.Ident(dotted(colPrefix, col))
+		byName[f.Name] = fi
+		if !fi.writeonly {
+			si.byColumn[col] = fi
+		}
+		if fReadonly {
+			continue
+		}
+		column, err := sqlb.Ident(col)
 		if err != nil {
-			if !fReadonly && si.err == nil {
+			if si.err == nil {
 				si.err = fmt.Errorf("sqlrun: field %s of %s: %w", f.Name, t, err)
 			}
-			fReadonly = true
+			continue
 		}
-		fi := &fieldInfo{path: fpath, column: column, omitempty: hasOption(opts, "omitempty")}
-		name = dotted(namePrefix, name)
-		if prev, ok := byName[name]; !ok || len(fpath) < len(prev.path) {
-			byName[name] = fi
-			if !hasOption(opts, "writeonly") {
-				si.byColumn[dotted(colPrefix, col)] = fi
-			}
-			if !fReadonly {
-				si.writes[dotted(colPrefix, col)] = fi
-			}
-		}
+		fi.column = column
+		si.writes[col] = fi
 	}
-}
-
-func hasOption(opts, opt string) bool {
-	for o := range strings.SplitSeq(opts, ",") {
-		if o == opt {
-			return true
-		}
-	}
-	return false
 }
 
 var (
@@ -188,15 +167,4 @@ var (
 
 func isNestedStruct(t reflect.Type) bool {
 	return t != timeType && t.Kind() == reflect.Struct && !reflect.PointerTo(t).Implements(scannerType)
-}
-
-func dotted(prefix, s string) string {
-	switch {
-	case prefix == "":
-		return s
-	case s == "":
-		return prefix
-	default:
-		return prefix + "." + s
-	}
 }

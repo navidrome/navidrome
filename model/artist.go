@@ -19,9 +19,9 @@ type Artist struct {
 
 	// Data based on tags
 	Name            string `db:"name" json:"name"`
-	SortArtistName  string `db:"sort_artist_name" json:"sortArtistName,omitempty"`
+	SortArtistName  string `db:"sort_artist_name,omitempty" json:"sortArtistName,omitempty"`
 	OrderArtistName string `db:"order_artist_name" json:"orderArtistName,omitempty"`
-	MbzArtistID     string `db:"mbz_artist_id" json:"mbzArtistId,omitempty"`
+	MbzArtistID     string `db:"mbz_artist_id,omitempty" json:"mbzArtistId,omitempty"`
 
 	// Data calculated from files
 	Stats      map[Role]ArtistStats `db:",readonly" json:"stats,omitempty"`

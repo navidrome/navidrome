@@ -12,7 +12,7 @@ import (
 )
 
 type Library struct {
-	ID                 int       `db:"id" json:"id"`
+	ID                 int       `db:"id,omitempty" json:"id"`
 	Name               string    `db:"name" json:"name"`
 	Path               string    `db:"path" json:"path"`
 	RemotePath         string    `db:"remote_path" json:"remotePath"`

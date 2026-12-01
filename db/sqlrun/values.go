@@ -27,8 +27,8 @@ func Values(rec any) (map[sqlb.SQL]any, error) {
 	}
 	values := make(map[sqlb.SQL]any, len(si.writes))
 	for _, fi := range si.writes {
-		f, ok := fi.value(v)
-		if !ok || fi.omitempty && f.IsZero() {
+		f, err := v.FieldByIndexErr(fi.path)
+		if err != nil || fi.omitempty && f.IsZero() {
 			continue
 		}
 		val := f.Interface()
@@ -57,8 +57,8 @@ func Values(rec any) (map[sqlb.SQL]any, error) {
 func Columns(rec any) []sqlb.SQL {
 	si := structFields(reflect.Indirect(reflect.ValueOf(rec)).Type())
 	cols := make([]sqlb.SQL, 0, len(si.writes))
-	for col, fi := range si.writes {
-		if si.byColumn[col] == fi {
+	for _, fi := range si.writes {
+		if !fi.writeonly {
 			cols = append(cols, fi.column)
 		}
 	}
