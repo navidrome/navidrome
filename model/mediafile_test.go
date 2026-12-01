@@ -573,6 +573,17 @@ var _ = Describe("MediaFile", func() {
 			Expect(id.Kind).To(Equal(KindDiscArtwork))
 			Expect(id.ID).To(Equal("1:2"))
 		})
+		It("changes the disc art id when the album image or the disc stamp changes", func() {
+			mf := MediaFile{ID: "111", AlbumID: "1", DiscNumber: 2}
+			bare := mf.CoverArtID().String()
+			mf.AlbumImage.ImageHash = "0123456789abcdef"
+			withAlbumArt := mf.CoverArtID().String()
+			mf.DiscStamp = "2025-01-02 03:04:05"
+			withDiscArt := mf.CoverArtID().String()
+			Expect([]string{bare, withAlbumArt, withDiscArt}).To(HaveEach(HavePrefix("dc-1:2")))
+			Expect(withAlbumArt).ToNot(Equal(bare))
+			Expect(withDiscArt).ToNot(Equal(withAlbumArt))
+		})
 		It("returns its album id if HasCoverArt is false and DiscNumber is 0", func() {
 			mf := MediaFile{ID: "111", AlbumID: "1", HasCoverArt: false}
 			id := mf.CoverArtID()

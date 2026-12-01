@@ -263,6 +263,10 @@ func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOpti
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {
 	hydrateItems(ctx, r.db, model.KindAlbumArtwork, albums,
 		func(a *model.Album) (string, *model.ItemImage) { return a.ID, &a.ItemImage })
+	stamps := hydrateDiscStamps(ctx, r.db, slice.Map(albums, func(a model.Album) string { return a.ID }))
+	for i := range albums {
+		albums[i].DiscStamp = stamps[albums[i].ID]
+	}
 }
 
 // getAllIDs returns the IDs of GetAll's row set, skipping its column projection and JSON decoding.

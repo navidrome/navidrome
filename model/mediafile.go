@@ -33,6 +33,8 @@ type MediaFile struct {
 	// AlbumImage is the parent album's artwork state, hydrated alongside the track's own so a
 	// song's Jellyfin album-art tag can be pixel-versioned without a second query.
 	AlbumImage ItemImage `structs:"-" json:"-" hash:"ignore"`
+	// DiscStamp is the album's Album.DiscStamp, hydrated with AlbumImage.
+	DiscStamp string `structs:"-" json:"-" hash:"ignore"`
 
 	ID          string `structs:"id"  json:"id" hash:"ignore"`
 	PID         string `structs:"pid" json:"-" hash:"ignore"`
@@ -149,7 +151,7 @@ func (mf MediaFile) CoverArtID() ArtworkID {
 // otherwise it returns the album artwork ID.
 func (mf MediaFile) DiscCoverArtID() ArtworkID {
 	if mf.DiscNumber > 0 {
-		return ArtworkID{Kind: KindDiscArtwork, ID: DiscArtworkID(mf.AlbumID, mf.DiscNumber), Hash: mf.ImageHash}
+		return discArtworkID(mf.AlbumID, mf.DiscNumber, mf.AlbumImage.ImageHash, mf.DiscStamp)
 	}
 	return mf.AlbumCoverArtID()
 }

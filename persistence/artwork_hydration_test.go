@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strconv"
@@ -40,6 +41,8 @@ func seedAnnotations(itemType string, ids ...string) {
 		}
 	})
 }
+
+func discCoverArt(mf model.MediaFile) string { return mf.DiscCoverArtID().String() }
 
 var _ = Describe("Artwork hydration", func() {
 	var ctx context.Context
@@ -334,6 +337,36 @@ var _ = Describe("Artwork hydration", func() {
 
 			Expect(byID["2002"].ImageHash).To(BeEmpty())
 			Expect(byID["2002"].ImageAbsent).To(BeFalse())
+		})
+
+		It("changes a multi-disc track's dc- id when its disc folder's images change", func() {
+			db := GetDBXBuilder()
+			folder := model.NewFolder(model.Library{ID: 1, Path: "/music"}, "test/multi/disc1")
+			Expect(newFolderRepository(db).Put(ctx, folder)).To(Succeed())
+			var original sql.NullString
+			Expect(db.NewQuery("SELECT folder_ids FROM album WHERE id='104'").Row(&original)).To(Succeed())
+			setFolderIDs := func(ids any) {
+				_, err := db.NewQuery("UPDATE album SET folder_ids={:ids} WHERE id='104'").
+					Bind(dbx.Params{"ids": ids}).Execute()
+				Expect(err).ToNot(HaveOccurred())
+			}
+			setFolderIDs(`["` + folder.ID + `"]`)
+			DeferCleanup(func() {
+				setFolderIDs(original)
+				_, err := db.Delete("folder", dbx.HashExp{"id": folder.ID}).Execute()
+				Expect(err).ToNot(HaveOccurred())
+			})
+
+			before := discCoverArt(getByID()["2002"])
+			_, err := db.NewQuery("UPDATE folder SET images_updated_at={:t} WHERE id={:id}").
+				Bind(dbx.Params{"t": time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC), "id": folder.ID}).Execute()
+			Expect(err).ToNot(HaveOccurred())
+			after := discCoverArt(getByID()["2002"])
+
+			Expect(after).ToNot(Equal(before))
+			al, err := NewAlbumRepository(db).Get(ctx, "104")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(al.DiscCoverArtID(1).String()).To(Equal(after))
 		})
 
 		It("keeps a multi-disc track requestable when its album is absent (disc art may resolve)", func() {

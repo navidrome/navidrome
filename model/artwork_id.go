@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/utils/slice"
+	"github.com/zeebo/xxh3"
 )
 
 type Kind struct {
@@ -141,6 +142,15 @@ func ParseDiscArtworkID(id string) (albumID string, discNumber int, err error) {
 
 func artworkIDFromAlbum(al Album) ArtworkID {
 	return ArtworkID{Kind: KindAlbumArtwork, ID: al.ID, Hash: al.ImageHash}
+}
+
+// discArtworkID versions a disc id by the album image and disc stamp, since disc art has no content hash.
+func discArtworkID(albumID string, discNumber int, albumHash, discStamp string) ArtworkID {
+	id := ArtworkID{Kind: KindDiscArtwork, ID: DiscArtworkID(albumID, discNumber)}
+	if albumHash != "" || discStamp != "" {
+		id.Hash = fmt.Sprintf("%016x", xxh3.HashString(albumHash+"|"+discStamp))
+	}
+	return id
 }
 
 func artworkIDFromMediaFile(mf MediaFile) ArtworkID {
