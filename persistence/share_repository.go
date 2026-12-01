@@ -21,7 +21,8 @@ type shareRepository struct {
 func NewShareRepository(db dbx.Builder) model.ShareRepository {
 	r := &shareRepository{}
 	r.db = db
-	r.registerModel("share", &model.Share{}, nil)
+	r.tableName = "share"
+	r.registerModel(&model.Share{}, nil)
 	r.setSortMappings(map[string]SQL{
 		"username": "username",
 	})

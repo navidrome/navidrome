@@ -14,12 +14,6 @@ const (
 	sqlFalse SQL = "(1=0)"
 )
 
-// True always matches, and False never does.
-var (
-	True  Sqlizer = Expr(sqlTrue)
-	False Sqlizer = Expr(sqlFalse)
-)
-
 // Eq matches each column to its value: "col = ?", "col IS NULL" for nil, "col IN (?,?)" for a
 // slice. An empty Eq renders true, and an empty slice renders false.
 type Eq map[SQL]any

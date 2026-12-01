@@ -136,7 +136,7 @@ func idFilter(tableName SQL) filterFunc {
 
 func invalidFilter(field SQL, value any) Sqlizer {
 	log.Warn("Invalid filter", "fieldName", field, "value", value)
-	return False
+	return Eq{"1": "0"}
 }
 
 var (

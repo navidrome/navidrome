@@ -149,7 +149,7 @@ func smartPlaylistFieldFor(name string) (smartPlaylistField, bool) {
 
 func (c smartPlaylistCriteria) where() (sqlb.Sqlizer, error) {
 	if c.Expression == nil {
-		return sqlb.True, nil
+		return sqlb.Expr("1 = 1"), nil
 	}
 	return c.exprSQL(c.Expression)
 }

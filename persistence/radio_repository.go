@@ -21,7 +21,8 @@ type radioRepository struct {
 func NewRadioRepository(db dbx.Builder) model.RadioRepository {
 	r := &radioRepository{}
 	r.db = db
-	r.registerModel("radio", &model.Radio{}, map[string]filterFunc{
+	r.tableName = "radio"
+	r.registerModel(&model.Radio{}, map[string]filterFunc{
 		"name": containsFilter("name"),
 	})
 	return r

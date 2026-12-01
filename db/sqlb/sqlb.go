@@ -83,15 +83,6 @@ func NumberPlaceholders(s SQL, format SQL) SQL {
 	return SQL(b.String())
 }
 
-// List renders vals as bound "?,?,?" arguments, to go inside "IN (?)".
-func List[T any](vals []T) Sqlizer {
-	args := make([]any, len(vals))
-	for i, v := range vals {
-		args[i] = v
-	}
-	return expr{sql: Placeholders(len(vals)), args: args}
-}
-
 // ReplaceAll is strings.ReplaceAll for SQL: the result holds only text from s and repl.
 func ReplaceAll(s, old, repl SQL) SQL {
 	return SQL(strings.ReplaceAll(string(s), string(old), string(repl)))

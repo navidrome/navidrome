@@ -33,7 +33,8 @@ func (r *scrobbleRepository) baseQuery(ctx context.Context, options ...model.Que
 func NewScrobbleRepository(db dbx.Builder) model.ScrobbleRepository {
 	r := &scrobbleRepository{}
 	r.db = db
-	r.registerModel("scrobbles", &model.Scrobble{}, map[string]filterFunc{
+	r.tableName = "scrobbles"
+	r.registerModel(&model.Scrobble{}, map[string]filterFunc{
 		"from": fromTs,
 		"to":   toTs,
 	})

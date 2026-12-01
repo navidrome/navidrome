@@ -52,22 +52,24 @@ func (r *tagRepository) Add(ctx context.Context, libraryID int, tags ...model.Ta
 // UpdateCounts updates the library_tag table with per-library statistics.
 // Only genres are being updated for now.
 func (r *tagRepository) UpdateCounts(ctx context.Context) error {
-	for _, t := range []SQL{"album", "media_file"} {
-		start := time.Now()
-		query := Expr(`
-INSERT INTO library_tag (tag_id, library_id, ` + t + `_count)
-SELECT jt.value as tag_id, ` + t + `.library_id, count(distinct ` + t + `.id) as ` + t + `_count
-FROM ` + t + `
-JOIN json_tree(` + t + `.tags, '$.genre') as jt ON jt.atom IS NOT NULL AND jt.key = 'id'
+	const template SQL = `
+INSERT INTO library_tag (tag_id, library_id, {table}_count)
+SELECT jt.value as tag_id, {table}.library_id, count(distinct {table}.id) as {table}_count
+FROM {table}
+JOIN json_tree({table}.tags, '$.genre') as jt ON jt.atom IS NOT NULL AND jt.key = 'id'
 JOIN tag ON tag.id = jt.value
-GROUP BY jt.value, ` + t + `.library_id
-ON CONFLICT (tag_id, library_id)
-DO UPDATE SET ` + t + `_count = excluded.` + t + `_count;
-`)
+GROUP BY jt.value, {table}.library_id
+ON CONFLICT (tag_id, library_id) 
+DO UPDATE SET {table}_count = excluded.{table}_count;
+`
+
+	for _, table := range []SQL{"album", "media_file"} {
+		start := time.Now()
+		query := Expr(ReplaceAll(template, "{table}", table))
 		c, err := r.executeSQL(ctx, query)
-		log.Debug(ctx, "Updated library tag counts", "table", t, "elapsed", time.Since(start), "updated", c)
+		log.Debug(ctx, "Updated library tag counts", "table", table, "elapsed", time.Since(start), "updated", c)
 		if err != nil {
-			return fmt.Errorf("updating %s library tag counts: %w", t, err)
+			return fmt.Errorf("updating %s library tag counts: %w", table, err)
 		}
 	}
 	return nil

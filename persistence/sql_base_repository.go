@@ -30,7 +30,8 @@ import (
 //
 //   - Embed this struct.
 //   - Set the db field.
-//   - Call registerModel with the table name, the model instance and any possible filters.
+//   - Call registerModel with the model instance and any possible filters.
+//   - Set the tableName field.
 //   - Sort mappings must be set with setSortMappings method. If a sort field is not in the map, it will be used as the name of the column.
 //
 // All fields in filters and sortMappings must be in snake_case. Only sorts and filters based on real field names or
@@ -99,8 +100,7 @@ func (r sqlRepository) ownedRow(ctx context.Context, rowID string, access writeA
 	return r.addRestriction(ctx, Eq{"id": rowID})
 }
 
-func (r *sqlRepository) registerModel(table SQL, instance any, filters map[string]filterFunc) {
-	r.tableName = table
+func (r *sqlRepository) registerModel(instance any, filters map[string]filterFunc) {
 	r.isFieldWhiteListed = registerModelWhiteList(instance)
 	r.filterMappings = filters
 }
@@ -213,11 +213,11 @@ func (r sqlRepository) sortTerm(part string) (SQL, bool) {
 	return "", false
 }
 
-// lookupSortMapping also returns sort's snake_case form on a miss, so a caller's fallback doesn't
-// recompute it: toSnakeCase runs two regexps.
+// lookupSortMapping also returns the snake_case form when it had to derive one, so a caller's
+// fallback doesn't recompute it: toSnakeCase runs two regexps.
 func (r sqlRepository) lookupSortMapping(sort string) (mapping SQL, snakeCased string, ok bool) {
 	if mapping, ok = r.sortMappings[sort]; ok {
-		return mapping, "", true
+		return mapping, sort, true
 	}
 	if mapping, ok = r.sortMappings[toCamelCase(sort)]; ok {
 		return mapping, "", true

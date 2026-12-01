@@ -77,21 +77,6 @@ var _ = Describe("ReplaceAll", func() {
 	})
 })
 
-var _ = Describe("List", func() {
-	It("binds each value as its own placeholder", func() {
-		sql, args := render(sqlb.Expr("id IN (?)", sqlb.List([]string{"a", "b", "c"})))
-		Expect(sql).To(Equal("id IN (?,?,?)"))
-		Expect(args).To(Equal([]any{"a", "b", "c"}))
-	})
-})
-
-var _ = Describe("True and False", func() {
-	It("render conditions that always and never match", func() {
-		Expect(render(sqlb.True)).To(Equal("(1=1)"))
-		Expect(render(sqlb.False)).To(Equal("(1=0)"))
-	})
-})
-
 var _ = Describe("JSONPath", func() {
 	It("renders a quoted path", func() {
 		Expect(sqlb.JSONPath("artist", "m")).To(BeEquivalentTo("'$.artist.m'"))

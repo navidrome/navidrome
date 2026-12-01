@@ -109,7 +109,8 @@ func (as dbAlbums) toModels() model.Albums {
 func NewAlbumRepository(db dbx.Builder) model.AlbumRepository {
 	r := &albumRepository{}
 	r.db = db
-	r.registerModel("album", &model.Album{}, albumFilters())
+	r.tableName = "album"
+	r.registerModel(&model.Album{}, albumFilters())
 	r.setSortMappings(map[string]SQL{
 		"name":         "order_album_name, order_album_artist_name",
 		"artist":       "compilation, order_album_artist_name, order_album_name",

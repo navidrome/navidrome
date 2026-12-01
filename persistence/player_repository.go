@@ -22,7 +22,8 @@ type playerRepository struct {
 func NewPlayerRepository(db dbx.Builder) model.PlayerRepository {
 	r := &playerRepository{}
 	r.db = db
-	r.registerModel("player", &model.Player{}, map[string]filterFunc{
+	r.tableName = "player"
+	r.registerModel(&model.Player{}, map[string]filterFunc{
 		"name":      containsFilter("player.name"),
 		"hasapikey": hasAPIKeyFilter,
 	})
