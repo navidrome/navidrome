@@ -70,6 +70,14 @@ var _ = Describe("Float", func() {
 	})
 })
 
+var _ = Describe("List", func() {
+	It("binds each value as its own placeholder", func() {
+		sql, args := render(sqlb.Expr("id IN (?)", sqlb.List([]string{"a", "b", "c"})))
+		Expect(sql).To(Equal("id IN (?,?,?)"))
+		Expect(args).To(Equal([]any{"a", "b", "c"}))
+	})
+})
+
 var _ = Describe("ReplaceAll", func() {
 	It("replaces every occurrence", func() {
 		Expect(sqlb.ReplaceAll("value = ? OR value > ?", "value", "artist.name")).

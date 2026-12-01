@@ -284,10 +284,9 @@ func (r *mediaFileRepository) GetAllByTags(ctx context.Context, tag model.TagNam
 	if err != nil {
 		return nil, err
 	}
-	args := slice.Map(values, func(v string) any { return v })
 	tagFilter := Expr(
-		"exists (select 1 from json_tree(media_file.tags, "+path+") where key='value' and value in ("+Placeholders(len(values))+"))",
-		args...,
+		"exists (select 1 from json_tree(media_file.tags, "+path+") where key='value' and value in (?))",
+		List(values),
 	)
 
 	var opts model.QueryOptions

@@ -568,7 +568,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		batchCounter++
 		log.Trace(ctx, "RefreshStats: Processing batch", "batchNum", batchCounter, "batchSize", len(artistIDBatch))
 
-		ids := Expr(Placeholders(len(artistIDBatch)), slice.Map(artistIDBatch, func(id string) any { return id })...)
+		ids := List(artistIDBatch)
 		rowsAffected, err := r.executeSQL(ctx, Expr(batchUpdateStatsSQL, ids, ids, ids, ids))
 		if err != nil {
 			return totalRowsAffected, fmt.Errorf("executing batch update for artist stats (batch %d): %w", batchCounter, err)

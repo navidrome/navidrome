@@ -12,7 +12,6 @@ import (
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
 	"github.com/xrash/smetrics"
 )
@@ -542,12 +541,10 @@ func (m *Matcher) fetchTracksCreditedTo(ctx context.Context, artistIDs []string)
 	if len(artistIDs) == 0 {
 		return nil, nil
 	}
-	args := slice.Map(artistIDs, func(id string) any { return id })
 	return m.ds.MediaFile().GetAll(ctx, model.QueryOptions{
 		Filters: sqlb.And{
-			sqlb.Expr(
-				"media_file.id IN (SELECT media_file_id FROM media_file_artists "+
-					"WHERE role = 'artist' AND artist_id IN ("+sqlb.Placeholders(len(artistIDs))+"))", args...),
+			sqlb.Expr("media_file.id IN (SELECT media_file_id FROM media_file_artists "+
+				"WHERE role = 'artist' AND artist_id IN (?))", sqlb.List(artistIDs)),
 			sqlb.Eq{"missing": false},
 		},
 		Sort: "starred desc, rating desc, year asc, compilation asc",
