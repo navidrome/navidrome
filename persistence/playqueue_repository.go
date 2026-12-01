@@ -32,7 +32,7 @@ type playQueue struct {
 	Position  int64     `db:"position"`
 	ChangedBy string    `db:"changed_by"`
 	Items     string    `db:"items"`
-	CreatedAt time.Time `db:"created_at"`
+	CreatedAt time.Time `db:"created_at,noupdate"`
 	UpdatedAt time.Time `db:"updated_at"`
 }
 

@@ -50,6 +50,7 @@ type fieldInfo struct {
 	column    sqlb.SQL
 	omitempty bool
 	writeonly bool
+	noupdate  bool
 }
 
 // field returns the field in v, allocating nil pointers to the structs that lead to it.
@@ -70,6 +71,7 @@ func (fi *fieldInfo) field(v reflect.Value) reflect.Value {
 type structInfo struct {
 	byColumn map[string]*fieldInfo // fields read from each column
 	writes   map[string]*fieldInfo // fields written to each column
+	noUpdate []sqlb.SQL            // written columns tagged noupdate
 	err      error
 }
 
@@ -90,6 +92,11 @@ func structInfoFor(t reflect.Type) *structInfo {
 	si := &structInfo{byColumn: map[string]*fieldInfo{}, writes: map[string]*fieldInfo{}}
 	if t.Kind() == reflect.Struct {
 		si.build(t, map[string]*fieldInfo{}, nil, false)
+		for _, fi := range si.writes {
+			if fi.noupdate {
+				si.noUpdate = append(si.noUpdate, fi.column)
+			}
+		}
 	} else {
 		si.err = fmt.Errorf("sqlrun: %s is not a struct", t)
 	}
@@ -126,6 +133,7 @@ func (si *structInfo) build(t reflect.Type, byName map[string]*fieldInfo, path [
 			path:      fpath,
 			omitempty: slices.Contains(options, "omitempty"),
 			writeonly: slices.Contains(options, "writeonly"),
+			noupdate:  slices.Contains(options, "noupdate"),
 		}
 		if prev, ok := byName[f.Name]; ok && len(fpath) >= len(prev.path) {
 			continue

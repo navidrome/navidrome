@@ -101,3 +101,18 @@ var _ = Describe("Columns", func() {
 		))
 	})
 })
+
+var _ = Describe("NoUpdateColumns", func() {
+	It("lists the written columns tagged noupdate, including those of embedded structs", func() {
+		type inner struct {
+			BornAt time.Time `db:"born_at,noupdate"`
+		}
+		type row struct {
+			valuedRow
+			inner
+			CreatedAt time.Time `db:"created_at,noupdate"`
+			Locked    string    `db:"locked,readonly,noupdate"`
+		}
+		Expect(sqlrun.NoUpdateColumns[row]()).To(ConsistOf(sqlb.SQL("born_at"), sqlb.SQL("created_at")))
+	})
+})

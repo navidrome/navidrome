@@ -495,7 +495,7 @@ func (r sqlRepository) updateOwned[T any](ctx context.Context, id string, m *T, 
 	if err != nil {
 		return fmt.Errorf("error preparing values to write to DB: %w", err)
 	}
-	updateValues := filterUpdateValues(values, id, colsToUpdate...)
+	updateValues := filterUpdateValues[T](values, id, colsToUpdate...)
 	delete(updateValues, "user_id") // ownership is immutable on update
 	return r.updateOwnedRow(ctx, id, ownerOrAdmin, updateValues)
 }
@@ -573,8 +573,7 @@ func (r sqlRepository) putByMatch[T any](ctx context.Context, filter Sqlizer, id
 	return r.put(ctx, res.ID, m, colsToUpdate...)
 }
 
-// selectUpdateColumns keeps only the requested colsToUpdate (or all columns when none are
-// specified), dropping columns that must never be overwritten on update (created_at, birth_time).
+// selectUpdateColumns keeps only the requested colsToUpdate, or all columns when none are specified.
 func selectUpdateColumns(values map[SQL]any, colsToUpdate ...string) map[SQL]any {
 	updateValues := map[SQL]any{}
 
@@ -586,16 +585,14 @@ func selectUpdateColumns(values map[SQL]any, colsToUpdate ...string) map[SQL]any
 			updateValues[k] = v
 		}
 	}
-
-	delete(updateValues, "created_at")
-	// To avoid updating the media_file and album birth_time on each scan. Not the best solution, but it works for now
-	// TODO move to each repository when each repo has its own upsert method
-	delete(updateValues, "birth_time")
 	return updateValues
 }
 
-func filterUpdateValues(values map[SQL]any, id string, colsToUpdate ...string) map[SQL]any {
+func filterUpdateValues[T any](values map[SQL]any, id string, colsToUpdate ...string) map[SQL]any {
 	updateValues := selectUpdateColumns(values, colsToUpdate...)
+	for _, col := range sqlrun.NoUpdateColumns[T]() {
+		delete(updateValues, col)
+	}
 	updateValues["id"] = id
 	return updateValues
 }
@@ -607,7 +604,7 @@ func (r sqlRepository) put[T any](ctx context.Context, id string, m *T, colsToUp
 	}
 	// If there's an ID, try to update first
 	if id != "" {
-		update := Update(r.tableName).Where(Eq{"id": id}).SetMap(filterUpdateValues(values, id, colsToUpdate...))
+		update := Update(r.tableName).Where(Eq{"id": id}).SetMap(filterUpdateValues[T](values, id, colsToUpdate...))
 		count, err := r.executeSQL(ctx, update)
 		if err != nil {
 			return "", err

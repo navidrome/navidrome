@@ -60,3 +60,9 @@ func Columns[T any]() []sqlb.SQL {
 	}
 	return cols
 }
+
+// NoUpdateColumns returns the columns of T tagged noupdate, which are written on insert only.
+// The returned slice is shared and must not be modified.
+func NoUpdateColumns[T any]() []sqlb.SQL {
+	return structInfoFor(reflect.TypeFor[T]()).noUpdate
+}

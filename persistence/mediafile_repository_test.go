@@ -330,7 +330,7 @@ var _ = Describe("MediaRepository", func() {
 			_ = mr.Delete(ctx, newFile.ID)
 		})
 
-		It("does not reset CreatedAt when updating an existing file", func() {
+		It("does not reset CreatedAt or BirthTime when updating an existing file", func() {
 			originalTime := time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
 			fileID := id.NewRandom()
 			newFile := model.MediaFile{
@@ -339,6 +339,7 @@ var _ = Describe("MediaRepository", func() {
 				Path:      "test/created-at-update.mp3",
 				Title:     "Original Title",
 				CreatedAt: originalTime,
+				BirthTime: originalTime,
 			}
 			Expect(mr.Put(ctx, &newFile)).To(Succeed())
 
@@ -357,6 +358,7 @@ var _ = Describe("MediaRepository", func() {
 			Expect(retrieved.Title).To(Equal("Updated Title"))
 			// CreatedAt should still be the original time (not reset)
 			Expect(retrieved.CreatedAt).To(BeTemporally("~", originalTime, time.Second))
+			Expect(retrieved.BirthTime).To(BeTemporally("~", originalTime, time.Second))
 
 			_ = mr.Delete(ctx, fileID)
 		})

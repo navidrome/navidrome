@@ -35,7 +35,7 @@ type Playlist struct {
 	Sync             bool           `db:"sync" json:"sync"`
 	UploadedImage    string         `db:"uploaded_image" json:"uploadedImage"`
 	ExternalImageURL string         `db:"external_image_url" json:"externalImageUrl,omitempty"`
-	CreatedAt        time.Time      `db:"created_at" json:"createdAt"`
+	CreatedAt        time.Time      `db:"created_at,noupdate" json:"createdAt"`
 	UpdatedAt        time.Time      `db:"updated_at" json:"updatedAt"`
 	ImportedHash     string         `db:"imported_hash" json:"-"`
 
