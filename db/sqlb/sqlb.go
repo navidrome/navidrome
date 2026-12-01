@@ -1,8 +1,5 @@
-// Package sqlb builds SQLite statements whose SQL text can only come from the program itself.
-//
-// SQL text has its own type, SQL. A string constant converts to it implicitly, but a string
-// variable does not, so runtime values reach a statement only as bound arguments. Runtime names
-// become SQL only through Ident and JSONPath, which reject anything that could end the literal.
+// Package sqlb builds SQLite statements from SQL text typed as SQL, which only constants convert to:
+// runtime values go in as bound arguments, and runtime names only through Ident or JSONPath.
 package sqlb
 
 import (
@@ -123,8 +120,7 @@ var (
 )
 
 // JSONPath renders the SQLite JSON path literal for keys, such as '$.genre' or '$.artist[0].m'.
-// A key is an array index like "[0]", or else a name from config, such as "custom-tag", without
-// quotes, backslashes, path syntax (".", "[", "]") or control characters.
+// A key is an index like "[0]", or a name without quotes, backslashes, ".", "[", "]" or controls.
 func JSONPath(keys ...string) (SQL, error) {
 	var path strings.Builder
 	path.WriteString("'$")

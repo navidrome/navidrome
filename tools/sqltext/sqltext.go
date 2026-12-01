@@ -1,7 +1,5 @@
-// Package sqltext keeps runtime text out of SQL. SQL text is typed as sqlb.SQL, and this
-// analyzer closes the ways around that type: converting a runtime string to sqlb.SQL, handing a
-// computed string straight to a query method (Exec, Query, QueryRow, Prepare, NewQuery), and
-// building SQL with dbx.
+// Package sqltext keeps runtime text out of SQL: it reports runtime strings converted to sqlb.SQL,
+// computed strings passed to query methods, and dbx query building.
 package sqltext
 
 import (
