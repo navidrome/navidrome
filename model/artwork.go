@@ -7,16 +7,16 @@ import (
 
 // Artwork is one unique image, identified by the XXH3-64 hash of its bytes.
 type Artwork struct {
-	Hash      string `structs:"hash"`
-	Mime      string `structs:"mime"`
-	Width     int    `structs:"width"`
-	Height    int    `structs:"height"`
-	SizeBytes int64  `structs:"size_bytes"`
-	BlurHash  string `structs:"blur_hash"`
-	ThumbHash string `structs:"thumb_hash"`
+	Hash      string `db:"hash"`
+	Mime      string `db:"mime"`
+	Width     int    `db:"width"`
+	Height    int    `db:"height"`
+	SizeBytes int64  `db:"size_bytes"`
+	BlurHash  string `db:"blur_hash"`
+	ThumbHash string `db:"thumb_hash"`
 	// DominantColor is "#rrggbb": a flat placeholder clients can paint before any decode.
-	DominantColor string    `structs:"dominant_color"`
-	CreatedAt     time.Time `structs:"created_at"`
+	DominantColor string    `db:"dominant_color"`
+	CreatedAt     time.Time `db:"created_at"`
 }
 
 const ImageTypePrimary = "primary"
@@ -27,16 +27,16 @@ const ArtworkSourceFailed = "!failed"
 
 // ItemImage is per-entity artwork state hydrated at query time; never persisted.
 type ItemImage struct {
-	ImageHash   string `structs:"-" json:"imageHash,omitempty"`
-	ImageAbsent bool   `structs:"-" json:"imageAbsent,omitempty"`
+	ImageHash   string `db:",readonly" json:"imageHash,omitempty"`
+	ImageAbsent bool   `db:",readonly" json:"imageAbsent,omitempty"`
 	// BlurHash is Jellyfin's; its mappers read this field directly, so it stays off native JSON.
-	BlurHash  string `structs:"-" json:"-"`
-	ThumbHash string `structs:"-" json:"thumbHash,omitempty"`
+	BlurHash  string `db:",readonly" json:"-"`
+	ThumbHash string `db:",readonly" json:"thumbHash,omitempty"`
 	// DominantColor is the only placeholder needing no decode, so it can paint on the first frame.
-	DominantColor string `structs:"-" json:"dominantColor,omitempty"`
+	DominantColor string `db:",readonly" json:"dominantColor,omitempty"`
 	// A thumbhash's own aspect is quantised, so clients need these to shape the placeholder exactly.
-	ImageWidth  int `structs:"-" json:"imageWidth,omitempty"`
-	ImageHeight int `structs:"-" json:"imageHeight,omitempty"`
+	ImageWidth  int `db:",readonly" json:"imageWidth,omitempty"`
+	ImageHeight int `db:",readonly" json:"imageHeight,omitempty"`
 }
 
 // AspectRatio is the image's width/height, or nil when the image or its dimensions are unknown.
@@ -49,22 +49,22 @@ func (i ItemImage) AspectRatio() *float64 {
 
 // ItemArtwork is an entity's resolved artwork state. Hash=="" means known absent.
 type ItemArtwork struct {
-	ItemKind  string `structs:"item_kind"`
-	ItemID    string `structs:"item_id"`
-	ImageType string `structs:"image_type"`
-	Hash      string `structs:"hash"`
-	Source    string `structs:"source"`
+	ItemKind  string `db:"item_kind"`
+	ItemID    string `db:"item_id"`
+	ImageType string `db:"image_type"`
+	Hash      string `db:"hash"`
+	Source    string `db:"source"`
 	// SourcePath is the backing file (folder/upload: the image; embedded: the audio file); "" otherwise.
-	SourcePath string `structs:"source_path"`
+	SourcePath string `db:"source_path"`
 	// RefMtime is SourcePath's mtime (unix-nanoseconds) at resolution; 0 when there is no SourcePath.
-	RefMtime int64 `structs:"ref_mtime"`
+	RefMtime int64 `db:"ref_mtime"`
 	// Trace is the encoded walk that produced this state; LastFailure is the walk of the attempt
 	// that exhausted the retry budget. Both are JSON, read back with artwork.DecodeTrace.
-	Trace       string `structs:"trace"`
-	LastFailure string `structs:"last_failure"`
+	Trace       string `db:"trace"`
+	LastFailure string `db:"last_failure"`
 	// Nullable in the schema, but every insert must set them: these non-pointer fields cannot scan NULL.
-	AttemptedAt time.Time `structs:"attempted_at"`
-	UpdatedAt   time.Time `structs:"updated_at"`
+	AttemptedAt time.Time `db:"attempted_at"`
+	UpdatedAt   time.Time `db:"updated_at"`
 }
 
 // ItemArtworkInfo is the list-hydration projection (item_artwork joined with artwork).
@@ -95,16 +95,16 @@ func (i ItemArtworkInfo) Image() ItemImage {
 }
 
 type ArtworkQueueItem struct {
-	ItemKind  string `structs:"item_kind"`
-	ItemID    string `structs:"item_id"`
-	ImageType string `structs:"image_type"`
-	Priority  int    `structs:"priority"`
-	Attempts  int    `structs:"attempts"`
+	ItemKind  string `db:"item_kind"`
+	ItemID    string `db:"item_id"`
+	ImageType string `db:"image_type"`
+	Priority  int    `db:"priority"`
+	Attempts  int    `db:"attempts"`
 	// RetryAt is the earliest time the drain may take this row, not when it will run.
-	RetryAt    time.Time `structs:"retry_at"`
-	EnqueuedAt time.Time `structs:"enqueued_at"`
+	RetryAt    time.Time `db:"retry_at"`
+	EnqueuedAt time.Time `db:"enqueued_at"`
 	// Trace is why the last attempt failed. Only Get reads it; the drain projects it away.
-	Trace string `structs:"trace"`
+	Trace string `db:"trace"`
 }
 
 // Queue priorities: higher drains first.

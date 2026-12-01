@@ -13,6 +13,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils"
@@ -333,12 +334,12 @@ var _ = Describe("ArtistRepository", func() {
 				})
 			})
 
-			Describe("PostMapArgs", func() {
+			Describe("PostValues", func() {
 				It("maps empty similar artists correctly", func() {
-					m := make(map[string]any)
-					err := dba.PostMapArgs(m)
+					m := make(map[sqlb.SQL]any)
+					err := dba.PostValues(m)
 					Expect(err).ToNot(HaveOccurred())
-					Expect(m).To(HaveKeyWithValue("similar_artists", "[]"))
+					Expect(m).To(HaveKeyWithValue(sqlb.SQL("similar_artists"), "[]"))
 				})
 
 				It("maps similar artists and full text correctly", func() {
@@ -346,22 +347,20 @@ var _ = Describe("ArtistRepository", func() {
 						{ID: "2", Name: "AC/DC"},
 						{Name: "Test;With:Sep,Chars"},
 					}
-					m := make(map[string]any)
-					err := dba.PostMapArgs(m)
+					m := make(map[sqlb.SQL]any)
+					err := dba.PostValues(m)
 					Expect(err).ToNot(HaveOccurred())
-					Expect(m).To(HaveKeyWithValue("similar_artists", `[{"id":"2","name":"AC/DC"},{"name":"Test;With:Sep,Chars"}]`))
-					Expect(m).To(HaveKeyWithValue("full_text", " eddie halen van"))
+					Expect(m).To(HaveKeyWithValue(sqlb.SQL("similar_artists"), `[{"id":"2","name":"AC/DC"},{"name":"Test;With:Sep,Chars"}]`))
+					Expect(m).To(HaveKeyWithValue(sqlb.SQL("full_text"), " eddie halen van"))
 				})
 
 				It("does not override empty sort_artist_name and mbz_artist_id", func() {
-					m := map[string]any{
-						"sort_artist_name": "",
-						"mbz_artist_id":    "",
-					}
-					err := dba.PostMapArgs(m)
+					artist.SortArtistName = ""
+					m, err := sqlrun.Values(dba)
 					Expect(err).ToNot(HaveOccurred())
-					Expect(m).ToNot(HaveKey("sort_artist_name"))
-					Expect(m).ToNot(HaveKey("mbz_artist_id"))
+					Expect(m).ToNot(HaveKey(sqlb.SQL("sort_artist_name")))
+					Expect(m).ToNot(HaveKey(sqlb.SQL("mbz_artist_id")))
+					Expect(m).To(HaveKey(sqlb.SQL("name")))
 				})
 			})
 		})

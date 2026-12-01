@@ -1,54 +1,14 @@
 package persistence
 
 import (
-	"database/sql/driver"
 	"regexp"
 	"strings"
-	"time"
 
-	"github.com/fatih/structs"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 )
-
-type PostMapper interface {
-	PostMapArgs(map[string]any) error
-}
-
-func toSQLArgs(rec any) (map[sqlb.SQL]any, error) {
-	m := structs.Map(rec)
-	for k, v := range m {
-		switch t := v.(type) {
-		case *time.Time:
-			if t != nil {
-				m[k] = *t
-			}
-		case driver.Valuer:
-			var err error
-			m[k], err = t.Value()
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
-	if r, ok := rec.(PostMapper); ok {
-		err := r.PostMapArgs(m)
-		if err != nil {
-			return nil, err
-		}
-	}
-	args := make(map[sqlb.SQL]any, len(m))
-	for k, v := range m {
-		col, err := sqlb.Ident(k)
-		if err != nil {
-			return nil, err
-		}
-		args[col] = v
-	}
-	return args, nil
-}
 
 var matchFirstCap = regexp.MustCompile("(.)([A-Z][a-z]+)")
 var matchAllCap = regexp.MustCompile("([a-z0-9])([A-Z])")

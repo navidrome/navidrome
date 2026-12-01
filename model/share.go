@@ -11,25 +11,25 @@ import (
 )
 
 type Share struct {
-	ID            string     `structs:"id" json:"id,omitempty"`
-	UserID        string     `structs:"user_id" json:"userId,omitempty"`
-	Username      string     `structs:"-" json:"username,omitempty"`
-	Description   string     `structs:"description" json:"description,omitempty"`
-	Downloadable  bool       `structs:"downloadable" json:"downloadable"`
-	ExpiresAt     *time.Time `structs:"expires_at" json:"expiresAt,omitempty"`
-	LastVisitedAt *time.Time `structs:"last_visited_at" json:"lastVisitedAt,omitempty"`
-	ResourceIDs   string     `structs:"resource_ids" json:"resourceIds,omitempty"`
-	ResourceType  string     `structs:"resource_type" json:"resourceType,omitempty"`
-	Contents      string     `structs:"contents" json:"contents,omitempty"`
-	Format        string     `structs:"format" json:"format,omitempty"`
-	MaxBitRate    int        `structs:"max_bit_rate" json:"maxBitRate,omitempty"`
-	VisitCount    int        `structs:"visit_count" json:"visitCount,omitempty"`
-	CreatedAt     time.Time  `structs:"created_at" json:"createdAt"`
-	UpdatedAt     time.Time  `structs:"updated_at" json:"updatedAt"`
-	Tracks        MediaFiles `structs:"-" json:"tracks,omitempty"`
-	Albums        Albums     `structs:"-" json:"albums,omitempty"`
-	URL           string     `structs:"-" json:"-"`
-	ImageURL      string     `structs:"-" json:"-"`
+	ID            string     `db:"id" json:"id,omitempty"`
+	UserID        string     `db:"user_id" json:"userId,omitempty"`
+	Username      string     `db:",readonly" json:"username,omitempty"`
+	Description   string     `db:"description" json:"description,omitempty"`
+	Downloadable  bool       `db:"downloadable" json:"downloadable"`
+	ExpiresAt     *time.Time `db:"expires_at" json:"expiresAt,omitempty"`
+	LastVisitedAt *time.Time `db:"last_visited_at" json:"lastVisitedAt,omitempty"`
+	ResourceIDs   string     `db:"resource_ids" json:"resourceIds,omitempty"`
+	ResourceType  string     `db:"resource_type" json:"resourceType,omitempty"`
+	Contents      string     `db:"contents" json:"contents,omitempty"`
+	Format        string     `db:"format" json:"format,omitempty"`
+	MaxBitRate    int        `db:"max_bit_rate" json:"maxBitRate,omitempty"`
+	VisitCount    int        `db:"visit_count" json:"visitCount,omitempty"`
+	CreatedAt     time.Time  `db:"created_at" json:"createdAt"`
+	UpdatedAt     time.Time  `db:"updated_at" json:"updatedAt"`
+	Tracks        MediaFiles `db:",readonly" json:"tracks,omitempty"`
+	Albums        Albums     `db:",readonly" json:"albums,omitempty"`
+	URL           string     `db:",readonly" json:"-"`
+	ImageURL      string     `db:",readonly" json:"-"`
 }
 
 func (s Share) CoverArtID() ArtworkID {

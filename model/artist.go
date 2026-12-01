@@ -12,38 +12,38 @@ import (
 )
 
 type Artist struct {
-	Annotations `structs:"-"`
-	ItemImage   `structs:"-"`
+	Annotations `db:",readonly"`
+	ItemImage   `db:",readonly"`
 
-	ID string `structs:"id" json:"id"`
+	ID string `db:"id" json:"id"`
 
 	// Data based on tags
-	Name            string `structs:"name" json:"name"`
-	SortArtistName  string `structs:"sort_artist_name" json:"sortArtistName,omitempty"`
-	OrderArtistName string `structs:"order_artist_name" json:"orderArtistName,omitempty"`
-	MbzArtistID     string `structs:"mbz_artist_id" json:"mbzArtistId,omitempty"`
+	Name            string `db:"name" json:"name"`
+	SortArtistName  string `db:"sort_artist_name,omitempty" json:"sortArtistName,omitempty"`
+	OrderArtistName string `db:"order_artist_name" json:"orderArtistName,omitempty"`
+	MbzArtistID     string `db:"mbz_artist_id,omitempty" json:"mbzArtistId,omitempty"`
 
 	// Data calculated from files
-	Stats      map[Role]ArtistStats `structs:"-" json:"stats,omitempty"`
-	Size       int64                `structs:"-" json:"size,omitempty"`
-	AlbumCount int                  `structs:"-" json:"albumCount,omitempty"`
-	SongCount  int                  `structs:"-" json:"songCount,omitempty"`
+	Stats      map[Role]ArtistStats `db:",readonly" json:"stats,omitempty"`
+	Size       int64                `db:",readonly" json:"size,omitempty"`
+	AlbumCount int                  `db:",readonly" json:"albumCount,omitempty"`
+	SongCount  int                  `db:",readonly" json:"songCount,omitempty"`
 
 	// Data imported from external sources
-	Biography             string     `structs:"biography" json:"biography,omitempty"`
-	SmallImageUrl         string     `structs:"small_image_url" json:"smallImageUrl,omitempty"`
-	MediumImageUrl        string     `structs:"medium_image_url" json:"mediumImageUrl,omitempty"`
-	LargeImageUrl         string     `structs:"large_image_url" json:"largeImageUrl,omitempty"`
-	ExternalUrl           string     `structs:"external_url" json:"externalUrl,omitempty"`
-	SimilarArtists        Artists    `structs:"similar_artists"  json:"-"`
-	ExternalInfoUpdatedAt *time.Time `structs:"external_info_updated_at" json:"externalInfoUpdatedAt,omitempty"`
+	Biography             string     `db:"biography" json:"biography,omitempty"`
+	SmallImageUrl         string     `db:"small_image_url" json:"smallImageUrl,omitempty"`
+	MediumImageUrl        string     `db:"medium_image_url" json:"mediumImageUrl,omitempty"`
+	LargeImageUrl         string     `db:"large_image_url" json:"largeImageUrl,omitempty"`
+	ExternalUrl           string     `db:"external_url" json:"externalUrl,omitempty"`
+	SimilarArtists        Artists    `db:"similar_artists" json:"-"`
+	ExternalInfoUpdatedAt *time.Time `db:"external_info_updated_at" json:"externalInfoUpdatedAt,omitempty"`
 
-	Missing bool `structs:"missing" json:"missing"`
+	Missing bool `db:"missing" json:"missing"`
 
-	UploadedImage string `structs:"uploaded_image" json:"uploadedImage,omitempty"`
+	UploadedImage string `db:"uploaded_image" json:"uploadedImage,omitempty"`
 
-	CreatedAt *time.Time `structs:"created_at" json:"createdAt,omitempty"`
-	UpdatedAt *time.Time `structs:"updated_at" json:"updatedAt,omitempty"`
+	CreatedAt *time.Time `db:"created_at" json:"createdAt,omitempty"`
+	UpdatedAt *time.Time `db:"updated_at" json:"updatedAt,omitempty"`
 }
 
 type ArtistStats struct {

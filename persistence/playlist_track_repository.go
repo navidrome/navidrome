@@ -21,7 +21,7 @@ type playlistTrackRepository struct {
 
 type dbPlaylistTrack struct {
 	dbMediaFile
-	*model.PlaylistTrack `structs:",flatten"`
+	*model.PlaylistTrack
 }
 
 func (t *dbPlaylistTrack) PostScan() error {

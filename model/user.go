@@ -8,30 +8,30 @@ import (
 )
 
 type User struct {
-	ID           string     `structs:"id" json:"id"`
-	UserName     string     `structs:"user_name" json:"userName"`
-	Name         string     `structs:"name" json:"name"`
-	Email        string     `structs:"email" json:"email"`
-	IsAdmin      bool       `structs:"is_admin" json:"isAdmin"`
-	LastLoginAt  *time.Time `structs:"last_login_at" json:"lastLoginAt"`
-	LastAccessAt *time.Time `structs:"last_access_at" json:"lastAccessAt"`
-	CreatedAt    time.Time  `structs:"created_at" json:"createdAt"`
-	UpdatedAt    time.Time  `structs:"updated_at" json:"updatedAt"`
+	ID           string     `db:"id" json:"id"`
+	UserName     string     `db:"user_name" json:"userName"`
+	Name         string     `db:"name" json:"name"`
+	Email        string     `db:"email" json:"email"`
+	IsAdmin      bool       `db:"is_admin" json:"isAdmin"`
+	LastLoginAt  *time.Time `db:"last_login_at" json:"lastLoginAt"`
+	LastAccessAt *time.Time `db:"last_access_at" json:"lastAccessAt"`
+	CreatedAt    time.Time  `db:"created_at" json:"createdAt"`
+	UpdatedAt    time.Time  `db:"updated_at" json:"updatedAt"`
 	// Smart-playlist criteria JSON; matching songs are not sent to external scrobblers
-	ScrobbleFilter string `structs:"scrobble_filter" json:"scrobbleFilter"`
+	ScrobbleFilter string `db:"scrobble_filter" json:"scrobbleFilter"`
 
 	// Library associations (many-to-many relationship)
-	Libraries Libraries `structs:"-" json:"libraries,omitempty"`
+	Libraries Libraries `db:",readonly" json:"libraries,omitempty"`
 
 	// This is only available on the backend, and it is never sent over the wire
-	Password string `structs:"-" json:"-"`
+	Password string `db:",readonly" json:"-"`
 	// Bumped on password change to invalidate every issued token for this user.
-	TokenEpoch int `structs:"-" json:"-"`
+	TokenEpoch int `db:",readonly" json:"-"`
 	// This is used to set or change a password when calling Put. If it is empty, the password is not changed.
 	// It is received from the UI with the name "password"
-	NewPassword string `structs:"password,omitempty" json:"password,omitempty"`
+	NewPassword string `db:"password,omitempty,writeonly" json:"password,omitempty"`
 	// If changing the password, this is also required
-	CurrentPassword string `structs:"current_password,omitempty" json:"currentPassword,omitempty"`
+	CurrentPassword string `db:"-" json:"currentPassword,omitempty"`
 }
 
 func (u User) HasLibraryAccess(libraryID int) bool {

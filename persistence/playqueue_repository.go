@@ -26,14 +26,14 @@ func NewPlayQueueRepository(db sqlrun.Runner) model.PlayQueueRepository {
 }
 
 type playQueue struct {
-	ID        string    `structs:"id"`
-	UserID    string    `structs:"user_id"`
-	Current   int       `structs:"current"`
-	Position  int64     `structs:"position"`
-	ChangedBy string    `structs:"changed_by"`
-	Items     string    `structs:"items"`
-	CreatedAt time.Time `structs:"created_at"`
-	UpdatedAt time.Time `structs:"updated_at"`
+	ID        string    `db:"id"`
+	UserID    string    `db:"user_id"`
+	Current   int       `db:"current"`
+	Position  int64     `db:"position"`
+	ChangedBy string    `db:"changed_by"`
+	Items     string    `db:"items"`
+	CreatedAt time.Time `db:"created_at"`
+	UpdatedAt time.Time `db:"updated_at"`
 }
 
 func (r *playQueueRepository) Store(ctx context.Context, q *model.PlayQueue, colNames ...string) error {

@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fatih/structs"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
@@ -26,11 +26,11 @@ const annotationTable = "annotation"
 // base table, not the annotation join.
 var annotationColumns = sync.OnceValue(func() map[string]struct{} {
 	cols := map[string]struct{}{}
-	for name := range structs.Map(model.Annotations{}) {
+	for _, name := range sqlrun.Columns(model.Annotations{}) {
 		if name == "average_rating" {
 			continue
 		}
-		cols[name] = struct{}{}
+		cols[string(name)] = struct{}{}
 	}
 	return cols
 })
