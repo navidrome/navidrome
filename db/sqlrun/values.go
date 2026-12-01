@@ -51,12 +51,7 @@ func Values[T any](rec *T) (map[sqlb.SQL]any, error) {
 
 // Columns returns the columns of T that are both read and written.
 func Columns[T any]() []sqlb.SQL {
-	return ColumnsOf(reflect.TypeFor[T]())
-}
-
-// ColumnsOf is Columns for a struct type known only at run time.
-func ColumnsOf(t reflect.Type) []sqlb.SQL {
-	si := structFields(t)
+	si := structFields(reflect.TypeFor[T]())
 	cols := make([]sqlb.SQL, 0, len(si.writes))
 	for _, fi := range si.writes {
 		if !fi.writeonly {

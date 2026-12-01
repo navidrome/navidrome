@@ -84,7 +84,7 @@ func NewMediaFileRepository(db sqlrun.Runner) model.MediaFileRepository {
 	r := &mediaFileRepository{}
 	r.db = db
 	r.tableName = "media_file"
-	r.registerModel(&model.MediaFile{}, mediaFileFilter())
+	r.registerModel[model.MediaFile](mediaFileFilter())
 	r.setSortMappings(map[string]SQL{
 		"title":          "order_title",
 		"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
@@ -247,7 +247,7 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 		rowidQuery = rowidQuery.Limit(uint64(opt.Max))
 	}
 
-	rowids, err := r.queryAllSlice[[]int64](ctx, rowidQuery)
+	rowids, err := r.queryColumn[int64](ctx, rowidQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -304,8 +304,7 @@ func (r *mediaFileRepository) getAllIDs(ctx context.Context, options ...model.Qu
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "media_file.id")
 	}
-	ids, err := r.queryAllSlice[[]string](ctx, sq)
-	return ids, err
+	return r.queryColumn[string](ctx, sq)
 }
 
 func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model.Library, folderIDs ...string) ([]string, error) {
@@ -319,7 +318,7 @@ func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model
 		})
 		sq := Select("distinct album_id").From("media_file").
 			Where(And{Eq{"missing": false}, Expr("folder_id IN (?)", inFolders)})
-		chunkIDs, err := r.queryAllSlice[[]string](ctx, sq)
+		chunkIDs, err := r.queryColumn[string](ctx, sq)
 		if err != nil {
 			return nil, err
 		}

@@ -163,7 +163,7 @@ func newBaseTagRepository(db sqlrun.Runner, tagFilter *model.TagName) *baseTagRe
 	}
 	r.db = db
 	r.tableName = "tag"
-	r.registerModel(&model.Tag{}, map[string]filterFunc{
+	r.registerModel[model.Tag](map[string]filterFunc{
 		"name":       containsFilter("tag_value"),
 		"library_id": tagLibraryIdFilter,
 	})
@@ -232,8 +232,7 @@ func (r *baseTagRepository) Read(ctx context.Context, id string) (*model.Tag, er
 
 func (r *baseTagRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Tag, error) {
 	query := r.newSelect(ctx, r.parseRestOptions(ctx, options...))
-	res, err := r.queryAll[model.TagList](ctx, query)
-	return res, err
+	return r.queryAll[model.TagList](ctx, query)
 }
 
 // Interface compliance check

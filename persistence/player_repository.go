@@ -24,7 +24,7 @@ func NewPlayerRepository(db sqlrun.Runner) model.PlayerRepository {
 	r := &playerRepository{}
 	r.db = db
 	r.tableName = "player"
-	r.registerModel(&model.Player{}, map[string]filterFunc{
+	r.registerModel[model.Player](map[string]filterFunc{
 		"name":      containsFilter("player.name"),
 		"hasapikey": hasAPIKeyFilter,
 	})
@@ -110,8 +110,7 @@ func (r *playerRepository) Read(ctx context.Context, id string) (*model.Player, 
 
 func (r *playerRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Player, error) {
 	sel := r.newRestSelect(ctx, r.parseRestOptions(ctx, options...))
-	res, err := r.queryAll[model.Players](ctx, sel)
-	return res, err
+	return r.queryAll[model.Players](ctx, sel)
 }
 
 var apiKeyFormat = regexp.MustCompile(`^` + consts.APIKeyPrefix + `[0-9A-Za-z]{22}$`)

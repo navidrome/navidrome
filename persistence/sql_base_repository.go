@@ -98,8 +98,8 @@ func (r sqlRepository) ownedRow(ctx context.Context, rowID string, access writeA
 	return r.addRestriction(ctx, Eq{"id": rowID})
 }
 
-func (r *sqlRepository) registerModel(instance any, filters map[string]filterFunc) {
-	r.isFieldWhiteListed = registerModelWhiteList(instance)
+func (r *sqlRepository) registerModel[T any](filters map[string]filterFunc) {
+	r.isFieldWhiteListed = registerModelWhiteList[T]()
 	r.filterMappings = filters
 }
 
@@ -339,8 +339,7 @@ func (r sqlRepository) userSeesAllLibraries(ctx context.Context, visible []int) 
 func (r sqlRepository) visibleLibraryIDs(ctx context.Context) ([]int, error) {
 	user := loggedUser(ctx)
 	if user.IsAdmin || user.ID == invalidUserId {
-		ids, err := r.queryAllSlice[[]int](ctx, Select("id").From("library"))
-		return ids, err
+		return r.queryColumn[int](ctx, Select("id").From("library"))
 	}
 	return slice.Map(user.Libraries, func(lib model.Library) int { return lib.ID }), nil
 }
@@ -446,10 +445,10 @@ func (r sqlRepository) queryAll[S ~[]E, E any](ctx context.Context, sq SelectBui
 	return res, err
 }
 
-// queryAllSlice is a helper function to query a single column and return the result in a slice
-func (r sqlRepository) queryAllSlice[S ~[]E, E any](ctx context.Context, sq SelectBuilder) (S, error) {
+// queryColumn returns the first column of each row of sq.
+func (r sqlRepository) queryColumn[E any](ctx context.Context, sq SelectBuilder) ([]E, error) {
 	start := time.Now()
-	res, err := sqlrun.Column[S](ctx, r.db, sq)
+	res, err := sqlrun.Column[E](ctx, r.db, sq)
 	r.logSQL(ctx, sq, err, int64(len(res)), start)
 	return res, err
 }

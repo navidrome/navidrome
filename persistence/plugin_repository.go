@@ -19,7 +19,7 @@ func NewPluginRepository(db sqlrun.Runner) model.PluginRepository {
 	r := &pluginRepository{}
 	r.db = db
 	r.tableName = "plugin"
-	r.registerModel(&model.Plugin{}, map[string]filterFunc{
+	r.registerModel[model.Plugin](map[string]filterFunc{
 		"id":      idFilter("plugin"),
 		"enabled": booleanFilter,
 	})
@@ -73,8 +73,7 @@ func (r *pluginRepository) GetAll(ctx context.Context, options ...model.QueryOpt
 		return nil, rest.ErrPermissionDenied
 	}
 	sel := r.newSelect(ctx, options...).Columns("*")
-	res, err := r.queryAll[model.Plugins](ctx, sel)
-	return res, err
+	return r.queryAll[model.Plugins](ctx, sel)
 }
 
 func (r *pluginRepository) Put(ctx context.Context, plugin *model.Plugin) error {

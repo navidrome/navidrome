@@ -22,7 +22,7 @@ func NewShareRepository(db sqlrun.Runner) model.ShareRepository {
 	r := &shareRepository{}
 	r.db = db
 	r.tableName = "share"
-	r.registerModel(&model.Share{}, nil)
+	r.registerModel[model.Share](nil)
 	r.setSortMappings(map[string]SQL{
 		"username": "username",
 	})
@@ -193,8 +193,7 @@ func (r *shareRepository) Read(ctx context.Context, id string) (*model.Share, er
 
 func (r *shareRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Share, error) {
 	sq := r.selectShare(ctx, r.parseRestOptions(ctx, options...))
-	res, err := r.queryAll[model.Shares](ctx, sq)
-	return res, err
+	return r.queryAll[model.Shares](ctx, sq)
 }
 
 var _ model.ShareRepository = (*shareRepository)(nil)

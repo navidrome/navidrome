@@ -100,7 +100,7 @@ func All[S ~[]E, E any](ctx context.Context, db Runner, q sqlb.Sqlizer) (S, erro
 }
 
 // Column returns the first column of each row of q. With no rows it returns an empty, non-nil slice.
-func Column[S ~[]E, E any](ctx context.Context, db Runner, q sqlb.Sqlizer) (S, error) {
+func Column[E any](ctx context.Context, db Runner, q sqlb.Sqlizer) ([]E, error) {
 	rows, err := Query(ctx, db, q)
 	if err != nil {
 		return nil, err
@@ -114,7 +114,7 @@ func Column[S ~[]E, E any](ctx context.Context, db Runner, q sqlb.Sqlizer) (S, e
 	for i := 1; i < len(refs); i++ {
 		refs[i] = new(sql.NullString)
 	}
-	all := S{}
+	all := []E{}
 	for rows.Next() {
 		var v E
 		refs[0] = &v
@@ -147,7 +147,7 @@ func Iter[T any](rows *sql.Rows) iter.Seq2[T, error] {
 		fields := si.byColumns(cols)
 		for rows.Next() {
 			var row T
-			err := scanInto(rows, reflect.ValueOf(&row), fields)
+			err := scanInto(rows, &row, fields)
 			if !yield(row, err) || err != nil {
 				return
 			}

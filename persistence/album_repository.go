@@ -104,7 +104,7 @@ func NewAlbumRepository(db sqlrun.Runner) model.AlbumRepository {
 	r := &albumRepository{}
 	r.db = db
 	r.tableName = "album"
-	r.registerModel(&model.Album{}, albumFilters())
+	r.registerModel[model.Album](albumFilters())
 	r.setSortMappings(map[string]SQL{
 		"name":         "order_album_name, order_album_artist_name",
 		"artist":       "compilation, order_album_artist_name, order_album_name",
@@ -264,8 +264,7 @@ func (r *albumRepository) getAllIDs(ctx context.Context, options ...model.QueryO
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "album.id")
 	}
-	ids, err := r.queryAllSlice[[]string](ctx, sq)
-	return ids, err
+	return r.queryColumn[string](ctx, sq)
 }
 
 // soleAlbumArtistFilter matches albums with exactly one album artist. The artist artwork
@@ -292,7 +291,7 @@ func (r *albumRepository) GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, l
 		// Sole album artist, so participants[0] is the only one.
 		sq := Select("distinct json_extract(participants, '$.albumartist[0].id')").From("album").
 			Where(And{soleAlbumArtistFilter, inSubtree})
-		chunkIDs, err := r.queryAllSlice[[]string](ctx, sq)
+		chunkIDs, err := r.queryColumn[string](ctx, sq)
 		if err != nil {
 			return nil, err
 		}
@@ -318,7 +317,7 @@ func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]in
 		cond = append(cond, Eq{"library_id": libraryIDs})
 	}
 	sq := r.applyLibraryFilter(ctx, Select("distinct max_year").From("album").Where(cond).OrderBy("max_year"))
-	years, err := r.queryAllSlice[[]int](ctx, sq)
+	years, err := r.queryColumn[int](ctx, sq)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return nil, err
 	}

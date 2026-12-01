@@ -68,8 +68,7 @@ func (r *grantRepository) GetAllForUser(ctx context.Context, userID string, epoc
 	sel := r.newSelect(ctx).Columns("*").Where(activeForUser(userID, epoch, idleSince)).
 		OrderBy("last_used_at IS NULL", "last_used_at desc", "created_at desc", "id").
 		Offset(uint64(offset)).Limit(uint64(limit))
-	res, err := r.queryAll[model.Grants](ctx, sel)
-	return res, err
+	return r.queryAll[model.Grants](ctx, sel)
 }
 
 func (r *grantRepository) CountForUser(ctx context.Context, userID string, epoch int, idleSince time.Time) (int64, error) {

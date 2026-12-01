@@ -10,7 +10,6 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
 )
 
 // enqueueChunkSize keeps each multi-row insert under SQLite's bind-variable limit (at most 7 vars per row).
@@ -141,12 +140,8 @@ func (r *artworkQueueRepository) CountBySource(ctx context.Context, kind model.K
 }
 
 func (r *artworkQueueRepository) SourcesInUse(ctx context.Context, kind model.Kind) ([]string, error) {
-	res, err := r.queryAll[[]struct{ Source string }](ctx, Select("distinct source").From(itemArtworkTable).
+	return r.queryColumn[string](ctx, Select("distinct source").From(itemArtworkTable).
 		Where(Eq{"item_kind": kind.Prefix()}))
-	if err != nil {
-		return nil, err
-	}
-	return slice.Map(res, func(s struct{ Source string }) string { return s.Source }), nil
 }
 
 // EnqueueBySource deliberately leaves item_artwork alone: clearing state in bulk would blank the
@@ -182,8 +177,7 @@ func (r *artworkQueueRepository) DequeueBatch(ctx context.Context, n int, kinds 
 	if len(kinds) > 0 {
 		sel = sel.Where(Eq{"item_kind": kinds})
 	}
-	res, err := r.queryAll[[]model.ArtworkQueueItem](ctx, sel)
-	return res, err
+	return r.queryAll[[]model.ArtworkQueueItem](ctx, sel)
 }
 
 func (r *artworkQueueRepository) MarkFailedIfUnchanged(ctx context.Context, kind, id, imageType string, seenRetryAt, retryAt time.Time, trace string) error {
@@ -224,8 +218,7 @@ func (r *artworkQueueRepository) CountQueued(ctx context.Context, kinds []model.
 	if f := artworkQueueFilter(kinds, priorities); len(f) > 0 {
 		sel = sel.Where(f)
 	}
-	res, err := r.queryAll[[]model.ArtworkQueueStat](ctx, sel)
-	return res, err
+	return r.queryAll[[]model.ArtworkQueueStat](ctx, sel)
 }
 
 func (r *artworkQueueRepository) PurgeQueued(ctx context.Context, kinds []model.Kind, priorities []int) (int64, error) {

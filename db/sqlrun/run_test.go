@@ -105,13 +105,13 @@ var _ = Describe("Runner functions", func() {
 
 	Describe("Column", func() {
 		It("returns the first column of each row", func() {
-			names, err := sqlrun.Column[[]string](GinkgoT().Context(), db, sqlb.Select("name", "size").From("item").OrderBy("id"))
+			names, err := sqlrun.Column[string](GinkgoT().Context(), db, sqlb.Select("name", "size").From("item").OrderBy("id"))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(names).To(Equal([]string{"first", "second"}))
 		})
 
 		It("returns an empty, non-nil slice when nothing matches", func() {
-			names, err := sqlrun.Column[[]string](GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}))
+			names, err := sqlrun.Column[string](GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(names).ToNot(BeNil())
 		})

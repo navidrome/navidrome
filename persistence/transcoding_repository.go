@@ -17,7 +17,7 @@ func NewTranscodingRepository(db sqlrun.Runner) model.TranscodingRepository {
 	r := &transcodingRepository{}
 	r.db = db
 	r.tableName = "transcoding"
-	r.registerModel(&model.Transcoding{}, nil)
+	r.registerModel[model.Transcoding](nil)
 	return r
 }
 

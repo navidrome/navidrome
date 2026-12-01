@@ -129,7 +129,7 @@ func NewArtistRepository(db sqlrun.Runner) model.ArtistRepository {
 	r.db = db
 	r.indexGroups = utils.ParseIndexGroups(conf.Server().IndexGroups)
 	r.tableName = "artist" // To be used by the idFilter below
-	r.registerModel(&model.Artist{}, map[string]filterFunc{
+	r.registerModel[model.Artist](map[string]filterFunc{
 		"id":         idFilter(r.tableName),
 		"name":       fullTextFilter(r.tableName, "mbz_artist_id"),
 		"starred":    annotationBoolFilter("starred"),
@@ -279,8 +279,7 @@ func (r *artistRepository) getAllIDs(ctx context.Context, options ...model.Query
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "artist.id")
 	}
-	ids, err := r.queryAllSlice[[]string](ctx, sq)
-	return ids, err
+	return r.queryColumn[string](ctx, sq)
 }
 
 // hydrateArtwork fills each artist's ImageHash/ImageAbsent from one batched item_artwork lookup.
@@ -367,7 +366,7 @@ func (r *artistRepository) purgeEmpty(ctx context.Context) error {
 	sel := Select("uploaded_image").From(r.tableName).
 		Where(orphanFilter).
 		Where(Expr("uploaded_image != ''"))
-	imageFiles, err := r.queryAllSlice[[]string](ctx, sel)
+	imageFiles, err := r.queryColumn[string](ctx, sel)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return fmt.Errorf("collecting artist images for cleanup: %w", err)
 	}
@@ -464,7 +463,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	if allArtists {
 		// Refresh stats for all artists
 		sq := Select("DISTINCT id").From("artist").Where(NotEq{"id": ""})
-		if allTouchedArtistIDs, err = r.queryAllSlice[[]string](ctx, sq); err != nil {
+		if allTouchedArtistIDs, err = r.queryColumn[string](ctx, sq); err != nil {
 			return 0, fmt.Errorf("fetching all artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing all artists.", "count", len(allTouchedArtistIDs))
@@ -472,7 +471,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		// Only refresh artists with updated timestamps
 		sq := Select("DISTINCT id").From("artist").
 			Where(Expr("updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)"))
-		if allTouchedArtistIDs, err = r.queryAllSlice[[]string](ctx, sq); err != nil {
+		if allTouchedArtistIDs, err = r.queryColumn[string](ctx, sq); err != nil {
 			return 0, fmt.Errorf("fetching touched artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing touched artists.", "count", len(allTouchedArtistIDs))

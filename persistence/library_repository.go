@@ -38,7 +38,7 @@ func NewLibraryRepository(db sqlrun.Runner) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
 	r.tableName = "library"
-	r.registerModel(&model.Library{}, nil)
+	r.registerModel[model.Library](nil)
 	return r
 }
 
@@ -330,8 +330,7 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 
 func (r *libraryRepository) GetAll(ctx context.Context, ops ...model.QueryOptions) (model.Libraries, error) {
 	sq := r.newSelect(ctx, ops...).Columns("*")
-	res, err := r.queryAll[model.Libraries](ctx, sq)
-	return res, err
+	return r.queryAll[model.Libraries](ctx, sq)
 }
 
 func (r *libraryRepository) CountAll(ctx context.Context, ops ...model.QueryOptions) (int64, error) {
@@ -348,8 +347,7 @@ func (r *libraryRepository) GetUsersWithLibraryAccess(ctx context.Context, libra
 		Where(Eq{"ul.library_id": libraryID}).
 		OrderBy("u.name")
 
-	res, err := r.queryAll[model.Users](ctx, sel)
-	return res, err
+	return r.queryAll[model.Users](ctx, sel)
 }
 
 // REST interface methods

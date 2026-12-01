@@ -18,8 +18,8 @@ type PostScanner interface {
 	PostScan() error
 }
 
-func scanInto(rows *sql.Rows, ptr reflect.Value, fields []*fieldInfo) error {
-	elem := ptr.Elem()
+func scanInto[T any](rows *sql.Rows, row *T, fields []*fieldInfo) error {
+	elem := reflect.ValueOf(row).Elem()
 	refs := make([]any, len(fields))
 	for i, fi := range fields {
 		if fi == nil {
@@ -31,7 +31,7 @@ func scanInto(rows *sql.Rows, ptr reflect.Value, fields []*fieldInfo) error {
 	if err := rows.Scan(refs...); err != nil {
 		return err
 	}
-	if ps, ok := reflect.TypeAssert[PostScanner](ptr); ok {
+	if ps, ok := any(row).(PostScanner); ok {
 		return ps.PostScan()
 	}
 	return nil

@@ -88,9 +88,9 @@ var _ = Describe("sqlRepository", func() {
 
 	Describe("sanitizeSort", func() {
 		BeforeEach(func() {
-			r.registerModel(&struct {
+			r.registerModel[struct {
 				Field string `db:"field"`
-			}{}, nil)
+			}](nil)
 			r.sortMappings = map[string]sqlb.SQL{
 				"sort1": "mappedSort1",
 			}
@@ -381,7 +381,7 @@ var _ = Describe("sqlRepository", func() {
 				// Grant every library that currently exists in the (shared) DB, so the filter
 				// would exclude nothing. Querying the real IDs keeps this correct even if other
 				// specs left extra libraries behind, which happens under Ginkgo's randomized order.
-				ids, err := sqlrun.Column[[]int](ctx, r.db, sqlb.Expr("SELECT id FROM library ORDER BY id"))
+				ids, err := sqlrun.Column[int](ctx, r.db, sqlb.Expr("SELECT id FROM library ORDER BY id"))
 				Expect(err).ToNot(HaveOccurred())
 				libs := make(model.Libraries, 0, len(ids))
 				for _, id := range ids {

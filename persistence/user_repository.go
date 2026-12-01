@@ -57,7 +57,7 @@ func NewUserRepository(db sqlrun.Runner) model.UserRepository {
 	r := &userRepository{}
 	r.db = db
 	r.tableName = "user"
-	r.registerModel(&model.User{}, map[string]filterFunc{
+	r.registerModel[model.User](map[string]filterFunc{
 		"id":       idFilter(r.tableName),
 		"password": invalidFilter,
 		"name":     startsWithFilter(r.tableName + ".name"),
@@ -131,8 +131,7 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 	var isNewUser bool
 	var epoch int
 	if u.NewPassword != "" {
-		var res struct{ TokenEpoch int }
-		res, err = r.queryOne[struct{ TokenEpoch int }](ctx, update.Set("token_epoch", Expr("token_epoch + 1")).
+		res, err := r.queryOne[struct{ TokenEpoch int }](ctx, update.Set("token_epoch", Expr("token_epoch + 1")).
 			Suffix("RETURNING token_epoch"))
 		switch {
 		case errors.Is(err, model.ErrNotFound):
@@ -493,8 +492,7 @@ func (r *userRepository) GetUserLibraries(ctx context.Context, userID string) (m
 		}).
 		OrderBy("library.name")
 
-	res, err := r.queryAll[model.Libraries](ctx, sel)
-	return res, err
+	return r.queryAll[model.Libraries](ctx, sel)
 }
 
 func (r *userRepository) SetUserLibraries(ctx context.Context, userID string, libraryIDs []int) error {

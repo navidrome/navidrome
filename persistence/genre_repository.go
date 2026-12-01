@@ -25,8 +25,7 @@ func (r *genreRepository) selectGenre(ctx context.Context, opt ...model.QueryOpt
 
 func (r *genreRepository) GetAll(ctx context.Context, opt ...model.QueryOptions) (model.Genres, error) {
 	sq := r.selectGenre(ctx, opt...)
-	res, err := r.queryAll[model.Genres](ctx, sq)
-	return res, err
+	return r.queryAll[model.Genres](ctx, sq)
 }
 
 func (r *genreRepository) Get(ctx context.Context, id string) (*model.Genre, error) {

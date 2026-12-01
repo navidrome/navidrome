@@ -47,7 +47,7 @@ func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refr
 	p.playlistId = playlistId
 	p.db = r.db
 	p.tableName = "playlist_tracks"
-	p.registerModel(&model.PlaylistTrack{}, map[string]filterFunc{
+	p.registerModel[model.PlaylistTrack](map[string]filterFunc{
 		"missing":    booleanFilter,
 		"library_id": libraryIdFilter,
 	})
@@ -160,7 +160,7 @@ func (r *playlistTrackRepository) selectColumn(ctx context.Context, column SQL, 
 		Join("media_file f on f.id = media_file_id").
 		Where(Eq{"playlist_id": r.playlistId})
 	query = r.applyLibraryFilter(ctx, query, "f")
-	ids, err := r.queryAllSlice[[]string](ctx, query)
+	ids, err := r.queryColumn[string](ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (r *playlistTrackRepository) Insert(ctx context.Context, mediaFileIds []str
 
 func (r *playlistTrackRepository) addMediaFileIds(ctx context.Context, cond Sqlizer) (int, error) {
 	sq := Select("id").From("media_file").Where(cond).OrderBy("album_artist, album, release_date, disc_number, track_number")
-	ids, err := r.queryAllSlice[[]string](ctx, sq)
+	ids, err := r.queryColumn[string](ctx, sq)
 	if err != nil {
 		log.Error(ctx, "Error getting tracks to add to playlist", err)
 		return 0, err
