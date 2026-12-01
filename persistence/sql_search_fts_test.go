@@ -168,7 +168,7 @@ var _ = Describe("ftsColumnDefs helpers", func() {
 			// Column filter only includes columns with a non-zero weight
 			filterCount := 0
 			for _, c := range cols {
-				if c.Weight != "0" {
+				if c.Weight > 0 {
 					filterCount++
 				}
 			}

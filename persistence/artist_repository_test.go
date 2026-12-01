@@ -85,8 +85,7 @@ var _ = Describe("ArtistRepository", func() {
 						Expect(sql).To(BeEquivalentTo("JSON_EXTRACT(library_artist.stats, '$." + role + ".m') IS NOT NULL"))
 						Expect(args).To(BeEmpty())
 					} else {
-						expectedInvalid := sqlb.Eq{"1": 2}
-						Expect(result).To(Equal(expectedInvalid))
+						Expect(result).To(Equal(sqlb.False))
 					}
 				},
 				// Valid roles from model.AllRoles
@@ -112,26 +111,25 @@ var _ = Describe("ArtistRepository", func() {
 			)
 
 			It("handles non-string input types", func() {
-				expectedInvalid := sqlb.Eq{"1": 2}
-				Expect(roleFilter("", 123)).To(Equal(expectedInvalid))
-				Expect(roleFilter("", nil)).To(Equal(expectedInvalid))
-				Expect(roleFilter("", []string{"artist"})).To(Equal(expectedInvalid))
+				Expect(roleFilter("", 123)).To(Equal(sqlb.False))
+				Expect(roleFilter("", nil)).To(Equal(sqlb.False))
+				Expect(roleFilter("", []string{"artist"})).To(Equal(sqlb.False))
 			})
 		})
 
-		Describe("sanitizeArtistStatsRole", func() {
+		Describe("artistStatsKey", func() {
 			It("allowlists total and registered roles", func() {
-				role, ok := sanitizeArtistStatsRole("total")
+				role, ok := artistStatsKey("total")
 				Expect(ok).To(BeTrue())
-				Expect(role).To(Equal("total"))
-				role, ok = sanitizeArtistStatsRole("albumartist")
+				Expect(role).To(BeEquivalentTo("total"))
+				role, ok = artistStatsKey("albumartist")
 				Expect(ok).To(BeTrue())
-				Expect(role).To(Equal("albumartist"))
+				Expect(role).To(BeEquivalentTo("albumartist"))
 			})
 
 			It("rejects SQL injection payloads used in sort mappings", func() {
 				payload := "total'||(SELECT password FROM user LIMIT 1)||'"
-				role, ok := sanitizeArtistStatsRole(payload)
+				role, ok := artistStatsKey(payload)
 				Expect(ok).To(BeFalse())
 				Expect(role).To(BeEmpty())
 			})

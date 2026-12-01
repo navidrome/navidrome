@@ -93,8 +93,7 @@ func (m dbMediaFiles) toModels() model.MediaFiles {
 func NewMediaFileRepository(db dbx.Builder) model.MediaFileRepository {
 	r := &mediaFileRepository{}
 	r.db = db
-	r.tableName = "media_file"
-	r.registerModel(&model.MediaFile{}, mediaFileFilter())
+	r.registerModel("media_file", &model.MediaFile{}, mediaFileFilter())
 	r.setSortMappings(map[string]SQL{
 		"title":          "order_title",
 		"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
@@ -280,15 +279,11 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 }
 
 func (r *mediaFileRepository) GetAllByTags(ctx context.Context, tag model.TagName, values []string, options ...model.QueryOptions) (model.MediaFiles, error) {
-	path, err := JSONPath(string(tag))
+	cond, err := tagExistsSQL(string(tag), "value in (?)")
 	if err != nil {
 		return nil, err
 	}
-	args := slice.Map(values, func(v string) any { return v })
-	tagFilter := Expr(
-		"exists (select 1 from json_tree(media_file.tags, "+path+") where key='value' and value in ("+Placeholders(len(values))+"))",
-		args...,
-	)
+	tagFilter := Expr(cond, List(values))
 
 	var opts model.QueryOptions
 	if len(options) > 0 {

@@ -188,47 +188,47 @@ func buildFTS5Query(userInput string) (string, bool) {
 	return result, ftsQueryDegraded(userInput, prefixQuery)
 }
 
-// ftsColumn pairs an FTS5 column name with its BM25 relevance weight, a SQL numeric literal.
+// ftsColumn pairs an FTS5 column name with its BM25 relevance weight.
 type ftsColumn struct {
 	Name   string
-	Weight SQL
+	Weight float64
 }
 
 // ftsColumnDefs defines FTS5 columns and their BM25 relevance weights.
 // The order MUST match the column order in the FTS5 table definition (see migrations).
 // All columns are both searched and ranked. When adding indexed-but-not-searched
-// columns in the future, use Weight: "0" to exclude from the search column filter.
+// columns in the future, use Weight: 0 to exclude from the search column filter.
 var ftsColumnDefs = map[SQL][]ftsColumn{
 	"media_file": {
-		{"title", "10.0"},
-		{"album", "5.0"},
-		{"artist", "3.0"},
-		{"album_artist", "3.0"},
-		{"sort_title", "1.0"},
-		{"sort_album_name", "1.0"},
-		{"sort_artist_name", "1.0"},
-		{"sort_album_artist_name", "1.0"},
-		{"disc_subtitle", "1.0"},
-		{"search_participants", "2.0"},
-		{"search_normalized", "1.0"},
+		{"title", 10.0},
+		{"album", 5.0},
+		{"artist", 3.0},
+		{"album_artist", 3.0},
+		{"sort_title", 1.0},
+		{"sort_album_name", 1.0},
+		{"sort_artist_name", 1.0},
+		{"sort_album_artist_name", 1.0},
+		{"disc_subtitle", 1.0},
+		{"search_participants", 2.0},
+		{"search_normalized", 1.0},
 	},
 	"album": {
-		{"name", "10.0"},
-		{"sort_album_name", "1.0"},
-		{"album_artist", "3.0"},
-		{"search_participants", "2.0"},
-		{"discs", "1.0"},
-		{"catalog_num", "1.0"},
-		{"album_version", "1.0"},
-		{"search_normalized", "1.0"},
+		{"name", 10.0},
+		{"sort_album_name", 1.0},
+		{"album_artist", 3.0},
+		{"search_participants", 2.0},
+		{"discs", 1.0},
+		{"catalog_num", 1.0},
+		{"album_version", 1.0},
+		{"search_normalized", 1.0},
 	},
 	"artist": {
-		{"name", "10.0"},
-		{"sort_artist_name", "1.0"},
+		{"name", 10.0},
+		{"sort_artist_name", 1.0},
 		// Same weight as name: for artists this column is purely the name in
 		// alternate spelling (unlike media_file/album, where it mixes
 		// title/album/artist variants and full weight would distort ranking).
-		{"search_normalized", "10.0"},
+		{"search_normalized", 10.0},
 	},
 }
 
@@ -244,10 +244,10 @@ func init() {
 		var names []string
 		weights := make([]SQL, len(cols))
 		for i, c := range cols {
-			if c.Weight != "0" {
+			if c.Weight > 0 {
 				names = append(names, c.Name)
 			}
-			weights[i] = c.Weight
+			weights[i] = Float(c.Weight, 1)
 		}
 		ftsColumnFilters[table] = "{" + strings.Join(names, " ") + "}"
 		ftsBM25Weights[table] = Join(weights, ", ")

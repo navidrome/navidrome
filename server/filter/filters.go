@@ -158,14 +158,10 @@ func ApplyArtistLibraryFilter(opts Options, musicFolderIds []int) Options {
 // ArtistsByRole restricts an artist query to artists appearing in the given role (album artist,
 // performer, composer, ...) via library_artist.stats. An unknown role is ignored (no filter).
 func ArtistsByRole(opts Options, role model.Role) Options {
-	if _, ok := model.AllRoles[role.String()]; !ok {
+	roleFilter, ok := persistence.ArtistRoleFilter(role.String())
+	if !ok {
 		return opts
 	}
-	path, err := JSONPath(role.String(), "m")
-	if err != nil {
-		return opts
-	}
-	roleFilter := Expr("JSON_EXTRACT(library_artist.stats, " + path + ") IS NOT NULL")
 	if opts.Filters == nil {
 		opts.Filters = roleFilter
 	} else {
@@ -206,15 +202,9 @@ func ArtistsByGenreID(genreIds []string) Sqlizer {
 	return persistence.AlbumArtistsByGenreID(genreIds)
 }
 
-// tagIDFilter builds an EXISTS over the given tag role's entries in the tags JSON, matching each
-// entry against cond (its name via Like, or its tag id via Eq/IN).
-func tagIDFilter(tagPath SQL, cond Sqlizer) Sqlizer {
-	return persistence.Exists("json_tree(tags, "+tagPath+")", And{NotEq{"atom": nil}, cond})
-}
-
 // ByStudioID matches items (albums or songs) whose record-label tag id is in ids.
 func ByStudioID(ids []string) Sqlizer {
-	return tagIDFilter("'$.recordlabel'", Eq{"value": ids})
+	return persistence.Exists("json_tree(tags, '$.recordlabel')", And{NotEq{"atom": nil}, Eq{"value": ids}})
 }
 
 func ByRating() Options {

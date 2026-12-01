@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,7 +37,7 @@ type smartPlaylistField struct {
 	order           sqlb.SQL
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
-	coalesceDefault sqlb.SQL // missing-row default literal for a nullable annotation column; "" = none. See annotationCond.
+	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
 }
 
 type smartPlaylistCriteria struct {
@@ -96,16 +95,16 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"samplerate":           {expr: "media_file.sample_rate"},
 	"bpm":                  {expr: "media_file.bpm"},
 	"channels":             {expr: "media_file.channels"},
-	"loved":                {expr: "annotation.starred", coalesceDefault: "false"},
+	"loved":                {expr: "annotation.starred", coalesceDefault: false},
 	"dateloved":            {expr: "annotation.starred_at"},
 	"lastplayed":           {expr: "annotation.play_date"},
 	"daterated":            {expr: "annotation.rated_at"},
-	"playcount":            {expr: "annotation.play_count", coalesceDefault: "0"},
-	"rating":               {expr: "annotation.rating", coalesceDefault: "0"},
+	"playcount":            {expr: "annotation.play_count", coalesceDefault: 0},
+	"rating":               {expr: "annotation.rating", coalesceDefault: 0},
 	"averagerating":        {expr: "media_file.average_rating"},
-	"albumrating":          {expr: "album_annotation.rating", coalesceDefault: "0", joinType: smartPlaylistJoinAlbumAnnotation},
-	"albumloved":           {expr: "album_annotation.starred", coalesceDefault: "false", joinType: smartPlaylistJoinAlbumAnnotation},
-	"albumplaycount":       {expr: "album_annotation.play_count", coalesceDefault: "0", joinType: smartPlaylistJoinAlbumAnnotation},
+	"albumrating":          {expr: "album_annotation.rating", coalesceDefault: 0, joinType: smartPlaylistJoinAlbumAnnotation},
+	"albumloved":           {expr: "album_annotation.starred", coalesceDefault: false, joinType: smartPlaylistJoinAlbumAnnotation},
+	"albumplaycount":       {expr: "album_annotation.play_count", coalesceDefault: 0, joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumlastplayed":      {expr: "album_annotation.play_date", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdateloved":       {expr: "album_annotation.starred_at", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdaterated":       {expr: "album_annotation.rated_at", joinType: smartPlaylistJoinAlbumAnnotation},
@@ -114,9 +113,9 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"albumduration":        {expr: "album.duration", joinType: smartPlaylistJoinAlbum},
 	"albumsongcount":       {expr: "album.song_count", joinType: smartPlaylistJoinAlbum},
 	"albumsize":            {expr: "album.size", joinType: smartPlaylistJoinAlbum},
-	"artistrating":         {expr: "artist_annotation.rating", coalesceDefault: "0", joinType: smartPlaylistJoinArtistAnnotation},
-	"artistloved":          {expr: "artist_annotation.starred", coalesceDefault: "false", joinType: smartPlaylistJoinArtistAnnotation},
-	"artistplaycount":      {expr: "artist_annotation.play_count", coalesceDefault: "0", joinType: smartPlaylistJoinArtistAnnotation},
+	"artistrating":         {expr: "artist_annotation.rating", coalesceDefault: 0, joinType: smartPlaylistJoinArtistAnnotation},
+	"artistloved":          {expr: "artist_annotation.starred", coalesceDefault: false, joinType: smartPlaylistJoinArtistAnnotation},
+	"artistplaycount":      {expr: "artist_annotation.play_count", coalesceDefault: 0, joinType: smartPlaylistJoinArtistAnnotation},
 	"artistlastplayed":     {expr: "artist_annotation.play_date", joinType: smartPlaylistJoinArtistAnnotation},
 	"artistdateloved":      {expr: "artist_annotation.starred_at", joinType: smartPlaylistJoinArtistAnnotation},
 	"artistdaterated":      {expr: "artist_annotation.rated_at", joinType: smartPlaylistJoinArtistAnnotation},
@@ -150,7 +149,7 @@ func smartPlaylistFieldFor(name string) (smartPlaylistField, bool) {
 
 func (c smartPlaylistCriteria) where() (sqlb.Sqlizer, error) {
 	if c.Expression == nil {
-		return sqlb.Expr("1 = 1"), nil
+		return sqlb.True, nil
 	}
 	return c.exprSQL(c.Expression)
 }
@@ -440,10 +439,8 @@ func (e tagCond) ToSQL() (sqlb.SQL, []any, error) {
 	return cond, args, nil
 }
 
-var valueColumnRE = regexp.MustCompile(`value`)
-
 func castTagValue(cond sqlb.SQL) sqlb.SQL {
-	return sqlb.ReplaceAllRegexp(valueColumnRE, cond, "CAST(value AS REAL)")
+	return sqlb.ReplaceAll(cond, "value", "CAST(value AS REAL)")
 }
 
 // tagExistsSQL wraps an optional condition fragment in the tag's json_tree EXISTS subquery.
@@ -485,13 +482,13 @@ func (e roleCond) ToSQL() (sqlb.SQL, []any, error) {
 	return cond, args, nil
 }
 
-// roleCondSQL extracts SQL from a squirrel condition and rewrites the placeholder column name.
+// roleCondSQL extracts SQL from a condition and rewrites the placeholder column name.
 func roleCondSQL(cond sqlb.Sqlizer) (sqlb.SQL, []any, error) {
 	sql, args, err := cond.ToSQL()
 	if err != nil {
 		return "", nil, err
 	}
-	return sqlb.ReplaceAllRegexp(valueColumnRE, sql, "artist.name"), args, nil
+	return sqlb.ReplaceAll(sql, "value", "artist.name"), args, nil
 }
 
 // roleExistsSQL wraps a condition fragment in the standard role EXISTS subquery.
@@ -718,7 +715,7 @@ var (
 // have no default and return ok=false.
 func annotationField(info criteria.FieldInfo) (smartPlaylistField, bool) {
 	f, ok := smartPlaylistFieldFor(info.Name())
-	if !ok || f.coalesceDefault == "" {
+	if !ok || f.coalesceDefault == nil {
 		return smartPlaylistField{}, false
 	}
 	return f, true
@@ -728,10 +725,19 @@ func annotationField(info criteria.FieldInfo) (smartPlaylistField, bool) {
 // where index-friendliness does not apply (ORDER BY, list comparisons) and the missing-row-as-default
 // semantics must be kept.
 func (f smartPlaylistField) coalesced() sqlb.SQL {
-	if f.coalesceDefault == "" {
+	var def sqlb.SQL
+	switch d := f.coalesceDefault.(type) {
+	case int:
+		def = sqlb.Int(d)
+	case bool:
+		def = "false"
+		if d {
+			def = "true"
+		}
+	default:
 		return f.expr
 	}
-	return "COALESCE(" + f.expr + ", " + f.coalesceDefault + ")"
+	return "COALESCE(" + f.expr + ", " + def + ")"
 }
 
 func comparisonExpr(values map[string]any, cmp comparator) (sqlb.Sqlizer, error) {
@@ -774,9 +780,8 @@ func annotationCond(f smartPlaylistField, cmp comparator, value any) sqlb.Sqlize
 // isn't a scalar the comparator can order exactly (lists, bool ordering, unparseable values) — in
 // which case the caller keeps the COALESCE form. When ok=true, wrapNull is true iff the default
 // value itself satisfies the predicate (so missing rows would match and must be preserved).
-func bareNullInclusion(defaultVal sqlb.SQL, cmp comparator, value any) (wrapNull, ok bool) {
-	if defaultVal == "true" || defaultVal == "false" {
-		b := defaultVal == "true"
+func bareNullInclusion(defaultVal any, cmp comparator, value any) (wrapNull, ok bool) {
+	if b, isBool := defaultVal.(bool); isBool {
 		// Bool columns have an exact bare form only for equality; ordering operators fall back to
 		// COALESCE. Mapping both bools to 0/1 lets cmp.satisfy reuse the numeric eq/ne predicate.
 		if cmp.ordering {
@@ -788,7 +793,7 @@ func bareNullInclusion(defaultVal sqlb.SQL, cmp comparator, value any) (wrapNull
 		}
 		return cmp.satisfy(boolToFloat(b), boolToFloat(v)), true
 	}
-	d, okD := toFloat(string(defaultVal))
+	d, okD := toFloat(defaultVal)
 	v, okV := toFloat(value)
 	if !okD || !okV {
 		// Non-scalar or unparseable value: no exact bare form, keep COALESCE.

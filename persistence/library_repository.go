@@ -37,8 +37,7 @@ func ClearLibraryPathCache() {
 func NewLibraryRepository(db dbx.Builder) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
-	r.tableName = "library"
-	r.registerModel(&model.Library{}, nil)
+	r.registerModel("library", &model.Library{}, nil)
 	return r
 }
 

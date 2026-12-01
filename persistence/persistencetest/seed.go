@@ -90,11 +90,9 @@ func SetArtistStats(ctx context.Context, libID int, stats map[model.Role]model.A
 	}
 	js, err := json.Marshal(counters)
 	gomega.Expect(err).ToNot(gomega.HaveOccurred())
-	args := []any{string(js), libID}
-	for _, id := range artistIDs {
-		args = append(args, id)
-	}
-	query := "UPDATE library_artist SET stats = ? WHERE library_id = ? AND artist_id IN (" + sqlb.Placeholders(len(artistIDs)) + ")"
+	query, args, err := sqlb.Expr("UPDATE library_artist SET stats = ? WHERE library_id = ? AND artist_id IN (?)",
+		string(js), libID, sqlb.List(artistIDs)).ToSQL()
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
 	res, err := db.Db().ExecContext(ctx, string(query), args...)
 	gomega.Expect(err).ToNot(gomega.HaveOccurred())
 	gomega.Expect(res.RowsAffected()).To(gomega.BeEquivalentTo(len(artistIDs)), "artists not linked to library %d", libID)

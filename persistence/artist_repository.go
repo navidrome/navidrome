@@ -137,10 +137,9 @@ func NewArtistRepository(db dbx.Builder) model.ArtistRepository {
 	r := &artistRepository{}
 	r.db = db
 	r.indexGroups = utils.ParseIndexGroups(conf.Server().IndexGroups)
-	r.tableName = "artist" // To be used by the idFilter below
-	r.registerModel(&model.Artist{}, map[string]filterFunc{
-		"id":         idFilter(r.tableName),
-		"name":       fullTextFilter(r.tableName, "mbz_artist_id"),
+	r.registerModel("artist", &model.Artist{}, map[string]filterFunc{
+		"id":         idFilter("artist"),
+		"name":       fullTextFilter("artist", "mbz_artist_id"),
 		"starred":    annotationBoolFilter("starred"),
 		"has_rating": annotationBoolFilter("rating"),
 		"role":       roleFilter,
@@ -165,26 +164,34 @@ func NewArtistRepository(db dbx.Builder) model.ArtistRepository {
 
 func roleFilter(_ SQL, role any) Sqlizer {
 	if role, ok := role.(string); ok {
-		if safe, ok := sanitizeArtistStatsRole(role); ok && safe != "total" {
-			if path, err := JSONPath(safe, "m"); err == nil {
-				return Expr("JSON_EXTRACT(library_artist.stats, " + path + ") IS NOT NULL")
-			}
+		if f, ok := ArtistRoleFilter(role); ok {
+			return f
 		}
 	}
-	return Eq{"1": 2}
+	return False
 }
 
-// sanitizeArtistStatsRole allowlists values interpolated into JSON paths for artist
-// stats (filter and sort). "total" is the aggregate key stored by the scanner.
-// Unknown values must not reach SQL string concatenation.
-func sanitizeArtistStatsRole(role string) (string, bool) {
+// ArtistRoleFilter matches artists credited in role, via library_artist.stats. It reports false
+// for anything but a known role.
+func ArtistRoleFilter(role string) (Sqlizer, bool) {
+	key, ok := artistStatsKey(role)
+	if !ok || key == "total" {
+		return nil, false
+	}
+	return Expr("JSON_EXTRACT(library_artist.stats, '$." + key + ".m') IS NOT NULL"), true
+}
+
+// artistStatsKey allowlists role as a key of library_artist.stats, which goes inside quoted SQL
+// text. An empty role means "total", the aggregate key stored by the scanner.
+func artistStatsKey(role string) (SQL, bool) {
 	if role == "" || role == "total" {
 		return "total", true
 	}
-	if _, ok := model.AllRoles[role]; ok {
-		return role, true
+	if _, ok := model.AllRoles[role]; !ok {
+		return "", false
 	}
-	return "", false
+	key, err := Ident(role)
+	return key, err == nil
 }
 
 // artistLibraryIdFilter filters artists based on library access through the library_artist table
@@ -509,8 +516,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
                sum(mf.size) AS size
         FROM media_file_artists mfa
         JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
-        GROUP BY mfa.artist_id, mf.library_id, mfa.role
+        WHERE mfa.artist_id IN (?)        GROUP BY mfa.artist_id, mf.library_id, mfa.role
     ),
     artist_total_counters AS (
         SELECT mfa.artist_id,
@@ -521,8 +527,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
                sum(mf.size) AS size
         FROM media_file_artists mfa
         JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
-        GROUP BY mfa.artist_id, mf.library_id
+        WHERE mfa.artist_id IN (?)        GROUP BY mfa.artist_id, mf.library_id
     ),
     artist_participant_counter AS (
         SELECT mfa.artist_id,
@@ -533,8 +538,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
                sum(mf.size) AS size
         FROM media_file_artists mfa
         JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
-        AND mfa.role IN ('albumartist', 'artist')
+        WHERE mfa.artist_id IN (?)        AND mfa.role IN ('albumartist', 'artist')
         GROUP BY mfa.artist_id, mf.library_id
     ),
     combined_counters AS (
@@ -568,7 +572,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		batchCounter++
 		log.Trace(ctx, "RefreshStats: Processing batch", "batchNum", batchCounter, "batchSize", len(artistIDBatch))
 
-		ids := Expr(Placeholders(len(artistIDBatch)), slice.Map(artistIDBatch, func(id string) any { return id })...)
+		ids := List(artistIDBatch)
 		rowsAffected, err := r.executeSQL(ctx, Expr(batchUpdateStatsSQL, ids, ids, ids, ids))
 		if err != nil {
 			return totalRowsAffected, fmt.Errorf("executing batch update for artist stats (batch %d): %w", batchCounter, err)
@@ -624,7 +628,7 @@ func (r *artistRepository) searchCfg(scope []int) searchConfig {
 // (library_id, artist_id) UNIQUE autoindex.
 func artistLibraryFilter(libraryIDs []int) Sqlizer {
 	if len(libraryIDs) == 0 {
-		return Eq{"1": 2} // match nothing, without a degenerate `IN ()` subquery
+		return False // without a degenerate `IN ()` subquery
 	}
 	sub := Select("1").From("library_artist").
 		Where(And{
@@ -712,16 +716,13 @@ func (r *artistRepository) Read(ctx context.Context, id string) (*model.Artist, 
 }
 
 // sortMappingsForRole copies the shared mappings so a role-specific sort never leaks into them.
-// Anything sanitizeArtistStatsRole rejects falls back to the "total" aggregate.
+// Anything artistStatsKey rejects falls back to the "total" aggregate.
 func (r *artistRepository) sortMappingsForRole(options ...rest.QueryOptions) map[string]SQL {
 	var role SQL = "total"
 	if len(options) > 0 {
 		if v, ok := options[0].Filters["role"].(string); ok {
-			if safe, ok := sanitizeArtistStatsRole(v); ok {
-				// The role sits inside a quoted JSON key, so Ident's charset keeps it from closing the quote.
-				if key, err := Ident(safe); err == nil {
-					role = key
-				}
+			if key, ok := artistStatsKey(v); ok {
+				role = key
 			}
 		}
 	}

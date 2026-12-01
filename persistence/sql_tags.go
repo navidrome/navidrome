@@ -157,8 +157,7 @@ func newBaseTagRepository(db dbx.Builder, tagFilter *model.TagName) *baseTagRepo
 		tagFilter: tagFilter,
 	}
 	r.db = db
-	r.tableName = "tag"
-	r.registerModel(&model.Tag{}, map[string]filterFunc{
+	r.registerModel("tag", &model.Tag{}, map[string]filterFunc{
 		"name":       containsFilter("tag_value"),
 		"library_id": tagLibraryIdFilter,
 	})

@@ -11,11 +11,11 @@ var _ = Describe("UpdateBuilder", func() {
 		sql, args := render(sqlb.Update("t").
 			Set("a", 1).
 			SetMap(map[sqlb.SQL]any{"c": 3, "b": sqlb.Expr("b + ?", 2)}).
-			Set("d", sqlb.Select("max(x)").From("u").Where(sqlb.Eq{"y": 4})).
+			Set("d", nil).
 			Where(sqlb.Eq{"id": "i"}).
 			Suffix("RETURNING id"))
-		Expect(sql).To(Equal("UPDATE t SET a = ?, b = b + ?, c = ?, d = (SELECT max(x) FROM u WHERE y = ?) WHERE id = ? RETURNING id"))
-		Expect(args).To(Equal([]any{1, 2, 3, 4, "i"}))
+		Expect(sql).To(Equal("UPDATE t SET a = ?, b = b + ?, c = ?, d = ? WHERE id = ? RETURNING id"))
+		Expect(args).To(Equal([]any{1, 2, 3, nil, "i"}))
 	})
 
 	It("needs a Set clause", func() {

@@ -76,7 +76,7 @@ func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (st
 		sort = toSnakeCase(sort)
 		// Validate only: buildSortOrder resolves the mapping later, and mapping here as well would
 		// feed sortMapping its own output.
-		if _, known := r.lookupSortMapping(sort); !known && !r.isFieldWhiteListed(sort) {
+		if _, _, known := r.lookupSortMapping(sort); !known && !r.isFieldWhiteListed(sort) {
 			log.Warn(ctx, "Ignoring sort not whitelisted", "sort", sort, "table", r.tableName)
 			sort = ""
 		}
@@ -136,7 +136,7 @@ func idFilter(tableName SQL) filterFunc {
 
 func invalidFilter(field SQL, value any) Sqlizer {
 	log.Warn("Invalid filter", "fieldName", field, "value", value)
-	return Eq{"1": "0"}
+	return False
 }
 
 var (

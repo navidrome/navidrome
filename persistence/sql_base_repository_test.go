@@ -120,7 +120,7 @@ var _ = Describe("sqlRepository", func() {
 
 	Describe("sanitizeSort", func() {
 		BeforeEach(func() {
-			r.registerModel(&struct {
+			r.registerModel("table", &struct {
 				Field string `structs:"field"`
 			}{}, nil)
 			r.sortMappings = map[string]sqlb.SQL{

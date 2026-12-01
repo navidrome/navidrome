@@ -307,12 +307,10 @@ func (s *kvstoreServiceImpl) GetMany(ctx context.Context, keys []string) (map[st
 	const batchSize = 200
 	result := make(map[string][]byte)
 	for chunk := range slice.CollectChunks(slices.Values(keys), batchSize) {
-		args := make([]any, len(chunk))
-		for i, key := range chunk {
-			args[i] = key
+		query, args, err := sqlb.Expr(`SELECT key, value FROM kvstore WHERE key IN (?) AND `+notExpiredFilter, sqlb.List(chunk)).ToSQL()
+		if err != nil {
+			return nil, err
 		}
-
-		query := `SELECT key, value FROM kvstore WHERE key IN (` + sqlb.Placeholders(len(chunk)) + `) AND ` + notExpiredFilter
 		rows, err := s.db.QueryContext(ctx, string(query), args...)
 		if err != nil {
 			return nil, fmt.Errorf("querying values: %w", err)

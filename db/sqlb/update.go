@@ -2,20 +2,17 @@ package sqlb
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 )
 
 // UpdateBuilder builds an UPDATE statement. Like SelectBuilder, it is immutable.
 type UpdateBuilder struct {
 	table    SQL
-	sets     []setClause
+	sets     []Sqlizer
 	where    []Sqlizer
 	suffixes []Sqlizer
-}
-
-type setClause struct {
-	column SQL
-	value  any
 }
 
 // Update starts an UPDATE table statement.
@@ -23,15 +20,15 @@ func Update(table SQL) UpdateBuilder {
 	return UpdateBuilder{table: table}
 }
 
-// Set assigns value to column. A Sqlizer value is rendered inline, and a SelectBuilder in parentheses.
+// Set assigns value to column. A Sqlizer value is rendered inline.
 func (b UpdateBuilder) Set(column SQL, value any) UpdateBuilder {
-	b.sets = with(b.sets, setClause{column: column, value: value})
+	b.sets = with(b.sets, Expr(column+" = ?", value))
 	return b
 }
 
 // SetMap adds one Set per entry of clauses, in column order.
 func (b UpdateBuilder) SetMap(clauses map[SQL]any) UpdateBuilder {
-	for _, c := range sortedKeys(clauses) {
+	for _, c := range slices.Sorted(maps.Keys(clauses)) {
 		b = b.Set(c, clauses[c])
 	}
 	return b
@@ -62,26 +59,8 @@ func (b UpdateBuilder) ToSQL() (SQL, []any, error) {
 	var args []any
 	var err error
 	buf.WriteString("UPDATE " + string(b.table) + " SET ")
-	for i, s := range b.sets {
-		if i > 0 {
-			buf.WriteString(", ")
-		}
-		buf.WriteString(string(s.column) + " = ")
-		v, ok := s.value.(Sqlizer)
-		if !ok {
-			buf.WriteString("?")
-			args = append(args, s.value)
-			continue
-		}
-		vsql, vargs, err := v.ToSQL()
-		if err != nil {
-			return "", nil, err
-		}
-		if _, isSelect := v.(SelectBuilder); isSelect {
-			vsql = "(" + vsql + ")"
-		}
-		buf.WriteString(string(vsql))
-		args = append(args, vargs...)
+	if args, err = appendParts(&buf, b.sets, ", ", args); err != nil {
+		return "", nil, err
 	}
 	if args, err = appendClause(&buf, " WHERE ", b.where, " AND ", args); err != nil {
 		return "", nil, err

@@ -63,6 +63,35 @@ var _ = Describe("Int", func() {
 	})
 })
 
+var _ = Describe("Float", func() {
+	It("renders a number literal with the given decimals", func() {
+		Expect(sqlb.Float(10, 1)).To(BeEquivalentTo("10.0"))
+		Expect(sqlb.Float(2.25, 1)).To(BeEquivalentTo("2.2"))
+	})
+})
+
+var _ = Describe("ReplaceAll", func() {
+	It("replaces every occurrence", func() {
+		Expect(sqlb.ReplaceAll("value = ? OR value > ?", "value", "artist.name")).
+			To(BeEquivalentTo("artist.name = ? OR artist.name > ?"))
+	})
+})
+
+var _ = Describe("List", func() {
+	It("binds each value as its own placeholder", func() {
+		sql, args := render(sqlb.Expr("id IN (?)", sqlb.List([]string{"a", "b", "c"})))
+		Expect(sql).To(Equal("id IN (?,?,?)"))
+		Expect(args).To(Equal([]any{"a", "b", "c"}))
+	})
+})
+
+var _ = Describe("True and False", func() {
+	It("render conditions that always and never match", func() {
+		Expect(render(sqlb.True)).To(Equal("(1=1)"))
+		Expect(render(sqlb.False)).To(Equal("(1=0)"))
+	})
+})
+
 var _ = Describe("JSONPath", func() {
 	It("renders a quoted path", func() {
 		Expect(sqlb.JSONPath("artist", "m")).To(BeEquivalentTo("'$.artist.m'"))
@@ -91,6 +120,8 @@ var _ = Describe("Ident", func() {
 		Entry("plain", "album_id"),
 		Entry("qualified", "media_file.id"),
 		Entry("all columns", "album.*"),
+		Entry("single letter", "a"),
+		Entry("underscore and digits", "_a1.b_2"),
 	)
 	DescribeTable("rejects anything else",
 		func(name string) {
@@ -104,6 +135,15 @@ var _ = Describe("Ident", func() {
 		Entry("leading digit", "1id"),
 		Entry("two dots", "a.b.c"),
 		Entry("paren", "count(id)"),
+		Entry("trailing dot", "a."),
+		Entry("leading dot", ".a"),
+		Entry("bare star", "*"),
+		Entry("star after name", "a.b*"),
+		Entry("star as table", "*.a"),
+		Entry("empty segment", "a..b"),
+		Entry("column leading digit", "a.1b"),
+		Entry("trailing newline", "a\n"),
+		Entry("non-ASCII letter", "ál"),
 	)
 })
 

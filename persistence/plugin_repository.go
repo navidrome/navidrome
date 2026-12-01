@@ -18,8 +18,7 @@ type pluginRepository struct {
 func NewPluginRepository(db dbx.Builder) model.PluginRepository {
 	r := &pluginRepository{}
 	r.db = db
-	r.tableName = "plugin"
-	r.registerModel(&model.Plugin{}, map[string]filterFunc{
+	r.registerModel("plugin", &model.Plugin{}, map[string]filterFunc{
 		"id":      idFilter("plugin"),
 		"enabled": booleanFilter,
 	})

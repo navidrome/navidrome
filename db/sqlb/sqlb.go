@@ -83,6 +83,20 @@ func NumberPlaceholders(s SQL, format SQL) SQL {
 	return SQL(b.String())
 }
 
+// List renders vals as bound "?,?,?" arguments, to go inside "IN (?)".
+func List[T any](vals []T) Sqlizer {
+	args := make([]any, len(vals))
+	for i, v := range vals {
+		args[i] = v
+	}
+	return expr{sql: Placeholders(len(vals)), args: args}
+}
+
+// ReplaceAll is strings.ReplaceAll for SQL: the result holds only text from s and repl.
+func ReplaceAll(s, old, repl SQL) SQL {
+	return SQL(strings.ReplaceAll(string(s), string(old), string(repl)))
+}
+
 // ToLower returns s with all letters in lower case.
 func ToLower(s SQL) SQL {
 	return SQL(strings.ToLower(string(s)))
@@ -96,6 +110,11 @@ func ReplaceAllRegexp(re *regexp.Regexp, s SQL, repl SQL) SQL {
 // Int renders n as a number literal, for statements such as PRAGMA that cannot bind arguments.
 func Int(n int) SQL {
 	return SQL(strconv.Itoa(n))
+}
+
+// Float renders f as a number literal with prec decimals.
+func Float(f float64, prec int) SQL {
+	return SQL(strconv.FormatFloat(f, 'f', prec, 64))
 }
 
 var (
@@ -123,15 +142,26 @@ func JSONPath(keys ...string) (SQL, error) {
 	return SQL(path.String()), nil
 }
 
-var identRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\.([A-Za-z_][A-Za-z0-9_]*|\*))?$`)
-
 // Ident accepts a name known only at runtime, such as a struct tag, as an optionally qualified
 // identifier ("id", "album.id", "album.*"). Anything else is an error.
 func Ident(name string) (SQL, error) {
-	if !identRE.MatchString(name) {
+	table, column, qualified := strings.Cut(name, ".")
+	if !isIdent(table) || qualified && column != "*" && !isIdent(column) {
 		return "", fmt.Errorf("sqlb: %q is not a valid SQL identifier", name)
 	}
 	return SQL(name), nil
+}
+
+func isIdent(s string) bool {
+	for i := range len(s) {
+		switch c := s[i]; {
+		case c == '_', 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z':
+		case '0' <= c && c <= '9' && i > 0:
+		default:
+			return false
+		}
+	}
+	return s != ""
 }
 
 type expr struct {
@@ -217,20 +247,12 @@ func appendClause(buf *strings.Builder, keyword string, parts []Sqlizer, sep str
 	return appendParts(buf, parts, sep, args)
 }
 
-func writeJoined(buf *strings.Builder, keyword string, items []SQL, sep SQL) {
-	if len(items) == 0 {
-		return
-	}
-	buf.WriteString(keyword)
-	buf.WriteString(string(Join(items, sep)))
-}
-
 func writeLimitOffset(buf *strings.Builder, limit, offset *uint64) {
 	if limit != nil {
-		fmt.Fprintf(buf, " LIMIT %d", *limit)
+		buf.WriteString(" LIMIT " + strconv.FormatUint(*limit, 10))
 	}
 	if offset != nil {
-		fmt.Fprintf(buf, " OFFSET %d", *offset)
+		buf.WriteString(" OFFSET " + strconv.FormatUint(*offset, 10))
 	}
 }
 

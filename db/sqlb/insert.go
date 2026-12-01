@@ -2,6 +2,8 @@ package sqlb
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -9,7 +11,7 @@ import (
 type InsertBuilder struct {
 	into     SQL
 	columns  []SQL
-	values   [][]any
+	rows     []Sqlizer
 	sel      *SelectBuilder
 	suffixes []Sqlizer
 }
@@ -26,20 +28,24 @@ func (b InsertBuilder) Columns(columns ...SQL) InsertBuilder {
 
 // Values adds one row. A Sqlizer value is rendered inline instead of as a "?".
 func (b InsertBuilder) Values(values ...any) InsertBuilder {
-	b.values = with(b.values, values)
+	b.rows = with(b.rows, row(values))
 	return b
 }
 
 // SetMap replaces the columns and values with one row from clauses, in column order.
 func (b InsertBuilder) SetMap(clauses map[SQL]any) InsertBuilder {
-	cols := sortedKeys(clauses)
+	cols := slices.Sorted(maps.Keys(clauses))
 	vals := make([]any, len(cols))
 	for i, c := range cols {
 		vals[i] = clauses[c]
 	}
 	b.columns = cols
-	b.values = [][]any{vals}
+	b.rows = []Sqlizer{row(vals)}
 	return b
+}
+
+func row(values []any) Sqlizer {
+	return Expr("("+Placeholders(len(values))+")", values...)
 }
 
 // Select inserts the rows of sel. It takes precedence over Values.
@@ -57,7 +63,7 @@ func (b InsertBuilder) ToSQL() (SQL, []any, error) {
 	if b.into == "" {
 		return "", nil, errors.New("insert statements must specify a table")
 	}
-	if len(b.values) == 0 && b.sel == nil {
+	if len(b.rows) == 0 && b.sel == nil {
 		return "", nil, errors.New("insert statements must have at least one set of values or select clause")
 	}
 	var buf strings.Builder
@@ -68,9 +74,12 @@ func (b InsertBuilder) ToSQL() (SQL, []any, error) {
 		buf.WriteString("(" + string(Join(b.columns, ",")) + ") ")
 	}
 	if b.sel != nil {
-		args, err = appendParts(&buf, []Sqlizer{*b.sel}, "", args)
+		var ssql SQL
+		ssql, args, err = b.sel.ToSQL()
+		buf.WriteString(string(ssql))
 	} else {
-		args, err = b.appendValues(&buf, args)
+		buf.WriteString("VALUES ")
+		args, err = appendParts(&buf, b.rows, ",", args)
 	}
 	if err != nil {
 		return "", nil, err
@@ -79,33 +88,4 @@ func (b InsertBuilder) ToSQL() (SQL, []any, error) {
 		return "", nil, err
 	}
 	return SQL(buf.String()), args, nil
-}
-
-func (b InsertBuilder) appendValues(buf *strings.Builder, args []any) ([]any, error) {
-	buf.WriteString("VALUES ")
-	for r, row := range b.values {
-		if r > 0 {
-			buf.WriteString(",")
-		}
-		buf.WriteString("(")
-		for i, val := range row {
-			if i > 0 {
-				buf.WriteString(",")
-			}
-			s, ok := val.(Sqlizer)
-			if !ok {
-				buf.WriteString("?")
-				args = append(args, val)
-				continue
-			}
-			vsql, vargs, err := s.ToSQL()
-			if err != nil {
-				return nil, err
-			}
-			buf.WriteString(string(vsql))
-			args = append(args, vargs...)
-		}
-		buf.WriteString(")")
-	}
-	return args, nil
 }

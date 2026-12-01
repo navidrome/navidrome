@@ -3,6 +3,7 @@ package sqlb
 import (
 	"database/sql/driver"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,6 +12,12 @@ import (
 const (
 	sqlTrue  SQL = "(1=1)"
 	sqlFalse SQL = "(1=0)"
+)
+
+// True always matches, and False never does.
+var (
+	True  Sqlizer = Expr(sqlTrue)
+	False Sqlizer = Expr(sqlFalse)
 )
 
 // Eq matches each column to its value: "col = ?", "col IS NULL" for nil, "col IN (?,?)" for a
@@ -44,45 +51,39 @@ type And []Sqlizer
 // Or joins its conditions with OR. An empty Or is false.
 type Or []Sqlizer
 
-func (eq Eq) ToSQL() (SQL, []any, error)     { return equality(eq, false) }
-func (neq NotEq) ToSQL() (SQL, []any, error) { return equality(neq, true) }
-func (lk Like) ToSQL() (SQL, []any, error)   { return comparison(lk, "LIKE", "like") }
-func (nl NotLike) ToSQL() (SQL, []any, error) {
-	return comparison(nl, "NOT LIKE", "like")
-}
-func (lt Lt) ToSQL() (SQL, []any, error) { return comparison(lt, "<", "less than or greater than") }
-func (le LtOrEq) ToSQL() (SQL, []any, error) {
-	return comparison(le, "<=", "less than or greater than")
-}
-func (gt Gt) ToSQL() (SQL, []any, error) { return comparison(gt, ">", "less than or greater than") }
-func (ge GtOrEq) ToSQL() (SQL, []any, error) {
-	return comparison(ge, ">=", "less than or greater than")
-}
-func (a And) ToSQL() (SQL, []any, error) { return conjunction(a, " AND ", sqlTrue) }
-func (o Or) ToSQL() (SQL, []any, error)  { return conjunction(o, " OR ", sqlFalse) }
+func (eq Eq) ToSQL() (SQL, []any, error)      { return equality(eq, false) }
+func (neq NotEq) ToSQL() (SQL, []any, error)  { return equality(neq, true) }
+func (lk Like) ToSQL() (SQL, []any, error)    { return comparison(lk, "LIKE") }
+func (nl NotLike) ToSQL() (SQL, []any, error) { return comparison(nl, "NOT LIKE") }
+func (lt Lt) ToSQL() (SQL, []any, error)      { return comparison(lt, "<") }
+func (le LtOrEq) ToSQL() (SQL, []any, error)  { return comparison(le, "<=") }
+func (gt Gt) ToSQL() (SQL, []any, error)      { return comparison(gt, ">") }
+func (ge GtOrEq) ToSQL() (SQL, []any, error)  { return comparison(ge, ">=") }
+func (a And) ToSQL() (SQL, []any, error)      { return conjunction(a, " AND ", sqlTrue) }
+func (o Or) ToSQL() (SQL, []any, error)       { return conjunction(o, " OR ", sqlFalse) }
 
 func equality(m map[SQL]any, negate bool) (SQL, []any, error) {
 	if len(m) == 0 {
 		return sqlTrue, nil, nil
 	}
-	eqOp, inOp, nullOp, emptyIn := "=", "IN", "IS", sqlFalse
+	var eqOp, inOp, nullOp, emptyIn SQL = "=", "IN", "IS", sqlFalse
 	if negate {
 		eqOp, inOp, nullOp, emptyIn = "<>", "NOT IN", "IS NOT", sqlTrue
 	}
-	var parts []string
+	var parts []SQL
 	var args []any
-	for _, key := range sortedKeys(m) {
+	for _, key := range slices.Sorted(maps.Keys(m)) {
 		val, err := resolveValue(m[key])
 		if err != nil {
 			return "", nil, err
 		}
 		switch {
 		case val == nil:
-			parts = append(parts, fmt.Sprintf("%s %s NULL", key, nullOp))
+			parts = append(parts, key+" "+nullOp+" NULL")
 		case isList(val):
 			list := reflect.ValueOf(val)
 			if list.Len() == 0 {
-				parts = append(parts, string(emptyIn))
+				parts = append(parts, emptyIn)
 				if args == nil {
 					args = []any{}
 				}
@@ -91,36 +92,33 @@ func equality(m map[SQL]any, negate bool) (SQL, []any, error) {
 			for i := range list.Len() {
 				args = append(args, list.Index(i).Interface())
 			}
-			parts = append(parts, fmt.Sprintf("%s %s (%s)", key, inOp, Placeholders(list.Len())))
+			parts = append(parts, key+" "+inOp+" ("+Placeholders(list.Len())+")")
 		default:
-			parts = append(parts, fmt.Sprintf("%s %s ?", key, eqOp))
+			parts = append(parts, key+" "+eqOp+" ?")
 			args = append(args, val)
 		}
 	}
-	return SQL(strings.Join(parts, " AND ")), args, nil
+	return Join(parts, " AND "), args, nil
 }
 
-func comparison(m map[SQL]any, op, kind string) (SQL, []any, error) {
-	var parts []string
+func comparison(m map[SQL]any, op SQL) (SQL, []any, error) {
+	var parts []SQL
 	var args []any
-	for _, key := range sortedKeys(m) {
-		val := m[key]
-		if v, ok := val.(driver.Valuer); ok {
-			var err error
-			if val, err = v.Value(); err != nil {
-				return "", nil, err
-			}
+	for _, key := range slices.Sorted(maps.Keys(m)) {
+		val, err := valuerValue(m[key])
+		if err != nil {
+			return "", nil, err
 		}
 		if val == nil {
-			return "", nil, fmt.Errorf("cannot use null with %s operators", kind)
+			return "", nil, fmt.Errorf("cannot use null with %s", op)
 		}
 		if isList(val) {
-			return "", nil, fmt.Errorf("cannot use array or slice with %s operators", kind)
+			return "", nil, fmt.Errorf("cannot use array or slice with %s", op)
 		}
-		parts = append(parts, fmt.Sprintf("%s %s ?", key, op))
+		parts = append(parts, key+" "+op+" ?")
 		args = append(args, val)
 	}
-	return SQL(strings.Join(parts, " AND ")), args, nil
+	return Join(parts, " AND "), args, nil
 }
 
 func conjunction(conds []Sqlizer, sep string, empty SQL) (SQL, []any, error) {
@@ -147,11 +145,9 @@ func conjunction(conds []Sqlizer, sep string, empty SQL) (SQL, []any, error) {
 
 // resolveValue unwraps driver.Valuer values and pointers, so a nil pointer matches NULL.
 func resolveValue(val any) (any, error) {
-	if v, ok := val.(driver.Valuer); ok {
-		var err error
-		if val, err = v.Value(); err != nil {
-			return nil, err
-		}
+	val, err := valuerValue(val)
+	if err != nil {
+		return nil, err
 	}
 	if r := reflect.ValueOf(val); r.Kind() == reflect.Pointer {
 		if r.IsNil() {
@@ -162,19 +158,17 @@ func resolveValue(val any) (any, error) {
 	return val, nil
 }
 
+func valuerValue(val any) (any, error) {
+	if v, ok := val.(driver.Valuer); ok {
+		return v.Value()
+	}
+	return val, nil
+}
+
 func isList(val any) bool {
 	if driver.IsValue(val) {
 		return false
 	}
 	k := reflect.ValueOf(val).Kind()
 	return k == reflect.Array || k == reflect.Slice
-}
-
-func sortedKeys(m map[SQL]any) []SQL {
-	keys := make([]SQL, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	return keys
 }

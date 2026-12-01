@@ -23,14 +23,13 @@ var _ = Describe("SelectBuilder", func() {
 			GroupBy("a.id", "a.name").
 			OrderBy("a.name", "a.id desc").
 			Limit(10).
-			Offset(20).
-			Suffix("-- end ?", "s"))
+			Offset(20))
 		Expect(sql).To(Equal("SELECT a.id, count(*) FROM album a " +
 			"JOIN artist r ON r.id = a.artist_id AND r.x = ? " +
 			"LEFT JOIN annotation n ON n.item_id = a.id AND n.user_id = ? " +
 			"WHERE a.name = ? AND a.year > ? GROUP BY a.id, a.name ORDER BY a.name, a.id desc " +
-			"LIMIT 10 OFFSET 20 -- end ?"))
-		Expect(args).To(Equal([]any{1, "u1", "x", 2000, "s"}))
+			"LIMIT 10 OFFSET 20"))
+		Expect(args).To(Equal([]any{1, "u1", "x", 2000}))
 	})
 
 	It("never changes a builder it was derived from", func() {

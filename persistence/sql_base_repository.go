@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"iter"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,8 +30,7 @@ import (
 //
 //   - Embed this struct.
 //   - Set the db field.
-//   - Call registerModel with the model instance and any possible filters.
-//   - Set the tableName field.
+//   - Call registerModel with the table name, the model instance and any possible filters.
 //   - Sort mappings must be set with setSortMappings method. If a sort field is not in the map, it will be used as the name of the column.
 //
 // All fields in filters and sortMappings must be in snake_case. Only sorts and filters based on real field names or
@@ -99,7 +99,8 @@ func (r sqlRepository) ownedRow(ctx context.Context, rowID string, access writeA
 	return r.addRestriction(ctx, Eq{"id": rowID})
 }
 
-func (r *sqlRepository) registerModel(instance any, filters map[string]filterFunc) {
+func (r *sqlRepository) registerModel(table SQL, instance any, filters map[string]filterFunc) {
+	r.tableName = table
 	r.isFieldWhiteListed = registerModelWhiteList(instance)
 	r.filterMappings = filters
 }
@@ -166,7 +167,7 @@ func (r sqlRepository) applyOptions(ctx context.Context, sq SelectBuilder, optio
 // TODO Change all sortMappings to have a consistent case
 
 func (r sqlRepository) sortMapping(sort string) SQL {
-	if mapping, ok := r.lookupSortMapping(sort); ok {
+	if mapping, _, ok := r.lookupSortMapping(sort); ok {
 		return mapping
 	}
 	// Each part of a comma list is resolved on its own, so a mix of mapped keys and plain columns
@@ -189,11 +190,15 @@ func (r sqlRepository) sortMapping(sort string) SQL {
 
 // sortTerm resolves one part of a sort list: a mapped key, or a column with an optional direction.
 func (r sqlRepository) sortTerm(part string) (SQL, bool) {
-	if mapping, ok := r.lookupSortMapping(part); ok {
+	mapping, snake, ok := r.lookupSortMapping(part)
+	if ok {
 		return mapping, true
 	}
-	key, dir, _ := strings.Cut(part, " ")
-	col, err := Ident(toSnakeCase(key))
+	key, dir, hasDir := strings.Cut(part, " ")
+	if hasDir {
+		snake = toSnakeCase(key)
+	}
+	col, err := Ident(snake)
 	if err != nil {
 		return "", false
 	}
@@ -208,15 +213,18 @@ func (r sqlRepository) sortTerm(part string) (SQL, bool) {
 	return "", false
 }
 
-func (r sqlRepository) lookupSortMapping(sort string) (SQL, bool) {
-	if mapping, ok := r.sortMappings[sort]; ok {
-		return mapping, true
+// lookupSortMapping also returns sort's snake_case form on a miss, so a caller's fallback doesn't
+// recompute it: toSnakeCase runs two regexps.
+func (r sqlRepository) lookupSortMapping(sort string) (mapping SQL, snakeCased string, ok bool) {
+	if mapping, ok = r.sortMappings[sort]; ok {
+		return mapping, "", true
 	}
-	if mapping, ok := r.sortMappings[toCamelCase(sort)]; ok {
-		return mapping, true
+	if mapping, ok = r.sortMappings[toCamelCase(sort)]; ok {
+		return mapping, "", true
 	}
-	mapping, ok := r.sortMappings[toSnakeCase(sort)]
-	return mapping, ok
+	snakeCased = toSnakeCase(sort)
+	mapping, ok = r.sortMappings[snakeCased]
+	return mapping, snakeCased, ok
 }
 
 // sortWithKeyOrders maps each logical sort key, then marks descending keys so that direction
@@ -373,7 +381,7 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	if res != nil {
 		c, _ = res.RowsAffected()
 	}
-	r.logSQL(ctx, string(query), args, err, c, start)
+	r.logSQL(ctx, query, args, err, c, start)
 	if err != nil {
 		if err.Error() != "LastInsertId is not supported by this driver" {
 			return 0, err
@@ -390,7 +398,7 @@ func (r sqlRepository) toSQL(sq Sqlizer) (SQL, dbx.Params, error) {
 	}
 	params := make(dbx.Params, len(args))
 	for i, arg := range args {
-		params[fmt.Sprintf("p%d", i)] = arg
+		params["p"+strconv.Itoa(i)] = arg
 	}
 	return NumberPlaceholders(query, "{:p%d}"), params, nil
 }
@@ -403,10 +411,10 @@ func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) e
 	start := time.Now()
 	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).One(response)
 	if errors.Is(err, sql.ErrNoRows) {
-		r.logSQL(ctx, string(query), args, nil, 0, start)
+		r.logSQL(ctx, query, args, nil, 0, start)
 		return model.ErrNotFound
 	}
-	r.logSQL(ctx, string(query), args, err, 1, start)
+	r.logSQL(ctx, query, args, err, 1, start)
 	return err
 }
 
@@ -441,7 +449,7 @@ func queryWithStableResults[T any](ctx context.Context, r sqlRepository, sq Sele
 	}
 	start := time.Now()
 	rows, err := r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).Rows()
-	r.logSQL(ctx, string(query), args, err, -1, start)
+	r.logSQL(ctx, query, args, err, -1, start)
 	if err != nil {
 		return nil, err
 	}
@@ -472,10 +480,10 @@ func (r sqlRepository) queryAll(ctx context.Context, sq SelectBuilder, response 
 	start := time.Now()
 	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).All(response)
 	if errors.Is(err, sql.ErrNoRows) {
-		r.logSQL(ctx, string(query), args, nil, -1, start)
+		r.logSQL(ctx, query, args, nil, -1, start)
 		return model.ErrNotFound
 	}
-	r.logSQL(ctx, string(query), args, err, int64(reflect.ValueOf(response).Elem().Len()), start)
+	r.logSQL(ctx, query, args, err, int64(reflect.ValueOf(response).Elem().Len()), start)
 	return err
 }
 
@@ -488,10 +496,10 @@ func (r sqlRepository) queryAllSlice(ctx context.Context, sq SelectBuilder, resp
 	start := time.Now()
 	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).Column(response)
 	if errors.Is(err, sql.ErrNoRows) {
-		r.logSQL(ctx, string(query), args, nil, -1, start)
+		r.logSQL(ctx, query, args, nil, -1, start)
 		return model.ErrNotFound
 	}
-	r.logSQL(ctx, string(query), args, err, int64(reflect.ValueOf(response).Elem().Len()), start)
+	r.logSQL(ctx, query, args, err, int64(reflect.ValueOf(response).Elem().Len()), start)
 	return err
 }
 
@@ -688,9 +696,9 @@ func (r sqlRepository) deleteByID(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r sqlRepository) logSQL(ctx context.Context, sql string, args dbx.Params, err error, rowsAffected int64, start time.Time) {
+func (r sqlRepository) logSQL(ctx context.Context, sql SQL, args dbx.Params, err error, rowsAffected int64, start time.Time) {
 	elapsed := time.Since(start)
-	fields := []any{ctx, "SQL: `" + sql + "`", "args", args, "rowsAffected", rowsAffected, "elapsedTime", elapsed}
+	fields := []any{ctx, "SQL: `" + string(sql) + "`", "args", args, "rowsAffected", rowsAffected, "elapsedTime", elapsed}
 	if err == nil || errors.Is(err, context.Canceled) {
 		log.Trace(append(fields, err)...)
 		return

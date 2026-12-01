@@ -46,8 +46,7 @@ func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refr
 	p.playlistRepo = r
 	p.playlistId = playlistId
 	p.db = r.db
-	p.tableName = "playlist_tracks"
-	p.registerModel(&model.PlaylistTrack{}, map[string]filterFunc{
+	p.registerModel("playlist_tracks", &model.PlaylistTrack{}, map[string]filterFunc{
 		"missing":    booleanFilter,
 		"library_id": libraryIdFilter,
 	})

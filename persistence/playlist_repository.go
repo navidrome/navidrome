@@ -53,8 +53,7 @@ func (p dbPlaylist) PostMapArgs(args map[string]any) error {
 func NewPlaylistRepository(db dbx.Builder) model.PlaylistRepository {
 	r := &playlistRepository{}
 	r.db = db
-	r.tableName = "playlist"
-	r.registerModel(&model.Playlist{}, map[string]filterFunc{
+	r.registerModel("playlist", &model.Playlist{}, map[string]filterFunc{
 		"id":      idFilter("playlist"),
 		"q":       playlistFilter,
 		"smart":   smartPlaylistFilter,

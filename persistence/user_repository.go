@@ -56,11 +56,10 @@ var (
 func NewUserRepository(db dbx.Builder) model.UserRepository {
 	r := &userRepository{}
 	r.db = db
-	r.tableName = "user"
-	r.registerModel(&model.User{}, map[string]filterFunc{
-		"id":       idFilter(r.tableName),
+	r.registerModel("user", &model.User{}, map[string]filterFunc{
+		"id":       idFilter("user"),
 		"password": invalidFilter,
-		"name":     startsWithFilter(r.tableName + ".name"),
+		"name":     startsWithFilter("user.name"),
 	})
 	once.Do(func() {
 		_ = r.initPasswordEncryptionKey(context.Background())

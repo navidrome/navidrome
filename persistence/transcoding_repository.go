@@ -16,8 +16,7 @@ type transcodingRepository struct {
 func NewTranscodingRepository(db dbx.Builder) model.TranscodingRepository {
 	r := &transcodingRepository{}
 	r.db = db
-	r.tableName = "transcoding"
-	r.registerModel(&model.Transcoding{}, nil)
+	r.registerModel("transcoding", &model.Transcoding{}, nil)
 	return r
 }
 

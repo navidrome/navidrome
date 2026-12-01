@@ -12,11 +12,10 @@ type SelectBuilder struct {
 	from     SQL
 	joins    []Sqlizer
 	where    []Sqlizer
-	groupBys []SQL
+	groupBys []Sqlizer
 	orderBys []Sqlizer
 	limit    *uint64
 	offset   *uint64
-	suffixes []Sqlizer
 }
 
 // Select starts a SELECT statement with the given result columns.
@@ -68,7 +67,7 @@ func (b SelectBuilder) Where(cond Sqlizer) SelectBuilder {
 }
 
 func (b SelectBuilder) GroupBy(groupBys ...SQL) SelectBuilder {
-	b.groupBys = with(b.groupBys, groupBys...)
+	b.groupBys = with(b.groupBys, exprs(groupBys)...)
 	return b
 }
 
@@ -103,11 +102,6 @@ func (b SelectBuilder) RemoveOffset() SelectBuilder {
 	return b
 }
 
-func (b SelectBuilder) Suffix(sql SQL, args ...any) SelectBuilder {
-	b.suffixes = with(b.suffixes, Expr(sql, args...))
-	return b
-}
-
 func (b SelectBuilder) ToSQL() (SQL, []any, error) {
 	if len(b.columns) == 0 {
 		return "", nil, errors.New("select statements must have at least one result column")
@@ -122,22 +116,18 @@ func (b SelectBuilder) ToSQL() (SQL, []any, error) {
 	if b.from != "" {
 		buf.WriteString(" FROM " + string(b.from))
 	}
-	if len(b.joins) > 0 {
-		buf.WriteString(" ")
-		if args, err = appendParts(&buf, b.joins, " ", args); err != nil {
-			return "", nil, err
-		}
+	if args, err = appendClause(&buf, " ", b.joins, " ", args); err != nil {
+		return "", nil, err
 	}
 	if args, err = appendClause(&buf, " WHERE ", b.where, " AND ", args); err != nil {
 		return "", nil, err
 	}
-	writeJoined(&buf, " GROUP BY ", b.groupBys, ", ")
+	if args, err = appendClause(&buf, " GROUP BY ", b.groupBys, ", ", args); err != nil {
+		return "", nil, err
+	}
 	if args, err = appendClause(&buf, " ORDER BY ", b.orderBys, ", ", args); err != nil {
 		return "", nil, err
 	}
 	writeLimitOffset(&buf, b.limit, b.offset)
-	if args, err = appendClause(&buf, " ", b.suffixes, " ", args); err != nil {
-		return "", nil, err
-	}
 	return SQL(buf.String()), args, nil
 }
