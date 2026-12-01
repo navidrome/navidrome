@@ -740,7 +740,7 @@ var _ = Describe("Items", func() {
 				code, res := getItems("/Items?ids="+dto.EncodeID(testID("s1"))+","+dto.EncodeID(testID("s2")), ctxUser())
 				Expect(code).To(Equal(http.StatusOK))
 				Expect(res.Items).To(HaveLen(2))
-				sql, args, err := rec.songs.Options.Filters.ToSql()
+				sql, args, err := rec.songs.Options.Filters.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("media_file.id IN"))
 				Expect(args).To(ConsistOf(testID("s1"), testID("s2")))

@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -106,7 +107,7 @@ var _ = DescribeTable("containsCJK",
 
 var _ = DescribeTable("qualifyOrderBy",
 	func(tableName, orderBy, expected string) {
-		Expect(qualifyOrderBy(tableName, orderBy)).To(Equal(expected))
+		Expect(qualifyOrderBy(sqlb.SQL(tableName), sqlb.SQL(orderBy))).To(BeEquivalentTo(expected))
 	},
 	Entry("returns empty string for empty input", "artist", "", ""),
 	Entry("qualifies simple column with table name", "artist", "name", "artist.name"),
@@ -121,54 +122,42 @@ var _ = DescribeTable("qualifyOrderBy",
 var _ = Describe("ftsColumnDefs helpers", func() {
 	Describe("ftsColumnFilters", func() {
 		It("returns column filter for media_file", func() {
-			Expect(ftsColumnFilters).To(HaveKeyWithValue("media_file",
-				"{title album artist album_artist sort_title sort_album_name sort_artist_name sort_album_artist_name disc_subtitle search_participants search_normalized}",
-			))
+			Expect(ftsColumnFilters["media_file"]).To(Equal("{title album artist album_artist sort_title sort_album_name sort_artist_name sort_album_artist_name disc_subtitle search_participants search_normalized}"))
 		})
 
 		It("returns column filter for album", func() {
-			Expect(ftsColumnFilters).To(HaveKeyWithValue("album",
-				"{name sort_album_name album_artist search_participants discs catalog_num album_version search_normalized}",
-			))
+			Expect(ftsColumnFilters["album"]).To(Equal("{name sort_album_name album_artist search_participants discs catalog_num album_version search_normalized}"))
 		})
 
 		It("returns column filter for artist", func() {
-			Expect(ftsColumnFilters).To(HaveKeyWithValue("artist",
-				"{name sort_artist_name search_normalized}",
-			))
+			Expect(ftsColumnFilters["artist"]).To(Equal("{name sort_artist_name search_normalized}"))
 		})
 
 		It("has no entry for unknown table", func() {
-			Expect(ftsColumnFilters).ToNot(HaveKey("unknown"))
+			Expect(ftsColumnFilters).ToNot(HaveKey(sqlb.SQL("unknown")))
 		})
 	})
 
 	Describe("ftsBM25Weights", func() {
 		It("returns weight CSV for media_file", func() {
-			Expect(ftsBM25Weights).To(HaveKeyWithValue("media_file",
-				"10.0, 5.0, 3.0, 3.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0",
-			))
+			Expect(ftsBM25Weights["media_file"]).To(BeEquivalentTo("10.0, 5.0, 3.0, 3.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0"))
 		})
 
 		It("returns weight CSV for album", func() {
-			Expect(ftsBM25Weights).To(HaveKeyWithValue("album",
-				"10.0, 1.0, 3.0, 2.0, 1.0, 1.0, 1.0, 1.0",
-			))
+			Expect(ftsBM25Weights["album"]).To(BeEquivalentTo("10.0, 1.0, 3.0, 2.0, 1.0, 1.0, 1.0, 1.0"))
 		})
 
 		It("returns weight CSV for artist", func() {
-			Expect(ftsBM25Weights).To(HaveKeyWithValue("artist",
-				"10.0, 1.0, 10.0",
-			))
+			Expect(ftsBM25Weights["artist"]).To(BeEquivalentTo("10.0, 1.0, 10.0"))
 		})
 
 		It("has no entry for unknown table", func() {
-			Expect(ftsBM25Weights).ToNot(HaveKey("unknown"))
+			Expect(ftsBM25Weights).ToNot(HaveKey(sqlb.SQL("unknown")))
 		})
 	})
 
 	It("has definitions for all known tables", func() {
-		for _, table := range []string{"media_file", "album", "artist"} {
+		for _, table := range []sqlb.SQL{"media_file", "album", "artist"} {
 			Expect(ftsColumnDefs).To(HaveKey(table))
 			Expect(ftsColumnDefs[table]).ToNot(BeEmpty())
 		}
@@ -176,7 +165,7 @@ var _ = Describe("ftsColumnDefs helpers", func() {
 
 	It("has matching column count between filter and weights", func() {
 		for table, cols := range ftsColumnDefs {
-			// Column filter only includes Weight > 0 columns
+			// Column filter only includes columns with a non-zero weight
 			filterCount := 0
 			for _, c := range cols {
 				if c.Weight > 0 {
@@ -197,7 +186,7 @@ var _ = Describe("newFTSSearch", func() {
 	It("returns non-nil for single-character query", func() {
 		strategy := newFTSSearch("media_file", "a")
 		Expect(strategy).ToNot(BeNil(), "single-char queries must not be rejected; min-length is enforced in doSearch, not here")
-		sql, _, err := strategy.ToSql()
+		sql, _, err := strategy.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("MATCH"))
 	})
@@ -206,15 +195,15 @@ var _ = Describe("newFTSSearch", func() {
 		strategy := newFTSSearch("media_file", "beatles")
 		fts, ok := strategy.(*ftsSearch)
 		Expect(ok).To(BeTrue())
-		Expect(fts.tableName).To(Equal("media_file"))
-		Expect(fts.ftsTable).To(Equal("media_file_fts"))
+		Expect(fts.tableName).To(BeEquivalentTo("media_file"))
+		Expect(fts.ftsTable).To(BeEquivalentTo("media_file_fts"))
 		Expect(fts.matchExpr).To(HavePrefix("{title album artist album_artist"))
 		Expect(fts.matchExpr).To(ContainSubstring("beatles*"))
 	})
 
 	It("ToSql generates rowid IN subquery with MATCH (fallback path)", func() {
 		strategy := newFTSSearch("media_file", "beatles")
-		sql, args, err := strategy.ToSql()
+		sql, args, err := strategy.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("media_file.rowid IN"))
 		Expect(sql).To(ContainSubstring("media_file_fts"))
@@ -223,7 +212,7 @@ var _ = Describe("newFTSSearch", func() {
 	})
 
 	It("generates correct FTS table name per entity", func() {
-		for _, table := range []string{"media_file", "album", "artist"} {
+		for _, table := range []sqlb.SQL{"media_file", "album", "artist"} {
 			strategy := newFTSSearch(table, "test")
 			fts, ok := strategy.(*ftsSearch)
 			Expect(ok).To(BeTrue())
@@ -249,7 +238,7 @@ var _ = Describe("newFTSSearch", func() {
 		strategy := newFTSSearch("unknown_table", "test")
 		fts, ok := strategy.(*ftsSearch)
 		Expect(ok).To(BeTrue())
-		Expect(fts.rankExpr).To(Equal("unknown_table_fts.rank"))
+		Expect(fts.rankExpr).To(BeEquivalentTo("unknown_table_fts.rank"))
 	})
 
 	It("wraps query with column filter", func() {
@@ -285,7 +274,7 @@ var _ = Describe("newFTSSearch", func() {
 		Expect(strategy).ToNot(BeNil())
 		_, ok := strategy.(*ftsSearch)
 		Expect(ok).To(BeFalse(), "punctuation-only should fall back to LIKE, not FTS")
-		sql, args, err := strategy.ToSql()
+		sql, args, err := strategy.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("LIKE"))
 		Expect(args).To(ContainElement("%!!!!!!!%"))
@@ -296,7 +285,7 @@ var _ = Describe("newFTSSearch", func() {
 		Expect(strategy).ToNot(BeNil())
 		_, ok := strategy.(*ftsSearch)
 		Expect(ok).To(BeFalse(), "degraded query should fall back to LIKE, not FTS")
-		sql, args, err := strategy.ToSql()
+		sql, args, err := strategy.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("LIKE"))
 		Expect(args).To(ContainElement("%1+%"))

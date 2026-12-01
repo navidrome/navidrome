@@ -4,9 +4,9 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -42,7 +42,7 @@ var _ = Describe("sqlRestful", func() {
 
 		It("does not add nill filters", func() {
 			r.filterMappings = map[string]filterFunc{
-				"name": func(string, any) squirrel.Sqlizer {
+				"name": func(sqlb.SQL, any) sqlb.Sqlizer {
 					return nil
 				},
 			}
@@ -52,39 +52,48 @@ var _ = Describe("sqlRestful", func() {
 
 		It("returns a '=' condition for 'id' filter", func() {
 			options.Filters = map[string]any{"id": "123"}
-			Expect(r.parseRestFilters(ctx, options)).To(Equal(squirrel.And{squirrel.Eq{"id": "123"}}))
+			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Eq{"id": "123"}}))
 		})
 
 		It("returns a 'in' condition for multiples 'id' filters", func() {
 			options.Filters = map[string]any{"id": []string{"123", "456"}}
-			Expect(r.parseRestFilters(ctx, options)).To(Equal(squirrel.And{squirrel.Eq{"id": []string{"123", "456"}}}))
+			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Eq{"id": []string{"123", "456"}}}))
 		})
 
 		It("returns a 'like' condition for other filters", func() {
 			options.Filters = map[string]any{"name": "joe"}
-			Expect(r.parseRestFilters(ctx, options)).To(Equal(squirrel.And{squirrel.Like{"name": "joe%"}}))
+			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Like{"name": "joe%"}}))
 		})
 
 		It("uses the custom filter", func() {
 			r.filterMappings = map[string]filterFunc{
-				"test": func(field string, value any) squirrel.Sqlizer {
-					return squirrel.Gt{field: value}
+				"test": func(field sqlb.SQL, value any) sqlb.Sqlizer {
+					return sqlb.Gt{field: value}
 				},
 			}
 			options.Filters = map[string]any{"test": 100}
-			Expect(r.parseRestFilters(ctx, options)).To(Equal(squirrel.And{squirrel.Gt{"test": 100}}))
+			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Gt{"test": 100}}))
+		})
+
+		It("uses the filter of a configured tag whose name is not an identifier", func() {
+			r.filterMappings = map[string]filterFunc{"custom-tag": tagIDFilter("custom-tag")}
+			options.Filters = map[string]any{"custom-tag": "tag-1"}
+			sql, args, err := r.parseRestFilters(ctx, options).ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(ContainSubstring("json_tree(tags, '$.custom-tag')"))
+			Expect(args).To(ContainElement("tag-1"))
 		})
 	})
 
 	Describe("fullTextFilter function", func() {
 		var filter filterFunc
-		var tableName string
-		var mbidFields []string
+		var tableName sqlb.SQL
+		var mbidFields []sqlb.SQL
 
 		BeforeEach(func() {
 			conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
 			tableName = "test_table"
-			mbidFields = []string{"mbid", "artist_mbid"}
+			mbidFields = []sqlb.SQL{"mbid", "artist_mbid"}
 			filter = fullTextFilter(tableName, mbidFields...)
 		})
 
@@ -93,9 +102,9 @@ var _ = Describe("sqlRestful", func() {
 				uuid := "550e8400-e29b-41d4-a716-446655440000"
 				result := filter("search", uuid)
 
-				expected := squirrel.Or{
-					squirrel.Eq{"test_table.mbid": uuid},
-					squirrel.Eq{"test_table.artist_mbid": uuid},
+				expected := sqlb.Or{
+					sqlb.Eq{"test_table.mbid": uuid},
+					sqlb.Eq{"test_table.artist_mbid": uuid},
 				}
 				Expect(result).To(Equal(expected))
 			})
@@ -106,7 +115,7 @@ var _ = Describe("sqlRestful", func() {
 				result := noMbidFilter("search", uuid)
 
 				// mbidExpr with no fields returns nil, so cmp.Or falls back to search strategy
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(ContainElement("% 550e8400-e29b-41d4-a716-446655440000%"))
@@ -118,7 +127,7 @@ var _ = Describe("sqlRestful", func() {
 				result := filter("search", "beatles")
 
 				// mbidExpr returns nil for non-UUIDs, so search strategy result is returned directly
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(ContainElement("% beatles%"))
@@ -127,7 +136,7 @@ var _ = Describe("sqlRestful", func() {
 			It("handles multi-word search terms", func() {
 				result := filter("search", "the beatles abbey road")
 
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				// All words should be present as LIKE conditions
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
@@ -144,7 +153,7 @@ var _ = Describe("sqlRestful", func() {
 				conf.Update(func(c *conf.Options) { c.Search.FullString = false })
 				result := filter("search", "test query")
 
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(HaveLen(2))
@@ -156,7 +165,7 @@ var _ = Describe("sqlRestful", func() {
 				conf.Update(func(c *conf.Options) { c.Search.FullString = true })
 				result := filter("search", "test query")
 
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(HaveLen(2))
@@ -170,7 +179,7 @@ var _ = Describe("sqlRestful", func() {
 				conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
 				result := filter("search", "a")
 				Expect(result).ToNot(BeNil(), "single-char REST filter must not be dropped")
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("LIKE"))
 				Expect(args).ToNot(BeEmpty())
@@ -184,7 +193,7 @@ var _ = Describe("sqlRestful", func() {
 				ftsFilter := fullTextFilter(tableName, mbidFields...)
 				result := ftsFilter("search", "a")
 				Expect(result).ToNot(BeNil(), "single-char REST filter must not be dropped")
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("MATCH"))
 				Expect(args).ToNot(BeEmpty())
@@ -205,7 +214,7 @@ var _ = Describe("sqlRestful", func() {
 			It("handles special characters that are sanitized", func() {
 				result := filter("search", "don't")
 
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(ContainElement("% dont%"))
@@ -221,9 +230,9 @@ var _ = Describe("sqlRestful", func() {
 				result := filter("search", uuid)
 
 				// Should return only mbid filter (uppercase UUID should work)
-				expected := squirrel.Or{
-					squirrel.Eq{"test_table.mbid": strings.ToLower(uuid)},
-					squirrel.Eq{"test_table.artist_mbid": strings.ToLower(uuid)},
+				expected := sqlb.Or{
+					sqlb.Eq{"test_table.mbid": strings.ToLower(uuid)},
+					sqlb.Eq{"test_table.artist_mbid": strings.ToLower(uuid)},
 				}
 				Expect(result).To(Equal(expected))
 			})
@@ -232,18 +241,18 @@ var _ = Describe("sqlRestful", func() {
 				result := filter("search", "550e8400-invalid-uuid")
 
 				// Should return full text filter since UUID is invalid
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(ContainElement("% 550e8400-invalid-uuid%"))
 			})
 
 			It("handles empty mbid fields array", func() {
-				emptyMbidFilter := fullTextFilter(tableName, []string{}...)
+				emptyMbidFilter := fullTextFilter(tableName, []sqlb.SQL{}...)
 				result := emptyMbidFilter("search", "test")
 
 				// mbidExpr with empty fields returns nil, so search strategy result is returned directly
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(ContainElement("% test%"))
@@ -252,7 +261,7 @@ var _ = Describe("sqlRestful", func() {
 			It("converts value to lowercase before processing", func() {
 				result := filter("search", "TEST")
 
-				sql, args, err := result.ToSql()
+				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(ContainElement("% test%"))

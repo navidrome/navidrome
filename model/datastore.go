@@ -3,7 +3,7 @@ package model
 import (
 	"context"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 )
 
 type QueryOptions struct {
@@ -11,7 +11,7 @@ type QueryOptions struct {
 	Order   string
 	Max     int
 	Offset  int
-	Filters squirrel.Sqlizer
+	Filters sqlb.Sqlizer
 	Seed    string // for random sorting
 	// SortOrders is one "asc"/"desc" per Sort key, kept on every column its mapping expands into.
 	// Empty means Order applies to every key; a key past the end reuses the first entry.

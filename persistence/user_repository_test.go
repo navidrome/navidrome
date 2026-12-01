@@ -8,10 +8,10 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -433,7 +433,7 @@ var _ = Describe("UserRepository", func() {
 
 			// Clean up test libraries to ensure isolation between test groups
 			libRepo := NewLibraryRepository(GetDBXBuilder())
-			_ = libRepo.(*libraryRepository).delete(ctx, squirrel.Eq{"id": []int{library1.ID, library2.ID}})
+			_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": []int{library1.ID, library2.ID}})
 		})
 
 		Describe("GetUserLibraries", func() {
@@ -524,10 +524,10 @@ var _ = Describe("UserRepository", func() {
 
 		AfterEach(func() {
 			// Clean up test libraries and their associations
-			_ = libRepo.(*libraryRepository).delete(ctx, squirrel.Eq{"id": []int{library1.ID, library2.ID}})
+			_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": []int{library1.ID, library2.ID}})
 
 			// Clean up user-library associations for these test libraries
-			_, _ = repo.(*userRepository).executeSQL(ctx, squirrel.Delete("user_library").Where(squirrel.Eq{"library_id": []int{library1.ID, library2.ID}}))
+			_, _ = repo.(*userRepository).executeSQL(ctx, sqlb.Delete("user_library").Where(sqlb.Eq{"library_id": []int{library1.ID, library2.ID}}))
 		})
 
 		It("automatically assigns all libraries to admin users when created", func() {
@@ -647,11 +647,11 @@ var _ = Describe("UserRepository", func() {
 
 		AfterEach(func() {
 			// Clean up test libraries and their associations
-			_ = libRepo.(*libraryRepository).delete(ctx, squirrel.Eq{"id": []int{library1.ID, library2.ID}})
-			_ = repo.(*userRepository).delete(ctx, squirrel.Eq{"id": testUser.ID})
+			_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": []int{library1.ID, library2.ID}})
+			_ = repo.(*userRepository).delete(ctx, sqlb.Eq{"id": testUser.ID})
 
 			// Clean up user-library associations for these test libraries
-			_, _ = repo.(*userRepository).executeSQL(ctx, squirrel.Delete("user_library").Where(squirrel.Eq{"library_id": []int{library1.ID, library2.ID}}))
+			_, _ = repo.(*userRepository).executeSQL(ctx, sqlb.Delete("user_library").Where(sqlb.Eq{"library_id": []int{library1.ID, library2.ID}}))
 		})
 
 		It("populates Libraries field when getting a single user", func() {
@@ -711,7 +711,7 @@ var _ = Describe("UserRepository", func() {
 				IsAdmin:     false,
 			}
 			Expect(repo.Put(ctx, &userWithoutLibs)).To(Succeed())
-			defer func() { _ = repo.(*userRepository).delete(ctx, squirrel.Eq{"id": userWithoutLibs.ID}) }()
+			defer func() { _ = repo.(*userRepository).delete(ctx, sqlb.Eq{"id": userWithoutLibs.ID}) }()
 
 			user, err := repo.Get(ctx, userWithoutLibs.ID)
 			Expect(err).ToNot(HaveOccurred())
@@ -732,8 +732,8 @@ var _ = Describe("UserRepository", func() {
 			BeforeEach(func() {
 				admin = model.User{ID: "unassigned-admin", UserName: "unassignedadmin", NewPassword: "password", IsAdmin: true}
 				Expect(repo.Put(ctx, &admin)).To(Succeed())
-				DeferCleanup(func() { _ = repo.(*userRepository).delete(ctx, squirrel.Eq{"id": admin.ID}) })
-				_, err := repo.(*userRepository).executeSQL(ctx, squirrel.Delete("user_library").Where(squirrel.Eq{"user_id": admin.ID}))
+				DeferCleanup(func() { _ = repo.(*userRepository).delete(ctx, sqlb.Eq{"id": admin.ID}) })
+				_, err := repo.(*userRepository).executeSQL(ctx, sqlb.Delete("user_library").Where(sqlb.Eq{"user_id": admin.ID}))
 				Expect(err).ToNot(HaveOccurred())
 
 				all, err := libRepo.GetAll(ctx)

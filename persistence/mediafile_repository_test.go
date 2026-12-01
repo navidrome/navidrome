@@ -7,10 +7,10 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -185,11 +185,11 @@ var _ = Describe("MediaRepository", func() {
 		results, err := mr.GetAll(ctx, model.QueryOptions{
 			Sort:  "lyrics, updated_at",
 			Order: "desc",
-			Filters: squirrel.And{
-				squirrel.Eq{"title": "Antenna"},
-				squirrel.Or{
-					Exists("json_tree(participants, '$.albumartist')", squirrel.Eq{"value": "Kraftwerk"}),
-					Exists("json_tree(participants, '$.artist')", squirrel.Eq{"value": "Kraftwerk"}),
+			Filters: sqlb.And{
+				sqlb.Eq{"title": "Antenna"},
+				sqlb.Or{
+					Exists("json_tree(participants, '$.albumartist')", sqlb.Eq{"value": "Kraftwerk"}),
+					Exists("json_tree(participants, '$.artist')", sqlb.Eq{"value": "Kraftwerk"}),
 				},
 			},
 		})
@@ -237,7 +237,7 @@ var _ = Describe("MediaRepository", func() {
 		It("honors filters", func() {
 			results, err := mr.GetRandom(ctx, model.QueryOptions{
 				Max:     10,
-				Filters: squirrel.Eq{"media_file.title": "Antenna"},
+				Filters: sqlb.Eq{"media_file.title": "Antenna"},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(results).ToNot(BeEmpty())
@@ -388,7 +388,7 @@ var _ = Describe("MediaRepository", func() {
 		adminRepo := NewMediaFileRepository(GetDBXBuilder())
 
 		// Ensure the files are marked as missing and we have 2 of them
-		count, err := adminRepo.CountAll(adminCtx, model.QueryOptions{Filters: squirrel.Eq{"missing": true}})
+		count, err := adminRepo.CountAll(adminCtx, model.QueryOptions{Filters: sqlb.Eq{"missing": true}})
 		Expect(count).To(BeNumerically("==", 2))
 		Expect(err).ToNot(HaveOccurred())
 
@@ -431,7 +431,7 @@ var _ = Describe("MediaRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mf.AverageRating).To(Equal(0.0))
 
-				_, _ = raw.executeSQL(ctx, squirrel.Delete("media_file").Where(squirrel.Eq{"id": newID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": newID}))
 			})
 
 			It("returns the user's rating as average when only one user rated", func() {
@@ -443,8 +443,8 @@ var _ = Describe("MediaRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mf.AverageRating).To(Equal(5.0))
 
-				_, _ = raw.executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": newID}))
-				_, _ = raw.executeSQL(ctx, squirrel.Delete("media_file").Where(squirrel.Eq{"id": newID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": newID}))
 			})
 
 			It("calculates average across multiple users", func() {
@@ -461,8 +461,8 @@ var _ = Describe("MediaRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mf.AverageRating).To(Equal(4.0))
 
-				_, _ = raw.executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": newID}))
-				_, _ = raw.executeSQL(ctx, squirrel.Delete("media_file").Where(squirrel.Eq{"id": newID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": newID}))
 			})
 
 			It("excludes zero ratings from average calculation", func() {
@@ -479,8 +479,8 @@ var _ = Describe("MediaRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mf.AverageRating).To(Equal(4.0))
 
-				_, _ = raw.executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": newID}))
-				_, _ = raw.executeSQL(ctx, squirrel.Delete("media_file").Where(squirrel.Eq{"id": newID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": newID}))
 			})
 		})
 
@@ -617,7 +617,7 @@ var _ = Describe("MediaRepository", func() {
 					results, err := testRepo.GetAll(ctx, model.QueryOptions{
 						Sort:    "recently_added",
 						Order:   "desc",
-						Filters: squirrel.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
+						Filters: sqlb.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(results).To(HaveLen(3))
@@ -633,7 +633,7 @@ var _ = Describe("MediaRepository", func() {
 					results, err := testRepo.GetAll(ctx, model.QueryOptions{
 						Sort:    "recently_added",
 						Order:   "asc",
-						Filters: squirrel.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
+						Filters: sqlb.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(results).To(HaveLen(3))
@@ -659,7 +659,7 @@ var _ = Describe("MediaRepository", func() {
 					results, err := testRepo.GetAll(ctx, model.QueryOptions{
 						Sort:    "recently_added",
 						Order:   "desc",
-						Filters: squirrel.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
+						Filters: sqlb.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(results).To(HaveLen(3))
@@ -677,7 +677,7 @@ var _ = Describe("MediaRepository", func() {
 					results, err := NewMediaFileRepository(GetDBXBuilder()).GetAll(ctx, model.QueryOptions{
 						Sort:    "recently_added",
 						Order:   "desc",
-						Filters: squirrel.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
+						Filters: sqlb.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(results).To(HaveLen(3))
@@ -712,7 +712,7 @@ var _ = Describe("MediaRepository", func() {
 				order := func() []string {
 					res, err := repo.GetAll(ctx, model.QueryOptions{
 						Sort: "recently_added", Order: "desc",
-						Filters: squirrel.Eq{"media_file.id": ids}})
+						Filters: sqlb.Eq{"media_file.id": ids}})
 					Expect(err).ToNot(HaveOccurred())
 					out := make([]string, len(res))
 					for i, mf := range res {
@@ -849,7 +849,7 @@ var _ = Describe("MediaRepository", func() {
 
 			AfterEach(func() {
 				// Clean up test data using direct SQL
-				_, _ = raw.executeSQL(ctx, squirrel.Delete(raw.tableName).Where(squirrel.Eq{"id": mediaFileWithMBID.ID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete(raw.tableName).Where(sqlb.Eq{"id": mediaFileWithMBID.ID}))
 			})
 
 			It("finds media file by mbz_recording_id", func() {
@@ -894,7 +894,7 @@ var _ = Describe("MediaRepository", func() {
 				Expect(results).To(BeEmpty())
 
 				// Clean up
-				_, _ = raw.executeSQL(ctx, squirrel.Delete(raw.tableName).Where(squirrel.Eq{"id": missingMediaFile.ID}))
+				_, _ = raw.executeSQL(ctx, sqlb.Delete(raw.tableName).Where(sqlb.Eq{"id": missingMediaFile.ID}))
 			})
 		})
 
@@ -962,10 +962,10 @@ var _ = Describe("MediaRepository", func() {
 			_ = pr.Delete(ctx, pls.ID)
 			_ = mr.Delete(ctx, prev.ID)
 			_ = mr.Delete(ctx, next.ID)
-			_, _ = mr.(*mediaFileRepository).executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": []string{prev.ID, next.ID}}))
-			_, _ = mr.(*mediaFileRepository).executeSQL(ctx, squirrel.Delete("bookmark").Where(squirrel.Eq{"item_id": []string{prev.ID, next.ID}}))
-			_, _ = mr.(*mediaFileRepository).executeSQL(ctx, squirrel.Delete("scrobbles").Where(squirrel.Eq{"media_file_id": []string{prev.ID, next.ID}}))
-			_, _ = mr.(*mediaFileRepository).executeSQL(ctx, squirrel.Delete("scrobble_buffer").Where(squirrel.Eq{"media_file_id": []string{prev.ID, next.ID}}))
+			_, _ = mr.(*mediaFileRepository).executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": []string{prev.ID, next.ID}}))
+			_, _ = mr.(*mediaFileRepository).executeSQL(ctx, sqlb.Delete("bookmark").Where(sqlb.Eq{"item_id": []string{prev.ID, next.ID}}))
+			_, _ = mr.(*mediaFileRepository).executeSQL(ctx, sqlb.Delete("scrobbles").Where(sqlb.Eq{"media_file_id": []string{prev.ID, next.ID}}))
+			_, _ = mr.(*mediaFileRepository).executeSQL(ctx, sqlb.Delete("scrobble_buffer").Where(sqlb.Eq{"media_file_id": []string{prev.ID, next.ID}}))
 		})
 
 		It("moves annotations, bookmarks and playlist entries onto the new id", func() {
@@ -1180,7 +1180,7 @@ var _ = Describe("MediaRepository", func() {
 				adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 				_ = NewMediaFileRepository(GetDBXBuilder()).Delete(adminCtx, "otherlib-track")
 				lr := NewLibraryRepository(GetDBXBuilder()).(*libraryRepository)
-				_ = lr.delete(adminCtx, squirrel.Eq{"id": otherLib.ID})
+				_ = lr.delete(adminCtx, sqlb.Eq{"id": otherLib.ID})
 				_ = NewUserRepository(GetDBXBuilder()).Delete(adminCtx, restrictedUser.ID)
 			})
 
@@ -1288,9 +1288,9 @@ var _ = Describe("MediaRepository", func() {
 				Expect(err).ToNot(HaveOccurred(), stmt)
 			}
 
-			query, args, err := recentFilesByPropertiesQuery(missing, since).ToSql()
+			query, args, err := recentFilesByPropertiesQuery(missing, since).ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			plan, err := queryPlan(tx, query, args...)
+			plan, err := queryPlan(tx, string(query), args...)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(plan).To(ContainElement(ContainSubstring("USING INDEX media_file_title")))
 		})

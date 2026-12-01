@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -185,9 +185,9 @@ var _ = Describe("ShareRepository", func() {
 			pr := NewPlaylistRepository(b)
 			_ = pr.Delete(adminCtx, plsID)
 			mr := NewMediaFileRepository(b).(*mediaFileRepository)
-			_, _ = mr.executeSQL(adminCtx, squirrel.Delete("media_file").Where(squirrel.Eq{"id": []string{"share-other", "share-ok"}}))
+			_, _ = mr.executeSQL(adminCtx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": []string{"share-other", "share-ok"}}))
 			lr := NewLibraryRepository(b).(*libraryRepository)
-			_ = lr.delete(adminCtx, squirrel.Eq{"id": otherLib.ID})
+			_ = lr.delete(adminCtx, sqlb.Eq{"id": otherLib.ID})
 			_ = NewUserRepository(b).Delete(adminCtx, owner.ID)
 		})
 
@@ -293,13 +293,13 @@ var _ = Describe("ShareRepository", func() {
 			b := GetDBXBuilder()
 			_, _ = b.NewQuery(`DELETE FROM share WHERE id IN ('art-share', 'art-album-share', 'art-mf-share')`).Execute()
 			mr := NewMediaFileRepository(b).(*mediaFileRepository)
-			_, _ = mr.executeSQL(adminCtx, squirrel.Delete("media_file").Where(squirrel.Eq{"id": []string{"art-ok", "art-other"}}))
+			_, _ = mr.executeSQL(adminCtx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": []string{"art-ok", "art-other"}}))
 			alr := NewAlbumRepository(b).(*albumRepository)
-			_, _ = alr.executeSQL(adminCtx, squirrel.Delete("album").Where(squirrel.Eq{"id": []string{"art-album-ok", "art-album-other"}}))
+			_, _ = alr.executeSQL(adminCtx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"art-album-ok", "art-album-other"}}))
 			ar := NewArtistRepository(b).(*artistRepository)
-			_, _ = ar.executeSQL(adminCtx, squirrel.Delete("artist").Where(squirrel.Eq{"id": []string{primaryID, secondaryID}}))
+			_, _ = ar.executeSQL(adminCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": []string{primaryID, secondaryID}}))
 			lr := NewLibraryRepository(b).(*libraryRepository)
-			_ = lr.delete(adminCtx, squirrel.Eq{"id": otherLib.ID})
+			_ = lr.delete(adminCtx, sqlb.Eq{"id": otherLib.ID})
 			_ = NewUserRepository(b).Delete(adminCtx, owner.ID)
 		})
 

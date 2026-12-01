@@ -4,9 +4,9 @@ import (
 	"context"
 	"slices"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -50,7 +50,7 @@ var _ = Describe("PlaylistRepository", func() {
 
 		It("sorts playlist names by number value", func() {
 			all, err := repo.GetAll(ctx, model.QueryOptions{
-				Sort: "name", Filters: squirrel.Eq{"playlist.id": ids},
+				Sort: "name", Filters: sqlb.Eq{"playlist.id": ids},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(slice.Map(all, func(p model.Playlist) string { return p.Name })).To(
@@ -193,7 +193,7 @@ var _ = Describe("PlaylistRepository", func() {
 		It("counts playlists using annotation filters", func() {
 			Expect(repo.SetStar(ctx, true, plsID)).To(Succeed())
 
-			options := model.QueryOptions{Filters: squirrel.Eq{"starred": true}}
+			options := model.QueryOptions{Filters: sqlb.Eq{"starred": true}}
 			starred, err := repo.GetAll(ctx, options)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(starred).To(ContainElement(HaveField("ID", plsID)))

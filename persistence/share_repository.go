@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -21,8 +21,9 @@ type shareRepository struct {
 func NewShareRepository(db dbx.Builder) model.ShareRepository {
 	r := &shareRepository{}
 	r.db = db
+	r.tableName = "share"
 	r.registerModel(&model.Share{}, nil)
-	r.setSortMappings(map[string]string{
+	r.setSortMappings(map[string]SQL{
 		"username": "username",
 	})
 	return r

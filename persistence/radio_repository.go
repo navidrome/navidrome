@@ -5,8 +5,8 @@ import (
 	"slices"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -21,6 +21,7 @@ type radioRepository struct {
 func NewRadioRepository(db dbx.Builder) model.RadioRepository {
 	r := &radioRepository{}
 	r.db = db
+	r.tableName = "radio"
 	r.registerModel(&model.Radio{}, map[string]filterFunc{
 		"name": containsFilter("name"),
 	})

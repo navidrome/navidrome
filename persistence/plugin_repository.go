@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/pocketbase/dbx"
 )
@@ -18,6 +18,7 @@ type pluginRepository struct {
 func NewPluginRepository(db dbx.Builder) model.PluginRepository {
 	r := &pluginRepository{}
 	r.db = db
+	r.tableName = "plugin"
 	r.registerModel(&model.Plugin{}, map[string]filterFunc{
 		"id":      idFilter("plugin"),
 		"enabled": booleanFilter,

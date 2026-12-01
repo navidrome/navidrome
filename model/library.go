@@ -12,28 +12,28 @@ import (
 )
 
 type Library struct {
-	ID                 int       `json:"id" db:"id"`
-	Name               string    `json:"name" db:"name"`
-	Path               string    `json:"path" db:"path"`
-	RemotePath         string    `json:"remotePath" db:"remote_path"`
-	LastScanAt         time.Time `json:"lastScanAt" db:"last_scan_at"`
-	LastScanStartedAt  time.Time `json:"lastScanStartedAt" db:"last_scan_started_at"`
-	FullScanInProgress bool      `json:"fullScanInProgress" db:"full_scan_in_progress"`
-	UpdatedAt          time.Time `json:"updatedAt" db:"updated_at"`
-	CreatedAt          time.Time `json:"createdAt" db:"created_at"`
-	TotalSongs         int       `json:"totalSongs" db:"total_songs"`
-	TotalAlbums        int       `json:"totalAlbums" db:"total_albums"`
-	TotalArtists       int       `json:"totalArtists" db:"total_artists"`
-	TotalFolders       int       `json:"totalFolders" db:"total_folders"`
-	TotalFiles         int       `json:"totalFiles" db:"total_files"`
-	TotalMissingFiles  int       `json:"totalMissingFiles" db:"total_missing_files"`
-	TotalSize          int64     `json:"totalSize" db:"total_size"`
-	TotalDuration      float64   `json:"totalDuration" db:"total_duration"`
-	DefaultNewUsers    bool      `json:"defaultNewUsers" db:"default_new_users"`
-	PIDAlbum           string    `json:"pidAlbum" db:"pid_album"`
-	PIDTrack           string    `json:"pidTrack" db:"pid_track"`
-	ScannedPIDAlbum    string    `json:"-" db:"scanned_pid_album"`
-	ScannedPIDTrack    string    `json:"-" db:"scanned_pid_track"`
+	ID                 int       `structs:"id" json:"id" db:"id"`
+	Name               string    `structs:"name" json:"name" db:"name"`
+	Path               string    `structs:"path" json:"path" db:"path"`
+	RemotePath         string    `structs:"remote_path" json:"remotePath" db:"remote_path"`
+	LastScanAt         time.Time `structs:"last_scan_at" json:"lastScanAt" db:"last_scan_at"`
+	LastScanStartedAt  time.Time `structs:"last_scan_started_at" json:"lastScanStartedAt" db:"last_scan_started_at"`
+	FullScanInProgress bool      `structs:"full_scan_in_progress" json:"fullScanInProgress" db:"full_scan_in_progress"`
+	UpdatedAt          time.Time `structs:"updated_at" json:"updatedAt" db:"updated_at"`
+	CreatedAt          time.Time `structs:"created_at" json:"createdAt" db:"created_at"`
+	TotalSongs         int       `structs:"total_songs" json:"totalSongs" db:"total_songs"`
+	TotalAlbums        int       `structs:"total_albums" json:"totalAlbums" db:"total_albums"`
+	TotalArtists       int       `structs:"total_artists" json:"totalArtists" db:"total_artists"`
+	TotalFolders       int       `structs:"total_folders" json:"totalFolders" db:"total_folders"`
+	TotalFiles         int       `structs:"total_files" json:"totalFiles" db:"total_files"`
+	TotalMissingFiles  int       `structs:"total_missing_files" json:"totalMissingFiles" db:"total_missing_files"`
+	TotalSize          int64     `structs:"total_size" json:"totalSize" db:"total_size"`
+	TotalDuration      float64   `structs:"total_duration" json:"totalDuration" db:"total_duration"`
+	DefaultNewUsers    bool      `structs:"default_new_users" json:"defaultNewUsers" db:"default_new_users"`
+	PIDAlbum           string    `structs:"pid_album" json:"pidAlbum" db:"pid_album"`
+	PIDTrack           string    `structs:"pid_track" json:"pidTrack" db:"pid_track"`
+	ScannedPIDAlbum    string    `structs:"scanned_pid_album" json:"-" db:"scanned_pid_album"`
+	ScannedPIDTrack    string    `structs:"scanned_pid_track" json:"-" db:"scanned_pid_track"`
 }
 
 // PIDConfig holds the persistent ID specs used to compute track and album IDs.

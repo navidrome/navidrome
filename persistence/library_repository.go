@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
@@ -37,6 +37,7 @@ func ClearLibraryPathCache() {
 func NewLibraryRepository(db dbx.Builder) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
+	r.tableName = "library"
 	r.registerModel(&model.Library{}, nil)
 	return r
 }
@@ -78,6 +79,23 @@ func (r *libraryRepository) GetPath(ctx context.Context, id int) (string, error)
 	}
 }
 
+// insert writes every column of l. A zero ID lets SQLite assign one, which is stored back in l.
+func (r *libraryRepository) insert(ctx context.Context, l *model.Library) error {
+	values, err := toSQLArgs(l)
+	if err != nil {
+		return err
+	}
+	if l.ID == 0 {
+		delete(values, "id")
+	}
+	var res struct{ ID int }
+	if err := r.queryOne(ctx, Insert(r.tableName).SetMap(values).Suffix("RETURNING id"), &res); err != nil {
+		return err
+	}
+	l.ID = res.ID
+	return nil
+}
+
 func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpdate ...string) error {
 	if l.ID == model.DefaultLibraryID {
 		currentLib, err := r.Get(ctx, 1)
@@ -94,10 +112,10 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 	if l.ID == 0 {
 		// Insert with autoassigned ID
 		l.CreatedAt = time.Now()
-		err = r.db.Model(l).Insert()
+		err = r.insert(ctx, l)
 	} else {
 		// Try to update first
-		cols := selectUpdateColumns(map[string]any{
+		cols := selectUpdateColumns(map[SQL]any{
 			"name":              l.Name,
 			"path":              l.Path,
 			"remote_path":       l.RemotePath,
@@ -116,7 +134,7 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 		if rowsAffected == 0 {
 			l.CreatedAt = time.Now()
 			l.UpdatedAt = time.Now()
-			err = r.db.Model(l).Insert()
+			err = r.insert(ctx, l)
 		}
 	}
 	if err != nil {

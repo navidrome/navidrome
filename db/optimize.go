@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 )
 
@@ -166,7 +166,11 @@ func analyzeInSteps(ctx context.Context, db *sql.DB) error {
 	}
 	for _, target := range targets {
 		start := time.Now()
-		if _, err := db.ExecContext(ctx, `ANALYZE "`+strings.ReplaceAll(target, `"`, `""`)+`"`); err != nil {
+		name, err := sqlb.Ident(target)
+		if err != nil {
+			return fmt.Errorf("analyzing %s: %w", target, err)
+		}
+		if _, err := db.ExecContext(ctx, string("ANALYZE "+name)); err != nil {
 			return fmt.Errorf("analyzing %s: %w", target, err)
 		}
 		select {

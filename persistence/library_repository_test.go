@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -52,6 +52,26 @@ var _ = Describe("LibraryRepository", func() {
 				Expect(savedLib.Name).To(Equal("Test Library"))
 				Expect(savedLib.Path).To(Equal("/music/test"))
 			})
+		})
+
+		It("inserts every field of a new library", func() {
+			scanned := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			lib := &model.Library{
+				Name: "All Fields", Path: "/music/all", RemotePath: "/remote/all",
+				LastScanAt: scanned, LastScanStartedAt: scanned, FullScanInProgress: true,
+				TotalSongs: 1, TotalAlbums: 2, TotalArtists: 3, TotalFolders: 4, TotalFiles: 5,
+				TotalMissingFiles: 6, TotalSize: 7, TotalDuration: 8.5, DefaultNewUsers: true,
+				PIDAlbum: "album_pid", PIDTrack: "track_pid", ScannedPIDAlbum: "s_album", ScannedPIDTrack: "s_track",
+			}
+			Expect(repo.Put(ctx, lib)).To(Succeed())
+
+			saved, err := repo.Get(ctx, lib.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.LastScanAt).To(BeTemporally("==", scanned))
+			Expect(saved.LastScanStartedAt).To(BeTemporally("==", scanned))
+			saved.LastScanAt, saved.LastScanStartedAt = lib.LastScanAt, lib.LastScanStartedAt
+			saved.CreatedAt, saved.UpdatedAt = lib.CreatedAt, lib.UpdatedAt
+			Expect(*saved).To(Equal(*lib))
 		})
 
 		Context("when colsToUpdate is specified", func() {
@@ -361,8 +381,8 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(adminRepo.AddArtist(adminCtx, 1, sharedArtist.ID)).To(Succeed())
 			DeferCleanup(func() {
 				if raw, ok := artistRepo.(*artistRepository); ok {
-					_, _ = raw.executeSQL(adminCtx, squirrel.Delete("artist").
-						Where(squirrel.Eq{"id": []string{orphanArtist.ID, sharedArtist.ID}}))
+					_, _ = raw.executeSQL(adminCtx, sqlb.Delete("artist").
+						Where(sqlb.Eq{"id": []string{orphanArtist.ID, sharedArtist.ID}}))
 				}
 			})
 

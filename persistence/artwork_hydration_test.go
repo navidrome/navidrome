@@ -7,11 +7,12 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/utils/hasher"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -384,13 +385,13 @@ var _ = Describe("Artwork hydration", func() {
 		var albumRepo model.AlbumRepository
 		var artistRepo model.ArtistRepository
 		var playlistRepo model.PlaylistRepository
-		var onlyAlbums, onlyArtists, onlyPlaylists squirrel.Eq
+		var onlyAlbums, onlyArtists, onlyPlaylists sqlb.Eq
 
-		scoped := func(opts model.QueryOptions, only squirrel.Eq) model.QueryOptions {
+		scoped := func(opts model.QueryOptions, only sqlb.Eq) model.QueryOptions {
 			if opts.Filters == nil {
 				opts.Filters = only
 			} else {
-				opts.Filters = squirrel.And{only, opts.Filters}
+				opts.Filters = sqlb.And{only, opts.Filters}
 			}
 			return opts
 		}
@@ -400,16 +401,16 @@ var _ = Describe("Artwork hydration", func() {
 			artistRepo = NewArtistRepository(GetDBXBuilder())
 			playlistRepo = NewPlaylistRepository(GetDBXBuilder())
 			// Other specs leave rows behind, so scope every cursor spec to the fixtures.
-			onlyAlbums = squirrel.Eq{"album.id": []string{albumSgtPeppers.ID, albumAbbeyRoad.ID,
+			onlyAlbums = sqlb.Eq{"album.id": []string{albumSgtPeppers.ID, albumAbbeyRoad.ID,
 				albumRadioactivity.ID, albumMultiDisc.ID, albumCJK.ID, albumPunctuation.ID}}
-			onlyArtists = squirrel.Eq{"artist.id": []string{artistKraftwerk.ID, artistBeatles.ID,
+			onlyArtists = sqlb.Eq{"artist.id": []string{artistKraftwerk.ID, artistBeatles.ID,
 				artistCJK.ID, artistPunctuation.ID}}
 			// Both fixture playlists share an owner, leaving the owner_name sort a single value to
 			// order by; this one is also private, which the non-admin visibility spec needs.
 			foreign := model.Playlist{Name: "Foreign", OwnerID: thirdUser.ID, OwnerName: thirdUser.UserName}
 			Expect(playlistRepo.Put(ctx, &foreign)).To(Succeed())
 			DeferCleanup(func() { Expect(playlistRepo.Delete(ctx, foreign.ID)).To(Succeed()) })
-			onlyPlaylists = squirrel.Eq{"playlist.id": []string{plsBest.ID, plsCool.ID, foreign.ID}}
+			onlyPlaylists = sqlb.Eq{"playlist.id": []string{plsBest.ID, plsCool.ID, foreign.ID}}
 
 			// The suite annotates a single album and artist, leaving the annotation-backed sorts
 			// nothing to order.
@@ -509,7 +510,7 @@ var _ = Describe("Artwork hydration", func() {
 			Entry("by rating", model.QueryOptions{Sort: "rating", Order: "desc"},
 				func(a model.Album) string { return strconv.Itoa(a.Rating) }),
 			Entry("starred only", model.QueryOptions{Sort: "starred_at", Order: "desc",
-				Filters: squirrel.Eq{"starred": true}},
+				Filters: sqlb.Eq{"starred": true}},
 				func(a model.Album) string { return fmt.Sprint(a.StarredAt) }),
 		)
 
@@ -535,7 +536,7 @@ var _ = Describe("Artwork hydration", func() {
 			Entry("by play count", model.QueryOptions{Sort: "play_count", Order: "desc"},
 				func(a model.Artist) string { return strconv.FormatInt(a.PlayCount, 10) }),
 			Entry("starred only", model.QueryOptions{Sort: "starred_at", Order: "desc",
-				Filters: squirrel.Eq{"starred": true}},
+				Filters: sqlb.Eq{"starred": true}},
 				func(a model.Artist) string { return fmt.Sprint(a.StarredAt) }),
 		)
 
@@ -591,14 +592,14 @@ var _ = Describe("Artwork hydration", func() {
 
 	Describe("GetCursorWithArtwork", func() {
 		var mfRepo model.MediaFileRepository
-		var onlySongs squirrel.Eq
+		var onlySongs sqlb.Eq
 
 		BeforeEach(func() {
 			mfRepo = NewMediaFileRepository(GetDBXBuilder())
 			putInfo("al", albumSgtPeppers.ID, "curhash11111111")
 			// Distinct titles only: other fixture songs share titles (e.g. "Antenna" x3), which
 			// would make the positional comparisons against GetAll pass by tie-order coincidence.
-			onlySongs = squirrel.Eq{"media_file.id": []string{songDayInALife.ID, songComeTogether.ID,
+			onlySongs = sqlb.Eq{"media_file.id": []string{songDayInALife.ID, songComeTogether.ID,
 				songRadioactivity.ID, songAntenna.ID, songDisc1Track01.ID, songCJK.ID, songPunctuation.ID}}
 		})
 
@@ -665,12 +666,29 @@ var _ = Describe("Artwork hydration", func() {
 			Expect(slice.Map(got, func(mf model.MediaFile) string { return mf.ID })).
 				To(Equal(slice.Map(want, func(mf model.MediaFile) string { return mf.ID })))
 		})
+
+		It("keeps the caller's random seed while hydrating", func() {
+			key := mfRepo.(*mediaFileRepository).seedKey(ctx)
+			collectCursor(mfRepo.GetCursorWithArtwork(ctx, model.QueryOptions{Sort: "random", Seed: "fixed"}))
+			Expect(hasher.CurrentSeed(key)).To(Equal("fixed"))
+		})
+
+		It("does not repeat songs on the next random page", func() {
+			ids := func(offset int) []string {
+				opts := model.QueryOptions{Sort: "random", Max: 5, Offset: offset}
+				return slice.Map(collectCursor(mfRepo.GetCursorWithArtwork(ctx, opts)), func(mf model.MediaFile) string { return mf.ID })
+			}
+			page1, page2 := ids(0), ids(5)
+			Expect(page1).To(HaveLen(5))
+			Expect(page2).ToNot(BeEmpty())
+			Expect(page2).ToNot(ContainElement(BeElementOf(page1)))
+		})
 	})
 
 	Describe("chunkOptions", func() {
-		It("carries Sort, Order and the caller's filters, but never Max/Offset", func() {
-			base := model.QueryOptions{Sort: "name", Order: "desc", Max: 10, Offset: 20,
-				Filters: squirrel.Eq{"missing": false}}
+		It("carries Sort, Order, Seed and the caller's filters, but never Max/Offset", func() {
+			base := model.QueryOptions{Sort: "name", Order: "desc", Seed: "s", Max: 10, Offset: 20,
+				Filters: sqlb.Eq{"missing": false}}
 
 			got := chunkOptions([]model.QueryOptions{base}, "album.id")([]string{"al-1", "al-2"})
 
@@ -678,14 +696,15 @@ var _ = Describe("Artwork hydration", func() {
 			Expect(got.Offset).To(BeZero())
 			Expect(got.Sort).To(Equal("name"))
 			Expect(got.Order).To(Equal("desc"))
-			Expect(got.Filters).To(Equal(squirrel.And{
-				base.Filters, squirrel.Eq{"album.id": []string{"al-1", "al-2"}},
+			Expect(got.Seed).To(Equal("s"))
+			Expect(got.Filters).To(Equal(sqlb.And{
+				base.Filters, sqlb.Eq{"album.id": []string{"al-1", "al-2"}},
 			}))
 		})
 
 		It("filters by ids alone when the caller passed no filters", func() {
 			got := chunkOptions(nil, "artist.id")([]string{"ar-1"})
-			Expect(got.Filters).To(Equal(squirrel.Eq{"artist.id": []string{"ar-1"}}))
+			Expect(got.Filters).To(Equal(sqlb.Eq{"artist.id": []string{"ar-1"}}))
 		})
 	})
 

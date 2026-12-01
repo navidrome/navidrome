@@ -8,11 +8,11 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -134,7 +134,7 @@ func buildTestFS() {
 
 func findMediaFileByTitle(title string) string {
 	mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"media_file.title": title},
+		Filters: sqlb.Eq{"media_file.title": title},
 	})
 	Expect(err).ToNot(HaveOccurred())
 	Expect(mfs).To(HaveLen(1), "expected exactly one media file with title %q", title)

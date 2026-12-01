@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/navidrome/navidrome/db/sqlb"
 )
 
-var ftsTables = []string{"media_file_fts", "album_fts", "artist_fts"}
+var ftsTables = []sqlb.SQL{"media_file_fts", "album_fts", "artist_fts"}
 
-var ftsTriggerSuffixes = []string{"_ai", "_ad", "_au"}
+var ftsTriggerSuffixes = []sqlb.SQL{"_ai", "_ad", "_au"}
 
 // integrityCheckMaxIssues bounds the problems reported; IntegrityCheck asks the
 // pragma for one extra row, because it truncates without emitting any marker.
@@ -21,7 +23,7 @@ const integrityCheckMaxIssues = 100
 // an empty slice when healthy. The second value marks a list that was cut short.
 func IntegrityCheck(ctx context.Context, database *sql.DB) ([]string, bool, error) {
 	rows, err := database.QueryContext(ctx,
-		fmt.Sprintf("PRAGMA integrity_check(%d)", integrityCheckMaxIssues+1))
+		string("PRAGMA integrity_check("+sqlb.Int(integrityCheckMaxIssues+1)+")"))
 	if err != nil {
 		return nil, false, fmt.Errorf("running integrity_check: %w", err)
 	}
@@ -85,7 +87,7 @@ func IsFTSCorruptionOnly(issues []string) bool {
 		return false
 	}
 	for _, line := range issues {
-		if !slices.ContainsFunc(ftsTables, func(table string) bool { return strings.Contains(line, table) }) {
+		if !slices.ContainsFunc(ftsTables, func(table sqlb.SQL) bool { return strings.Contains(line, string(table)) }) {
 			return false
 		}
 	}
@@ -105,8 +107,8 @@ func VerifyFTS(ctx context.Context, database *sql.DB) error {
 
 func verifyFTS(ctx context.Context, database execer) error {
 	for _, table := range ftsTables {
-		stmt := fmt.Sprintf("INSERT INTO %[1]s(%[1]s) VALUES('integrity-check')", table)
-		if _, err := database.ExecContext(ctx, stmt); err != nil {
+		stmt := "INSERT INTO " + table + "(" + table + ") VALUES('integrity-check')"
+		if _, err := database.ExecContext(ctx, string(stmt)); err != nil {
 			return fmt.Errorf("verifying %s: %w", table, err)
 		}
 	}
@@ -153,7 +155,7 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	var stmts []string
+	var stmts []sqlb.SQL
 	for _, table := range ftsTables {
 		for _, suffix := range ftsTriggerSuffixes {
 			stmts = append(stmts, "DROP TRIGGER IF EXISTS "+table+suffix)
@@ -162,7 +164,7 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 	}
 	stmts = append(stmts, ftsSchemaDDL...)
 	for _, stmt := range stmts {
-		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+		if _, err := tx.ExecContext(ctx, string(stmt)); err != nil {
 			return fmt.Errorf("rebuilding FTS schema: %w", err)
 		}
 	}
@@ -177,7 +179,7 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 
 // ftsSchemaDDL must reproduce what the full migration chain produces, not what any
 // single migration does; the schema comparison in repair_test.go guards the drift.
-var ftsSchemaDDL = []string{
+var ftsSchemaDDL = []sqlb.SQL{
 	`
 		CREATE VIRTUAL TABLE IF NOT EXISTS media_file_fts USING fts5(
 			title, album, artist, album_artist,

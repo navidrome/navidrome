@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -101,7 +101,7 @@ var _ = Describe("GenreRepository", func() {
 			It("should filter by name using like match", func() {
 				// Test filtering by partial name match using the "name" filter which maps to containsFilter("tag_value")
 				options := model.QueryOptions{
-					Filters: squirrel.Like{"tag_value": "%rock%"}, // Direct field access
+					Filters: sqlb.Like{"tag_value": "%rock%"}, // Direct field access
 				}
 				genres, err := repo.GetAll(ctx, options)
 				Expect(err).ToNot(HaveOccurred())
@@ -116,7 +116,7 @@ var _ = Describe("GenreRepository", func() {
 			It("should sort by name in ascending order", func() {
 				// Test sorting by name with the fixed mapping
 				options := model.QueryOptions{
-					Filters: squirrel.Like{"tag_value": "%e%"}, // Should match genres containing "e"
+					Filters: sqlb.Like{"tag_value": "%e%"}, // Should match genres containing "e"
 					Sort:    "name",
 				}
 				genres, err := repo.GetAll(ctx, options)
@@ -131,7 +131,7 @@ var _ = Describe("GenreRepository", func() {
 			It("should sort by name in descending order", func() {
 				// Test sorting by name in descending order
 				options := model.QueryOptions{
-					Filters: squirrel.Like{"tag_value": "%e%"}, // Should match genres containing "e"
+					Filters: sqlb.Like{"tag_value": "%e%"}, // Should match genres containing "e"
 					Sort:    "name",
 					Order:   "desc",
 				}

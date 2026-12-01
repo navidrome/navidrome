@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -95,7 +95,7 @@ func NewMediaFileRepository(db dbx.Builder) model.MediaFileRepository {
 	r.db = db
 	r.tableName = "media_file"
 	r.registerModel(&model.MediaFile{}, mediaFileFilter())
-	r.setSortMappings(map[string]string{
+	r.setSortMappings(map[string]SQL{
 		"title":          "order_title",
 		"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
 		"album_artist":   "order_album_artist_name, order_album_name, release_date, disc_number, track_number",
@@ -134,13 +134,13 @@ var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {
 	// Add all album tags as filters
 	for tag := range model.TagMappings() {
 		if _, exists := filters[string(tag)]; !exists {
-			filters[string(tag)] = tagIDFilter
+			filters[string(tag)] = tagIDFilter(string(tag))
 		}
 	}
 	return filters
 })
 
-func mediaFileArtistFilter(_ string, value any) Sqlizer {
+func mediaFileArtistFilter(_ SQL, value any) Sqlizer {
 	return ParticipantIDFilter("media_file", value, model.RoleAlbumArtist, model.RoleArtist)
 }
 
@@ -280,16 +280,13 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 }
 
 func (r *mediaFileRepository) GetAllByTags(ctx context.Context, tag model.TagName, values []string, options ...model.QueryOptions) (model.MediaFiles, error) {
-	placeholders := make([]string, len(values))
-	args := make([]any, len(values))
-	for i, v := range values {
-		placeholders[i] = "?"
-		args[i] = v
+	path, err := JSONPath(string(tag))
+	if err != nil {
+		return nil, err
 	}
 	tagFilter := Expr(
-		fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value' and value in (%s))",
-			tag, strings.Join(placeholders, ",")),
-		args...,
+		"exists (select 1 from json_tree(media_file.tags, "+path+") where key='value' and value in (?))",
+		List(values),
 	)
 
 	var opts model.QueryOptions
@@ -334,7 +331,7 @@ func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model
 			Or{Eq{"f.id": chunk}, Eq{"f.parent_id": chunk}},
 		})
 		sq := Select("distinct album_id").From("media_file").
-			Where(And{Eq{"missing": false}, ConcatExpr("folder_id IN (", inFolders, ")")})
+			Where(And{Eq{"missing": false}, Expr("folder_id IN (?)", inFolders)})
 		var chunkIDs []string
 		if err := r.queryAllSlice(ctx, sq, &chunkIDs); err != nil {
 			return nil, err
@@ -495,16 +492,12 @@ func (r *mediaFileRepository) GetMissingAndMatching(ctx context.Context, libId i
 			Eq{"media_file.missing": true},
 			Eq{"library_id": libId},
 		})
-	subQText, subQArgs, err := subQ.PlaceholderFormat(Question).ToSql()
-	if err != nil {
-		return nil, err
-	}
 	sel := r.newSelect(ctx).Columns("media_file.*", "library.path as library_path", "library.name as library_name").
 		LeftJoin("library on media_file.library_id = library.id").
-		Where("pid in ("+subQText+")", subQArgs...).
+		Where(Expr("pid in (?)", subQ)).
 		Where(Or{
 			Eq{"missing": true},
-			ConcatExpr("media_file.created_at > library.last_scan_started_at"),
+			Expr("media_file.created_at > library.last_scan_started_at"),
 		}).
 		OrderBy("pid")
 	cursor, err := queryWithStableResults[dbMediaFile](ctx, r.sqlRepository, sel)
@@ -572,8 +565,8 @@ func recentFilesByPropertiesQuery(missing model.MediaFile, since time.Time) Sele
 
 var mediaFileSearchConfig = searchConfig{
 	NaturalOrder: "media_file.rowid",
-	OrderBy:      []string{"title"},
-	MBIDFields:   []string{"mbz_recording_id", "mbz_release_track_id"},
+	OrderBy:      []SQL{"title"},
+	MBIDFields:   []SQL{"mbz_recording_id", "mbz_release_track_id"},
 }
 
 func (r *mediaFileRepository) MatchesCriteria(ctx context.Context, id string, c criteria.Criteria) (bool, error) {

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -23,7 +23,7 @@ import (
 
 // notMissing excludes items whose backing files are all gone ("missing" is a real column on
 // album, artist and media_file).
-var notMissing = squirrel.Eq{"missing": false}
+var notMissing = sqlb.Eq{"missing": false}
 
 // searchTerm trims, so a whitespace-only term is not a search: doSearch would read it as "match
 // everything" and materialize the library, where the unfiltered path streams.
@@ -63,20 +63,20 @@ func parseItemFilters(p *req.Values) itemFilters {
 
 // predicates renders the filters as annotation-column conditions. The negative cases have to match
 // NULL as well: annotations are LEFT JOINed, so an item nobody has touched has no row at all.
-func (f itemFilters) predicates() []squirrel.Sqlizer {
-	var out []squirrel.Sqlizer
+func (f itemFilters) predicates() []sqlb.Sqlizer {
+	var out []sqlb.Sqlizer
 	if f.favorite != nil {
 		if *f.favorite {
-			out = append(out, squirrel.Eq{"starred": true})
+			out = append(out, sqlb.Eq{"starred": true})
 		} else {
-			out = append(out, squirrel.Or{squirrel.Eq{"starred": nil}, squirrel.Eq{"starred": false}})
+			out = append(out, sqlb.Or{sqlb.Eq{"starred": nil}, sqlb.Eq{"starred": false}})
 		}
 	}
 	if f.played != nil {
 		if *f.played {
-			out = append(out, squirrel.Gt{"play_count": 0})
+			out = append(out, sqlb.Gt{"play_count": 0})
 		} else {
-			out = append(out, squirrel.Or{squirrel.Eq{"play_count": nil}, squirrel.Eq{"play_count": 0}})
+			out = append(out, sqlb.Or{sqlb.Eq{"play_count": nil}, sqlb.Eq{"play_count": 0}})
 		}
 	}
 	return out
@@ -783,7 +783,7 @@ func searchPage[S ~[]E, E any](opts model.QueryOptions, search func(model.QueryO
 func (api *Router) listAlbums(ctx context.Context, opts model.QueryOptions, q itemsQuery) (itemsResult, error) {
 	toItem := func(al model.Album) dto.BaseItemDto { return dto.AlbumToBaseItem(al, q.fields) }
 	repo := api.ds.Album()
-	filters := squirrel.And{}
+	filters := sqlb.And{}
 	// For albums, ParentId (browse an artist) and AlbumArtistIds/ArtistIds both mean "this artist's
 	// albums"; contributingArtistIds means "albums they only appear on" (Featured On).
 	switch {
@@ -832,7 +832,7 @@ func (api *Router) listAlbums(ctx context.Context, opts model.QueryOptions, q it
 func (api *Router) listSongs(ctx context.Context, opts model.QueryOptions, q itemsQuery) (itemsResult, error) {
 	toItem := func(mf model.MediaFile) dto.BaseItemDto { return dto.SongToBaseItem(mf, q.fields) }
 	repo := api.ds.MediaFile()
-	filters := squirrel.And{}
+	filters := sqlb.And{}
 	// For songs, ArtistIds/AlbumArtistIds selects an artist's tracks; ParentId selects an album's.
 	switch {
 	case len(q.artistIds) > 0:
@@ -897,7 +897,7 @@ func (api *Router) listArtists(ctx context.Context, opts model.QueryOptions, q i
 	// filters differently. Role isn't applied to search for the same reason — it's a name lookup.
 	if q.search != "" {
 		if len(q.scopeIDs) > 0 {
-			opts.Filters = squirrel.Eq{"library_id": q.scopeIDs}
+			opts.Filters = sqlb.Eq{"library_id": q.scopeIDs}
 		}
 		artists, total, err := searchPage(opts, func(o model.QueryOptions) (model.Artists, error) {
 			return repo.Search(ctx, q.search, o)
@@ -908,7 +908,7 @@ func (api *Router) listArtists(ctx context.Context, opts model.QueryOptions, q i
 		return materialized(result(slice.Map(artists, toItem), total, opts.Offset)), nil
 	}
 
-	filters := squirrel.And{notMissing}
+	filters := sqlb.And{notMissing}
 	filters = append(filters, q.filters.predicates()...)
 	if len(q.genreIds) > 0 {
 		filters = append(filters, filter.ArtistsByGenreID(q.genreIds))
@@ -939,7 +939,7 @@ func (api *Router) listGenres(ctx context.Context, opts model.QueryOptions) (ite
 // enforced by playlistRepository, not scopeIDs.
 func (api *Router) listPlaylists(ctx context.Context, opts model.QueryOptions, q itemsQuery) (itemsResult, error) {
 	if preds := q.filters.predicates(); len(preds) > 0 {
-		opts.Filters = squirrel.And(preds)
+		opts.Filters = sqlb.And(preds)
 	}
 	repo := api.ds.Playlist()
 	total, err := repo.CountAll(ctx, model.QueryOptions{Filters: opts.Filters})
@@ -1002,7 +1002,7 @@ func (api *Router) songsByIDs(ctx context.Context, ids []string) map[string]mode
 	songs := make(map[string]model.MediaFile, len(ids))
 	// Chunked to stay under SQLITE_MAX_VARIABLE_NUMBER, like playqueue's loadTracks.
 	for chunk := range slice.CollectChunks(slices.Values(ids), 500) {
-		mfs, err := api.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"media_file.id": chunk}})
+		mfs, err := api.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"media_file.id": chunk}})
 		if err != nil {
 			log.Error(ctx, "Jellyfin API: error fetching songs by id", err)
 			continue
@@ -1079,7 +1079,7 @@ func (api *Router) getLatest(w http.ResponseWriter, r *http.Request) {
 	// rather than widening back to every library.
 	scopeIDs, isLibrary := resolveLibraryScope(ctx, parentID)
 	if parentID != "" && !isLibrary {
-		opts.Filters = squirrel.And{opts.Filters, filter.AlbumsByArtistID(parentID).Filters}
+		opts.Filters = sqlb.And{opts.Filters, filter.AlbumsByArtistID(parentID).Filters}
 	}
 	opts = filter.ApplyLibraryFilter(opts, scopeIDs)
 	repo := api.ds.Album()

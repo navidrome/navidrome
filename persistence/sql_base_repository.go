@@ -7,14 +7,14 @@ import (
 	"fmt"
 	"iter"
 	"reflect"
-	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	id2 "github.com/navidrome/navidrome/model/id"
@@ -31,21 +31,20 @@ import (
 //   - Embed this struct.
 //   - Set the db field.
 //   - Call registerModel with the model instance and any possible filters.
-//   - If the model has a different table name than the default (lowercase of the model name), it should be set manually
-//     using the tableName field.
+//   - Set the tableName field.
 //   - Sort mappings must be set with setSortMappings method. If a sort field is not in the map, it will be used as the name of the column.
 //
 // All fields in filters and sortMappings must be in snake_case. Only sorts and filters based on real field names or
 // defined in the mappings will be allowed.
 type sqlRepository struct {
-	tableName string
+	tableName SQL
 	db        dbx.Builder
 
 	// Do not set these fields manually, they are set by the registerModel method
 	filterMappings     map[string]filterFunc
 	isFieldWhiteListed fieldWhiteListedFunc
 	// Do not set this field manually, it is set by the setSortMappings method
-	sortMappings map[string]string
+	sortMappings map[string]SQL
 }
 
 const invalidUserId = "-1"
@@ -102,11 +101,6 @@ func (r sqlRepository) ownedRow(ctx context.Context, rowID string, access writeA
 }
 
 func (r *sqlRepository) registerModel(instance any, filters map[string]filterFunc) {
-	if r.tableName == "" {
-		r.tableName = strings.TrimPrefix(reflect.TypeOf(instance).String(), "*model.")
-		r.tableName = toSnakeCase(r.tableName)
-	}
-	r.tableName = strings.ToLower(r.tableName)
 	r.isFieldWhiteListed = registerModelWhiteList(instance)
 	r.filterMappings = filters
 }
@@ -123,7 +117,7 @@ func (r *sqlRepository) registerModel(instance any, filters map[string]filterFun
 // NOTE: if an individual item has spaces, it should be wrapped in parentheses. For example,
 // you should write "(lyrics != '[]')". This prevents the item being split unexpectedly.
 // Without parentheses, "lyrics != '[]'" would be mapped as simply "lyrics"
-func (r *sqlRepository) setSortMappings(mappings map[string]string, tableName ...string) {
+func (r *sqlRepository) setSortMappings(mappings map[string]SQL, tableName ...SQL) {
 	tn := r.tableName
 	if len(tableName) > 0 {
 		tn = tableName[0]
@@ -140,13 +134,13 @@ func (r sqlRepository) newSelect(ctx context.Context, options ...model.QueryOpti
 	sq := Select().From(r.tableName)
 	if len(options) > 0 {
 		r.resetSeededRandom(ctx, options)
-		sq = r.applyOptions(sq, options...)
+		sq = r.applyOptions(ctx, sq, options...)
 		sq = r.applyFilters(sq, options...)
 	}
 	return sq
 }
 
-func (r sqlRepository) applyOptions(sq SelectBuilder, options ...model.QueryOptions) SelectBuilder {
+func (r sqlRepository) applyOptions(ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) SelectBuilder {
 	if len(options) > 0 {
 		if options[0].Max > 0 {
 			sq = sq.Limit(uint64(options[0].Max))
@@ -154,14 +148,17 @@ func (r sqlRepository) applyOptions(sq SelectBuilder, options ...model.QueryOpti
 		if options[0].Offset > 0 {
 			sq = sq.Offset(uint64(options[0].Offset))
 		}
-		if options[0].Sort != "" {
-			sort := options[0].Sort
-			// resetSeededRandom has already rewritten "random" to SEEDEDRAND by here.
-			if len(options[0].SortOrders) > 0 && sort != "random" && !strings.HasPrefix(sort, "SEEDEDRAND(") {
-				sq = sq.OrderBy(r.sortWithKeyOrders(sort, options[0].SortOrders))
-			} else {
-				sq = sq.OrderBy(r.buildSortOrder(sort, options[0].Order))
-			}
+		switch sort := options[0].Sort; {
+		case sort == "random":
+			// CAST: playlist_tracks.id is an INTEGER (unlike other tables' TEXT ids); passing it to
+			// SEEDEDRAND's string param uncast silently drops every row (go-sqlite3 binding gotcha).
+			order := applySortDirection("SEEDEDRAND(?, CAST("+r.tableName+".id AS TEXT))", options[0].Order)
+			sq = sq.OrderByClause(order, r.seedKey(ctx))
+		case sort == "":
+		case len(options[0].SortOrders) > 0:
+			sq = sq.OrderBy(r.sortWithKeyOrders(sort, options[0].SortOrders))
+		default:
+			sq = sq.OrderBy(r.buildSortOrder(sort, options[0].Order))
 		}
 	}
 	return sq
@@ -169,29 +166,55 @@ func (r sqlRepository) applyOptions(sq SelectBuilder, options ...model.QueryOpti
 
 // TODO Change all sortMappings to have a consistent case
 
-func (r sqlRepository) sortMapping(sort string) string {
+func (r sqlRepository) sortMapping(sort string) SQL {
 	if mapping, _, ok := r.lookupSortMapping(sort); ok {
 		return mapping
 	}
 	// Each part of a comma list is resolved on its own, so a mix of mapped keys and plain columns
-	// keeps the mappings the recognized parts have.
-	parts := strings.FieldsFunc(sort, splitFunc(','))
-	mapped := make([]string, 0, len(parts))
-	for _, part := range parts {
+	// keeps the mappings the recognized parts have. Expressions come only from the mappings.
+	var mapped []SQL
+	for part := range strings.SplitSeq(sort, ",") {
 		part = strings.TrimSpace(part)
-		if partMapping, _, ok := r.lookupSortMapping(part); ok {
-			part = partMapping
-		} else {
-			part = toSnakeCase(part)
+		if part == "" {
+			continue
 		}
-		mapped = append(mapped, part)
+		if term, ok := r.sortTerm(part); ok {
+			mapped = append(mapped, term)
+		} else {
+			log.Warn("Ignoring invalid sort field", "sort", part, "table", r.tableName)
+		}
 	}
-	return strings.Join(mapped, ", ")
+	return Join(mapped, ", ")
+}
+
+// sortTerm resolves one part of a sort list: a mapped key, or a column with an optional direction.
+func (r sqlRepository) sortTerm(part string) (SQL, bool) {
+	mapping, snake, ok := r.lookupSortMapping(part)
+	if ok {
+		return mapping, true
+	}
+	key, dir, hasDir := strings.Cut(part, " ")
+	if hasDir {
+		snake = toSnakeCase(key)
+	}
+	col, err := Ident(snake)
+	if err != nil {
+		return "", false
+	}
+	switch strings.ToLower(strings.TrimSpace(dir)) {
+	case "":
+		return col, true
+	case "asc":
+		return col + " asc", true
+	case "desc":
+		return col + " desc", true
+	}
+	return "", false
 }
 
 // lookupSortMapping also returns the snake_case form when it had to derive one, so a caller's
 // fallback doesn't recompute it: toSnakeCase runs two regexps.
-func (r sqlRepository) lookupSortMapping(sort string) (mapping, snakeCased string, ok bool) {
+func (r sqlRepository) lookupSortMapping(sort string) (mapping SQL, snakeCased string, ok bool) {
 	if mapping, ok = r.sortMappings[sort]; ok {
 		return mapping, sort, true
 	}
@@ -205,10 +228,9 @@ func (r sqlRepository) lookupSortMapping(sort string) (mapping, snakeCased strin
 
 // sortWithKeyOrders maps each logical sort key, then marks descending keys so that direction
 // applies to every column the mapping expands into. Per-key directions are absolute.
-func (r sqlRepository) sortWithKeyOrders(sort string, orders []string) string {
-	keys := strings.FieldsFunc(sort, splitFunc(','))
-	out := make([]string, 0, len(keys))
-	for i, key := range keys {
+func (r sqlRepository) sortWithKeyOrders(sort string, orders []string) SQL {
+	var out []SQL
+	for i, key := range strings.Split(sort, ",") {
 		key = strings.TrimSpace(key)
 		if key == "" {
 			continue
@@ -218,11 +240,11 @@ func (r sqlRepository) sortWithKeyOrders(sort string, orders []string) string {
 			out = append(out, mapped)
 			continue
 		}
-		for _, col := range strings.FieldsFunc(mapped, splitFunc(',')) {
-			out = append(out, strings.TrimSpace(col)+" desc")
+		for _, col := range Split(mapped, ',') {
+			out = append(out, col+" desc")
 		}
 	}
-	return applySortDirection(strings.Join(out, ", "), "")
+	return applySortDirection(Join(out, ", "), "")
 }
 
 func descendingOrder(i int, orders []string) bool {
@@ -236,57 +258,29 @@ func descendingOrder(i int, orders []string) bool {
 	return raw == "desc"
 }
 
-func (r sqlRepository) buildSortOrder(sort, order string) string {
+func (r sqlRepository) buildSortOrder(sort, order string) SQL {
 	return applySortDirection(r.sortMapping(sort), order)
 }
 
 // applySortDirection takes an already mapped ORDER BY, so a mapped column that is also a
 // sort key is not expanded a second time.
-func applySortDirection(sort, order string) string {
-	order = strings.ToLower(strings.TrimSpace(order))
-	var reverseOrder string
-	if order == "desc" {
-		reverseOrder = "asc"
-	} else {
-		order = "asc"
-		reverseOrder = "desc"
+func applySortDirection(sort SQL, order string) SQL {
+	var dir, reverse SQL = "asc", "desc"
+	if strings.EqualFold(strings.TrimSpace(order), "desc") {
+		dir, reverse = "desc", "asc"
 	}
-
-	parts := strings.FieldsFunc(sort, splitFunc(','))
-	newSort := make([]string, 0, len(parts))
+	parts := Split(sort, ',')
+	newSort := make([]SQL, 0, len(parts))
 	for _, p := range parts {
-		f := strings.FieldsFunc(p, splitFunc(' '))
-		newField := make([]string, 1, len(f))
-		newField[0] = f[0]
-		if len(f) == 1 {
-			newField = append(newField, order)
-		} else {
-			if f[1] == "asc" {
-				newField = append(newField, order)
-			} else {
-				newField = append(newField, reverseOrder)
-			}
+		f := Split(p, ' ')
+		switch {
+		case len(f) == 1 || f[1] == "asc":
+			newSort = append(newSort, f[0]+" "+dir)
+		default:
+			newSort = append(newSort, f[0]+" "+reverse)
 		}
-		newSort = append(newSort, strings.Join(newField, " "))
 	}
-	return strings.Join(newSort, ", ")
-}
-
-func splitFunc(delimiter rune) func(c rune) bool {
-	open := 0
-	return func(c rune) bool {
-		if c == '(' {
-			open++
-			return false
-		}
-		if open > 0 {
-			if c == ')' {
-				open--
-			}
-			return false
-		}
-		return c == delimiter
-	}
+	return Join(newSort, ", ")
 }
 
 func (r sqlRepository) applyFilters(sq SelectBuilder, options ...model.QueryOptions) SelectBuilder {
@@ -297,13 +291,13 @@ func (r sqlRepository) applyFilters(sq SelectBuilder, options ...model.QueryOpti
 }
 
 // libraryIdFilter is a filter function to be added to resources that have a library_id column.
-func libraryIdFilter(_ string, value any) Sqlizer {
+func libraryIdFilter(_ SQL, value any) Sqlizer {
 	return Eq{"library_id": value}
 }
 
 // applyLibraryFilter adds library filtering to queries for tables that have a library_id column
 // This ensures users only see content from libraries they have access to
-func (r sqlRepository) applyLibraryFilter(ctx context.Context, sq SelectBuilder, tableName ...string) SelectBuilder {
+func (r sqlRepository) applyLibraryFilter(ctx context.Context, sq SelectBuilder, tableName ...SQL) SelectBuilder {
 	user := loggedUser(ctx)
 
 	// If the user is an admin, or the user ID is invalid (e.g., when no user is logged in), skip the library filter
@@ -366,16 +360,16 @@ func (r sqlRepository) resetSeededRandom(ctx context.Context, options []model.Qu
 	if len(options) == 0 || options[0].Sort != "random" {
 		return
 	}
-	// CAST: playlist_tracks.id is an INTEGER (unlike other tables' TEXT ids); passing it to
-	// SEEDEDRAND's string param uncast silently drops every row (go-sqlite3 binding gotcha).
-	options[0].Sort = fmt.Sprintf("SEEDEDRAND('%s', CAST(%s.id AS TEXT))", r.seedKey(ctx), r.tableName)
+	key := r.seedKey(ctx)
 	if options[0].Seed != "" {
-		hasher.SetSeed(r.seedKey(ctx), options[0].Seed)
+		hasher.SetSeed(key, options[0].Seed)
 		return
 	}
-	if options[0].Offset == 0 {
-		hasher.Reseed(r.seedKey(ctx))
+	if options[0].Offset == 0 || hasher.CurrentSeed(key) == "" {
+		hasher.Reseed(key)
 	}
+	// Later queries that reuse these options, like cursor hydration chunks, must not reseed.
+	options[0].Seed = hasher.CurrentSeed(key)
 }
 
 func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error) {
@@ -385,7 +379,7 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	}
 	start := time.Now()
 	var c int64
-	res, err := r.db.NewQuery(query).Bind(args).WithContext(ctx).Execute()
+	res, err := r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).Execute()
 	if res != nil {
 		c, _ = res.RowsAffected()
 	}
@@ -398,23 +392,17 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	return c, err
 }
 
-var placeholderRegex = regexp.MustCompile(`\?`)
-
-func (r sqlRepository) toSQL(sq Sqlizer) (string, dbx.Params, error) {
-	query, args, err := sq.ToSql()
+// toSQL renders sq with dbx's named placeholders ({:p0}, {:p1}, ...).
+func (r sqlRepository) toSQL(sq Sqlizer) (SQL, dbx.Params, error) {
+	query, args, err := sq.ToSQL()
 	if err != nil {
 		return "", nil, err
 	}
-	// Replace query placeholders with named params
 	params := make(dbx.Params, len(args))
-	counter := 0
-	result := placeholderRegex.ReplaceAllStringFunc(query, func(_ string) string {
-		p := fmt.Sprintf("p%d", counter)
-		params[p] = args[counter]
-		counter++
-		return "{:" + p + "}"
-	})
-	return result, params, nil
+	for i, arg := range args {
+		params["p"+strconv.Itoa(i)] = arg
+	}
+	return NumberPlaceholders(query, "{:p%d}"), params, nil
 }
 
 func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) error {
@@ -423,7 +411,7 @@ func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) e
 		return err
 	}
 	start := time.Now()
-	err = r.db.NewQuery(query).Bind(args).WithContext(ctx).One(response)
+	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).One(response)
 	if errors.Is(err, sql.ErrNoRows) {
 		r.logSQL(ctx, query, args, nil, 0, start)
 		return model.ErrNotFound
@@ -462,7 +450,7 @@ func queryWithStableResults[T any](ctx context.Context, r sqlRepository, sq Sele
 		return nil, err
 	}
 	start := time.Now()
-	rows, err := r.db.NewQuery(query).Bind(args).WithContext(ctx).Rows()
+	rows, err := r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).Rows()
 	r.logSQL(ctx, query, args, err, -1, start)
 	if err != nil {
 		return nil, err
@@ -492,7 +480,7 @@ func (r sqlRepository) queryAll(ctx context.Context, sq SelectBuilder, response 
 		return err
 	}
 	start := time.Now()
-	err = r.db.NewQuery(query).Bind(args).WithContext(ctx).All(response)
+	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).All(response)
 	if errors.Is(err, sql.ErrNoRows) {
 		r.logSQL(ctx, query, args, nil, -1, start)
 		return model.ErrNotFound
@@ -508,7 +496,7 @@ func (r sqlRepository) queryAllSlice(ctx context.Context, sq SelectBuilder, resp
 		return err
 	}
 	start := time.Now()
-	err = r.db.NewQuery(query).Bind(args).WithContext(ctx).Column(response)
+	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).Column(response)
 	if errors.Is(err, sql.ErrNoRows) {
 		r.logSQL(ctx, query, args, nil, -1, start)
 		return model.ErrNotFound
@@ -522,10 +510,8 @@ func (r sqlRepository) queryAllSlice(ctx context.Context, sq SelectBuilder, resp
 func (r sqlRepository) optimizePagination(sq SelectBuilder, options model.QueryOptions) SelectBuilder {
 	if options.Offset > conf.Server().DevOffsetOptimize {
 		sq = sq.RemoveOffset()
-		rowidSq := sq.RemoveColumns().Columns(r.tableName + ".rowid")
-		rowidSq = rowidSq.Limit(uint64(options.Offset))
-		rowidSql, args, _ := rowidSq.ToSql()
-		sq = sq.Where(r.tableName+".rowid not in ("+rowidSql+")", args...)
+		rowidSq := sq.RemoveColumns().Columns(r.tableName + ".rowid").Limit(uint64(options.Offset))
+		sq = sq.Where(Expr(r.tableName+".rowid not in (?)", rowidSq))
 	}
 	return sq
 }
@@ -568,7 +554,7 @@ func (r sqlRepository) updateOwned(ctx context.Context, id string, m any, colsTo
 }
 
 // updateOwnedRow sets values on the row rowID if the logged-in user may write it under access.
-func (r sqlRepository) updateOwnedRow(ctx context.Context, rowID string, access writeAccess, values map[string]any) error {
+func (r sqlRepository) updateOwnedRow(ctx context.Context, rowID string, access writeAccess, values map[SQL]any) error {
 	return r.runRowWrite(ctx, rowID, Update(r.tableName).SetMap(values).Where(r.ownedRow(ctx, rowID, access)))
 }
 
@@ -644,14 +630,14 @@ func (r sqlRepository) putByMatch(ctx context.Context, filter Sqlizer, id string
 
 // selectUpdateColumns keeps only the requested colsToUpdate (or all columns when none are
 // specified), dropping columns that must never be overwritten on update (created_at, birth_time).
-func selectUpdateColumns(values map[string]any, colsToUpdate ...string) map[string]any {
-	updateValues := map[string]any{}
+func selectUpdateColumns(values map[SQL]any, colsToUpdate ...string) map[SQL]any {
+	updateValues := map[SQL]any{}
 
 	c2upd := slice.ToMap(colsToUpdate, func(s string) (string, struct{}) {
 		return toSnakeCase(s), struct{}{}
 	})
 	for k, v := range values {
-		if _, found := c2upd[k]; len(c2upd) == 0 || found {
+		if _, found := c2upd[string(k)]; len(c2upd) == 0 || found {
 			updateValues[k] = v
 		}
 	}
@@ -663,7 +649,7 @@ func selectUpdateColumns(values map[string]any, colsToUpdate ...string) map[stri
 	return updateValues
 }
 
-func filterUpdateValues(values map[string]any, id string, colsToUpdate ...string) map[string]any {
+func filterUpdateValues(values map[SQL]any, id string, colsToUpdate ...string) map[SQL]any {
 	updateValues := selectUpdateColumns(values, colsToUpdate...)
 	updateValues["id"] = id
 	return updateValues
@@ -712,9 +698,9 @@ func (r sqlRepository) deleteByID(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r sqlRepository) logSQL(ctx context.Context, sql string, args dbx.Params, err error, rowsAffected int64, start time.Time) {
+func (r sqlRepository) logSQL(ctx context.Context, sql SQL, args dbx.Params, err error, rowsAffected int64, start time.Time) {
 	elapsed := time.Since(start)
-	fields := []any{ctx, "SQL: `" + sql + "`", "args", args, "rowsAffected", rowsAffected, "elapsedTime", elapsed}
+	fields := []any{ctx, "SQL: `" + string(sql) + "`", "args", args, "rowsAffected", rowsAffected, "elapsedTime", elapsed}
 	if err == nil || errors.Is(err, context.Canceled) {
 		log.Trace(append(fields, err)...)
 		return

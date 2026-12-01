@@ -33,6 +33,7 @@ linters:
     - nolintlint
     - perfsprint
     - rowserrcheck
+    - sqltext
     - staticcheck
     - thelper
     - unconvert
@@ -44,8 +45,16 @@ linters:
       ctxvariant:
         type: module
         description: Reports calls to F when a FContext or FWithContext sibling takes the same parameters after a leading ctx, and known ctx-less stdlib calls
+      sqltext:
+        type: module
+        description: Reports runtime text converted to sqlb.SQL, and query methods given SQL text that is neither a constant nor a sqlb.SQL
     depguard:
       rules:
+        typed-sql:
+          list-mode: lax
+          deny:
+            - pkg: github.com/Masterminds/squirrel
+              desc: "Build SQL with github.com/navidrome/navidrome/db/sqlb, which types SQL text."
         api-subsonic:
           list-mode: lax
           files:
@@ -180,7 +189,7 @@ linters:
         - nilness
     staticcheck:
       dot-import-whitelist:
-        - github.com/Masterminds/squirrel
+        - github.com/navidrome/navidrome/db/sqlb
     thelper:
       # Helper() is what fixes failure line numbers; the t/tb/b/f parameter name does not
       test:
@@ -204,6 +213,10 @@ linters:
       - linters:
           - contextcheck
         text: "log->parseArgs` should pass the context parameter"
+      # tests build SQL from their own fixtures, and migrations are frozen once released
+      - path: (_test\.go|^db/migrations/)
+        linters:
+          - sqltext
       # a fresh request ctx keeps the caller's chi route ctx out of the internal Subsonic call
       - path: ^plugins/host_subsonicapi\.go$
         linters:

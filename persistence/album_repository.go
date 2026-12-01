@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -111,7 +111,7 @@ func NewAlbumRepository(db dbx.Builder) model.AlbumRepository {
 	r.db = db
 	r.tableName = "album"
 	r.registerModel(&model.Album{}, albumFilters())
-	r.setSortMappings(map[string]string{
+	r.setSortMappings(map[string]SQL{
 		"name":         "order_album_name, order_album_artist_name",
 		"artist":       "compilation, order_album_artist_name, order_album_name",
 		"album_artist": "compilation, order_album_artist_name, order_album_name",
@@ -144,7 +144,7 @@ var albumFilters = sync.OnceValue(func() map[string]filterFunc {
 	}
 	// Add all album tags as filters
 	for tag := range model.AlbumLevelTags() {
-		filters[string(tag)] = tagIDFilter
+		filters[string(tag)] = tagIDFilter(string(tag))
 	}
 
 	for role := range model.AllRoles {
@@ -154,11 +154,11 @@ var albumFilters = sync.OnceValue(func() map[string]filterFunc {
 	return filters
 })
 
-func recentlyPlayedFilter(string, any) Sqlizer {
+func recentlyPlayedFilter(SQL, any) Sqlizer {
 	return Gt{"play_count": 0}
 }
 
-func yearFilter(_ string, value any) Sqlizer {
+func yearFilter(_ SQL, value any) Sqlizer {
 	return Or{
 		And{
 			Gt{"min_year": 0},
@@ -169,12 +169,12 @@ func yearFilter(_ string, value any) Sqlizer {
 	}
 }
 
-func artistFilter(_ string, value any) Sqlizer {
+func artistFilter(_ SQL, value any) Sqlizer {
 	return ParticipantIDFilter("album", value, model.RoleAlbumArtist, model.RoleArtist)
 }
 
-func artistRoleFilter(name string, value any) Sqlizer {
-	roleName := strings.TrimSuffix(strings.TrimPrefix(name, "role_"), "_id")
+func artistRoleFilter(name SQL, value any) Sqlizer {
+	roleName := strings.TrimSuffix(strings.TrimPrefix(string(name), "role_"), "_id")
 
 	// Check if the role name is valid. If not, return an invalid filter
 	role, ok := model.AllRoles[roleName]
@@ -184,7 +184,7 @@ func artistRoleFilter(name string, value any) Sqlizer {
 	return ParticipantIDFilter("album", value, role)
 }
 
-func allRolesFilter(_ string, value any) Sqlizer {
+func allRolesFilter(_ SQL, value any) Sqlizer {
 	return ParticipantIDFilter("album", value)
 }
 
@@ -337,15 +337,24 @@ func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]in
 func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID string, columns ...string) error {
 	// Cast values to text so go-sqlite3 does not decode datetime columns as time.Time
 	// and reformat them as RFC3339 when written back.
-	sel := slice.Map(columns, func(c string) string { return fmt.Sprintf("cast(%[1]s as text) as %[1]s", c) })
+	cols := make([]SQL, len(columns))
+	sel := make([]SQL, len(columns))
+	for i, c := range columns {
+		col, err := Ident(c)
+		if err != nil {
+			return err
+		}
+		cols[i] = col
+		sel[i] = "cast(" + col + " as text) as " + col
+	}
 	var from dbx.NullStringMap
 	err := r.queryOne(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), &from)
 	if err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}
-	to := make(map[string]any)
-	for _, col := range columns {
-		v := from[col]
+	to := make(map[SQL]any)
+	for _, col := range cols {
+		v := from[string(col)]
 		// A zero recently-added timestamp would propagate forward on every metadata-driven album ID change.
 		if (col == "created_at" || col == "birth_time") && (!v.Valid || v.String == "" || strings.HasPrefix(v.String, "0001-") || strings.HasPrefix(v.String, "0000-")) {
 			continue
@@ -381,7 +390,7 @@ func (r *albumRepository) TouchByMissingFolder(ctx context.Context) (int64, erro
 	upd := Update(r.tableName).Set("imported_at", time.Now()).
 		Where(And{
 			NotEq{"folder_ids": nil},
-			ConcatExpr("EXISTS (SELECT 1 FROM json_each(folder_ids) AS je JOIN main.folder AS f ON je.value = f.id WHERE f.missing = true)"),
+			Expr("EXISTS (SELECT 1 FROM json_each(folder_ids) AS je JOIN main.folder AS f ON je.value = f.id WHERE f.missing = true)"),
 		})
 	c, err := r.executeSQL(ctx, upd)
 	if err != nil {
@@ -397,7 +406,7 @@ func (r *albumRepository) GetTouchedAlbums(ctx context.Context, libID int) (mode
 	query := r.selectAlbum(ctx).
 		Where(And{
 			Eq{"library.id": libID},
-			ConcatExpr("album.imported_at > library.last_scan_at"),
+			Expr("album.imported_at > library.last_scan_at"),
 		})
 	cursor, err := queryWithStableResults[dbAlbum](ctx, r.sqlRepository, query)
 	if err != nil {
@@ -432,7 +441,7 @@ on conflict (user_id, item_id, item_type) do update
 }
 
 func (r *albumRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) error {
-	del := Delete(r.tableName).Where("id not in (select distinct(album_id) from media_file)")
+	del := Delete(r.tableName).Where(Expr("id not in (select distinct(album_id) from media_file)"))
 	// If libraryIDs are specified, only purge albums from those libraries
 	if len(libraryIDs) > 0 {
 		del = del.Where(Eq{"library_id": libraryIDs})
@@ -449,8 +458,8 @@ func (r *albumRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) err
 
 var albumSearchConfig = searchConfig{
 	NaturalOrder: "album.rowid",
-	OrderBy:      []string{"name"},
-	MBIDFields:   []string{"mbz_album_id", "mbz_release_group_id"},
+	OrderBy:      []SQL{"name"},
+	MBIDFields:   []SQL{"mbz_album_id", "mbz_release_group_id"},
 }
 
 func (r *albumRepository) Search(ctx context.Context, q string, options ...model.QueryOptions) (model.Albums, error) {

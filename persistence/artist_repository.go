@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils"
@@ -147,7 +147,7 @@ func NewArtistRepository(db dbx.Builder) model.ArtistRepository {
 		"missing":    booleanFilter,
 		"library_id": artistLibraryIdFilter,
 	})
-	r.setSortMappings(map[string]string{ //nolint:gosec
+	r.setSortMappings(map[string]SQL{ //nolint:gosec
 		"name":        "order_artist_name",
 		"starred_at":  "starred, starred_at",
 		"rated_at":    "rating, rated_at",
@@ -163,10 +163,12 @@ func NewArtistRepository(db dbx.Builder) model.ArtistRepository {
 	return r
 }
 
-func roleFilter(_ string, role any) Sqlizer {
+func roleFilter(_ SQL, role any) Sqlizer {
 	if role, ok := role.(string); ok {
 		if safe, ok := sanitizeArtistStatsRole(role); ok && safe != "total" {
-			return Expr("JSON_EXTRACT(library_artist.stats, '$." + safe + ".m') IS NOT NULL")
+			if path, err := JSONPath(safe, "m"); err == nil {
+				return Expr("JSON_EXTRACT(library_artist.stats, " + path + ") IS NOT NULL")
+			}
 		}
 	}
 	return Eq{"1": 2}
@@ -186,7 +188,7 @@ func sanitizeArtistStatsRole(role string) (string, bool) {
 }
 
 // artistLibraryIdFilter filters artists based on library access through the library_artist table
-func artistLibraryIdFilter(_ string, value any) Sqlizer {
+func artistLibraryIdFilter(_ SQL, value any) Sqlizer {
 	return Eq{"library_artist.library_id": value}
 }
 
@@ -371,12 +373,12 @@ func (r *artistRepository) GetIndex(ctx context.Context, includeMissing bool, li
 }
 
 func (r *artistRepository) purgeEmpty(ctx context.Context) error {
-	orphanFilter := "id not in (select artist_id from album_artists)"
+	orphanFilter := Expr("id not in (select artist_id from album_artists)")
 
 	// Collect uploaded image filenames before deleting
 	sel := Select("uploaded_image").From(r.tableName).
 		Where(orphanFilter).
-		Where("uploaded_image != ''")
+		Where(Expr("uploaded_image != ''"))
 	var imageFiles []string
 	if err := r.queryAllSlice(ctx, sel, &imageFiles); err != nil && !errors.Is(err, model.ErrNotFound) {
 		return fmt.Errorf("collecting artist images for cleanup: %w", err)
@@ -472,14 +474,14 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	var allTouchedArtistIDs []string
 	if allArtists {
 		// Refresh stats for all artists
-		allArtistsQuerySQL := `SELECT DISTINCT id FROM artist WHERE id <> ''`
+		const allArtistsQuerySQL = `SELECT DISTINCT id FROM artist WHERE id <> ''`
 		if err := r.db.NewQuery(allArtistsQuerySQL).Column(&allTouchedArtistIDs); err != nil {
 			return 0, fmt.Errorf("fetching all artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing all artists.", "count", len(allTouchedArtistIDs))
 	} else {
 		// Only refresh artists with updated timestamps
-		touchedArtistsQuerySQL := `
+		const touchedArtistsQuerySQL = `
         SELECT DISTINCT id
         FROM artist
         WHERE updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)
@@ -495,9 +497,9 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		return 0, nil
 	}
 
-	// Template for the batch update with placeholder markers that we'll replace
+	// Each "?" in the IN clauses takes the batch's artist IDs.
 	// This now calculates per-library statistics and stores them in library_artist.stats
-	batchUpdateStatsSQL := `
+	const batchUpdateStatsSQL SQL = `
     WITH artist_role_counters AS (
         SELECT mfa.artist_id,
                mf.library_id,
@@ -507,7 +509,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
                sum(mf.size) AS size
         FROM media_file_artists mfa
         JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (ROLE_IDS_PLACEHOLDER) -- Will replace with actual placeholders
+        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
         GROUP BY mfa.artist_id, mf.library_id, mfa.role
     ),
     artist_total_counters AS (
@@ -519,7 +521,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
                sum(mf.size) AS size
         FROM media_file_artists mfa
         JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (ROLE_IDS_PLACEHOLDER) -- Will replace with actual placeholders
+        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
         GROUP BY mfa.artist_id, mf.library_id
     ),
     artist_participant_counter AS (
@@ -531,7 +533,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
                sum(mf.size) AS size
         FROM media_file_artists mfa
         JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (ROLE_IDS_PLACEHOLDER) -- Will replace with actual placeholders
+        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
         AND mfa.role IN ('albumartist', 'artist')
         GROUP BY mfa.artist_id, mf.library_id
     ),
@@ -556,7 +558,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
     SET stats = coalesce((SELECT counters FROM library_artist_counters lac
                          WHERE lac.artist_id = library_artist.artist_id
                          AND lac.library_id = library_artist.library_id), '{}')
-    WHERE library_artist.artist_id IN (ROLE_IDS_PLACEHOLDER);` // Will replace with actual placeholders
+    WHERE library_artist.artist_id IN (?);`
 
 	var totalRowsAffected int64 = 0
 	const batchSize = 1000
@@ -566,31 +568,8 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		batchCounter++
 		log.Trace(ctx, "RefreshStats: Processing batch", "batchNum", batchCounter, "batchSize", len(artistIDBatch))
 
-		// Create placeholders for each ID in the IN clauses
-		placeholders := make([]string, len(artistIDBatch))
-		for i := range artistIDBatch {
-			placeholders[i] = "?"
-		}
-		// Don't add extra parentheses, the IN clause already expects them in SQL syntax
-		inClause := strings.Join(placeholders, ",")
-
-		// Replace the placeholder markers with actual SQL placeholders
-		batchSQL := strings.Replace(batchUpdateStatsSQL, "ROLE_IDS_PLACEHOLDER", inClause, 4)
-
-		// Create a single parameter array with all IDs (repeated 4 times for each IN clause)
-		// We need to repeat each ID 4 times (once for each IN clause)
-		args := make([]any, 4*len(artistIDBatch))
-		for idx, id := range artistIDBatch {
-			for i := range 4 {
-				startIdx := i * len(artistIDBatch)
-				args[startIdx+idx] = id
-			}
-		}
-
-		// Now use Expr with the expanded SQL and all parameters
-		sqlizer := Expr(batchSQL, args...)
-
-		rowsAffected, err := r.executeSQL(ctx, sqlizer)
+		ids := List(artistIDBatch)
+		rowsAffected, err := r.executeSQL(ctx, Expr(batchUpdateStatsSQL, ids, ids, ids, ids))
 		if err != nil {
 			return totalRowsAffected, fmt.Errorf("executing batch update for artist stats (batch %d): %w", batchCounter, err)
 		}
@@ -598,7 +577,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	}
 
 	// Remove library_artist entries for artists that no longer have any content in a library.
-	cleanupSQL := Delete("library_artist").Where("stats = '{}'")
+	cleanupSQL := Delete("library_artist").Where(Expr("stats = '{}'"))
 	cleanupRows, err := r.executeSQL(ctx, cleanupSQL)
 	if err != nil {
 		log.Warn(ctx, "Failed to cleanup empty library_artist entries", err)
@@ -625,8 +604,8 @@ func (r *artistRepository) searchCfg(scope []int) searchConfig {
 	return searchConfig{
 		// Natural order for artists is more performant by ID, due to GROUP BY clause in selectArtist
 		NaturalOrder: "artist.id",
-		OrderBy:      []string{"sum(json_extract(stats, '$.total.m')) desc", "name"},
-		MBIDFields:   []string{"mbz_artist_id"},
+		OrderBy:      []SQL{"sum(json_extract(stats, '$.total.m')) desc", "name"},
+		MBIDFields:   []SQL{"mbz_artist_id"},
 		// scope==nil is the fast-path: no filter (and orphans must not exist — see markOrphansMissing).
 		// Otherwise the join-free [artistLibraryFilter].
 		LibraryFilter: func(query SelectBuilder) SelectBuilder {
@@ -647,12 +626,12 @@ func artistLibraryFilter(libraryIDs []int) Sqlizer {
 	if len(libraryIDs) == 0 {
 		return Eq{"1": 2} // match nothing, without a degenerate `IN ()` subquery
 	}
-	sub, args, _ := Select("1").From("library_artist").
+	sub := Select("1").From("library_artist").
 		Where(And{
 			Expr("library_artist.artist_id = artist.id"),
 			Eq{"library_artist.library_id": libraryIDs},
-		}).Limit(1).ToSql()
-	return Expr("EXISTS ("+sub+")", args...)
+		}).Limit(1)
+	return Expr("EXISTS (?)", sub)
 }
 
 func (r *artistRepository) Search(ctx context.Context, q string, options ...model.QueryOptions) (model.Artists, error) {
@@ -734,12 +713,15 @@ func (r *artistRepository) Read(ctx context.Context, id string) (*model.Artist, 
 
 // sortMappingsForRole copies the shared mappings so a role-specific sort never leaks into them.
 // Anything sanitizeArtistStatsRole rejects falls back to the "total" aggregate.
-func (r *artistRepository) sortMappingsForRole(options ...rest.QueryOptions) map[string]string {
-	role := "total"
+func (r *artistRepository) sortMappingsForRole(options ...rest.QueryOptions) map[string]SQL {
+	var role SQL = "total"
 	if len(options) > 0 {
 		if v, ok := options[0].Filters["role"].(string); ok {
 			if safe, ok := sanitizeArtistStatsRole(v); ok {
-				role = safe
+				// The role sits inside a quoted JSON key, so Ident's charset keeps it from closing the quote.
+				if key, err := Ident(safe); err == nil {
+					role = key
+				}
 			}
 		}
 	}
