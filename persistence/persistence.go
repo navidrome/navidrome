@@ -214,7 +214,7 @@ const txMaxRetries = 3
 
 func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Context, tx model.DataStore) error, scope ...string) error {
 	// Inside a transaction, join it: the outer one holds the lock and owns commit and rollback
-	if _, ok := s.db.(sqlrun.Beginner); !ok {
+	if _, ok := s.db.(*sql.DB); !ok {
 		return block(ctx, s)
 	}
 	for attempt := 0; ; attempt++ {

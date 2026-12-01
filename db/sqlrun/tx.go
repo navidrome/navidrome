@@ -5,15 +5,13 @@ import (
 	"database/sql"
 )
 
-// Beginner starts transactions. *sql.DB and *sql.Conn satisfy it; *sql.Tx does not.
-type Beginner interface {
-	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
-}
-
 // InTx runs f in a transaction: it joins db when db is already one, and otherwise begins one on db
 // and commits it only when f succeeds.
 func InTx(ctx context.Context, db Runner, f func(tx Runner) error) error {
-	b, ok := db.(Beginner)
+	// *sql.DB and *sql.Conn can begin a transaction; a *sql.Tx is already one.
+	b, ok := db.(interface {
+		BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)
+	})
 	if !ok {
 		return f(db)
 	}

@@ -28,8 +28,8 @@ func BusyRetry(ctx context.Context) bool {
 	return retry
 }
 
-// ErrorCodes reports the SQLite result code and extended result code carried by err.
-func ErrorCodes(err error) (code, extended int, ok bool) {
+// errorCodes reports the SQLite result code and extended result code carried by err.
+func errorCodes(err error) (code, extended int, ok bool) {
 	var se sqlite3.Error
 	if !errors.As(err, &se) {
 		return 0, 0, false
@@ -39,7 +39,7 @@ func ErrorCodes(err error) (code, extended int, ok bool) {
 
 // IsBusy reports whether err is SQLITE_BUSY, including BUSY_SNAPSHOT, which only a new transaction clears.
 func IsBusy(err error) bool {
-	code, _, ok := ErrorCodes(err)
+	code, _, ok := errorCodes(err)
 	return ok && code == int(sqlite3.ErrBusy)
 }
 
@@ -60,7 +60,7 @@ func logSQL(ctx context.Context, query sqlb.SQL, args []any, err error, rows int
 	}
 	// The result codes separate errors that share a message, notably SQLITE_BUSY from
 	// SQLITE_BUSY_SNAPSHOT, which no busy_timeout can retry.
-	if code, extended, ok := ErrorCodes(err); ok {
+	if code, extended, ok := errorCodes(err); ok {
 		fields = append(fields, "sqliteCode", code, "sqliteExtended", extended)
 	}
 	if IsBusy(err) && BusyRetry(ctx) {

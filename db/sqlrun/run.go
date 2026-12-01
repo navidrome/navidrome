@@ -1,4 +1,4 @@
-// Package sqlrun runs sqlb statements on database/sql and scans their rows into structs.
+// Package sqlrun runs sqlb statements on SQLite through database/sql and scans their rows into structs.
 package sqlrun
 
 import (
@@ -61,6 +61,7 @@ func readQuery[T any](ctx context.Context, db Runner, text sqlb.SQL, args []any,
 	}
 	res, n, err := read(rows)
 	if err == nil {
+		// A reader that stops after the first row can miss an error, like a canceled context.
 		err = rows.Err()
 	}
 	return res, n, err

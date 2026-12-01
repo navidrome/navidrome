@@ -171,7 +171,7 @@ func analyzeInSteps(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return fmt.Errorf("analyzing %s: %w", target, err)
 		}
-		if _, err := db.ExecContext(ctx, string("ANALYZE "+name)); err != nil {
+		if _, err := sqlrun.Exec(ctx, db, sqlb.Expr("ANALYZE "+name)); err != nil {
 			return fmt.Errorf("analyzing %s: %w", target, err)
 		}
 		select {
@@ -184,20 +184,11 @@ func analyzeInSteps(ctx context.Context, db *sql.DB) error {
 }
 
 func analyzeTargets(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, analyzeTargetsSQL)
+	targets, err := sqlrun.Column[string](ctx, db, sqlb.Expr(analyzeTargetsSQL))
 	if err != nil {
 		return nil, fmt.Errorf("listing ANALYZE targets: %w", err)
 	}
-	defer rows.Close()
-	var targets []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, fmt.Errorf("listing ANALYZE targets: %w", err)
-		}
-		targets = append(targets, name)
-	}
-	return targets, rows.Err()
+	return targets, nil
 }
 
 func recordAnalyzeSuccess(ctx context.Context, db *sql.DB, now time.Time) error {
