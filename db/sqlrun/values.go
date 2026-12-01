@@ -8,8 +8,8 @@ import (
 	"github.com/navidrome/navidrome/db/sqlb"
 )
 
-// PostValuer is implemented by row structs that add or replace columns after ColumnValues maps their fields.
-type PostValuer interface {
+// postValuer is implemented by row structs that add or replace columns after ColumnValues maps their fields.
+type postValuer interface {
 	PostValues(values map[sqlb.SQL]any) error
 }
 
@@ -41,7 +41,7 @@ func ColumnValues[T any](rec *T) (map[sqlb.SQL]any, error) {
 		}
 		values[fi.column] = val
 	}
-	if pv, ok := any(rec).(PostValuer); ok {
+	if pv, ok := any(rec).(postValuer); ok {
 		if err := pv.PostValues(values); err != nil {
 			return nil, err
 		}

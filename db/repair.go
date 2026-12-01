@@ -68,9 +68,9 @@ func IsFTSCorruptionOnly(issues []string) bool {
 	return true
 }
 
-// VerifyFTS runs the FTS5 'integrity-check' command on each search table. Unlike a
+// verifyFTS runs the FTS5 'integrity-check' command on each search table. Unlike a
 // full PRAGMA integrity_check, it reads only the FTS indexes, not the whole database.
-func VerifyFTS(ctx context.Context, database sqlrun.Runner) error {
+func verifyFTS(ctx context.Context, database sqlrun.Runner) error {
 	for _, table := range ftsTables {
 		stmt := "INSERT INTO " + table + "(" + table + ") VALUES('integrity-check')"
 		if _, err := sqlrun.Exec(ctx, database, sqlb.Expr(stmt)); err != nil {
@@ -127,7 +127,7 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 				return fmt.Errorf("rebuilding FTS schema: %w", err)
 			}
 		}
-		if err := VerifyFTS(ctx, tx); err != nil {
+		if err := verifyFTS(ctx, tx); err != nil {
 			return fmt.Errorf("the rebuilt search index did not verify: %w", err)
 		}
 		return nil

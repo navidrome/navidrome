@@ -220,10 +220,10 @@ func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Conte
 	for attempt := 0; ; attempt++ {
 		attemptCtx := ctx
 		if attempt < txMaxRetries {
-			attemptCtx = sqlrun.WithBusyRetry(ctx)
+			attemptCtx = sqlrun.WithRetry(ctx)
 		}
 		err := s.WithTx(func(tx model.DataStore) error { return block(attemptCtx, tx) }, scope...)
-		if attempt == txMaxRetries || !sqlrun.IsBusy(err) {
+		if attempt == txMaxRetries || !db.IsBusy(err) {
 			return err
 		}
 		log.Warn(ctx, "Database busy, retrying transaction", "scope", scopeLabel(scope), "attempt", attempt+1, err)

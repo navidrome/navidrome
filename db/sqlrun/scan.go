@@ -13,8 +13,8 @@ import (
 	"github.com/navidrome/navidrome/db/sqlb"
 )
 
-// PostScanner is implemented by row structs that finish decoding after their columns are scanned.
-type PostScanner interface {
+// postScanner is implemented by row structs that finish decoding after their columns are scanned.
+type postScanner interface {
 	PostScan() error
 }
 
@@ -31,7 +31,7 @@ func scanInto[T any](rows *sql.Rows, row *T, fields []*fieldInfo) error {
 	if err := rows.Scan(refs...); err != nil {
 		return err
 	}
-	if ps, ok := any(row).(PostScanner); ok {
+	if ps, ok := any(row).(postScanner); ok {
 		return ps.PostScan()
 	}
 	return nil

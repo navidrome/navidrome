@@ -4,43 +4,45 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync/atomic"
 	"time"
 
-	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 )
 
-type busyRetryKey struct{}
+type retryKey struct{}
 
-// WithBusyRetry marks ctx as running a statement its caller reruns when SQLite is busy, so a busy
-// error is logged as a warning instead of an error.
-func WithBusyRetry(ctx context.Context) context.Context {
-	return context.WithValue(ctx, busyRetryKey{}, true)
+// WithRetry marks ctx as running a statement its caller reruns on a transient error, so that error
+// is logged as a warning instead of an error.
+func WithRetry(ctx context.Context) context.Context {
+	return context.WithValue(ctx, retryKey{}, true)
 }
 
-// BusyRetry reports whether ctx was marked by WithBusyRetry.
-func BusyRetry(ctx context.Context) bool {
+func willRetry(ctx context.Context) bool {
 	if ctx == nil {
 		return false
 	}
-	retry, _ := ctx.Value(busyRetryKey{}).(bool)
+	retry, _ := ctx.Value(retryKey{}).(bool)
 	return retry
 }
 
-// errorCodes reports the SQLite result code and extended result code carried by err.
-func errorCodes(err error) (code, extended int, ok bool) {
-	var se sqlite3.Error
-	if !errors.As(err, &se) {
-		return 0, 0, false
-	}
-	return int(se.Code), int(se.ExtendedCode), true
+type errorClassifier func(err error) (fields []any, transient bool)
+
+var classifier atomic.Pointer[errorClassifier]
+
+// SetErrorClassifier sets how a failed statement's error is logged: c returns driver-specific log
+// fields, and whether the error is transient. The driver's package calls it once; nil removes it.
+func SetErrorClassifier(c func(err error) (fields []any, transient bool)) {
+	ec := errorClassifier(c)
+	classifier.Store(&ec)
 }
 
-// IsBusy reports whether err is SQLITE_BUSY, including BUSY_SNAPSHOT, which only a new transaction clears.
-func IsBusy(err error) bool {
-	code, _, ok := errorCodes(err)
-	return ok && code == int(sqlite3.ErrBusy)
+func classify(err error) ([]any, bool) {
+	if c := classifier.Load(); c != nil && *c != nil {
+		return (*c)(err)
+	}
+	return nil, false
 }
 
 // logSQL logs a statement at trace level, or its failure at error level. A query that matched no
@@ -58,12 +60,9 @@ func logSQL(ctx context.Context, query sqlb.SQL, args []any, err error, rows int
 		log.Trace(append(fields, err)...)
 		return
 	}
-	// The result codes separate errors that share a message, notably SQLITE_BUSY from
-	// SQLITE_BUSY_SNAPSHOT, which no busy_timeout can retry.
-	if code, extended, ok := errorCodes(err); ok {
-		fields = append(fields, "sqliteCode", code, "sqliteExtended", extended)
-	}
-	if IsBusy(err) && BusyRetry(ctx) {
+	extra, transient := classify(err)
+	fields = append(fields, extra...)
+	if transient && willRetry(ctx) {
 		log.Warn(append(fields, err)...)
 		return
 	}
