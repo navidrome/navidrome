@@ -53,7 +53,7 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "media_file",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewMediaFileRepository(GetDB()).(*mediaFileRepository).sqlRepository
+				return &NewMediaFileRepository(testDB()).(*mediaFileRepository).sqlRepository
 			},
 			exceptions: map[string]string{
 				"random":     "not a column sort",
@@ -68,7 +68,7 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "album",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewAlbumRepository(GetDB()).(*albumRepository).sqlRepository
+				return &NewAlbumRepository(testDB()).(*albumRepository).sqlRepository
 			},
 			exceptions: map[string]string{
 				"random":       "not a column sort",
@@ -81,7 +81,7 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "artist",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewArtistRepository(GetDB()).(*artistRepository).sqlRepository
+				return &NewArtistRepository(testDB()).(*artistRepository).sqlRepository
 			},
 			exceptions: map[string]string{ //nolint:gosec // G101 false positive, same as the artist sortMappings
 				"starred_at":             "sorts on annotation join columns",

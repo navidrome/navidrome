@@ -142,7 +142,7 @@ var _ = Describe("ArtistRepository", func() {
 			payload := "total') OR 1=1--"
 
 			songCountSortFor := func(role any) string {
-				repo := NewArtistRepository(GetDB()).(*artistRepository)
+				repo := NewArtistRepository(testDB()).(*artistRepository)
 				return string(repo.sortMappingsForRole(rest.QueryOptions{Filters: map[string]any{"role": role}})["song_count"])
 			}
 
@@ -158,7 +158,7 @@ var _ = Describe("ArtistRepository", func() {
 			})
 
 			It("leaves the shared mappings untouched", func() {
-				repo := NewArtistRepository(GetDB()).(*artistRepository)
+				repo := NewArtistRepository(testDB()).(*artistRepository)
 				Expect(repo.sortMappingsForRole(rest.QueryOptions{Filters: map[string]any{"role": "composer"}})).
 					ToNot(Equal(repo.sortMappings))
 				Expect(repo.sortMappings["song_count"]).To(BeEquivalentTo("stats->>'total'->>'m'"))
@@ -166,7 +166,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			It("orders by the requested role's stats, not the total", func() {
 				ctx := request.WithUser(GinkgoT().Context(), adminUser)
-				repo := NewArtistRepository(GetDB()).(*artistRepository)
+				repo := NewArtistRepository(testDB()).(*artistRepository)
 				// Composer and total counts rank the two artists in opposite orders, so the
 				// resulting order alone proves which mapping the sort used.
 				seed := func(artistID, stats string) {
@@ -195,7 +195,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			It("still returns results when the role is an injection payload", func() {
 				ctx := request.WithUser(GinkgoT().Context(), adminUser)
-				repo := NewArtistRepository(GetDB()).(*artistRepository)
+				repo := NewArtistRepository(testDB()).(*artistRepository)
 				_, err := repo.ReadAll(ctx, rest.QueryOptions{
 					Sort:    "songCount",
 					Order:   "ASC",
@@ -210,7 +210,7 @@ var _ = Describe("ArtistRepository", func() {
 			// the way Search() does, for a repo whose context carries the given user.
 			scope := func(user model.User, filter sqlb.Sqlizer) []int {
 				ctx := request.WithUser(GinkgoT().Context(), user)
-				r := NewArtistRepository(GetDB()).(*artistRepository)
+				r := NewArtistRepository(testDB()).(*artistRepository)
 				return r.searchScope(ctx, filter)
 			}
 			subsetUser := model.User{ID: "u", Libraries: model.Libraries{{ID: 1}, {ID: 2}, {ID: 3}}}
@@ -223,7 +223,7 @@ var _ = Describe("ArtistRepository", func() {
 				// An admin sees every library, so only the membership check can narrow here. The request
 				// has as many entries as there are libraries but misses the first one.
 				_, _, _ = restrictedFixture("dupscope")
-				allLibs, err := NewLibraryRepository(GetDB()).(*libraryRepository).
+				allLibs, err := NewLibraryRepository(testDB()).(*libraryRepository).
 					queryColumn[int](ctx, sqlb.Select("id").From("library"))
 				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allLibs)).To(BeNumerically(">", 1))
@@ -234,7 +234,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			It("still narrows when the request covers all the user's libraries but not every library", func() {
 				_, _, _ = restrictedFixture("coverscope")
-				allLibs, err := NewLibraryRepository(GetDB()).(*libraryRepository).
+				allLibs, err := NewLibraryRepository(testDB()).(*libraryRepository).
 					queryColumn[int](ctx, sqlb.Select("id").From("library"))
 				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allLibs)).To(BeNumerically(">", 1))
@@ -247,7 +247,7 @@ var _ = Describe("ArtistRepository", func() {
 				// A restricted user (strictly fewer libs than exist) with no musicFolderId is still
 				// confined to their granted libs. Build the user with total-1 libraries derived from
 				// the real DB total, so the "sees all" fast-path can't kick in regardless of count.
-				total, err := NewLibraryRepository(GetDB()).CountAll(ctx)
+				total, err := NewLibraryRepository(testDB()).CountAll(ctx)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(total).To(BeNumerically(">", 0))
 				libs := make(model.Libraries, 0, total-1)
@@ -262,7 +262,7 @@ var _ = Describe("ArtistRepository", func() {
 			It("returns nil (fast-path) for an admin requesting all existing libraries", func() {
 				// Admins see every library, so the visible set is the whole library table — derive
 				// it from the DB rather than assuming a count.
-				allLibs, err := NewLibraryRepository(GetDB()).(*libraryRepository).
+				allLibs, err := NewLibraryRepository(testDB()).(*libraryRepository).
 					queryColumn[int](ctx, sqlb.Select("id").From("library"))
 				Expect(err).ToNot(HaveOccurred())
 				admin := model.User{ID: "a", IsAdmin: true}
@@ -356,7 +356,7 @@ var _ = Describe("ArtistRepository", func() {
 
 				It("does not override empty sort_artist_name and mbz_artist_id", func() {
 					artist.SortArtistName = ""
-					m, err := sqlrun.Values(dba)
+					m, err := sqlrun.ColumnValues(dba)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(m).ToNot(HaveKey(sqlb.SQL("sort_artist_name")))
 					Expect(m).ToNot(HaveKey(sqlb.SQL("mbz_artist_id")))
@@ -371,7 +371,7 @@ var _ = Describe("ArtistRepository", func() {
 
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, adminUser)
-			repo = NewArtistRepository(GetDB())
+			repo = NewArtistRepository(testDB())
 		})
 
 		Describe("ReadAll with role sort", func() {
@@ -722,12 +722,12 @@ var _ = Describe("ArtistRepository", func() {
 			BeforeEach(func() {
 				// Set up headless repo (no user context)
 				headlessCtx = GinkgoT().Context()
-				headlessRepo = NewArtistRepository(GetDB())
+				headlessRepo = NewArtistRepository(testDB())
 
 				// Create library for testing access restrictions
 				lib2 = model.Library{ID: 0, Name: "Artist Test Library", Path: "/artist/test/lib"}
 				lrCtx = request.WithUser(ctx, adminUser)
-				lr = NewLibraryRepository(GetDB())
+				lr = NewLibraryRepository(testDB())
 				err := lr.Put(lrCtx, &lib2)
 				Expect(err).ToNot(HaveOccurred())
 
@@ -736,7 +736,7 @@ var _ = Describe("ArtistRepository", func() {
 
 				// Create repository context for the restricted user
 				restrictedCtx = request.WithUser(ctx, restrictedUser)
-				restrictedRepo = NewArtistRepository(GetDB())
+				restrictedRepo = NewArtistRepository(testDB())
 
 				// Ensure both test artists are associated with library 1
 				err = lr.AddArtist(lrCtx, 1, artistBeatles.ID)
@@ -746,7 +746,7 @@ var _ = Describe("ArtistRepository", func() {
 
 				// Create the restricted user in the database
 				urCtx := request.WithUser(ctx, adminUser)
-				ur := NewUserRepository(GetDB())
+				ur := NewUserRepository(testDB())
 				err = ur.Put(urCtx, &restrictedUser)
 				Expect(err).ToNot(HaveOccurred())
 				err = ur.SetUserLibraries(urCtx, restrictedUser.ID, []int{1})
@@ -755,7 +755,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			AfterEach(func() {
 				// Clean up library 2
-				lr := NewLibraryRepository(GetDB())
+				lr := NewLibraryRepository(testDB())
 				_ = lr.(*libraryRepository).delete(ctx, sqlb.Eq{"id": lib2.ID})
 			})
 
@@ -1154,7 +1154,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			// Create repository context for the unauthorized user
 			restrictedCtx = request.WithUser(ctx, unauthorizedUser)
-			restrictedRepo = NewArtistRepository(GetDB())
+			restrictedRepo = NewArtistRepository(testDB())
 		})
 
 		Describe("Library Access Restrictions", func() {
@@ -1210,7 +1210,7 @@ var _ = Describe("ArtistRepository", func() {
 			BeforeEach(func() {
 				// Give the user access to library 1
 				urCtx := request.WithUser(ctx, adminUser)
-				ur := NewUserRepository(GetDB())
+				ur := NewUserRepository(testDB())
 
 				// First create the user if not exists
 				err := ur.Put(urCtx, &unauthorizedUser)
@@ -1227,13 +1227,13 @@ var _ = Describe("ArtistRepository", func() {
 
 				// Recreate repository context with updated user
 				restrictedCtx = request.WithUser(ctx, unauthorizedUser)
-				restrictedRepo = NewArtistRepository(GetDB())
+				restrictedRepo = NewArtistRepository(testDB())
 			})
 
 			AfterEach(func() {
 				// Clean up: remove the user's library access
 				urCtx := request.WithUser(ctx, adminUser)
-				ur := NewUserRepository(GetDB())
+				ur := NewUserRepository(testDB())
 				_ = ur.SetUserLibraries(urCtx, unauthorizedUser.ID, []int{})
 			})
 
@@ -1281,7 +1281,7 @@ var _ = Describe("ArtistRepository", func() {
 				// The fixture DB has a single library and the user was granted it, so it has access
 				// to all libraries: search results must match what an admin sees.
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminRepo := NewArtistRepository(GetDB())
+				adminRepo := NewArtistRepository(testDB())
 				adminAll, err := adminRepo.Search(adminCtx, "", model.QueryOptions{Max: 1000})
 				Expect(err).ToNot(HaveOccurred())
 
@@ -1304,7 +1304,7 @@ var _ = Describe("ArtistRepository", func() {
 				// visible-library count reaches the DB total. Derive the total from the DB so the
 				// assertion doesn't depend on how many libraries other specs left behind.
 				raw := restrictedRepo.(*artistRepository) // context carries a non-admin user
-				total, err := NewLibraryRepository(GetDB()).CountAll(ctx)
+				total, err := NewLibraryRepository(testDB()).CountAll(ctx)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(total).To(BeNumerically(">", 0))
 
@@ -1328,7 +1328,7 @@ var _ = Describe("ArtistRepository", func() {
 			conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(tmpDir) })
 
 			ctx = request.WithUser(ctx, adminUser)
-			repo = NewArtistRepository(GetDB()).(*artistRepository)
+			repo = NewArtistRepository(testDB()).(*artistRepository)
 		})
 
 		// Helper to create an artist image file on disk and return its path
@@ -1412,7 +1412,7 @@ var _ = Describe("ArtistRepository", func() {
 
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, adminUser)
-			repo = NewArtistRepository(GetDB()).(*artistRepository)
+			repo = NewArtistRepository(testDB()).(*artistRepository)
 		})
 
 		It("marks artists missing when the empty-stats cleanup drops their last library_artist row", func() {
@@ -1470,6 +1470,6 @@ func createArtistWithLibrary(ctx context.Context, repo model.ArtistRepository, a
 	}
 
 	// Add the artist to the specified library
-	lr := NewLibraryRepository(GetDB())
+	lr := NewLibraryRepository(testDB())
 	return lr.AddArtist(request.WithUser(ctx, adminUser), libraryID, artist.ID)
 }

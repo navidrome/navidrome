@@ -32,11 +32,11 @@ type searchConfig struct {
 // including FTS Phase 1 which builds its own query outside sq.
 type searchStrategy interface {
 	Sqlizer
-	execute(ctx context.Context, r sqlRepository, sq SelectBuilder, fetch searchFetch, cfg searchConfig, options model.QueryOptions) error
+	execute(ctx context.Context, r sqlRepository, sq SelectBuilder, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error
 }
 
-// searchFetch runs a search's final query into the caller's results.
-type searchFetch func(sq SelectBuilder, options ...model.QueryOptions) error
+// searchFetchFunc runs a search's final query into the caller's results.
+type searchFetchFunc func(sq SelectBuilder, options ...model.QueryOptions) error
 
 // getSearchStrategy returns the appropriate search strategy based on config and query content.
 // Returns nil when the query produces no searchable tokens.
@@ -64,7 +64,7 @@ func (r sqlRepository) doSearch[S ~[]E, E any](ctx context.Context, sq SelectBui
 	return res, err
 }
 
-func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetch, cfg searchConfig, options model.QueryOptions) error {
+func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
 	q = strings.TrimSpace(q)
 	q = strings.TrimSuffix(q, "*")
 
@@ -104,7 +104,7 @@ func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, f
 //     covering index; with those JOINs, large offsets degrade to O(offset) join probes —
 //     multi-second responses on 100k+ libraries.
 //   - Phase 2: full SELECT with all JOINs, scoped to Phase 1's rowid page.
-func (r sqlRepository) executeTwoPhase(ctx context.Context, sq SelectBuilder, fetch searchFetch, rowidCore SelectBuilder, cfg searchConfig, options model.QueryOptions) error {
+func (r sqlRepository) executeTwoPhase(ctx context.Context, sq SelectBuilder, fetch searchFetchFunc, rowidCore SelectBuilder, cfg searchConfig, options model.QueryOptions) error {
 	rowidQuery := rowidCore.
 		Where(Eq{r.tableName + ".missing": false})
 	if options.Max > 0 {
@@ -126,7 +126,7 @@ func (r sqlRepository) executeTwoPhase(ctx context.Context, sq SelectBuilder, fe
 
 // hydrateRowidPage joins sq to the ordered rowid set produced by rowidQuery, preserving its
 // ordering. rowidQuery must handle pagination itself; sq's LIMIT/OFFSET are stripped.
-func (r sqlRepository) hydrateRowidPage(ctx context.Context, sq SelectBuilder, rowidQuery SelectBuilder, fetch searchFetch) error {
+func (r sqlRepository) hydrateRowidPage(ctx context.Context, sq SelectBuilder, rowidQuery SelectBuilder, fetch searchFetchFunc) error {
 	sq = sq.RemoveLimit().RemoveOffset()
 	sq = sq.Join("(SELECT rowid as _rid, row_number() OVER () AS _rn FROM (?)) AS _ranked"+
 		" ON "+r.tableName+".rowid = _ranked._rid", rowidQuery)

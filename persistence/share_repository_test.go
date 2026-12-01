@@ -21,15 +21,15 @@ var _ = Describe("ShareRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-		repo = NewShareRepository(GetDB())
+		repo = NewShareRepository(testDB())
 
 		// Insert the admin user into the database (required for foreign key constraint)
-		ur := NewUserRepository(GetDB())
+		ur := NewUserRepository(testDB())
 		err := ur.Put(ctx, &adminUser)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Clean up shares
-		db := GetDB()
+		db := testDB()
 		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM share"))
 		Expect(err).ToNot(HaveOccurred())
 	})
@@ -44,14 +44,14 @@ var _ = Describe("ShareRepository", func() {
 
 			It("should create repository successfully with no user context", func() {
 				// Create repository with no user context (headless)
-				headlessRepo := NewShareRepository(GetDB())
+				headlessRepo := NewShareRepository(testDB())
 				Expect(headlessRepo).ToNot(BeNil())
 			})
 
 			It("should handle GetAll for headless processes", func() {
 				// Create a simple share directly in database
 				shareID := "headless-test-share"
-				_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
+				_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr(`
 					INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at) 
 					VALUES (?, ?, ?, ?, ?, ?, ?)
 				`,
@@ -66,7 +66,7 @@ var _ = Describe("ShareRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				// Headless process should see all shares
-				headlessRepo := NewShareRepository(GetDB())
+				headlessRepo := NewShareRepository(testDB())
 				shares, err := headlessRepo.GetAll(headlessCtx)
 				Expect(err).ToNot(HaveOccurred())
 
@@ -83,7 +83,7 @@ var _ = Describe("ShareRepository", func() {
 			It("should handle individual share retrieval for headless processes", func() {
 				// Create a simple share
 				shareID := "headless-get-share"
-				_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
+				_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr(`
 					INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at) 
 					VALUES (?, ?, ?, ?, ?, ?, ?)
 				`,
@@ -98,7 +98,7 @@ var _ = Describe("ShareRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				// Headless process should be able to get the share
-				headlessRepo := NewShareRepository(GetDB())
+				headlessRepo := NewShareRepository(testDB())
 				share, err := headlessRepo.Get(headlessCtx, shareID)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(share.ID).To(Equal(shareID))
@@ -114,7 +114,7 @@ var _ = Describe("ShareRepository", func() {
 
 			// Create a share that would trigger the loadMedia function
 			shareID := "sql-test-share"
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr(`
 				INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at) 
 				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`,
@@ -147,29 +147,29 @@ var _ = Describe("ShareRepository", func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 
 			// A second library the owner has no access to, plus a track in it
-			lr := NewLibraryRepository(GetDB())
+			lr := NewLibraryRepository(testDB())
 			otherLib = model.Library{ID: 0, Name: "Share Other Library", Path: "/share/other/lib"}
 			Expect(lr.Put(adminCtx, &otherLib)).To(Succeed())
-			mr := NewMediaFileRepository(GetDB())
+			mr := NewMediaFileRepository(testDB())
 			Expect(mr.Put(adminCtx, &model.MediaFile{ID: "share-other", LibraryID: otherLib.ID, Path: "s/other.mp3", Title: "ShareOther"})).To(Succeed())
 			Expect(mr.Put(adminCtx, &model.MediaFile{ID: "share-ok", LibraryID: 1, Path: "s/ok.mp3", Title: "ShareOK"})).To(Succeed())
 
 			// Non-admin owner with access to library 1 only
 			owner = createUserWithLibraries("share-owner", []int{1})
-			ur := NewUserRepository(GetDB())
+			ur := NewUserRepository(testDB())
 			Expect(ur.Put(adminCtx, &owner)).To(Succeed())
 			Expect(ur.SetUserLibraries(adminCtx, owner.ID, []int{1})).To(Succeed())
 
 			// Owner-owned playlist containing tracks from both libraries
 			plsID = "share-scope-pls"
 			ownerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), owner)
-			pr := NewPlaylistRepository(GetDB())
+			pr := NewPlaylistRepository(testDB())
 			pls := &model.Playlist{ID: plsID, Name: "Scope Test", OwnerID: owner.ID}
 			pls.AddMediaFiles(model.MediaFiles{{ID: "share-ok"}, {ID: "share-other"}})
 			Expect(pr.Put(ownerCtx, pls)).To(Succeed())
 
 			// Share row owned by the non-admin owner
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr(`
 				INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`,
@@ -186,7 +186,7 @@ var _ = Describe("ShareRepository", func() {
 
 		AfterEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			b := GetDB()
+			b := testDB()
 			_, _ = sqlrun.Exec(ctx, b, sqlb.Expr(`DELETE FROM share WHERE id = 'share-scope'`))
 			pr := NewPlaylistRepository(b)
 			_ = pr.Delete(adminCtx, plsID)
@@ -201,7 +201,7 @@ var _ = Describe("ShareRepository", func() {
 			// Read the share as admin (mimics the public-share render path, which uses
 			// the share repository's own context). loadMedia must scope to the owner.
 			adminCtx := request.WithUser(ctx, adminUser)
-			adminRepo := NewShareRepository(GetDB())
+			adminRepo := NewShareRepository(testDB())
 			share, err := adminRepo.Get(adminCtx, "share-scope")
 			Expect(err).ToNot(HaveOccurred())
 
@@ -216,13 +216,13 @@ var _ = Describe("ShareRepository", func() {
 			// instead of panicking.
 			privatePlsID := "private-pls"
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			pr := NewPlaylistRepository(GetDB())
+			pr := NewPlaylistRepository(testDB())
 			privatePls := &model.Playlist{ID: privatePlsID, Name: "Private", OwnerID: adminUser.ID, Public: false}
 			privatePls.AddMediaFiles(model.MediaFiles{{ID: "share-ok"}})
 			Expect(pr.Put(adminCtx, privatePls)).To(Succeed())
 			DeferCleanup(func() { _ = pr.Delete(adminCtx, privatePlsID) })
 
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr(`
 				INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`,
@@ -235,9 +235,9 @@ var _ = Describe("ShareRepository", func() {
 				time.Now(),
 			))
 			Expect(err).ToNot(HaveOccurred())
-			DeferCleanup(func() { _, _ = sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`DELETE FROM share WHERE id = 'share-private'`)) })
+			DeferCleanup(func() { _, _ = sqlrun.Exec(ctx, testDB(), sqlb.Expr(`DELETE FROM share WHERE id = 'share-private'`)) })
 
-			adminRepo := NewShareRepository(GetDB())
+			adminRepo := NewShareRepository(testDB())
 			share, err := adminRepo.Get(adminCtx, "share-private")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(share.Tracks).To(BeEmpty())
@@ -252,7 +252,7 @@ var _ = Describe("ShareRepository", func() {
 
 		BeforeEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			b := GetDB()
+			b := testDB()
 
 			// A second library the owner has no access to
 			lr := NewLibraryRepository(b)
@@ -306,7 +306,7 @@ var _ = Describe("ShareRepository", func() {
 
 		AfterEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			b := GetDB()
+			b := testDB()
 			_, _ = sqlrun.Exec(ctx, b, sqlb.Expr(`DELETE FROM share WHERE id IN ('art-share', 'art-album-share', 'art-mf-share')`))
 			mr := NewMediaFileRepository(b).(*mediaFileRepository)
 			_, _ = mr.executeSQL(adminCtx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": []string{"art-ok", "art-other"}}))
@@ -323,7 +323,7 @@ var _ = Describe("ShareRepository", func() {
 			// Read as admin (mimics the public-share render path); loadMedia must still
 			// scope to the owner's libraries.
 			adminCtx := request.WithUser(ctx, adminUser)
-			adminRepo := NewShareRepository(GetDB())
+			adminRepo := NewShareRepository(testDB())
 			share, err := adminRepo.Get(adminCtx, "art-share")
 			Expect(err).ToNot(HaveOccurred())
 
@@ -340,7 +340,7 @@ var _ = Describe("ShareRepository", func() {
 
 		It("excludes albums and their tracks outside the owner's libraries from an album share", func() {
 			// Public share rendering has no user in the context.
-			share, err := NewShareRepository(GetDB()).Get(log.NewContext(GinkgoT().Context()), "art-album-share")
+			share, err := NewShareRepository(testDB()).Get(log.NewContext(GinkgoT().Context()), "art-album-share")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(share.Albums).To(ContainElement(HaveField("ID", "art-album-ok")))
 			Expect(share.Albums).ToNot(ContainElement(HaveField("ID", "art-album-other")))
@@ -349,7 +349,7 @@ var _ = Describe("ShareRepository", func() {
 		})
 
 		It("excludes tracks outside the owner's libraries from a media file share", func() {
-			share, err := NewShareRepository(GetDB()).Get(log.NewContext(GinkgoT().Context()), "art-mf-share")
+			share, err := NewShareRepository(testDB()).Get(log.NewContext(GinkgoT().Context()), "art-mf-share")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(share.Tracks).To(ContainElement(HaveField("ID", "art-ok")))
 			Expect(share.Tracks).ToNot(ContainElement(HaveField("ID", "art-other")))
@@ -361,7 +361,7 @@ var _ = Describe("ShareRepository", func() {
 		var otherUser = model.User{ID: "3333", UserName: "third-user"}
 
 		insertShare := func(shareID, userID string) {
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr(`
 				INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
 			`,
@@ -380,7 +380,7 @@ var _ = Describe("ShareRepository", func() {
 			It("allows a non-admin user to delete their own share", func() {
 				insertShare("own-share-del", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Delete(ctx, "own-share-del")
 				Expect(err).ToNot(HaveOccurred())
 			})
@@ -388,13 +388,13 @@ var _ = Describe("ShareRepository", func() {
 			It("denies a non-admin user from deleting another user's share", func() {
 				insertShare("other-share-del", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), otherUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Delete(ctx, "other-share-del")
 				Expect(err).To(Equal(rest.ErrPermissionDenied))
 
 				// The share was not deleted: the owner can still read it.
 				ownerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)
-				ownerRepo := NewShareRepository(GetDB())
+				ownerRepo := NewShareRepository(testDB())
 				_, err = ownerRepo.Read(ownerCtx, "other-share-del")
 				Expect(err).ToNot(HaveOccurred())
 			})
@@ -402,14 +402,14 @@ var _ = Describe("ShareRepository", func() {
 			It("allows an admin to delete any user's share", func() {
 				insertShare("admin-del-share", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Delete(ctx, "admin-del-share")
 				Expect(err).ToNot(HaveOccurred())
 			})
 
 			It("allows headless context (no user) to delete a share", func() {
 				insertShare("headless-del-share", ownerUser.ID)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Delete(GinkgoT().Context(), "headless-del-share")
 				Expect(err).ToNot(HaveOccurred())
 			})
@@ -417,12 +417,12 @@ var _ = Describe("ShareRepository", func() {
 
 		Describe("Save", func() {
 			It("assigns the logged-in user as owner, ignoring a client-supplied UserID", func() {
-				ur := NewUserRepository(GetDB())
+				ur := NewUserRepository(testDB())
 				Expect(ur.Put(ctx, &ownerUser)).To(Succeed())
 				Expect(ur.Put(ctx, &otherUser)).To(Succeed())
 
 				attackerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)
-				attackerRepo := NewShareRepository(GetDB())
+				attackerRepo := NewShareRepository(testDB())
 
 				id, err := attackerRepo.Save(attackerCtx, &model.Share{
 					ID: "spoof-save-share", UserID: otherUser.ID,
@@ -431,7 +431,7 @@ var _ = Describe("ShareRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminRepo := NewShareRepository(GetDB())
+				adminRepo := NewShareRepository(testDB())
 				got, err := adminRepo.Get(adminCtx, id)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(got.UserID).To(Equal(ownerUser.ID))
@@ -442,7 +442,7 @@ var _ = Describe("ShareRepository", func() {
 			It("allows a non-admin user to update their own share", func() {
 				insertShare("own-share-upd", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Update(ctx, "own-share-upd", model.Share{Description: "Updated"}, "description")
 				Expect(err).ToNot(HaveOccurred())
 			})
@@ -450,7 +450,7 @@ var _ = Describe("ShareRepository", func() {
 			It("denies a non-admin user from updating another user's share", func() {
 				insertShare("other-share-upd", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), otherUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Update(ctx, "other-share-upd", model.Share{Description: "Hacked"}, "description")
 				Expect(err).To(Equal(rest.ErrPermissionDenied))
 			})
@@ -458,21 +458,21 @@ var _ = Describe("ShareRepository", func() {
 			It("allows an admin to update any user's share", func() {
 				insertShare("admin-upd-share", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Update(ctx, "admin-upd-share", model.Share{Description: "Admin Updated"}, "description")
 				Expect(err).ToNot(HaveOccurred())
 			})
 
 			It("allows headless context (no user) to update a share", func() {
 				insertShare("headless-upd-share", ownerUser.ID)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Update(GinkgoT().Context(), "headless-upd-share", model.Share{Description: "Headless"}, "description")
 				Expect(err).ToNot(HaveOccurred())
 			})
 
 			It("returns not found when updating a nonexistent share", func() {
 				ctx := request.WithUser(ctx, ownerUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Update(ctx, "does-not-exist", model.Share{Description: "Ghost"}, "description")
 				Expect(err).To(Equal(rest.ErrNotFound))
 			})
@@ -480,7 +480,7 @@ var _ = Describe("ShareRepository", func() {
 			It("updates all columns when no specific columns are given", func() {
 				insertShare("all-cols-share", ownerUser.ID)
 				ctx := request.WithUser(ctx, ownerUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				// No cols: the update must write every column, not just updated_at.
 				err := repo.Update(ctx, "all-cols-share",
 					model.Share{Description: "All Updated", MaxBitRate: 192, ResourceType: "album", ResourceIDs: "2002"})
@@ -496,7 +496,7 @@ var _ = Describe("ShareRepository", func() {
 			It("does not let an owner reassign their share to another user", func() {
 				insertShare("reassign-share", ownerUser.ID)
 				ctx := request.WithUser(ctx, ownerUser)
-				repo := NewShareRepository(GetDB())
+				repo := NewShareRepository(testDB())
 				err := repo.Update(ctx, "reassign-share",
 					model.Share{UserID: otherUser.ID, Description: "Given away"}, "user_id", "description")
 				Expect(err).ToNot(HaveOccurred())
@@ -511,7 +511,7 @@ var _ = Describe("ShareRepository", func() {
 		Describe("Read scoping", func() {
 			BeforeEach(func() {
 				// Persist owner/other users so the JOIN in selectShare resolves.
-				ur := NewUserRepository(GetDB())
+				ur := NewUserRepository(testDB())
 				Expect(ur.Put(ctx, &ownerUser)).To(Succeed())
 				Expect(ur.Put(ctx, &otherUser)).To(Succeed())
 
@@ -526,7 +526,7 @@ var _ = Describe("ShareRepository", func() {
 
 				BeforeEach(func() {
 					nonAdminCtx = request.WithUser(ctx, ownerUser)
-					nonAdminRepo = NewShareRepository(GetDB())
+					nonAdminRepo = NewShareRepository(testDB())
 				})
 
 				It("GetAll returns only own shares", func() {
@@ -593,7 +593,7 @@ var _ = Describe("ShareRepository", func() {
 			Context("admin user", func() {
 				It("GetAll returns all shares", func() {
 					adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-					adminRepo := NewShareRepository(GetDB())
+					adminRepo := NewShareRepository(testDB())
 					shares, err := adminRepo.GetAll(adminCtx)
 					Expect(err).ToNot(HaveOccurred())
 					ids := make([]string, len(shares))
@@ -605,7 +605,7 @@ var _ = Describe("ShareRepository", func() {
 
 				It("CountAll counts all shares", func() {
 					adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-					adminRepo := NewShareRepository(GetDB())
+					adminRepo := NewShareRepository(testDB())
 					count, err := adminRepo.CountAll(adminCtx)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(count).To(BeNumerically("==", 3))
@@ -620,21 +620,21 @@ var _ = Describe("ShareRepository", func() {
 				})
 
 				It("GetAll returns all shares", func() {
-					headlessRepo := NewShareRepository(GetDB())
+					headlessRepo := NewShareRepository(testDB())
 					shares, err := headlessRepo.GetAll(headlessCtx)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(shares).To(HaveLen(3))
 				})
 
 				It("Get returns another user's share", func() {
-					headlessRepo := NewShareRepository(GetDB())
+					headlessRepo := NewShareRepository(testDB())
 					s, err := headlessRepo.Get(headlessCtx, "share-other-1")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(s.ID).To(Equal("share-other-1"))
 				})
 
 				It("Exists returns true for any share", func() {
-					headlessRepo := NewShareRepository(GetDB())
+					headlessRepo := NewShareRepository(testDB())
 					exists, err := headlessRepo.Exists(headlessCtx, "share-other-1")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(exists).To(BeTrue())

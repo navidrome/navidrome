@@ -39,9 +39,9 @@ func scanInto[T any](rows *sql.Rows, row *T, fields []*fieldInfo) error {
 
 var fieldWordRE = regexp.MustCompile(`([^A-Z_])([A-Z])`)
 
-// ColumnName is the column for a field with no `db` tag: "MyID" maps to "my_id", but "RGAlbumGain"
+// columnName is the column for a field with no `db` tag: "MyID" maps to "my_id", but "RGAlbumGain"
 // to "rgalbum_gain", as only a capital after a non-capital starts a word.
-func ColumnName(field string) string {
+func columnName(field string) string {
 	return strings.ToLower(fieldWordRE.ReplaceAllString(field, "${1}_$2"))
 }
 
@@ -83,7 +83,7 @@ func (si *structInfo) byColumns(cols []string) []*fieldInfo {
 
 var structInfos sync.Map // reflect.Type -> *structInfo
 
-func structFields(t reflect.Type) *structInfo {
+func structInfoFor(t reflect.Type) *structInfo {
 	if si, ok := structInfos.Load(t); ok {
 		return si.(*structInfo)
 	}
@@ -120,7 +120,7 @@ func (si *structInfo) build(t reflect.Type, byName map[string]*fieldInfo, path [
 			continue
 		}
 		if col == "" {
-			col = ColumnName(f.Name)
+			col = columnName(f.Name)
 		}
 		fi := &fieldInfo{
 			path:      fpath,

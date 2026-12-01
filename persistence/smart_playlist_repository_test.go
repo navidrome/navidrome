@@ -26,7 +26,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlaylistRepository(GetDB())
+		repo = NewPlaylistRepository(testDB())
 	})
 
 	trackIDsOf := func(rules *criteria.Criteria, id ...string) []string {
@@ -576,8 +576,8 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 		BeforeEach(func() {
 			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			albumRepo = NewAlbumRepository(GetDB()).(*albumRepository)
-			mfRepo = NewMediaFileRepository(GetDB())
+			albumRepo = NewAlbumRepository(testDB()).(*albumRepository)
+			mfRepo = NewMediaFileRepository(testDB())
 
 			// Four plays over four songs normalize to 1 while the stored album play count is 4, so
 			// a filter on the normalized value can only match through the normalization.
@@ -629,7 +629,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		BeforeEach(func() {
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			mfRepo = NewMediaFileRepository(GetDB())
+			mfRepo = NewMediaFileRepository(testDB())
 
 			// Register 'grouping' as a valid tag for smart playlists
 			criteria.AddTagNames([]string{"grouping"})
@@ -675,8 +675,8 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				testPlaylistID = ""
 			}
 			// Clean up test media files
-			_, _ = sqlrun.Exec(ctx, GetDB(), sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-1"}))
-			_, _ = sqlrun.Exec(ctx, GetDB(), sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-2"}))
+			_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-1"}))
+			_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-2"}))
 		})
 
 		It("matches tracks with a tag value using 'contains' with empty string (issue #4728 workaround)", func() {
@@ -743,7 +743,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		var uniqueLibPath string
 
 		BeforeEach(func() {
-			db := GetDB()
+			db := testDB()
 
 			// Generate unique IDs for this test run
 			uniqueSuffix := time.Now().Format("20060102150405.000")
@@ -801,7 +801,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		})
 
 		AfterEach(func() {
-			db := GetDB()
+			db := testDB()
 			if testPlaylistID != "" {
 				_ = repo.Delete(ctx, testPlaylistID)
 				testPlaylistID = ""
@@ -815,7 +815,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		})
 
 		It("should only include tracks from libraries the user has access to (issue #4738)", func() {
-			db := GetDB()
+			db := testDB()
 			ctx := log.NewContext(GinkgoT().Context())
 
 			// Create the smart playlist as the restricted user

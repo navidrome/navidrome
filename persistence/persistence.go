@@ -180,7 +180,7 @@ func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string)
 	} else {
 		log.Trace("Transaction started", "scope", msg)
 	}
-	return transactional(context.Background(), conn, func(tx *sql.Tx) error {
+	return runInTx(context.Background(), conn, func(tx *sql.Tx) error {
 		newDb := newSQLStore(tx)
 		err := block(newDb)
 		if !inTx {
@@ -192,9 +192,9 @@ func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string)
 	})
 }
 
-// transactional runs f in a transaction on conn and commits it only when f succeeds. Canceling ctx
+// runInTx runs f in a transaction on conn and commits it only when f succeeds. Canceling ctx
 // does not roll the transaction back.
-func transactional(ctx context.Context, conn *sql.DB, f func(*sql.Tx) error) error {
+func runInTx(ctx context.Context, conn *sql.DB, f func(*sql.Tx) error) error {
 	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
 	if err != nil {
 		return err

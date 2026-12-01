@@ -141,7 +141,7 @@ func (r *playerRepository) Save(ctx context.Context, t *model.Player) (string, e
 	if err := validateAPIKey(*t.APIKey); err != nil {
 		return "", err
 	}
-	values, err := sqlrun.Values(t)
+	values, err := sqlrun.ColumnValues(t)
 	if err != nil {
 		return "", err
 	}
@@ -178,7 +178,7 @@ func (r *playerRepository) inTx(ctx context.Context, block func(tx *playerReposi
 	if !ok {
 		return block(r) // already inside a transaction
 	}
-	return transactional(ctx, conn, func(tx *sql.Tx) error {
+	return runInTx(ctx, conn, func(tx *sql.Tx) error {
 		return block(NewPlayerRepository(tx).(*playerRepository))
 	})
 }

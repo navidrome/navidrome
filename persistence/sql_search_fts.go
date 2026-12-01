@@ -271,7 +271,7 @@ func (s *ftsSearch) ToSQL() (SQL, []any, error) {
 // execute runs a two-phase FTS5 search (see executeTwoPhase): Phase 1 here contributes the
 // FTS MATCH join and BM25 rank ordering. Complex ORDER BY (function calls, aggregations) are
 // dropped from Phase 1.
-func (s *ftsSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuilder, fetch searchFetch, cfg searchConfig, options model.QueryOptions) error {
+func (s *ftsSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuilder, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
 	qualifiedOrderBys := []SQL{s.rankExpr}
 	for _, ob := range cfg.OrderBy {
 		if qualified := qualifyOrderBy(s.tableName, ob); qualified != "" {

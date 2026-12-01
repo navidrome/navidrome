@@ -23,7 +23,7 @@ var _ = Describe("LibraryRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
-		conn = GetDB()
+		conn = testDB()
 		repo = NewLibraryRepository(conn)
 	})
 

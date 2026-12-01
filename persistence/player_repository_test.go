@@ -39,7 +39,7 @@ var _ = Describe("PlayerRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 
-		database = GetDB()
+		database = testDB()
 		adminRepo = NewPlayerRepository(database).(*playerRepository)
 
 		for idx := range players {

@@ -27,7 +27,7 @@ func seedAnnotations(itemType string, ids ...string) {
 	when := time.Date(2024, 3, 1, 12, 0, 0, 0, time.UTC)
 	for i, id := range ids {
 		d := when.Add(time.Duration(i) * time.Hour)
-		_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr(`insert or replace into annotation
+		_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr(`insert or replace into annotation
 			(user_id, item_id, item_type, play_count, play_date, rating, rated_at, starred, starred_at)
 			values (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 			adminUser.ID, id, itemType, i+1, d, 4+i, d, d))
@@ -35,7 +35,7 @@ func seedAnnotations(itemType string, ids ...string) {
 	}
 	DeferCleanup(func() {
 		for _, id := range ids {
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("delete from annotation where user_id=? and item_type=? and item_id=?", adminUser.ID, itemType, id))
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr("delete from annotation where user_id=? and item_type=? and item_id=?", adminUser.ID, itemType, id))
 			Expect(err).ToNot(HaveOccurred())
 		}
 	})
@@ -55,12 +55,12 @@ var _ = Describe("Artwork hydration", func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 		clearArtworkTables(ctx)
 		DeferCleanup(clearArtworkTables)
-		aw = NewArtworkRepository(GetDB())
+		aw = NewArtworkRepository(testDB())
 	})
 
 	Describe("albums", func() {
 		var repo model.AlbumRepository
-		BeforeEach(func() { repo = NewAlbumRepository(GetDB()) })
+		BeforeEach(func() { repo = NewAlbumRepository(testDB()) })
 
 		It("hydrates the found / known-absent / unresolved states", func() {
 			putInfo("al", albumSgtPeppers.ID, "althash11111111")
@@ -109,7 +109,7 @@ var _ = Describe("Artwork hydration", func() {
 
 	Describe("artists", func() {
 		var repo model.ArtistRepository
-		BeforeEach(func() { repo = NewArtistRepository(GetDB()) })
+		BeforeEach(func() { repo = NewArtistRepository(testDB()) })
 
 		It("hydrates the found / known-absent / unresolved states", func() {
 			putInfo("ar", artistBeatles.ID, "arhash444444444")
@@ -146,7 +146,7 @@ var _ = Describe("Artwork hydration", func() {
 
 	Describe("playlists", func() {
 		var repo model.PlaylistRepository
-		BeforeEach(func() { repo = NewPlaylistRepository(GetDB()) })
+		BeforeEach(func() { repo = NewPlaylistRepository(testDB()) })
 
 		It("hydrates the found / known-absent states", func() {
 			putInfo("pl", plsBest.ID, "plhash777777777")
@@ -199,7 +199,7 @@ var _ = Describe("Artwork hydration", func() {
 
 	Describe("radios", func() {
 		var repo model.RadioRepository
-		BeforeEach(func() { repo = NewRadioRepository(GetDB()) })
+		BeforeEach(func() { repo = NewRadioRepository(testDB()) })
 
 		It("hydrates the found / known-absent states", func() {
 			putInfo("ra", radioWithHomePage.ID, "rahash999999999")
@@ -227,7 +227,7 @@ var _ = Describe("Artwork hydration", func() {
 		var repo model.MediaFileRepository
 
 		setCover := func(id string, v bool) {
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("UPDATE media_file SET has_cover_art=? WHERE id=?", v, id))
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr("UPDATE media_file SET has_cover_art=? WHERE id=?", v, id))
 			Expect(err).ToNot(HaveOccurred())
 		}
 
@@ -238,7 +238,7 @@ var _ = Describe("Artwork hydration", func() {
 		}
 
 		BeforeEach(func() {
-			repo = NewMediaFileRepository(GetDB())
+			repo = NewMediaFileRepository(testDB())
 			conf.Update(func(c *conf.Options) { c.EnableMediaFileCoverArt = true })
 		})
 
@@ -396,9 +396,9 @@ var _ = Describe("Artwork hydration", func() {
 		}
 
 		BeforeEach(func() {
-			albumRepo = NewAlbumRepository(GetDB())
-			artistRepo = NewArtistRepository(GetDB())
-			playlistRepo = NewPlaylistRepository(GetDB())
+			albumRepo = NewAlbumRepository(testDB())
+			artistRepo = NewArtistRepository(testDB())
+			playlistRepo = NewPlaylistRepository(testDB())
 			// Other specs leave rows behind, so scope every cursor spec to the fixtures.
 			onlyAlbums = sqlb.Eq{"album.id": []string{albumSgtPeppers.ID, albumAbbeyRoad.ID,
 				albumRadioactivity.ID, albumMultiDisc.ID, albumCJK.ID, albumPunctuation.ID}}
@@ -573,7 +573,7 @@ var _ = Describe("Artwork hydration", func() {
 
 		It("keeps a non-admin from streaming another user's private playlists", func() {
 			otherCtx := request.WithUser(ctx, regularUser)
-			repo := NewPlaylistRepository(GetDB())
+			repo := NewPlaylistRepository(testDB())
 			opts := model.QueryOptions{Sort: "name", Filters: onlyPlaylists}
 
 			// Both phases must filter on their own: the id pre-pass and the chunk fetch.
@@ -594,7 +594,7 @@ var _ = Describe("Artwork hydration", func() {
 		var onlySongs sqlb.Eq
 
 		BeforeEach(func() {
-			mfRepo = NewMediaFileRepository(GetDB())
+			mfRepo = NewMediaFileRepository(testDB())
 			putInfo("al", albumSgtPeppers.ID, "curhash11111111")
 			// Distinct titles only: other fixture songs share titles (e.g. "Antenna" x3), which
 			// would make the positional comparisons against GetAll pass by tie-order coincidence.

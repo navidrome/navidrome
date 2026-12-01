@@ -42,7 +42,7 @@ func (r *artworkRepository) GetImage(ctx context.Context, hash string) (*model.A
 func (r *artworkRepository) PutImage(ctx context.Context, a *model.Artwork) error {
 	// created_at is the last-acquisition-write time the prune grace window keys on.
 	a.CreatedAt = time.Now()
-	values, err := sqlrun.Values(a)
+	values, err := sqlrun.ColumnValues(a)
 	if err != nil {
 		return err
 	}
@@ -126,7 +126,7 @@ func (r *artworkRepository) PutItemArtwork(ctx context.Context, ia *model.ItemAr
 	if ia.AttemptedAt.IsZero() {
 		ia.AttemptedAt = ia.UpdatedAt
 	}
-	values, err := sqlrun.Values(ia)
+	values, err := sqlrun.ColumnValues(ia)
 	if err != nil {
 		return err
 	}

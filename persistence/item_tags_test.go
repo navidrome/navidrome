@@ -22,7 +22,7 @@ var _ = Describe("item genre tag indexes", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid"})
-		conn = GetDB()
+		conn = testDB()
 		mr = NewMediaFileRepository(conn)
 		ar = NewAlbumRepository(conn)
 		// Test-only genre values, so they can't collide with the golden fixtures.

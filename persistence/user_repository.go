@@ -120,7 +120,7 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 		_ = r.encryptPassword(ctx, u)
 		ctx = log.WithSecrets(ctx, u.NewPassword)
 	}
-	values, err := sqlrun.Values(u)
+	values, err := sqlrun.ColumnValues(u)
 	if err != nil {
 		return fmt.Errorf("error converting user to SQL args: %w", err)
 	}

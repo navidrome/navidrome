@@ -23,13 +23,13 @@ var _ = Describe("GenreRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		genreRepo := NewGenreRepository(GetDB())
+		genreRepo := NewGenreRepository(testDB())
 		repo = genreRepo
 		restRepo = genreRepo
-		tagRepo = NewTagRepository(GetDB())
+		tagRepo = NewTagRepository(testDB())
 
 		// Clear any existing tags to ensure test isolation
-		db := GetDB()
+		db := testDB()
 		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
 		Expect(err).ToNot(HaveOccurred())
 
@@ -91,7 +91,7 @@ var _ = Describe("GenreRepository", func() {
 
 		It("should handle empty results gracefully", func() {
 			// Clear all genre tags
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
 			Expect(err).ToNot(HaveOccurred())
 
 			genres, err := repo.GetAll(ctx)
@@ -156,7 +156,7 @@ var _ = Describe("GenreRepository", func() {
 
 		It("should handle zero count", func() {
 			// Clear all genre tags
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
 			Expect(err).ToNot(HaveOccurred())
 
 			count, err := restRepo.Count(ctx)
@@ -245,12 +245,12 @@ var _ = Describe("GenreRepository", func() {
 			BeforeEach(func() {
 				headlessCtx = GinkgoT().Context()
 				// Create a repository with no user context (headless)
-				headlessGenreRepo := NewGenreRepository(GetDB())
+				headlessGenreRepo := NewGenreRepository(testDB())
 				headlessRepo = headlessGenreRepo
 				headlessRestRepo = headlessGenreRepo
 
 				// Add genres to different libraries
-				db := GetDB()
+				db := testDB()
 				_, err := sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Test Library 2', '/test2')"))
 				Expect(err).ToNot(HaveOccurred())
 

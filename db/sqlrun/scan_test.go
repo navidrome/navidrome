@@ -42,7 +42,7 @@ var _ = Describe("Row scanning", func() {
 	var db *sql.DB
 	BeforeEach(func() { db = openTestDB() })
 
-	It("maps columns through embedded pointers, db tags and ColumnName, and calls PostScan", func() {
+	It("maps columns through embedded pointers, db tags and default column names, and calls PostScan", func() {
 		_, err := db.ExecContext(GinkgoT().Context(), `CREATE TABLE r (id, name, title, other_col, created_at DATETIME, unknown);
 			INSERT INTO r VALUES ('id1', 'n', 't', 7, '2024-01-02 03:04:05', 'x')`)
 		Expect(err).ToNot(HaveOccurred())

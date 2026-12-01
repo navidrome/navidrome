@@ -8,16 +8,16 @@ import (
 	"github.com/navidrome/navidrome/db/sqlb"
 )
 
-// PostValuer is implemented by row structs that add or replace columns after Values maps their fields.
+// PostValuer is implemented by row structs that add or replace columns after ColumnValues maps their fields.
 type PostValuer interface {
 	PostValues(values map[sqlb.SQL]any) error
 }
 
-// Values maps rec to the column values to write, then calls its PostValues. Fields tagged readonly
+// ColumnValues maps rec to the column values to write, then calls its PostValues. Fields tagged readonly
 // are left out, and so are omitempty fields holding a zero value.
-func Values[T any](rec *T) (map[sqlb.SQL]any, error) {
+func ColumnValues[T any](rec *T) (map[sqlb.SQL]any, error) {
 	v := reflect.ValueOf(rec).Elem()
-	si := structFields(v.Type())
+	si := structInfoFor(v.Type())
 	if si.err != nil {
 		return nil, si.err
 	}
@@ -51,7 +51,7 @@ func Values[T any](rec *T) (map[sqlb.SQL]any, error) {
 
 // Columns returns the columns of T that are both read and written.
 func Columns[T any]() []sqlb.SQL {
-	si := structFields(reflect.TypeFor[T]())
+	si := structInfoFor(reflect.TypeFor[T]())
 	cols := make([]sqlb.SQL, 0, len(si.writes))
 	for _, fi := range si.writes {
 		if !fi.writeonly {

@@ -13,7 +13,7 @@ import (
 )
 
 func clearArtworkTables(ctx context.Context) {
-	db := GetDB()
+	db := testDB()
 	for _, t := range []sqlb.SQL{"artwork_queue", "item_artwork", "artwork"} {
 		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM "+t))
 		Expect(err).ToNot(HaveOccurred())
@@ -28,7 +28,7 @@ var _ = Describe("ArtworkRepository", func() {
 		ctx = GinkgoT().Context()
 		clearArtworkTables(ctx)
 		DeferCleanup(clearArtworkTables)
-		repo = NewArtworkRepository(GetDB())
+		repo = NewArtworkRepository(testDB())
 	})
 
 	Context("resolution traces", func() {
@@ -121,7 +121,7 @@ var _ = Describe("ArtworkRepository", func() {
 
 		It("refreshes created_at when reacquiring an existing hash", func() {
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "reacq", Mime: "image/jpeg"})).To(Succeed())
-			_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Expr("UPDATE artwork SET created_at=? WHERE hash='reacq'", "2000-01-01 00:00:00"))
+			_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr("UPDATE artwork SET created_at=? WHERE hash='reacq'", "2000-01-01 00:00:00"))
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "reacq", Mime: "image/png"})).To(Succeed())

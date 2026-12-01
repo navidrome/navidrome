@@ -314,7 +314,7 @@ var _ = Describe("sqlRepository", func() {
 			sq = sqlb.Select("*").From("test_table")
 			// Add library 2 so a user granted only library 1 is a genuine strict subset.
 			savedDB = r.db
-			r.db = GetDB()
+			r.db = testDB()
 			_, err := sqlrun.Exec(ctx, r.db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Lib 2', '/lib2')"))
 			Expect(err).ToNot(HaveOccurred())
 		})

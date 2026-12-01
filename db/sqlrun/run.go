@@ -127,7 +127,7 @@ func Column[E any](ctx context.Context, db Runner, q sqlb.Sqlizer) ([]E, error) 
 }
 
 // Iter yields each row as a T and closes rows when done. T is a struct whose fields match columns by
-// `db` tag name or ColumnName, through embedded structs; columns with no field are dropped. After the
+// `db` tag name or columnName, through embedded structs; columns with no field are dropped. After the
 // scan, Iter calls the row's PostScan.
 func Iter[T any](rows *sql.Rows) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
@@ -138,7 +138,7 @@ func Iter[T any](rows *sql.Rows) iter.Seq2[T, error] {
 			yield(zero, err)
 			return
 		}
-		si := structFields(reflect.TypeFor[T]())
+		si := structInfoFor(reflect.TypeFor[T]())
 		if si.err != nil {
 			var zero T
 			yield(zero, si.err)
