@@ -71,7 +71,8 @@ var _ = Describe("Runner functions", func() {
 
 		It("returns the render error without running the query", func() {
 			var it item
-			Expect(sqlrun.One(GinkgoT().Context(), db, sqlb.Select("*"), &it)).ToNot(Succeed())
+			err := sqlrun.One(GinkgoT().Context(), db, sqlb.Select(), &it)
+			Expect(err).To(MatchError("select statements must have at least one result column"))
 		})
 	})
 
