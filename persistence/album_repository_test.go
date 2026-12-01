@@ -36,7 +36,7 @@ var _ = Describe("AlbumRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe"})
-		albumRepo = NewAlbumRepository(GetDBXBuilder()).(*albumRepository)
+		albumRepo = NewAlbumRepository(GetDB()).(*albumRepository)
 	})
 
 	Describe("natural sorting", func() {
@@ -62,7 +62,7 @@ var _ = Describe("AlbumRepository", func() {
 					c.EnableNaturalSorting = naturalSorting
 					c.PreferSortTags = preferSortTags
 				})
-				albumRepo = NewAlbumRepository(GetDBXBuilder()).(*albumRepository)
+				albumRepo = NewAlbumRepository(GetDB()).(*albumRepository)
 				albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
 					Sort: "name", Filters: sqlb.Eq{"album.id": ids},
 				})
@@ -198,8 +198,8 @@ var _ = Describe("AlbumRepository", func() {
 
 	Describe("GetSoleAlbumArtistIDsInSubtrees", func() {
 		It("returns the sole album artists of albums with folders in the subtree", func() {
-			folderRepo := newFolderRepository(GetDBXBuilder())
-			lib, err := NewLibraryRepository(GetDBXBuilder()).Get(ctx, 1)
+			folderRepo := newFolderRepository(GetDB())
+			lib, err := NewLibraryRepository(GetDB()).Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			inTree := model.NewFolder(*lib, "SubtreeAlbums/Artist")
 			outTree := model.NewFolder(*lib, "OtherTree/Artist")
@@ -217,8 +217,8 @@ var _ = Describe("AlbumRepository", func() {
 				Expect(albumRepo.Put(ctx, &al)).To(Succeed())
 			}
 			DeferCleanup(func() {
-				_, _ = GetDBXBuilder().NewQuery("DELETE FROM album WHERE id LIKE 'subtree-%'").Execute()
-				_, _ = GetDBXBuilder().NewQuery("DELETE FROM folder WHERE path LIKE 'SubtreeAlbums%' OR path LIKE 'OtherTree%'").Execute()
+				_, _ = sqlb.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM album WHERE id LIKE 'subtree-%'"))
+				_, _ = sqlb.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM folder WHERE path LIKE 'SubtreeAlbums%' OR path LIKE 'OtherTree%'"))
 			})
 
 			ids, err := albumRepo.GetSoleAlbumArtistIDsInSubtrees(ctx, *lib, "SubtreeAlbums")
@@ -227,7 +227,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		It("stays under SQLite's expression tree depth limit with many paths", func() {
-			lib, err := NewLibraryRepository(GetDBXBuilder()).Get(ctx, 1)
+			lib, err := NewLibraryRepository(GetDB()).Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			paths := make([]string, 200)
 			for i := range paths {
@@ -239,7 +239,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		It("returns nothing when given no paths", func() {
-			lib, err := NewLibraryRepository(GetDBXBuilder()).Get(ctx, 1)
+			lib, err := NewLibraryRepository(GetDB()).Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			ids, err := albumRepo.GetSoleAlbumArtistIDsInSubtrees(ctx, *lib)
 			Expect(err).ToNot(HaveOccurred())
@@ -257,7 +257,7 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, &sole)).To(Succeed())
 			Expect(albumRepo.Put(ctx, &duo)).To(Succeed())
 			DeferCleanup(func() {
-				_, _ = GetDBXBuilder().NewQuery("DELETE FROM album WHERE id IN ('sole-artist-al', 'duo-artist-al')").Execute()
+				_, _ = sqlb.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM album WHERE id IN ('sole-artist-al', 'duo-artist-al')"))
 			})
 
 			als, err := albumRepo.GetAll(ctx, model.QueryOptions{Filters: SoleAlbumArtistFilter("2")})
@@ -857,7 +857,7 @@ var _ = Describe("AlbumRepository", func() {
 
 		BeforeEach(func() {
 			artistCtx = request.WithUser(ctx, adminUser)
-			artistRepo = NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+			artistRepo = NewArtistRepository(GetDB()).(*artistRepository)
 		})
 
 		// Helper to verify album_artists records

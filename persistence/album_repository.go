@@ -18,7 +18,6 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
-	"github.com/pocketbase/dbx"
 )
 
 type albumRepository struct {
@@ -106,7 +105,7 @@ func (as dbAlbums) toModels() model.Albums {
 	return slice.Map(as, func(a dbAlbum) model.Album { return *a.Album })
 }
 
-func NewAlbumRepository(db dbx.Builder) model.AlbumRepository {
+func NewAlbumRepository(db Runner) model.AlbumRepository {
 	r := &albumRepository{}
 	r.db = db
 	r.tableName = "album"
@@ -347,14 +346,13 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 		cols[i] = col
 		sel[i] = "cast(" + col + " as text) as " + col
 	}
-	var from dbx.NullStringMap
-	err := r.queryOne(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), &from)
+	from, err := r.queryTextRow(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}))
 	if err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}
 	to := make(map[SQL]any)
-	for _, col := range cols {
-		v := from[string(col)]
+	for i, col := range cols {
+		v := from[i]
 		// A zero recently-added timestamp would propagate forward on every metadata-driven album ID change.
 		if (col == "created_at" || col == "birth_time") && (!v.Valid || v.String == "" || strings.HasPrefix(v.String, "0001-") || strings.HasPrefix(v.String, "0000-")) {
 			continue

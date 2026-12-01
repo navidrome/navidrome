@@ -20,7 +20,7 @@ var _ = Describe("PlayQueueRepository", func() {
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
 		ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlayQueueRepository(GetDBXBuilder())
+		repo = NewPlayQueueRepository(GetDB())
 	})
 
 	Describe("Store", func() {
@@ -261,7 +261,7 @@ var _ = Describe("PlayQueueRepository", func() {
 			newSong := songRadioactivity
 			newSong.ID = "temp-track"
 			newSong.Path = "/new-path"
-			mfRepo := NewMediaFileRepository(GetDBXBuilder())
+			mfRepo := NewMediaFileRepository(GetDB())
 
 			Expect(mfRepo.Put(ctx, &newSong)).To(Succeed())
 
@@ -311,10 +311,10 @@ var _ = Describe("PlayQueueRepository", func() {
 
 		It("returns ErrIncompleteQueue with the queue as stored when the tracks fail to load", func() {
 			Expect(repo.Store(ctx, aPlayQueue("userid", 1, 45, songComeTogether, songDayInALife))).To(Succeed())
-			tx, err := GetDBXBuilder().Begin()
+			tx, err := GetDB().BeginTx(ctx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = tx.Rollback() })
-			_, err = tx.NewQuery("ALTER TABLE media_file RENAME TO media_file_unavailable").Execute()
+			_, err = sqlb.Exec(ctx, tx, sqlb.Expr("ALTER TABLE media_file RENAME TO media_file_unavailable"))
 			Expect(err).ToNot(HaveOccurred())
 
 			actual, err := NewPlayQueueRepository(tx).RetrieveWithMediaFiles(ctx, "userid")
@@ -331,7 +331,7 @@ var _ = Describe("PlayQueueRepository", func() {
 			gone.Path = "/gone-track"
 
 			BeforeEach(func() {
-				mfRepo = NewMediaFileRepository(GetDBXBuilder())
+				mfRepo = NewMediaFileRepository(GetDB())
 				Expect(mfRepo.Put(ctx, &gone)).To(Succeed())
 				DeferCleanup(func() { _ = mfRepo.Delete(ctx, gone.ID) })
 			})
@@ -398,7 +398,7 @@ var _ = Describe("PlayQueueRepository", func() {
 
 		It("only clears the specified user's playqueue", func() {
 			By("Creating users in the database to avoid foreign key constraints")
-			userRepo := NewUserRepository(GetDBXBuilder())
+			userRepo := NewUserRepository(GetDB())
 			user1 := &model.User{ID: "user1", UserName: "user1", Name: "User 1", Email: "user1@test.com"}
 			user2 := &model.User{ID: "user2", UserName: "user2", Name: "User 2", Email: "user2@test.com"}
 			Expect(userRepo.Put(ctx, user1)).To(Succeed())

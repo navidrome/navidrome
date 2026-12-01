@@ -8,7 +8,6 @@ import (
 
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 const (
@@ -21,7 +20,7 @@ type artworkRepository struct {
 	items sqlRepository
 }
 
-func NewArtworkRepository(db dbx.Builder) model.ArtworkRepository {
+func NewArtworkRepository(db Runner) model.ArtworkRepository {
 	r := &artworkRepository{}
 	r.db = db
 	r.tableName = "artwork"

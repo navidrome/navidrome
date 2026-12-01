@@ -8,7 +8,6 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type scrobbleBufferRepository struct {
@@ -29,7 +28,7 @@ func (t *dbScrobbleBuffer) PostScan() error {
 	return nil
 }
 
-func NewScrobbleBufferRepository(db dbx.Builder) model.ScrobbleBufferRepository {
+func NewScrobbleBufferRepository(db Runner) model.ScrobbleBufferRepository {
 	r := &scrobbleBufferRepository{}
 	r.db = db
 	r.tableName = "scrobble_buffer"

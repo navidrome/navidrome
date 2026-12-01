@@ -6,14 +6,13 @@ import (
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 type genreRepository struct {
 	*baseTagRepository
 }
 
-func NewGenreRepository(db dbx.Builder) model.GenreRepository {
+func NewGenreRepository(db Runner) model.GenreRepository {
 	return &genreRepository{
 		baseTagRepository: newBaseTagRepository(db, new(model.TagGenre)),
 	}

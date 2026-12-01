@@ -22,20 +22,20 @@ var _ = Describe("GenreRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		genreRepo := NewGenreRepository(GetDBXBuilder())
+		genreRepo := NewGenreRepository(GetDB())
 		repo = genreRepo
 		restRepo = genreRepo
-		tagRepo = NewTagRepository(GetDBXBuilder())
+		tagRepo = NewTagRepository(GetDB())
 
 		// Clear any existing tags to ensure test isolation
-		db := GetDBXBuilder()
-		_, err := db.NewQuery("DELETE FROM tag").Execute()
+		db := GetDB()
+		_, err := sqlb.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure library 1 exists and user has access to it
-		_, err = db.NewQuery("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)").Execute()
+		_, err = sqlb.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)"))
 		Expect(err).ToNot(HaveOccurred())
-		_, err = db.NewQuery("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)").Execute()
+		_, err = sqlb.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)"))
 		Expect(err).ToNot(HaveOccurred())
 
 		// Add comprehensive test data that covers all test scenarios
@@ -90,7 +90,7 @@ var _ = Describe("GenreRepository", func() {
 
 		It("should handle empty results gracefully", func() {
 			// Clear all genre tags
-			_, err := GetDBXBuilder().NewQuery("DELETE FROM tag WHERE tag_name = 'genre'").Execute()
+			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
 			Expect(err).ToNot(HaveOccurred())
 
 			genres, err := repo.GetAll(ctx)
@@ -155,7 +155,7 @@ var _ = Describe("GenreRepository", func() {
 
 		It("should handle zero count", func() {
 			// Clear all genre tags
-			_, err := GetDBXBuilder().NewQuery("DELETE FROM tag WHERE tag_name = 'genre'").Execute()
+			_, err := sqlb.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'"))
 			Expect(err).ToNot(HaveOccurred())
 
 			count, err := restRepo.Count(ctx)
@@ -244,13 +244,13 @@ var _ = Describe("GenreRepository", func() {
 			BeforeEach(func() {
 				headlessCtx = GinkgoT().Context()
 				// Create a repository with no user context (headless)
-				headlessGenreRepo := NewGenreRepository(GetDBXBuilder())
+				headlessGenreRepo := NewGenreRepository(GetDB())
 				headlessRepo = headlessGenreRepo
 				headlessRestRepo = headlessGenreRepo
 
 				// Add genres to different libraries
-				db := GetDBXBuilder()
-				_, err := db.NewQuery("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Test Library 2', '/test2')").Execute()
+				db := GetDB()
+				_, err := sqlb.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Test Library 2', '/test2')"))
 				Expect(err).ToNot(HaveOccurred())
 
 				// Add tags to different libraries

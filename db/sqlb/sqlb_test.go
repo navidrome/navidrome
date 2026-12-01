@@ -37,12 +37,6 @@ var _ = Describe("Split", func() {
 	)
 })
 
-var _ = Describe("NumberPlaceholders", func() {
-	It("numbers each placeholder in order", func() {
-		Expect(sqlb.NumberPlaceholders("a = ? AND b IN (?,?)", "{:p%d}")).To(BeEquivalentTo("a = {:p0} AND b IN ({:p1},{:p2})"))
-	})
-})
-
 var _ = Describe("ToLower", func() {
 	It("lower-cases the text", func() {
 		Expect(sqlb.ToLower("ORDER_Title")).To(BeEquivalentTo("order_title"))

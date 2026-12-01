@@ -11,14 +11,13 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/utils/slice"
-	"github.com/pocketbase/dbx"
 )
 
 type radioRepository struct {
 	sqlRepository
 }
 
-func NewRadioRepository(db dbx.Builder) model.RadioRepository {
+func NewRadioRepository(db Runner) model.RadioRepository {
 	r := &radioRepository{}
 	r.db = db
 	r.tableName = "radio"

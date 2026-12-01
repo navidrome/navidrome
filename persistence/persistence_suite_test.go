@@ -3,6 +3,7 @@ package persistence
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,7 +20,6 @@ import (
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 func TestPersistence(t *testing.T) {
@@ -178,7 +178,7 @@ func p(path string) string {
 // specs can assert that a query filters by library. Cleans itself up after the spec.
 func restrictedFixture(name string) (context.Context, model.Library, model.User) {
 	adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-	db := GetDBXBuilder()
+	db := GetDB()
 
 	lib := model.Library{Name: name + " Library", Path: "/" + name}
 	lr := NewLibraryRepository(db)
@@ -199,14 +199,14 @@ func restrictedFixture(name string) (context.Context, model.Library, model.User)
 // quoteUserCtx stores an admin user whose id contains a quote and returns ctx logged in as them.
 func quoteUserCtx(ctx context.Context) context.Context {
 	user := model.User{ID: "o'neil", UserName: "o'neil", IsAdmin: true}
-	ur := NewUserRepository(GetDBXBuilder())
+	ur := NewUserRepository(GetDB())
 	Expect(ur.Put(ctx, &user)).To(Succeed())
 	DeferCleanup(func() { _ = ur.Delete(ctx, user.ID) })
 	return request.WithUser(ctx, user)
 }
 
 var _ = BeforeSuite(func() {
-	conn := GetDBXBuilder()
+	conn := GetDB()
 	ctx := log.NewContext(GinkgoT().Context())
 	ctx = request.WithUser(ctx, adminUser)
 
@@ -322,16 +322,16 @@ func captureTraceLogs() *bytes.Buffer {
 	return buf
 }
 
-func GetDBXBuilder() *dbx.DB {
-	return dbx.NewFromDB(db.Db(), db.Dialect)
+func GetDB() *sql.DB {
+	return db.Db()
 }
 
 // storedRows reads playlist_tracks without joining media_file, so it also shows rows pointing to no track.
 func storedRows(playlistID string) []string {
 	GinkgoHelper()
 	var rows []string
-	Expect(GetDBXBuilder().NewQuery("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = {:id} ORDER BY id").
-		Bind(dbx.Params{"id": playlistID}).Column(&rows)).To(Succeed())
+	Expect(sqlb.Column(GinkgoT().Context(), GetDB(), sqlb.Expr("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY id", playlistID),
+		&rows)).To(Succeed())
 	return rows
 }
 

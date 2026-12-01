@@ -7,14 +7,13 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type grantRepository struct {
 	sqlRepository
 }
 
-func NewGrantRepository(db dbx.Builder) model.GrantRepository {
+func NewGrantRepository(db Runner) model.GrantRepository {
 	r := &grantRepository{}
 	r.db = db
 	r.tableName = "api_grant"

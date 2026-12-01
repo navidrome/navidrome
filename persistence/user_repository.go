@@ -21,7 +21,6 @@ import (
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils"
 	"github.com/navidrome/navidrome/utils/slice"
-	"github.com/pocketbase/dbx"
 )
 
 type userRepository struct {
@@ -53,7 +52,7 @@ var (
 	encKey []byte
 )
 
-func NewUserRepository(db dbx.Builder) model.UserRepository {
+func NewUserRepository(db Runner) model.UserRepository {
 	r := &userRepository{}
 	r.db = db
 	r.tableName = "user"
@@ -385,7 +384,7 @@ func (r *userRepository) Delete(ctx context.Context, ids ...string) error {
 		if err := r.deleteByID(ctx, id); err != nil {
 			return err
 		}
-		if err := cleanupPluginUserReferences(r.db, id); err != nil {
+		if err := cleanupPluginUserReferences(ctx, r.db, id); err != nil {
 			log.Error(ctx, "Failed to cleanup plugin user references", "userID", id, err)
 		}
 	}

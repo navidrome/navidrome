@@ -15,7 +15,6 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
-	"github.com/pocketbase/dbx"
 )
 
 type folderRepository struct {
@@ -78,7 +77,7 @@ func (fs dbFolders) toModels() []model.Folder {
 	return slice.Map(fs, func(f dbFolder) model.Folder { return *f.Folder })
 }
 
-func newFolderRepository(db dbx.Builder) model.FolderRepository {
+func newFolderRepository(db Runner) model.FolderRepository {
 	r := &folderRepository{}
 	r.db = db
 	r.tableName = "folder"

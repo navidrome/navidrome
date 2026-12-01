@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"regexp"
 	"strings"
@@ -12,14 +13,13 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type playerRepository struct {
 	sqlRepository
 }
 
-func NewPlayerRepository(db dbx.Builder) model.PlayerRepository {
+func NewPlayerRepository(db Runner) model.PlayerRepository {
 	r := &playerRepository{}
 	r.db = db
 	r.tableName = "player"
@@ -170,7 +170,7 @@ func (r *playerRepository) Update(ctx context.Context, id string, entity model.P
 		return r.updateOwned(ctx, id, t, cols...)
 	}
 	// The key and the other columns are two writes; commit both or neither
-	return r.inTx(func(tx *playerRepository) error {
+	return r.inTx(ctx, func(tx *playerRepository) error {
 		if err := tx.SetAPIKey(ctx, id, *t.APIKey); err != nil {
 			return err
 		}
@@ -178,12 +178,12 @@ func (r *playerRepository) Update(ctx context.Context, id string, entity model.P
 	})
 }
 
-func (r *playerRepository) inTx(block func(tx *playerRepository) error) error {
-	conn, ok := r.db.(*dbx.DB)
+func (r *playerRepository) inTx(ctx context.Context, block func(tx *playerRepository) error) error {
+	conn, ok := r.db.(*sql.DB)
 	if !ok {
 		return block(r) // already inside a transaction
 	}
-	return conn.Transactional(func(tx *dbx.Tx) error {
+	return transactional(ctx, conn, func(tx *sql.Tx) error {
 		return block(NewPlayerRepository(tx).(*playerRepository))
 	})
 }

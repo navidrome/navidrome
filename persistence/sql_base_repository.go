@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"iter"
 	"reflect"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +20,6 @@ import (
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/hasher"
 	"github.com/navidrome/navidrome/utils/slice"
-	"github.com/pocketbase/dbx"
 	"github.com/zeebo/xxh3"
 )
 
@@ -38,7 +36,7 @@ import (
 // defined in the mappings will be allowed.
 type sqlRepository struct {
 	tableName SQL
-	db        dbx.Builder
+	db        Runner
 
 	// Do not set these fields manually, they are set by the registerModel method
 	filterMappings     map[string]filterFunc
@@ -373,17 +371,13 @@ func (r sqlRepository) resetSeededRandom(ctx context.Context, options []model.Qu
 }
 
 func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error) {
-	query, args, err := r.toSQL(sq)
-	if err != nil {
-		return 0, err
-	}
 	start := time.Now()
 	var c int64
-	res, err := r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).Execute()
+	res, err := Exec(ctx, r.db, sq)
 	if res != nil {
 		c, _ = res.RowsAffected()
 	}
-	r.logSQL(ctx, query, args, err, c, start)
+	r.logSQL(ctx, sq, err, c, start)
 	if err != nil {
 		if err.Error() != "LastInsertId is not supported by this driver" {
 			return 0, err
@@ -392,32 +386,46 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	return c, err
 }
 
-// toSQL renders sq with dbx's named placeholders ({:p0}, {:p1}, ...).
-func (r sqlRepository) toSQL(sq Sqlizer) (SQL, dbx.Params, error) {
-	query, args, err := sq.ToSQL()
-	if err != nil {
-		return "", nil, err
-	}
-	params := make(dbx.Params, len(args))
-	for i, arg := range args {
-		params["p"+strconv.Itoa(i)] = arg
-	}
-	return NumberPlaceholders(query, "{:p%d}"), params, nil
-}
-
 func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) error {
-	query, args, err := r.toSQL(sq)
-	if err != nil {
-		return err
-	}
 	start := time.Now()
-	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).One(response)
+	err := One(ctx, r.db, sq, response)
 	if errors.Is(err, sql.ErrNoRows) {
-		r.logSQL(ctx, query, args, nil, 0, start)
+		r.logSQL(ctx, sq, nil, 0, start)
 		return model.ErrNotFound
 	}
-	r.logSQL(ctx, query, args, err, 1, start)
+	r.logSQL(ctx, sq, err, 1, start)
 	return err
+}
+
+// queryTextRow returns the columns of the first row of sq, or model.ErrNotFound when it has none.
+func (r sqlRepository) queryTextRow(ctx context.Context, sq Sqlizer) ([]sql.NullString, error) {
+	start := time.Now()
+	rows, err := Query(ctx, r.db, sq)
+	if err != nil {
+		r.logSQL(ctx, sq, err, 0, start)
+		return nil, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		err = rows.Err()
+		r.logSQL(ctx, sq, err, 0, start)
+		if err == nil {
+			err = model.ErrNotFound
+		}
+		return nil, err
+	}
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	values := make([]sql.NullString, len(cols))
+	refs := make([]any, len(cols))
+	for i := range values {
+		refs[i] = &values[i]
+	}
+	err = rows.Scan(refs...)
+	r.logSQL(ctx, sq, err, 1, start)
+	return values, err
 }
 
 // wrapCursor adapts a cursor over db rows into one over their models. toModel pulls out the row's
@@ -445,21 +453,22 @@ func queryWithStableResults[T any](ctx context.Context, r sqlRepository, sq Sele
 	if len(options) > 0 && options[0].Offset > 0 {
 		sq = r.optimizePagination(sq, options[0])
 	}
-	query, args, err := r.toSQL(sq)
-	if err != nil {
-		return nil, err
-	}
 	start := time.Now()
-	rows, err := r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).Rows()
-	r.logSQL(ctx, query, args, err, -1, start)
+	rows, err := Query(ctx, r.db, sq)
+	r.logSQL(ctx, sq, err, -1, start)
 	if err != nil {
 		return nil, err
 	}
+	return scanRows[T](rows), nil
+}
+
+// scanRows yields each row as a T, then closes rows.
+func scanRows[T any](rows *sql.Rows) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		defer rows.Close()
 		for rows.Next() {
 			var row T
-			err := rows.ScanStruct(&row)
+			err := ScanStruct(rows, &row)
 			if !yield(row, err) || err != nil {
 				return
 			}
@@ -468,40 +477,24 @@ func queryWithStableResults[T any](ctx context.Context, r sqlRepository, sq Sele
 			var empty T
 			yield(empty, err)
 		}
-	}, nil
+	}
 }
 
 func (r sqlRepository) queryAll(ctx context.Context, sq SelectBuilder, response any, options ...model.QueryOptions) error {
 	if len(options) > 0 && options[0].Offset > 0 {
 		sq = r.optimizePagination(sq, options[0])
 	}
-	query, args, err := r.toSQL(sq)
-	if err != nil {
-		return err
-	}
 	start := time.Now()
-	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).All(response)
-	if errors.Is(err, sql.ErrNoRows) {
-		r.logSQL(ctx, query, args, nil, -1, start)
-		return model.ErrNotFound
-	}
-	r.logSQL(ctx, query, args, err, int64(reflect.ValueOf(response).Elem().Len()), start)
+	err := All(ctx, r.db, sq, response)
+	r.logSQL(ctx, sq, err, int64(reflect.ValueOf(response).Elem().Len()), start)
 	return err
 }
 
 // queryAllSlice is a helper function to query a single column and return the result in a slice
 func (r sqlRepository) queryAllSlice(ctx context.Context, sq SelectBuilder, response any) error {
-	query, args, err := r.toSQL(sq)
-	if err != nil {
-		return err
-	}
 	start := time.Now()
-	err = r.db.NewQuery(string(query)).Bind(args).WithContext(ctx).Column(response)
-	if errors.Is(err, sql.ErrNoRows) {
-		r.logSQL(ctx, query, args, nil, -1, start)
-		return model.ErrNotFound
-	}
-	r.logSQL(ctx, query, args, err, int64(reflect.ValueOf(response).Elem().Len()), start)
+	err := Column(ctx, r.db, sq, response)
+	r.logSQL(ctx, sq, err, int64(reflect.ValueOf(response).Elem().Len()), start)
 	return err
 }
 
@@ -698,9 +691,14 @@ func (r sqlRepository) deleteByID(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r sqlRepository) logSQL(ctx context.Context, sql SQL, args dbx.Params, err error, rowsAffected int64, start time.Time) {
+func (r sqlRepository) logSQL(ctx context.Context, sq Sqlizer, err error, rowsAffected int64, start time.Time) {
+	if err == nil && !log.IsGreaterOrEqualTo(log.LevelTrace) {
+		return
+	}
+	// Render again only to log, so the success path renders once.
+	query, args, _ := sq.ToSQL()
 	elapsed := time.Since(start)
-	fields := []any{ctx, "SQL: `" + string(sql) + "`", "args", args, "rowsAffected", rowsAffected, "elapsedTime", elapsed}
+	fields := []any{ctx, "SQL: `" + string(query) + "`", "args", args, "rowsAffected", rowsAffected, "elapsedTime", elapsed}
 	if err == nil || errors.Is(err, context.Canceled) {
 		log.Trace(append(fields, err)...)
 		return

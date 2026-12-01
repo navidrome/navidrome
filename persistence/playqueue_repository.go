@@ -11,14 +11,13 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
-	"github.com/pocketbase/dbx"
 )
 
 type playQueueRepository struct {
 	sqlRepository
 }
 
-func NewPlayQueueRepository(db dbx.Builder) model.PlayQueueRepository {
+func NewPlayQueueRepository(db Runner) model.PlayQueueRepository {
 	r := &playQueueRepository{}
 	r.db = db
 	r.tableName = "playqueue"

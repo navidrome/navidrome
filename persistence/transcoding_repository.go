@@ -6,14 +6,13 @@ import (
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 type transcodingRepository struct {
 	sqlRepository
 }
 
-func NewTranscodingRepository(db dbx.Builder) model.TranscodingRepository {
+func NewTranscodingRepository(db Runner) model.TranscodingRepository {
 	r := &transcodingRepository{}
 	r.db = db
 	r.tableName = "transcoding"
