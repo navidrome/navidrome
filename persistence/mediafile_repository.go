@@ -148,11 +148,10 @@ func (r *mediaFileRepository) CountBySuffix(ctx context.Context, options ...mode
 	sel := r.newSelect(ctx, options...).
 		Columns("lower(suffix) as suffix", "count(*) as count").
 		GroupBy("lower(suffix)")
-	var res []struct {
+	res, err := r.queryAll[[]struct {
 		Suffix string
 		Count  int64
-	}
-	err := r.queryAll(ctx, sel, &res)
+	}](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -219,8 +218,7 @@ func (r *mediaFileRepository) GetWithParticipants(ctx context.Context, id string
 
 func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.MediaFiles, error) {
 	sq := r.selectMediaFile(ctx, options...)
-	var res dbMediaFiles
-	err := r.queryAll(ctx, sq, &res, options...)
+	res, err := r.queryAll[dbMediaFiles](ctx, sq, options...)
 	if err != nil {
 		return nil, err
 	}
@@ -249,8 +247,8 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 		rowidQuery = rowidQuery.Limit(uint64(opt.Max))
 	}
 
-	var rowids []int64
-	if err := r.queryAllSlice(ctx, rowidQuery, &rowids); err != nil {
+	rowids, err := r.queryAllSlice[[]int64](ctx, rowidQuery)
+	if err != nil {
 		return nil, err
 	}
 	if len(rowids) == 0 {
@@ -260,8 +258,8 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 	// Re-shuffle in Phase 2: `WHERE rowid IN (...)` returns rows in ascending rowid order, not
 	// the random order from Phase 1. Sorting only the (<=Max) hydrated rows is negligible.
 	sq := r.selectMediaFile(ctx).Where(Eq{"media_file.rowid": rowids}).OrderBy("random()")
-	var res dbMediaFiles
-	if err := r.queryAll(ctx, sq, &res); err != nil {
+	res, err := r.queryAll[dbMediaFiles](ctx, sq)
+	if err != nil {
 		return nil, err
 	}
 	mfs := res.toModels()
@@ -293,7 +291,7 @@ func (r *mediaFileRepository) GetAllByTags(ctx context.Context, tag model.TagNam
 
 func (r *mediaFileRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.MediaFileCursor, error) {
 	sq := r.selectMediaFile(ctx, options...)
-	cursor, err := queryWithStableResults[dbMediaFile](ctx, r.sqlRepository, sq)
+	cursor, err := r.queryWithStableResults[dbMediaFile](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
@@ -306,8 +304,7 @@ func (r *mediaFileRepository) getAllIDs(ctx context.Context, options ...model.Qu
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "media_file.id")
 	}
-	ids := []string{}
-	err := r.queryAllSlice(ctx, sq, &ids)
+	ids, err := r.queryAllSlice[[]string](ctx, sq)
 	return ids, err
 }
 
@@ -322,8 +319,8 @@ func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model
 		})
 		sq := Select("distinct album_id").From("media_file").
 			Where(And{Eq{"missing": false}, Expr("folder_id IN (?)", inFolders)})
-		var chunkIDs []string
-		if err := r.queryAllSlice(ctx, sq, &chunkIDs); err != nil {
+		chunkIDs, err := r.queryAllSlice[[]string](ctx, sq)
+		if err != nil {
 			return nil, err
 		}
 		ids = append(ids, chunkIDs...)
@@ -380,8 +377,8 @@ func (r *mediaFileRepository) FindByPaths(ctx context.Context, paths []string) (
 	}
 
 	sel := r.applyLibraryFilter(ctx, r.newSelect(ctx).Columns("*").Where(query))
-	var res dbMediaFiles
-	if err := r.queryAll(ctx, sel, &res); err != nil {
+	res, err := r.queryAll[dbMediaFiles](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 
@@ -490,7 +487,7 @@ func (r *mediaFileRepository) GetMissingAndMatching(ctx context.Context, libId i
 			Expr("media_file.created_at > library.last_scan_started_at"),
 		}).
 		OrderBy("pid")
-	cursor, err := queryWithStableResults[dbMediaFile](ctx, r.sqlRepository, sel)
+	cursor, err := r.queryWithStableResults[dbMediaFile](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -515,8 +512,7 @@ func (r *mediaFileRepository) FindRecentFilesByMBZTrackID(ctx context.Context, m
 			Eq{"media_file.missing": false},
 		}).OrderBy("media_file.created_at DESC")
 
-	var res dbMediaFiles
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[dbMediaFiles](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -526,8 +522,7 @@ func (r *mediaFileRepository) FindRecentFilesByMBZTrackID(ctx context.Context, m
 // FindRecentFilesByProperties finds recently added files by intrinsic properties in other libraries
 // It uses a lightweight query without annotation/bookmark joins since those are not needed for matching
 func (r *mediaFileRepository) FindRecentFilesByProperties(ctx context.Context, missing model.MediaFile, since time.Time) (model.MediaFiles, error) {
-	var res dbMediaFiles
-	err := r.queryAll(ctx, recentFilesByPropertiesQuery(missing, since), &res)
+	res, err := r.queryAll[dbMediaFiles](ctx, recentFilesByPropertiesQuery(missing, since))
 	if err != nil {
 		return nil, err
 	}
@@ -569,8 +564,8 @@ func (r *mediaFileRepository) MatchesCriteria(ctx context.Context, id string, c 
 	sq := Select("count(*) as count").From("media_file")
 	sq = rulesSQL.applyExpressionJoins(sq, usr.ID)
 	sq = sq.Where(And{Eq{"media_file.id": id}, cond})
-	var res struct{ Count int64 }
-	if err := r.queryOne(ctx, sq, &res); err != nil {
+	res, err := r.queryOne[struct{ Count int64 }](ctx, sq)
+	if err != nil {
 		return false, err
 	}
 	return res.Count > 0, nil
@@ -581,8 +576,7 @@ func (r *mediaFileRepository) Search(ctx context.Context, q string, options ...m
 	if len(options) > 0 {
 		opts = options[0]
 	}
-	var res dbMediaFiles
-	err := r.doSearch(ctx, r.selectMediaFile(ctx, options...), q, &res, mediaFileSearchConfig, opts)
+	res, err := r.doSearch[dbMediaFiles](ctx, r.selectMediaFile(ctx, options...), q, mediaFileSearchConfig, opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching media_file %q: %w", q, err)
 	}

@@ -45,22 +45,31 @@ var _ = Describe("Runner functions", func() {
 	})
 
 	Describe("One", func() {
-		It("scans the first row", func() {
-			var it item
-			err := sqlrun.One(GinkgoT().Context(), db, sqlb.Select("*").From("item").Where(sqlb.Eq{"id": "b"}), &it)
+		It("returns the first row", func() {
+			it, err := sqlrun.One[item](GinkgoT().Context(), db, sqlb.Select("*").From("item").Where(sqlb.Eq{"id": "b"}))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(it).To(Equal(item{ID: "b", Name: "second", Size: 20, scanned: 1}))
 		})
 
 		It("returns sql.ErrNoRows when nothing matches", func() {
-			var it item
-			err := sqlrun.One(GinkgoT().Context(), db, sqlb.Select("*").From("item").Where(sqlb.Eq{"id": "z"}), &it)
+			_, err := sqlrun.One[item](GinkgoT().Context(), db, sqlb.Select("*").From("item").Where(sqlb.Eq{"id": "z"}))
 			Expect(err).To(MatchError(sql.ErrNoRows))
 		})
 
-		It("scans into a NullStringMap by column name", func() {
-			var m sqlrun.NullStringMap
-			err := sqlrun.One(GinkgoT().Context(), db, sqlb.Select("name", "size", "NULL AS missing").From("item").Where(sqlb.Eq{"id": "a"}), &m)
+		It("returns the render error without running the query", func() {
+			_, err := sqlrun.One[item](GinkgoT().Context(), db, sqlb.Select())
+			Expect(err).To(MatchError("select statements must have at least one result column"))
+		})
+
+		It("returns an error for a type that is not a struct", func() {
+			_, err := sqlrun.One[string](GinkgoT().Context(), db, sqlb.Select("name").From("item"))
+			Expect(err).To(MatchError(ContainSubstring("not a struct")))
+		})
+	})
+
+	Describe("Map", func() {
+		It("returns the first row by column name", func() {
+			m, err := sqlrun.Map(GinkgoT().Context(), db, sqlb.Select("name", "size", "NULL AS missing").From("item").Where(sqlb.Eq{"id": "a"}))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(m).To(Equal(sqlrun.NullStringMap{
 				"name":    {String: "first", Valid: true},
@@ -69,55 +78,45 @@ var _ = Describe("Runner functions", func() {
 			}))
 		})
 
-		It("returns the render error without running the query", func() {
-			var it item
-			err := sqlrun.One(GinkgoT().Context(), db, sqlb.Select(), &it)
-			Expect(err).To(MatchError("select statements must have at least one result column"))
+		It("returns sql.ErrNoRows when nothing matches", func() {
+			_, err := sqlrun.Map(GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}))
+			Expect(err).To(MatchError(sql.ErrNoRows))
 		})
 	})
 
 	Describe("All", func() {
-		It("scans every row into a slice of structs", func() {
-			var items []item
-			err := sqlrun.All(GinkgoT().Context(), db, sqlb.Select("*").From("item").OrderBy("id"), &items)
+		It("returns every row, keeping the named slice type", func() {
+			type items []item
+			all, err := sqlrun.All[items](GinkgoT().Context(), db, sqlb.Select("*").From("item").OrderBy("id"))
 			Expect(err).ToNot(HaveOccurred())
-			Expect(items).To(Equal([]item{
+			Expect(all).To(Equal(items{
 				{ID: "a", Name: "first", Size: 10, scanned: 1},
 				{ID: "b", Name: "second", Size: 20, scanned: 1},
 			}))
 		})
 
-		It("scans into a slice of pointers", func() {
-			var items []*item
-			err := sqlrun.All(GinkgoT().Context(), db, sqlb.Select("id").From("item").OrderBy("id"), &items)
+		It("returns an empty, non-nil slice when nothing matches", func() {
+			all, err := sqlrun.All[[]item](GinkgoT().Context(), db, sqlb.Select("*").From("item").Where(sqlb.Eq{"id": "z"}))
 			Expect(err).ToNot(HaveOccurred())
-			Expect(items).To(HaveLen(2))
-			Expect(items[1].ID).To(Equal("b"))
-			Expect(items[1].scanned).To(Equal(1))
-		})
-
-		It("leaves an empty, non-nil slice when nothing matches", func() {
-			var items []item
-			err := sqlrun.All(GinkgoT().Context(), db, sqlb.Select("*").From("item").Where(sqlb.Eq{"id": "z"}), &items)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(items).ToNot(BeNil())
-			Expect(items).To(BeEmpty())
-		})
-
-		It("rejects a destination that is not a slice of structs", func() {
-			var names []string
-			Expect(sqlrun.All(GinkgoT().Context(), db, sqlb.Select("name").From("item"), &names)).ToNot(Succeed())
+			Expect(all).ToNot(BeNil())
+			Expect(all).To(BeEmpty())
 		})
 	})
 
 	Describe("Column", func() {
-		It("scans the first column of each row", func() {
-			var names []string
-			err := sqlrun.Column(GinkgoT().Context(), db, sqlb.Select("name", "size").From("item").OrderBy("id"), &names)
+		It("returns the first column of each row", func() {
+			names, err := sqlrun.Column[[]string](GinkgoT().Context(), db, sqlb.Select("name", "size").From("item").OrderBy("id"))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(names).To(Equal([]string{"first", "second"}))
 		})
+
+		It("returns an empty, non-nil slice when nothing matches", func() {
+			names, err := sqlrun.Column[[]string](GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(names).ToNot(BeNil())
+		})
 	})
+
 	Describe("Iter", func() {
 		query := func() *sql.Rows {
 			rows, err := sqlrun.Query(GinkgoT().Context(), db, sqlb.Select("*").From("item").OrderBy("id"))

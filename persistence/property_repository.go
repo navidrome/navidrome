@@ -36,10 +36,9 @@ func (r propertyRepository) Put(ctx context.Context, id string, value string) er
 
 func (r propertyRepository) Get(ctx context.Context, id string) (string, error) {
 	sel := Select("value").From(r.tableName).Where(Eq{"id": id})
-	resp := struct {
+	resp, err := r.queryOne[struct {
 		Value string
-	}{}
-	err := r.queryOne(ctx, sel, &resp)
+	}](ctx, sel)
 	if err != nil {
 		return "", err
 	}

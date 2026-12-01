@@ -2,7 +2,6 @@ package sqlrun
 
 import (
 	"database/sql"
-	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -17,20 +16,6 @@ import (
 // PostScanner is implemented by row structs that finish decoding after their columns are scanned.
 type PostScanner interface {
 	PostScan() error
-}
-
-// ScanStruct scans the current row into dest, a pointer to a struct, then calls its PostScan. Columns
-// match fields by `db` tag name or ColumnName, through embedded structs; others are dropped.
-func ScanStruct(rows *sql.Rows, dest any) error {
-	v := reflect.ValueOf(dest)
-	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
-		return errors.New("sqlrun.ScanStruct: dest must be a pointer to a struct")
-	}
-	cols, err := rows.Columns()
-	if err != nil {
-		return err
-	}
-	return scanInto(rows, v, structFields(v.Elem().Type()).byColumns(cols))
 }
 
 func scanInto(rows *sql.Rows, ptr reflect.Value, fields []*fieldInfo) error {
@@ -103,7 +88,11 @@ func structFields(t reflect.Type) *structInfo {
 		return si.(*structInfo)
 	}
 	si := &structInfo{byColumn: map[string]*fieldInfo{}, writes: map[string]*fieldInfo{}}
-	si.build(t, map[string]*fieldInfo{}, nil, false)
+	if t.Kind() == reflect.Struct {
+		si.build(t, map[string]*fieldInfo{}, nil, false)
+	} else {
+		si.err = fmt.Errorf("sqlrun: %s is not a struct", t)
+	}
 	actual, _ := structInfos.LoadOrStore(t, si)
 	return actual.(*structInfo)
 }

@@ -64,8 +64,7 @@ func (r *pluginRepository) Get(ctx context.Context, id string) (*model.Plugin, e
 		return nil, rest.ErrPermissionDenied
 	}
 	sel := r.newSelect(ctx).Where(Eq{"id": id}).Columns("*")
-	res := model.Plugin{}
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Plugin](ctx, sel)
 	return &res, err
 }
 
@@ -74,8 +73,7 @@ func (r *pluginRepository) GetAll(ctx context.Context, options ...model.QueryOpt
 		return nil, rest.ErrPermissionDenied
 	}
 	sel := r.newSelect(ctx, options...).Columns("*")
-	res := model.Plugins{}
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[model.Plugins](ctx, sel)
 	return res, err
 }
 

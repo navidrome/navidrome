@@ -226,15 +226,13 @@ func (r *baseTagRepository) Count(ctx context.Context, options ...rest.QueryOpti
 
 func (r *baseTagRepository) Read(ctx context.Context, id string) (*model.Tag, error) {
 	query := r.newSelect(ctx).Where(Eq{"id": id})
-	var res model.Tag
-	err := r.queryOne(ctx, query, &res)
+	res, err := r.queryOne[model.Tag](ctx, query)
 	return &res, err
 }
 
 func (r *baseTagRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Tag, error) {
 	query := r.newSelect(ctx, r.parseRestOptions(ctx, options...))
-	var res model.TagList
-	err := r.queryAll(ctx, query, &res)
+	res, err := r.queryAll[model.TagList](ctx, query)
 	return res, err
 }
 

@@ -34,24 +34,19 @@ type failingRow struct{ ID string }
 
 func (*failingRow) PostScan() error { return errors.New("bad row") }
 
-var _ = Describe("ScanStruct", func() {
+func scanOne[T any](db *sql.DB, query sqlb.SQL) (T, error) {
+	return sqlrun.One[T](GinkgoT().Context(), db, sqlb.Expr(query))
+}
+
+var _ = Describe("Row scanning", func() {
 	var db *sql.DB
 	BeforeEach(func() { db = openTestDB() })
 
-	scanOne := func(query sqlb.SQL, dest any) error {
-		rows, err := db.QueryContext(GinkgoT().Context(), string(query))
-		Expect(err).ToNot(HaveOccurred())
-		defer rows.Close()
-		Expect(rows.Next()).To(BeTrue())
-		return sqlrun.ScanStruct(rows, dest)
-	}
-
 	It("maps columns through embedded pointers, db tags and ColumnName, and calls PostScan", func() {
-		var row scanRow
 		_, err := db.ExecContext(GinkgoT().Context(), `CREATE TABLE r (id, name, title, other_col, created_at DATETIME, unknown);
 			INSERT INTO r VALUES ('id1', 'n', 't', 7, '2024-01-02 03:04:05', 'x')`)
 		Expect(err).ToNot(HaveOccurred())
-		err = scanOne(`SELECT * FROM r`, &row)
+		row, err := scanOne[scanRow](db, `SELECT * FROM r`)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(row.ScanInner).ToNot(BeNil())
 		Expect(row.ID).To(Equal("id1"))
@@ -64,24 +59,21 @@ var _ = Describe("ScanStruct", func() {
 	})
 
 	It("does not fill writeonly or ignored fields", func() {
-		var row struct {
+		type secretRow struct {
 			ID      string
 			Secret  string `db:"secret,writeonly"`
 			Ignored string `db:"-"`
 		}
-		Expect(scanOne(`SELECT 'a' AS id, 's' AS secret, 'i' AS ignored, 'i' AS "-"`, &row)).To(Succeed())
+		row, err := scanOne[secretRow](db, `SELECT 'a' AS id, 's' AS secret, 'i' AS ignored, 'i' AS "-"`)
+		Expect(err).ToNot(HaveOccurred())
 		Expect(row.ID).To(Equal("a"))
 		Expect(row.Secret).To(BeEmpty())
 		Expect(row.Ignored).To(BeEmpty())
 	})
 
 	It("returns the PostScan error", func() {
-		Expect(scanOne(`SELECT 'a' AS id`, &failingRow{})).To(MatchError("bad row"))
-	})
-
-	It("rejects a non-struct destination", func() {
-		var s string
-		Expect(scanOne(`SELECT 'a'`, &s)).ToNot(Succeed())
+		_, err := scanOne[failingRow](db, `SELECT 'a' AS id`)
+		Expect(err).To(MatchError("bad row"))
 	})
 })
 

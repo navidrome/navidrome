@@ -77,8 +77,7 @@ DO UPDATE SET {table}_count = excluded.{table}_count;
 
 func (r *tagRepository) GetAll(ctx context.Context, name model.TagName, options ...model.QueryOptions) (model.TagList, error) {
 	sq := r.newSelect(ctx, options...).Where(Eq{"tag.tag_name": name})
-	res := model.TagList{}
-	err := r.queryAll(ctx, sq, &res)
+	res, err := r.queryAll[model.TagList](ctx, sq)
 	return res, err
 }
 

@@ -115,8 +115,7 @@ func (r *playlistTrackRepository) Read(ctx context.Context, id string) (*model.P
 		Join("media_file f on f.id = media_file_id").
 		Where(And{Eq{"playlist_id": r.playlistId}, Eq{"playlist_tracks.id": id}})
 	sel = r.applyLibraryFilter(ctx, sel, "f")
-	var trk dbPlaylistTrack
-	err := r.queryOne(ctx, sel, &trk)
+	trk, err := r.queryOne[dbPlaylistTrack](ctx, sel)
 	return trk.PlaylistTrack, err
 }
 
@@ -130,7 +129,7 @@ func (r *playlistTrackRepository) GetAll(ctx context.Context, options ...model.Q
 
 func (r *playlistTrackRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistTrackCursor, error) {
 	sel := r.playlistRepo.tracksQuery(ctx, r.newSelect(ctx, options...), r.playlistId)
-	cursor, err := queryWithStableResults[dbPlaylistTrack](ctx, r.sqlRepository, sel)
+	cursor, err := r.queryWithStableResults[dbPlaylistTrack](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -161,8 +160,8 @@ func (r *playlistTrackRepository) selectColumn(ctx context.Context, column SQL, 
 		Join("media_file f on f.id = media_file_id").
 		Where(Eq{"playlist_id": r.playlistId})
 	query = r.applyLibraryFilter(ctx, query, "f")
-	var ids []string
-	if err := r.queryAllSlice(ctx, query, &ids); err != nil {
+	ids, err := r.queryAllSlice[[]string](ctx, query)
+	if err != nil {
 		return nil, err
 	}
 	return ids, nil
@@ -181,8 +180,8 @@ func (r *playlistTrackRepository) Add(ctx context.Context, mediaFileIds []string
 
 	// Get next pos (ID) in playlist
 	sq := r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId})
-	var res struct{ Max sql.NullInt32 }
-	if err := r.queryOne(ctx, sq, &res); err != nil {
+	res, err := r.queryOne[struct{ Max sql.NullInt32 }](ctx, sq)
+	if err != nil {
 		return 0, err
 	}
 
@@ -220,8 +219,7 @@ func (r *playlistTrackRepository) Insert(ctx context.Context, mediaFileIds []str
 
 func (r *playlistTrackRepository) addMediaFileIds(ctx context.Context, cond Sqlizer) (int, error) {
 	sq := Select("id").From("media_file").Where(cond).OrderBy("album_artist, album, release_date, disc_number, track_number")
-	var ids []string
-	err := r.queryAllSlice(ctx, sq, &ids)
+	ids, err := r.queryAllSlice[[]string](ctx, sq)
 	if err != nil {
 		log.Error(ctx, "Error getting tracks to add to playlist", err)
 		return 0, err
@@ -275,8 +273,8 @@ func (r *playlistTrackRepository) DeleteAll(ctx context.Context) error {
 // Reorder moves a track from pos to newPos, shifting other tracks accordingly. newPos is clamped
 // to the playlist; a pos outside it is ErrNotFound, since shifting around it would leave a gap.
 func (r *playlistTrackRepository) Reorder(ctx context.Context, pos int, newPos int) error {
-	var res struct{ Max sql.NullInt32 }
-	if err := r.queryOne(ctx, r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId}), &res); err != nil {
+	res, err := r.queryOne[struct{ Max sql.NullInt32 }](ctx, r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId}))
+	if err != nil {
 		return err
 	}
 	last := int(res.Max.Int32)
@@ -290,7 +288,7 @@ func (r *playlistTrackRepository) Reorder(ctx context.Context, pos int, newPos i
 	pid := r.playlistId
 
 	// Step 1: Move the source track out of the way (temporary sentinel value)
-	_, err := r.executeSQL(ctx, Expr(
+	_, err = r.executeSQL(ctx, Expr(
 		`UPDATE playlist_tracks SET id = -999999 WHERE playlist_id = ? AND id = ?`, pid, pos))
 	if err != nil {
 		return err

@@ -159,7 +159,7 @@ func registerFieldWhiteList(name string, instance any) {
 		return
 	}
 	whiteList[name] = map[string]struct{}{}
-	for _, col := range slices.Concat(sqlrun.Columns(instance), sqlrun.Columns(model.Annotations{})) {
+	for _, col := range slices.Concat(sqlrun.ColumnsOf(reflect.Indirect(reflect.ValueOf(instance)).Type()), sqlrun.Columns[model.Annotations]()) {
 		whiteList[name][string(col)] = struct{}{}
 	}
 }

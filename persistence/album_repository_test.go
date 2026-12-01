@@ -24,10 +24,10 @@ import (
 // rawColumn returns a column exactly as stored, bypassing go-sqlite3's decoding of
 // `datetime` columns into time.Time.
 func rawColumn(ctx context.Context, r sqlRepository, id string, column sqlb.SQL) string {
-	var res struct{ Value string }
 	sel := sqlb.Select("cast(" + column + " as text) as value").
 		From(r.tableName).Where(sqlb.Eq{"id": id})
-	ExpectWithOffset(1, r.queryOne(ctx, sel, &res)).To(Succeed())
+	res, err := r.queryOne[struct{ Value string }](ctx, sel)
+	ExpectWithOffset(1, err).ToNot(HaveOccurred())
 	return res.Value
 }
 
@@ -864,13 +864,12 @@ var _ = Describe("AlbumRepository", func() {
 		// Helper to verify album_artists records
 		verifyAlbumArtists := func(albumID string, expected []albumArtistRecord) {
 			GinkgoHelper()
-			var actual []albumArtistRecord
 			sq := sqlb.Select("artist_id", "role", "sub_role").
 				From("album_artists").
 				Where(sqlb.Eq{"album_id": albumID}).
 				OrderBy("role", "artist_id", "sub_role")
 
-			err := albumRepo.queryAll(ctx, sq, &actual)
+			actual, err := albumRepo.queryAll[[]albumArtistRecord](ctx, sq)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(actual).To(Equal(expected))
 		}

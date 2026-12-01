@@ -44,8 +44,7 @@ func NewLibraryRepository(db sqlrun.Runner) model.LibraryRepository {
 
 func (r *libraryRepository) Get(ctx context.Context, id int) (*model.Library, error) {
 	sq := r.newSelect(ctx).Columns("*").Where(Eq{"id": id})
-	var res model.Library
-	err := r.queryOne(ctx, sq, &res)
+	res, err := r.queryOne[model.Library](ctx, sq)
 	return &res, err
 }
 
@@ -85,8 +84,8 @@ func (r *libraryRepository) insert(ctx context.Context, l *model.Library) error 
 	if err != nil {
 		return err
 	}
-	var res struct{ ID int }
-	if err := r.queryOne(ctx, Insert(r.tableName).SetMap(values).Suffix("RETURNING id"), &res); err != nil {
+	res, err := r.queryOne[struct{ ID int }](ctx, Insert(r.tableName).SetMap(values).Suffix("RETURNING id"))
+	if err != nil {
 		return err
 	}
 	l.ID = res.ID
@@ -166,8 +165,7 @@ func (r *libraryRepository) StoreMusicFolder(ctx context.Context) error {
 	if needsUpdate, err := r.exists(ctx, changed); err != nil || !needsUpdate {
 		return err
 	}
-	var owner model.Library
-	err := r.queryOne(ctx, r.newSelect(ctx).Columns("id", "name").Where(Eq{"path": folder}), &owner)
+	owner, err := r.queryOne[model.Library](ctx, r.newSelect(ctx).Columns("id", "name").Where(Eq{"path": folder}))
 	switch {
 	case err == nil:
 		defaultLib, err := r.Get(ctx, model.DefaultLibraryID)
@@ -241,36 +239,44 @@ func (r *libraryRepository) RefreshStats(ctx context.Context, id int) error {
 	var durationRes struct{ Sum float64 }
 
 	err := run.Parallel(
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("media_file").Where(Eq{"library_id": id, "missing": false}), &songsRes)
+		func() (err error) {
+			songsRes, err = r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From("media_file").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("album").Where(Eq{"library_id": id, "missing": false}), &albumsRes)
+		func() (err error) {
+			albumsRes, err = r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From("album").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("library_artist la").
+		func() (err error) {
+			artistsRes, err = r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From("library_artist la").
 				Join("artist a on la.artist_id = a.id").
-				Where(Eq{"la.library_id": id, "a.missing": false}), &artistsRes)
+				Where(Eq{"la.library_id": id, "a.missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("folder").
+		func() (err error) {
+			foldersRes, err = r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From("folder").
 				Where(And{
 					Eq{"library_id": id, "missing": false},
 					Gt{"num_audio_files": 0},
-				}), &foldersRes)
+				}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count").
-				From("folder").Where(Eq{"library_id": id, "missing": false}), &filesRes)
+		func() (err error) {
+			filesRes, err = r.queryOne[struct{ Count int64 }](ctx, Select("ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count").
+				From("folder").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("count(*) as count").From("media_file").Where(Eq{"library_id": id, "missing": true}), &missingRes)
+		func() (err error) {
+			missingRes, err = r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From("media_file").Where(Eq{"library_id": id, "missing": true}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("ifnull(sum(size),0) as sum").From("album").Where(Eq{"library_id": id, "missing": false}), &sizeRes)
+		func() (err error) {
+			sizeRes, err = r.queryOne[struct{ Sum int64 }](ctx, Select("ifnull(sum(size),0) as sum").From("album").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
-		func() error {
-			return r.queryOne(ctx, Select("ifnull(sum(duration),0) as sum").From("album").Where(Eq{"library_id": id, "missing": false}), &durationRes)
+		func() (err error) {
+			durationRes, err = r.queryOne[struct{ Sum float64 }](ctx, Select("ifnull(sum(duration),0) as sum").From("album").Where(Eq{"library_id": id, "missing": false}))
+			return err
 		},
 	)()
 	if err != nil {
@@ -324,8 +330,7 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 
 func (r *libraryRepository) GetAll(ctx context.Context, ops ...model.QueryOptions) (model.Libraries, error) {
 	sq := r.newSelect(ctx, ops...).Columns("*")
-	res := model.Libraries{}
-	err := r.queryAll(ctx, sq, &res)
+	res, err := r.queryAll[model.Libraries](ctx, sq)
 	return res, err
 }
 
@@ -343,8 +348,7 @@ func (r *libraryRepository) GetUsersWithLibraryAccess(ctx context.Context, libra
 		Where(Eq{"ul.library_id": libraryID}).
 		OrderBy("u.name")
 
-	var res model.Users
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[model.Users](ctx, sel)
 	return res, err
 }
 

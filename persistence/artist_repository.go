@@ -227,8 +227,7 @@ func (r *artistRepository) Exists(ctx context.Context, id string) (bool, error) 
 	query := r.newSelect(ctx).Columns("count(distinct artist.id) as exist").Where(Eq{"artist.id": id})
 	query = r.applyLibraryFilterToArtistQuery(ctx, query)
 
-	var res struct{ Exist int64 }
-	err := r.queryOne(ctx, query, &res)
+	res, err := r.queryOne[struct{ Exist int64 }](ctx, query)
 	return res.Exist > 0, err
 }
 
@@ -250,8 +249,8 @@ func (r *artistRepository) UpdateExternalInfo(ctx context.Context, a *model.Arti
 
 func (r *artistRepository) Get(ctx context.Context, id string) (*model.Artist, error) {
 	sel := r.selectArtist(ctx).Where(Eq{"artist.id": id})
-	var dba dbArtists
-	if err := r.queryAll(ctx, sel, &dba); err != nil {
+	dba, err := r.queryAll[dbArtists](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	if len(dba) == 0 {
@@ -264,8 +263,7 @@ func (r *artistRepository) Get(ctx context.Context, id string) (*model.Artist, e
 
 func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Artists, error) {
 	sel := r.selectArtist(ctx, options...)
-	var dba dbArtists
-	err := r.queryAll(ctx, sel, &dba)
+	dba, err := r.queryAll[dbArtists](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -281,8 +279,7 @@ func (r *artistRepository) getAllIDs(ctx context.Context, options ...model.Query
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "artist.id")
 	}
-	ids := []string{}
-	err := r.queryAllSlice(ctx, sq, &ids)
+	ids, err := r.queryAllSlice[[]string](ctx, sq)
 	return ids, err
 }
 
@@ -370,8 +367,8 @@ func (r *artistRepository) purgeEmpty(ctx context.Context) error {
 	sel := Select("uploaded_image").From(r.tableName).
 		Where(orphanFilter).
 		Where(Expr("uploaded_image != ''"))
-	var imageFiles []string
-	if err := r.queryAllSlice(ctx, sel, &imageFiles); err != nil && !errors.Is(err, model.ErrNotFound) {
+	imageFiles, err := r.queryAllSlice[[]string](ctx, sel)
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return fmt.Errorf("collecting artist images for cleanup: %w", err)
 	}
 
@@ -463,10 +460,11 @@ on conflict (user_id, item_id, item_type) do update
 // This method now calculates per-library statistics and stores them in the library_artist junction table.
 func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (int64, error) {
 	var allTouchedArtistIDs []string
+	var err error
 	if allArtists {
 		// Refresh stats for all artists
 		sq := Select("DISTINCT id").From("artist").Where(NotEq{"id": ""})
-		if err := r.queryAllSlice(ctx, sq, &allTouchedArtistIDs); err != nil {
+		if allTouchedArtistIDs, err = r.queryAllSlice[[]string](ctx, sq); err != nil {
 			return 0, fmt.Errorf("fetching all artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing all artists.", "count", len(allTouchedArtistIDs))
@@ -474,7 +472,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		// Only refresh artists with updated timestamps
 		sq := Select("DISTINCT id").From("artist").
 			Where(Expr("updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)"))
-		if err := r.queryAllSlice(ctx, sq, &allTouchedArtistIDs); err != nil {
+		if allTouchedArtistIDs, err = r.queryAllSlice[[]string](ctx, sq); err != nil {
 			return 0, fmt.Errorf("fetching touched artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing touched artists.", "count", len(allTouchedArtistIDs))
@@ -639,8 +637,7 @@ func (r *artistRepository) Search(ctx context.Context, q string, options ...mode
 		// so stats and the LIKE ranking cover only the scoped libraries.
 		sq = sq.Where(artistLibraryIdFilter("library_id", scope))
 	}
-	var res dbArtists
-	err := r.doSearch(ctx, sq, q, &res, r.searchCfg(scope), opts)
+	res, err := r.doSearch[dbArtists](ctx, sq, q, r.searchCfg(scope), opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching artist %q: %w", q, err)
 	}

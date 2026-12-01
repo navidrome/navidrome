@@ -55,8 +55,7 @@ func (r *playerRepository) selectPlayer(ctx context.Context, options ...model.Qu
 
 func (r *playerRepository) Get(ctx context.Context, id string) (*model.Player, error) {
 	sel := r.selectPlayer(ctx).Where(Eq{"player.id": id})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
@@ -66,8 +65,7 @@ func (r *playerRepository) FindMatch(ctx context.Context, userId, client, userAg
 		Eq{"user_agent": userAgent},
 		Eq{"user_id": userId},
 	})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
@@ -82,11 +80,10 @@ func (r *playerRepository) CountByClient(ctx context.Context, options ...model.Q
 			"case when client = 'NavidromeUI' then name else client end as player",
 			"count(*) as count",
 		).GroupBy("client")
-	var res []struct {
+	res, err := r.queryAll[[]struct {
 		Player string
 		Count  int64
-	}
-	err := r.queryAll(ctx, sel, &res)
+	}](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -107,15 +104,13 @@ func (r *playerRepository) Count(ctx context.Context, options ...rest.QueryOptio
 
 func (r *playerRepository) Read(ctx context.Context, id string) (*model.Player, error) {
 	sel := r.newRestSelect(ctx).Where(Eq{"player.id": id})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
 func (r *playerRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Player, error) {
 	sel := r.newRestSelect(ctx, r.parseRestOptions(ctx, options...))
-	res := model.Players{}
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[model.Players](ctx, sel)
 	return res, err
 }
 
@@ -202,8 +197,8 @@ func hashAPIKey(key string) string {
 
 func (r *playerRepository) FindByAPIKey(ctx context.Context, key string) (*model.Player, error) {
 	sel := r.selectPlayer(ctx).Where(Eq{"player.api_key_hash": hashAPIKey(key)})
-	var res model.Player
-	if err := r.queryOne(ctx, sel, &res); err != nil {
+	res, err := r.queryOne[model.Player](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil

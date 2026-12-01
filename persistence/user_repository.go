@@ -95,8 +95,7 @@ func (r *userRepository) CountAll(ctx context.Context, qo ...model.QueryOptions)
 
 func (r *userRepository) Get(ctx context.Context, id string) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx).Where(Eq{"user.id": id})
-	var res dbUser
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[dbUser](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -105,8 +104,7 @@ func (r *userRepository) Get(ctx context.Context, id string) (*model.User, error
 
 func (r *userRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Users, error) {
 	sel := r.selectUserWithLibraries(ctx, options...)
-	var res dbUsers
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[dbUsers](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +120,7 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 		_ = r.encryptPassword(ctx, u)
 		ctx = log.WithSecrets(ctx, u.NewPassword)
 	}
-	values, err := sqlrun.Values(*u)
+	values, err := sqlrun.Values(u)
 	if err != nil {
 		return fmt.Errorf("error converting user to SQL args: %w", err)
 	}
@@ -134,8 +132,8 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 	var epoch int
 	if u.NewPassword != "" {
 		var res struct{ TokenEpoch int }
-		err = r.queryOne(ctx, update.Set("token_epoch", Expr("token_epoch + 1")).
-			Suffix("RETURNING token_epoch"), &res)
+		res, err = r.queryOne[struct{ TokenEpoch int }](ctx, update.Set("token_epoch", Expr("token_epoch + 1")).
+			Suffix("RETURNING token_epoch"))
 		switch {
 		case errors.Is(err, model.ErrNotFound):
 			isNewUser = true
@@ -191,8 +189,7 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 
 func (r *userRepository) FindFirstAdmin(ctx context.Context) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx, model.QueryOptions{Sort: "updated_at", Max: 1}).Where(Eq{"user.is_admin": true})
-	var usr dbUser
-	err := r.queryOne(ctx, sel, &usr)
+	usr, err := r.queryOne[dbUser](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -201,8 +198,7 @@ func (r *userRepository) FindFirstAdmin(ctx context.Context) (*model.User, error
 
 func (r *userRepository) FindByUsername(ctx context.Context, username string) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx).Where(Expr("user.user_name = ? COLLATE NOCASE", username))
-	var usr dbUser
-	err := r.queryOne(ctx, sel, &usr)
+	usr, err := r.queryOne[dbUser](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -422,8 +418,7 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 	// if not, try to re-encrypt all current passwords with new encryption key,
 	// assuming they were encrypted with the DefaultEncryptionKey
 	sql := r.newSelect(ctx).Columns("id", "user_name", "password")
-	users := model.Users{}
-	err = r.queryAll(ctx, sql, &users)
+	users, err := r.queryAll[model.Users](ctx, sql)
 	if err != nil {
 		log.Error("Could not encrypt all passwords", err)
 		return err
@@ -498,8 +493,7 @@ func (r *userRepository) GetUserLibraries(ctx context.Context, userID string) (m
 		}).
 		OrderBy("library.name")
 
-	var res model.Libraries
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[model.Libraries](ctx, sel)
 	return res, err
 }
 

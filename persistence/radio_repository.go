@@ -58,8 +58,7 @@ func (r *radioRepository) Delete(ctx context.Context, ids ...string) error {
 
 func (r *radioRepository) Get(ctx context.Context, id string) (*model.Radio, error) {
 	sel := r.newSelect(ctx).Where(Eq{"id": id}).Columns("*")
-	res := model.Radio{}
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Radio](ctx, sel)
 	if err != nil {
 		return &res, err
 	}
@@ -70,8 +69,7 @@ func (r *radioRepository) Get(ctx context.Context, id string) (*model.Radio, err
 
 func (r *radioRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Radios, error) {
 	sel := r.newSelect(ctx, options...).Columns("*")
-	res := model.Radios{}
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[model.Radios](ctx, sel)
 	if err != nil {
 		return res, err
 	}

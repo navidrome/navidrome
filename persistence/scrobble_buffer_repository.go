@@ -44,8 +44,7 @@ func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) 
 		}).
 		GroupBy("user_id").
 		OrderBy("count(*)")
-	var userIds []string
-	err := r.queryAllSlice(ctx, sql, &userIds)
+	userIds, err := r.queryAllSlice[[]string](ctx, sql)
 	return userIds, err
 }
 
@@ -73,8 +72,7 @@ func (r *scrobbleBufferRepository) Next(ctx context.Context, service string, use
 		}).
 		OrderBy("play_time", "s.rowid").Limit(1)
 
-	var res dbScrobbleBuffer
-	err := r.queryOne(ctx, sql, &res)
+	res, err := r.queryOne[dbScrobbleBuffer](ctx, sql)
 	if errors.Is(err, model.ErrNotFound) {
 		return nil, nil
 	}

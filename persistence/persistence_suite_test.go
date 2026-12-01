@@ -330,9 +330,8 @@ func GetDB() *sql.DB {
 // storedRows reads playlist_tracks without joining media_file, so it also shows rows pointing to no track.
 func storedRows(playlistID string) []string {
 	GinkgoHelper()
-	var rows []string
-	Expect(sqlrun.Column(GinkgoT().Context(), GetDB(), sqlb.Expr("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY id", playlistID),
-		&rows)).To(Succeed())
+	rows, err := sqlrun.Column[[]string](GinkgoT().Context(), GetDB(), sqlb.Expr("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY id", playlistID))
+	Expect(err).ToNot(HaveOccurred())
 	return rows
 }
 

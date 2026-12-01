@@ -223,9 +223,9 @@ var _ = Describe("ArtistRepository", func() {
 				// An admin sees every library, so only the membership check can narrow here. The request
 				// has as many entries as there are libraries but misses the first one.
 				_, _, _ = restrictedFixture("dupscope")
-				var allLibs []int
-				Expect(NewLibraryRepository(GetDB()).(*libraryRepository).
-					queryAllSlice(ctx, sqlb.Select("id").From("library"), &allLibs)).To(Succeed())
+				allLibs, err := NewLibraryRepository(GetDB()).(*libraryRepository).
+					queryAllSlice[[]int](ctx, sqlb.Select("id").From("library"))
+				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allLibs)).To(BeNumerically(">", 1))
 				req := append(slices.Clone(allLibs[1:]), allLibs[1])
 				admin := model.User{ID: "a", IsAdmin: true}
@@ -234,9 +234,9 @@ var _ = Describe("ArtistRepository", func() {
 
 			It("still narrows when the request covers all the user's libraries but not every library", func() {
 				_, _, _ = restrictedFixture("coverscope")
-				var allLibs []int
-				Expect(NewLibraryRepository(GetDB()).(*libraryRepository).
-					queryAllSlice(ctx, sqlb.Select("id").From("library"), &allLibs)).To(Succeed())
+				allLibs, err := NewLibraryRepository(GetDB()).(*libraryRepository).
+					queryAllSlice[[]int](ctx, sqlb.Select("id").From("library"))
+				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allLibs)).To(BeNumerically(">", 1))
 				granted := allLibs[1:]
 				user := model.User{ID: "c", Libraries: slice.Map(granted, func(id int) model.Library { return model.Library{ID: id} })}
@@ -262,9 +262,9 @@ var _ = Describe("ArtistRepository", func() {
 			It("returns nil (fast-path) for an admin requesting all existing libraries", func() {
 				// Admins see every library, so the visible set is the whole library table — derive
 				// it from the DB rather than assuming a count.
-				var allLibs []int
-				Expect(NewLibraryRepository(GetDB()).(*libraryRepository).
-					queryAllSlice(ctx, sqlb.Select("id").From("library"), &allLibs)).To(Succeed())
+				allLibs, err := NewLibraryRepository(GetDB()).(*libraryRepository).
+					queryAllSlice[[]int](ctx, sqlb.Select("id").From("library"))
+				Expect(err).ToNot(HaveOccurred())
 				admin := model.User{ID: "a", IsAdmin: true}
 				Expect(scope(admin, sqlb.Eq{"library_id": allLibs})).To(BeNil())
 				Expect(scope(admin, nil)).To(BeNil())
@@ -1390,8 +1390,7 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(repo.purgeEmpty(ctx)).To(Succeed())
 
 			// Artist should still exist (check directly, bypassing library filter)
-			var ids []string
-			err = repo.queryAllSlice(ctx, sqlb.Select("id").From("artist").Where(sqlb.Eq{"id": "kept-artist"}), &ids)
+			ids, err := repo.queryAllSlice[[]string](ctx, sqlb.Select("id").From("artist").Where(sqlb.Eq{"id": "kept-artist"}))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ids).To(HaveLen(1))
 
@@ -1405,8 +1404,8 @@ var _ = Describe("ArtistRepository", func() {
 		var repo *artistRepository
 
 		missing := func(id string) bool {
-			var vals []bool
-			Expect(repo.queryAllSlice(ctx, sqlb.Select("missing").From("artist").Where(sqlb.Eq{"id": id}), &vals)).To(Succeed())
+			vals, err := repo.queryAllSlice[[]bool](ctx, sqlb.Select("missing").From("artist").Where(sqlb.Eq{"id": id}))
+			Expect(err).ToNot(HaveOccurred())
 			Expect(vals).To(HaveLen(1))
 			return vals[0]
 		}
@@ -1435,10 +1434,10 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(missing(emptyArtist.ID)).To(BeTrue())
-			var orphanIDs []string
-			Expect(repo.queryAllSlice(ctx, sqlb.Select("id").From("artist").
+			orphanIDs, err := repo.queryAllSlice[[]string](ctx, sqlb.Select("id").From("artist").
 				Where(sqlb.Expr("missing = false")).
-				Where(sqlb.Expr("id not in (select artist_id from library_artist)")), &orphanIDs)).To(Succeed())
+				Where(sqlb.Expr("id not in (select artist_id from library_artist)")))
+			Expect(err).ToNot(HaveOccurred())
 			Expect(orphanIDs).ToNot(ContainElement(emptyArtist.ID))
 		})
 

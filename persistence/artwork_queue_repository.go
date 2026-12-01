@@ -32,9 +32,8 @@ func NewArtworkQueueRepository(db sqlrun.Runner) model.ArtworkQueueRepository {
 }
 
 func (r *artworkQueueRepository) Get(ctx context.Context, kind model.Kind, id, imageType string) (*model.ArtworkQueueItem, error) {
-	var res model.ArtworkQueueItem
-	err := r.queryOne(ctx, Select("*").From(r.tableName).
-		Where(Eq{"item_kind": kind.Prefix(), "item_id": id, "image_type": imageType}), &res)
+	res, err := r.queryOne[model.ArtworkQueueItem](ctx, Select("*").From(r.tableName).
+		Where(Eq{"item_kind": kind.Prefix(), "item_id": id, "image_type": imageType}))
 	if err != nil {
 		return nil, err
 	}
@@ -136,16 +135,14 @@ func artworkSourceFilter(kind model.Kind, sources []string) Sqlizer {
 }
 
 func (r *artworkQueueRepository) CountBySource(ctx context.Context, kind model.Kind, sources []string) (int64, error) {
-	var res struct{ Count int64 }
-	err := r.queryOne(ctx, Select("count(*) as count").From(itemArtworkTable).
-		Where(artworkSourceFilter(kind, sources)), &res)
+	res, err := r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From(itemArtworkTable).
+		Where(artworkSourceFilter(kind, sources)))
 	return res.Count, err
 }
 
 func (r *artworkQueueRepository) SourcesInUse(ctx context.Context, kind model.Kind) ([]string, error) {
-	var res []struct{ Source string }
-	err := r.queryAll(ctx, Select("distinct source").From(itemArtworkTable).
-		Where(Eq{"item_kind": kind.Prefix()}), &res)
+	res, err := r.queryAll[[]struct{ Source string }](ctx, Select("distinct source").From(itemArtworkTable).
+		Where(Eq{"item_kind": kind.Prefix()}))
 	if err != nil {
 		return nil, err
 	}
@@ -185,8 +182,7 @@ func (r *artworkQueueRepository) DequeueBatch(ctx context.Context, n int, kinds 
 	if len(kinds) > 0 {
 		sel = sel.Where(Eq{"item_kind": kinds})
 	}
-	var res []model.ArtworkQueueItem
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[[]model.ArtworkQueueItem](ctx, sel)
 	return res, err
 }
 
@@ -228,8 +224,7 @@ func (r *artworkQueueRepository) CountQueued(ctx context.Context, kinds []model.
 	if f := artworkQueueFilter(kinds, priorities); len(f) > 0 {
 		sel = sel.Where(f)
 	}
-	var res []model.ArtworkQueueStat
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[[]model.ArtworkQueueStat](ctx, sel)
 	return res, err
 }
 
@@ -242,8 +237,7 @@ func (r *artworkQueueRepository) PurgeQueued(ctx context.Context, kinds []model.
 }
 
 func (r *artworkQueueRepository) Count(ctx context.Context) (int64, error) {
-	var res struct{ Count int64 }
-	err := r.queryOne(ctx, Select("count(*) as count").From(r.tableName), &res)
+	res, err := r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From(r.tableName))
 	return res.Count, err
 }
 

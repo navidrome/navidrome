@@ -1356,11 +1356,10 @@ var _ = Describe("MediaRepository", func() {
 
 			// Also verify via raw SQL that the columns are truly NULL (not 0)
 			db := GetDB()
-			var row struct {
+			row, err := sqlrun.One[struct {
 				BPM      *int `db:"bpm"`
 				BitDepth *int `db:"bit_depth"`
-			}
-			err = sqlrun.One(ctx, db, sqlb.Expr("SELECT bpm, bit_depth FROM media_file WHERE id=?", newID), &row)
+			}](ctx, db, sqlb.Expr("SELECT bpm, bit_depth FROM media_file WHERE id=?", newID))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(row.BPM).To(BeNil(), "bpm should be stored as NULL in the database")
 			Expect(row.BitDepth).To(BeNil(), "bit_depth should be stored as NULL in the database")

@@ -45,8 +45,7 @@ func (r *shareRepository) Exists(ctx context.Context, id string) (bool, error) {
 
 func (r *shareRepository) Get(ctx context.Context, id string) (*model.Share, error) {
 	sel := r.selectShare(ctx).Where(Eq{"share.id": id})
-	var res model.Share
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Share](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -56,8 +55,7 @@ func (r *shareRepository) Get(ctx context.Context, id string) (*model.Share, err
 
 func (r *shareRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Shares, error) {
 	sq := r.selectShare(ctx, options...)
-	res := model.Shares{}
-	err := r.queryAll(ctx, sq, &res)
+	res, err := r.queryAll[model.Shares](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
@@ -189,15 +187,13 @@ func (r *shareRepository) Count(ctx context.Context, options ...rest.QueryOption
 
 func (r *shareRepository) Read(ctx context.Context, id string) (*model.Share, error) {
 	sel := r.selectShare(ctx).Where(Eq{"share.id": id})
-	var res model.Share
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Share](ctx, sel)
 	return &res, err
 }
 
 func (r *shareRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Share, error) {
 	sq := r.selectShare(ctx, r.parseRestOptions(ctx, options...))
-	res := model.Shares{}
-	err := r.queryAll(ctx, sq, &res)
+	res, err := r.queryAll[model.Shares](ctx, sq)
 	return res, err
 }
 

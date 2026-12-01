@@ -40,10 +40,9 @@ var _ = Describe("item genre tag indexes", func() {
 	})
 
 	tagIDsFor := func(table, col sqlb.SQL, id string) []string {
-		var rows []struct {
+		rows, err := sqlrun.All[[]struct {
 			TagID string `db:"tag_id"`
-		}
-		err := sqlrun.All(ctx, conn, sqlb.Expr("SELECT tag_id FROM "+table+" WHERE "+col+"=?", id), &rows)
+		}](ctx, conn, sqlb.Expr("SELECT tag_id FROM "+table+" WHERE "+col+"=?", id))
 		Expect(err).ToNot(HaveOccurred())
 		ids := make([]string, len(rows))
 		for i, r := range rows {

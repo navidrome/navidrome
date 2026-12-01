@@ -36,7 +36,7 @@ func (r *grantRepository) Put(ctx context.Context, g *model.Grant) error {
 		t := g.LastUsedAt.UTC()
 		g.LastUsedAt = &t
 	}
-	values, err := sqlrun.Values(*g)
+	values, err := sqlrun.Values(g)
 	if err != nil {
 		return err
 	}
@@ -53,8 +53,8 @@ func (r *grantRepository) FindBySecretHash(ctx context.Context, hash string) (*m
 }
 
 func (r *grantRepository) findOne(ctx context.Context, cond Sqlizer) (*model.Grant, error) {
-	var g model.Grant
-	if err := r.queryOne(ctx, r.newSelect(ctx).Columns("*").Where(cond), &g); err != nil {
+	g, err := r.queryOne[model.Grant](ctx, r.newSelect(ctx).Columns("*").Where(cond))
+	if err != nil {
 		return nil, err
 	}
 	return &g, nil
@@ -68,8 +68,7 @@ func (r *grantRepository) GetAllForUser(ctx context.Context, userID string, epoc
 	sel := r.newSelect(ctx).Columns("*").Where(activeForUser(userID, epoch, idleSince)).
 		OrderBy("last_used_at IS NULL", "last_used_at desc", "created_at desc", "id").
 		Offset(uint64(offset)).Limit(uint64(limit))
-	var res model.Grants
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[model.Grants](ctx, sel)
 	return res, err
 }
 
