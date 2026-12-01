@@ -145,23 +145,6 @@ func Init(ctx context.Context) func() {
 	}
 }
 
-// ErrorCodes reports the SQLite result code and extended result code carried by err.
-// The extended code is what distinguishes errors that share a message: "database is locked"
-// is both SQLITE_BUSY, which busy_timeout retries, and SQLITE_BUSY_SNAPSHOT, which it never can.
-func ErrorCodes(err error) (code, extended int, ok bool) {
-	var se sqlite3.Error
-	if !errors.As(err, &se) {
-		return 0, 0, false
-	}
-	return int(se.Code), int(se.ExtendedCode), true
-}
-
-// IsBusy reports whether err is SQLITE_BUSY, including BUSY_SNAPSHOT, which only a new transaction clears.
-func IsBusy(err error) bool {
-	code, _, ok := ErrorCodes(err)
-	return ok && code == int(sqlite3.ErrBusy)
-}
-
 type statusLogger struct{ numPending int }
 
 func (*statusLogger) Fatalf(format string, v ...any) { log.Fatal(fmt.Sprintf(format, v...)) }

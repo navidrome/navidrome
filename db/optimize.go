@@ -11,6 +11,7 @@ import (
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 )
 
@@ -200,24 +201,18 @@ func analyzeTargets(ctx context.Context, db *sql.DB) ([]string, error) {
 }
 
 func recordAnalyzeSuccess(ctx context.Context, db *sql.DB, now time.Time) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("recording ANALYZE time: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err = putProperty(ctx, tx, consts.LastDBAnalyzeAtKey, now.UTC().Format(time.RFC3339Nano)); err != nil {
-		return fmt.Errorf("recording ANALYZE time: %w", err)
-	}
-	if err = putProperty(ctx, tx, consts.DBAnalyzePendingKey, "0"); err != nil {
-		return fmt.Errorf("clearing pending ANALYZE: %w", err)
-	}
-	if err = putProperty(ctx, tx, consts.DBAnalyzeFailureCountKey, "0"); err != nil {
-		return fmt.Errorf("clearing ANALYZE failure count: %w", err)
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("recording ANALYZE state: %w", err)
-	}
-	return nil
+	return sqlrun.InTx(ctx, db, func(tx sqlrun.Runner) error {
+		if err := putProperty(ctx, tx, consts.LastDBAnalyzeAtKey, now.UTC().Format(time.RFC3339Nano)); err != nil {
+			return fmt.Errorf("recording ANALYZE time: %w", err)
+		}
+		if err := putProperty(ctx, tx, consts.DBAnalyzePendingKey, "0"); err != nil {
+			return fmt.Errorf("clearing pending ANALYZE: %w", err)
+		}
+		if err := putProperty(ctx, tx, consts.DBAnalyzeFailureCountKey, "0"); err != nil {
+			return fmt.Errorf("clearing ANALYZE failure count: %w", err)
+		}
+		return nil
+	})
 }
 
 func recordAnalyzeError(ctx context.Context, db *sql.DB, now time.Time, analyzeErr error) error {
@@ -228,50 +223,34 @@ func recordAnalyzeError(ctx context.Context, db *sql.DB, now time.Time, analyzeE
 }
 
 func recordAnalyzeFailure(ctx context.Context, db *sql.DB, now time.Time) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	value, found, err := getProperty(ctx, tx, consts.DBAnalyzeFailureCountKey)
-	if err != nil {
-		return err
-	}
-	failures := 0
-	if found {
-		failures, _ = strconv.Atoi(value)
-		failures = max(failures, 0)
-	}
-	if err = putProperty(ctx, tx, consts.DBAnalyzePendingKey, "1"); err != nil {
-		return err
-	}
-	if err = putProperty(ctx, tx, consts.DBAnalyzeFailureCountKey, strconv.Itoa(failures+1)); err != nil {
-		return err
-	}
-	if err = putProperty(ctx, tx, consts.LastDBAnalyzeAttemptAtKey, now.UTC().Format(time.RFC3339Nano)); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return sqlrun.InTx(ctx, db, func(tx sqlrun.Runner) error {
+		value, found, err := getProperty(ctx, tx, consts.DBAnalyzeFailureCountKey)
+		if err != nil {
+			return err
+		}
+		failures := 0
+		if found {
+			failures, _ = strconv.Atoi(value)
+			failures = max(failures, 0)
+		}
+		if err := putProperty(ctx, tx, consts.DBAnalyzePendingKey, "1"); err != nil {
+			return err
+		}
+		if err := putProperty(ctx, tx, consts.DBAnalyzeFailureCountKey, strconv.Itoa(failures+1)); err != nil {
+			return err
+		}
+		return putProperty(ctx, tx, consts.LastDBAnalyzeAttemptAtKey, now.UTC().Format(time.RFC3339Nano))
+	})
 }
 
-type sqlExecer interface {
-	ExecContext(context.Context, string, ...any) (sql.Result, error)
-}
-
-type sqlQueryer interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func putProperty(ctx context.Context, db sqlExecer, key, value string) error {
-	_, err := db.ExecContext(ctx, `insert into property(id, value) values(?, ?)
-		on conflict(id) do update set value=excluded.value`, key, value)
+func putProperty(ctx context.Context, db sqlrun.Runner, key, value string) error {
+	_, err := sqlrun.Exec(ctx, db, sqlb.Expr(`insert into property(id, value) values(?, ?)
+		on conflict(id) do update set value=excluded.value`, key, value))
 	return err
 }
 
-func getProperty(ctx context.Context, db sqlQueryer, key string) (string, bool, error) {
-	var value string
-	err := db.QueryRowContext(ctx, "select value from property where id=?", key).Scan(&value)
+func getProperty(ctx context.Context, db sqlrun.Runner, key string) (string, bool, error) {
+	value, err := sqlrun.Value[string](ctx, db, sqlb.Expr("select value from property where id=?", key))
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -69,7 +70,7 @@ var _ = Describe("SQLStore", func() {
 		It("reruns a busy transaction from a clean rollback", func() {
 			var attempts []bool
 			err := ds.WithTxRetry(ctx, func(ctx context.Context, tx model.DataStore) error {
-				attempts = append(attempts, hasBusyRetry(ctx))
+				attempts = append(attempts, sqlrun.BusyRetry(ctx))
 				Expect(tx.Property().Put(ctx, "retry-key", "attempt")).To(Succeed())
 				if len(attempts) < 3 {
 					return busy
@@ -84,10 +85,10 @@ var _ = Describe("SQLStore", func() {
 		It("gives up after the last retry, which is not marked as retried", func() {
 			var attempts []bool
 			err := ds.WithTxRetry(ctx, func(ctx context.Context, _ model.DataStore) error {
-				attempts = append(attempts, hasBusyRetry(ctx))
+				attempts = append(attempts, sqlrun.BusyRetry(ctx))
 				return busy
 			})
-			Expect(db.IsBusy(err)).To(BeTrue())
+			Expect(sqlrun.IsBusy(err)).To(BeTrue())
 			Expect(attempts).To(Equal([]bool{true, true, true, false}))
 		})
 
@@ -109,7 +110,7 @@ var _ = Describe("SQLStore", func() {
 					return busy
 				})
 			})
-			Expect(db.IsBusy(err)).To(BeTrue())
+			Expect(sqlrun.IsBusy(err)).To(BeTrue())
 			Expect(calls).To(Equal(1))
 		})
 

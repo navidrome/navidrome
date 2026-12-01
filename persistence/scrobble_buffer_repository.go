@@ -44,7 +44,7 @@ func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) 
 		}).
 		GroupBy("user_id").
 		OrderBy("count(*)")
-	return r.queryColumn[string](ctx, sql)
+	return sqlrun.Column[string](ctx, r.db, sql)
 }
 
 func (r *scrobbleBufferRepository) Enqueue(ctx context.Context, service, userId, mediaFileId string, playTime time.Time) error {

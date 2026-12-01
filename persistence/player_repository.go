@@ -3,7 +3,6 @@ package persistence
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"regexp"
 	"strings"
@@ -165,21 +164,12 @@ func (r *playerRepository) Update(ctx context.Context, id string, entity model.P
 		return r.updateOwned(ctx, id, t, cols...)
 	}
 	// The key and the other columns are two writes; commit both or neither
-	return r.inTx(ctx, func(tx *playerRepository) error {
+	return sqlrun.InTx(context.WithoutCancel(ctx), r.db, func(db sqlrun.Runner) error {
+		tx := NewPlayerRepository(db).(*playerRepository)
 		if err := tx.SetAPIKey(ctx, id, *t.APIKey); err != nil {
 			return err
 		}
 		return tx.updateOwned(ctx, id, t, cols...)
-	})
-}
-
-func (r *playerRepository) inTx(ctx context.Context, block func(tx *playerRepository) error) error {
-	conn, ok := r.db.(*sql.DB)
-	if !ok {
-		return block(r) // already inside a transaction
-	}
-	return runInTx(ctx, conn, func(tx *sql.Tx) error {
-		return block(NewPlayerRepository(tx).(*playerRepository))
 	})
 }
 

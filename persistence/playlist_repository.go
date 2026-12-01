@@ -216,7 +216,7 @@ func (r *playlistRepository) getAllIDs(ctx context.Context, options ...model.Que
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "playlist.id")
 	}
-	return r.queryColumn[string](ctx, sq)
+	return sqlrun.Column[string](ctx, r.db, sq)
 }
 
 func (r *playlistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistCursor, error) {
@@ -307,7 +307,7 @@ func (r *playlistRepository) keepAccessible(ctx context.Context, mediaFileIds []
 	accessible := make(map[string]struct{}, len(mediaFileIds))
 	for chunk := range slices.Chunk(slice.Unique(mediaFileIds), 200) {
 		sq := r.applyLibraryFilter(ctx, Select("id").From("media_file").Where(Eq{"id": chunk}), "media_file")
-		found, err := r.queryColumn[string](ctx, sq)
+		found, err := sqlrun.Column[string](ctx, r.db, sq)
 		if err != nil {
 			return nil, err
 		}

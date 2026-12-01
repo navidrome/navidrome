@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 )
 
 var ftsTables = []sqlb.SQL{"media_file_fts", "album_fts", "artist_fts"}
@@ -94,21 +95,16 @@ func IsFTSCorruptionOnly(issues []string) bool {
 	return true
 }
 
-// execer is the subset of *sql.DB and *sql.Tx that verifyFTS needs.
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
 // VerifyFTS runs the FTS5 'integrity-check' command on each search table. Unlike a
 // full PRAGMA integrity_check, it reads only the FTS indexes, not the whole database.
 func VerifyFTS(ctx context.Context, database *sql.DB) error {
 	return verifyFTS(ctx, database)
 }
 
-func verifyFTS(ctx context.Context, database execer) error {
+func verifyFTS(ctx context.Context, database sqlrun.Runner) error {
 	for _, table := range ftsTables {
 		stmt := "INSERT INTO " + table + "(" + table + ") VALUES('integrity-check')"
-		if _, err := database.ExecContext(ctx, string(stmt)); err != nil {
+		if _, err := sqlrun.Exec(ctx, database, sqlb.Expr(stmt)); err != nil {
 			return fmt.Errorf("verifying %s: %w", table, err)
 		}
 	}
@@ -149,12 +145,6 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 		return err
 	}
 
-	tx, err := database.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("starting FTS rebuild transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
 	var stmts []sqlb.SQL
 	for _, table := range ftsTables {
 		for _, suffix := range ftsTriggerSuffixes {
@@ -163,18 +153,17 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 		stmts = append(stmts, "DROP TABLE IF EXISTS "+table)
 	}
 	stmts = append(stmts, ftsSchemaDDL...)
-	for _, stmt := range stmts {
-		if _, err := tx.ExecContext(ctx, string(stmt)); err != nil {
-			return fmt.Errorf("rebuilding FTS schema: %w", err)
+	return sqlrun.InTx(ctx, database, func(tx sqlrun.Runner) error {
+		for _, stmt := range stmts {
+			if _, err := sqlrun.Exec(ctx, tx, sqlb.Expr(stmt)); err != nil {
+				return fmt.Errorf("rebuilding FTS schema: %w", err)
+			}
 		}
-	}
-	if err := verifyFTS(ctx, tx); err != nil {
-		return fmt.Errorf("the rebuilt search index did not verify: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("committing FTS rebuild: %w", err)
-	}
-	return nil
+		if err := verifyFTS(ctx, tx); err != nil {
+			return fmt.Errorf("the rebuilt search index did not verify: %w", err)
+		}
+		return nil
+	})
 }
 
 // ftsSchemaDDL must reproduce what the full migration chain produces, not what any

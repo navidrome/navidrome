@@ -247,7 +247,7 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 		rowidQuery = rowidQuery.Limit(uint64(opt.Max))
 	}
 
-	rowids, err := r.queryColumn[int64](ctx, rowidQuery)
+	rowids, err := sqlrun.Column[int64](ctx, r.db, rowidQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +304,7 @@ func (r *mediaFileRepository) getAllIDs(ctx context.Context, options ...model.Qu
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "media_file.id")
 	}
-	return r.queryColumn[string](ctx, sq)
+	return sqlrun.Column[string](ctx, r.db, sq)
 }
 
 func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model.Library, folderIDs ...string) ([]string, error) {
@@ -318,7 +318,7 @@ func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model
 		})
 		sq := Select("distinct album_id").From("media_file").
 			Where(And{Eq{"missing": false}, Expr("folder_id IN (?)", inFolders)})
-		chunkIDs, err := r.queryColumn[string](ctx, sq)
+		chunkIDs, err := sqlrun.Column[string](ctx, r.db, sq)
 		if err != nil {
 			return nil, err
 		}
@@ -563,11 +563,11 @@ func (r *mediaFileRepository) MatchesCriteria(ctx context.Context, id string, c 
 	sq := Select("count(*) as count").From("media_file")
 	sq = rulesSQL.applyExpressionJoins(sq, usr.ID)
 	sq = sq.Where(And{Eq{"media_file.id": id}, cond})
-	res, err := r.queryOne[struct{ Count int64 }](ctx, sq)
+	n, err := r.queryValue[int64](ctx, sq)
 	if err != nil {
 		return false, err
 	}
-	return res.Count > 0, nil
+	return n > 0, nil
 }
 
 func (r *mediaFileRepository) Search(ctx context.Context, q string, options ...model.QueryOptions) (model.MediaFiles, error) {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -160,7 +161,7 @@ func (r *playlistTrackRepository) selectColumn(ctx context.Context, column SQL, 
 		Join("media_file f on f.id = media_file_id").
 		Where(Eq{"playlist_id": r.playlistId})
 	query = r.applyLibraryFilter(ctx, query, "f")
-	ids, err := r.queryColumn[string](ctx, query)
+	ids, err := sqlrun.Column[string](ctx, r.db, query)
 	if err != nil {
 		return nil, err
 	}
@@ -180,12 +181,12 @@ func (r *playlistTrackRepository) Add(ctx context.Context, mediaFileIds []string
 
 	// Get next pos (ID) in playlist
 	sq := r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId})
-	res, err := r.queryOne[struct{ Max sql.NullInt32 }](ctx, sq)
+	last, err := r.queryValue[sql.NullInt32](ctx, sq)
 	if err != nil {
 		return 0, err
 	}
 
-	return r.playlistRepo.addTracks(ctx, r.playlistId, int(res.Max.Int32+1), mediaFileIds)
+	return r.playlistRepo.addTracks(ctx, r.playlistId, int(last.Int32+1), mediaFileIds)
 }
 
 // Insert adds tracks before the 1-based position pos, shifting the following entries down; a
@@ -219,7 +220,7 @@ func (r *playlistTrackRepository) Insert(ctx context.Context, mediaFileIds []str
 
 func (r *playlistTrackRepository) addMediaFileIds(ctx context.Context, cond Sqlizer) (int, error) {
 	sq := Select("id").From("media_file").Where(cond).OrderBy("album_artist, album, release_date, disc_number, track_number")
-	ids, err := r.queryColumn[string](ctx, sq)
+	ids, err := sqlrun.Column[string](ctx, r.db, sq)
 	if err != nil {
 		log.Error(ctx, "Error getting tracks to add to playlist", err)
 		return 0, err
@@ -273,11 +274,11 @@ func (r *playlistTrackRepository) DeleteAll(ctx context.Context) error {
 // Reorder moves a track from pos to newPos, shifting other tracks accordingly. newPos is clamped
 // to the playlist; a pos outside it is ErrNotFound, since shifting around it would leave a gap.
 func (r *playlistTrackRepository) Reorder(ctx context.Context, pos int, newPos int) error {
-	res, err := r.queryOne[struct{ Max sql.NullInt32 }](ctx, r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId}))
+	maxID, err := r.queryValue[sql.NullInt32](ctx, r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId}))
 	if err != nil {
 		return err
 	}
-	last := int(res.Max.Int32)
+	last := int(maxID.Int32)
 	if pos < 1 || pos > last {
 		return model.ErrNotFound
 	}

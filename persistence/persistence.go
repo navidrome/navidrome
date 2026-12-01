@@ -180,7 +180,7 @@ func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string)
 	} else {
 		log.Trace("Transaction started", "scope", msg)
 	}
-	return runInTx(context.Background(), conn, func(tx *sql.Tx) error {
+	return sqlrun.InTx(context.Background(), conn, func(tx sqlrun.Runner) error {
 		newDb := newSQLStore(tx)
 		err := block(newDb)
 		if !inTx {
@@ -190,21 +190,6 @@ func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string)
 		}
 		return err
 	})
-}
-
-// runInTx runs f in a transaction on conn and commits it only when f succeeds. Canceling ctx
-// does not roll the transaction back.
-func runInTx(ctx context.Context, conn *sql.DB, f func(*sql.Tx) error) error {
-	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
-	if err != nil {
-		return err
-	}
-	// Also runs when f panics. After a Commit it is a no-op.
-	defer func() { _ = tx.Rollback() }()
-	if err := f(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 func (s *SQLStore) WithTxImmediate(block func(tx model.DataStore) error, scope ...string) error {
@@ -229,16 +214,16 @@ const txMaxRetries = 3
 
 func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Context, tx model.DataStore) error, scope ...string) error {
 	// Inside a transaction, join it: the outer one holds the lock and owns commit and rollback
-	if _, ok := s.db.(*sql.DB); !ok {
+	if _, ok := s.db.(sqlrun.Beginner); !ok {
 		return block(ctx, s)
 	}
 	for attempt := 0; ; attempt++ {
 		attemptCtx := ctx
 		if attempt < txMaxRetries {
-			attemptCtx = withBusyRetry(ctx)
+			attemptCtx = sqlrun.WithBusyRetry(ctx)
 		}
 		err := s.WithTx(func(tx model.DataStore) error { return block(attemptCtx, tx) }, scope...)
-		if attempt == txMaxRetries || !db.IsBusy(err) {
+		if attempt == txMaxRetries || !sqlrun.IsBusy(err) {
 			return err
 		}
 		log.Warn(ctx, "Database busy, retrying transaction", "scope", scopeLabel(scope), "attempt", attempt+1, err)
@@ -248,22 +233,6 @@ func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Conte
 		case <-time.After(time.Duration(attempt+1) * txRetryDelay):
 		}
 	}
-}
-
-type busyRetryKey struct{}
-
-// withBusyRetry marks a transaction attempt that WithTxRetry will rerun, so a busy statement in it
-// is logged as a warning rather than an error.
-func withBusyRetry(ctx context.Context) context.Context {
-	return context.WithValue(ctx, busyRetryKey{}, true)
-}
-
-func hasBusyRetry(ctx context.Context) bool {
-	if ctx == nil {
-		return false
-	}
-	retry, _ := ctx.Value(busyRetryKey{}).(bool)
-	return retry
 }
 
 func (s *SQLStore) GC(ctx context.Context, libraryIDs ...int) error {
