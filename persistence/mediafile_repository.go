@@ -134,7 +134,7 @@ var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {
 	// Add all album tags as filters
 	for tag := range model.TagMappings() {
 		if _, exists := filters[string(tag)]; !exists {
-			filters[string(tag)] = tagIDFilter
+			filters[string(tag)] = tagIDFilter(string(tag))
 		}
 	}
 	return filters

@@ -144,7 +144,7 @@ var albumFilters = sync.OnceValue(func() map[string]filterFunc {
 	}
 	// Add all album tags as filters
 	for tag := range model.AlbumLevelTags() {
-		filters[string(tag)] = tagIDFilter
+		filters[string(tag)] = tagIDFilter(string(tag))
 	}
 
 	for role := range model.AllRoles {

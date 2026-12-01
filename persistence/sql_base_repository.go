@@ -171,8 +171,7 @@ func (r sqlRepository) sortMapping(sort string) SQL {
 		return mapping
 	}
 	// Each part of a comma list is resolved on its own, so a mix of mapped keys and plain columns
-	// keeps the mappings the recognized parts have. A part with a direction names a column, and
-	// any expression must come from the mappings.
+	// keeps the mappings the recognized parts have. Expressions come only from the mappings.
 	var mapped []SQL
 	for part := range strings.SplitSeq(sort, ",") {
 		part = strings.TrimSpace(part)

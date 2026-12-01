@@ -29,15 +29,16 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 		}
 		f = strings.ToLower(f)
 		col, err := Ident(f)
-		if err != nil {
-			log.Warn(ctx, "Ignoring invalid filter", "filter", f, "table", r.tableName)
-			continue
-		}
-		// Look for a custom filter function
+		// Look for a custom filter function. Configured tag names need not be identifiers, and their
+		// filters don't use col.
 		if ff, ok := r.filterMappings[f]; ok {
 			if filter := ff(col, v); filter != nil {
 				filters = append(filters, filter)
 			}
+			continue
+		}
+		if err != nil {
+			log.Warn(ctx, "Ignoring invalid filter", "filter", f, "table", r.tableName)
 			continue
 		}
 		// Ignore invalid filters (not based on a field or filter function)

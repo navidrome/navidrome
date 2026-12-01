@@ -8,6 +8,7 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/pocketbase/dbx"
 )
@@ -123,18 +124,22 @@ func genreFilter(filter genreFilterDef) filterFunc {
 }
 
 // tagIDFilter matches rows whose tags JSON contains the tag id(s); a "<name>_id" key maps to "$.<name>".
-func tagIDFilter(name SQL, idValue any) Sqlizer {
-	path, err := JSONPath(strings.TrimSuffix(string(name), "_id"))
-	if err != nil {
-		return invalidFilter(name, idValue)
+// It takes the configured name, which need not be a SQL identifier, instead of the filter's field.
+func tagIDFilter(name string) filterFunc {
+	path, err := JSONPath(strings.TrimSuffix(name, "_id"))
+	return func(_ SQL, idValue any) Sqlizer {
+		if err != nil {
+			log.Warn("Invalid tag filter", "tag", name, "value", idValue)
+			return Eq{"1": "0"}
+		}
+		return Exists(
+			"json_tree(tags, "+path+")",
+			And{
+				NotEq{"json_tree.atom": nil},
+				Eq{"value": idValue},
+			},
+		)
 	}
-	return Exists(
-		"json_tree(tags, "+path+")",
-		And{
-			NotEq{"json_tree.atom": nil},
-			Eq{"value": idValue},
-		},
-	)
 }
 
 // tagLibraryIdFilter filters tags based on library access through the library_tag table

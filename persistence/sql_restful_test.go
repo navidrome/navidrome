@@ -74,6 +74,15 @@ var _ = Describe("sqlRestful", func() {
 			options.Filters = map[string]any{"test": 100}
 			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Gt{"test": 100}}))
 		})
+
+		It("uses the filter of a configured tag whose name is not an identifier", func() {
+			r.filterMappings = map[string]filterFunc{"custom-tag": tagIDFilter("custom-tag")}
+			options.Filters = map[string]any{"custom-tag": "tag-1"}
+			sql, args, err := r.parseRestFilters(ctx, options).ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(ContainSubstring("json_tree(tags, '$.custom-tag')"))
+			Expect(args).To(ContainElement("tag-1"))
+		})
 	})
 
 	Describe("fullTextFilter function", func() {
