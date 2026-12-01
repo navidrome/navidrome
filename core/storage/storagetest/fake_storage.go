@@ -184,11 +184,6 @@ func Track(num int, title string, tags ...map[string]any) map[string]any {
 
 func MP3(tags ...map[string]any) *fstest.MapFile {
 	ts := audioProperties("mp3", 320)
-	if _, ok := ts[fakeFileInfoSize]; !ok {
-		duration := ts["duration"].(int64)
-		bitrate := ts["bitrate"].(int)
-		ts[fakeFileInfoSize] = duration * int64(bitrate) / 8 * 1000
-	}
 	return File(append([]map[string]any{ts}, tags...)...)
 }
 
@@ -211,9 +206,6 @@ func File(tags ...map[string]any) *fstest.MapFile {
 	}
 	data, err := json.Marshal(ts)
 	gomega.Expect(err).ToNot(gomega.HaveOccurred())
-	if _, ok := ts[fakeFileInfoSize]; !ok {
-		ts[fakeFileInfoSize] = int64(len(data))
-	}
 	return &fstest.MapFile{Data: data, ModTime: modTime, Mode: ts[fakeFileInfoMode].(fs.FileMode)}
 }
 
@@ -290,13 +282,12 @@ func (ffs *FakeFS) parseFile(filePath string) (*metadata.Info, error) {
 		p.Tags[k] = []string{fmt.Sprintf("%v", v)}
 	}
 	file := ffs.MapFS[filePath]
-	p.FileInfo = &fakeFileInfo{path: filePath, tags: data, file: file}
+	p.FileInfo = &fakeFileInfo{path: filePath, tags: data, file: file, size: stat.Size()}
 	return &p, nil
 }
 
 const (
 	fakeFileInfoMode      = "_mode"
-	fakeFileInfoSize      = "_size"
 	fakeFileInfoModTime   = "_modtime"
 	fakeFileInfoBirthTime = "_birthtime"
 )
@@ -305,10 +296,11 @@ type fakeFileInfo struct {
 	path string
 	file *fstest.MapFile
 	tags map[string]any
+	size int64 // from Stat, so a symlink reports its target's size, as a tag reader does
 }
 
 func (ffi *fakeFileInfo) Name() string         { return path.Base(ffi.path) }
-func (ffi *fakeFileInfo) Size() int64          { v, _ := ffi.tags[fakeFileInfoSize].(float64); return int64(v) }
+func (ffi *fakeFileInfo) Size() int64          { return ffi.size }
 func (ffi *fakeFileInfo) Mode() fs.FileMode    { return ffi.file.Mode }
 func (ffi *fakeFileInfo) IsDir() bool          { return false }
 func (ffi *fakeFileInfo) Sys() any             { return nil }
