@@ -106,4 +106,49 @@ var _ = Describe("Runner functions", func() {
 			Expect(names).To(Equal([]string{"first", "second"}))
 		})
 	})
+	Describe("Row", func() {
+		It("scans the first row into the given values", func() {
+			var name string
+			var size int
+			err := sqlrun.Row(GinkgoT().Context(), db, sqlb.Select("name", "size").From("item").OrderBy("id desc"), &name, &size)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(name).To(Equal("second"))
+			Expect(size).To(Equal(20))
+		})
+
+		It("returns sql.ErrNoRows when nothing matches", func() {
+			var name string
+			err := sqlrun.Row(GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}), &name)
+			Expect(err).To(MatchError(sql.ErrNoRows))
+		})
+	})
+
+	Describe("Iter", func() {
+		query := func() *sql.Rows {
+			rows, err := sqlrun.Query(GinkgoT().Context(), db, sqlb.Select("*").From("item").OrderBy("id"))
+			Expect(err).ToNot(HaveOccurred())
+			return rows
+		}
+
+		It("yields each row as a scanned struct", func() {
+			var items []item
+			for it, err := range sqlrun.Iter[item](query()) {
+				Expect(err).ToNot(HaveOccurred())
+				items = append(items, it)
+			}
+			Expect(items).To(Equal([]item{
+				{ID: "a", Name: "first", Size: 10, scanned: 1},
+				{ID: "b", Name: "second", Size: 20, scanned: 1},
+			}))
+		})
+
+		It("closes the rows when the caller stops early", func() {
+			rows := query()
+			for range sqlrun.Iter[item](rows) {
+				break
+			}
+			Expect(rows.Err()).To(Succeed())
+			Expect(rows.Next()).To(BeFalse(), "rows must be closed")
+		})
+	})
 })

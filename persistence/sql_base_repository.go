@@ -380,11 +380,9 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	}
 	r.logSQL(ctx, sq, err, c, start)
 	if err != nil {
-		if err.Error() != "LastInsertId is not supported by this driver" {
-			return 0, err
-		}
+		return 0, err
 	}
-	return c, err
+	return c, nil
 }
 
 func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) error {
@@ -398,35 +396,16 @@ func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) e
 	return err
 }
 
-// queryTextRow returns the columns of the first row of sq, or model.ErrNotFound when it has none.
-func (r sqlRepository) queryTextRow(ctx context.Context, sq Sqlizer) ([]sql.NullString, error) {
+// queryRow scans the columns of the first row of sq into dest, or returns model.ErrNotFound when it has none.
+func (r sqlRepository) queryRow(ctx context.Context, sq Sqlizer, dest ...any) error {
 	start := time.Now()
-	rows, err := sqlrun.Query(ctx, r.db, sq)
-	if err != nil {
-		r.logSQL(ctx, sq, err, 0, start)
-		return nil, err
+	err := sqlrun.Row(ctx, r.db, sq, dest...)
+	if errors.Is(err, sql.ErrNoRows) {
+		r.logSQL(ctx, sq, nil, 0, start)
+		return model.ErrNotFound
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		err = rows.Err()
-		r.logSQL(ctx, sq, err, 0, start)
-		if err == nil {
-			err = model.ErrNotFound
-		}
-		return nil, err
-	}
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, err
-	}
-	values := make([]sql.NullString, len(cols))
-	refs := make([]any, len(cols))
-	for i := range values {
-		refs[i] = &values[i]
-	}
-	err = rows.Scan(refs...)
 	r.logSQL(ctx, sq, err, 1, start)
-	return values, err
+	return err
 }
 
 // wrapCursor adapts a cursor over db rows into one over their models. toModel pulls out the row's
@@ -460,25 +439,7 @@ func queryWithStableResults[T any](ctx context.Context, r sqlRepository, sq Sele
 	if err != nil {
 		return nil, err
 	}
-	return scanRows[T](rows), nil
-}
-
-// scanRows yields each row as a T, then closes rows.
-func scanRows[T any](rows *sql.Rows) iter.Seq2[T, error] {
-	return func(yield func(T, error) bool) {
-		defer rows.Close()
-		for rows.Next() {
-			var row T
-			err := sqlrun.ScanStruct(rows, &row)
-			if !yield(row, err) || err != nil {
-				return
-			}
-		}
-		if err := rows.Err(); err != nil {
-			var empty T
-			yield(empty, err)
-		}
-	}
+	return sqlrun.Iter[T](rows), nil
 }
 
 func (r sqlRepository) queryAll(ctx context.Context, sq SelectBuilder, response any, options ...model.QueryOptions) error {
@@ -693,12 +654,12 @@ func (r sqlRepository) deleteByID(ctx context.Context, id string) error {
 }
 
 func (r sqlRepository) logSQL(ctx context.Context, sq Sqlizer, err error, rowsAffected int64, start time.Time) {
-	if err == nil && !log.IsGreaterOrEqualTo(log.LevelTrace) {
+	elapsed := time.Since(start)
+	if (err == nil || errors.Is(err, context.Canceled)) && !log.IsGreaterOrEqualTo(log.LevelTrace) {
 		return
 	}
 	// Render again only to log, so the success path renders once.
 	query, args, _ := sq.ToSQL()
-	elapsed := time.Since(start)
 	fields := []any{ctx, "SQL: `" + string(query) + "`", "args", args, "rowsAffected", rowsAffected, "elapsedTime", elapsed}
 	if err == nil || errors.Is(err, context.Canceled) {
 		log.Trace(append(fields, err)...)

@@ -21,7 +21,7 @@ type PostScanner interface {
 func ScanStruct(rows *sql.Rows, dest any) error {
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
-		return errors.New("sqlb.ScanStruct: dest must be a pointer to a struct")
+		return errors.New("sqlrun.ScanStruct: dest must be a pointer to a struct")
 	}
 	cols, err := rows.Columns()
 	if err != nil {
@@ -77,7 +77,6 @@ func (fi *fieldInfo) field(v reflect.Value) reflect.Value {
 }
 
 type structInfo struct {
-	byName   map[string]*fieldInfo
 	byColumn map[string]*fieldInfo
 }
 
@@ -95,15 +94,15 @@ func structFields(t reflect.Type) *structInfo {
 	if si, ok := structInfos.Load(t); ok {
 		return si.(*structInfo)
 	}
-	si := &structInfo{byName: map[string]*fieldInfo{}, byColumn: map[string]*fieldInfo{}}
-	si.build(t, nil, "", "")
+	si := &structInfo{byColumn: map[string]*fieldInfo{}}
+	si.build(t, map[string]*fieldInfo{}, nil, "", "")
 	actual, _ := structInfos.LoadOrStore(t, si)
 	return actual.(*structInfo)
 }
 
 // build walks t depth-first. When an embedded struct's field shares its Go name with a shallower
 // field, the shallower one wins, as with Go's own field promotion.
-func (si *structInfo) build(t reflect.Type, path []int, namePrefix, colPrefix string) {
+func (si *structInfo) build(t reflect.Type, byName map[string]*fieldInfo, path []int, namePrefix, colPrefix string) {
 	for i := range t.NumField() {
 		f := t.Field(i)
 		tag := f.Tag.Get("db")
@@ -123,7 +122,7 @@ func (si *structInfo) build(t reflect.Type, path []int, namePrefix, colPrefix st
 			name = ""
 		}
 		if isNestedStruct(ft) {
-			si.build(ft, fpath, dotted(namePrefix, name), dotted(colPrefix, col))
+			si.build(ft, byName, fpath, dotted(namePrefix, name), dotted(colPrefix, col))
 			continue
 		}
 		if col == "" {
@@ -131,8 +130,8 @@ func (si *structInfo) build(t reflect.Type, path []int, namePrefix, colPrefix st
 		}
 		fi := &fieldInfo{path: fpath}
 		name = dotted(namePrefix, name)
-		if prev, ok := si.byName[name]; !ok || len(fpath) < len(prev.path) {
-			si.byName[name] = fi
+		if prev, ok := byName[name]; !ok || len(fpath) < len(prev.path) {
+			byName[name] = fi
 			si.byColumn[dotted(colPrefix, col)] = fi
 		}
 	}

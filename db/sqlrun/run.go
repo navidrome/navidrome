@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"iter"
 	"reflect"
 
 	"github.com/navidrome/navidrome/db/sqlb"
@@ -59,7 +60,7 @@ func One(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 func All(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Slice {
-		return errors.New("sqlb.All: dest must be a pointer to a slice")
+		return errors.New("sqlrun.All: dest must be a pointer to a slice")
 	}
 	slice := v.Elem()
 	et := slice.Type().Elem()
@@ -68,7 +69,7 @@ func All(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 		et = et.Elem()
 	}
 	if et.Kind() != reflect.Struct {
-		return errors.New("sqlb.All: dest must be a slice of structs or struct pointers")
+		return errors.New("sqlrun.All: dest must be a slice of structs or struct pointers")
 	}
 	rows, err := Query(ctx, db, q)
 	if err != nil {
@@ -93,17 +94,14 @@ func All(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 		}
 		slice.Set(reflect.Append(slice, ev))
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	return rows.Close()
+	return rows.Err()
 }
 
 // Column scans the first column of each row of q into dest, a pointer to a slice.
 func Column(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 	v := reflect.ValueOf(dest)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Slice {
-		return errors.New("sqlb.Column: dest must be a pointer to a slice")
+		return errors.New("sqlrun.Column: dest must be a pointer to a slice")
 	}
 	slice := v.Elem()
 	rows, err := Query(ctx, db, q)
@@ -127,8 +125,49 @@ func Column(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 		}
 		slice.Set(reflect.Append(slice, ev.Elem()))
 	}
-	if err := rows.Err(); err != nil {
+	return rows.Err()
+}
+
+// Row scans the columns of the first row of q into dest. It returns sql.ErrNoRows when q returns no rows.
+func Row(ctx context.Context, db Runner, q sqlb.Sqlizer, dest ...any) error {
+	rows, err := Query(ctx, db, q)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return sql.ErrNoRows
+	}
+	if err := rows.Scan(dest...); err != nil {
 		return err
 	}
 	return rows.Close()
+}
+
+// Iter yields each row as a T, a struct scanned as by ScanStruct, and closes rows when done.
+func Iter[T any](rows *sql.Rows) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		defer rows.Close()
+		cols, err := rows.Columns()
+		if err != nil {
+			var zero T
+			yield(zero, err)
+			return
+		}
+		fields := structFields(reflect.TypeFor[T]()).byColumns(cols)
+		for rows.Next() {
+			var row T
+			err := scanInto(rows, reflect.ValueOf(&row), fields)
+			if !yield(row, err) || err != nil {
+				return
+			}
+		}
+		if err := rows.Err(); err != nil {
+			var zero T
+			yield(zero, err)
+		}
+	}
 }

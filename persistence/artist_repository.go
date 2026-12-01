@@ -474,19 +474,16 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	var allTouchedArtistIDs []string
 	if allArtists {
 		// Refresh stats for all artists
-		const allArtistsQuerySQL = `SELECT DISTINCT id FROM artist WHERE id <> ''`
-		if err := sqlrun.Column(ctx, r.db, Expr(allArtistsQuerySQL), &allTouchedArtistIDs); err != nil {
+		sq := Select("DISTINCT id").From("artist").Where(NotEq{"id": ""})
+		if err := r.queryAllSlice(ctx, sq, &allTouchedArtistIDs); err != nil {
 			return 0, fmt.Errorf("fetching all artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing all artists.", "count", len(allTouchedArtistIDs))
 	} else {
 		// Only refresh artists with updated timestamps
-		const touchedArtistsQuerySQL = `
-        SELECT DISTINCT id
-        FROM artist
-        WHERE updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)
-        `
-		if err := sqlrun.Column(ctx, r.db, Expr(touchedArtistsQuerySQL), &allTouchedArtistIDs); err != nil {
+		sq := Select("DISTINCT id").From("artist").
+			Where(Expr("updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)"))
+		if err := r.queryAllSlice(ctx, sq, &allTouchedArtistIDs); err != nil {
 			return 0, fmt.Errorf("fetching touched artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing touched artists.", "count", len(allTouchedArtistIDs))

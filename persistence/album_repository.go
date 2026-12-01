@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -347,8 +348,12 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 		cols[i] = col
 		sel[i] = "cast(" + col + " as text) as " + col
 	}
-	from, err := r.queryTextRow(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}))
-	if err != nil {
+	from := make([]sql.NullString, len(cols))
+	refs := make([]any, len(cols))
+	for i := range from {
+		refs[i] = &from[i]
+	}
+	if err := r.queryRow(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), refs...); err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}
 	to := make(map[SQL]any)
@@ -363,7 +368,7 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 	if len(to) == 0 {
 		return nil
 	}
-	_, err = r.executeSQL(ctx, Update(r.tableName).SetMap(to).Where(Eq{"id": toID}))
+	_, err := r.executeSQL(ctx, Update(r.tableName).SetMap(to).Where(Eq{"id": toID}))
 	return err
 }
 
