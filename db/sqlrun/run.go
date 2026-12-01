@@ -38,21 +38,7 @@ func Query(ctx context.Context, db Runner, q sqlb.Sqlizer) (*sql.Rows, error) {
 // One scans the first row of q into dest, a pointer to a struct (see ScanStruct).
 // It returns sql.ErrNoRows when q returns no rows.
 func One(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
-	rows, err := Query(ctx, db, q)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		return sql.ErrNoRows
-	}
-	if err := ScanStruct(rows, dest); err != nil {
-		return err
-	}
-	return rows.Close()
+	return first(ctx, db, q, func(rows *sql.Rows) error { return ScanStruct(rows, dest) })
 }
 
 // All scans every row of q into dest, a pointer to a slice of structs or of struct pointers.
@@ -130,6 +116,11 @@ func Column(ctx context.Context, db Runner, q sqlb.Sqlizer, dest any) error {
 
 // Row scans the columns of the first row of q into dest. It returns sql.ErrNoRows when q returns no rows.
 func Row(ctx context.Context, db Runner, q sqlb.Sqlizer, dest ...any) error {
+	return first(ctx, db, q, func(rows *sql.Rows) error { return rows.Scan(dest...) })
+}
+
+// first runs q and scans its first row, returning sql.ErrNoRows when there is none.
+func first(ctx context.Context, db Runner, q sqlb.Sqlizer, scan func(*sql.Rows) error) error {
 	rows, err := Query(ctx, db, q)
 	if err != nil {
 		return err
@@ -141,7 +132,7 @@ func Row(ctx context.Context, db Runner, q sqlb.Sqlizer, dest ...any) error {
 		}
 		return sql.ErrNoRows
 	}
-	if err := rows.Scan(dest...); err != nil {
+	if err := scan(rows); err != nil {
 		return err
 	}
 	return rows.Close()

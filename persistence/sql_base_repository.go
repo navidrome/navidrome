@@ -386,20 +386,18 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 }
 
 func (r sqlRepository) queryOne(ctx context.Context, sq Sqlizer, response any) error {
-	start := time.Now()
-	err := sqlrun.One(ctx, r.db, sq, response)
-	if errors.Is(err, sql.ErrNoRows) {
-		r.logSQL(ctx, sq, nil, 0, start)
-		return model.ErrNotFound
-	}
-	r.logSQL(ctx, sq, err, 1, start)
-	return err
+	return r.queryFirst(ctx, sq, func() error { return sqlrun.One(ctx, r.db, sq, response) })
 }
 
 // queryRow scans the columns of the first row of sq into dest, or returns model.ErrNotFound when it has none.
 func (r sqlRepository) queryRow(ctx context.Context, sq Sqlizer, dest ...any) error {
+	return r.queryFirst(ctx, sq, func() error { return sqlrun.Row(ctx, r.db, sq, dest...) })
+}
+
+// queryFirst times and logs a first-row read of sq, mapping sql.ErrNoRows to model.ErrNotFound.
+func (r sqlRepository) queryFirst(ctx context.Context, sq Sqlizer, read func() error) error {
 	start := time.Now()
-	err := sqlrun.Row(ctx, r.db, sq, dest...)
+	err := read()
 	if errors.Is(err, sql.ErrNoRows) {
 		r.logSQL(ctx, sq, nil, 0, start)
 		return model.ErrNotFound
@@ -654,14 +652,15 @@ func (r sqlRepository) deleteByID(ctx context.Context, id string) error {
 }
 
 func (r sqlRepository) logSQL(ctx context.Context, sq Sqlizer, err error, rowsAffected int64, start time.Time) {
-	elapsed := time.Since(start)
-	if (err == nil || errors.Is(err, context.Canceled)) && !log.IsGreaterOrEqualTo(log.LevelTrace) {
+	quiet := err == nil || errors.Is(err, context.Canceled)
+	if quiet && !log.IsGreaterOrEqualTo(log.LevelTrace) {
 		return
 	}
+	elapsed := time.Since(start)
 	// Render again only to log, so the success path renders once.
 	query, args, _ := sq.ToSQL()
 	fields := []any{ctx, "SQL: `" + string(query) + "`", "args", args, "rowsAffected", rowsAffected, "elapsedTime", elapsed}
-	if err == nil || errors.Is(err, context.Canceled) {
+	if quiet {
 		log.Trace(append(fields, err)...)
 		return
 	}
