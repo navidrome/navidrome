@@ -5,12 +5,13 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/deluan/rest"
-	"github.com/fatih/structs"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
@@ -157,14 +158,9 @@ func registerFieldWhiteList(name string, instance any) {
 	if whiteList[name] != nil {
 		return
 	}
-	m := structs.Map(instance)
 	whiteList[name] = map[string]struct{}{}
-	for k := range m {
-		whiteList[name][toSnakeCase(k)] = struct{}{}
-	}
-	ma := structs.Map(model.Annotations{})
-	for k := range ma {
-		whiteList[name][toSnakeCase(k)] = struct{}{}
+	for _, col := range slices.Concat(sqlrun.Columns(instance), sqlrun.Columns(model.Annotations{})) {
+		whiteList[name][toSnakeCase(string(col))] = struct{}{}
 	}
 }
 

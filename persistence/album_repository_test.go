@@ -691,13 +691,13 @@ var _ = Describe("AlbumRepository", func() {
 		var (
 			a    model.Album
 			dba  *dbAlbum
-			args map[string]any
+			args map[sqlb.SQL]any
 		)
 
 		BeforeEach(func() {
 			a = al(model.Album{ID: "1", Name: "name"})
 			dba = &dbAlbum{Album: &a, Participants: "{}"}
-			args = make(map[string]any)
+			args = make(map[sqlb.SQL]any)
 		})
 
 		Describe("PostScan", func() {
@@ -742,16 +742,16 @@ var _ = Describe("AlbumRepository", func() {
 			})
 		})
 
-		Describe("PostMapArgs", func() {
+		Describe("PostValues", func() {
 			It("maps full_text correctly", func() {
-				Expect(dba.PostMapArgs(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue("full_text", " name"))
+				Expect(dba.PostValues(args)).To(Succeed())
+				Expect(args).To(HaveKeyWithValue(sqlb.SQL("full_text"), " name"))
 			})
 
 			It("maps tags correctly", func() {
 				dba.Album.Tags = model.Tags{"genre": {"rock", "pop"}, "mood": {"happy"}}
-				Expect(dba.PostMapArgs(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue("tags",
+				Expect(dba.PostValues(args)).To(Succeed())
+				Expect(args).To(HaveKeyWithValue(sqlb.SQL("tags"),
 					`{"genre":[{"id":"5qDZoz1FBC36K73YeoJ2lF","value":"rock"},{"id":"4H0KjnlS2ob9nKLL0zHOqB",`+
 						`"value":"pop"}],"mood":[{"id":"1F4tmb516DIlHKFT1KzE1Z","value":"happy"}]}`,
 				))
@@ -762,9 +762,9 @@ var _ = Describe("AlbumRepository", func() {
 					model.RoleAlbumArtist: model.ParticipantList{_p("AA1", "AlbumArtist1")},
 					model.RoleComposer:    model.ParticipantList{{ID: "C1", Name: "Composer1", SubRole: "composer"}},
 				}
-				Expect(dba.PostMapArgs(args)).To(Succeed())
+				Expect(dba.PostValues(args)).To(Succeed())
 				Expect(args).To(HaveKeyWithValue(
-					"participants",
+					sqlb.SQL("participants"),
 					`{"albumartist":[{"id":"AA1","name":"AlbumArtist1"}],`+
 						`"composer":[{"id":"C1","name":"Composer1","subRole":"composer"}]}`,
 				))
@@ -772,14 +772,14 @@ var _ = Describe("AlbumRepository", func() {
 
 			It("maps discs correctly", func() {
 				dba.Album.Discs = model.Discs{1: "disc1", 2: "disc2"}
-				Expect(dba.PostMapArgs(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue("discs", `{"1":"disc1","2":"disc2"}`))
+				Expect(dba.PostValues(args)).To(Succeed())
+				Expect(args).To(HaveKeyWithValue(sqlb.SQL("discs"), `{"1":"disc1","2":"disc2"}`))
 			})
 
 			It("maps paths correctly", func() {
 				dba.Album.FolderIDs = []string{"folder1", "folder2"}
-				Expect(dba.PostMapArgs(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue("folder_ids", `["folder1","folder2"]`))
+				Expect(dba.PostValues(args)).To(Succeed())
+				Expect(args).To(HaveKeyWithValue(sqlb.SQL("folder_ids"), `["folder1","folder2"]`))
 			})
 		})
 	})

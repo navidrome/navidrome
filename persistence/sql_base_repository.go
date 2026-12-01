@@ -487,7 +487,7 @@ func (r sqlRepository) requireRow(ctx context.Context, id string) error {
 // still atomic; the extra lookup happens only on the failure path (count == 0), where no write
 // occurred, so there is no TOCTOU on the update.
 func (r sqlRepository) updateOwned(ctx context.Context, id string, m any, colsToUpdate ...string) error {
-	values, err := toSQLArgs(m)
+	values, err := sqlrun.Values(m)
 	if err != nil {
 		return fmt.Errorf("error preparing values to write to DB: %w", err)
 	}
@@ -599,7 +599,7 @@ func filterUpdateValues(values map[SQL]any, id string, colsToUpdate ...string) m
 }
 
 func (r sqlRepository) put(ctx context.Context, id string, m any, colsToUpdate ...string) (newId string, err error) {
-	values, err := toSQLArgs(m)
+	values, err := sqlrun.Values(m)
 	if err != nil {
 		return "", fmt.Errorf("error preparing values to write to DB: %w", err)
 	}

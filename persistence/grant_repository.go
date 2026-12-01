@@ -36,7 +36,7 @@ func (r *grantRepository) Put(ctx context.Context, g *model.Grant) error {
 		t := g.LastUsedAt.UTC()
 		g.LastUsedAt = &t
 	}
-	values, err := toSQLArgs(*g)
+	values, err := sqlrun.Values(*g)
 	if err != nil {
 		return err
 	}

@@ -26,15 +26,9 @@ type mediaFileRepository struct {
 }
 
 type dbMediaFile struct {
-	*model.MediaFile `structs:",flatten"`
-	Participants     string `structs:"-" json:"-"`
-	Tags             string `structs:"-" json:"-"`
-	// These are necessary to map the correct names (rg_*) to the correct fields (RG*)
-	// without using `db` struct tags in the model.MediaFile struct
-	RgAlbumGain *float64 `structs:"-" json:"-"`
-	RgAlbumPeak *float64 `structs:"-" json:"-"`
-	RgTrackGain *float64 `structs:"-" json:"-"`
-	RgTrackPeak *float64 `structs:"-" json:"-"`
+	*model.MediaFile
+	Participants string `db:",readonly" json:"-"`
+	Tags         string `db:",readonly" json:"-"`
 }
 
 // String guards the promoted MediaFile.String(), which would dereference a nil MediaFile.
@@ -46,10 +40,6 @@ func (m dbMediaFile) String() string {
 }
 
 func (m *dbMediaFile) PostScan() error {
-	m.RGTrackGain = m.RgTrackGain
-	m.RGTrackPeak = m.RgTrackPeak
-	m.RGAlbumGain = m.RgAlbumGain
-	m.RGAlbumPeak = m.RgAlbumPeak
 	m.AddedAt = m.RecentlyAddedAt()
 	var err error
 	m.MediaFile.Participants, err = unmarshalParticipants(m.Participants)
@@ -66,7 +56,7 @@ func (m *dbMediaFile) PostScan() error {
 	return nil
 }
 
-func (m *dbMediaFile) PostMapArgs(args map[string]any) error {
+func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 	fullText := []string{m.FullTitle(), m.Album, m.Artist, m.AlbumArtist,
 		m.SortTitle, m.SortAlbumName, m.SortArtistName, m.SortAlbumArtistName, m.DiscSubtitle}
 	participantNames := m.MediaFile.Participants.AllNames()

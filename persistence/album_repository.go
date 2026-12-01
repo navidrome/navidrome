@@ -26,15 +26,11 @@ type albumRepository struct {
 }
 
 type dbAlbum struct {
-	*model.Album `structs:",flatten"`
-	Discs        string `structs:"-" json:"discs"`
-	Participants string `structs:"-" json:"-"`
-	Tags         string `structs:"-" json:"-"`
-	FolderIDs    string `structs:"-" json:"-"`
-	// dbx maps columns to fields by name; RGAlbumGain doesn't convert to
-	// rg_album_gain, so shim fields carry the read and PostScan copies them over.
-	RgAlbumGain *float64 `structs:"-" json:"-"`
-	RgAlbumPeak *float64 `structs:"-" json:"-"`
+	*model.Album
+	Discs        string `db:",readonly" json:"discs"`
+	Participants string `db:",readonly" json:"-"`
+	Tags         string `db:",readonly" json:"-"`
+	FolderIDs    string `db:",readonly" json:"-"`
 }
 
 func (a *dbAlbum) PostScan() error {
@@ -62,12 +58,10 @@ func (a *dbAlbum) PostScan() error {
 		}
 		a.Album.FolderIDs = ids
 	}
-	a.RGAlbumGain = a.RgAlbumGain
-	a.RGAlbumPeak = a.RgAlbumPeak
 	return nil
 }
 
-func (a *dbAlbum) PostMapArgs(args map[string]any) error {
+func (a *dbAlbum) PostValues(args map[SQL]any) error {
 	fullText := []string{a.Name, a.SortAlbumName, a.AlbumArtist}
 	participantNames := a.Album.Participants.AllNames()
 	fullText = append(fullText, participantNames...)

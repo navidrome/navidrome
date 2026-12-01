@@ -23,9 +23,9 @@ type folderRepository struct {
 }
 
 type dbFolder struct {
-	*model.Folder `structs:",flatten"`
-	ImageFiles    string  `structs:"-" json:"-"`
-	LyricsFiles   *string `structs:"-" json:"-"`
+	*model.Folder
+	ImageFiles  string  `db:",readonly" json:"-"`
+	LyricsFiles *string `db:",readonly" json:"-"`
 }
 
 // String guards the promoted Folder.String(), which would dereference a nil Folder.
@@ -51,7 +51,7 @@ func (f *dbFolder) PostScan() error {
 	return nil
 }
 
-func (f *dbFolder) PostMapArgs(args map[string]any) error {
+func (f *dbFolder) PostValues(args map[SQL]any) error {
 	if f.Folder.ImageFiles == nil {
 		args["image_files"] = "[]"
 	} else {

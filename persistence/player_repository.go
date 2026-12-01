@@ -147,7 +147,7 @@ func (r *playerRepository) Save(ctx context.Context, t *model.Player) (string, e
 	if err := validateAPIKey(*t.APIKey); err != nil {
 		return "", err
 	}
-	values, err := toSQLArgs(t)
+	values, err := sqlrun.Values(t)
 	if err != nil {
 		return "", err
 	}

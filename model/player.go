@@ -8,21 +8,21 @@ import (
 )
 
 type Player struct {
-	Username string `structs:"-" json:"userName"`
+	Username string `db:",readonly" json:"userName"`
 
-	ID              string    `structs:"id" json:"id"`
-	Name            string    `structs:"name" json:"name"`
-	UserAgent       string    `structs:"user_agent" json:"userAgent"`
-	UserId          string    `structs:"user_id" json:"userId"`
-	Client          string    `structs:"client" json:"client"`
-	IP              string    `structs:"ip" json:"ip"`
-	LastSeen        time.Time `structs:"last_seen" json:"lastSeen"`
-	TranscodingId   string    `structs:"transcoding_id" json:"transcodingId"`
-	MaxBitRate      int       `structs:"max_bit_rate" json:"maxBitRate"`
-	ReportRealPath  bool      `structs:"report_real_path" json:"reportRealPath"`
-	ScrobbleEnabled bool      `structs:"scrobble_enabled" json:"scrobbleEnabled"`
-	HasAPIKey       bool      `structs:"-" db:"has_api_key" json:"hasApiKey"`
-	APIKey          *string   `structs:"-" json:"apiKey,omitempty"`
+	ID              string    `db:"id" json:"id"`
+	Name            string    `db:"name" json:"name"`
+	UserAgent       string    `db:"user_agent" json:"userAgent"`
+	UserId          string    `db:"user_id" json:"userId"`
+	Client          string    `db:"client" json:"client"`
+	IP              string    `db:"ip" json:"ip"`
+	LastSeen        time.Time `db:"last_seen" json:"lastSeen"`
+	TranscodingId   string    `db:"transcoding_id" json:"transcodingId"`
+	MaxBitRate      int       `db:"max_bit_rate" json:"maxBitRate"`
+	ReportRealPath  bool      `db:"report_real_path" json:"reportRealPath"`
+	ScrobbleEnabled bool      `db:"scrobble_enabled" json:"scrobbleEnabled"`
+	HasAPIKey       bool      `db:"has_api_key,readonly" json:"hasApiKey"`
+	APIKey          *string   `db:",readonly" json:"apiKey,omitempty"`
 }
 
 type Players []Player

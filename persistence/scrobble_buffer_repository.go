@@ -17,7 +17,7 @@ type scrobbleBufferRepository struct {
 
 type dbScrobbleBuffer struct {
 	dbMediaFile
-	*model.ScrobbleEntry `structs:",flatten"`
+	*model.ScrobbleEntry
 }
 
 func (t *dbScrobbleBuffer) PostScan() error {

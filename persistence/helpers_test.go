@@ -1,8 +1,6 @@
 package persistence
 
 import (
-	"time"
-
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
 	. "github.com/onsi/ginkgo/v2"
@@ -38,31 +36,6 @@ var _ = Describe("Helpers", func() {
 			Expect(toCamelCase("ALLCAPS")).To(Equal("ALLCAPS"))
 		})
 	})
-	Describe("toSQLArgs", func() {
-		type Embed struct{}
-		type Model struct {
-			Embed     `structs:"-"`
-			ID        string     `structs:"id" json:"id"`
-			AlbumId   string     `structs:"album_id" json:"albumId"`
-			PlayCount int        `structs:"play_count" json:"playCount"`
-			UpdatedAt *time.Time `structs:"updated_at"`
-			CreatedAt time.Time  `structs:"created_at"`
-		}
-
-		It("returns a map with snake_case keys", func() {
-			now := time.Now()
-			m := &Model{ID: "123", AlbumId: "456", CreatedAt: now, UpdatedAt: &now, PlayCount: 2}
-			args, err := toSQLArgs(m)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(args["id"]).To(Equal("123"))
-			Expect(args["album_id"]).To(Equal("456"))
-			Expect(args["play_count"]).To(Equal(2))
-			Expect(args["updated_at"]).To(BeTemporally("~", now))
-			Expect(args["created_at"]).To(BeTemporally("~", now))
-			Expect(args).ToNot(HaveKey(sqlb.SQL("Embed")))
-		})
-	})
-
 	Describe("Exists", func() {
 		It("constructs the correct EXISTS query", func() {
 			e := Exists("album", sqlb.Eq{"id": 1})

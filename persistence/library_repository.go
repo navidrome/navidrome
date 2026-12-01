@@ -81,7 +81,7 @@ func (r *libraryRepository) GetPath(ctx context.Context, id int) (string, error)
 
 // insert writes every column of l. A zero ID lets SQLite assign one, which is stored back in l.
 func (r *libraryRepository) insert(ctx context.Context, l *model.Library) error {
-	values, err := toSQLArgs(l)
+	values, err := sqlrun.Values(l)
 	if err != nil {
 		return err
 	}

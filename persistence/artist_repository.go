@@ -30,9 +30,9 @@ type artistRepository struct {
 }
 
 type dbArtist struct {
-	*model.Artist    `structs:",flatten"`
-	SimilarArtists   string `structs:"-" json:"-"`
-	LibraryStatsJSON string `structs:"-" json:"-"`
+	*model.Artist
+	SimilarArtists   string `db:",readonly" json:"-"`
+	LibraryStatsJSON string `db:",readonly" json:"-"`
 }
 
 type dbSimilarArtist struct {
@@ -97,7 +97,7 @@ func (a *dbArtist) PostScan() error {
 	return nil
 }
 
-func (a *dbArtist) PostMapArgs(m map[string]any) error {
+func (a *dbArtist) PostValues(m map[SQL]any) error {
 	sa := make([]dbSimilarArtist, 0)
 	for _, s := range a.Artist.SimilarArtists {
 		sa = append(sa, dbSimilarArtist{ID: s.ID, Name: s.Name})

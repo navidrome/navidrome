@@ -22,8 +22,8 @@ type playlistRepository struct {
 }
 
 type dbPlaylist struct {
-	model.Playlist `structs:",flatten"`
-	Rules          sql.NullString `structs:"-"`
+	model.Playlist
+	Rules sql.NullString `db:",readonly"`
 }
 
 func (p *dbPlaylist) PostScan() error {
@@ -33,7 +33,7 @@ func (p *dbPlaylist) PostScan() error {
 	return nil
 }
 
-func (p dbPlaylist) PostMapArgs(args map[string]any) error {
+func (p dbPlaylist) PostValues(args map[SQL]any) error {
 	var err error
 	if p.IsSmartPlaylist() {
 		args["rules"], err = json.Marshal(p.Playlist.Rules)
