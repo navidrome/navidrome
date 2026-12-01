@@ -13,12 +13,12 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
-	"github.com/pocketbase/dbx"
 )
 
 type mediaFileRepository struct {
@@ -90,7 +90,7 @@ func (m dbMediaFiles) toModels() model.MediaFiles {
 	return slice.Map(m, func(mf dbMediaFile) model.MediaFile { return *mf.MediaFile })
 }
 
-func NewMediaFileRepository(db dbx.Builder) model.MediaFileRepository {
+func NewMediaFileRepository(db sqlrun.Runner) model.MediaFileRepository {
 	r := &mediaFileRepository{}
 	r.db = db
 	r.tableName = "media_file"

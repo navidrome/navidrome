@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -15,7 +16,6 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
-	"github.com/pocketbase/dbx"
 )
 
 const (
@@ -36,7 +36,7 @@ func BenchmarkSmartPlaylistRole(b *testing.B) {
 	defer cleanup()
 	log.SetLevel(log.LevelFatal)
 
-	conn := dbx.NewFromDB(db.Db(), db.Dialect)
+	conn := db.Db()
 	ctx := log.NewContext(b.Context())
 	user := model.User{ID: "bench-user", UserName: "bench", Name: "Bench User", IsAdmin: true}
 	ctx = request.WithUser(ctx, user)
@@ -71,7 +71,7 @@ func BenchmarkSmartPlaylistNegatedRole(b *testing.B) {
 	defer cleanup()
 	log.SetLevel(log.LevelFatal)
 
-	conn := dbx.NewFromDB(db.Db(), db.Dialect)
+	conn := db.Db()
 	ctx := log.NewContext(b.Context())
 	user := model.User{ID: "bench-user", UserName: "bench", Name: "Bench User", IsAdmin: true}
 	ctx = request.WithUser(ctx, user)
@@ -183,7 +183,7 @@ func runBenchQuery(b *testing.B, ctx context.Context, query string, args []any) 
 	}
 }
 
-func setupBenchData(b *testing.B, ctx context.Context, conn *dbx.DB, user model.User) {
+func setupBenchData(b *testing.B, ctx context.Context, conn *sql.DB, user model.User) {
 	b.Helper()
 
 	sqlDB := db.Db()

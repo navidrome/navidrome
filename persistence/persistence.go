@@ -9,14 +9,14 @@ import (
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
-	"github.com/pocketbase/dbx"
 )
 
 type SQLStore struct {
-	db           dbx.Builder
+	db           sqlrun.Runner
 	library      func() model.LibraryRepository
 	folder       func() model.FolderRepository
 	album        func() model.AlbumRepository
@@ -43,7 +43,7 @@ type SQLStore struct {
 
 // newSQLStore builds repositories on first use, so a transaction store only pays for the ones its block
 // touches.
-func newSQLStore(db dbx.Builder) *SQLStore {
+func newSQLStore(db sqlrun.Runner) *SQLStore {
 	return &SQLStore{
 		db:           db,
 		library:      sync.OnceValue(func() model.LibraryRepository { return NewLibraryRepository(db) }),
@@ -72,7 +72,7 @@ func newSQLStore(db dbx.Builder) *SQLStore {
 }
 
 func New(conn *sql.DB) model.DataStore {
-	return newSQLStore(dbx.NewFromDB(conn, db.Driver))
+	return newSQLStore(conn)
 }
 
 func (s *SQLStore) Album() model.AlbumRepository {
@@ -173,14 +173,14 @@ func scopeLabel(scope []string) string {
 func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string) error {
 	msg := scopeLabel(scope)
 	start := time.Now()
-	conn, inTx := s.db.(*dbx.DB)
+	conn, inTx := s.db.(*sql.DB)
 	if !inTx {
 		log.Trace("Nested Transaction started", "scope", msg)
-		conn = dbx.NewFromDB(db.Db(), db.Driver)
+		conn = db.Db()
 	} else {
 		log.Trace("Transaction started", "scope", msg)
 	}
-	return conn.Transactional(func(tx *dbx.Tx) error {
+	return transactional(context.Background(), conn, func(tx *sql.Tx) error {
 		newDb := newSQLStore(tx)
 		err := block(newDb)
 		if !inTx {
@@ -190,6 +190,21 @@ func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string)
 		}
 		return err
 	})
+}
+
+// transactional runs f in a transaction on conn and commits it only when f succeeds. Canceling ctx
+// does not roll the transaction back.
+func transactional(ctx context.Context, conn *sql.DB, f func(*sql.Tx) error) error {
+	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
+	if err != nil {
+		return err
+	}
+	// Also runs when f panics. After a Commit it is a no-op.
+	defer func() { _ = tx.Rollback() }()
+	if err := f(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *SQLStore) WithTxImmediate(block func(tx model.DataStore) error, scope ...string) error {
@@ -214,7 +229,7 @@ const txMaxRetries = 3
 
 func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Context, tx model.DataStore) error, scope ...string) error {
 	// Inside a transaction, join it: the outer one holds the lock and owns commit and rollback
-	if _, ok := s.db.(*dbx.DB); !ok {
+	if _, ok := s.db.(*sql.DB); !ok {
 		return block(ctx, s)
 	}
 	for attempt := 0; ; attempt++ {

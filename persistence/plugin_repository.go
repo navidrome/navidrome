@@ -7,15 +7,15 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 type pluginRepository struct {
 	sqlRepository
 }
 
-func NewPluginRepository(db dbx.Builder) model.PluginRepository {
+func NewPluginRepository(db sqlrun.Runner) model.PluginRepository {
 	r := &pluginRepository{}
 	r.db = db
 	r.tableName = "plugin"
@@ -36,14 +36,11 @@ func (r *pluginRepository) ClearErrors(ctx context.Context) error {
 		return rest.ErrPermissionDenied
 	}
 	// An UPDATE takes the write lock even when nothing matches, so only run it when there is an error to clear
-	var hasErrors bool
-	if err := r.db.NewQuery("SELECT EXISTS (SELECT 1 FROM plugin WHERE last_error != '')").Row(&hasErrors); err != nil {
+	hasErrors, err := r.exists(ctx, NotEq{"last_error": ""})
+	if err != nil || !hasErrors {
 		return err
 	}
-	if !hasErrors {
-		return nil
-	}
-	_, err := r.db.NewQuery("UPDATE plugin SET last_error = '' WHERE last_error != ''").Execute()
+	_, err = r.executeSQL(ctx, Update(r.tableName).Set("last_error", "").Where(NotEq{"last_error": ""}))
 	return err
 }
 
@@ -94,23 +91,7 @@ func (r *pluginRepository) Put(ctx context.Context, plugin *model.Plugin) error 
 	}
 
 	// Upsert using INSERT ... ON CONFLICT for atomic operation
-	_, err := r.db.NewQuery(`
-		INSERT INTO plugin (id, path, manifest, config, users, all_users, libraries, all_libraries, allow_write_access, enabled, last_error, sha256, created_at, updated_at)
-		VALUES ({:id}, {:path}, {:manifest}, {:config}, {:users}, {:all_users}, {:libraries}, {:all_libraries}, {:allow_write_access}, {:enabled}, {:last_error}, {:sha256}, {:created_at}, {:updated_at})
-		ON CONFLICT(id) DO UPDATE SET
-			path = excluded.path,
-			manifest = excluded.manifest,
-			config = excluded.config,
-			users = excluded.users,
-			all_users = excluded.all_users,
-			libraries = excluded.libraries,
-			all_libraries = excluded.all_libraries,
-			allow_write_access = excluded.allow_write_access,
-			enabled = excluded.enabled,
-			last_error = excluded.last_error,
-			sha256 = excluded.sha256,
-			updated_at = excluded.updated_at
-	`).Bind(dbx.Params{
+	_, err := r.executeSQL(ctx, Insert(r.tableName).SetMap(map[SQL]any{
 		"id":                 plugin.ID,
 		"path":               plugin.Path,
 		"manifest":           plugin.Manifest,
@@ -125,7 +106,19 @@ func (r *pluginRepository) Put(ctx context.Context, plugin *model.Plugin) error 
 		"sha256":             plugin.SHA256,
 		"created_at":         time.Now(),
 		"updated_at":         plugin.UpdatedAt,
-	}).Execute()
+	}).Suffix(`ON CONFLICT(id) DO UPDATE SET
+			path = excluded.path,
+			manifest = excluded.manifest,
+			config = excluded.config,
+			users = excluded.users,
+			all_users = excluded.all_users,
+			libraries = excluded.libraries,
+			all_libraries = excluded.all_libraries,
+			allow_write_access = excluded.allow_write_access,
+			enabled = excluded.enabled,
+			last_error = excluded.last_error,
+			sha256 = excluded.sha256,
+			updated_at = excluded.updated_at`))
 	return err
 }
 

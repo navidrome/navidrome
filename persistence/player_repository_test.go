@@ -2,15 +2,17 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 const testAPIKey = "nds_0123456789abcdefghijkl"
@@ -23,7 +25,7 @@ func expectAPIKeyError(err error, msg string) {
 
 var _ = Describe("PlayerRepository", func() {
 	var adminRepo *playerRepository
-	var database *dbx.DB
+	var database *sql.DB
 	var ctx context.Context
 
 	var (
@@ -37,7 +39,7 @@ var _ = Describe("PlayerRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 
-		database = GetDBXBuilder()
+		database = GetDB()
 		adminRepo = NewPlayerRepository(database).(*playerRepository)
 
 		for idx := range players {
@@ -276,8 +278,7 @@ var _ = Describe("PlayerRepository", func() {
 			var row struct {
 				Hash string `db:"api_key_hash"`
 			}
-			Expect(database.NewQuery("select coalesce(api_key_hash, '') as api_key_hash from player where id = {:id}").
-				Bind(dbx.Params{"id": id}).One(&row)).To(Succeed())
+			Expect(sqlrun.One(ctx, database, sqlb.Expr("select coalesce(api_key_hash, '') as api_key_hash from player where id = ?", id), &row)).To(Succeed())
 			return row.Hash
 		}
 
@@ -436,11 +437,11 @@ var _ = Describe("PlayerRepository", func() {
 
 		Describe("Update (edit)", func() {
 			It("rolls back the key change when the rest of the edit fails", func() {
-				_, err := database.NewQuery(`create trigger fail_player_rename before update of name on player
-					when new.name = 'boom' begin select raise(abort, 'boom'); end`).Execute()
+				_, err := sqlrun.Exec(ctx, database, sqlb.Expr(`create trigger fail_player_rename before update of name on player
+					when new.name = 'boom' begin select raise(abort, 'boom'); end`))
 				Expect(err).ToNot(HaveOccurred())
 				DeferCleanup(func() {
-					_, _ = database.NewQuery("drop trigger if exists fail_player_rename").Execute()
+					_, _ = sqlrun.Exec(ctx, database, sqlb.Expr("drop trigger if exists fail_player_rename"))
 				})
 
 				plr := regularPlayer

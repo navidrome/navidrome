@@ -14,11 +14,11 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
-	"github.com/pocketbase/dbx"
 )
 
 type albumRepository struct {
@@ -106,7 +106,7 @@ func (as dbAlbums) toModels() model.Albums {
 	return slice.Map(as, func(a dbAlbum) model.Album { return *a.Album })
 }
 
-func NewAlbumRepository(db dbx.Builder) model.AlbumRepository {
+func NewAlbumRepository(db sqlrun.Runner) model.AlbumRepository {
 	r := &albumRepository{}
 	r.db = db
 	r.tableName = "album"
@@ -347,9 +347,8 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 		cols[i] = col
 		sel[i] = "cast(" + col + " as text) as " + col
 	}
-	var from dbx.NullStringMap
-	err := r.queryOne(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), &from)
-	if err != nil {
+	var from sqlrun.NullStringMap
+	if err := r.queryOne(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), &from); err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}
 	to := make(map[SQL]any)
@@ -364,7 +363,7 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 	if len(to) == 0 {
 		return nil
 	}
-	_, err = r.executeSQL(ctx, Update(r.tableName).SetMap(to).Where(Eq{"id": toID}))
+	_, err := r.executeSQL(ctx, Update(r.tableName).SetMap(to).Where(Eq{"id": toID}))
 	return err
 }
 

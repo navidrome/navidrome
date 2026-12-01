@@ -18,7 +18,7 @@ var _ = Describe("TranscodingRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), regularUser)
 		adminCtx = request.WithUser(ctx, adminUser)
-		repo = NewTranscodingRepository(GetDBXBuilder())
+		repo = NewTranscodingRepository(GetDB())
 	})
 
 	AfterEach(func() {

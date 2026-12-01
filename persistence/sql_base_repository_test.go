@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/hasher"
@@ -82,39 +83,6 @@ var _ = Describe("sqlRepository", func() {
 			sql, _, _ := sq.ToSQL()
 			Expect(sql).To(BeEquivalentTo("SELECT * FROM test ORDER BY " +
 				"coalesce(nullif(original_date,''), cast(max_year as text)) asc, release_date asc"))
-		})
-	})
-
-	Describe("toSQL", func() {
-		It("returns error for invalid SQL", func() {
-			sq := sqlb.Select("*").From("test").Where(sqlb.Lt{"id": nil})
-			_, _, err := r.toSQL(sq)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns the same query when there are no placeholders", func() {
-			sq := sqlb.Select("*").From("test")
-			query, params, err := r.toSQL(sq)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(query).To(BeEquivalentTo("SELECT * FROM test"))
-			Expect(params).To(BeEmpty())
-		})
-
-		It("replaces one placeholder correctly", func() {
-			sq := sqlb.Select("*").From("test").Where(sqlb.Eq{"id": 1})
-			query, params, err := r.toSQL(sq)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(query).To(BeEquivalentTo("SELECT * FROM test WHERE id = {:p0}"))
-			Expect(params).To(HaveKeyWithValue("p0", 1))
-		})
-
-		It("replaces multiple placeholders correctly", func() {
-			sq := sqlb.Select("*").From("test").Where(sqlb.Eq{"id": 1, "name": "test"})
-			query, params, err := r.toSQL(sq)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(query).To(BeEquivalentTo("SELECT * FROM test WHERE id = {:p0} AND name = {:p1}"))
-			Expect(params).To(HaveKeyWithValue("p0", 1))
-			Expect(params).To(HaveKeyWithValue("p1", "test"))
 		})
 	})
 
@@ -346,13 +314,13 @@ var _ = Describe("sqlRepository", func() {
 			sq = sqlb.Select("*").From("test_table")
 			// Add library 2 so a user granted only library 1 is a genuine strict subset.
 			savedDB = r.db
-			r.db = GetDBXBuilder()
-			_, err := r.db.NewQuery("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Lib 2', '/lib2')").Execute()
+			r.db = GetDB()
+			_, err := sqlrun.Exec(ctx, r.db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Lib 2', '/lib2')"))
 			Expect(err).ToNot(HaveOccurred())
 		})
 
 		AfterEach(func() {
-			_, err := r.db.NewQuery("DELETE FROM library WHERE id = 2").Execute()
+			_, err := sqlrun.Exec(ctx, r.db, sqlb.Expr("DELETE FROM library WHERE id = 2"))
 			Expect(err).ToNot(HaveOccurred())
 			r.db = savedDB
 		})
@@ -414,7 +382,7 @@ var _ = Describe("sqlRepository", func() {
 				// would exclude nothing. Querying the real IDs keeps this correct even if other
 				// specs left extra libraries behind, which happens under Ginkgo's randomized order.
 				var ids []int
-				err := r.db.NewQuery("SELECT id FROM library ORDER BY id").Column(&ids)
+				err := sqlrun.Column(ctx, r.db, sqlb.Expr("SELECT id FROM library ORDER BY id"), &ids)
 				Expect(err).ToNot(HaveOccurred())
 				libs := make(model.Libraries, 0, len(ids))
 				for _, id := range ids {

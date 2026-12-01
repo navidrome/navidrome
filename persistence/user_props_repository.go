@@ -5,15 +5,15 @@ import (
 	"errors"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 type userPropsRepository struct {
 	sqlRepository
 }
 
-func NewUserPropsRepository(db dbx.Builder) model.UserPropsRepository {
+func NewUserPropsRepository(db sqlrun.Runner) model.UserPropsRepository {
 	r := &userPropsRepository{}
 	r.db = db
 	r.tableName = "user_props"

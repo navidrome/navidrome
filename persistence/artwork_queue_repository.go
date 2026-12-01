@@ -8,9 +8,9 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
-	"github.com/pocketbase/dbx"
 )
 
 // enqueueChunkSize keeps each multi-row insert under SQLite's bind-variable limit (at most 7 vars per row).
@@ -24,7 +24,7 @@ type artworkQueueRepository struct {
 	sqlRepository
 }
 
-func NewArtworkQueueRepository(db dbx.Builder) model.ArtworkQueueRepository {
+func NewArtworkQueueRepository(db sqlrun.Runner) model.ArtworkQueueRepository {
 	r := &artworkQueueRepository{}
 	r.db = db
 	r.tableName = "artwork_queue"

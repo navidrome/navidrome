@@ -1,11 +1,10 @@
-// Package sqltext keeps runtime text out of SQL: it reports runtime strings converted to sqlb.SQL,
-// computed strings passed to query methods, and dbx query building.
+// Package sqltext keeps runtime text out of SQL: it reports runtime strings converted to sqlb.SQL
+// and computed strings passed to query methods.
 package sqltext
 
 import (
 	"go/ast"
 	"go/types"
-	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -14,19 +13,11 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-const (
-	sqlbPath = "github.com/navidrome/navidrome/db/sqlb"
-	dbxPath  = "github.com/pocketbase/dbx"
-)
-
-// dbxRunAPI is the dbx API that runs SQL text; dbx's other API builds SQL. Keys are Name or Type.Name.
-var dbxRunAPI = strings.Fields(`Builder DB Tx Query Rows Params NullStringMap NewFromDB
-	Builder.NewQuery DB.Transactional Rows.ScanStruct
-	Query.WithContext Query.Bind Query.Execute Query.One Query.All Query.Row Query.Rows Query.Column`)
+const sqlbPath = "github.com/navidrome/navidrome/db/sqlb"
 
 var Analyzer = &analysis.Analyzer{
 	Name:     "sqltext",
-	Doc:      "reports conversions of non-constant strings to sqlb.SQL, query methods called with SQL text that is neither a constant nor a sqlb.SQL, and SQL built with dbx",
+	Doc:      "reports conversions of non-constant strings to sqlb.SQL and query methods called with SQL text that is neither a constant nor a sqlb.SQL",
 	Requires: []*analysis.Analyzer{inspect.Analyzer},
 	Run:      run,
 }
@@ -34,11 +25,6 @@ var Analyzer = &analysis.Analyzer{
 func run(pass *analysis.Pass) (any, error) {
 	if pass.Pkg.Path() == sqlbPath {
 		return nil, nil
-	}
-	for id, obj := range pass.TypesInfo.Uses {
-		if name, ok := dbxName(obj); ok && !slices.Contains(dbxRunAPI, name) {
-			pass.Reportf(id.Pos(), "build SQL with sqlb, not dbx's %s (sqltext allows only dbx's query-running API)", name)
-		}
 	}
 	insp := pass.ResultOf[inspect.Analyzer].(*inspector.Inspector)
 	insp.Preorder([]ast.Node{(*ast.CallExpr)(nil)}, func(n ast.Node) {
@@ -70,20 +56,6 @@ func run(pass *analysis.Pass) (any, error) {
 	return nil, nil
 }
 
-// dbxName names a dbx type or function as dbxRunAPI does. Fields and constants build no SQL.
-func dbxName(obj types.Object) (string, bool) {
-	if obj.Pkg() == nil || obj.Pkg().Path() != dbxPath {
-		return "", false
-	}
-	switch obj := obj.(type) {
-	case *types.TypeName:
-		return obj.Name(), true
-	case *types.Func:
-		return strings.TrimPrefix(shortName(obj), "dbx."), true
-	}
-	return "", false
-}
-
 // sqlParam returns the index of the SQL text parameter of a query method, or -1. Matching by
 // name and shape, not receiver, also covers the small interfaces that wrap *sql.DB and *sql.Tx.
 func sqlParam(fn *types.Func) int {
@@ -92,7 +64,7 @@ func sqlParam(fn *types.Func) int {
 		return -1
 	}
 	switch strings.TrimSuffix(fn.Name(), "Context") {
-	case "Exec", "Query", "QueryRow", "Prepare", "NewQuery":
+	case "Exec", "Query", "QueryRow", "Prepare":
 	default:
 		return -1
 	}

@@ -20,7 +20,7 @@ var _ = Describe("Annotation Filters", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe"})
-		albumRepo = NewAlbumRepository(GetDBXBuilder()).(*albumRepository)
+		albumRepo = NewAlbumRepository(GetDB()).(*albumRepository)
 
 		// Create album without any annotation (no star, no rating)
 		albumWithoutAnnotation = model.Album{ID: "no-annotation-album", Name: "No Annotation", LibraryID: 1}

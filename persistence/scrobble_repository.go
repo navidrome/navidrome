@@ -6,8 +6,8 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 type scrobbleRepository struct {
@@ -30,7 +30,7 @@ func (r *scrobbleRepository) baseQuery(ctx context.Context, options ...model.Que
 		Where(Eq{"scrobbles.user_id": user.ID})
 }
 
-func NewScrobbleRepository(db dbx.Builder) model.ScrobbleRepository {
+func NewScrobbleRepository(db sqlrun.Runner) model.ScrobbleRepository {
 	r := &scrobbleRepository{}
 	r.db = db
 	r.tableName = "scrobbles"

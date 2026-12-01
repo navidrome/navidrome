@@ -65,21 +65,6 @@ func Split(s SQL, sep rune) []SQL {
 	return parts
 }
 
-// NumberPlaceholders replaces each "?" in s with format, whose one %d is the placeholder's index.
-func NumberPlaceholders(s SQL, format SQL) SQL {
-	var b strings.Builder
-	n := 0
-	for _, c := range string(s) {
-		if c != '?' {
-			b.WriteRune(c)
-			continue
-		}
-		fmt.Fprintf(&b, string(format), n)
-		n++
-	}
-	return SQL(b.String())
-}
-
 // List renders vals as bound "?,?,?" arguments, to go inside "IN (?)".
 func List[T any](vals []T) Sqlizer {
 	args := make([]any, len(vals))

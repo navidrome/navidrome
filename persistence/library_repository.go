@@ -11,10 +11,10 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
-	"github.com/pocketbase/dbx"
 )
 
 type libraryRepository struct {
@@ -34,7 +34,7 @@ func ClearLibraryPathCache() {
 	clear(libCache)
 }
 
-func NewLibraryRepository(db dbx.Builder) model.LibraryRepository {
+func NewLibraryRepository(db sqlrun.Runner) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
 	r.tableName = "library"
@@ -319,7 +319,7 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 	delete(libCache, id)
 
 	// Clean up orphaned plugin references for the deleted library
-	if err := cleanupPluginLibraryReferences(r.db, id); err != nil {
+	if err := cleanupPluginLibraryReferences(ctx, r.db, id); err != nil {
 		log.Error(ctx, "Failed to cleanup plugin library references", "libraryID", id, err)
 	}
 	return nil

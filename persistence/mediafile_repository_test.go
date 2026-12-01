@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -19,7 +20,6 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 var _ = Describe("MediaRepository", func() {
@@ -28,7 +28,7 @@ var _ = Describe("MediaRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
-		mr = NewMediaFileRepository(GetDBXBuilder())
+		mr = NewMediaFileRepository(GetDB())
 	})
 
 	Describe("GetAlbumIDsByFolder", func() {
@@ -36,11 +36,11 @@ var _ = Describe("MediaRepository", func() {
 		var albumRoot, disc1, sibling *model.Folder
 
 		BeforeEach(func() {
-			libPtr, err := NewLibraryRepository(GetDBXBuilder()).Get(ctx, 1)
+			libPtr, err := NewLibraryRepository(GetDB()).Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			lib = *libPtr
 
-			folderRepo := newFolderRepository(GetDBXBuilder())
+			folderRepo := newFolderRepository(GetDB())
 			albumRoot = model.NewFolder(lib, "ByFolder/Album")
 			disc1 = model.NewFolder(lib, "ByFolder/Album/CD1")
 			sibling = model.NewFolder(lib, "ByFolder/Other")
@@ -53,8 +53,8 @@ var _ = Describe("MediaRepository", func() {
 			Expect(mr.Put(ctx, &model.MediaFile{ID: "fol-mf-3", LibraryID: 1, AlbumID: "fol-al-2", FolderID: sibling.ID, Path: "t/3.mp3"})).To(Succeed())
 			Expect(mr.Put(ctx, &model.MediaFile{ID: "fol-mf-4", LibraryID: 1, AlbumID: "fol-al-3", FolderID: disc1.ID, Path: "t/4.mp3", Missing: true})).To(Succeed())
 			DeferCleanup(func() {
-				_, _ = GetDBXBuilder().NewQuery("DELETE FROM media_file WHERE id LIKE 'fol-mf-%'").Execute()
-				_, _ = GetDBXBuilder().NewQuery("DELETE FROM folder WHERE path LIKE 'ByFolder%' OR name = 'ByFolder'").Execute()
+				_, _ = sqlrun.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM media_file WHERE id LIKE 'fol-mf-%'"))
+				_, _ = sqlrun.Exec(ctx, GetDB(), sqlb.Expr("DELETE FROM folder WHERE path LIKE 'ByFolder%' OR name = 'ByFolder'"))
 			})
 		})
 
@@ -116,7 +116,7 @@ var _ = Describe("MediaRepository", func() {
 
 		BeforeEach(func() {
 			adminCtx = request.WithUser(ctx, model.User{ID: "userid", IsAdmin: true})
-			adminRepo = NewMediaFileRepository(GetDBXBuilder())
+			adminRepo = NewMediaFileRepository(GetDB())
 		})
 
 		It("counts starred songs when an annotation filter is present", func() {
@@ -385,7 +385,7 @@ var _ = Describe("MediaRepository", func() {
 		Expect(mr.MarkMissing(ctx, true, &new1, &new2)).To(Succeed())
 
 		adminCtx := request.WithUser(ctx, model.User{ID: "userid", IsAdmin: true})
-		adminRepo := NewMediaFileRepository(GetDBXBuilder())
+		adminRepo := NewMediaFileRepository(GetDB())
 
 		// Ensure the files are marked as missing and we have 2 of them
 		count, err := adminRepo.CountAll(adminCtx, model.QueryOptions{Filters: sqlb.Eq{"missing": true}})
@@ -454,7 +454,7 @@ var _ = Describe("MediaRepository", func() {
 				Expect(mr.SetRating(ctx, 3, newID)).To(Succeed())
 
 				user2Ctx := request.WithUser(GinkgoT().Context(), regularUser)
-				user2Repo := NewMediaFileRepository(GetDBXBuilder())
+				user2Repo := NewMediaFileRepository(GetDB())
 				Expect(user2Repo.SetRating(user2Ctx, 5, newID)).To(Succeed())
 
 				mf, err := mr.Get(ctx, newID)
@@ -472,7 +472,7 @@ var _ = Describe("MediaRepository", func() {
 				Expect(mr.SetRating(ctx, 4, newID)).To(Succeed())
 
 				user2Ctx := request.WithUser(GinkgoT().Context(), regularUser)
-				user2Repo := NewMediaFileRepository(GetDBXBuilder())
+				user2Repo := NewMediaFileRepository(GetDB())
 				Expect(user2Repo.SetRating(user2Ctx, 0, newID)).To(Succeed())
 
 				mf, err := mr.Get(ctx, newID)
@@ -558,7 +558,7 @@ var _ = Describe("MediaRepository", func() {
 				}
 
 				// Then manually update timestamps using direct SQL to bypass the repository logic
-				db := GetDBXBuilder()
+				db := GetDB()
 
 				// Set specific timestamps for testing
 				oldTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -566,33 +566,33 @@ var _ = Describe("MediaRepository", func() {
 				newTime := time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC)
 
 				// Update "Old Song": created long ago, updated recently
-				_, err := db.Update("media_file",
-					map[string]any{
+				_, err := sqlrun.Exec(ctx, db, sqlb.Update("media_file").
+					SetMap(map[sqlb.SQL]any{
 						"created_at": oldTime,
 						"updated_at": newTime,
 						"birth_time": middleTime,
-					},
-					dbx.HashExp{"id": testMediaFiles[0].ID}).Execute()
+					}).
+					Where(sqlb.Eq{"id": testMediaFiles[0].ID}))
 				Expect(err).ToNot(HaveOccurred())
 
 				// Update "Middle Song": created and updated at the same middle time
-				_, err = db.Update("media_file",
-					map[string]any{
+				_, err = sqlrun.Exec(ctx, db, sqlb.Update("media_file").
+					SetMap(map[sqlb.SQL]any{
 						"created_at": middleTime,
 						"updated_at": middleTime,
 						"birth_time": newTime,
-					},
-					dbx.HashExp{"id": testMediaFiles[1].ID}).Execute()
+					}).
+					Where(sqlb.Eq{"id": testMediaFiles[1].ID}))
 				Expect(err).ToNot(HaveOccurred())
 
 				// Update "New Song": created recently, updated long ago
-				_, err = db.Update("media_file",
-					map[string]any{
+				_, err = sqlrun.Exec(ctx, db, sqlb.Update("media_file").
+					SetMap(map[sqlb.SQL]any{
 						"created_at": newTime,
 						"updated_at": oldTime,
 						"birth_time": oldTime,
-					},
-					dbx.HashExp{"id": testMediaFiles[2].ID}).Execute()
+					}).
+					Where(sqlb.Eq{"id": testMediaFiles[2].ID}))
 				Expect(err).ToNot(HaveOccurred())
 			})
 
@@ -609,7 +609,7 @@ var _ = Describe("MediaRepository", func() {
 				BeforeEach(func() {
 					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByScan })
 					// Create repository AFTER setting config
-					testRepo = NewMediaFileRepository(GetDBXBuilder())
+					testRepo = NewMediaFileRepository(GetDB())
 				})
 
 				It("sorts by created_at", func() {
@@ -651,7 +651,7 @@ var _ = Describe("MediaRepository", func() {
 				BeforeEach(func() {
 					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
 					// Create repository AFTER setting config
-					testRepo = NewMediaFileRepository(GetDBXBuilder())
+					testRepo = NewMediaFileRepository(GetDB())
 				})
 
 				It("sorts by updated_at", func() {
@@ -674,7 +674,7 @@ var _ = Describe("MediaRepository", func() {
 			When("RecentlyAddedBy is birth", func() {
 				It("sorts by birth_time", func() {
 					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByBirth })
-					results, err := NewMediaFileRepository(GetDBXBuilder()).GetAll(ctx, model.QueryOptions{
+					results, err := NewMediaFileRepository(GetDB()).GetAll(ctx, model.QueryOptions{
 						Sort:    "recently_added",
 						Order:   "desc",
 						Filters: sqlb.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
@@ -689,7 +689,7 @@ var _ = Describe("MediaRepository", func() {
 
 				It("fills AddedAt with the birth time the sort uses", func() {
 					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByBirth })
-					mf, err := NewMediaFileRepository(GetDBXBuilder()).Get(ctx, testMediaFiles[2].ID)
+					mf, err := NewMediaFileRepository(GetDB()).Get(ctx, testMediaFiles[2].ID)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(mf.AddedAt).To(BeTemporally("==", mf.BirthTime))
 					Expect(mf.AddedAt).ToNot(BeTemporally("==", mf.CreatedAt))
@@ -700,13 +700,13 @@ var _ = Describe("MediaRepository", func() {
 				conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByScan })
 				ctx := log.NewContext(GinkgoT().Context())
 				ctx = request.WithUser(ctx, model.User{ID: "userid"})
-				repo := NewMediaFileRepository(GetDBXBuilder())
+				repo := NewMediaFileRepository(GetDB())
 
 				ids := []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}
 				sameTime := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)
-				_, err := GetDBXBuilder().Update("media_file",
-					dbx.Params{"created_at": sameTime},
-					dbx.In("id", ids[0], ids[1], ids[2])).Execute()
+				_, err := sqlrun.Exec(ctx, GetDB(), sqlb.Update("media_file").
+					Set("created_at", sameTime).
+					Where(sqlb.Eq{"id": []string{ids[0], ids[1], ids[2]}}))
 				Expect(err).ToNot(HaveOccurred())
 
 				order := func() []string {
@@ -948,7 +948,7 @@ var _ = Describe("MediaRepository", func() {
 		var pls model.Playlist
 
 		BeforeEach(func() {
-			pr = NewPlaylistRepository(GetDBXBuilder())
+			pr = NewPlaylistRepository(GetDB())
 			prev = model.MediaFile{ID: "reassign-prev", LibraryID: 1, Path: "reassign/prev.mp3", Title: "Prev"}
 			next = model.MediaFile{ID: "reassign-next", LibraryID: 1, Path: "reassign/next.mp3", Title: "Next"}
 			Expect(mr.Put(ctx, &prev)).To(Succeed())
@@ -989,8 +989,8 @@ var _ = Describe("MediaRepository", func() {
 		})
 
 		It("moves scrobbles and buffered scrobbles onto the new id", func() {
-			scrobbles := NewScrobbleRepository(GetDBXBuilder())
-			buffer := NewScrobbleBufferRepository(GetDBXBuilder())
+			scrobbles := NewScrobbleRepository(GetDB())
+			buffer := NewScrobbleBufferRepository(GetDB())
 			Expect(scrobbles.RecordScrobble(ctx, prev.ID, time.Now())).To(Succeed())
 			Expect(buffer.Enqueue(ctx, "lastfm", "userid", prev.ID, time.Now())).To(Succeed())
 
@@ -1012,7 +1012,7 @@ var _ = Describe("MediaRepository", func() {
 
 		It("recomputes the average rating after merging another user's annotation", func() {
 			otherCtx := request.WithUser(ctx, model.User{ID: "2222"})
-			other := NewMediaFileRepository(GetDBXBuilder())
+			other := NewMediaFileRepository(GetDB())
 			Expect(mr.SetRating(ctx, 5, next.ID)).To(Succeed())
 			Expect(other.SetRating(otherCtx, 3, prev.ID)).To(Succeed())
 
@@ -1156,14 +1156,14 @@ var _ = Describe("MediaRepository", func() {
 
 			BeforeEach(func() {
 				adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
-				lr := NewLibraryRepository(GetDBXBuilder())
+				lr := NewLibraryRepository(GetDB())
 
 				// A second library the restricted user has no access to
 				otherLib = model.Library{ID: 0, Name: "Other Library", Path: "/other/lib"}
 				Expect(lr.Put(adminCtx, &otherLib)).To(Succeed())
 
 				// A track that lives only in the other library (created as admin)
-				adminMr := NewMediaFileRepository(GetDBXBuilder())
+				adminMr := NewMediaFileRepository(GetDB())
 				Expect(adminMr.Put(adminCtx, &model.MediaFile{
 					ID: "otherlib-track", LibraryID: otherLib.ID,
 					Path: "hidden/test.mp3", Title: "Hidden",
@@ -1171,22 +1171,22 @@ var _ = Describe("MediaRepository", func() {
 
 				// Non-admin user with access to library 1 ONLY
 				restrictedUser = createUserWithLibraries("restricted-finder", []int{1})
-				ur := NewUserRepository(GetDBXBuilder())
+				ur := NewUserRepository(GetDB())
 				Expect(ur.Put(adminCtx, &restrictedUser)).To(Succeed())
 				Expect(ur.SetUserLibraries(adminCtx, restrictedUser.ID, []int{1})).To(Succeed())
 			})
 
 			AfterEach(func() {
 				adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
-				_ = NewMediaFileRepository(GetDBXBuilder()).Delete(adminCtx, "otherlib-track")
-				lr := NewLibraryRepository(GetDBXBuilder()).(*libraryRepository)
+				_ = NewMediaFileRepository(GetDB()).Delete(adminCtx, "otherlib-track")
+				lr := NewLibraryRepository(GetDB()).(*libraryRepository)
 				_ = lr.delete(adminCtx, sqlb.Eq{"id": otherLib.ID})
-				_ = NewUserRepository(GetDBXBuilder()).Delete(adminCtx, restrictedUser.ID)
+				_ = NewUserRepository(GetDB()).Delete(adminCtx, restrictedUser.ID)
 			})
 
 			It("does not resolve paths in libraries the user cannot access", func() {
 				userCtx := request.WithUser(ctx, restrictedUser)
-				userMr := NewMediaFileRepository(GetDBXBuilder())
+				userMr := NewMediaFileRepository(GetDB())
 				qualified := fmt.Sprintf("%d:hidden/test.mp3", otherLib.ID)
 				results, err := userMr.FindByPaths(userCtx, []string{qualified})
 				Expect(err).ToNot(HaveOccurred())
@@ -1195,7 +1195,7 @@ var _ = Describe("MediaRepository", func() {
 
 			It("still resolves the path for an admin", func() {
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminMr := NewMediaFileRepository(GetDBXBuilder())
+				adminMr := NewMediaFileRepository(GetDB())
 				qualified := fmt.Sprintf("%d:hidden/test.mp3", otherLib.ID)
 				results, err := adminMr.FindByPaths(adminCtx, []string{qualified})
 				Expect(err).ToNot(HaveOccurred())
@@ -1205,7 +1205,7 @@ var _ = Describe("MediaRepository", func() {
 
 			It("resolves paths from multiple libraries in a single call", func() {
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminMr := NewMediaFileRepository(GetDBXBuilder())
+				adminMr := NewMediaFileRepository(GetDB())
 				results, err := adminMr.FindByPaths(adminCtx, []string{
 					"1:artist/Album/track.mp3",
 					fmt.Sprintf("%d:hidden/test.mp3", otherLib.ID),
@@ -1217,7 +1217,7 @@ var _ = Describe("MediaRepository", func() {
 
 			It("keeps each path scoped to its own library when several are queried", func() {
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminMr := NewMediaFileRepository(GetDBXBuilder())
+				adminMr := NewMediaFileRepository(GetDB())
 				// Each path exists, but under the other library's ID, so neither must match.
 				results, err := adminMr.FindByPaths(adminCtx, []string{
 					fmt.Sprintf("%d:artist/Album/track.mp3", otherLib.ID),
@@ -1269,7 +1269,7 @@ var _ = Describe("MediaRepository", func() {
 		})
 
 		It("searches by title even when stats make the MBZ track ID index look more selective", func() {
-			conn := GetDBXBuilder().DB()
+			conn := GetDB()
 			tx, err := conn.BeginTx(adminCtx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			// The schema, and so the loaded stats, are shared by every connection to the in-memory DB
@@ -1355,14 +1355,12 @@ var _ = Describe("MediaRepository", func() {
 			Expect(retrieved.BitDepth).To(BeNil())
 
 			// Also verify via raw SQL that the columns are truly NULL (not 0)
-			db := GetDBXBuilder()
+			db := GetDB()
 			var row struct {
 				BPM      *int `db:"bpm"`
 				BitDepth *int `db:"bit_depth"`
 			}
-			err = db.NewQuery("SELECT bpm, bit_depth FROM media_file WHERE id={:id}").
-				Bind(dbx.Params{"id": newID}).
-				One(&row)
+			err = sqlrun.One(ctx, db, sqlb.Expr("SELECT bpm, bit_depth FROM media_file WHERE id=?", newID), &row)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(row.BPM).To(BeNil(), "bpm should be stored as NULL in the database")
 			Expect(row.BitDepth).To(BeNil(), "bit_depth should be stored as NULL in the database")
@@ -1420,7 +1418,7 @@ var _ = Describe("MediaRepository", func() {
 			rctx := request.WithUser(GinkgoT().Context(), restricted)
 
 			Expect(mr.Exists(ctx, songAntenna.ID)).To(BeTrue(), "admin sees it")
-			Expect(NewMediaFileRepository(GetDBXBuilder()).Exists(rctx, songAntenna.ID)).To(BeFalse())
+			Expect(NewMediaFileRepository(GetDB()).Exists(rctx, songAntenna.ID)).To(BeFalse())
 		})
 	})
 

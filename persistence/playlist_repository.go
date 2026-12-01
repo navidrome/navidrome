@@ -11,10 +11,10 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
-	"github.com/pocketbase/dbx"
 )
 
 type playlistRepository struct {
@@ -50,7 +50,7 @@ func (p dbPlaylist) PostMapArgs(args map[string]any) error {
 	return nil
 }
 
-func NewPlaylistRepository(db dbx.Builder) model.PlaylistRepository {
+func NewPlaylistRepository(db sqlrun.Runner) model.PlaylistRepository {
 	r := &playlistRepository{}
 	r.db = db
 	r.tableName = "playlist"
