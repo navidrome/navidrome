@@ -20,7 +20,10 @@ const httpClient = (url, options = {}) => {
   }
   return fetchUtils.fetchJson(url, options).then((response) => {
     const token = response.headers.get(customAuthorizationHeader)
-    if (token) {
+    // A response can arrive after the user logged out. The server still renews the token for the
+    // request that was already in flight, so only keep it while the session is authenticated;
+    // otherwise logout would leave a valid token behind in localStorage.
+    if (token && localStorage.getItem('is-authenticated')) {
       const decoded = jwtDecode(token)
       localStorage.setItem('token', token)
       localStorage.setItem('userId', decoded.uid)
