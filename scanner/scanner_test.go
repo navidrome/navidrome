@@ -1235,11 +1235,11 @@ var _ = Describe("Scanner", func() {
 			})
 
 			It("should rescan all folders when resumed as full scan", func() {
-				// Update a tag without changing the folder hash by preserving the original modtime.
+				// Update a tag without changing the folder hash by preserving the original modtime and size.
 				// In a quick scan, this wouldn't be detected because the folder hash hasn't changed.
 				// But in a full scan, all files should be re-read regardless of hash.
 				origModTime := fsys.MapFS["The Beatles/Help!/01 - Help!.mp3"].ModTime
-				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"comment": "updated comment"}, origModTime)
+				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"title": "Help?"}, origModTime)
 
 				// Resume with a full scan - this should process all folders
 				// even though folder hashes haven't changed
@@ -1247,11 +1247,11 @@ var _ = Describe("Scanner", func() {
 
 				// Verify the comment was updated (which means the folder was processed and file re-imported)
 				mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"title": "Help!"},
+					Filters: squirrel.Eq{"title": "Help?"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mfs).To(HaveLen(1))
-				Expect(mfs[0].Comment).To(Equal("updated comment"))
+				Expect(mfs[0].Title).To(Equal("Help?"))
 			})
 		})
 
@@ -1271,9 +1271,9 @@ var _ = Describe("Scanner", func() {
 			})
 
 			It("should continue as full scan even when quick scan is requested", func() {
-				// Update a tag without changing the folder hash by preserving the original modtime.
+				// Update a tag without changing the folder hash by preserving the original modtime and size.
 				origModTime := fsys.MapFS["The Beatles/Help!/01 - Help!.mp3"].ModTime
-				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"comment": "full scan comment"}, origModTime)
+				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"title": "Help?"}, origModTime)
 
 				// Request a quick scan - but because a full scan was in progress,
 				// it should continue as a full scan
@@ -1281,11 +1281,11 @@ var _ = Describe("Scanner", func() {
 
 				// Verify the comment was updated (folder was processed despite unchanged hash)
 				mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"title": "Help!"},
+					Filters: squirrel.Eq{"title": "Help?"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mfs).To(HaveLen(1))
-				Expect(mfs[0].Comment).To(Equal("full scan comment"))
+				Expect(mfs[0].Title).To(Equal("Help?"))
 			})
 		})
 
@@ -1307,20 +1307,20 @@ var _ = Describe("Scanner", func() {
 			})
 
 			It("should respect the full scan flag for new scans", func() {
-				// Update a tag without changing the folder hash by preserving the original modtime.
+				// Update a tag without changing the folder hash by preserving the original modtime and size.
 				origModTime := fsys.MapFS["The Beatles/Help!/01 - Help!.mp3"].ModTime
-				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"comment": "new full scan"}, origModTime)
+				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"title": "Help?"}, origModTime)
 
 				// Start a new full scan
 				Expect(runScanner(ctx, true)).To(Succeed())
 
 				// Verify the comment was updated
 				mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"title": "Help!"},
+					Filters: squirrel.Eq{"title": "Help?"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mfs).To(HaveLen(1))
-				Expect(mfs[0].Comment).To(Equal("new full scan"))
+				Expect(mfs[0].Title).To(Equal("Help?"))
 			})
 
 			It("should not rescan unchanged folders during quick scan", func() {

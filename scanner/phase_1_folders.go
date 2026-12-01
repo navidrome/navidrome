@@ -263,9 +263,8 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 				p.state.sendWarning(fmt.Sprintf("Error getting file info for %s/%s: %v", entry.path, af.Name(), err))
 				return entry, nil
 			}
-			// A size mismatch catches a file indexed while it was still being copied,
-			// when the copy preserves the source mtime (rsync -a, cp -p). Skipped for
-			// symlinks: the entry's size is the link's own, the stored one is the target's
+			// A size mismatch catches a file indexed mid-copy by an mtime-preserving copy (rsync -a, cp -p).
+			// Not for symlinks: the entry's size is the link's own, the stored one is the target's
 			sizeChanged := af.Type()&fs.ModeSymlink == 0 && info.Size() != dbTrack.Size
 			if info.ModTime().After(dbTrack.UpdatedAt) || sizeChanged || dbTrack.Missing {
 				filesToImport[fullPath] = dbTrack
