@@ -282,7 +282,7 @@ func (ffs *FakeFS) parseFile(filePath string) (*metadata.Info, error) {
 		p.Tags[k] = []string{fmt.Sprintf("%v", v)}
 	}
 	file := ffs.MapFS[filePath]
-	p.FileInfo = &fakeFileInfo{path: filePath, tags: data, file: file}
+	p.FileInfo = &fakeFileInfo{path: filePath, tags: data, file: file, size: stat.Size()}
 	return &p, nil
 }
 
@@ -296,10 +296,11 @@ type fakeFileInfo struct {
 	path string
 	file *fstest.MapFile
 	tags map[string]any
+	size int64 // from Stat, so a symlink reports its target's size, as a tag reader does
 }
 
 func (ffi *fakeFileInfo) Name() string         { return path.Base(ffi.path) }
-func (ffi *fakeFileInfo) Size() int64          { return int64(len(ffi.file.Data)) }
+func (ffi *fakeFileInfo) Size() int64          { return ffi.size }
 func (ffi *fakeFileInfo) Mode() fs.FileMode    { return ffi.file.Mode }
 func (ffi *fakeFileInfo) IsDir() bool          { return false }
 func (ffi *fakeFileInfo) Sys() any             { return nil }

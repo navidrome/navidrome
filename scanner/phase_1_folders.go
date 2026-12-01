@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"path"
 	"slices"
@@ -263,8 +264,10 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 				return entry, nil
 			}
 			// A size mismatch catches a file indexed while it was still being copied,
-			// when the copy preserves the source mtime (rsync -a, cp -p)
-			if info.ModTime().After(dbTrack.UpdatedAt) || info.Size() != dbTrack.Size || dbTrack.Missing {
+			// when the copy preserves the source mtime (rsync -a, cp -p). Skipped for
+			// symlinks: the entry's size is the link's own, the stored one is the target's
+			sizeChanged := af.Type()&fs.ModeSymlink == 0 && info.Size() != dbTrack.Size
+			if info.ModTime().After(dbTrack.UpdatedAt) || sizeChanged || dbTrack.Missing {
 				filesToImport[fullPath] = dbTrack
 			}
 		}
