@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"testing/fstest"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/artwork"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -282,7 +282,7 @@ var _ = Describe("Artist artwork resolution", func() {
 func soleArtist() model.Artist {
 	GinkgoHelper()
 	artists, err := rds.Artist().GetAll(rctx, model.QueryOptions{
-		Filters: squirrel.Eq{"artist.name": "Artist"},
+		Filters: sqlb.Eq{"artist.name": "Artist"},
 	})
 	Expect(err).ToNot(HaveOccurred())
 	if len(artists) == 0 {

@@ -24,6 +24,9 @@ const (
 	// errCodeRateLimit is Last.fm's "rate limit exceeded"; it arrives in the body, with HTTP 200
 	// and no rate-limit headers, so the body code is the only signal.
 	errCodeRateLimit = 29
+
+	// errorInvalidSessionKey asks the user to re-authenticate (https://www.last.fm/api/errorcodes).
+	errorInvalidSessionKey = 9
 )
 
 type lastFMError struct {
@@ -236,7 +239,7 @@ func (c *client) makeRequest(ctx context.Context, method string, params url.Valu
 
 	var response Response
 	jsonErr := decoder.Decode(&response)
-	if resp.StatusCode != 200 && jsonErr != nil {
+	if resp.StatusCode != http.StatusOK && jsonErr != nil {
 		return nil, fmt.Errorf("last.fm http status: (%d)", resp.StatusCode)
 	}
 	if jsonErr != nil {

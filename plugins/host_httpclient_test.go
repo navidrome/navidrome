@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/navidrome/navidrome/plugins/host"
@@ -39,7 +41,7 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should block requests to loopback IPs", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
 			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
@@ -52,7 +54,7 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should block a symbolic hostname that resolves to loopback (SSRF)", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
 			// The trailing dot passes the pre-flight string check; only the dial-time guard catches it.
 			_, port, _ := net.SplitHostPort(strings.TrimPrefix(ts.URL, "http://"))
@@ -178,7 +180,7 @@ var _ = Describe("httpServiceImpl", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				Expect(r.Method).To(Equal("GET"))
 				w.Header().Set("X-Test", "ok")
-				w.WriteHeader(201)
+				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte("hello"))
 			}))
 			resp, err := svc.Send(ctx, host.HTTPRequest{
@@ -228,7 +230,7 @@ var _ = Describe("httpServiceImpl", func() {
 		It("should handle DELETE requests", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				Expect(r.Method).To(Equal("DELETE"))
-				w.WriteHeader(204)
+				w.WriteHeader(http.StatusNoContent)
 			}))
 			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "DELETE",
@@ -275,7 +277,7 @@ var _ = Describe("httpServiceImpl", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				Expect(r.Method).To(Equal("HEAD"))
 				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
 			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "HEAD",
@@ -290,7 +292,7 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should use default timeout when TimeoutMs is 0", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
 			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method: "GET",
@@ -375,7 +377,7 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should block requests to non-allowed hosts", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
 			// httptest server is on 127.0.0.1 which is not in requiredHosts
 			_, err := svc.Send(ctx, host.HTTPRequest{
@@ -528,7 +530,7 @@ var _ = Describe("httpServiceImpl", func() {
 				TimeoutMs: 5000,
 			})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(len(resp.Body)).To(Equal(httpClientMaxResponseBodyLen))
+			Expect(resp.Body).To(HaveLen(httpClientMaxResponseBodyLen))
 		})
 	})
 
@@ -646,5 +648,136 @@ var _ = Describe("isPrivateOrLoopback", func() {
 
 	It("should not treat 172.32.x.x as private", func() {
 		Expect(isPrivateOrLoopback("172.32.0.1")).To(BeFalse())
+	})
+})
+
+var _ = Describe("pendingRequest", func() {
+	var (
+		cancels *atomic.Int32
+		body    *trackingReader
+		p       *pendingRequest
+	)
+
+	newPending := func() (*atomic.Int32, *trackingReader, *pendingRequest) {
+		cancels, body := &atomic.Int32{}, &trackingReader{Reader: strings.NewReader("")}
+		return cancels, body, &pendingRequest{cancel: func() { cancels.Add(1) }, body: body}
+	}
+
+	BeforeEach(func() {
+		cancels, body, p = newPending()
+	})
+
+	It("cancels the request and closes its body on abort, once", func() {
+		p.abort(errHeaderTimeout)
+		p.abort(errCallEnded)
+		Expect(cancels.Load()).To(Equal(int32(1)))
+		Expect(body.closes.Load()).To(Equal(int32(1)))
+		Expect(p.promote()).To(MatchError(errHeaderTimeout))
+	})
+
+	It("ignores an abort after promotion", func() {
+		Expect(p.promote()).To(Succeed())
+		p.abort(errHeaderTimeout)
+		Expect(p.Close()).To(Succeed())
+		Expect(cancels.Load()).To(BeZero())
+		Expect(body.closed()).To(BeFalse())
+	})
+
+	It("aborts with errCallEnded when the call's scope closes it", func() {
+		Expect(p.Close()).To(Succeed())
+		Expect(p.promote()).To(MatchError(errCallEnded))
+		Expect(body.closed()).To(BeTrue())
+	})
+
+	It("lets exactly one of promote and abort win a race", func() {
+		for range 200 {
+			cancels, body, p := newPending()
+			var promoteErr error
+			var wg sync.WaitGroup
+			wg.Go(func() { promoteErr = p.promote() })
+			wg.Go(func() { p.abort(errHeaderTimeout) })
+			wg.Wait()
+			if promoteErr == nil {
+				Expect(cancels.Load()).To(BeZero())
+				Expect(body.closed()).To(BeFalse())
+			} else {
+				Expect(promoteErr).To(MatchError(errHeaderTimeout))
+				Expect(cancels.Load()).To(Equal(int32(1)))
+				Expect(body.closed()).To(BeTrue())
+			}
+		}
+	})
+})
+
+var _ = Describe("httpServiceImpl.Execute", func() {
+	var (
+		ctx   context.Context
+		table *streamTable
+		svc   *httpServiceImpl
+		body  *trackingReader
+	)
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		table = newStreamTable()
+		svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"127.0.0.1"}})
+		body = &trackingReader{Reader: strings.NewReader("body")}
+	})
+
+	It("closes the request body and frees its slot when the request fails before it is sent", func() {
+		scope, err := table.newScope(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(scope.close)
+
+		_, err = svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "PUT", URL: "http://not-allowed.invalid/", Body: body})
+		Expect(err).To(MatchError(`host "not-allowed.invalid" is not allowed`))
+		Expect(body.closed()).To(BeTrue())
+		Expect(table.open).To(BeZero())
+	})
+
+	It("closes the request body outside a plugin call", func() {
+		_, err := svc.Execute(ctx, host.HTTPStreamRequest{Method: "PUT", URL: "http://127.0.0.1/", Body: body})
+		Expect(err).To(MatchError("no plugin call in progress"))
+		Expect(body.closed()).To(BeTrue())
+	})
+	It("sends a declared zero Content-Length instead of a chunked body", func() {
+		scope, err := table.newScope(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(scope.close)
+		var gotLength int64
+		var gotEncoding []string
+		ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			gotLength, gotEncoding = r.ContentLength, r.TransferEncoding
+		}))
+		DeferCleanup(ts.Close)
+		empty := &trackingReader{Reader: strings.NewReader("")}
+
+		resp, err := svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "PUT", URL: ts.URL,
+			Headers: map[string][]string{"Content-Length": {"0"}}, Body: empty})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(resp.Body.Close()).To(Succeed())
+		Expect(gotEncoding).To(BeEmpty())
+		Expect(gotLength).To(BeZero())
+		Expect(empty.closed()).To(BeTrue())
+	})
+
+	It("keeps every value of a repeated header, in both directions", func() {
+		scope, err := table.newScope(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(scope.close)
+		var sent []string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sent = r.Header.Values("X-Multi")
+			w.Header().Add("Set-Cookie", "a=1")
+			w.Header().Add("Set-Cookie", "b=2")
+		}))
+		DeferCleanup(ts.Close)
+
+		resp, err := svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "GET", URL: ts.URL,
+			Headers: map[string][]string{"x-multi": {"one", "two"}}})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(resp.Body.Close()).To(Succeed())
+		Expect(sent).To(Equal([]string{"one", "two"}))
+		Expect(resp.Headers["Set-Cookie"]).To(Equal([]string{"a=1", "b=2"}))
 	})
 })

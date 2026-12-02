@@ -12,7 +12,6 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -59,18 +58,14 @@ func setupTestConfigPlugin(configJSON string) (*Manager, func(context.Context, t
 		c.Plugins.AutoReload = false
 	})
 
-	// Setup mock DataStore
-	mockPluginRepo := tests.CreateMockPluginRepo()
-	mockPluginRepo.Permitted = true
-	mockPluginRepo.SetData(model.Plugins{{
+	dataStore := newTestDataStore(model.Plugin{
 		ID:       "test-config",
 		Path:     destPath,
 		SHA256:   hashHex,
 		Enabled:  true,
 		AllUsers: true,
 		Config:   configJSON,
-	}})
-	dataStore := &tests.MockDataStore{MockedPlugin: mockPluginRepo}
+	})
 
 	// Create and start manager
 	manager := &Manager{
@@ -81,8 +76,8 @@ func setupTestConfigPlugin(configJSON string) (*Manager, func(context.Context, t
 	err = manager.Start(GinkgoT().Context())
 	Expect(err).ToNot(HaveOccurred())
 
-	DeferCleanup(func() {
-		_ = manager.Stop()
+	DeferCleanup(func(ctx SpecContext) {
+		_ = manager.Stop(ctx)
 		_ = os.RemoveAll(tmpDir)
 	})
 
@@ -98,8 +93,11 @@ func setupTestConfigPlugin(configJSON string) (*Manager, func(context.Context, t
 		}
 		defer instance.Close(ctx)
 
-		inputBytes, _ := json.Marshal(input)
-		_, outputBytes, err := instance.Call("nd_test_config", inputBytes)
+		inputBytes, err := json.Marshal(input)
+		if err != nil {
+			return nil, err
+		}
+		_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_config", inputBytes)
 		if err != nil {
 			return nil, err
 		}

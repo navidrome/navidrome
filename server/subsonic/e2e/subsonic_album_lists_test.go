@@ -1,7 +1,7 @@
 package e2e
 
 import (
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
 	. "github.com/onsi/ginkgo/v2"
@@ -143,7 +143,7 @@ var _ = Describe("Album List Endpoints", func() {
 
 			// Star an album so the starred filter returns results
 			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"album.name": "Abbey Road"},
+				Filters: sqlb.Eq{"album.name": "Abbey Road"},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(albums).ToNot(BeEmpty())
@@ -167,7 +167,7 @@ var _ = Describe("Album List Endpoints", func() {
 
 			// Rate an album so the highest filter returns results
 			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"album.name": "Kind of Blue"},
+				Filters: sqlb.Eq{"album.name": "Kind of Blue"},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(albums).ToNot(BeEmpty())

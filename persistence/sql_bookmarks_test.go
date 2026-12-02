@@ -16,7 +16,7 @@ var _ = Describe("sqlBookmarks", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
-		mr = NewMediaFileRepository(GetDBXBuilder())
+		mr = newSQLStore(testDB()).MediaFile()
 	})
 
 	Describe("Bookmarks", func() {
@@ -26,7 +26,7 @@ var _ = Describe("sqlBookmarks", func() {
 
 		It("saves and overrides bookmarks", func() {
 			By("Saving the bookmark")
-			Expect(mr.AddBookmark(ctx, songAntenna.ID, "this is a comment", 123)).To(BeNil())
+			Expect(mr.AddBookmark(ctx, songAntenna.ID, "this is a comment", 123)).To(Succeed())
 
 			bms, err := mr.GetBookmarks(ctx)
 			Expect(err).ToNot(HaveOccurred())
@@ -42,7 +42,7 @@ var _ = Describe("sqlBookmarks", func() {
 			Expect(updated).To(BeTemporally(">=", created))
 
 			By("Overriding the bookmark")
-			Expect(mr.AddBookmark(ctx, songAntenna.ID, "another comment", 333)).To(BeNil())
+			Expect(mr.AddBookmark(ctx, songAntenna.ID, "another comment", 333)).To(Succeed())
 
 			bms, err = mr.GetBookmarks(ctx)
 			Expect(err).ToNot(HaveOccurred())
@@ -54,7 +54,7 @@ var _ = Describe("sqlBookmarks", func() {
 			Expect(bms[0].UpdatedAt).To(BeTemporally(">=", updated))
 
 			By("Saving another bookmark")
-			Expect(mr.AddBookmark(ctx, songComeTogether.ID, "one more comment", 444)).To(BeNil())
+			Expect(mr.AddBookmark(ctx, songComeTogether.ID, "one more comment", 444)).To(Succeed())
 			bms, err = mr.GetBookmarks(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(bms).To(HaveLen(2))
@@ -72,6 +72,16 @@ var _ = Describe("sqlBookmarks", func() {
 		})
 	})
 
+	It("reads the bookmark of a user whose id contains a quote", func() {
+		quoteCtx := quoteUserCtx(ctx)
+		Expect(mr.AddBookmark(quoteCtx, songAntenna.ID, "", 42)).To(Succeed())
+		DeferCleanup(func() { _ = mr.DeleteBookmark(quoteCtx, songAntenna.ID) })
+
+		song, err := mr.Get(quoteCtx, songAntenna.ID)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(song.BookmarkPosition).To(Equal(int64(42)))
+	})
+
 	Describe("library access", func() {
 		var otherLib model.Library
 		var restrictedUser model.User
@@ -81,7 +91,7 @@ var _ = Describe("sqlBookmarks", func() {
 		BeforeEach(func() {
 			adminCtx, otherLib, restrictedUser = restrictedFixture("bmk")
 
-			adminMr := NewMediaFileRepository(GetDBXBuilder())
+			adminMr := newSQLStore(testDB()).MediaFile()
 			Expect(adminMr.Put(adminCtx, &model.MediaFile{
 				ID: "bmk-otherlib-track", LibraryID: otherLib.ID,
 				Path: "hidden/bookmarked.mp3", Title: "Hidden Bookmarked",
@@ -89,7 +99,7 @@ var _ = Describe("sqlBookmarks", func() {
 			DeferCleanup(func() { _ = adminMr.Delete(adminCtx, "bmk-otherlib-track") })
 
 			userCtx = request.WithUser(ctx, restrictedUser)
-			userMr = NewMediaFileRepository(GetDBXBuilder())
+			userMr = newSQLStore(testDB()).MediaFile()
 		})
 
 		It("does not return bookmarks for tracks outside the user's libraries", func() {
@@ -99,7 +109,7 @@ var _ = Describe("sqlBookmarks", func() {
 		})
 
 		It("still returns the bookmark for an admin", func() {
-			adminMr := NewMediaFileRepository(GetDBXBuilder())
+			adminMr := newSQLStore(testDB()).MediaFile()
 			Expect(adminMr.AddBookmark(adminCtx, "bmk-otherlib-track", "mine", 1)).To(Succeed())
 			DeferCleanup(func() { _ = adminMr.DeleteBookmark(adminCtx, "bmk-otherlib-track") })
 

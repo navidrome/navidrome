@@ -243,8 +243,8 @@ var (
 	artistOpenGraphQuery = cascadia.MustCompile(`html > head > meta[property="og:image"]`)
 	artistIgnoredImage   = "2a96cbd8b46e442fc41c2b86b821562f" // Last.fm artist placeholder image name
 
-	// Not a RetryLaterError on purpose: parking the agent would also stall its API-backed
-	// methods, which the page block does not affect.
+	// errNoArtistPage is not a RetryLaterError on purpose: parking the agent would also stall its
+	// API-backed methods, which the page block does not affect.
 	errNoArtistPage = errors.New("no artist image in Last.fm page")
 )
 
@@ -377,10 +377,31 @@ func (l *lastfmAgent) NowPlaying(ctx context.Context, userId string, track *mode
 		albumArtist: l.getArtistForScrobble(track, model.RoleAlbumArtist, track.AlbumArtist),
 	})
 	if err != nil {
-		log.Warn(ctx, "Last.fm client.updateNowPlaying returned error", "track", track.Title, err)
+		log.Debug(ctx, "Last.fm client.updateNowPlaying returned error", "track", track.Title, err)
+		l.dropSessionKeyIfInvalid(ctx, userId, sk, err)
 		return errors.Join(err, scrobbler.ErrUnrecoverable)
 	}
 	return nil
+}
+
+// dropSessionKeyIfInvalid discards a session key Last.fm rejected, so the account shows as unlinked
+// and the user is prompted to re-authenticate instead of scrobbles failing silently.
+func (l *lastfmAgent) dropSessionKeyIfInvalid(ctx context.Context, userId, rejectedKey string, err error) {
+	if lfErr, ok := errors.AsType[*lastFMError](err); !ok || lfErr.Code != errorInvalidSessionKey {
+		return
+	}
+	log.Warn(ctx, "Last.fm session key was rejected, unlinking account", "userId", userId, err)
+	// IMMEDIATE takes the write lock first, so a re-link can't save a new key between the check and the delete.
+	delErr := l.ds.WithTxImmediate(func(tx model.DataStore) error {
+		current, err := tx.UserProps().DefaultGet(ctx, userId, sessionKeyProperty, "")
+		if err != nil || current != rejectedKey {
+			return err
+		}
+		return tx.UserProps().Delete(ctx, userId, sessionKeyProperty)
+	})
+	if delErr != nil {
+		log.Error(ctx, "Could not delete rejected Last.fm session key", "userId", userId, delErr)
+	}
 }
 
 func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.Scrobble) error {
@@ -417,6 +438,7 @@ func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.S
 	if lfErr.Code == 11 || lfErr.Code == 16 || errors.Is(err, scrobbler.ErrRetryLater) {
 		return errors.Join(err, scrobbler.ErrRetryLater)
 	}
+	l.dropSessionKeyIfInvalid(ctx, userId, sk, err)
 	return errors.Join(err, scrobbler.ErrUnrecoverable)
 }
 

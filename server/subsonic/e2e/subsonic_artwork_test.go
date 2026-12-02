@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	_ "github.com/navidrome/navidrome/adapters/gotaglib" // registers the "taglib" local-storage extractor
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
@@ -26,15 +25,16 @@ import (
 	_ "github.com/navidrome/navidrome/core/storage/local" // registers the "file" storage scheme
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/resources"
 	"github.com/navidrome/navidrome/scanner"
 	"github.com/navidrome/navidrome/server/events"
 	"github.com/navidrome/navidrome/server/public"
 	"github.com/navidrome/navidrome/server/subsonic"
-	"github.com/navidrome/navidrome/tests"
 	"github.com/navidrome/navidrome/tests/harness"
 	"github.com/navidrome/navidrome/utils/cache"
 	. "github.com/onsi/ginkgo/v2"
@@ -101,16 +101,13 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 			c.DevArtworkThrottleBacklogTimeout = time.Minute
 		})
 
-		goldenDB.Restore()
-		ds = &tests.MockDataStore{RealDS: persistence.New(db.Db())}
-		auth.Init(ds)
-
 		// Re-scanning already-populated data deadlocks the parallel album-refresh phase at the
-		// harness's MaxOpenConns=1, so wipe the golden content and import this library fresh.
-		wipeScannedContent()
-		artLib := model.Library{Name: "Artwork Library", Path: musicDir}
-		Expect(ds.Library().Put(ctx, &artLib)).To(Succeed())
-		Expect(ds.User().SetUserLibraries(ctx, adminUser.ID, []int{artLib.ID})).To(Succeed())
+		// harness's MaxOpenConns=1, so start from before the golden scan and import this library fresh.
+		goldenDB.RestoreUnscanned(ctx)
+		ds = persistence.New(db.Db())
+		auth.Init(ctx, ds)
+		persistencetest.SetLibraries(ctx, ds, musicDir)
+		Expect(ds.User().SetUserLibraries(ctx, regularUser.ID, nil)).To(Succeed())
 
 		s := scanner.New(ctx, ds, events.NoopBroker(),
 			playlists.NewPlaylists(ds, artwork.NewUploader(ds)), metrics.NewNoopInstance())
@@ -118,7 +115,7 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 		Expect(err).ToNot(HaveOccurred())
 
 		// Focus the worker on the entities under test.
-		_, err = db.Db().Exec("DELETE FROM artwork_queue")
+		_, err = db.Db().ExecContext(ctx, "DELETE FROM artwork_queue")
 		Expect(err).ToNot(HaveOccurred())
 
 		artfulID = albumIDByName("Artful Album")
@@ -232,7 +229,7 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 		Expect(err).ToNot(HaveOccurred())
 
 		w := httptest.NewRecorder()
-		pubRouter.ServeHTTP(w, httptest.NewRequest("GET", "/img/"+token, nil))
+		pubRouter.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img/"+token, nil))
 		Expect(w.Code).To(Equal(http.StatusOK))
 		Expect(w.Body.Bytes()).To(Equal(readArtworkFixture("cover.jpg")))
 		Expect(w.Header().Get("Cache-Control")).To(Equal("public, max-age=31536000, immutable"))
@@ -244,7 +241,7 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 		Expect(err).ToNot(HaveOccurred())
 
 		w := httptest.NewRecorder()
-		pubRouter.ServeHTTP(w, httptest.NewRequest("GET", "/img/"+token, nil))
+		pubRouter.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/img/"+token, nil))
 		Expect(w.Code).To(Equal(http.StatusNotFound))
 	})
 })
@@ -262,23 +259,9 @@ func buildArtworkRouter(art artwork.Artwork) *subsonic.Router {
 	)
 }
 
-// wipeScannedContent clears all scanned content so the next scan is a clean import. FKs are
-// disabled for the bulk delete, mirroring harness.Restore.
-func wipeScannedContent() {
-	GinkgoHelper()
-	_, err := db.Db().Exec("PRAGMA foreign_keys = OFF")
-	Expect(err).ToNot(HaveOccurred())
-	for _, t := range []string{"media_file", "album", "artist", "folder", "item_artwork", "artwork_queue", "artwork", "library"} {
-		_, err = db.Db().Exec(`DELETE FROM "` + t + `"`)
-		Expect(err).ToNot(HaveOccurred(), "wiping %s", t)
-	}
-	_, err = db.Db().Exec("PRAGMA foreign_keys = ON")
-	Expect(err).ToNot(HaveOccurred())
-}
-
 func albumIDByName(name string) string {
 	GinkgoHelper()
-	albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album.name": name}})
+	albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.name": name}})
 	Expect(err).ToNot(HaveOccurred())
 	Expect(albums).To(HaveLen(1), "expected exactly one album named %q", name)
 	return albums[0].ID

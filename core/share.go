@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
-	. "github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/nanoid"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
@@ -41,7 +41,7 @@ func (s *shareService) Load(ctx context.Context, id string) (*model.Share, error
 	if err != nil {
 		return nil, err
 	}
-	expiresAt := V(share.ExpiresAt)
+	expiresAt := gg.V(share.ExpiresAt)
 	if !expiresAt.IsZero() && expiresAt.Before(time.Now()) {
 		return nil, model.ErrExpired
 	}
@@ -91,7 +91,7 @@ func (r *shareRepositoryWrapper) Save(ctx context.Context, s *model.Share) (stri
 		return "", err
 	}
 	s.ID = id
-	if V(s.ExpiresAt).IsZero() {
+	if gg.V(s.ExpiresAt).IsZero() {
 		s.ExpiresAt = new(time.Now().Add(conf.Server().DefaultShareExpiration))
 	}
 
@@ -121,7 +121,7 @@ var shareableKinds = []model.Kind{model.KindArtistArtwork, model.KindAlbumArtwor
 // ride along behind a valid first one, and requires all IDs to be of the same kind.
 func (r *shareRepositoryWrapper) resourceType(ctx context.Context, resourceIDs string) (string, error) {
 	resourceType := ""
-	for _, id := range strings.Split(resourceIDs, ",") {
+	for id := range strings.SplitSeq(resourceIDs, ",") {
 		kind, err := model.GetEntityKindByID(ctx, r.ds, id)
 		if err != nil {
 			return "", err
@@ -142,7 +142,7 @@ func (r *shareRepositoryWrapper) Update(ctx context.Context, id string, entity m
 	cols := []string{"description", "downloadable"}
 
 	// TODO Better handling of Share expiration
-	if !V(entity.ExpiresAt).IsZero() {
+	if !gg.V(entity.ExpiresAt).IsZero() {
 		cols = append(cols, "expires_at")
 	}
 	return r.ShareRepository.Update(ctx, id, entity, cols...)
@@ -160,7 +160,7 @@ func (r *shareRepositoryWrapper) contentsLabelFromArtist(ctx context.Context, sh
 
 func (r *shareRepositoryWrapper) contentsLabelFromAlbums(ctx context.Context, shareID string, ids string) string {
 	idList := strings.Split(ids, ",")
-	all, err := r.ds.Album().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album.id": idList}})
+	all, err := r.ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.id": idList}})
 	if err != nil {
 		log.Error(ctx, "Error retrieving album names for share", "share", shareID, err)
 		return ""
@@ -179,9 +179,9 @@ func (r *shareRepositoryWrapper) contentsLabelFromPlaylist(ctx context.Context, 
 
 func (r *shareRepositoryWrapper) contentsLabelFromMediaFiles(ctx context.Context, shareID string, ids string) string {
 	idList := strings.Split(ids, ",")
-	mfs, err := r.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.And{
-		squirrel.Eq{"media_file.id": idList},
-		squirrel.Eq{"missing": false},
+	mfs, err := r.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.And{
+		sqlb.Eq{"media_file.id": idList},
+		sqlb.Eq{"missing": false},
 	}})
 	if err != nil {
 		log.Error(ctx, "Error retrieving media files for share", "share", shareID, err)

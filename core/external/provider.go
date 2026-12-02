@@ -9,15 +9,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/matcher"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/events"
 	"github.com/navidrome/navidrome/utils"
-	. "github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
 	"golang.org/x/sync/errgroup"
@@ -87,10 +87,11 @@ type Agents interface {
 	agents.SimilarSongsByArtistRetriever
 }
 
-func NewProvider(ds model.DataStore, agents Agents, m *matcher.Matcher, broker events.Broker) Provider {
+// NewProvider runs background info refreshes until ctx is done.
+func NewProvider(ctx context.Context, ds model.DataStore, agents Agents, m *matcher.Matcher, broker events.Broker) Provider {
 	e := &provider{ds: ds, ag: agents, matcher: m, broker: broker}
-	e.artistQueue = newRefreshQueue(context.TODO(), e.populateArtistInfo)
-	e.albumQueue = newRefreshQueue(context.TODO(), e.populateAlbumInfo)
+	e.artistQueue = newRefreshQueue(ctx, e.populateArtistInfo)
+	e.albumQueue = newRefreshQueue(ctx, e.populateAlbumInfo)
 	return e
 }
 
@@ -125,7 +126,7 @@ func (e *provider) UpdateAlbumInfo(ctx context.Context, id string) (*model.Album
 		return nil, err
 	}
 
-	updatedAt := V(album.ExternalInfoUpdatedAt)
+	updatedAt := gg.V(album.ExternalInfoUpdatedAt)
 	albumName := album.Name()
 	if updatedAt.IsZero() {
 		log.Debug(ctx, "AlbumInfo not cached. Retrieving it now", "updatedAt", updatedAt, "id", id, "name", albumName)
@@ -133,10 +134,7 @@ func (e *provider) UpdateAlbumInfo(ctx context.Context, id string) (*model.Album
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	// If info is expired, trigger a populateAlbumInfo in the background
-	if time.Since(updatedAt) > conf.Server().DevAlbumInfoTimeToLive {
+	} else if time.Since(updatedAt) > conf.Server().DevAlbumInfoTimeToLive {
 		log.Debug("Found expired cached AlbumInfo, refreshing in the background", "updatedAt", album.ExternalInfoUpdatedAt, "name", albumName)
 		e.albumQueue.enqueue(&album)
 	}
@@ -232,7 +230,7 @@ func (e *provider) refreshArtistInfo(ctx context.Context, id string) (auxArtist,
 	}
 
 	// If we don't have any info, retrieves it now
-	updatedAt := V(artist.ExternalInfoUpdatedAt)
+	updatedAt := gg.V(artist.ExternalInfoUpdatedAt)
 	artistName := artist.Name()
 	if updatedAt.IsZero() {
 		log.Debug(ctx, "ArtistInfo not cached. Retrieving it now", "updatedAt", updatedAt, "id", id, "name", artistName)
@@ -240,10 +238,7 @@ func (e *provider) refreshArtistInfo(ctx context.Context, id string) (auxArtist,
 		if err != nil {
 			return auxArtist{}, err
 		}
-	}
-
-	// If info is expired, trigger a populateArtistInfo in the background
-	if time.Since(updatedAt) > conf.Server().DevArtistInfoTimeToLive {
+	} else if time.Since(updatedAt) > conf.Server().DevArtistInfoTimeToLive {
 		log.Debug("Found expired cached ArtistInfo, refreshing in the background", "updatedAt", updatedAt, "name", artistName)
 		e.artistQueue.enqueue(&artist)
 	}
@@ -549,7 +544,7 @@ func (e *provider) loadArtistsByID(ctx context.Context, similar []agents.Artist)
 		return matches, nil
 	}
 	res, err := e.ds.Artist().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"artist.id": ids},
+		Filters: sqlb.Eq{"artist.id": ids},
 	})
 	if err != nil {
 		return matches, err
@@ -578,7 +573,7 @@ func (e *provider) loadArtistsByMBID(ctx context.Context, similar []agents.Artis
 		return matches, nil
 	}
 	res, err := e.ds.Artist().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"mbz_artist_id": mbids},
+		Filters: sqlb.Eq{"mbz_artist_id": mbids},
 	})
 	if err != nil {
 		return matches, err
@@ -609,11 +604,11 @@ func (e *provider) loadArtistsByName(ctx context.Context, similar []agents.Artis
 	if len(names) == 0 {
 		return matches, nil
 	}
-	clauses := slice.Map(names, func(name string) squirrel.Sqlizer {
-		return squirrel.Like{"artist.name": name}
+	clauses := slice.Map(names, func(name string) sqlb.Sqlizer {
+		return sqlb.Like{"artist.name": name}
 	})
 	res, err := e.ds.Artist().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.Or(clauses),
+		Filters: sqlb.Or(clauses),
 	})
 	if err != nil {
 		return matches, err
@@ -645,7 +640,7 @@ func (e *provider) findArtist(ctx context.Context, artistName, id string) (*auxA
 	}
 
 	artists, err := e.ds.Artist().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.Like{"artist.name": artistName},
+		Filters: sqlb.Like{"artist.name": artistName},
 		Max:     1,
 	})
 	if err != nil {
@@ -667,7 +662,7 @@ func (e *provider) loadSimilar(ctx context.Context, artist *auxArtist, count int
 	}
 
 	similar, err := e.ds.Artist().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"artist.id": ids},
+		Filters: sqlb.Eq{"artist.id": ids},
 	})
 	if err != nil {
 		log.Error("Error loading similar artists", "id", artist.ID, "name", artist.Name(), err)
