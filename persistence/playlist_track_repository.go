@@ -5,8 +5,8 @@ import (
 	"database/sql"
 	"slices"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -21,7 +21,7 @@ type playlistTrackRepository struct {
 
 type dbPlaylistTrack struct {
 	dbMediaFile
-	*model.PlaylistTrack `structs:",flatten"`
+	*model.PlaylistTrack
 }
 
 func (t *dbPlaylistTrack) PostScan() error {
@@ -47,12 +47,12 @@ func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refr
 	p.playlistId = playlistId
 	p.db = r.db
 	p.tableName = "playlist_tracks"
-	p.registerModel(&model.PlaylistTrack{}, map[string]filterFunc{
+	p.registerModel[model.PlaylistTrack](map[string]filterFunc{
 		"missing":    booleanFilter,
 		"library_id": libraryIdFilter,
 	})
 	p.setSortMappings(
-		map[string]string{
+		map[string]SQL{
 			"id":           "playlist_tracks.id",
 			"artist":       "order_artist_name",
 			"album_artist": "order_album_artist_name",
@@ -101,7 +101,7 @@ func (r *playlistTrackRepository) Read(ctx context.Context, id string) (*model.P
 		LeftJoin("annotation on ("+
 			"annotation.item_id = media_file_id"+
 			" AND annotation.item_type = 'media_file'"+
-			" AND annotation.user_id = '"+userID+"')").
+			" AND annotation.user_id = ?)", userID).
 		Columns(
 			"coalesce(starred, 0) as starred",
 			"coalesce(play_count, 0) as play_count",
@@ -115,8 +115,7 @@ func (r *playlistTrackRepository) Read(ctx context.Context, id string) (*model.P
 		Join("media_file f on f.id = media_file_id").
 		Where(And{Eq{"playlist_id": r.playlistId}, Eq{"playlist_tracks.id": id}})
 	sel = r.applyLibraryFilter(ctx, sel, "f")
-	var trk dbPlaylistTrack
-	err := r.queryOne(ctx, sel, &trk)
+	trk, err := r.queryOne[dbPlaylistTrack](ctx, sel)
 	return trk.PlaylistTrack, err
 }
 
@@ -130,7 +129,7 @@ func (r *playlistTrackRepository) GetAll(ctx context.Context, options ...model.Q
 
 func (r *playlistTrackRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistTrackCursor, error) {
 	sel := r.playlistRepo.tracksQuery(ctx, r.newSelect(ctx, options...), r.playlistId)
-	cursor, err := queryWithStableResults[dbPlaylistTrack](ctx, r.sqlRepository, sel)
+	cursor, err := r.queryWithStableResults[dbPlaylistTrack](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -144,24 +143,24 @@ func (r *playlistTrackRepository) GetCursor(ctx context.Context, options ...mode
 
 // GetMediaFileIDs returns the tracks' song ids, for callers that need every id but no track data.
 func (r *playlistTrackRepository) GetMediaFileIDs(ctx context.Context, options ...model.QueryOptions) ([]string, error) {
-	query := r.newSelect(ctx, options...).Columns("media_file_id").
-		Join("media_file f on f.id = media_file_id").
-		Where(Eq{"playlist_id": r.playlistId})
-	query = r.applyLibraryFilter(ctx, query, "f")
-	var ids []string
-	if err := r.queryAllSlice(ctx, query, &ids); err != nil {
-		return nil, err
-	}
-	return ids, nil
+	return r.selectColumn(ctx, "media_file_id", options...)
+}
+
+// GetPositionIDs returns the tracks' position ids (playlist_tracks.id), to map client indexes onto stored rows.
+func (r *playlistTrackRepository) GetPositionIDs(ctx context.Context, options ...model.QueryOptions) ([]string, error) {
+	return r.selectColumn(ctx, "playlist_tracks.id", options...)
 }
 
 func (r *playlistTrackRepository) GetAlbumIDs(ctx context.Context, options ...model.QueryOptions) ([]string, error) {
-	query := r.newSelect(ctx, options...).Columns("distinct mf.album_id").
-		Join("media_file mf on mf.id = media_file_id").
+	return r.selectColumn(ctx, "distinct f.album_id", options...)
+}
+
+func (r *playlistTrackRepository) selectColumn(ctx context.Context, column SQL, options ...model.QueryOptions) ([]string, error) {
+	query := r.newSelect(ctx, options...).Columns(column).
+		Join("media_file f on f.id = media_file_id").
 		Where(Eq{"playlist_id": r.playlistId})
-	query = r.applyLibraryFilter(ctx, query, "mf")
-	var ids []string
-	err := r.queryAllSlice(ctx, query, &ids)
+	query = r.applyLibraryFilter(ctx, query, "f")
+	ids, err := query.Column[string](ctx, r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -181,12 +180,12 @@ func (r *playlistTrackRepository) Add(ctx context.Context, mediaFileIds []string
 
 	// Get next pos (ID) in playlist
 	sq := r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId})
-	var res struct{ Max sql.NullInt32 }
-	if err := r.queryOne(ctx, sq, &res); err != nil {
+	last, err := r.queryValue[sql.NullInt32](ctx, sq)
+	if err != nil {
 		return 0, err
 	}
 
-	return r.playlistRepo.addTracks(ctx, r.playlistId, int(res.Max.Int32+1), mediaFileIds)
+	return r.playlistRepo.addTracks(ctx, r.playlistId, int(last.Int32+1), mediaFileIds)
 }
 
 // Insert adds tracks before the 1-based position pos, shifting the following entries down; a
@@ -220,8 +219,7 @@ func (r *playlistTrackRepository) Insert(ctx context.Context, mediaFileIds []str
 
 func (r *playlistTrackRepository) addMediaFileIds(ctx context.Context, cond Sqlizer) (int, error) {
 	sq := Select("id").From("media_file").Where(cond).OrderBy("album_artist, album, release_date, disc_number, track_number")
-	var ids []string
-	err := r.queryAllSlice(ctx, sq, &ids)
+	ids, err := sq.Column[string](ctx, r.db)
 	if err != nil {
 		log.Error(ctx, "Error getting tracks to add to playlist", err)
 		return 0, err
@@ -275,11 +273,11 @@ func (r *playlistTrackRepository) DeleteAll(ctx context.Context) error {
 // Reorder moves a track from pos to newPos, shifting other tracks accordingly. newPos is clamped
 // to the playlist; a pos outside it is ErrNotFound, since shifting around it would leave a gap.
 func (r *playlistTrackRepository) Reorder(ctx context.Context, pos int, newPos int) error {
-	var res struct{ Max sql.NullInt32 }
-	if err := r.queryOne(ctx, r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId}), &res); err != nil {
+	maxID, err := r.queryValue[sql.NullInt32](ctx, r.newSelect(ctx).Columns("max(id) as max").Where(Eq{"playlist_id": r.playlistId}))
+	if err != nil {
 		return err
 	}
-	last := int(res.Max.Int32)
+	last := int(maxID.Int32)
 	if pos < 1 || pos > last {
 		return model.ErrNotFound
 	}
@@ -290,7 +288,7 @@ func (r *playlistTrackRepository) Reorder(ctx context.Context, pos int, newPos i
 	pid := r.playlistId
 
 	// Step 1: Move the source track out of the way (temporary sentinel value)
-	_, err := r.executeSQL(ctx, Expr(
+	_, err = r.executeSQL(ctx, Expr(
 		`UPDATE playlist_tracks SET id = -999999 WHERE playlist_id = ? AND id = ?`, pid, pos))
 	if err != nil {
 		return err

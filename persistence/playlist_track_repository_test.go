@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -22,7 +23,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
 		ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlaylistRepository(GetDBXBuilder()).Tracks(ctx, plsBest.ID, true)
+		repo = NewPlaylistRepository(testDB()).Tracks(ctx, plsBest.ID, true)
 	})
 
 	Describe("GetCursor", func() {
@@ -59,6 +60,34 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		})
 	})
 
+	Describe("user id with a quote", func() {
+		var quoteCtx context.Context
+		var quoteRepo model.PlaylistTrackRepository
+
+		BeforeEach(func() {
+			quoteCtx = quoteUserCtx(ctx)
+			mfRepo := NewMediaFileRepository(testDB())
+			Expect(mfRepo.SetRating(quoteCtx, 4, songRadioactivity.ID)).To(Succeed())
+			DeferCleanup(func() { _ = mfRepo.SetRating(quoteCtx, 0, songRadioactivity.ID) })
+			quoteRepo = NewPlaylistRepository(testDB()).Tracks(quoteCtx, plsBest.ID, true)
+		})
+
+		It("reads the user's own rating in GetAll", func() {
+			tracks, err := quoteRepo.GetAll(quoteCtx, model.QueryOptions{Sort: "id"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(tracks).To(HaveLen(2))
+			Expect(tracks[1].MediaFileID).To(Equal(songRadioactivity.ID))
+			Expect(tracks[1].Rating).To(Equal(4))
+		})
+
+		It("reads the user's own rating in Read", func() {
+			track, err := quoteRepo.Read(quoteCtx, "2")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(track.MediaFileID).To(Equal(songRadioactivity.ID))
+			Expect(track.Rating).To(Equal(4))
+		})
+	})
+
 	Describe("CountAll", func() {
 		It("returns the number of tracks in the playlist", func() {
 			Expect(repo.CountAll(ctx)).To(Equal(int64(2)))
@@ -81,12 +110,35 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		})
 	})
 
+	Describe("GetPositionIDs", func() {
+		It("leaves out missing tracks when filtered on missing", func() {
+			mfRepo := NewMediaFileRepository(testDB())
+			gone := mf(model.MediaFile{ID: "pls-missing-track", Title: "Gone Track", ArtistID: artistKraftwerk.ID,
+				Artist: artistKraftwerk.Name, AlbumID: "pls-missing-album", Album: "Gone Album", Path: p("gone/track.mp3")})
+			Expect(mfRepo.Put(ctx, &gone)).To(Succeed())
+			DeferCleanup(func() { _ = mfRepo.Delete(ctx, gone.ID) })
+
+			plsRepo := NewPlaylistRepository(testDB())
+			pls := model.Playlist{Name: "With missing", OwnerID: adminUser.ID, OwnerName: adminUser.UserName}
+			Expect(plsRepo.Put(ctx, &pls)).To(Succeed())
+			DeferCleanup(func() { _ = plsRepo.Delete(ctx, pls.ID) })
+			tracks := plsRepo.Tracks(ctx, pls.ID, false)
+			Expect(tracks.Add(ctx, []string{gone.ID, songRadioactivity.ID})).To(Equal(2))
+			Expect(mfRepo.MarkMissing(ctx, true, &gone)).To(Succeed())
+
+			Expect(tracks.GetPositionIDs(ctx, model.QueryOptions{Sort: "id"})).
+				To(Equal([]string{"1", "2"}))
+			Expect(tracks.GetPositionIDs(ctx, model.QueryOptions{Sort: "id", Filters: sqlb.Eq{"missing": false}})).
+				To(Equal([]string{"2"}))
+		})
+	})
+
 	Describe("Insert", func() {
 		var tracks model.PlaylistTrackRepository
 		var plsID string
 
 		BeforeEach(func() {
-			plsRepo := NewPlaylistRepository(GetDBXBuilder())
+			plsRepo := NewPlaylistRepository(testDB())
 			pls := model.Playlist{Name: "Insert", OwnerID: "userid", OwnerName: "userid"}
 			Expect(plsRepo.Put(ctx, &pls)).To(Succeed())
 			DeferCleanup(func() { Expect(plsRepo.Delete(ctx, pls.ID)).To(Succeed()) })
@@ -140,7 +192,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		var plsID string
 
 		BeforeEach(func() {
-			plsRepo := NewPlaylistRepository(GetDBXBuilder())
+			plsRepo := NewPlaylistRepository(testDB())
 			pls := model.Playlist{Name: "Add", OwnerID: "userid", OwnerName: "userid"}
 			Expect(plsRepo.Put(ctx, &pls)).To(Succeed())
 			DeferCleanup(func() { Expect(plsRepo.Delete(ctx, pls.ID)).To(Succeed()) })
@@ -165,7 +217,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		var tracks model.PlaylistTrackRepository
 
 		BeforeEach(func() {
-			plsRepo := NewPlaylistRepository(GetDBXBuilder())
+			plsRepo := NewPlaylistRepository(testDB())
 			pls := model.Playlist{Name: "Reorder", OwnerID: "userid", OwnerName: "userid"}
 			Expect(plsRepo.Put(ctx, &pls)).To(Succeed())
 			DeferCleanup(func() { Expect(plsRepo.Delete(ctx, pls.ID)).To(Succeed()) })
@@ -225,7 +277,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		}
 
 		BeforeEach(func() {
-			plsRepo := NewPlaylistRepository(GetDBXBuilder())
+			plsRepo := NewPlaylistRepository(testDB())
 
 			pls := model.Playlist{Name: "Chunked Delete", OwnerID: "userid", OwnerName: "userid"}
 			Expect(plsRepo.Put(ctx, &pls)).To(Succeed())
@@ -260,7 +312,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		var joint model.MediaFile
 
 		BeforeEach(func() {
-			mfRepo := NewMediaFileRepository(GetDBXBuilder())
+			mfRepo := NewMediaFileRepository(testDB())
 			joint = mf(model.MediaFile{ID: "pls-coartist-track", Title: "Joint Track", ArtistID: artistPunctuation.ID,
 				Artist: artistPunctuation.Name, AlbumID: "pls-coartist-album", Album: "Joint Album",
 				AlbumArtistID: artistKraftwerk.ID, AlbumArtist: artistKraftwerk.Name, Path: p("joint/track.mp3")})
@@ -271,7 +323,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 			Expect(mfRepo.Put(ctx, &joint)).To(Succeed())
 			DeferCleanup(func() { _ = mfRepo.Delete(ctx, joint.ID) })
 
-			plsRepo := NewPlaylistRepository(GetDBXBuilder())
+			plsRepo := NewPlaylistRepository(testDB())
 			pls := model.Playlist{Name: "Co-album-artist", OwnerID: adminUser.ID, OwnerName: adminUser.UserName}
 			Expect(plsRepo.Put(ctx, &pls)).To(Succeed())
 			DeferCleanup(func() { _ = plsRepo.Delete(ctx, pls.ID) })
@@ -304,7 +356,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		BeforeEach(func() {
 			adminCtx, otherLib, restrictedUser = restrictedFixture("pls")
 			userCtx = request.WithUser(log.NewContext(GinkgoT().Context()), restrictedUser)
-			db := GetDBXBuilder()
+			db := testDB()
 
 			adminMr := NewMediaFileRepository(db)
 			Expect(adminMr.Put(adminCtx, &model.MediaFile{
@@ -346,10 +398,10 @@ var _ = Describe("PlaylistTrackRepository", func() {
 			var ownTracks model.PlaylistTrackRepository
 
 			BeforeEach(func() {
-				userPls := NewPlaylistRepository(GetDBXBuilder())
+				userPls := NewPlaylistRepository(testDB())
 				own := model.Playlist{Name: "Own Playlist", OwnerID: restrictedUser.ID, OwnerName: restrictedUser.UserName}
 				Expect(userPls.Put(userCtx, &own)).To(Succeed())
-				DeferCleanup(func() { _ = NewPlaylistRepository(GetDBXBuilder()).Delete(adminCtx, own.ID) })
+				DeferCleanup(func() { _ = NewPlaylistRepository(testDB()).Delete(adminCtx, own.ID) })
 				ownTracks = userPls.Tracks(userCtx, own.ID, false)
 			})
 
@@ -377,7 +429,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 
 		Describe("Put", func() {
 			storedIDs := func(id string) []string {
-				ids, err := NewPlaylistRepository(GetDBXBuilder()).Tracks(adminCtx, id, false).GetMediaFileIDs(adminCtx)
+				ids, err := NewPlaylistRepository(testDB()).Tracks(adminCtx, id, false).GetMediaFileIDs(adminCtx)
 				Expect(err).ToNot(HaveOccurred())
 				return ids
 			}
@@ -385,8 +437,8 @@ var _ = Describe("PlaylistTrackRepository", func() {
 				pls.OwnerID = owner.ID
 				pls.Tracks = nil
 				pls.AddMediaFilesByID(ids)
-				Expect(NewPlaylistRepository(GetDBXBuilder()).Put(ctx, pls)).To(Succeed())
-				DeferCleanup(func() { _ = NewPlaylistRepository(GetDBXBuilder()).Delete(adminCtx, pls.ID) })
+				Expect(NewPlaylistRepository(testDB()).Put(ctx, pls)).To(Succeed())
+				DeferCleanup(func() { _ = NewPlaylistRepository(testDB()).Delete(adminCtx, pls.ID) })
 				return pls.ID
 			}
 
@@ -409,7 +461,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 				hidden := put(userCtx, restrictedUser, &model.Playlist{Name: "Hidden"}, songDayInALife.ID, "pls-otherlib-track")
 				unknown := put(userCtx, restrictedUser, &model.Playlist{Name: "Unknown"}, songDayInALife.ID, "no-such-track")
 
-				userPls := NewPlaylistRepository(GetDBXBuilder())
+				userPls := NewPlaylistRepository(testDB())
 				h, err := userPls.Get(userCtx, hidden)
 				Expect(err).ToNot(HaveOccurred())
 				u, err := userPls.Get(userCtx, unknown)
@@ -434,7 +486,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		})
 
 		It("still shows everything to an admin", func() {
-			adminTracks := NewPlaylistRepository(GetDBXBuilder()).Tracks(adminCtx, plsID, false)
+			adminTracks := NewPlaylistRepository(testDB()).Tracks(adminCtx, plsID, false)
 			Expect(adminTracks.Count(adminCtx)).To(Equal(int64(2)))
 			_, err := adminTracks.Read(adminCtx, "2")
 			Expect(err).ToNot(HaveOccurred())

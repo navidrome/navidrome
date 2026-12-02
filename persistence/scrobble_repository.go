@@ -4,21 +4,20 @@ import (
 	"context"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 type scrobbleRepository struct {
 	sqlRepository
 }
 
-func fromTs(_ string, value any) Sqlizer {
+func fromTs(_ SQL, value any) Sqlizer {
 	return GtOrEq{"scrobbles.submission_time": value}
 }
 
-func toTs(_ string, value any) Sqlizer {
+func toTs(_ SQL, value any) Sqlizer {
 	return LtOrEq{"scrobbles.submission_time": value}
 }
 
@@ -30,15 +29,15 @@ func (r *scrobbleRepository) baseQuery(ctx context.Context, options ...model.Que
 		Where(Eq{"scrobbles.user_id": user.ID})
 }
 
-func NewScrobbleRepository(db dbx.Builder) model.ScrobbleRepository {
+func NewScrobbleRepository(db DBTX) model.ScrobbleRepository {
 	r := &scrobbleRepository{}
 	r.db = db
 	r.tableName = "scrobbles"
-	r.registerModel(&model.Scrobble{}, map[string]filterFunc{
+	r.registerModel[model.Scrobble](map[string]filterFunc{
 		"from": fromTs,
 		"to":   toTs,
 	})
-	r.setSortMappings(map[string]string{
+	r.setSortMappings(map[string]SQL{
 		"submission_time": "submission_time",
 	})
 	return r
@@ -46,7 +45,7 @@ func NewScrobbleRepository(db dbx.Builder) model.ScrobbleRepository {
 
 func (r *scrobbleRepository) RecordScrobble(ctx context.Context, mediaFileID string, submissionTime time.Time) error {
 	userID := loggedUser(ctx).ID
-	values := map[string]any{
+	values := map[SQL]any{
 		"media_file_id":   mediaFileID,
 		"user_id":         userID,
 		"submission_time": submissionTime.Unix(),
@@ -66,16 +65,13 @@ func (r *scrobbleRepository) Count(ctx context.Context, options ...rest.QueryOpt
 
 func (r *scrobbleRepository) Get(ctx context.Context, id string) (*model.Scrobble, error) {
 	sel := r.baseQuery(ctx).Where(Eq{"id": id})
-	var res model.Scrobble
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Scrobble](ctx, sel)
 	return &res, err
 }
 
 func (r *scrobbleRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Scrobbles, error) {
 	sel := r.baseQuery(ctx, options...)
-	var scrobbles model.Scrobbles
-	err := r.queryAll(ctx, sel, &scrobbles)
-	return scrobbles, err
+	return r.queryAll[model.Scrobbles](ctx, sel)
 }
 
 func (r *scrobbleRepository) Read(ctx context.Context, id string) (*model.Scrobble, error) {

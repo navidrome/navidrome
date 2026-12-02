@@ -5,10 +5,9 @@ import (
 	"errors"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type scrobbleBufferRepository struct {
@@ -17,7 +16,7 @@ type scrobbleBufferRepository struct {
 
 type dbScrobbleBuffer struct {
 	dbMediaFile
-	*model.ScrobbleEntry `structs:",flatten"`
+	*model.ScrobbleEntry
 }
 
 func (t *dbScrobbleBuffer) PostScan() error {
@@ -29,7 +28,7 @@ func (t *dbScrobbleBuffer) PostScan() error {
 	return nil
 }
 
-func NewScrobbleBufferRepository(db dbx.Builder) model.ScrobbleBufferRepository {
+func NewScrobbleBufferRepository(db DBTX) model.ScrobbleBufferRepository {
 	r := &scrobbleBufferRepository{}
 	r.db = db
 	r.tableName = "scrobble_buffer"
@@ -37,20 +36,18 @@ func NewScrobbleBufferRepository(db dbx.Builder) model.ScrobbleBufferRepository 
 }
 
 func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) ([]string, error) {
-	sql := Select().Columns("user_id").
+	sel := Select().Columns("user_id").
 		From(r.tableName).
 		Where(And{
 			Eq{"service": service},
 		}).
 		GroupBy("user_id").
 		OrderBy("count(*)")
-	var userIds []string
-	err := r.queryAllSlice(ctx, sql, &userIds)
-	return userIds, err
+	return sel.Column[string](ctx, r.db)
 }
 
 func (r *scrobbleBufferRepository) Enqueue(ctx context.Context, service, userId, mediaFileId string, playTime time.Time) error {
-	ins := Insert(r.tableName).SetMap(map[string]any{
+	ins := Insert(r.tableName).SetMap(map[SQL]any{
 		"id":            id.NewRandom(),
 		"user_id":       userId,
 		"service":       service,
@@ -73,8 +70,7 @@ func (r *scrobbleBufferRepository) Next(ctx context.Context, service string, use
 		}).
 		OrderBy("play_time", "s.rowid").Limit(1)
 
-	var res dbScrobbleBuffer
-	err := r.queryOne(ctx, sql, &res)
+	res, err := r.queryOne[dbScrobbleBuffer](ctx, sql)
 	if errors.Is(err, model.ErrNotFound) {
 		return nil, nil
 	}

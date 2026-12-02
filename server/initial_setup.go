@@ -5,16 +5,17 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/ffmpeg"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
 
-// Keeps reads out of the transaction: SQLite fails a write that follows a read at once, without waiting for the lock
+// initialSetup keeps reads out of the transaction: SQLite fails a write that follows a read at once,
+// without waiting for the lock
 func initialSetup(ctx context.Context, ds model.DataStore) error {
 	if err := ds.Library().StoreMusicFolder(ctx); err != nil {
 		return err
@@ -33,10 +34,10 @@ func initialSetup(ctx context.Context, ds model.DataStore) error {
 	}, "initial setup")
 }
 
-// If the Dev Admin user is not present, create it
+// createInitialAdminUser creates the Dev Admin user if it is not present
 func createInitialAdminUser(ctx context.Context, ds model.DataStore, initialPassword string) error {
 	users := ds.User()
-	c, err := users.CountAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"user_name": consts.DevInitialUserName}})
+	c, err := users.CountAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"user_name": consts.DevInitialUserName}})
 	if err != nil {
 		return fmt.Errorf("could not access User table: %w", err)
 	}

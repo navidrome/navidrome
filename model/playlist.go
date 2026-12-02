@@ -18,30 +18,30 @@ import (
 )
 
 type Playlist struct {
-	Annotations `structs:"-"`
-	ItemImage   `structs:"-"`
+	Annotations `db:",readonly"`
+	ItemImage   `db:",readonly"`
 
-	ID               string         `structs:"id" json:"id"`
-	Name             string         `structs:"name" json:"name"`
-	Comment          string         `structs:"comment" json:"comment"`
-	Duration         float32        `structs:"duration" json:"duration"`
-	Size             int64          `structs:"size" json:"size"`
-	SongCount        int            `structs:"song_count" json:"songCount"`
-	OwnerName        string         `structs:"-" json:"ownerName"`
-	OwnerID          string         `structs:"owner_id" json:"ownerId"`
-	Public           bool           `structs:"public" json:"public"`
-	Tracks           PlaylistTracks `structs:"-" json:"tracks,omitempty"`
-	Path             string         `structs:"path" json:"path"`
-	Sync             bool           `structs:"sync" json:"sync"`
-	UploadedImage    string         `structs:"uploaded_image" json:"uploadedImage"`
-	ExternalImageURL string         `structs:"external_image_url" json:"externalImageUrl,omitempty"`
-	CreatedAt        time.Time      `structs:"created_at" json:"createdAt"`
-	UpdatedAt        time.Time      `structs:"updated_at" json:"updatedAt"`
-	ImportedHash     string         `structs:"imported_hash" json:"-"`
+	ID               string         `db:"id" json:"id"`
+	Name             string         `db:"name" json:"name"`
+	Comment          string         `db:"comment" json:"comment"`
+	Duration         float32        `db:"duration" json:"duration"`
+	Size             int64          `db:"size" json:"size"`
+	SongCount        int            `db:"song_count" json:"songCount"`
+	OwnerName        string         `db:",readonly" json:"ownerName"`
+	OwnerID          string         `db:"owner_id" json:"ownerId"`
+	Public           bool           `db:"public" json:"public"`
+	Tracks           PlaylistTracks `db:",readonly" json:"tracks,omitempty"`
+	Path             string         `db:"path" json:"path"`
+	Sync             bool           `db:"sync" json:"sync"`
+	UploadedImage    string         `db:"uploaded_image" json:"uploadedImage"`
+	ExternalImageURL string         `db:"external_image_url" json:"externalImageUrl,omitempty"`
+	CreatedAt        time.Time      `db:"created_at,noupdate" json:"createdAt"`
+	UpdatedAt        time.Time      `db:"updated_at" json:"updatedAt"`
+	ImportedHash     string         `db:"imported_hash" json:"-"`
 
 	// SmartPlaylist attributes
-	Rules       *criteria.Criteria `structs:"rules" json:"rules"`
-	EvaluatedAt *time.Time         `structs:"evaluated_at" json:"evaluatedAt"`
+	Rules       *criteria.Criteria `db:"rules" json:"rules"`
+	EvaluatedAt *time.Time         `db:"evaluated_at" json:"evaluatedAt"`
 }
 
 func (pls Playlist) IsSmartPlaylist() bool {
@@ -74,8 +74,8 @@ func (pls *Playlist) refreshStats() {
 	pls.Duration = 0
 	pls.Size = 0
 	for _, t := range pls.Tracks {
-		pls.Duration += t.MediaFile.Duration
-		pls.Size += t.MediaFile.Size
+		pls.Duration += t.Duration
+		pls.Size += t.Size
 	}
 }
 
@@ -198,7 +198,8 @@ func normalizeChildPathRule(rule map[string]any, referencingPlaylistPath string)
 	return normalized
 }
 
-// filepath.IsAbs rejects a bare leading separator on Windows, but that is how Unix spells absolute.
+// isAbsPlaylistRef also accepts a bare leading separator: filepath.IsAbs rejects it on Windows, but that is
+// how Unix spells absolute.
 func isAbsPlaylistRef(path string) bool {
 	return filepath.IsAbs(path) || os.IsPathSeparator(path[0])
 }
@@ -227,7 +228,7 @@ type PlaylistTrack struct {
 	ID          string `json:"id"`
 	MediaFileID string `json:"mediaFileId"`
 	PlaylistID  string `json:"playlistId"`
-	MediaFile
+	MediaFile   `db:",readonly"`
 }
 
 type PlaylistTracks []PlaylistTrack
@@ -249,6 +250,7 @@ type PlaylistTrackRepository interface {
 	GetCursor(ctx context.Context, options ...QueryOptions) (PlaylistTrackCursor, error)
 	GetAlbumIDs(ctx context.Context, options ...QueryOptions) ([]string, error)
 	GetMediaFileIDs(ctx context.Context, options ...QueryOptions) ([]string, error)
+	GetPositionIDs(ctx context.Context, options ...QueryOptions) ([]string, error)
 	Add(ctx context.Context, mediaFileIds []string) (int, error)
 	Insert(ctx context.Context, mediaFileIds []string, pos int) (int, error)
 	AddAlbums(ctx context.Context, albumIds []string) (int, error)

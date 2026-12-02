@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -22,11 +22,11 @@ import (
 
 // rawColumn returns a column exactly as stored, bypassing go-sqlite3's decoding of
 // `datetime` columns into time.Time.
-func rawColumn(ctx context.Context, r sqlRepository, id, column string) string {
-	var res struct{ Value string }
-	sel := squirrel.Select("cast(" + column + " as text) as value").
-		From(r.tableName).Where(squirrel.Eq{"id": id})
-	ExpectWithOffset(1, r.queryOne(ctx, sel, &res)).To(Succeed())
+func rawColumn(ctx context.Context, r sqlRepository, id string, column sqlb.SQL) string {
+	sel := sqlb.Select("cast(" + column + " as text) as value").
+		From(r.tableName).Where(sqlb.Eq{"id": id})
+	res, err := r.queryOne[struct{ Value string }](ctx, sel)
+	ExpectWithOffset(1, err).ToNot(HaveOccurred())
 	return res.Value
 }
 
@@ -36,7 +36,7 @@ var _ = Describe("AlbumRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe"})
-		albumRepo = NewAlbumRepository(GetDBXBuilder()).(*albumRepository)
+		albumRepo = NewAlbumRepository(testDB()).(*albumRepository)
 	})
 
 	Describe("natural sorting", func() {
@@ -52,7 +52,7 @@ var _ = Describe("AlbumRepository", func() {
 				})).To(Succeed())
 			}
 			DeferCleanup(func() {
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": ids}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": ids}))
 			})
 		})
 
@@ -62,9 +62,9 @@ var _ = Describe("AlbumRepository", func() {
 					c.EnableNaturalSorting = naturalSorting
 					c.PreferSortTags = preferSortTags
 				})
-				albumRepo = NewAlbumRepository(GetDBXBuilder()).(*albumRepository)
+				albumRepo = NewAlbumRepository(testDB()).(*albumRepository)
 				albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
-					Sort: "name", Filters: squirrel.Eq{"album.id": ids},
+					Sort: "name", Filters: sqlb.Eq{"album.id": ids},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(slice.Map(albums, func(a model.Album) string { return a.Name })).To(Equal(expected))
@@ -83,6 +83,8 @@ var _ = Describe("AlbumRepository", func() {
 			album, err := albumRepo.Get(ctx, id)
 			if album != nil {
 				album.ImportedAt = time.Time{}
+				album.CreatedAt = time.Time{}
+				album.BirthTime = time.Time{}
 			}
 			return album, err
 		}
@@ -95,6 +97,32 @@ var _ = Describe("AlbumRepository", func() {
 		})
 	})
 
+	Describe("Put", func() {
+		BeforeEach(func() {
+			DeferCleanup(func() {
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": "put-new"}))
+			})
+		})
+
+		It("stamps a new album without track timestamps with its import time", func() {
+			Expect(albumRepo.Put(ctx, &model.Album{ID: "put-new", Name: "new", LibraryID: 1})).To(Succeed())
+			got, err := albumRepo.Get(ctx, "put-new")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(got.CreatedAt).To(BeTemporally("~", got.ImportedAt, time.Millisecond))
+			Expect(got.BirthTime).To(BeTemporally("~", got.ImportedAt, time.Millisecond))
+		})
+
+		It("keeps the first created_at and birth_time on later saves", func() {
+			first := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+			Expect(albumRepo.Put(ctx, &model.Album{ID: "put-new", Name: "new", LibraryID: 1, CreatedAt: first, BirthTime: first})).To(Succeed())
+			Expect(albumRepo.Put(ctx, &model.Album{ID: "put-new", Name: "new", LibraryID: 1})).To(Succeed())
+			got, err := albumRepo.Get(ctx, "put-new")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(got.CreatedAt).To(BeTemporally("~", first, time.Second))
+			Expect(got.BirthTime).To(BeTemporally("~", first, time.Second))
+		})
+	})
+
 	Describe("CopyAttributes", func() {
 		var srcTime, dstTime time.Time
 		BeforeEach(func() {
@@ -103,8 +131,11 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "copy-src", Name: "src", LibraryID: 1, CreatedAt: srcTime})).To(Succeed())
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "copy-dst", Name: "dst", LibraryID: 1, CreatedAt: dstTime})).To(Succeed())
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "copy-zero", Name: "zero", LibraryID: 1})).To(Succeed())
+			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").Where(sqlb.Eq{"id": "copy-zero"}).
+				Set("created_at", "0001-01-01 00:00:00+00:00").Set("birth_time", "0000-00-00 00:00:00"))
+			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() {
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": []string{"copy-src", "copy-dst", "copy-zero"}}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"copy-src", "copy-dst", "copy-zero"}}))
 			})
 		})
 		It("copies a valid created_at from source to destination", func() {
@@ -113,11 +144,12 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(got.CreatedAt).To(BeTemporally("~", srcTime, time.Second))
 		})
-		It("leaves destination untouched when source created_at is zero", func() {
-			Expect(albumRepo.CopyAttributes(ctx, "copy-zero", "copy-dst", "created_at")).To(Succeed())
+		It("leaves destination untouched when source timestamps are zero", func() {
+			Expect(albumRepo.CopyAttributes(ctx, "copy-zero", "copy-dst", "created_at", "birth_time")).To(Succeed())
 			got, err := albumRepo.Get(ctx, "copy-dst")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(got.CreatedAt).To(BeTemporally("~", dstTime, time.Second))
+			Expect(got.BirthTime).To(BeTemporally("~", dstTime, time.Second))
 		})
 		It("returns not found and leaves destination untouched when source does not exist", func() {
 			err := albumRepo.CopyAttributes(ctx, "copy-missing", "copy-dst", "created_at")
@@ -166,8 +198,8 @@ var _ = Describe("AlbumRepository", func() {
 
 	Describe("GetSoleAlbumArtistIDsInSubtrees", func() {
 		It("returns the sole album artists of albums with folders in the subtree", func() {
-			folderRepo := newFolderRepository(GetDBXBuilder())
-			lib, err := NewLibraryRepository(GetDBXBuilder()).Get(ctx, 1)
+			folderRepo := newFolderRepository(testDB())
+			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			inTree := model.NewFolder(*lib, "SubtreeAlbums/Artist")
 			outTree := model.NewFolder(*lib, "OtherTree/Artist")
@@ -185,8 +217,8 @@ var _ = Describe("AlbumRepository", func() {
 				Expect(albumRepo.Put(ctx, &al)).To(Succeed())
 			}
 			DeferCleanup(func() {
-				_, _ = GetDBXBuilder().NewQuery("DELETE FROM album WHERE id LIKE 'subtree-%'").Execute()
-				_, _ = GetDBXBuilder().NewQuery("DELETE FROM folder WHERE path LIKE 'SubtreeAlbums%' OR path LIKE 'OtherTree%'").Execute()
+				_, _ = sqlb.Expr("DELETE FROM album WHERE id LIKE 'subtree-%'").Exec(ctx, testDB())
+				_, _ = sqlb.Expr("DELETE FROM folder WHERE path LIKE 'SubtreeAlbums%' OR path LIKE 'OtherTree%'").Exec(ctx, testDB())
 			})
 
 			ids, err := albumRepo.GetSoleAlbumArtistIDsInSubtrees(ctx, *lib, "SubtreeAlbums")
@@ -195,7 +227,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		It("stays under SQLite's expression tree depth limit with many paths", func() {
-			lib, err := NewLibraryRepository(GetDBXBuilder()).Get(ctx, 1)
+			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			paths := make([]string, 200)
 			for i := range paths {
@@ -207,7 +239,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		It("returns nothing when given no paths", func() {
-			lib, err := NewLibraryRepository(GetDBXBuilder()).Get(ctx, 1)
+			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			ids, err := albumRepo.GetSoleAlbumArtistIDsInSubtrees(ctx, *lib)
 			Expect(err).ToNot(HaveOccurred())
@@ -225,7 +257,7 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, &sole)).To(Succeed())
 			Expect(albumRepo.Put(ctx, &duo)).To(Succeed())
 			DeferCleanup(func() {
-				_, _ = GetDBXBuilder().NewQuery("DELETE FROM album WHERE id IN ('sole-artist-al', 'duo-artist-al')").Execute()
+				_, _ = sqlb.Expr("DELETE FROM album WHERE id IN ('sole-artist-al', 'duo-artist-al')").Exec(ctx, testDB())
 			})
 
 			als, err := albumRepo.GetAll(ctx, model.QueryOptions{Filters: SoleAlbumArtistFilter("2")})
@@ -240,6 +272,8 @@ var _ = Describe("AlbumRepository", func() {
 			albums, err := albumRepo.GetAll(ctx, opts...)
 			for i := range albums {
 				albums[i].ImportedAt = time.Time{}
+				albums[i].CreatedAt = time.Time{}
+				albums[i].BirthTime = time.Time{}
 			}
 			return albums, err
 		}
@@ -281,8 +315,8 @@ var _ = Describe("AlbumRepository", func() {
 
 	Describe("recently_added sort", func() {
 		AfterEach(func() {
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").
-				Where(squirrel.Like{"id": "ra-%"}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").
+				Where(sqlb.Like{"id": "ra-%"}))
 		})
 
 		// Sub-second precision must survive, and ties must break deterministically
@@ -302,13 +336,13 @@ var _ = Describe("AlbumRepository", func() {
 			later := &model.Album{LibraryID: 1, ID: "ra-later", Name: "Later"}
 			Expect(albumRepo.Put(ctx, earlier)).To(Succeed())
 			Expect(albumRepo.Put(ctx, later)).To(Succeed())
-			_, err := albumRepo.executeSQL(ctx, squirrel.Update("album").
+			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").
 				Set("created_at", "2024-01-15 10:00:00.100000000+00:00").
-				Where(squirrel.Eq{"id": "ra-earlier"}))
+				Where(sqlb.Eq{"id": "ra-earlier"}))
 			Expect(err).ToNot(HaveOccurred())
-			_, err = albumRepo.executeSQL(ctx, squirrel.Update("album").
+			_, err = albumRepo.executeSQL(ctx, sqlb.Update("album").
 				Set("created_at", "2024-01-15 10:00:00.900000000+00:00").
-				Where(squirrel.Eq{"id": "ra-later"}))
+				Where(sqlb.Eq{"id": "ra-later"}))
 			Expect(err).ToNot(HaveOccurred())
 
 			albums, err := albumRepo.GetAll(ctx, model.QueryOptions{Sort: "recently_added", Order: "desc"})
@@ -324,9 +358,9 @@ var _ = Describe("AlbumRepository", func() {
 			for _, aid := range ids {
 				Expect(albumRepo.Put(ctx, &model.Album{LibraryID: 1, ID: aid, Name: aid})).To(Succeed())
 			}
-			_, err := albumRepo.executeSQL(ctx, squirrel.Update("album").
+			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").
 				Set("created_at", "2024-02-20 12:00:00+00:00").
-				Where(squirrel.Eq{"id": ids}))
+				Where(sqlb.Eq{"id": ids}))
 			Expect(err).ToNot(HaveOccurred())
 
 			all, err := albumRepo.GetAll(ctx, model.QueryOptions{Sort: "recently_added", Order: "desc"})
@@ -334,12 +368,43 @@ var _ = Describe("AlbumRepository", func() {
 
 			subset, err := albumRepo.GetAll(ctx, model.QueryOptions{
 				Sort: "recently_added", Order: "desc",
-				Filters: squirrel.Eq{"album.id": []string{"ra-t1", "ra-t3"}}})
+				Filters: sqlb.Eq{"album.id": []string{"ra-t1", "ra-t3"}}})
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(indexOf(all, "ra-t1") < indexOf(all, "ra-t3")).
 				To(Equal(indexOf(subset, "ra-t1") < indexOf(subset, "ra-t3")),
 					"tied albums must keep the same relative order with and without a filter")
+		})
+	})
+
+	Describe("release_date sort", func() {
+		sortedIDs := func(opts model.QueryOptions) []string {
+			opts.Filters = sqlb.Like{"album.id": "rd-%"}
+			albums, err := albumRepo.GetAll(ctx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			return slice.Map(albums, func(a model.Album) string { return a.ID })
+		}
+
+		BeforeEach(func() {
+			for _, a := range []model.Album{
+				{ID: "rd-full", Name: "Full", ReleaseDate: "2020-06-15", Date: "2020-06-15", MaxYear: 2020},
+				{ID: "rd-year-2019", Name: "Year 2019", Date: "2019", MaxYear: 2019},
+				{ID: "rd-year-2021", Name: "Year 2021", Date: "2021", MaxYear: 2021},
+				{ID: "rd-mixed-dates", Name: "Mixed Dates", MaxYear: 2022},
+				{ID: "rd-no-date", Name: "No Date"},
+			} {
+				a.LibraryID = 1
+				Expect(albumRepo.Put(ctx, &a)).To(Succeed())
+			}
+		})
+
+		AfterEach(func() {
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Like{"id": "rd-%"}))
+		})
+
+		It("falls back to the date and then the year when the release date is empty", func() {
+			Expect(sortedIDs(model.QueryOptions{Sort: "releaseDate", Order: "desc"})).To(Equal(
+				[]string{"rd-mixed-dates", "rd-year-2021", "rd-full", "rd-year-2019", "rd-no-date"}))
 		})
 	})
 
@@ -353,7 +418,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		AfterEach(func() {
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": albumWithoutAnnotation.ID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": albumWithoutAnnotation.ID}))
 		})
 
 		Describe("starred", func() {
@@ -428,8 +493,8 @@ var _ = Describe("AlbumRepository", func() {
 			})
 
 			AfterEach(func() {
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": playedAlbum.ID}))
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": playedAlbum.ID}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": playedAlbum.ID}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": playedAlbum.ID}))
 			})
 
 			It("false includes items without annotations", func() {
@@ -551,7 +616,7 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(album.AverageRating).To(Equal(0.0))
 
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": newID}))
 		})
 
 		It("returns the user's rating as average when only one user rated", func() {
@@ -563,8 +628,8 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(album.AverageRating).To(Equal(4.0))
 
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": newID}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": newID}))
 		})
 
 		It("calculates average across multiple users", func() {
@@ -580,8 +645,8 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(album.AverageRating).To(Equal(4.5))
 
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": newID}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": newID}))
 		})
 
 		It("excludes zero ratings from average calculation", func() {
@@ -596,8 +661,8 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(album.AverageRating).To(Equal(3.0))
 
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": newID}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": newID}))
 		})
 
 		It("rounds to 2 decimal places", func() {
@@ -616,8 +681,8 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(album.AverageRating).To(Equal(4.33)) // (5 + 4 + 4) / 3 = 4.333...
 
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("annotation").Where(squirrel.Eq{"item_id": newID}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": newID}))
 		})
 	})
 
@@ -625,13 +690,13 @@ var _ = Describe("AlbumRepository", func() {
 		var (
 			a    model.Album
 			dba  *dbAlbum
-			args map[string]any
+			args map[sqlb.SQL]any
 		)
 
 		BeforeEach(func() {
 			a = al(model.Album{ID: "1", Name: "name"})
 			dba = &dbAlbum{Album: &a, Participants: "{}"}
-			args = make(map[string]any)
+			args = make(map[sqlb.SQL]any)
 		})
 
 		Describe("PostScan", func() {
@@ -648,11 +713,11 @@ var _ = Describe("AlbumRepository", func() {
 				Expect(dba.Album.Participants).To(HaveLen(2))
 				Expect(dba.Album.Participants).To(HaveKeyWithValue(
 					model.RoleFromString("composer"),
-					model.ParticipantList{{Artist: model.Artist{ID: "1", Name: "Composer 1"}}},
+					model.ParticipantList{{ID: "1", Name: "Composer 1"}},
 				))
 				Expect(dba.Album.Participants).To(HaveKeyWithValue(
 					model.RoleFromString("artist"),
-					model.ParticipantList{{Artist: model.Artist{ID: "2", Name: "Artist 2"}}, {Artist: model.Artist{ID: "3", Name: "Artist 3"}, SubRole: "subRole"}},
+					model.ParticipantList{{ID: "2", Name: "Artist 2"}, {ID: "3", Name: "Artist 3", SubRole: "subRole"}},
 				))
 			})
 
@@ -676,16 +741,16 @@ var _ = Describe("AlbumRepository", func() {
 			})
 		})
 
-		Describe("PostMapArgs", func() {
+		Describe("PostValues", func() {
 			It("maps full_text correctly", func() {
-				Expect(dba.PostMapArgs(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue("full_text", " name"))
+				Expect(dba.PostValues(args)).To(Succeed())
+				Expect(args).To(HaveKeyWithValue(sqlb.SQL("full_text"), " name"))
 			})
 
 			It("maps tags correctly", func() {
 				dba.Album.Tags = model.Tags{"genre": {"rock", "pop"}, "mood": {"happy"}}
-				Expect(dba.PostMapArgs(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue("tags",
+				Expect(dba.PostValues(args)).To(Succeed())
+				Expect(args).To(HaveKeyWithValue(sqlb.SQL("tags"),
 					`{"genre":[{"id":"5qDZoz1FBC36K73YeoJ2lF","value":"rock"},{"id":"4H0KjnlS2ob9nKLL0zHOqB",`+
 						`"value":"pop"}],"mood":[{"id":"1F4tmb516DIlHKFT1KzE1Z","value":"happy"}]}`,
 				))
@@ -694,11 +759,11 @@ var _ = Describe("AlbumRepository", func() {
 			It("maps participants correctly", func() {
 				dba.Album.Participants = model.Participants{
 					model.RoleAlbumArtist: model.ParticipantList{_p("AA1", "AlbumArtist1")},
-					model.RoleComposer:    model.ParticipantList{{Artist: model.Artist{ID: "C1", Name: "Composer1"}, SubRole: "composer"}},
+					model.RoleComposer:    model.ParticipantList{{ID: "C1", Name: "Composer1", SubRole: "composer"}},
 				}
-				Expect(dba.PostMapArgs(args)).To(Succeed())
+				Expect(dba.PostValues(args)).To(Succeed())
 				Expect(args).To(HaveKeyWithValue(
-					"participants",
+					sqlb.SQL("participants"),
 					`{"albumartist":[{"id":"AA1","name":"AlbumArtist1"}],`+
 						`"composer":[{"id":"C1","name":"Composer1","subRole":"composer"}]}`,
 				))
@@ -706,14 +771,14 @@ var _ = Describe("AlbumRepository", func() {
 
 			It("maps discs correctly", func() {
 				dba.Album.Discs = model.Discs{1: "disc1", 2: "disc2"}
-				Expect(dba.PostMapArgs(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue("discs", `{"1":"disc1","2":"disc2"}`))
+				Expect(dba.PostValues(args)).To(Succeed())
+				Expect(args).To(HaveKeyWithValue(sqlb.SQL("discs"), `{"1":"disc1","2":"disc2"}`))
 			})
 
 			It("maps paths correctly", func() {
 				dba.Album.FolderIDs = []string{"folder1", "folder2"}
-				Expect(dba.PostMapArgs(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue("folder_ids", `["folder1","folder2"]`))
+				Expect(dba.PostValues(args)).To(Succeed())
+				Expect(args).To(HaveKeyWithValue(sqlb.SQL("folder_ids"), `["folder1","folder2"]`))
 			})
 		})
 	})
@@ -721,15 +786,15 @@ var _ = Describe("AlbumRepository", func() {
 	Describe("dbAlbums.toModels", func() {
 		It("converts dbAlbums to model.Albums", func() {
 			dba := dbAlbums{
-				{Album: &model.Album{ID: "1", Name: "name", SongCount: 2, Annotations: model.Annotations{PlayCount: 4}}},
-				{Album: &model.Album{ID: "2", Name: "name2", SongCount: 3, Annotations: model.Annotations{PlayCount: 6}}},
+				{Album: &model.Album{ID: "1", Name: "name", SongCount: 2, PlayCount: 4}},
+				{Album: &model.Album{ID: "2", Name: "name2", SongCount: 3, PlayCount: 6}},
 			}
 			albums := dba.toModels()
 			for i := range dba {
-				Expect(albums[i].ID).To(Equal(dba[i].Album.ID))
-				Expect(albums[i].Name).To(Equal(dba[i].Album.Name))
-				Expect(albums[i].SongCount).To(Equal(dba[i].Album.SongCount))
-				Expect(albums[i].PlayCount).To(Equal(dba[i].Album.PlayCount))
+				Expect(albums[i].ID).To(Equal(dba[i].ID))
+				Expect(albums[i].Name).To(Equal(dba[i].Name))
+				Expect(albums[i].SongCount).To(Equal(dba[i].SongCount))
+				Expect(albums[i].PlayCount).To(Equal(dba[i].PlayCount))
 			}
 		})
 	})
@@ -737,10 +802,10 @@ var _ = Describe("AlbumRepository", func() {
 	Describe("artistRoleFilter", func() {
 		DescribeTable("creates correct SQL expressions for artist roles",
 			func(filterName, artistID, expectedRole string) {
-				sqlizer := artistRoleFilter(filterName, artistID)
-				sql, args, err := sqlizer.ToSql()
+				sqlizer := artistRoleFilter(sqlb.SQL(filterName), artistID)
+				sql, args, err := sqlizer.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(Equal("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
+				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
 				Expect(args).To(Equal([]any{artistID, expectedRole}))
 			},
 			Entry("artist role", "role_artist_id", "123", "artist"),
@@ -756,23 +821,25 @@ var _ = Describe("AlbumRepository", func() {
 				filterFunc, exists := filters[filterName]
 				Expect(exists).To(BeTrue(), fmt.Sprintf("Filter %s should exist", filterName))
 
-				sqlizer := filterFunc(filterName, "test-id")
-				sql, args, err := sqlizer.ToSql()
+				col, err := sqlb.Ident(filterName)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(Equal("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
+				sqlizer := filterFunc(col, "test-id")
+				sql, args, err := sqlizer.ToSQL()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
 				Expect(args).To(Equal([]any{"test-id", roleName}))
 			}
 		})
 
 		It("rejects invalid roles", func() {
 			sqlizer := artistRoleFilter("role_invalid_id", "123")
-			_, _, err := sqlizer.ToSql()
+			_, _, err := sqlizer.ToSQL()
 			Expect(err).To(HaveOccurred())
 		})
 
 		It("rejects invalid filter names", func() {
 			sqlizer := artistRoleFilter("invalid_name", "123")
-			_, _, err := sqlizer.ToSql()
+			_, _, err := sqlizer.ToSQL()
 			Expect(err).To(HaveOccurred())
 		})
 	})
@@ -790,19 +857,18 @@ var _ = Describe("AlbumRepository", func() {
 
 		BeforeEach(func() {
 			artistCtx = request.WithUser(ctx, adminUser)
-			artistRepo = NewArtistRepository(GetDBXBuilder()).(*artistRepository)
+			artistRepo = NewArtistRepository(testDB()).(*artistRepository)
 		})
 
 		// Helper to verify album_artists records
 		verifyAlbumArtists := func(albumID string, expected []albumArtistRecord) {
 			GinkgoHelper()
-			var actual []albumArtistRecord
-			sq := squirrel.Select("artist_id", "role", "sub_role").
+			sq := sqlb.Select("artist_id", "role", "sub_role").
 				From("album_artists").
-				Where(squirrel.Eq{"album_id": albumID}).
+				Where(sqlb.Eq{"album_id": albumID}).
 				OrderBy("role", "artist_id", "sub_role")
 
-			err := albumRepo.queryAll(ctx, sq, &actual)
+			actual, err := albumRepo.queryAll[[]albumArtistRecord](ctx, sq)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(actual).To(Equal(expected))
 		}
@@ -827,10 +893,10 @@ var _ = Describe("AlbumRepository", func() {
 				AlbumArtist:   "Real Artist",
 				Participants: model.Participants{
 					model.RoleArtist: {
-						{Artist: model.Artist{ID: "real-artist-1", Name: "Real Artist"}},
+						{ID: "real-artist-1", Name: "Real Artist"},
 					},
 					model.RoleComposer: {
-						{Artist: model.Artist{ID: "real-artist-1", Name: "Real Artist"}, SubRole: "primary"},
+						{ID: "real-artist-1", Name: "Real Artist", SubRole: "primary"},
 					},
 				},
 			}
@@ -847,8 +913,8 @@ var _ = Describe("AlbumRepository", func() {
 			verifyAlbumArtists(album.ID, expected)
 
 			// Clean up the test artist and album created for this test
-			_, _ = artistRepo.executeSQL(artistCtx, squirrel.Delete("artist").Where(squirrel.Eq{"id": artist.ID}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": album.ID}))
+			_, _ = artistRepo.executeSQL(artistCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": artist.ID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": album.ID}))
 		})
 
 		It("finds albums through the participant-based filters", func() {
@@ -862,8 +928,8 @@ var _ = Describe("AlbumRepository", func() {
 				AlbumArtistID: artist.ID,
 				AlbumArtist:   artist.Name,
 				Participants: model.Participants{
-					model.RoleAlbumArtist: {{Artist: model.Artist{ID: artist.ID, Name: artist.Name}}},
-					model.RoleComposer:    {{Artist: model.Artist{ID: artist.ID, Name: artist.Name}}},
+					model.RoleAlbumArtist: {{ID: artist.ID, Name: artist.Name}},
+					model.RoleComposer:    {{ID: artist.ID, Name: artist.Name}},
 				},
 			}
 			Expect(albumRepo.Put(ctx, album)).To(Succeed())
@@ -889,8 +955,8 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(count).To(Equal(int64(1)))
 
-			_, _ = artistRepo.executeSQL(artistCtx, squirrel.Delete("artist").Where(squirrel.Eq{"id": artist.ID}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": album.ID}))
+			_, _ = artistRepo.executeSQL(artistCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": artist.ID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": album.ID}))
 		})
 
 		It("clears album_artists rows when saved with empty participants", func() {
@@ -904,12 +970,12 @@ var _ = Describe("AlbumRepository", func() {
 				AlbumArtistID: artist.ID,
 				AlbumArtist:   artist.Name,
 				Participants: model.Participants{
-					model.RoleAlbumArtist: {{Artist: model.Artist{ID: artist.ID, Name: artist.Name}}},
+					model.RoleAlbumArtist: {{ID: artist.ID, Name: artist.Name}},
 				},
 			}
 			DeferCleanup(func() {
-				_, _ = artistRepo.executeSQL(artistCtx, squirrel.Delete("artist").Where(squirrel.Eq{"id": artist.ID}))
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": album.ID}))
+				_, _ = artistRepo.executeSQL(artistCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": artist.ID}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": album.ID}))
 			})
 			Expect(albumRepo.Put(ctx, album)).To(Succeed())
 			verifyAlbumArtists(album.ID, []albumArtistRecord{{ArtistID: artist.ID, Role: "albumartist", SubRole: ""}})
@@ -945,13 +1011,13 @@ var _ = Describe("AlbumRepository", func() {
 				AlbumArtist:   "Real Artist 1",
 				Participants: model.Participants{
 					model.RoleArtist: {
-						{Artist: model.Artist{ID: "real-artist-mix-1", Name: "Real Artist 1"}},
-						{Artist: model.Artist{ID: "non-existent-mix-1", Name: "Non Existent 1"}},
-						{Artist: model.Artist{ID: "real-artist-mix-2", Name: "Real Artist 2"}},
+						{ID: "real-artist-mix-1", Name: "Real Artist 1"},
+						{ID: "non-existent-mix-1", Name: "Non Existent 1"},
+						{ID: "real-artist-mix-2", Name: "Real Artist 2"},
 					},
 					model.RoleComposer: {
-						{Artist: model.Artist{ID: "non-existent-mix-2", Name: "Non Existent 2"}},
-						{Artist: model.Artist{ID: "real-artist-mix-1", Name: "Real Artist 1"}},
+						{ID: "non-existent-mix-2", Name: "Non Existent 2"},
+						{ID: "real-artist-mix-1", Name: "Real Artist 1"},
 					},
 				},
 			}
@@ -971,8 +1037,8 @@ var _ = Describe("AlbumRepository", func() {
 
 			// Clean up the test artists and album created for this test
 			artistIDs := []string{artist1.ID, artist2.ID}
-			_, _ = artistRepo.executeSQL(artistCtx, squirrel.Delete("artist").Where(squirrel.Eq{"id": artistIDs}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": album.ID}))
+			_, _ = artistRepo.executeSQL(artistCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": artistIDs}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": album.ID}))
 		})
 
 		It("handles complex nested JSON with multiple roles and sub-roles", func() {
@@ -998,16 +1064,16 @@ var _ = Describe("AlbumRepository", func() {
 				AlbumArtist:   "Lead Vocalist",
 				Participants: model.Participants{
 					model.RoleArtist: {
-						{Artist: model.Artist{ID: "complex-artist-1", Name: "Lead Vocalist"}},
-						{Artist: model.Artist{ID: "complex-artist-2", Name: "Guitarist"}, SubRole: "lead guitar"},
-						{Artist: model.Artist{ID: "complex-artist-2", Name: "Guitarist"}, SubRole: "rhythm guitar"},
+						{ID: "complex-artist-1", Name: "Lead Vocalist"},
+						{ID: "complex-artist-2", Name: "Guitarist", SubRole: "lead guitar"},
+						{ID: "complex-artist-2", Name: "Guitarist", SubRole: "rhythm guitar"},
 					},
 					model.RoleProducer: {
-						{Artist: model.Artist{ID: "complex-artist-3", Name: "Producer"}, SubRole: "executive"},
+						{ID: "complex-artist-3", Name: "Producer", SubRole: "executive"},
 					},
 					model.RoleEngineer: {
-						{Artist: model.Artist{ID: "complex-artist-4", Name: "Engineer"}, SubRole: "mixing"},
-						{Artist: model.Artist{ID: "complex-artist-4", Name: "Engineer"}, SubRole: "mastering"},
+						{ID: "complex-artist-4", Name: "Engineer", SubRole: "mixing"},
+						{ID: "complex-artist-4", Name: "Engineer", SubRole: "mastering"},
 					},
 				},
 			}
@@ -1031,8 +1097,8 @@ var _ = Describe("AlbumRepository", func() {
 			for i, artist := range artists {
 				artistIDs[i] = artist.ID
 			}
-			_, _ = artistRepo.executeSQL(artistCtx, squirrel.Delete("artist").Where(squirrel.Eq{"id": artistIDs}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": album.ID}))
+			_, _ = artistRepo.executeSQL(artistCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": artistIDs}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": album.ID}))
 		})
 
 		It("handles albums with non-existent artist IDs without constraint errors", func() {
@@ -1048,15 +1114,15 @@ var _ = Describe("AlbumRepository", func() {
 				AlbumArtist:   "Non Existent Album Artist",
 				Participants: model.Participants{
 					model.RoleArtist: {
-						{Artist: model.Artist{ID: "non-existent-artist-1", Name: "Non Existent Artist 1"}},
-						{Artist: model.Artist{ID: "non-existent-artist-2", Name: "Non Existent Artist 2"}},
+						{ID: "non-existent-artist-1", Name: "Non Existent Artist 1"},
+						{ID: "non-existent-artist-2", Name: "Non Existent Artist 2"},
 					},
 					model.RoleComposer: {
-						{Artist: model.Artist{ID: "non-existent-composer-1", Name: "Non Existent Composer 1"}},
-						{Artist: model.Artist{ID: "non-existent-composer-2", Name: "Non Existent Composer 2"}},
+						{ID: "non-existent-composer-1", Name: "Non Existent Composer 1"},
+						{ID: "non-existent-composer-2", Name: "Non Existent Composer 2"},
 					},
 					model.RoleAlbumArtist: {
-						{Artist: model.Artist{ID: "non-existent-album-artist-1", Name: "Non Existent Album Artist 1"}},
+						{ID: "non-existent-album-artist-1", Name: "Non Existent Album Artist 1"},
 					},
 				},
 			}
@@ -1071,7 +1137,7 @@ var _ = Describe("AlbumRepository", func() {
 			verifyAlbumArtists(album.ID, []albumArtistRecord{})
 
 			// Clean up the test album created for this test
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": album.ID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": album.ID}))
 		})
 
 		It("removes stale role associations when artist role changes", func() {
@@ -1097,10 +1163,10 @@ var _ = Describe("AlbumRepository", func() {
 				AlbumArtist:   "Role Change Artist",
 				Participants: model.Participants{
 					model.RoleAlbumArtist: {
-						{Artist: model.Artist{ID: "role-change-artist-1", Name: "Role Change Artist"}},
+						{ID: "role-change-artist-1", Name: "Role Change Artist"},
 					},
 					model.RoleComposer: {
-						{Artist: model.Artist{ID: "role-change-artist-1", Name: "Role Change Artist"}},
+						{ID: "role-change-artist-1", Name: "Role Change Artist"},
 					},
 				},
 			}
@@ -1118,7 +1184,7 @@ var _ = Describe("AlbumRepository", func() {
 			// Now update album so artist is ONLY a composer (remove albumartist role)
 			album.Participants = model.Participants{
 				model.RoleComposer: {
-					{Artist: model.Artist{ID: "role-change-artist-1", Name: "Role Change Artist"}},
+					{ID: "role-change-artist-1", Name: "Role Change Artist"},
 				},
 			}
 
@@ -1134,8 +1200,8 @@ var _ = Describe("AlbumRepository", func() {
 			verifyAlbumArtists(album.ID, expectedAfter)
 
 			// Clean up
-			_, _ = artistRepo.executeSQL(artistCtx, squirrel.Delete("artist").Where(squirrel.Eq{"id": artist.ID}))
-			_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": album.ID}))
+			_, _ = artistRepo.executeSQL(artistCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": artist.ID}))
+			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": album.ID}))
 		})
 	})
 
@@ -1159,7 +1225,7 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, album1)).To(Succeed())
 			Expect(albumRepo.Put(ctx, album2)).To(Succeed())
 			DeferCleanup(func() {
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": []string{"dedup-test-1", "dedup-test-2"}}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"dedup-test-1", "dedup-test-2"}}))
 			})
 
 			years, err := albumRepo.GetYears(ctx)
@@ -1189,7 +1255,7 @@ var _ = Describe("AlbumRepository", func() {
 			gone := &model.Album{LibraryID: 1, ID: "missing-year-1", Name: "Gone", MaxYear: 1911, Missing: true}
 			Expect(albumRepo.Put(ctx, gone)).To(Succeed())
 			DeferCleanup(func() {
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": "missing-year-1"}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": "missing-year-1"}))
 			})
 
 			years, err := albumRepo.GetYears(ctx)
@@ -1202,7 +1268,7 @@ var _ = Describe("AlbumRepository", func() {
 		It("does not panic when the cursor yields a dbAlbum with nil Album", func() {
 			// Simulate what queryWithStableResults does on the rows.Err() path:
 			// it yields a zero-value dbAlbum (where Album is nil) with an error.
-			dbErr := fmt.Errorf("database is locked")
+			dbErr := errors.New("database is locked")
 			cursor := func(yield func(dbAlbum, error) bool) {
 				var empty dbAlbum // Album pointer is nil
 				yield(empty, dbErr)
@@ -1241,7 +1307,7 @@ var _ = Describe("AlbumRepository", func() {
 	Describe("ReplayGain", func() {
 		BeforeEach(func() {
 			DeferCleanup(func() {
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": []string{"rg-1", "rg-2"}}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"rg-1", "rg-2"}}))
 			})
 		})
 		It("round-trips album ReplayGain gain and peak", func() {
@@ -1270,7 +1336,7 @@ var _ = Describe("AlbumRepository", func() {
 		It("hides an album the user has no library access to", func() {
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "vis-album", Name: "Vis", LibraryID: 1})).To(Succeed())
 			DeferCleanup(func() {
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": "vis-album"}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": "vis-album"}))
 			})
 
 			Expect(albumRepo.Exists(ctx, "vis-album")).To(BeTrue(), "admin sees it")
@@ -1313,9 +1379,9 @@ var _ = Describe("AlbumRepository", func() {
 })
 
 func _p(id, name string, sortName ...string) model.Participant {
-	p := model.Participant{Artist: model.Artist{ID: id, Name: name}}
+	p := model.Participant{ID: id, Name: name}
 	if len(sortName) > 0 {
-		p.Artist.SortArtistName = sortName[0]
+		p.SortArtistName = sortName[0]
 	}
 	return p
 }

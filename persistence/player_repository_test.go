@@ -2,15 +2,18 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"reflect"
+	"strings"
 
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 const testAPIKey = "nds_0123456789abcdefghijkl"
@@ -23,7 +26,7 @@ func expectAPIKeyError(err error, msg string) {
 
 var _ = Describe("PlayerRepository", func() {
 	var adminRepo *playerRepository
-	var database *dbx.DB
+	var database *sql.DB
 	var ctx context.Context
 
 	var (
@@ -37,28 +40,28 @@ var _ = Describe("PlayerRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 
-		database = GetDBXBuilder()
+		database = testDB()
 		adminRepo = NewPlayerRepository(database).(*playerRepository)
 
 		for idx := range players {
 			err := adminRepo.Put(ctx, &players[idx])
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 		}
 	})
 
 	AfterEach(func() {
 		players, err := adminRepo.ReadAll(ctx)
-		Expect(err).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 		for i := range players {
 			err = adminRepo.Delete(ctx, players[i].ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 		}
 	})
 
 	Describe("FindMatch", func() {
 		It("finds existing match", func() {
 			player, err := adminRepo.FindMatch(ctx, adminUser.ID, "NavidromeUI", "Firefox/Linux")
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(*player).To(Equal(adminPlayer1))
 		})
 
@@ -71,13 +74,13 @@ var _ = Describe("PlayerRepository", func() {
 	Describe("Get", func() {
 		It("Gets an existing item from user", func() {
 			player, err := adminRepo.Get(ctx, adminPlayer1.ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(*player).To(Equal(adminPlayer1))
 		})
 
 		It("Gets an existing item from another user", func() {
 			player, err := adminRepo.Get(ctx, regularPlayer.ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(*player).To(Equal(regularPlayer))
 		})
 
@@ -106,7 +109,7 @@ var _ = Describe("PlayerRepository", func() {
 		Describe("Count", func() {
 			It("should return all", func() {
 				count, err := repo.Count(repoCtx)
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(count).To(Equal(baseCount))
 			})
 		})
@@ -114,10 +117,10 @@ var _ = Describe("PlayerRepository", func() {
 		Describe("Delete", func() {
 			It("deletes a player owned by the current user", func() {
 				err := repo.Delete(repoCtx, userPlayer.ID)
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 
 				count, err := repo.Count(repoCtx)
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(count).To(Equal(baseCount - 1))
 
 				_, err = repo.Get(repoCtx, userPlayer.ID)
@@ -129,7 +132,7 @@ var _ = Describe("PlayerRepository", func() {
 
 				if admin {
 					// Admins may delete any player.
-					Expect(err).To(BeNil())
+					Expect(err).ToNot(HaveOccurred())
 					Expect(repo.Count(repoCtx)).To(Equal(baseCount - 1))
 					_, err = repo.Get(repoCtx, otherPlayer.ID)
 					Expect(err).To(Equal(model.ErrNotFound))
@@ -139,7 +142,7 @@ var _ = Describe("PlayerRepository", func() {
 					Expect(err).To(Equal(rest.ErrPermissionDenied))
 					Expect(repo.Count(repoCtx)).To(Equal(baseCount))
 					item, err := repo.Get(repoCtx, otherPlayer.ID)
-					Expect(err).To(BeNil())
+					Expect(err).ToNot(HaveOccurred())
 					Expect(*item).To(Equal(otherPlayer))
 				}
 			})
@@ -154,14 +157,14 @@ var _ = Describe("PlayerRepository", func() {
 		Describe("Read", func() {
 			It("can read from current user", func() {
 				player, err := repo.Read(repoCtx, userPlayer.ID)
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(player).To(Equal(&userPlayer))
 			})
 
 			It("can read from other user or fail if not admin", func() {
 				player, err := repo.Read(repoCtx, otherPlayer.ID)
 				if admin {
-					Expect(err).To(BeNil())
+					Expect(err).ToNot(HaveOccurred())
 					Expect(player).To(Equal(&otherPlayer))
 				} else {
 					Expect(err).To(Equal(model.ErrNotFound))
@@ -177,7 +180,7 @@ var _ = Describe("PlayerRepository", func() {
 		Describe("ReadAll", func() {
 			It("should get all items", func() {
 				data, err := repo.ReadAll(repoCtx)
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 				Expect(model.Players(data)).To(Equal(players))
 			})
 		})
@@ -196,12 +199,12 @@ var _ = Describe("PlayerRepository", func() {
 					Expect(err).To(Equal(rest.ErrPermissionDenied))
 					clone.UserId = ""
 				} else {
-					Expect(err).To(BeNil())
+					Expect(err).ToNot(HaveOccurred())
 					Expect(id).ToNot(BeEmpty())
 				}
 
 				count, err := repo.Count(repoCtx)
-				Expect(err).To(BeNil())
+				Expect(err).ToNot(HaveOccurred())
 
 				clone.ID = id
 				newItem, err := repo.Get(repoCtx, id)
@@ -211,7 +214,7 @@ var _ = Describe("PlayerRepository", func() {
 					Expect(err).To(Equal(model.ErrNotFound))
 				} else {
 					Expect(count).To(Equal(baseCount + 1))
-					Expect(err).To(BeNil())
+					Expect(err).ToNot(HaveOccurred())
 					clone.APIKey = nil
 					clone.HasAPIKey = true
 					Expect(*newItem).To(Equal(clone))
@@ -238,7 +241,7 @@ var _ = Describe("PlayerRepository", func() {
 					Expect(err).To(Equal(rest.ErrPermissionDenied))
 					clone.IP = player.IP
 				} else {
-					Expect(err).To(BeNil())
+					Expect(err).ToNot(HaveOccurred())
 				}
 
 				clone.MaxBitRate = player.MaxBitRate
@@ -273,11 +276,10 @@ var _ = Describe("PlayerRepository", func() {
 		})
 
 		storedHash := func(id string) string {
-			var row struct {
+			row, err := sqlb.Expr("select coalesce(api_key_hash, '') as api_key_hash from player where id = ?", id).One[struct {
 				Hash string `db:"api_key_hash"`
-			}
-			Expect(database.NewQuery("select coalesce(api_key_hash, '') as api_key_hash from player where id = {:id}").
-				Bind(dbx.Params{"id": id}).One(&row)).To(Succeed())
+			}](ctx, database)
+			Expect(err).ToNot(HaveOccurred())
 			return row.Hash
 		}
 
@@ -436,11 +438,11 @@ var _ = Describe("PlayerRepository", func() {
 
 		Describe("Update (edit)", func() {
 			It("rolls back the key change when the rest of the edit fails", func() {
-				_, err := database.NewQuery(`create trigger fail_player_rename before update of name on player
-					when new.name = 'boom' begin select raise(abort, 'boom'); end`).Execute()
+				_, err := sqlb.Expr(`create trigger fail_player_rename before update of name on player
+					when new.name = 'boom' begin select raise(abort, 'boom'); end`).Exec(ctx, database)
 				Expect(err).ToNot(HaveOccurred())
 				DeferCleanup(func() {
-					_, _ = database.NewQuery("drop trigger if exists fail_player_rename").Execute()
+					_, _ = sqlb.Expr("drop trigger if exists fail_player_rename").Exec(ctx, database)
 				})
 
 				plr := regularPlayer
@@ -541,7 +543,7 @@ var _ = Describe("PlayerRepository", func() {
 
 			// The victim's player must remain untouched.
 			stored, err := adminRepo.Get(ctx, adminPlayer1.ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(*stored).To(Equal(adminPlayer1))
 		})
 
@@ -555,15 +557,15 @@ var _ = Describe("PlayerRepository", func() {
 			}
 
 			id, err := regularRepo.Save(regularCtx, &spoofed)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(id).ToNot(Equal(adminPlayer1.ID))
 
 			stored, err := adminRepo.Get(ctx, adminPlayer1.ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(*stored).To(Equal(adminPlayer1))
 
 			created, err := adminRepo.Get(ctx, id)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(created.UserId).To(Equal(regularUser.ID))
 		})
 
@@ -575,11 +577,11 @@ var _ = Describe("PlayerRepository", func() {
 			reassign.Name = "given-away"
 
 			err := regularRepo.Update(regularCtx, regularPlayer.ID, reassign, "name", "user_id")
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 
 			// Ownership must not have changed.
 			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(stored.UserId).To(Equal(regularUser.ID))
 		})
 
@@ -590,12 +592,24 @@ var _ = Describe("PlayerRepository", func() {
 			reassign.Name = "admin-renamed"
 
 			err := adminRepo.Update(regularCtx, regularPlayer.ID, reassign, "name", "user_id")
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 
 			// The name change applies, but ownership must not have moved.
 			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(stored.Name).To(Equal("admin-renamed"))
+			Expect(stored.UserId).To(Equal(regularUser.ID))
+		})
+
+		It("does not let Put move an existing player to another user", func() {
+			moved := regularPlayer
+			moved.UserId = adminUser.ID
+			moved.Name = "renamed-by-put"
+			Expect(adminRepo.Put(ctx, &moved)).To(Succeed())
+
+			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.Name).To(Equal("renamed-by-put"))
 			Expect(stored.UserId).To(Equal(regularUser.ID))
 		})
 
@@ -604,12 +618,28 @@ var _ = Describe("PlayerRepository", func() {
 			update.Name = "renamed-by-owner"
 
 			err := regularRepo.Update(regularCtx, regularPlayer.ID, update, "name")
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 
 			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(stored.Name).To(Equal("renamed-by-owner"))
 			Expect(stored.UserId).To(Equal(regularUser.ID))
+		})
+
+		It("accepts every field of the player's JSON as an update column, as the web UI sends them all", func() {
+			update := regularPlayer
+			update.Name = "renamed-with-all-fields"
+			var fields []string
+			for f := range reflect.TypeFor[model.Player]().Fields() {
+				name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+				fields = append(fields, name)
+			}
+
+			Expect(regularRepo.Update(regularCtx, regularPlayer.ID, update, fields...)).To(Succeed())
+
+			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.Name).To(Equal("renamed-with-all-fields"))
 		})
 
 		It("returns not found when updating a nonexistent player", func() {

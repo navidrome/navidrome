@@ -2,12 +2,11 @@ package persistence
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/str"
 )
@@ -19,9 +18,9 @@ func formatFullText(text ...string) string {
 
 // searchConfig holds per-repository constants for doSearch.
 type searchConfig struct {
-	NaturalOrder string   // ORDER BY for empty-query results (e.g. "album.rowid")
-	OrderBy      []string // ORDER BY for text search results (e.g. ["name"])
-	MBIDFields   []string // columns to match when query is a UUID
+	NaturalOrder SQL   // ORDER BY for empty-query results (e.g. "album.rowid")
+	OrderBy      []SQL // ORDER BY for text search results (e.g. ["name"])
+	MBIDFields   []SQL // columns to match when query is a UUID
 	// LibraryFilter overrides the default applyLibraryFilter for the rowid Phase 1, for entities whose
 	// library access goes through a junction table (e.g. artist → library_artist). It MUST be join-free
 	// (Phase 1 has no DISTINCT, so a fan-out JOIN would corrupt offset pagination). See [artistLibraryFilter].
@@ -33,12 +32,15 @@ type searchConfig struct {
 // including FTS Phase 1 which builds its own query outside sq.
 type searchStrategy interface {
 	Sqlizer
-	execute(ctx context.Context, r sqlRepository, sq SelectBuilder, dest any, cfg searchConfig, options model.QueryOptions) error
+	execute(ctx context.Context, r sqlRepository, sq SelectBuilder, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error
 }
+
+// searchFetchFunc runs a search's final query into the caller's results.
+type searchFetchFunc func(sq SelectBuilder, options ...model.QueryOptions) error
 
 // getSearchStrategy returns the appropriate search strategy based on config and query content.
 // Returns nil when the query produces no searchable tokens.
-func getSearchStrategy(tableName, query string) searchStrategy {
+func getSearchStrategy(tableName SQL, query string) searchStrategy {
 	if conf.Server().Search.Backend == "legacy" || conf.Server().Search.FullString {
 		return newLegacySearch(tableName, query)
 	}
@@ -52,7 +54,17 @@ func getSearchStrategy(tableName, query string) searchStrategy {
 // otherwise delegates to getSearchStrategy. sq must already have LIMIT/OFFSET set
 // via newSelect(options...). options is forwarded so FTS Phase 1 can apply the same
 // filters and pagination independently.
-func (r sqlRepository) doSearch(ctx context.Context, sq SelectBuilder, q string, results any, cfg searchConfig, options model.QueryOptions) error {
+func (r sqlRepository) doSearch[S ~[]E, E any](ctx context.Context, sq SelectBuilder, q string, cfg searchConfig, options model.QueryOptions) (S, error) {
+	var res S
+	fetch := func(sel SelectBuilder, opts ...model.QueryOptions) (err error) {
+		res, err = r.queryAll[S](ctx, sel, opts...)
+		return err
+	}
+	err := r.search(ctx, sq, q, fetch, cfg, options)
+	return res, err
+}
+
+func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
 	q = strings.TrimSpace(q)
 	q = strings.TrimSuffix(q, "*")
 
@@ -61,13 +73,13 @@ func (r sqlRepository) doSearch(ctx context.Context, sq SelectBuilder, q string,
 	// Empty query (OpenSubsonic `search3?query=""`) — return all in natural order.
 	if q == "" || q == `""` {
 		rowidCore := Select(r.tableName + ".rowid").From(r.tableName).OrderBy(cfg.NaturalOrder)
-		return r.executeTwoPhase(ctx, sq, results, rowidCore, cfg, options)
+		return r.executeTwoPhase(ctx, sq, fetch, rowidCore, cfg, options)
 	}
 
 	// MBID search: if query is a valid UUID, search by MBID fields instead
 	if uuid.Validate(q) == nil && len(cfg.MBIDFields) > 0 {
 		sq = sq.Where(mbidExpr(r.tableName, q, cfg.MBIDFields...))
-		return r.queryAll(ctx, sq, results)
+		return fetch(sq)
 	}
 
 	// Min-length guard: single-character queries are too broad for search3.
@@ -82,7 +94,7 @@ func (r sqlRepository) doSearch(ctx context.Context, sq SelectBuilder, q string,
 		return nil
 	}
 
-	return strategy.execute(ctx, r, sq, results, cfg, options)
+	return strategy.execute(ctx, r, sq, fetch, cfg, options)
 }
 
 // executeTwoPhase runs a search in two phases:
@@ -92,7 +104,7 @@ func (r sqlRepository) doSearch(ctx context.Context, sq SelectBuilder, q string,
 //     covering index; with those JOINs, large offsets degrade to O(offset) join probes —
 //     multi-second responses on 100k+ libraries.
 //   - Phase 2: full SELECT with all JOINs, scoped to Phase 1's rowid page.
-func (r sqlRepository) executeTwoPhase(ctx context.Context, sq SelectBuilder, results any, rowidCore SelectBuilder, cfg searchConfig, options model.QueryOptions) error {
+func (r sqlRepository) executeTwoPhase(ctx context.Context, sq SelectBuilder, fetch searchFetchFunc, rowidCore SelectBuilder, cfg searchConfig, options model.QueryOptions) error {
 	rowidQuery := rowidCore.
 		Where(Eq{r.tableName + ".missing": false})
 	if options.Max > 0 {
@@ -109,27 +121,20 @@ func (r sqlRepository) executeTwoPhase(ctx context.Context, sq SelectBuilder, re
 	if options.Filters != nil {
 		rowidQuery = rowidQuery.Where(options.Filters)
 	}
-	return r.hydrateRowidPage(ctx, sq, rowidQuery, results)
+	return r.hydrateRowidPage(ctx, sq, rowidQuery, fetch)
 }
 
 // hydrateRowidPage joins sq to the ordered rowid set produced by rowidQuery, preserving its
 // ordering. rowidQuery must handle pagination itself; sq's LIMIT/OFFSET are stripped.
-func (r sqlRepository) hydrateRowidPage(ctx context.Context, sq SelectBuilder, rowidQuery SelectBuilder, results any) error {
-	rowidSQL, rowidArgs, err := rowidQuery.ToSql()
-	if err != nil {
-		return fmt.Errorf("building rowid query: %w", err)
-	}
+func (r sqlRepository) hydrateRowidPage(ctx context.Context, sq SelectBuilder, rowidQuery SelectBuilder, fetch searchFetchFunc) error {
 	sq = sq.RemoveLimit().RemoveOffset()
-	rankedSubquery := fmt.Sprintf(
-		"(SELECT rowid as _rid, row_number() OVER () AS _rn FROM (%s)) AS _ranked",
-		rowidSQL,
-	)
-	sq = sq.Join(rankedSubquery+" ON "+r.tableName+".rowid = _ranked._rid", rowidArgs...)
+	sq = sq.Join("(SELECT rowid as _rid, row_number() OVER () AS _rn FROM (?)) AS _ranked"+
+		" ON "+r.tableName+".rowid = _ranked._rid", rowidQuery)
 	sq = sq.OrderBy("_ranked._rn")
-	return r.queryAll(ctx, sq, results)
+	return fetch(sq)
 }
 
-func mbidExpr(tableName, mbid string, mbidFields ...string) Sqlizer {
+func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 	if uuid.Validate(mbid) != nil || len(mbidFields) == 0 {
 		return nil
 	}

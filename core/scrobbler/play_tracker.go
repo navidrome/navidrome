@@ -161,7 +161,7 @@ func newPlayTracker(ds model.DataStore, broker events.Broker, pluginManager Plug
 	for name, constructor := range constructors {
 		s := constructor(ds)
 		if s == nil {
-			log.Debug("Scrobbler not available. Missing configuration?", "name", name)
+			log.Debug("Scrobbler not available. Disabled or missing configuration?", "name", name)
 			continue
 		}
 		enabled = append(enabled, name)
@@ -532,7 +532,7 @@ func (p *playTracker) incPlay(ctx context.Context, track *model.MediaFile, times
 	})
 }
 
-// Take this verdict before incPlay mutates what a filter reads, and independently of
+// isFilteredOut must take its verdict before incPlay mutates what a filter reads, and independently of
 // which scrobblers are active: it can be stored on a session and dispatched much later.
 // Any parse or query failure fails open, because filtering must not break scrobbling.
 func (p *playTracker) isFilteredOut(ctx context.Context, t *model.MediaFile) bool {
@@ -563,7 +563,7 @@ func (p *playTracker) dispatchScrobble(ctx context.Context, t *model.MediaFile, 
 		return
 	}
 
-	allScrobblers := p.getActiveScrobblers()
+	allScrobblers := p.getActiveScrobblers() //nolint:contextcheck // may start buffered scrobbler workers, which must outlive this request
 	u, _ := request.UserFrom(ctx)
 	scrobble := Scrobble{MediaFile: *t, TimeStamp: playTime}
 	for name, s := range allScrobblers {
@@ -586,6 +586,11 @@ func Register(name string, init Constructor) {
 		constructors = make(map[string]Constructor)
 	}
 	constructors[name] = init
+}
+
+// Unregister removes a builtin scrobbler registration, so tests can start from a clean registry.
+func Unregister(name string) {
+	delete(constructors, name)
 }
 
 // IsBuiltinScrobbler reports whether name belongs to a registered builtin

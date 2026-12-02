@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -15,15 +15,15 @@ import (
 
 const bookmarkTable = "bookmark"
 
-func (r sqlRepository) withBookmark(ctx context.Context, query SelectBuilder, idField string) SelectBuilder {
+func (r sqlRepository) withBookmark(ctx context.Context, query SelectBuilder, idField SQL) SelectBuilder {
 	userID := loggedUser(ctx).ID
 	if userID == invalidUserId {
 		return query
 	}
 	return query.
-		LeftJoin("bookmark on (" +
-			"bookmark.item_id = " + idField +
-			" AND bookmark.user_id = '" + userID + "')").
+		LeftJoin("bookmark on ("+
+			"bookmark.item_id = "+idField+
+			" AND bookmark.user_id = ?)", userID).
 		Columns("coalesce(position, 0) as bookmark_position")
 }
 
@@ -38,7 +38,7 @@ func (r sqlRepository) bmkID(ctx context.Context, itemID ...string) And {
 func (r sqlRepository) bmkUpsert(ctx context.Context, itemID, comment string, position int64) error {
 	client, _ := request.ClientFrom(ctx)
 	user, _ := request.UserFrom(ctx)
-	values := map[string]any{
+	values := map[SQL]any{
 		"comment":    comment,
 		"position":   position,
 		"updated_at": time.Now(),
@@ -105,8 +105,7 @@ func (r sqlRepository) GetBookmarks(ctx context.Context) (model.Bookmarks, error
 	sq = r.withAnnotation(ctx, sq, idField)
 	sq = r.withBookmark(ctx, sq, idField).Where(NotEq{bookmarkTable + ".item_id": nil})
 	sq = r.applyLibraryFilter(ctx, sq)
-	var mfs dbMediaFiles // TODO Decouple from media_file
-	err := r.queryAll(ctx, sq, &mfs)
+	mfs, err := r.queryAll[dbMediaFiles](ctx, sq) // TODO Decouple from media_file
 	if err != nil {
 		log.Error(ctx, "Error getting mediafiles with bookmarks", "user", user.UserName, err)
 		return nil, err
@@ -120,8 +119,7 @@ func (r sqlRepository) GetBookmarks(ctx context.Context) (model.Bookmarks, error
 	}
 
 	sq = Select("*").From(bookmarkTable).Where(r.bmkID(ctx, ids...))
-	var bmks []bookmark
-	err = r.queryAll(ctx, sq, &bmks)
+	bmks, err := r.queryAll[[]bookmark](ctx, sq)
 	if err != nil {
 		log.Error(ctx, "Error getting bookmarks", "user", user.UserName, "ids", ids, err)
 		return nil, err
@@ -154,7 +152,7 @@ func (r sqlRepository) reassignBookmark(ctx context.Context, prevID, newID strin
 }
 
 func (r sqlRepository) cleanBookmarks(ctx context.Context) error {
-	del := Delete(bookmarkTable).Where(Eq{"item_type": r.tableName}).Where("item_id not in (select id from " + r.tableName + ")")
+	del := Delete(bookmarkTable).Where(Eq{"item_type": r.tableName}).Where(Expr("item_id not in (select id from " + r.tableName + ")"))
 	c, err := r.executeSQL(ctx, del)
 	if err != nil {
 		return fmt.Errorf("error cleaning up %s bookmarks: %w", r.tableName, err)

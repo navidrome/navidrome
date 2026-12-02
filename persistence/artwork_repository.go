@@ -6,9 +6,8 @@ import (
 	"slices"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 const (
@@ -21,7 +20,7 @@ type artworkRepository struct {
 	items sqlRepository
 }
 
-func NewArtworkRepository(db dbx.Builder) model.ArtworkRepository {
+func NewArtworkRepository(db DBTX) model.ArtworkRepository {
 	r := &artworkRepository{}
 	r.db = db
 	r.tableName = "artwork"
@@ -32,36 +31,27 @@ func NewArtworkRepository(db dbx.Builder) model.ArtworkRepository {
 
 func (r *artworkRepository) GetImage(ctx context.Context, hash string) (*model.Artwork, error) {
 	sel := Select("*").From(r.tableName).Where(Eq{"hash": hash})
-	var res model.Artwork
-	if err := r.queryOne(ctx, sel, &res); err != nil {
+	res, err := r.queryOne[model.Artwork](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil
 }
 
 func (r *artworkRepository) PutImage(ctx context.Context, a *model.Artwork) error {
-	// created_at is the last-acquisition-write time the prune grace window keys on.
+	// created_at is updated on conflict too: reacquiring an orphan must reset the prune grace window.
 	a.CreatedAt = time.Now()
-	values, err := toSQLArgs(*a)
-	if err != nil {
-		return err
-	}
-	// created_at=excluded.created_at: reacquiring an orphan must reset the prune grace window.
-	ins := Insert(r.tableName).SetMap(values).Suffix(`ON CONFLICT (hash) DO UPDATE SET mime=excluded.mime, width=excluded.width,
-		height=excluded.height, size_bytes=excluded.size_bytes, blur_hash=excluded.blur_hash,
-		thumb_hash=excluded.thumb_hash, dominant_color=excluded.dominant_color,
-		created_at=excluded.created_at`)
-	_, err = r.executeSQL(ctx, ins)
+	_, err := r.executeSQL(ctx, Insert(r.tableName).Model(a).OnConflictUpdate("hash"))
 	return err
 }
 
 func (r *artworkRepository) GetMimeByHash(ctx context.Context) (map[string]string, error) {
 	sel := Select("hash", "mime").From(r.tableName)
-	var rows []struct {
+	rows, err := r.queryAll[[]struct {
 		Hash string
 		Mime string
-	}
-	if err := r.queryAll(ctx, sel, &rows); err != nil {
+	}](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	res := make(map[string]string, len(rows))
@@ -80,7 +70,7 @@ func (r *artworkRepository) PurgeOrphans(ctx context.Context, createdBefore time
 }
 
 // artworkOwnerTables maps an artwork kind to the table that owns the entity.
-var artworkOwnerTables = map[model.Kind]string{
+var artworkOwnerTables = map[model.Kind]SQL{
 	model.KindAlbumArtwork:     "album",
 	model.KindArtistArtwork:    "artist",
 	model.KindPlaylistArtwork:  "playlist",
@@ -112,8 +102,8 @@ func (r *artworkRepository) PurgeDanglingItems(ctx context.Context) (int64, erro
 func (r *artworkRepository) GetItemArtwork(ctx context.Context, kind model.Kind, id, imageType string) (*model.ItemArtwork, error) {
 	sel := Select("*").From(itemArtworkTable).
 		Where(Eq{"item_kind": kind.Prefix(), "item_id": id, "image_type": imageType})
-	var res model.ItemArtwork
-	if err := r.items.queryOne(ctx, sel, &res); err != nil {
+	res, err := r.items.queryOne[model.ItemArtwork](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -126,15 +116,8 @@ func (r *artworkRepository) PutItemArtwork(ctx context.Context, ia *model.ItemAr
 	if ia.AttemptedAt.IsZero() {
 		ia.AttemptedAt = ia.UpdatedAt
 	}
-	values, err := toSQLArgs(*ia)
-	if err != nil {
-		return err
-	}
-	ins := Insert(itemArtworkTable).SetMap(values).Suffix(`ON CONFLICT (item_kind, item_id, image_type) DO UPDATE SET
-		hash=excluded.hash, source=excluded.source, source_path=excluded.source_path, ref_mtime=excluded.ref_mtime,
-		trace=excluded.trace, last_failure=excluded.last_failure,
-		attempted_at=excluded.attempted_at, updated_at=excluded.updated_at`)
-	_, err = r.items.executeSQL(ctx, ins)
+	ins := Insert(itemArtworkTable).Model(ia).OnConflictUpdate("item_kind", "item_id", "image_type")
+	_, err := r.items.executeSQL(ctx, ins)
 	return err
 }
 
@@ -170,8 +153,8 @@ func (r *artworkRepository) GetInfoForItems(ctx context.Context, kind model.Kind
 				Eq{"ia.image_type": model.ImageTypePrimary},
 				Eq{"ia.item_id": chunk},
 			})
-		var rows []model.ItemArtworkInfo
-		if err := r.items.queryAll(ctx, sel, &rows); err != nil {
+		rows, err := r.items.queryAll[[]model.ItemArtworkInfo](ctx, sel)
+		if err != nil {
 			return nil, err
 		}
 		for _, row := range rows {

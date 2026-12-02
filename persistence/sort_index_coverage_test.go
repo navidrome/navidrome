@@ -9,7 +9,9 @@ import (
 	"slices"
 
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -51,7 +53,7 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "media_file",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewMediaFileRepository(GetDBXBuilder()).(*mediaFileRepository).sqlRepository
+				return &NewMediaFileRepository(testDB()).(*mediaFileRepository).sqlRepository
 			},
 			exceptions: map[string]string{
 				"random":     "not a column sort",
@@ -66,19 +68,20 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "album",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewAlbumRepository(GetDBXBuilder()).(*albumRepository).sqlRepository
+				return &NewAlbumRepository(testDB()).(*albumRepository).sqlRepository
 			},
 			exceptions: map[string]string{
-				"random":     "not a column sort",
-				"starred_at": "sorts on annotation join columns",
-				"rated_at":   "sorts on annotation join columns",
-				"max_year":   "coalesce expression over original_date/max_year, no expression index",
+				"random":       "not a column sort",
+				"starred_at":   "sorts on annotation join columns",
+				"rated_at":     "sorts on annotation join columns",
+				"max_year":     "coalesce expression over original_date/max_year, no expression index",
+				"release_date": "coalesce expression over release_date/date/max_year, no expression index",
 			},
 		},
 		{
 			table: "artist",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewArtistRepository(GetDBXBuilder()).(*artistRepository).sqlRepository
+				return &NewArtistRepository(testDB()).(*artistRepository).sqlRepository
 			},
 			exceptions: map[string]string{ //nolint:gosec // G101 false positive, same as the artist sortMappings
 				"starred_at":             "sorts on annotation join columns",
@@ -99,7 +102,7 @@ var _ = Describe("Sort index coverage", func() {
 	}
 
 	for _, c := range cases {
-		It(fmt.Sprintf("uses an index for every sort mapping on %s", c.table), func() {
+		It("uses an index for every sort mapping on "+c.table, func() {
 			r := c.newRepo(newCtx())
 			for _, sort := range slices.Sorted(maps.Keys(r.sortMappings)) {
 				if _, ok := c.exceptions[sort]; ok {
@@ -114,7 +117,7 @@ var _ = Describe("Sort index coverage", func() {
 			}
 		})
 
-		It(fmt.Sprintf("has no stale exceptions entries for %s", c.table), func() {
+		It("has no stale exceptions entries for "+c.table, func() {
 			r := c.newRepo(newCtx())
 			for _, sort := range slices.Sorted(maps.Keys(c.exceptions)) {
 				Expect(r.sortMappings).To(HaveKey(sort),
@@ -123,17 +126,22 @@ var _ = Describe("Sort index coverage", func() {
 		})
 	}
 
-	It("uses an index for recently_added when RecentlyAddedByModTime is enabled", func() {
-		conf.Update(func(c *conf.Options) { c.RecentlyAddedByModTime = true })
-		for _, c := range cases[:2] { // media_file and album
-			r := c.newRepo(newCtx())
-			for _, dir := range []string{"asc", "desc"} {
-				orderBy := r.buildSortOrder("recently_added", dir)
-				Expect(checkSortUsesIndex(conn, c.table, orderBy)).To(Succeed(),
-					"sort recently_added (%s) on table %q", dir, c.table)
+	DescribeTable("uses an index for recently_added in every RecentlyAddedBy mode",
+		func(mode string) {
+			conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = mode })
+			for _, c := range cases[:2] { // media_file and album
+				r := c.newRepo(newCtx())
+				for _, dir := range []string{"asc", "desc"} {
+					orderBy := r.buildSortOrder("recently_added", dir)
+					Expect(checkSortUsesIndex(conn, c.table, orderBy)).To(Succeed(),
+						"sort recently_added (%s) on table %q", dir, c.table)
+				}
 			}
-		}
-	})
+		},
+		Entry("scan", consts.RecentlyAddedByScan),
+		Entry("modtime", consts.RecentlyAddedByModTime),
+		Entry("birth", consts.RecentlyAddedByBirth),
+	)
 })
 
 // Matches the full-sort step only: incremental tie-group sorts are reported as
@@ -160,7 +168,7 @@ func queryPlan(conn interface {
 	return details, rows.Err()
 }
 
-func checkSortUsesIndex(conn *sql.DB, table, orderBy string) error {
+func checkSortUsesIndex(conn *sql.DB, table string, orderBy sqlb.SQL) error {
 	details, err := queryPlan(conn, fmt.Sprintf("select * from %s order by %s limit 15", table, orderBy))
 	if err != nil {
 		return fmt.Errorf("explain query plan failed for order by %q: %w", orderBy, err)

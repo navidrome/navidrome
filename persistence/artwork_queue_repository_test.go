@@ -4,12 +4,11 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 var _ = Describe("ArtworkQueueRepository", func() {
@@ -26,24 +25,24 @@ var _ = Describe("ArtworkQueueRepository", func() {
 	backOff := func(kind, id string, retryAt time.Time) {
 		GinkgoHelper()
 		r := repo.(*artworkQueueRepository)
-		_, err := r.executeSQL(ctx, squirrel.Update(r.tableName).
-			Set("attempts", squirrel.Expr("attempts + 1")).
+		_, err := r.executeSQL(ctx, sqlb.Update(r.tableName).
+			Set("attempts", sqlb.Expr("attempts + 1")).
 			Set("retry_at", retryAt).
-			Where(squirrel.Eq{"item_kind": kind, "item_id": id, "image_type": model.ImageTypePrimary}))
+			Where(sqlb.Eq{"item_kind": kind, "item_id": id, "image_type": model.ImageTypePrimary}))
 		Expect(err).ToNot(HaveOccurred())
 	}
 
 	remove := func(kind, id string) {
 		GinkgoHelper()
 		r := repo.(*artworkQueueRepository)
-		Expect(r.delete(ctx, squirrel.Eq{"item_kind": kind, "item_id": id, "image_type": model.ImageTypePrimary})).To(Succeed())
+		Expect(r.delete(ctx, sqlb.Eq{"item_kind": kind, "item_id": id, "image_type": model.ImageTypePrimary})).To(Succeed())
 	}
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		clearArtworkTables()
+		clearArtworkTables(ctx)
 		DeferCleanup(clearArtworkTables)
-		repo = NewArtworkQueueRepository(GetDBXBuilder())
+		repo = NewArtworkQueueRepository(testDB())
 	})
 
 	It("enqueues and dequeues by priority then FIFO", func() {
@@ -169,8 +168,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		Expect(repo.Enqueue(ctx, item("al", "e1", model.ArtworkPriorityScan))).To(Succeed())
 		backOff("al", "e1", time.Now().Add(-time.Hour))
 		stale := time.Now().Add(-48 * time.Hour)
-		_, err := GetDBXBuilder().NewQuery("UPDATE artwork_queue SET enqueued_at = {:t} WHERE item_id = 'e1'").
-			Bind(dbx.Params{"t": stale}).Execute()
+		_, err := sqlb.Expr("UPDATE artwork_queue SET enqueued_at = ? WHERE item_id = 'e1'", stale).Exec(ctx, testDB())
 		Expect(err).ToNot(HaveOccurred())
 
 		Expect(repo.Enqueue(ctx, item("al", "e1", model.ArtworkPriorityScan))).To(Succeed())
@@ -181,6 +179,56 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		Expect(got[0].EnqueuedAt).To(BeTemporally("~", time.Now(), time.Minute),
 			"a re-request must not inherit a spent 12h window and give up on its first attempt")
 		Expect(got[0].Attempts).To(BeZero())
+	})
+
+	Describe("RestartIfQueued", func() {
+		It("makes a stale settle of the in-flight attempt keep the row", func() {
+			Expect(repo.Enqueue(ctx, item("mf", "t1", model.ArtworkPriorityBump))).To(Succeed())
+			// Anchor retry_at in the past so a coarse clock cannot give the restart the same value.
+			backOff("mf", "t1", time.Now().Add(-time.Hour))
+			seen, err := repo.DequeueBatch(ctx, 10)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(seen).To(HaveLen(1))
+
+			Expect(repo.RestartIfQueued(ctx, model.KindMediaFileArtwork, "t1")).To(Succeed())
+
+			Expect(repo.DeleteIfUnchanged(ctx, "mf", "t1", model.ImageTypePrimary, seen[0].RetryAt)).To(Succeed())
+			Expect(repo.Get(ctx, model.KindMediaFileArtwork, "t1", model.ImageTypePrimary)).ToNot(BeNil())
+		})
+
+		It("makes a backing-off row eligible now, with a fresh retry budget", func() {
+			Expect(repo.Enqueue(ctx, item("mf", "t2", model.ArtworkPriorityBump))).To(Succeed())
+			seen, err := repo.DequeueBatch(ctx, 10)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(seen).To(HaveLen(1))
+			Expect(repo.MarkFailedIfUnchanged(ctx, "mf", "t2", model.ImageTypePrimary, seen[0].RetryAt,
+				time.Now().Add(time.Hour), `[{"c":"read","o":"error"}]`)).To(Succeed())
+			_, err = sqlb.Expr("UPDATE artwork_queue SET enqueued_at = ? WHERE item_id = 't2'", time.Now().Add(-48*time.Hour)).Exec(ctx, testDB())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(repo.DequeueBatch(ctx, 10)).To(BeEmpty())
+
+			Expect(repo.RestartIfQueued(ctx, model.KindMediaFileArtwork, "t2")).To(Succeed())
+
+			got, err := repo.DequeueBatch(ctx, 10)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(got).To(HaveLen(1))
+			Expect(got[0].Attempts).To(BeZero())
+			Expect(got[0].Priority).To(Equal(model.ArtworkPriorityBump))
+			Expect(got[0].EnqueuedAt).To(BeTemporally("~", time.Now(), time.Minute))
+			restarted, err := repo.Get(ctx, model.KindMediaFileArtwork, "t2", model.ImageTypePrimary)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(restarted.Trace).To(Equal("[]"))
+		})
+
+		It("queues nothing for an item that is not queued, or of another kind", func() {
+			Expect(repo.Enqueue(ctx, item("al", "t3", model.ArtworkPriorityScan))).To(Succeed())
+			backOff("al", "t3", time.Now().Add(time.Hour))
+
+			Expect(repo.RestartIfQueued(ctx, model.KindMediaFileArtwork, "t3", "t4")).To(Succeed())
+
+			Expect(repo.DequeueBatch(ctx, 10)).To(BeEmpty())
+			Expect(repo.Count(ctx)).To(Equal(int64(1)))
+		})
 	})
 
 	It("deletes on completion and counts", func() {
@@ -240,7 +288,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 	})
 
 	It("enqueues entities that have no item_artwork row at all", func() {
-		awRepo := NewArtworkRepository(GetDBXBuilder())
+		awRepo := NewArtworkRepository(testDB())
 		Expect(awRepo.PutItemArtwork(ctx, &model.ItemArtwork{ItemKind: "al", ItemID: albumSgtPeppers.ID, ImageType: model.ImageTypePrimary, Hash: "hX", AttemptedAt: time.Now()})).To(Succeed())
 		Expect(awRepo.PutItemArtwork(ctx, &model.ItemArtwork{ItemKind: "al", ItemID: albumAbbeyRoad.ID, ImageType: model.ImageTypePrimary, Hash: "", AttemptedAt: time.Now()})).To(Succeed())
 
@@ -262,7 +310,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 	})
 
 	It("EnqueueIfMissing skips items that already have an item_artwork row", func() {
-		awRepo := NewArtworkRepository(GetDBXBuilder())
+		awRepo := NewArtworkRepository(testDB())
 		Expect(awRepo.PutItemArtwork(ctx, &model.ItemArtwork{ItemKind: "al", ItemID: "resolved", ImageType: model.ImageTypePrimary, Hash: "hX", AttemptedAt: time.Now()})).To(Succeed())
 		Expect(awRepo.PutItemArtwork(ctx, &model.ItemArtwork{ItemKind: "al", ItemID: "absent", ImageType: model.ImageTypePrimary, Hash: "", AttemptedAt: time.Now()})).To(Succeed())
 
@@ -290,7 +338,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 
 	Describe("EnqueueBySource", func() {
 		BeforeEach(func() {
-			artRepo := NewArtworkRepository(GetDBXBuilder())
+			artRepo := NewArtworkRepository(testDB())
 			for _, ia := range []model.ItemArtwork{
 				{ItemKind: "ar", ItemID: "ar1", ImageType: model.ImageTypePrimary, Hash: "h1", Source: "external:deezer"},
 				{ItemKind: "ar", ItemID: "ar2", ImageType: model.ImageTypePrimary, Hash: "h2", Source: "external:lastfm"},
@@ -330,7 +378,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 			_, err := repo.EnqueueBySource(ctx, model.KindArtistArtwork, []string{"external:deezer"}, model.ArtworkPriorityRecheck)
 			Expect(err).ToNot(HaveOccurred())
 
-			artRepo := NewArtworkRepository(GetDBXBuilder())
+			artRepo := NewArtworkRepository(testDB())
 			ia, err := artRepo.GetItemArtwork(ctx, model.KindArtistArtwork, "ar1", model.ImageTypePrimary)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ia.Hash).To(Equal("h1"), "the current image must survive until it is replaced")
@@ -403,7 +451,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		})
 
 		It("selects only the absent states that gave up, not those a source answered", func() {
-			awRepo := NewArtworkRepository(GetDBXBuilder())
+			awRepo := NewArtworkRepository(testDB())
 			for _, ia := range []model.ItemArtwork{
 				{ItemKind: "ar", ItemID: "gaveup", ImageType: model.ImageTypePrimary, LastFailure: "[]"},
 				{ItemKind: "ar", ItemID: "toldno", ImageType: model.ImageTypePrimary},
@@ -422,7 +470,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		})
 
 		It("unions the failed pseudo-source with a real one, so absent plus failed is just absent", func() {
-			awRepo := NewArtworkRepository(GetDBXBuilder())
+			awRepo := NewArtworkRepository(testDB())
 			for _, ia := range []model.ItemArtwork{
 				{ItemKind: "ar", ItemID: "gaveup", ImageType: model.ImageTypePrimary, LastFailure: "[]"},
 				{ItemKind: "ar", ItemID: "toldno", ImageType: model.ImageTypePrimary},

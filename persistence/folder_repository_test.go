@@ -2,27 +2,29 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 var _ = Describe("FolderRepository", func() {
 	var repo model.FolderRepository
 	var ctx context.Context
-	var conn *dbx.DB
+	var conn *sql.DB
 	var testLib, otherLib model.Library
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(context.TODO()), model.User{ID: "userid"})
-		conn = GetDBXBuilder()
+		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
+		conn = testDB()
 		repo = newFolderRepository(conn)
 
 		// Use existing library ID 1 from test fixtures
@@ -39,8 +41,8 @@ var _ = Describe("FolderRepository", func() {
 	AfterEach(func() {
 		// Clean up only test folders created by our tests (paths starting with "Test")
 		// This prevents interference with fixture data needed by other tests
-		_, _ = conn.NewQuery("DELETE FROM folder WHERE library_id = 1 AND path LIKE 'Test%'").Execute()
-		_, _ = conn.NewQuery(fmt.Sprintf("DELETE FROM library WHERE id = %d", otherLib.ID)).Execute()
+		_, _ = sqlb.Expr("DELETE FROM folder WHERE library_id = 1 AND path LIKE 'Test%'").Exec(ctx, conn)
+		_, _ = sqlb.Expr("DELETE FROM library WHERE id = ?", otherLib.ID).Exec(ctx, conn)
 	})
 
 	Describe("folderSubtreeFilter", func() {
@@ -62,7 +64,7 @@ var _ = Describe("FolderRepository", func() {
 				Expect(repo.Put(ctx, f)).To(Succeed())
 			}
 			DeferCleanup(func() {
-				_, _ = conn.NewQuery("DELETE FROM folder WHERE name LIKE 'TestSubtree%' OR path LIKE 'TestSubtree%'").Execute()
+				_, _ = sqlb.Expr("DELETE FROM folder WHERE name LIKE 'TestSubtree%' OR path LIKE 'TestSubtree%'").Exec(ctx, conn)
 			})
 		})
 
@@ -76,6 +78,49 @@ var _ = Describe("FolderRepository", func() {
 
 		It("matches the whole library for the root path", func() {
 			Expect(matching(".")).To(ContainElements(parent.ID, child.ID, grandchild.ID, other.ID))
+		})
+	})
+
+	Describe("Put", func() {
+		It("keeps CreatedAt when updating an existing folder", func() {
+			original := time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+			f := model.NewFolder(testLib, "TestCreatedAt/Album")
+			f.CreatedAt = original
+			Expect(repo.Put(ctx, f)).To(Succeed())
+
+			f.CreatedAt = time.Now()
+			f.Hash = "changed"
+			Expect(repo.Put(ctx, f)).To(Succeed())
+
+			saved, err := repo.Get(ctx, f.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.Hash).To(Equal("changed"))
+			Expect(saved.CreatedAt).To(BeTemporally("~", original, time.Second))
+		})
+	})
+
+	Describe("LyricsFiles", func() {
+		get := func(f *model.Folder) []string {
+			GinkgoHelper()
+			Expect(repo.Put(ctx, f)).To(Succeed())
+			res, err := repo.Get(ctx, f.ID)
+			Expect(err).ToNot(HaveOccurred())
+			return res.LyricsFiles
+		}
+
+		It("persists the list of lyrics files", func() {
+			f := model.NewFolder(testLib, "TestLyrics/Album")
+			Expect(get(f)).To(BeEmpty())
+			Expect(get(f)).ToNot(BeNil())
+
+			f.LyricsFiles = []string{"01.lrc", "02.txt"}
+			Expect(get(f)).To(Equal([]string{"01.lrc", "02.txt"}))
+		})
+
+		It("keeps nil for folders not scanned for lyrics files", func() {
+			f := model.NewFolder(testLib, "TestLyrics/Legacy")
+			f.LyricsFiles = nil
+			Expect(get(f)).To(BeNil())
 		})
 	})
 
@@ -321,7 +366,7 @@ var _ = Describe("FolderRepository", func() {
 		It("does not panic when the cursor yields a dbFolder with nil Folder", func() {
 			// Simulate what queryWithStableResults does on the rows.Err() path:
 			// it yields a zero-value dbFolder (where Folder is nil) with an error.
-			dbErr := fmt.Errorf("database is locked")
+			dbErr := errors.New("database is locked")
 			cursor := func(yield func(dbFolder, error) bool) {
 				var empty dbFolder // Folder pointer is nil
 				yield(empty, dbErr)
@@ -373,8 +418,7 @@ var _ = Describe("FolderRepository", func() {
 
 			// Force the folder's updated_at to the past so GetTouchedWithPlaylists
 			// (which gates on updated_at > last_scan_at) would NOT return it.
-			_, err := conn.NewQuery("UPDATE folder SET updated_at = {:t} WHERE id = {:id}").
-				Bind(dbx.Params{"t": "2000-01-01 00:00:00", "id": withPls.ID}).Execute()
+			_, err := sqlb.Expr("UPDATE folder SET updated_at = ? WHERE id = ?", "2000-01-01 00:00:00", withPls.ID).Exec(ctx, conn)
 			Expect(err).ToNot(HaveOccurred())
 
 			var ids []string

@@ -11,10 +11,9 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
-	"github.com/fatih/structs"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
@@ -26,11 +25,11 @@ const annotationTable = "annotation"
 // base table, not the annotation join.
 var annotationColumns = sync.OnceValue(func() map[string]struct{} {
 	cols := map[string]struct{}{}
-	for name := range structs.Map(model.Annotations{}) {
+	for _, name := range ColumnsOf[model.Annotations]() {
 		if name == "average_rating" {
 			continue
 		}
-		cols[name] = struct{}{}
+		cols[string(name)] = struct{}{}
 	}
 	return cols
 })
@@ -50,20 +49,20 @@ var annotationColumnRE = sync.OnceValue(func() *regexp.Regexp {
 
 // filtersNeedAnnotation reports whether the rendered query references an annotation column, i.e.
 // whether the annotation LEFT JOIN must be kept. Scanning the rendered SQL catches every filter
-// path. The placeholder column is needed because squirrel won't render a column-less SELECT; on a
+// path. The placeholder column is needed because the builder won't render a column-less SELECT; on a
 // render error, keep the join to be safe.
 func filtersNeedAnnotation(query SelectBuilder) bool {
-	sql, _, err := query.Columns("1").ToSql()
+	sql, _, err := query.Columns("1").ToSQL()
 	if err != nil {
 		return true
 	}
-	return annotationColumnRE().MatchString(sql)
+	return annotationColumnRE().MatchString(string(sql))
 }
 
-func (r sqlRepository) withAnnotation(ctx context.Context, query SelectBuilder, idField string) SelectBuilder {
+func (r sqlRepository) withAnnotation(ctx context.Context, query SelectBuilder, idField SQL) SelectBuilder {
 	userID := loggedUser(ctx).ID
 	if userID == invalidUserId {
-		return query.Columns(fmt.Sprintf("%s.average_rating", r.tableName))
+		return query.Columns(r.tableName + ".average_rating")
 	}
 	query = query.
 		LeftJoin("annotation on ("+
@@ -78,28 +77,32 @@ func (r sqlRepository) withAnnotation(ctx context.Context, query SelectBuilder, 
 			"rated_at",
 		)
 	if conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized && r.tableName == "album" {
-		query = query.Columns(
-			fmt.Sprintf("round(coalesce(round(cast(play_count as float) / coalesce(%[1]s.song_count, 1), 1), 0)) as play_count", r.tableName),
-		)
+		query = query.Columns(normalizedAlbumPlayCountExpr("play_count", r.tableName) + " as play_count")
 	} else {
 		query = query.Columns("coalesce(play_count, 0) as play_count")
 	}
 
-	query = query.Columns(fmt.Sprintf("%s.average_rating", r.tableName))
+	query = query.Columns(r.tableName + ".average_rating")
 
 	return query
 }
 
-func annotationBoolFilter(field string) func(string, any) Sqlizer {
-	return func(_ string, value any) Sqlizer {
+// normalizedAlbumPlayCountExpr divides an album's play count by its song count, for
+// AlbumPlayCountMode=normalized. The album list and smart playlist criteria share it.
+func normalizedAlbumPlayCountExpr(playCountCol, albumTable SQL) SQL {
+	return "round(coalesce(round(cast(" + playCountCol + " as float) / coalesce(" + albumTable + ".song_count, 1), 1), 0))"
+}
+
+func annotationBoolFilter(field SQL) filterFunc {
+	return func(_ SQL, value any) Sqlizer {
 		v, ok := value.(string)
 		if !ok {
 			return nil
 		}
 		if strings.ToLower(v) == "true" {
-			return Expr(fmt.Sprintf("COALESCE(%s, 0) > 0", field))
+			return Expr("COALESCE(" + field + ", 0) > 0")
 		}
-		return Expr(fmt.Sprintf("COALESCE(%s, 0) = 0", field))
+		return Expr("COALESCE(" + field + ", 0) = 0")
 	}
 }
 
@@ -112,7 +115,7 @@ func (r sqlRepository) annId(ctx context.Context, itemID ...string) And {
 	}
 }
 
-func (r sqlRepository) annUpsert(ctx context.Context, values map[string]any, itemIDs ...string) error {
+func (r sqlRepository) annUpsert(ctx context.Context, values map[SQL]any, itemIDs ...string) error {
 	upd := Update(annotationTable).Where(r.annId(ctx, itemIDs...))
 	for f, v := range values {
 		upd = upd.Set(f, v)
@@ -136,12 +139,12 @@ func (r sqlRepository) annUpsert(ctx context.Context, values map[string]any, ite
 
 func (r sqlRepository) SetStar(ctx context.Context, starred bool, ids ...string) error {
 	starredAt := time.Now()
-	return r.annUpsert(ctx, map[string]any{"starred": starred, "starred_at": starredAt}, ids...)
+	return r.annUpsert(ctx, map[SQL]any{"starred": starred, "starred_at": starredAt}, ids...)
 }
 
 func (r sqlRepository) SetRating(ctx context.Context, rating int, itemID string) error {
 	ratedAt := time.Now()
-	err := r.annUpsert(ctx, map[string]any{"rating": rating, "rated_at": ratedAt}, itemID)
+	err := r.annUpsert(ctx, map[SQL]any{"rating": rating, "rated_at": ratedAt}, itemID)
 	if err != nil {
 		return err
 	}
@@ -167,7 +170,7 @@ func (r sqlRepository) IncPlayCount(ctx context.Context, itemID string, ts time.
 
 	if c == 0 || errors.Is(err, sql.ErrNoRows) {
 		userID := loggedUser(ctx).ID
-		values := map[string]any{}
+		values := map[SQL]any{}
 		values["user_id"] = userID
 		values["item_type"] = r.tableName
 		values["item_id"] = itemID
@@ -197,7 +200,7 @@ func (r sqlRepository) ReassignAnnotation(ctx context.Context, prevID string, ne
 }
 
 func (r sqlRepository) cleanAnnotations(ctx context.Context) error {
-	del := Delete(annotationTable).Where(Eq{"item_type": r.tableName}).Where("item_id not in (select id from " + r.tableName + ")")
+	del := Delete(annotationTable).Where(Eq{"item_type": r.tableName}).Where(Expr("item_id not in (select id from " + r.tableName + ")"))
 	c, err := r.executeSQL(ctx, del)
 	if err != nil {
 		return fmt.Errorf("error cleaning up %s annotations: %w", r.tableName, err)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 )
 
@@ -60,11 +61,11 @@ func copyDatabase(ctx context.Context, dest, source *sql.DB) error {
 		return sourceConn.Raw(func(rawSource any) error {
 			sqliteDest, destOk := rawDest.(*sqlite3.SQLiteConn)
 			if !destOk {
-				return fmt.Errorf("error trying to convert destination to sqlite connection")
+				return errors.New("error trying to convert destination to sqlite connection")
 			}
 			sqliteSource, sourceOk := rawSource.(*sqlite3.SQLiteConn)
 			if !sourceOk {
-				return fmt.Errorf("error trying to convert source to sqlite connection")
+				return errors.New("error trying to convert source to sqlite connection")
 			}
 
 			backupOp, err := sqliteDest.Backup("main", sqliteSource, "main")
@@ -80,7 +81,7 @@ func copyDatabase(ctx context.Context, dest, source *sql.DB) error {
 				return fmt.Errorf("error during backup step: %w", err)
 			}
 			if !done {
-				return fmt.Errorf("backup not done with step -1")
+				return errors.New("backup not done with step -1")
 			}
 
 			err = backupOp.Finish()
@@ -121,12 +122,12 @@ func checkRestoreSource(ctx context.Context, backupDb *sql.DB, path string, inte
 
 	// The queries above only read the first pages. Both checks walk the whole file, and
 	// integrity_check also compares indexes to their tables, which is much slower.
-	check := "PRAGMA quick_check(1)"
+	var check sqlb.SQL = "PRAGMA quick_check(1)"
 	if integrityCheck {
 		check = "PRAGMA integrity_check(1)"
 	}
 	var result string
-	if err := backupDb.QueryRowContext(ctx, check).Scan(&result); err != nil {
+	if err := backupDb.QueryRowContext(ctx, string(check)).Scan(&result); err != nil {
 		return fmt.Errorf("checking backup file '%s': %w", path, err)
 	}
 	if result != "ok" {
