@@ -261,15 +261,6 @@ func (r *playlistTrackRepository) Delete(ctx context.Context, ids ...string) err
 	return r.playlistRepo.renumber(ctx, r.playlistId)
 }
 
-func (r *playlistTrackRepository) DeleteAll(ctx context.Context) error {
-	err := r.delete(ctx, Eq{"playlist_id": r.playlistId})
-	if err != nil {
-		return err
-	}
-
-	return r.playlistRepo.renumber(ctx, r.playlistId)
-}
-
 // Reorder moves a track from pos to newPos, shifting other tracks accordingly. newPos is clamped
 // to the playlist; a pos outside it is ErrNotFound, since shifting around it would leave a gap.
 func (r *playlistTrackRepository) Reorder(ctx context.Context, pos int, newPos int) error {

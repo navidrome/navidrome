@@ -336,18 +336,6 @@ func (r *libraryRepository) CountAll(ctx context.Context, ops ...model.QueryOpti
 	return r.count(ctx, sq)
 }
 
-// User-library association methods
-
-func (r *libraryRepository) GetUsersWithLibraryAccess(ctx context.Context, libraryID int) (model.Users, error) {
-	sel := Select("u.*").
-		From("user u").
-		Join("user_library ul ON u.id = ul.user_id").
-		Where(Eq{"ul.library_id": libraryID}).
-		OrderBy("u.name")
-
-	return r.queryAll[model.Users](ctx, sel)
-}
-
 // REST interface methods
 
 func (r *libraryRepository) Count(ctx context.Context, options ...rest.QueryOptions) (int64, error) {

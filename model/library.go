@@ -88,9 +88,6 @@ type LibraryRepository interface {
 	StoreMusicFolder(ctx context.Context) error
 	AddArtist(ctx context.Context, id int, artistID string) error
 
-	// User-library association methods
-	GetUsersWithLibraryAccess(ctx context.Context, libraryID int) (Users, error)
-
 	// TODO These methods should be moved to a core service
 	ScanBegin(ctx context.Context, id int, fullScan bool) error
 	ScanEnd(ctx context.Context, id int) error

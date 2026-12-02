@@ -257,6 +257,5 @@ type PlaylistTrackRepository interface {
 	AddArtists(ctx context.Context, artistIds []string) (int, error)
 	AddDiscs(ctx context.Context, discs []DiscID) (int, error)
 	Delete(ctx context.Context, id ...string) error
-	DeleteAll(ctx context.Context) error
 	Reorder(ctx context.Context, pos int, newPos int) error
 }
