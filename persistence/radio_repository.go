@@ -19,13 +19,13 @@ type radioRepository struct {
 	artworkQueue model.ArtworkQueueRepository
 }
 
-func NewRadioRepository(db DBTX) model.RadioRepository {
+func newRadioRepository(db DBTX, artwork model.ArtworkRepository, artworkQueue model.ArtworkQueueRepository) model.RadioRepository {
 	r := newRepository[model.Radio](db, "radio", tableConfig{
 		filters: map[string]filterFunc{
 			"name": containsFilter("name"),
 		},
 	})
-	return &radioRepository{r, NewArtworkRepository(db), NewArtworkQueueRepository(db)}
+	return &radioRepository{r, artwork, artworkQueue}
 }
 
 func (r *radioRepository) isPermitted(ctx context.Context) bool {

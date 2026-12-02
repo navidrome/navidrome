@@ -74,7 +74,7 @@ var _ = Describe("Tag Library Filtering", func() {
 
 		// Create test tags
 		adminCtx := request.WithUser(log.NewContext(ctx), adminUser)
-		tagRepo := NewTagRepository(testDB())
+		tagRepo := newSQLStore(testDB()).Tag()
 
 		createTag := func(libraryID int, name, value string) {
 			tag := model.Tag{ID: id.NewTagID(name, value), TagName: model.TagName(name), TagValue: value}
@@ -111,7 +111,7 @@ var _ = Describe("Tag Library Filtering", func() {
 				userCtx = request.WithUser(log.NewContext(ctx), *user)
 			}
 
-			repo := NewTagRepository(testDB())
+			repo := newSQLStore(testDB()).Tag()
 
 			var opts rest.QueryOptions
 			if len(filters) > 0 {
@@ -130,7 +130,7 @@ var _ = Describe("Tag Library Filtering", func() {
 				userCtx = request.WithUser(log.NewContext(ctx), *user)
 			}
 
-			repo := NewTagRepository(testDB())
+			repo := newSQLStore(testDB()).Tag()
 
 			count, err := repo.Count(userCtx)
 			Expect(err).ToNot(HaveOccurred())

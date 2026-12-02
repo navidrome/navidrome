@@ -25,7 +25,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlaylistRepository(testDB())
+		repo = newSQLStore(testDB()).Playlist()
 	})
 
 	trackIDsOf := func(rules *criteria.Criteria, id ...string) []string {
@@ -575,8 +575,8 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 		BeforeEach(func() {
 			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			albumRepo = NewAlbumRepository(testDB()).(*albumRepository)
-			mfRepo = NewMediaFileRepository(testDB())
+			albumRepo = newSQLStore(testDB()).Album().(*albumRepository)
+			mfRepo = newSQLStore(testDB()).MediaFile()
 
 			// Four plays over four songs normalize to 1 while the stored album play count is 4, so
 			// a filter on the normalized value can only match through the normalization.
@@ -628,7 +628,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		BeforeEach(func() {
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			mfRepo = NewMediaFileRepository(testDB())
+			mfRepo = newSQLStore(testDB()).MediaFile()
 
 			// Register 'grouping' as a valid tag for smart playlists
 			criteria.AddTagNames([]string{"grouping"})
@@ -764,7 +764,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			// Create test media files in each library
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			mfRepo = NewMediaFileRepository(db)
+			mfRepo = newSQLStore(db).MediaFile()
 
 			// Song in library 1 (accessible by restricted user)
 			songLib1 := model.MediaFile{
@@ -820,7 +820,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			// Create the smart playlist as the restricted user
 			restrictedUser := model.User{ID: restrictedUserID, UserName: restrictedUserID, IsAdmin: false}
 			ctx = request.WithUser(ctx, restrictedUser)
-			restrictedRepo := NewPlaylistRepository(db)
+			restrictedRepo := newSQLStore(db).Playlist()
 
 			// Create a smart playlist that matches all songs
 			rules := &criteria.Criteria{

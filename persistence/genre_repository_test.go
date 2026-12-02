@@ -22,10 +22,10 @@ var _ = Describe("GenreRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		genreRepo := NewGenreRepository(testDB())
+		genreRepo := newSQLStore(testDB()).Genre()
 		repo = genreRepo
 		restRepo = genreRepo
-		tagRepo = NewTagRepository(testDB())
+		tagRepo = newSQLStore(testDB()).Tag()
 
 		// Clear any existing tags to ensure test isolation
 		db := testDB()
@@ -244,7 +244,7 @@ var _ = Describe("GenreRepository", func() {
 			BeforeEach(func() {
 				headlessCtx = GinkgoT().Context()
 				// Create a repository with no user context (headless)
-				headlessGenreRepo := NewGenreRepository(testDB())
+				headlessGenreRepo := newSQLStore(testDB()).Genre()
 				headlessRepo = headlessGenreRepo
 				headlessRestRepo = headlessGenreRepo
 

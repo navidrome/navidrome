@@ -22,14 +22,14 @@ type shareRepository struct {
 	playlist  model.PlaylistRepository
 }
 
-func NewShareRepository(db DBTX) model.ShareRepository {
+func newShareRepository(db DBTX, user model.UserRepository, album model.AlbumRepository,
+	mediaFile model.MediaFileRepository, playlist model.PlaylistRepository) model.ShareRepository {
 	r := newRepository[model.Share](db, "share", tableConfig{
 		sorts: map[string]SQL{
 			"username": "username",
 		},
 	})
-	return &shareRepository{r, ownership{r},
-		NewUserRepository(db), NewAlbumRepository(db), NewMediaFileRepository(db), NewPlaylistRepository(db)}
+	return &shareRepository{r, ownership{r}, user, album, mediaFile, playlist}
 }
 
 func (r *shareRepository) Delete(ctx context.Context, ids ...string) error {

@@ -55,7 +55,7 @@ func (p dbPlaylist) PostValues(args map[SQL]any) error {
 	return nil
 }
 
-func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
+func newPlaylistRepository(db DBTX, artwork model.ArtworkRepository, artworkQueue model.ArtworkQueueRepository) model.PlaylistRepository {
 	r := newRepository[model.Playlist](db, "playlist", tableConfig{
 		filters: map[string]filterFunc{
 			"id":      idFilter("playlist"),
@@ -88,7 +88,7 @@ func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
 		},
 		sortTable: "f",
 	})
-	return &playlistRepository{r, annotations{r}, tracks, NewArtworkRepository(db), NewArtworkQueueRepository(db)}
+	return &playlistRepository{r, annotations{r}, tracks, artwork, artworkQueue}
 }
 
 var playlistFilter = textFilter(func(_ SQL, value string) Sqlizer {

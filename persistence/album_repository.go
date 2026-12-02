@@ -95,7 +95,7 @@ func (a *dbAlbum) PostValues(args map[SQL]any) error {
 	return nil
 }
 
-func NewAlbumRepository(db DBTX) model.AlbumRepository {
+func newAlbumRepository(db DBTX, artwork model.ArtworkRepository) model.AlbumRepository {
 	r := newRepository[model.Album](db, "album", tableConfig{
 		filters: albumRestFilters(),
 		sorts: map[string]SQL{
@@ -111,7 +111,7 @@ func NewAlbumRepository(db DBTX) model.AlbumRepository {
 			"rated_at":       "rating, rated_at",
 		},
 	})
-	return &albumRepository{r, annotations{r}, NewArtworkRepository(db)}
+	return &albumRepository{r, annotations{r}, artwork}
 }
 
 var albumRestFilters = sync.OnceValue(func() map[string]filterFunc {

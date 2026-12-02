@@ -20,7 +20,7 @@ type artworkRepository struct {
 	items sqlRepository
 }
 
-func NewArtworkRepository(db DBTX) model.ArtworkRepository {
+func newArtworkRepository(db DBTX) model.ArtworkRepository {
 	return &artworkRepository{
 		sqlRepository: newRepository[model.Artwork](db, "artwork", tableConfig{}),
 		items:         newRepository[model.ItemArtwork](db, itemArtworkTable, tableConfig{}),

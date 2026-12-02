@@ -13,7 +13,7 @@ type grantRepository struct {
 	sqlRepository
 }
 
-func NewGrantRepository(db DBTX) model.GrantRepository {
+func newGrantRepository(db DBTX) model.GrantRepository {
 	return &grantRepository{newRepository[model.Grant](db, "api_grant", tableConfig{})}
 }
 

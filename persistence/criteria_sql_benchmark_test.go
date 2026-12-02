@@ -188,7 +188,7 @@ func setupBenchData(b *testing.B, ctx context.Context, conn *sql.DB, user model.
 
 	sqlDB := db.Db()
 
-	ur := NewUserRepository(conn) //nolint:contextcheck // the password key is set up once per process, by a constructor with no ctx
+	ur := newSQLStore(conn).User()
 	if err := ur.Put(ctx, &user); err != nil {
 		b.Fatal(err)
 	}

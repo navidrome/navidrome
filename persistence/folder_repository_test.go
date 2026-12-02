@@ -24,10 +24,10 @@ var _ = Describe("FolderRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
 		conn = testDB()
-		repo = newFolderRepository(conn)
+		repo = newSQLStore(conn).Folder()
 
 		// Use existing library ID 1 from test fixtures
-		libRepo := NewLibraryRepository(conn)
+		libRepo := newSQLStore(conn).Library()
 		lib, err := libRepo.Get(ctx, 1)
 		Expect(err).ToNot(HaveOccurred())
 		testLib = *lib

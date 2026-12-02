@@ -326,7 +326,7 @@ var _ = Describe("sqlRestful", func() {
 		})
 
 		It("finds the playlist by its name, not its owner's", func() {
-			playlists, err := NewPlaylistRepository(testDB()).(*playlistRepository).
+			playlists, err := newSQLStore(testDB()).Playlist().(*playlistRepository).
 				ReadAll(ctx, rest.QueryOptions{Filters: map[string]any{"name": "Best"}})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(playlists).To(HaveExactElements(HaveField("Name", "Best")))
@@ -334,15 +334,15 @@ var _ = Describe("sqlRestful", func() {
 
 		It("accepts every column of the model", func() {
 			db := testDB()
-			filterByEachColumn(ctx, NewAlbumRepository(db).(*albumRepository))
-			filterByEachColumn(ctx, NewArtistRepository(db).(*artistRepository))
-			filterByEachColumn(ctx, NewMediaFileRepository(db).(*mediaFileRepository))
-			filterByEachColumn(ctx, NewPlayerRepository(db).(*playerRepository))
-			filterByEachColumn(ctx, NewPlaylistRepository(db).(*playlistRepository))
-			filterByEachColumn(ctx, NewPlaylistRepository(db).Tracks(ctx, plsBest.ID, false))
-			filterByEachColumn(ctx, NewShareRepository(db).(*shareRepository))
-			filterByEachColumn(ctx, NewTagRepository(db).(*tagRepository))
-			filterByEachColumn(ctx, NewUserRepository(db).(*userRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Album().(*albumRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Artist().(*artistRepository))
+			filterByEachColumn(ctx, newSQLStore(db).MediaFile().(*mediaFileRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Player().(*playerRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Playlist().(*playlistRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Playlist().Tracks(ctx, plsBest.ID, false))
+			filterByEachColumn(ctx, newSQLStore(db).Share().(*shareRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Tag().(*tagRepository))
+			filterByEachColumn(ctx, newSQLStore(db).User().(*userRepository))
 		})
 	})
 })

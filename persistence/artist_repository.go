@@ -117,7 +117,7 @@ func (a *dbArtist) PostValues(m map[SQL]any) error {
 	return nil
 }
 
-func NewArtistRepository(db DBTX) model.ArtistRepository {
+func newArtistRepository(db DBTX, artwork model.ArtworkRepository) model.ArtistRepository {
 	r := newRepository[model.Artist](db, "artist", tableConfig{
 		filters: map[string]filterFunc{
 			"id":         idFilter("artist"),
@@ -142,7 +142,7 @@ func NewArtistRepository(db DBTX) model.ArtistRepository {
 			"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
 		},
 	})
-	return &artistRepository{r, annotations{r}, NewArtworkRepository(db), utils.ParseIndexGroups(conf.Server().IndexGroups)}
+	return &artistRepository{r, annotations{r}, artwork, utils.ParseIndexGroups(conf.Server().IndexGroups)}
 }
 
 func roleFilter(_ SQL, role any) Sqlizer {

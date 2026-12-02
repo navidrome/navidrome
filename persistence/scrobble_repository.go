@@ -29,7 +29,7 @@ func (r *scrobbleRepository) baseQuery(ctx context.Context, options ...model.Que
 		Where(Eq{"scrobbles.user_id": user.ID})
 }
 
-func NewScrobbleRepository(db DBTX) model.ScrobbleRepository {
+func newScrobbleRepository(db DBTX) model.ScrobbleRepository {
 	return &scrobbleRepository{newRepository[model.Scrobble](db, "scrobbles", tableConfig{
 		filters: map[string]filterFunc{
 			"from": fromTs,

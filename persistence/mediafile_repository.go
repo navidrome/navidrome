@@ -78,7 +78,7 @@ func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 	return nil
 }
 
-func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
+func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork model.ArtworkRepository) model.MediaFileRepository {
 	r := newRepository[model.MediaFile](db, "media_file", tableConfig{
 		filters: mediaFileRestFilters(),
 		sorts: map[string]SQL{
@@ -103,7 +103,7 @@ func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
 			"rating":         "rating",
 		},
 	})
-	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, NewArtistRepository(db), NewArtworkRepository(db)}
+	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
 }
 
 var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {

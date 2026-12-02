@@ -18,8 +18,8 @@ type playQueueRepository struct {
 	mediaFile model.MediaFileRepository
 }
 
-func NewPlayQueueRepository(db DBTX) model.PlayQueueRepository {
-	return &playQueueRepository{newRepository[model.PlayQueue](db, "playqueue", tableConfig{}), NewMediaFileRepository(db)}
+func newPlayQueueRepository(db DBTX, mediaFile model.MediaFileRepository) model.PlayQueueRepository {
+	return &playQueueRepository{newRepository[model.PlayQueue](db, "playqueue", tableConfig{}), mediaFile}
 }
 
 type playQueue struct {

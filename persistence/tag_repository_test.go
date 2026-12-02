@@ -22,7 +22,7 @@ var _ = Describe("TagRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		tagRepo := NewTagRepository(testDB())
+		tagRepo := newSQLStore(testDB()).Tag()
 		repo = tagRepo
 		restRepo = tagRepo
 

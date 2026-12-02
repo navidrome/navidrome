@@ -23,7 +23,7 @@ var _ = Describe("PlaylistRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlaylistRepository(testDB())
+		repo = newSQLStore(testDB()).Playlist()
 	})
 
 	Describe("natural sorting", func() {
@@ -33,7 +33,7 @@ var _ = Describe("PlaylistRepository", func() {
 			conf.Update(func(c *conf.Options) { c.EnableNaturalSorting = true })
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			repo = NewPlaylistRepository(testDB())
+			repo = newSQLStore(testDB()).Playlist()
 
 			ids = nil
 			for _, n := range []string{"mix 1", "mix 10", "mix 2"} {
@@ -171,7 +171,7 @@ var _ = Describe("PlaylistRepository", func() {
 
 			otherCtx := request.WithUser(log.NewContext(GinkgoT().Context()),
 				model.User{ID: "otheruser", UserName: "otheruser", IsAdmin: true})
-			otherRepo := NewPlaylistRepository(testDB())
+			otherRepo := newSQLStore(testDB()).Playlist()
 
 			p, err := otherRepo.Get(otherCtx, plsID)
 			Expect(err).ToNot(HaveOccurred())
@@ -336,7 +336,7 @@ var _ = Describe("PlaylistRepository", func() {
 		Expect(newPls.ID).ToNot(BeEmpty())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
 
-		queued, err := NewArtworkQueueRepository(testDB()).DequeueBatch(ctx, 1000)
+		queued, err := newSQLStore(testDB()).ArtworkQueue().DequeueBatch(ctx, 1000)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(queued).To(ContainElement(SatisfyAll(HaveField("ItemKind", "pl"), HaveField("ItemID", newPls.ID))))
 		Expect(queued).ToNot(ContainElement(HaveField("ItemID", "")), "must not enqueue an empty playlist id")
@@ -349,7 +349,7 @@ var _ = Describe("PlaylistRepository", func() {
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
 		// Clear the row creation just enqueued, so anything present afterwards came from the update.
-		queueRepo := NewArtworkQueueRepository(testDB())
+		queueRepo := newSQLStore(testDB()).ArtworkQueue()
 		queued, err := queueRepo.DequeueBatch(ctx, 1000)
 		Expect(err).ToNot(HaveOccurred())
 		for _, q := range queued {
@@ -374,7 +374,7 @@ var _ = Describe("PlaylistRepository", func() {
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
 
-		queued, err := NewArtworkQueueRepository(testDB()).DequeueBatch(ctx, 1000)
+		queued, err := newSQLStore(testDB()).ArtworkQueue().DequeueBatch(ctx, 1000)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(queued).To(ContainElement(SatisfyAll(
 			HaveField("ItemKind", "pl"),
@@ -505,18 +505,18 @@ var _ = Describe("PlaylistRepository", func() {
 			// "userid" is the fixture user; playlist.owner_id has a FK to user(id).
 			owner := model.User{ID: "userid", UserName: "userid"}
 			octx := request.WithUser(GinkgoT().Context(), owner)
-			ownerRepo := NewPlaylistRepository(testDB())
+			ownerRepo := newSQLStore(testDB()).Playlist()
 			pls := model.Playlist{Name: "Private One", OwnerID: owner.ID, Public: false}
 			Expect(ownerRepo.Put(octx, &pls)).To(Succeed())
 			DeferCleanup(func() { _ = ownerRepo.Delete(octx, pls.ID) })
 
 			Expect(ownerRepo.Exists(octx, pls.ID)).To(BeTrue(), "the owner sees it")
 
-			anon := NewPlaylistRepository(testDB())
+			anon := newSQLStore(testDB()).Playlist()
 			Expect(anon.Exists(GinkgoT().Context(), pls.ID)).To(BeFalse(), "no user: userFilter hides it")
 
 			admin := request.WithUser(GinkgoT().Context(), model.User{ID: "userid", IsAdmin: true})
-			Expect(NewPlaylistRepository(testDB()).Exists(admin, pls.ID)).To(BeTrue(),
+			Expect(newSQLStore(testDB()).Playlist().Exists(admin, pls.ID)).To(BeTrue(),
 				"elevating is what the public image route relies on")
 		})
 	})
