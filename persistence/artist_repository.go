@@ -34,6 +34,8 @@ type dbArtist struct {
 	LibraryStatsJSON string `db:",readonly" json:"-"`
 }
 
+func (a dbArtist) toModel() *model.Artist { return a.Artist }
+
 type dbSimilarArtist struct {
 	ID   string `json:"id,omitempty"`
 	Name string `json:"name,omitempty"`
@@ -111,16 +113,6 @@ func (a *dbArtist) PostValues(m map[SQL]any) error {
 	m["full_text"] = formatFullText(a.Name, a.SortArtistName)
 	m["search_normalized"] = str.NormalizeForFTS(a.Name)
 	return nil
-}
-
-type dbArtists []dbArtist
-
-func (dba dbArtists) toModels() model.Artists {
-	res := make(model.Artists, len(dba))
-	for i := range dba {
-		res[i] = *dba[i].Artist
-	}
-	return res
 }
 
 func NewArtistRepository(db DBTX) model.ArtistRepository {
@@ -248,25 +240,23 @@ func (r *artistRepository) UpdateExternalInfo(ctx context.Context, a *model.Arti
 
 func (r *artistRepository) Get(ctx context.Context, id string) (*model.Artist, error) {
 	sel := r.selectArtist(ctx).Where(Eq{"artist.id": id})
-	dba, err := r.queryAll[dbArtists](ctx, sel)
+	res, err := r.queryModels[dbArtist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
-	if len(dba) == 0 {
+	if len(res) == 0 {
 		return nil, model.ErrNotFound
 	}
-	res := dba.toModels()
 	r.hydrateArtwork(ctx, res)
 	return &res[0], nil
 }
 
 func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Artists, error) {
 	sel := r.selectArtist(ctx, options...)
-	dba, err := r.queryAll[dbArtists](ctx, sel)
+	res, err := r.queryModels[dbArtist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
-	res := dba.toModels()
 	r.hydrateArtwork(ctx, res)
 	return res, err
 }
@@ -288,14 +278,7 @@ func (r *artistRepository) hydrateArtwork(ctx context.Context, artists model.Art
 }
 
 func (r *artistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.ArtistCursor, error) {
-	ids, err := r.getAllIDs(ctx, options...)
-	if err != nil {
-		return nil, err
-	}
-	opts := chunkOptions(options, "artist.id")
-	return model.ArtistCursor(streamByIDs(ids, func(chunk []string) (model.Artists, error) {
-		return r.GetAll(ctx, opts(chunk))
-	})), nil
+	return cursorByIDs(ctx, options, "artist.id", r.getAllIDs, r.GetAll)
 }
 
 func (r *artistRepository) getIndexKey(a model.Artist) string {
@@ -635,11 +618,10 @@ func (r *artistRepository) Search(ctx context.Context, q string, options ...mode
 		// so stats and the LIKE ranking cover only the scoped libraries.
 		sq = sq.Where(artistLibraryIdFilter("library_id", scope))
 	}
-	res, err := r.doSearch[dbArtists](ctx, sq, q, r.searchCfg(scope), opts)
+	artists, err := r.doSearch[dbArtist](ctx, sq, q, r.searchCfg(scope), opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching artist %q: %w", q, err)
 	}
-	artists := res.toModels()
 	r.hydrateArtwork(ctx, artists)
 	return artists, nil
 }

@@ -206,7 +206,7 @@ func isAbsPlaylistRef(path string) bool {
 
 type Playlists []Playlist
 
-type PlaylistCursor iter.Seq2[Playlist, error]
+type PlaylistCursor = iter.Seq2[Playlist, error]
 
 type PlaylistRepository interface {
 	rest.Repository[Playlist]
@@ -241,7 +241,7 @@ func (plt PlaylistTracks) MediaFiles() MediaFiles {
 	return mfs
 }
 
-type PlaylistTrackCursor iter.Seq2[PlaylistTrack, error]
+type PlaylistTrackCursor = iter.Seq2[PlaylistTrack, error]
 
 type PlaylistTrackRepository interface {
 	rest.Repository[PlaylistTrack]

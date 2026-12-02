@@ -1304,9 +1304,9 @@ var _ = Describe("MediaRepository", func() {
 		})
 	})
 
-	Describe("wrapMediaFileCursor", func() {
+	Describe("modelCursor", func() {
 		It("does not panic when the cursor yields a dbMediaFile with nil MediaFile", func() {
-			// Simulate what queryWithStableResults does on the rows.Err() path:
+			// Simulate what queryCursor gets on the rows.Err() path:
 			// it yields a zero-value dbMediaFile (where MediaFile is nil) with an error.
 			dbErr := errors.New("database is locked")
 			cursor := func(yield func(dbMediaFile, error) bool) {
@@ -1314,8 +1314,8 @@ var _ = Describe("MediaRepository", func() {
 				yield(empty, dbErr)
 			}
 
-			// wrapMediaFileCursor should handle the nil MediaFile without panicking
-			wrappedCursor := wrapMediaFileCursor(cursor)
+			// modelCursor should handle the nil MediaFile without panicking
+			wrappedCursor := modelCursor(cursor)
 			var gotErr error
 			Expect(func() {
 				for _, err := range wrappedCursor {
@@ -1333,7 +1333,7 @@ var _ = Describe("MediaRepository", func() {
 				yield(dbMediaFile{MediaFile: mf}, nil)
 			}
 
-			wrappedCursor := wrapMediaFileCursor(cursor)
+			wrappedCursor := modelCursor(cursor)
 			var mediafiles []model.MediaFile
 			for m, err := range wrappedCursor {
 				Expect(err).ToNot(HaveOccurred())

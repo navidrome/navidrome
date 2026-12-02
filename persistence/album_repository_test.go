@@ -783,13 +783,13 @@ var _ = Describe("AlbumRepository", func() {
 		})
 	})
 
-	Describe("dbAlbums.toModels", func() {
-		It("converts dbAlbums to model.Albums", func() {
-			dba := dbAlbums{
+	Describe("toModels", func() {
+		It("converts []dbAlbum to model.Albums", func() {
+			dba := []dbAlbum{
 				{Album: &model.Album{ID: "1", Name: "name", SongCount: 2, PlayCount: 4}},
 				{Album: &model.Album{ID: "2", Name: "name2", SongCount: 3, PlayCount: 6}},
 			}
-			albums := dba.toModels()
+			albums := toModels(dba)
 			for i := range dba {
 				Expect(albums[i].ID).To(Equal(dba[i].ID))
 				Expect(albums[i].Name).To(Equal(dba[i].Name))
@@ -1264,9 +1264,9 @@ var _ = Describe("AlbumRepository", func() {
 		})
 	})
 
-	Describe("wrapAlbumCursor", func() {
+	Describe("modelCursor", func() {
 		It("does not panic when the cursor yields a dbAlbum with nil Album", func() {
-			// Simulate what queryWithStableResults does on the rows.Err() path:
+			// Simulate what queryCursor gets on the rows.Err() path:
 			// it yields a zero-value dbAlbum (where Album is nil) with an error.
 			dbErr := errors.New("database is locked")
 			cursor := func(yield func(dbAlbum, error) bool) {
@@ -1274,8 +1274,8 @@ var _ = Describe("AlbumRepository", func() {
 				yield(empty, dbErr)
 			}
 
-			// wrapAlbumCursor should handle the nil Album without panicking
-			wrappedCursor := wrapAlbumCursor(cursor)
+			// modelCursor should handle the nil Album without panicking
+			wrappedCursor := modelCursor(cursor)
 			var gotErr error
 			Expect(func() {
 				for _, err := range wrappedCursor {
@@ -1293,7 +1293,7 @@ var _ = Describe("AlbumRepository", func() {
 				yield(dbAlbum{Album: album}, nil)
 			}
 
-			wrappedCursor := wrapAlbumCursor(cursor)
+			wrappedCursor := modelCursor(cursor)
 			var albums []model.Album
 			for a, err := range wrappedCursor {
 				Expect(err).ToNot(HaveOccurred())

@@ -165,11 +165,12 @@ func chained(results []itemsResult, total, skip int) itemsResult {
 	return streamed(open, total, skip)
 }
 
-// streamCursor builds a deferred opener that maps each row as it's yielded. It takes the cursor's
-// underlying func type, so callers wrap repo.GetCursor for the named type to infer T.
-func streamCursor[T any](openCursor func() (func(func(T, error) bool), error), toItem func(T) dto.BaseItemDto) func() (iter.Seq2[dto.BaseItemDto, error], error) {
+// streamCursor builds a deferred opener that maps each row as it's yielded.
+func streamCursor[T any](ctx context.Context, getCursor func(context.Context, ...model.QueryOptions) (iter.Seq2[T, error], error),
+	opts model.QueryOptions, toItem func(T) dto.BaseItemDto,
+) func() (iter.Seq2[dto.BaseItemDto, error], error) {
 	return func() (iter.Seq2[dto.BaseItemDto, error], error) {
-		cursor, err := openCursor()
+		cursor, err := getCursor(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -823,9 +824,7 @@ func (api *Router) listAlbums(ctx context.Context, opts model.QueryOptions, q it
 		return materialized(result(slice.Map(albums, toItem), total, opts.Offset)), nil
 	}
 	total, _ := repo.CountAll(ctx, model.QueryOptions{Filters: opts.Filters})
-	open := streamCursor(func() (func(func(model.Album, error) bool), error) {
-		return repo.GetCursor(ctx, opts)
-	}, toItem)
+	open := streamCursor(ctx, repo.GetCursor, opts, toItem)
 	return streamed(open, int(total), opts.Offset), nil
 }
 
@@ -878,9 +877,7 @@ func (api *Router) listSongs(ctx context.Context, opts model.QueryOptions, q ite
 	}
 	// A full-library request (Finamp's sync, with MediaSources) is tens of thousands of fat rows.
 	total, _ := repo.CountAll(ctx, model.QueryOptions{Filters: opts.Filters})
-	open := streamCursor(func() (func(func(model.MediaFile, error) bool), error) {
-		return repo.GetCursorWithArtwork(ctx, opts)
-	}, toItem)
+	open := streamCursor(ctx, repo.GetCursorWithArtwork, opts, toItem)
 	return streamed(open, int(total), opts.Offset), nil
 }
 
@@ -917,9 +914,7 @@ func (api *Router) listArtists(ctx context.Context, opts model.QueryOptions, q i
 	opts = filter.ArtistsByRole(opts, role)
 	opts = filter.ApplyArtistLibraryFilter(opts, q.scopeIDs)
 	total, _ := repo.CountAll(ctx, model.QueryOptions{Filters: opts.Filters})
-	open := streamCursor(func() (func(func(model.Artist, error) bool), error) {
-		return repo.GetCursor(ctx, opts)
-	}, toItem)
+	open := streamCursor(ctx, repo.GetCursor, opts, toItem)
 	return streamed(open, int(total), opts.Offset), nil
 }
 
@@ -946,9 +941,7 @@ func (api *Router) listPlaylists(ctx context.Context, opts model.QueryOptions, q
 	if err != nil {
 		return itemsResult{}, err
 	}
-	open := streamCursor(func() (func(func(model.Playlist, error) bool), error) {
-		return repo.GetCursor(ctx, opts)
-	}, func(p model.Playlist) dto.BaseItemDto { return dto.PlaylistToBaseItem(p, q.fields) })
+	open := streamCursor(ctx, repo.GetCursor, opts, func(p model.Playlist) dto.BaseItemDto { return dto.PlaylistToBaseItem(p, q.fields) })
 	return streamed(open, int(total), opts.Offset), nil
 }
 
@@ -1083,9 +1076,7 @@ func (api *Router) getLatest(w http.ResponseWriter, r *http.Request) {
 	}
 	opts = filter.ApplyLibraryFilter(opts, scopeIDs)
 	repo := api.ds.Album()
-	open := streamCursor(func() (func(func(model.Album, error) bool), error) {
-		return repo.GetCursor(ctx, opts)
-	}, func(al model.Album) dto.BaseItemDto { return dto.AlbumToBaseItem(al, fields) })
+	open := streamCursor(ctx, repo.GetCursor, opts, func(al model.Album) dto.BaseItemDto { return dto.AlbumToBaseItem(al, fields) })
 	api.writeItemsArray(w, r, streamed(open, 0, 0))
 }
 

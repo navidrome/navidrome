@@ -362,9 +362,9 @@ var _ = Describe("FolderRepository", func() {
 		})
 	})
 
-	Describe("wrapFolderCursor", func() {
+	Describe("modelCursor", func() {
 		It("does not panic when the cursor yields a dbFolder with nil Folder", func() {
-			// Simulate what queryWithStableResults does on the rows.Err() path:
+			// Simulate what queryCursor gets on the rows.Err() path:
 			// it yields a zero-value dbFolder (where Folder is nil) with an error.
 			dbErr := errors.New("database is locked")
 			cursor := func(yield func(dbFolder, error) bool) {
@@ -372,8 +372,8 @@ var _ = Describe("FolderRepository", func() {
 				yield(empty, dbErr)
 			}
 
-			// wrapFolderCursor should handle the nil Folder without panicking
-			wrappedCursor := wrapFolderCursor(cursor)
+			// modelCursor should handle the nil Folder without panicking
+			wrappedCursor := modelCursor(cursor)
 			var gotErr error
 			Expect(func() {
 				for _, err := range wrappedCursor {
@@ -391,7 +391,7 @@ var _ = Describe("FolderRepository", func() {
 				yield(dbFolder{Folder: folder}, nil)
 			}
 
-			wrappedCursor := wrapFolderCursor(cursor)
+			wrappedCursor := modelCursor(cursor)
 			var folders []model.Folder
 			for f, err := range wrappedCursor {
 				Expect(err).ToNot(HaveOccurred())

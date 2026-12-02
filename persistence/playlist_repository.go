@@ -25,6 +25,8 @@ type dbPlaylist struct {
 	Rules sql.NullString `db:",readonly"`
 }
 
+func (p dbPlaylist) toModel() *model.Playlist { return &p.Playlist }
+
 func (p *dbPlaylist) PostScan() error {
 	if p.Rules.String != "" {
 		return json.Unmarshal([]byte(p.Rules.String), &p.Playlist.Rules)
@@ -172,7 +174,7 @@ func (r *playlistRepository) FindByPath(ctx context.Context, path string) (*mode
 
 func (r *playlistRepository) findBy(ctx context.Context, sql Sqlizer) (*model.Playlist, error) {
 	sel := r.selectPlaylist(ctx).Where(sql)
-	pls, err := r.queryAll[[]dbPlaylist](ctx, sel)
+	pls, err := r.queryModels[dbPlaylist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +182,7 @@ func (r *playlistRepository) findBy(ctx context.Context, sql Sqlizer) (*model.Pl
 		return nil, model.ErrNotFound
 	}
 
-	list := model.Playlists{pls[0].Playlist}
+	list := pls[:1]
 	r.hydrateArtwork(ctx, list)
 	return &list[0], nil
 }
@@ -192,16 +194,12 @@ func (r *playlistRepository) hydrateArtwork(ctx context.Context, playlists model
 
 func (r *playlistRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Playlists, error) {
 	sel := r.selectPlaylist(ctx, options...).Where(r.userFilter(ctx))
-	res, err := r.queryAll[[]dbPlaylist](ctx, sel)
+	playlists, err := r.queryModels[dbPlaylist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
-	playlists := make(model.Playlists, len(res))
-	for i, p := range res {
-		playlists[i] = p.Playlist
-	}
 	r.hydrateArtwork(ctx, playlists)
-	return playlists, err
+	return playlists, nil
 }
 
 // getAllIDs returns the IDs of GetAll's row set, skipping its per-row processing.
@@ -218,30 +216,16 @@ func (r *playlistRepository) getAllIDs(ctx context.Context, options ...model.Que
 
 func (r *playlistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistCursor, error) {
 	// Both passes apply userFilter, so a visibility change between them cannot widen the cursor.
-	ids, err := r.getAllIDs(ctx, options...)
-	if err != nil {
-		return nil, err
-	}
-	opts := chunkOptions(options, "playlist.id")
-	return model.PlaylistCursor(streamByIDs(ids, func(chunk []string) (model.Playlists, error) {
-		return r.GetAll(ctx, opts(chunk))
-	})), nil
+	return cursorByIDs(ctx, options, "playlist.id", r.getAllIDs, r.GetAll)
 }
 
 func (r *playlistRepository) GetPlaylists(ctx context.Context, mediaFileId string) (model.Playlists, error) {
 	sel := r.selectPlaylist(ctx, model.QueryOptions{Sort: "name"}).
 		Join("playlist_tracks on playlist.id = playlist_tracks.playlist_id").
 		Where(And{Eq{"playlist_tracks.media_file_id": mediaFileId}, r.userFilter(ctx)})
-	res, err := r.queryAll[[]dbPlaylist](ctx, sel)
+	playlists, err := r.queryModels[dbPlaylist](ctx, sel)
 	if err != nil {
-		if errors.Is(err, model.ErrNotFound) {
-			return model.Playlists{}, nil
-		}
 		return nil, err
-	}
-	playlists := make(model.Playlists, len(res))
-	for i, p := range res {
-		playlists[i] = p.Playlist
 	}
 	r.hydrateArtwork(ctx, playlists)
 	return playlists, nil
@@ -389,13 +373,12 @@ func (r *playlistRepository) tracksQuery(ctx context.Context, query SelectBuilde
 }
 
 func (r *playlistRepository) loadTracks(ctx context.Context, query SelectBuilder, id string) (model.PlaylistTracks, error) {
-	tracks, err := r.queryAll[dbPlaylistTracks](ctx, r.tracksQuery(ctx, query, id))
+	tracks, err := r.queryModels[dbPlaylistTrack](ctx, r.tracksQuery(ctx, query, id))
 	if err != nil {
 		return nil, err
 	}
-	res := tracks.toModels()
-	hydratePlaylistTrackArtwork(ctx, r.db, res)
-	return res, err
+	hydratePlaylistTrackArtwork(ctx, r.db, tracks)
+	return tracks, nil
 }
 
 func (r *playlistRepository) Count(ctx context.Context, options ...rest.QueryOptions) (int64, error) {

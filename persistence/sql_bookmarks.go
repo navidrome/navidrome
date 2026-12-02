@@ -110,7 +110,7 @@ func (r bookmarkedRepository) GetBookmarks(ctx context.Context) (model.Bookmarks
 	sq = r.withAnnotation(ctx, sq, idField)
 	sq = r.withBookmark(ctx, sq, idField).Where(NotEq{bookmarkTable + ".item_id": nil})
 	sq = r.applyLibraryFilter(ctx, sq)
-	mfs, err := r.queryAll[dbMediaFiles](ctx, sq) // TODO Decouple from media_file
+	mfs, err := r.queryModels[dbMediaFile](ctx, sq) // TODO Decouple from media_file
 	if err != nil {
 		log.Error(ctx, "Error getting mediafiles with bookmarks", "user", user.UserName, err)
 		return nil, err
@@ -142,7 +142,7 @@ func (r bookmarkedRepository) GetBookmarks(ctx context.Context) (model.Bookmarks
 				CreatedAt: bmk.CreatedAt,
 				UpdatedAt: bmk.UpdatedAt,
 				ChangedBy: bmk.ChangedBy,
-				Item:      *mfs[itemIdx].MediaFile,
+				Item:      mfs[itemIdx],
 			}
 		}
 	}

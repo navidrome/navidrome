@@ -336,6 +336,60 @@ func (r sqlRepository) queryOne[T any](ctx context.Context, sq SelectBuilder) (T
 	return res, notFound(err)
 }
 
+// dbRow is how repositories read a T that needs more than its own columns, such as JSON to decode.
+type dbRow[T any] interface {
+	toModel() *T
+}
+
+// queryModel returns the model of the first row of sq, read as an R.
+func (r sqlRepository) queryModel[R dbRow[T], T any](ctx context.Context, sq SelectBuilder) (*T, error) {
+	row, err := r.queryOne[R](ctx, sq)
+	if err != nil {
+		return nil, err
+	}
+	return row.toModel(), nil
+}
+
+// queryModels returns the models of all rows of sq, read as Rs.
+func (r sqlRepository) queryModels[R dbRow[T], T any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) ([]T, error) {
+	rows, err := r.queryAll[[]R](ctx, sq, options...)
+	if err != nil {
+		return nil, err
+	}
+	return toModels(rows), nil
+}
+
+// queryCursor is queryModels for results too big to load at once. Ranging over the result is what
+// closes the rows, so the caller must do it.
+func (r sqlRepository) queryCursor[R dbRow[T], T any](ctx context.Context, sq SelectBuilder) (iter.Seq2[T, error], error) {
+	rows, err := sq.Iter[R](ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	return modelCursor(rows), nil
+}
+
+func toModels[R dbRow[T], T any](rows []R) []T {
+	return slice.Map(rows, func(row R) T { return *row.toModel() })
+}
+
+func modelCursor[R dbRow[T], T any](rows iter.Seq2[R, error]) iter.Seq2[T, error] {
+	return func(yield func(T, error) bool) {
+		for row, err := range rows {
+			m := row.toModel()
+			if m == nil {
+				// Don't format row: its String() derefs the nil model (golang/go#81238).
+				var zero T
+				yield(zero, fmt.Errorf("unexpected nil %T: %w", zero, err))
+				return
+			}
+			if !yield(*m, err) || err != nil {
+				return
+			}
+		}
+	}
+}
+
 func (r sqlRepository) queryOneMap(ctx context.Context, sq Sqlizer) (NullStringMap, error) {
 	res, err := OneMapWith(ctx, r.db, sq)
 	return res, notFound(err)
@@ -352,34 +406,6 @@ func notFound(err error) error {
 		return model.ErrNotFound
 	}
 	return err
-}
-
-// wrapCursor adapts a cursor over db rows into one over their models. toModel pulls out the row's
-// embedded model, which a type parameter can't reach on its own.
-func wrapCursor[D, T any](cursor iter.Seq2[D, error], toModel func(D) *T) iter.Seq2[T, error] {
-	return func(yield func(T, error) bool) {
-		for row, err := range cursor {
-			m := toModel(row)
-			if m == nil {
-				// Don't format row: its String() derefs the nil model (golang/go#81238).
-				var zero T
-				yield(zero, fmt.Errorf("unexpected nil %T: %w", zero, err))
-				return
-			}
-			if !yield(*m, err) || err != nil {
-				return
-			}
-		}
-	}
-}
-
-// queryWithStableResults is a helper function to execute a query and return an iterator that will yield its results
-// from a cursor, guaranteeing that the results will be stable, even if the underlying data changes.
-func (r sqlRepository) queryWithStableResults[T any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) (iter.Seq2[T, error], error) {
-	if len(options) > 0 && options[0].Offset > 0 {
-		sq = r.optimizePagination(sq, options[0])
-	}
-	return sq.Iter[T](ctx, r.db)
 }
 
 func (r sqlRepository) queryAll[S ~[]E, E any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) (S, error) {

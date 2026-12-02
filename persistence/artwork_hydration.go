@@ -15,6 +15,21 @@ import (
 // artworkBatchSize so a page re-chunks into even hydration batches.
 const artworkChunkSize = artworkBatchSize * 3
 
+// cursorByIDs streams what getAll returns, in chunks of the ids getIDs finds for the same options.
+func cursorByIDs[S ~[]T, T any](ctx context.Context, options []model.QueryOptions, idField SQL,
+	getIDs func(context.Context, ...model.QueryOptions) ([]string, error),
+	getAll func(context.Context, ...model.QueryOptions) (S, error),
+) (iter.Seq2[T, error], error) {
+	ids, err := getIDs(ctx, options...)
+	if err != nil {
+		return nil, err
+	}
+	opts := chunkOptions(options, idField)
+	return streamByIDs(ids, func(chunk []string) (S, error) {
+		return getAll(ctx, opts(chunk))
+	}), nil
+}
+
 // streamByIDs yields rows in id chunks through the caller's hydrating fetch. Resolving ids first
 // keeps OFFSET out of the joined query.
 func streamByIDs[S ~[]T, T any](ids []string, fetch func(chunk []string) (S, error)) iter.Seq2[T, error] {

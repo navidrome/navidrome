@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -16,7 +15,6 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
 )
 
@@ -31,6 +29,8 @@ type dbAlbum struct {
 	Tags         string `db:",readonly" json:"-"`
 	FolderIDs    string `db:",readonly" json:"-"`
 }
+
+func (a dbAlbum) toModel() *model.Album { return a.Album }
 
 func (a *dbAlbum) PostScan() error {
 	var err error
@@ -91,12 +91,6 @@ func (a *dbAlbum) PostValues(args map[SQL]any) error {
 	}
 	args["discs"] = string(b)
 	return nil
-}
-
-type dbAlbums []dbAlbum
-
-func (as dbAlbums) toModels() model.Albums {
-	return slice.Map(as, func(a dbAlbum) model.Album { return *a.Album })
 }
 
 func NewAlbumRepository(db DBTX) model.AlbumRepository {
@@ -241,11 +235,10 @@ func (r *albumRepository) Get(ctx context.Context, id string) (*model.Album, err
 
 func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Albums, error) {
 	sq := r.selectAlbum(ctx, options...)
-	res, err := r.queryAll[dbAlbums](ctx, sq)
+	albums, err := r.queryModels[dbAlbum](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
-	albums := res.toModels()
 	r.hydrateArtwork(ctx, albums)
 	return albums, nil
 }
@@ -298,14 +291,7 @@ func (r *albumRepository) GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, l
 }
 
 func (r *albumRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.AlbumCursor, error) {
-	ids, err := r.getAllIDs(ctx, options...)
-	if err != nil {
-		return nil, err
-	}
-	opts := chunkOptions(options, "album.id")
-	return model.AlbumCursor(streamByIDs(ids, func(chunk []string) (model.Albums, error) {
-		return r.GetAll(ctx, opts(chunk))
-	})), nil
+	return cursorByIDs(ctx, options, "album.id", r.getAllIDs, r.GetAll)
 }
 
 func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]int, error) {
@@ -394,15 +380,7 @@ func (r *albumRepository) GetTouchedAlbums(ctx context.Context, libID int) (mode
 			Eq{"library.id": libID},
 			Expr("album.imported_at > library.last_scan_at"),
 		})
-	cursor, err := r.queryWithStableResults[dbAlbum](ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	return wrapAlbumCursor(cursor), nil
-}
-
-func wrapAlbumCursor(cursor iter.Seq2[dbAlbum, error]) model.AlbumCursor {
-	return model.AlbumCursor(wrapCursor(cursor, func(a dbAlbum) *model.Album { return a.Album }))
+	return r.queryCursor[dbAlbum](ctx, query)
 }
 
 // RefreshPlayCounts updates the play count and last play date annotations for all albums, based
@@ -453,11 +431,10 @@ func (r *albumRepository) Search(ctx context.Context, q string, options ...model
 	if len(options) > 0 {
 		opts = options[0]
 	}
-	res, err := r.doSearch[dbAlbums](ctx, r.selectAlbum(ctx, options...), q, albumSearchConfig, opts)
+	albums, err := r.doSearch[dbAlbum](ctx, r.selectAlbum(ctx, options...), q, albumSearchConfig, opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching album %q: %w", q, err)
 	}
-	albums := res.toModels()
 	r.hydrateArtwork(ctx, albums)
 	return albums, nil
 }

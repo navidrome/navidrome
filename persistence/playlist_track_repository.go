@@ -9,7 +9,6 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type playlistTrackRepository struct {
@@ -24,6 +23,8 @@ type dbPlaylistTrack struct {
 	*model.PlaylistTrack
 }
 
+func (t dbPlaylistTrack) toModel() *model.PlaylistTrack { return t.PlaylistTrack }
+
 func (t *dbPlaylistTrack) PostScan() error {
 	if err := t.dbMediaFile.PostScan(); err != nil {
 		return err
@@ -31,14 +32,6 @@ func (t *dbPlaylistTrack) PostScan() error {
 	t.PlaylistTrack.MediaFile = *t.dbMediaFile.MediaFile
 	t.PlaylistTrack.MediaFile.ID = t.MediaFileID
 	return nil
-}
-
-type dbPlaylistTracks []dbPlaylistTrack
-
-func (t dbPlaylistTracks) toModels() model.PlaylistTracks {
-	return slice.Map(t, func(trk dbPlaylistTrack) model.PlaylistTrack {
-		return *trk.PlaylistTrack
-	})
 }
 
 func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refreshSmartPlaylist bool) model.PlaylistTrackRepository {
@@ -115,8 +108,7 @@ func (r *playlistTrackRepository) Read(ctx context.Context, id string) (*model.P
 		Join("media_file f on f.id = media_file_id").
 		Where(And{Eq{"playlist_id": r.playlistId}, Eq{"playlist_tracks.id": id}})
 	sel = r.applyLibraryFilter(ctx, sel, "f")
-	trk, err := r.queryOne[dbPlaylistTrack](ctx, sel)
-	return trk.PlaylistTrack, err
+	return r.queryModel[dbPlaylistTrack](ctx, sel)
 }
 
 func (r *playlistTrackRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.PlaylistTracks, error) {
@@ -129,16 +121,13 @@ func (r *playlistTrackRepository) GetAll(ctx context.Context, options ...model.Q
 
 func (r *playlistTrackRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistTrackCursor, error) {
 	sel := r.playlistRepo.tracksQuery(ctx, r.newSelect(ctx, options...), r.playlistId)
-	cursor, err := r.queryWithStableResults[dbPlaylistTrack](ctx, sel)
+	tracks, err := r.queryCursor[dbPlaylistTrack](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
-	tracks := wrapCursor(cursor, func(t dbPlaylistTrack) *model.PlaylistTrack {
-		return t.PlaylistTrack
-	})
-	return model.PlaylistTrackCursor(hydrateCursor(tracks, func(batch []model.PlaylistTrack) {
+	return hydrateCursor(tracks, func(batch []model.PlaylistTrack) {
 		hydratePlaylistTrackArtwork(ctx, r.db, batch)
-	})), nil
+	}), nil
 }
 
 // GetMediaFileIDs returns the tracks' song ids, for callers that need every id but no track data.
