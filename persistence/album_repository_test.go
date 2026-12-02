@@ -12,7 +12,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -218,8 +217,8 @@ var _ = Describe("AlbumRepository", func() {
 				Expect(albumRepo.Put(ctx, &al)).To(Succeed())
 			}
 			DeferCleanup(func() {
-				_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Expr("DELETE FROM album WHERE id LIKE 'subtree-%'"))
-				_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Expr("DELETE FROM folder WHERE path LIKE 'SubtreeAlbums%' OR path LIKE 'OtherTree%'"))
+				_, _ = sqlb.Expr("DELETE FROM album WHERE id LIKE 'subtree-%'").Exec(ctx, testDB())
+				_, _ = sqlb.Expr("DELETE FROM folder WHERE path LIKE 'SubtreeAlbums%' OR path LIKE 'OtherTree%'").Exec(ctx, testDB())
 			})
 
 			ids, err := albumRepo.GetSoleAlbumArtistIDsInSubtrees(ctx, *lib, "SubtreeAlbums")
@@ -258,7 +257,7 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, &sole)).To(Succeed())
 			Expect(albumRepo.Put(ctx, &duo)).To(Succeed())
 			DeferCleanup(func() {
-				_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Expr("DELETE FROM album WHERE id IN ('sole-artist-al', 'duo-artist-al')"))
+				_, _ = sqlb.Expr("DELETE FROM album WHERE id IN ('sole-artist-al', 'duo-artist-al')").Exec(ctx, testDB())
 			})
 
 			als, err := albumRepo.GetAll(ctx, model.QueryOptions{Filters: SoleAlbumArtistFilter("2")})

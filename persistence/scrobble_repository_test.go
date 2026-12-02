@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -41,43 +40,43 @@ var _ = Describe("ScrobbleRepository", func() {
 		})
 
 		AfterEach(func() {
-			_, _ = sqlrun.Exec(ctx, rawRepo.db, sqlb.Delete("scrobbles").Where(sqlb.Eq{"media_file_id": fileID}))
-			_, _ = sqlrun.Exec(ctx, rawRepo.db, sqlb.Delete("media_file").Where(sqlb.Eq{"id": fileID}))
-			_, _ = sqlrun.Exec(ctx, rawRepo.db, sqlb.Delete("user").Where(sqlb.Eq{"id": userID}))
+			_, _ = sqlb.Delete("scrobbles").Where(sqlb.Eq{"media_file_id": fileID}).Exec(ctx, rawRepo.db)
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": fileID}).Exec(ctx, rawRepo.db)
+			_, _ = sqlb.Delete("user").Where(sqlb.Eq{"id": userID}).Exec(ctx, rawRepo.db)
 		})
 
 		It("records a scrobble event", func() {
 			submissionTime := time.Now().UTC()
 
 			// Insert User
-			_, err := sqlrun.Exec(ctx, rawRepo.db, sqlb.Insert("user").SetMap(map[sqlb.SQL]any{
+			_, err := sqlb.Insert("user").SetMap(map[sqlb.SQL]any{
 				"id":         userID,
 				"user_name":  "user",
 				"password":   "pw",
 				"created_at": time.Now(),
 				"updated_at": time.Now(),
-			}))
+			}).Exec(ctx, rawRepo.db)
 			Expect(err).ToNot(HaveOccurred())
 
 			// Insert MediaFile
-			_, err = sqlrun.Exec(ctx, rawRepo.db, sqlb.Insert("media_file").SetMap(map[sqlb.SQL]any{
+			_, err = sqlb.Insert("media_file").SetMap(map[sqlb.SQL]any{
 				"id":         fileID,
 				"path":       "path",
 				"created_at": time.Now(),
 				"updated_at": time.Now(),
-			}))
+			}).Exec(ctx, rawRepo.db)
 			Expect(err).ToNot(HaveOccurred())
 
 			err = repo.RecordScrobble(ctx, fileID, submissionTime)
 			Expect(err).ToNot(HaveOccurred())
 
 			// Verify insertion
-			scrobble, err := sqlrun.One[struct {
+			scrobble, err := sqlb.Select("*").From("scrobbles").
+				Where(sqlb.Eq{"media_file_id": fileID, "user_id": userID}).One[struct {
 				MediaFileID    string `db:"media_file_id"`
 				UserID         string `db:"user_id"`
 				SubmissionTime int64  `db:"submission_time"`
-			}](ctx, rawRepo.db, sqlb.Select("*").From("scrobbles").
-				Where(sqlb.Eq{"media_file_id": fileID, "user_id": userID}))
+			}](ctx, rawRepo.db)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(scrobble.MediaFileID).To(Equal(fileID))
 			Expect(scrobble.UserID).To(Equal(userID))

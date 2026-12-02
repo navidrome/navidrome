@@ -5,7 +5,6 @@ import (
 	"errors"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -13,7 +12,7 @@ type propertyRepository struct {
 	sqlRepository
 }
 
-func NewPropertyRepository(db sqlrun.Runner) model.PropertyRepository {
+func NewPropertyRepository(db DBTX) model.PropertyRepository {
 	r := &propertyRepository{}
 	r.db = db
 	r.tableName = "property"

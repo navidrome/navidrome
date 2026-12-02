@@ -11,7 +11,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -50,7 +49,7 @@ func (p dbPlaylist) PostValues(args map[SQL]any) error {
 	return nil
 }
 
-func NewPlaylistRepository(db sqlrun.Runner) model.PlaylistRepository {
+func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
 	r := &playlistRepository{}
 	r.db = db
 	r.tableName = "playlist"
@@ -216,7 +215,7 @@ func (r *playlistRepository) getAllIDs(ctx context.Context, options ...model.Que
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "playlist.id")
 	}
-	return sqlrun.Column[string](ctx, r.db, sq)
+	return sq.Column[string](ctx, r.db)
 }
 
 func (r *playlistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistCursor, error) {
@@ -307,7 +306,7 @@ func (r *playlistRepository) keepAccessible(ctx context.Context, mediaFileIds []
 	accessible := make(map[string]struct{}, len(mediaFileIds))
 	for chunk := range slices.Chunk(slice.Unique(mediaFileIds), 200) {
 		sq := r.applyLibraryFilter(ctx, Select("id").From("media_file").Where(Eq{"id": chunk}), "media_file")
-		found, err := sqlrun.Column[string](ctx, r.db, sq)
+		found, err := sq.Column[string](ctx, r.db)
 		if err != nil {
 			return nil, err
 		}

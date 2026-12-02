@@ -9,14 +9,14 @@ import (
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/db/sqlrun"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
 )
 
 type SQLStore struct {
-	db           sqlrun.Runner
+	db           sqlb.DBTX
 	library      func() model.LibraryRepository
 	folder       func() model.FolderRepository
 	album        func() model.AlbumRepository
@@ -43,7 +43,7 @@ type SQLStore struct {
 
 // newSQLStore builds repositories on first use, so a transaction store only pays for the ones its block
 // touches.
-func newSQLStore(db sqlrun.Runner) *SQLStore {
+func newSQLStore(db sqlb.DBTX) *SQLStore {
 	return &SQLStore{
 		db:           db,
 		library:      sync.OnceValue(func() model.LibraryRepository { return NewLibraryRepository(db) }),
@@ -180,7 +180,7 @@ func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string)
 	} else {
 		log.Trace("Transaction started", "scope", msg)
 	}
-	return sqlrun.InTx(context.Background(), conn, func(tx sqlrun.Runner) error {
+	return sqlb.InTx(context.Background(), conn, func(tx sqlb.DBTX) error {
 		newDb := newSQLStore(tx)
 		err := block(newDb)
 		if !inTx {
@@ -220,7 +220,7 @@ func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Conte
 	for attempt := 0; ; attempt++ {
 		attemptCtx := ctx
 		if attempt < txMaxRetries {
-			attemptCtx = sqlrun.WithRetry(ctx)
+			attemptCtx = sqlb.WithRetry(ctx)
 		}
 		err := s.WithTx(func(tx model.DataStore) error { return block(attemptCtx, tx) }, scope...)
 		if attempt == txMaxRetries || !db.IsBusy(err) {

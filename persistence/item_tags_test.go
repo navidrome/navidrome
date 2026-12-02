@@ -6,7 +6,6 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
@@ -33,16 +32,16 @@ var _ = Describe("item genre tag indexes", func() {
 		// The suite shares one golden DB with no per-test restore, so undo the rows we add
 		// (media_file/album deletes cascade to the *_tags join rows; tag deletes cascade too).
 		DeferCleanup(func() {
-			_, _ = sqlrun.Exec(ctx, conn, sqlb.Expr("DELETE FROM media_file WHERE id LIKE 'mf-%'"))
-			_, _ = sqlrun.Exec(ctx, conn, sqlb.Expr("DELETE FROM album WHERE id LIKE 'al-%'"))
-			_, _ = sqlrun.Exec(ctx, conn, sqlb.Expr("DELETE FROM tag WHERE id=? OR id=?", rock.ID, jazz.ID))
+			_, _ = sqlb.Expr("DELETE FROM media_file WHERE id LIKE 'mf-%'").Exec(ctx, conn)
+			_, _ = sqlb.Expr("DELETE FROM album WHERE id LIKE 'al-%'").Exec(ctx, conn)
+			_, _ = sqlb.Expr("DELETE FROM tag WHERE id=? OR id=?", rock.ID, jazz.ID).Exec(ctx, conn)
 		})
 	})
 
 	tagIDsFor := func(table, col sqlb.SQL, id string) []string {
-		rows, err := sqlrun.All[[]struct {
+		rows, err := sqlb.Expr("SELECT tag_id FROM "+table+" WHERE "+col+"=?", id).All[[]struct {
 			TagID string `db:"tag_id"`
-		}](ctx, conn, sqlb.Expr("SELECT tag_id FROM "+table+" WHERE "+col+"=?", id))
+		}](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
 		ids := make([]string, len(rows))
 		for i, r := range rows {

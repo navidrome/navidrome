@@ -14,7 +14,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -100,7 +99,7 @@ func (as dbAlbums) toModels() model.Albums {
 	return slice.Map(as, func(a dbAlbum) model.Album { return *a.Album })
 }
 
-func NewAlbumRepository(db sqlrun.Runner) model.AlbumRepository {
+func NewAlbumRepository(db DBTX) model.AlbumRepository {
 	r := &albumRepository{}
 	r.db = db
 	r.tableName = "album"
@@ -264,7 +263,7 @@ func (r *albumRepository) getAllIDs(ctx context.Context, options ...model.QueryO
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "album.id")
 	}
-	return sqlrun.Column[string](ctx, r.db, sq)
+	return sq.Column[string](ctx, r.db)
 }
 
 // soleAlbumArtistFilter matches albums with exactly one album artist. The artist artwork
@@ -291,7 +290,7 @@ func (r *albumRepository) GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, l
 		// Sole album artist, so participants[0] is the only one.
 		sq := Select("distinct json_extract(participants, '$.albumartist[0].id')").From("album").
 			Where(And{soleAlbumArtistFilter, inSubtree})
-		chunkIDs, err := sqlrun.Column[string](ctx, r.db, sq)
+		chunkIDs, err := sq.Column[string](ctx, r.db)
 		if err != nil {
 			return nil, err
 		}
@@ -317,7 +316,7 @@ func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]in
 		cond = append(cond, Eq{"library_id": libraryIDs})
 	}
 	sq := r.applyLibraryFilter(ctx, Select("distinct max_year").From("album").Where(cond).OrderBy("max_year"))
-	years, err := sqlrun.Column[int](ctx, r.db, sq)
+	years, err := sq.Column[int](ctx, r.db)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return nil, err
 	}

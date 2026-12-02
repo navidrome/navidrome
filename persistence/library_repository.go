@@ -11,7 +11,6 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
@@ -34,7 +33,7 @@ func ClearLibraryPathCache() {
 	clear(libCache)
 }
 
-func NewLibraryRepository(db sqlrun.Runner) model.LibraryRepository {
+func NewLibraryRepository(db DBTX) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
 	r.tableName = "library"
@@ -80,7 +79,7 @@ func (r *libraryRepository) GetPath(ctx context.Context, id int) (string, error)
 
 // insert writes every column of l. A zero ID lets SQLite assign one, which is stored back in l.
 func (r *libraryRepository) insert(ctx context.Context, l *model.Library) error {
-	values, err := sqlrun.ColumnValues(l)
+	values, err := ColumnValues(l)
 	if err != nil {
 		return err
 	}

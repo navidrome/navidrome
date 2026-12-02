@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 )
 
 var ftsTables = []sqlb.SQL{"media_file_fts", "album_fts", "artist_fts"}
@@ -23,7 +22,7 @@ const integrityCheckMaxIssues = 100
 // IntegrityCheck runs PRAGMA integrity_check and returns the problems it reports, or
 // an empty slice when healthy. The second value marks a list that was cut short.
 func IntegrityCheck(ctx context.Context, database *sql.DB) ([]string, bool, error) {
-	issues, err := sqlrun.Column[string](ctx, database, sqlb.Expr("PRAGMA integrity_check("+sqlb.Int(integrityCheckMaxIssues+1)+")"))
+	issues, err := sqlb.Expr("PRAGMA integrity_check(" + sqlb.Int(integrityCheckMaxIssues+1) + ")").Column[string](ctx, database)
 	if err != nil {
 		return nil, false, fmt.Errorf("running integrity_check: %w", err)
 	}
@@ -43,11 +42,12 @@ type FKViolation struct {
 	Count  int64
 }
 
+const foreignKeyCheckSQL = `SELECT "table", "parent", count(*) AS count FROM pragma_foreign_key_check GROUP BY "table", "parent"`
+
 // ForeignKeyCheck runs PRAGMA foreign_key_check, aggregated per (table, parent) pair
 // because the raw pragma emits one row per orphan, unbounded on a large library.
 func ForeignKeyCheck(ctx context.Context, database *sql.DB) ([]FKViolation, error) {
-	violations, err := sqlrun.All[[]FKViolation](ctx, database, sqlb.Expr(
-		`SELECT "table", "parent", count(*) AS count FROM pragma_foreign_key_check GROUP BY "table", "parent"`))
+	violations, err := sqlb.Expr(foreignKeyCheckSQL).All[[]FKViolation](ctx, database)
 	if err != nil {
 		return nil, fmt.Errorf("running foreign_key_check: %w", err)
 	}
@@ -70,10 +70,10 @@ func IsFTSCorruptionOnly(issues []string) bool {
 
 // verifyFTS runs the FTS5 'integrity-check' command on each search table. Unlike a
 // full PRAGMA integrity_check, it reads only the FTS indexes, not the whole database.
-func verifyFTS(ctx context.Context, database sqlrun.Runner) error {
+func verifyFTS(ctx context.Context, database sqlb.DBTX) error {
 	for _, table := range ftsTables {
 		stmt := "INSERT INTO " + table + "(" + table + ") VALUES('integrity-check')"
-		if _, err := sqlrun.Exec(ctx, database, sqlb.Expr(stmt)); err != nil {
+		if _, err := sqlb.Expr(stmt).Exec(ctx, database); err != nil {
 			return fmt.Errorf("verifying %s: %w", table, err)
 		}
 	}
@@ -94,7 +94,7 @@ func requireFTSMigration(ctx context.Context, database *sql.DB) error {
 	if !migrated {
 		return errNotMigrated
 	}
-	applied, err := sqlrun.Value[int](ctx, database, sqlb.Expr("SELECT count(*) FROM goose_db_version WHERE version_id = ?", ftsSearchMigration))
+	applied, err := sqlb.Expr("SELECT count(*) FROM goose_db_version WHERE version_id = ?", ftsSearchMigration).Value[int](ctx, database)
 	if err != nil {
 		return fmt.Errorf("checking FTS migration status: %w", err)
 	}
@@ -121,9 +121,9 @@ func RebuildFTS(ctx context.Context, database *sql.DB) error {
 		stmts = append(stmts, "DROP TABLE IF EXISTS "+table)
 	}
 	stmts = append(stmts, ftsSchemaDDL...)
-	return sqlrun.InTx(ctx, database, func(tx sqlrun.Runner) error {
+	return sqlb.InTx(ctx, database, func(tx sqlb.DBTX) error {
 		for _, stmt := range stmts {
-			if _, err := sqlrun.Exec(ctx, tx, sqlb.Expr(stmt)); err != nil {
+			if _, err := sqlb.Expr(stmt).Exec(ctx, tx); err != nil {
 				return fmt.Errorf("rebuilding FTS schema: %w", err)
 			}
 		}

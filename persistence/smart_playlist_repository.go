@@ -181,8 +181,8 @@ func (r *playlistRepository) resolvePercentageLimit(ctx context.Context, pls *mo
 // including the joins its fields require and library filtering.
 func (r *playlistRepository) buildSmartPlaylistQuery(ctx context.Context, pls *model.Playlist, rulesSQL smartPlaylistCriteria, userID string) SelectBuilder {
 	orderBy := rulesSQL.orderBy()
-	sq := Select("row_number() over (order by " + orderBy + ") as id").
-		Column(Expr("? as playlist_id", pls.ID)).
+	sq := Select("row_number() over (order by "+orderBy+") as id").
+		ColumnExpr("? as playlist_id", pls.ID).
 		Columns("media_file.id as media_file_id").
 		From("media_file")
 	sq = rulesSQL.applyRequiredJoins(sq, userID)

@@ -13,7 +13,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -80,7 +79,7 @@ func (m dbMediaFiles) toModels() model.MediaFiles {
 	return slice.Map(m, func(mf dbMediaFile) model.MediaFile { return *mf.MediaFile })
 }
 
-func NewMediaFileRepository(db sqlrun.Runner) model.MediaFileRepository {
+func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
 	r := &mediaFileRepository{}
 	r.db = db
 	r.tableName = "media_file"
@@ -247,7 +246,7 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 		rowidQuery = rowidQuery.Limit(uint64(opt.Max))
 	}
 
-	rowids, err := sqlrun.Column[int64](ctx, r.db, rowidQuery)
+	rowids, err := rowidQuery.Column[int64](ctx, r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -304,7 +303,7 @@ func (r *mediaFileRepository) getAllIDs(ctx context.Context, options ...model.Qu
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "media_file.id")
 	}
-	return sqlrun.Column[string](ctx, r.db, sq)
+	return sq.Column[string](ctx, r.db)
 }
 
 func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model.Library, folderIDs ...string) ([]string, error) {
@@ -318,7 +317,7 @@ func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model
 		})
 		sq := Select("distinct album_id").From("media_file").
 			Where(And{Eq{"missing": false}, Expr("folder_id IN (?)", inFolders)})
-		chunkIDs, err := sqlrun.Column[string](ctx, r.db, sq)
+		chunkIDs, err := sq.Column[string](ctx, r.db)
 		if err != nil {
 			return nil, err
 		}

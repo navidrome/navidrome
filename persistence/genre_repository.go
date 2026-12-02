@@ -5,7 +5,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -13,7 +12,7 @@ type genreRepository struct {
 	*baseTagRepository
 }
 
-func NewGenreRepository(db sqlrun.Runner) model.GenreRepository {
+func NewGenreRepository(db DBTX) model.GenreRepository {
 	return &genreRepository{
 		baseTagRepository: newBaseTagRepository(db, new(model.TagGenre)),
 	}

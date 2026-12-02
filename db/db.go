@@ -14,7 +14,7 @@ import (
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
 	_ "github.com/navidrome/navidrome/db/migrations"
-	"github.com/navidrome/navidrome/db/sqlrun"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/hasher"
 	"github.com/navidrome/navidrome/utils/natural"
@@ -65,7 +65,7 @@ func FilePath(dsn string) string {
 func Db() *sql.DB {
 	return singleton.GetInstance(func() *sql.DB {
 		registerDriverOnce.Do(func() {
-			sqlrun.SetErrorClassifier(classifyError)
+			sqlb.SetErrorClassifier(classifyError)
 			sql.Register(Driver, &sqlite3.SQLiteDriver{
 				ConnectHook: func(conn *sqlite3.SQLiteConn) error {
 					if err := conn.RegisterFunc("SEEDEDRAND", hasher.HashFunc(), false); err != nil {

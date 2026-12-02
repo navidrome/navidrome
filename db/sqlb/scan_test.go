@@ -1,4 +1,4 @@
-package sqlrun_test
+package sqlb_test
 
 import (
 	"database/sql"
@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -35,7 +34,7 @@ type failingRow struct{ ID string }
 func (*failingRow) PostScan() error { return errors.New("bad row") }
 
 func scanOne[T any](db *sql.DB, query sqlb.SQL) (T, error) {
-	return sqlrun.One[T](GinkgoT().Context(), db, sqlb.Expr(query))
+	return sqlb.Expr(query).One[T](GinkgoT().Context(), db)
 }
 
 var _ = Describe("Row scanning", func() {
@@ -78,7 +77,7 @@ var _ = Describe("Row scanning", func() {
 })
 
 var _ = DescribeTable("ColumnName",
-	func(field, column string) { Expect(sqlrun.ColumnName(field)).To(Equal(column)) },
+	func(field, column string) { Expect(sqlb.ColumnName(field)).To(Equal(column)) },
 	Entry(nil, "ID", "id"),
 	Entry(nil, "FirstName", "first_name"),
 	Entry(nil, "MyID", "my_id"),

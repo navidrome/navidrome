@@ -1,4 +1,4 @@
-package sqlrun
+package sqlb
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 
 // InTx runs f in a transaction: it joins db when db is already one, and otherwise begins one on db
 // and commits it only when f succeeds.
-func InTx(ctx context.Context, db Runner, f func(tx Runner) error) error {
+func InTx(ctx context.Context, db DBTX, f func(tx DBTX) error) error {
 	// *sql.DB and *sql.Conn can begin a transaction; a *sql.Tx is already one.
 	b, ok := db.(interface {
 		BeginTx(context.Context, *sql.TxOptions) (*sql.Tx, error)

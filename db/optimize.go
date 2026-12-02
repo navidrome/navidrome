@@ -11,7 +11,6 @@ import (
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 )
 
@@ -171,7 +170,7 @@ func analyzeInSteps(ctx context.Context, db *sql.DB) error {
 		if err != nil {
 			return fmt.Errorf("analyzing %s: %w", target, err)
 		}
-		if _, err := sqlrun.Exec(ctx, db, sqlb.Expr("ANALYZE "+name)); err != nil {
+		if _, err := sqlb.Expr("ANALYZE "+name).Exec(ctx, db); err != nil {
 			return fmt.Errorf("analyzing %s: %w", target, err)
 		}
 		select {
@@ -184,7 +183,7 @@ func analyzeInSteps(ctx context.Context, db *sql.DB) error {
 }
 
 func analyzeTargets(ctx context.Context, db *sql.DB) ([]string, error) {
-	targets, err := sqlrun.Column[string](ctx, db, sqlb.Expr(analyzeTargetsSQL))
+	targets, err := sqlb.Expr(analyzeTargetsSQL).Column[string](ctx, db)
 	if err != nil {
 		return nil, fmt.Errorf("listing ANALYZE targets: %w", err)
 	}
@@ -192,7 +191,7 @@ func analyzeTargets(ctx context.Context, db *sql.DB) ([]string, error) {
 }
 
 func recordAnalyzeSuccess(ctx context.Context, db *sql.DB, now time.Time) error {
-	return sqlrun.InTx(ctx, db, func(tx sqlrun.Runner) error {
+	return sqlb.InTx(ctx, db, func(tx sqlb.DBTX) error {
 		if err := putProperty(ctx, tx, consts.LastDBAnalyzeAtKey, now.UTC().Format(time.RFC3339Nano)); err != nil {
 			return fmt.Errorf("recording ANALYZE time: %w", err)
 		}
@@ -214,7 +213,7 @@ func recordAnalyzeError(ctx context.Context, db *sql.DB, now time.Time, analyzeE
 }
 
 func recordAnalyzeFailure(ctx context.Context, db *sql.DB, now time.Time) error {
-	return sqlrun.InTx(ctx, db, func(tx sqlrun.Runner) error {
+	return sqlb.InTx(ctx, db, func(tx sqlb.DBTX) error {
 		value, found, err := getProperty(ctx, tx, consts.DBAnalyzeFailureCountKey)
 		if err != nil {
 			return err
@@ -234,14 +233,14 @@ func recordAnalyzeFailure(ctx context.Context, db *sql.DB, now time.Time) error 
 	})
 }
 
-func putProperty(ctx context.Context, db sqlrun.Runner, key, value string) error {
-	_, err := sqlrun.Exec(ctx, db, sqlb.Expr(`insert into property(id, value) values(?, ?)
-		on conflict(id) do update set value=excluded.value`, key, value))
+func putProperty(ctx context.Context, db sqlb.DBTX, key, value string) error {
+	_, err := sqlb.Expr(`insert into property(id, value) values(?, ?)
+		on conflict(id) do update set value=excluded.value`, key, value).Exec(ctx, db)
 	return err
 }
 
-func getProperty(ctx context.Context, db sqlrun.Runner, key string) (string, bool, error) {
-	value, err := sqlrun.Value[string](ctx, db, sqlb.Expr("select value from property where id=?", key))
+func getProperty(ctx context.Context, db sqlb.DBTX, key string) (string, bool, error) {
+	value, err := sqlb.Expr("select value from property where id=?", key).Value[string](ctx, db)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}

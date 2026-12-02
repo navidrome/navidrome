@@ -1,4 +1,4 @@
-package sqlrun
+package sqlb
 
 import (
 	"context"
@@ -7,7 +7,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 )
 
@@ -47,7 +46,7 @@ func classify(err error) ([]any, bool) {
 
 // logSQL logs a statement at trace level, or its failure at error level. A query that matched no
 // rows is not a failure.
-func logSQL(ctx context.Context, query sqlb.SQL, args []any, err error, rows int64, start time.Time) {
+func logSQL(ctx context.Context, query SQL, args []any, err error, rows int64, start time.Time) {
 	if errors.Is(err, sql.ErrNoRows) {
 		err, rows = nil, 0
 	}

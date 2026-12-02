@@ -16,7 +16,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils"
@@ -124,7 +123,7 @@ func (dba dbArtists) toModels() model.Artists {
 	return res
 }
 
-func NewArtistRepository(db sqlrun.Runner) model.ArtistRepository {
+func NewArtistRepository(db DBTX) model.ArtistRepository {
 	r := &artistRepository{}
 	r.db = db
 	r.indexGroups = utils.ParseIndexGroups(conf.Server().IndexGroups)
@@ -279,7 +278,7 @@ func (r *artistRepository) getAllIDs(ctx context.Context, options ...model.Query
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "artist.id")
 	}
-	return sqlrun.Column[string](ctx, r.db, sq)
+	return sq.Column[string](ctx, r.db)
 }
 
 // hydrateArtwork fills each artist's ImageHash/ImageAbsent from one batched item_artwork lookup.
@@ -366,7 +365,7 @@ func (r *artistRepository) purgeEmpty(ctx context.Context) error {
 	sel := Select("uploaded_image").From(r.tableName).
 		Where(orphanFilter).
 		Where(Expr("uploaded_image != ''"))
-	imageFiles, err := sqlrun.Column[string](ctx, r.db, sel)
+	imageFiles, err := sel.Column[string](ctx, r.db)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return fmt.Errorf("collecting artist images for cleanup: %w", err)
 	}
@@ -463,7 +462,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	if allArtists {
 		// Refresh stats for all artists
 		sq := Select("DISTINCT id").From("artist").Where(NotEq{"id": ""})
-		if allTouchedArtistIDs, err = sqlrun.Column[string](ctx, r.db, sq); err != nil {
+		if allTouchedArtistIDs, err = sq.Column[string](ctx, r.db); err != nil {
 			return 0, fmt.Errorf("fetching all artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing all artists.", "count", len(allTouchedArtistIDs))
@@ -471,7 +470,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		// Only refresh artists with updated timestamps
 		sq := Select("DISTINCT id").From("artist").
 			Where(Expr("updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)"))
-		if allTouchedArtistIDs, err = sqlrun.Column[string](ctx, r.db, sq); err != nil {
+		if allTouchedArtistIDs, err = sq.Column[string](ctx, r.db); err != nil {
 			return 0, fmt.Errorf("fetching touched artist IDs: %w", err)
 		}
 		log.Debug(ctx, "RefreshStats: Refreshing touched artists.", "count", len(allTouchedArtistIDs))

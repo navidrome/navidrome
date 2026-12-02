@@ -14,7 +14,6 @@ import (
 	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -330,7 +329,7 @@ func testDB() *sql.DB {
 // storedRows reads playlist_tracks without joining media_file, so it also shows rows pointing to no track.
 func storedRows(playlistID string) []string {
 	GinkgoHelper()
-	rows, err := sqlrun.Column[string](GinkgoT().Context(), testDB(), sqlb.Expr("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY id", playlistID))
+	rows, err := sqlb.Expr("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY id", playlistID).Column[string](GinkgoT().Context(), testDB())
 	Expect(err).ToNot(HaveOccurred())
 	return rows
 }

@@ -7,7 +7,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -161,7 +160,7 @@ func (r *playlistTrackRepository) selectColumn(ctx context.Context, column SQL, 
 		Join("media_file f on f.id = media_file_id").
 		Where(Eq{"playlist_id": r.playlistId})
 	query = r.applyLibraryFilter(ctx, query, "f")
-	ids, err := sqlrun.Column[string](ctx, r.db, query)
+	ids, err := query.Column[string](ctx, r.db)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +219,7 @@ func (r *playlistTrackRepository) Insert(ctx context.Context, mediaFileIds []str
 
 func (r *playlistTrackRepository) addMediaFileIds(ctx context.Context, cond Sqlizer) (int, error) {
 	sq := Select("id").From("media_file").Where(cond).OrderBy("album_artist, album, release_date, disc_number, track_number")
-	ids, err := sqlrun.Column[string](ctx, r.db, sq)
+	ids, err := sq.Column[string](ctx, r.db)
 	if err != nil {
 		log.Error(ctx, "Error getting tracks to add to playlist", err)
 		return 0, err

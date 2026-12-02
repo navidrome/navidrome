@@ -5,7 +5,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -13,7 +12,7 @@ type transcodingRepository struct {
 	sqlRepository
 }
 
-func NewTranscodingRepository(db sqlrun.Runner) model.TranscodingRepository {
+func NewTranscodingRepository(db DBTX) model.TranscodingRepository {
 	r := &transcodingRepository{}
 	r.db = db
 	r.tableName = "transcoding"

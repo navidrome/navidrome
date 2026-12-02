@@ -6,7 +6,6 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -29,7 +28,7 @@ func (t *dbScrobbleBuffer) PostScan() error {
 	return nil
 }
 
-func NewScrobbleBufferRepository(db sqlrun.Runner) model.ScrobbleBufferRepository {
+func NewScrobbleBufferRepository(db DBTX) model.ScrobbleBufferRepository {
 	r := &scrobbleBufferRepository{}
 	r.db = db
 	r.tableName = "scrobble_buffer"
@@ -37,14 +36,14 @@ func NewScrobbleBufferRepository(db sqlrun.Runner) model.ScrobbleBufferRepositor
 }
 
 func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) ([]string, error) {
-	sql := Select().Columns("user_id").
+	sel := Select().Columns("user_id").
 		From(r.tableName).
 		Where(And{
 			Eq{"service": service},
 		}).
 		GroupBy("user_id").
 		OrderBy("count(*)")
-	return sqlrun.Column[string](ctx, r.db, sql)
+	return sel.Column[string](ctx, r.db)
 }
 
 func (r *scrobbleBufferRepository) Enqueue(ctx context.Context, service, userId, mediaFileId string, playTime time.Time) error {

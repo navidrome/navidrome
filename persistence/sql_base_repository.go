@@ -11,7 +11,6 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	id2 "github.com/navidrome/navidrome/model/id"
@@ -34,7 +33,7 @@ import (
 // defined in the mappings will be allowed.
 type sqlRepository struct {
 	tableName SQL
-	db        sqlrun.Runner
+	db        DBTX
 
 	// Do not set these fields manually, they are set by the registerModel method
 	filterMappings     map[string]filterFunc
@@ -337,7 +336,7 @@ func (r sqlRepository) userSeesAllLibraries(ctx context.Context, visible []int) 
 func (r sqlRepository) visibleLibraryIDs(ctx context.Context) ([]int, error) {
 	user := loggedUser(ctx)
 	if user.IsAdmin || user.ID == invalidUserId {
-		return sqlrun.Column[int](ctx, r.db, Select("id").From("library"))
+		return Select("id").From("library").Column[int](ctx, r.db)
 	}
 	return slice.Map(user.Libraries, func(lib model.Library) int { return lib.ID }), nil
 }
@@ -367,7 +366,7 @@ func (r sqlRepository) resetSeededRandom(ctx context.Context, options []model.Qu
 
 // executeSQL runs sq and returns how many rows it changed.
 func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error) {
-	res, err := sqlrun.Exec(ctx, r.db, sq)
+	res, err := ExecWith(ctx, r.db, sq)
 	if err != nil {
 		return 0, err
 	}
@@ -375,18 +374,18 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	return n, nil
 }
 
-func (r sqlRepository) queryOne[T any](ctx context.Context, sq Sqlizer) (T, error) {
-	res, err := sqlrun.One[T](ctx, r.db, sq)
+func (r sqlRepository) queryOne[T any](ctx context.Context, sq SelectBuilder) (T, error) {
+	res, err := sq.One[T](ctx, r.db)
 	return res, notFound(err)
 }
 
-func (r sqlRepository) queryOneMap(ctx context.Context, sq Sqlizer) (sqlrun.NullStringMap, error) {
-	res, err := sqlrun.OneMap(ctx, r.db, sq)
+func (r sqlRepository) queryOneMap(ctx context.Context, sq Sqlizer) (NullStringMap, error) {
+	res, err := OneMapWith(ctx, r.db, sq)
 	return res, notFound(err)
 }
 
 func (r sqlRepository) queryValue[T any](ctx context.Context, sq Sqlizer) (T, error) {
-	res, err := sqlrun.Value[T](ctx, r.db, sq)
+	res, err := ValueWith[T](ctx, r.db, sq)
 	return res, notFound(err)
 }
 
@@ -423,18 +422,14 @@ func (r sqlRepository) queryWithStableResults[T any](ctx context.Context, sq Sel
 	if len(options) > 0 && options[0].Offset > 0 {
 		sq = r.optimizePagination(sq, options[0])
 	}
-	rows, err := sqlrun.Query(ctx, r.db, sq)
-	if err != nil {
-		return nil, err
-	}
-	return sqlrun.Iter[T](rows), nil
+	return sq.Iter[T](ctx, r.db)
 }
 
 func (r sqlRepository) queryAll[S ~[]E, E any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) (S, error) {
 	if len(options) > 0 && options[0].Offset > 0 {
 		sq = r.optimizePagination(sq, options[0])
 	}
-	return sqlrun.All[S](ctx, r.db, sq)
+	return sq.All[S](ctx, r.db)
 }
 
 // optimizePagination uses a less inefficient pagination, by not using OFFSET.
@@ -475,7 +470,7 @@ func (r sqlRepository) requireRow(ctx context.Context, id string) error {
 // still atomic; the extra lookup happens only on the failure path (count == 0), where no write
 // occurred, so there is no TOCTOU on the update.
 func (r sqlRepository) updateOwned[T any](ctx context.Context, id string, m *T, colsToUpdate ...string) error {
-	values, err := sqlrun.ColumnValues(m)
+	values, err := ColumnValues(m)
 	if err != nil {
 		return fmt.Errorf("error preparing values to write to DB: %w", err)
 	}
@@ -584,7 +579,7 @@ func filterUpdateValues(values map[SQL]any, id string, colsToUpdate ...string) m
 }
 
 func (r sqlRepository) put[T any](ctx context.Context, id string, m *T, colsToUpdate ...string) (newId string, err error) {
-	values, err := sqlrun.ColumnValues(m)
+	values, err := ColumnValues(m)
 	if err != nil {
 		return "", fmt.Errorf("error preparing values to write to DB: %w", err)
 	}

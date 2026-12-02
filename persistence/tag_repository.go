@@ -8,7 +8,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
@@ -17,7 +16,7 @@ type tagRepository struct {
 	*baseTagRepository
 }
 
-func NewTagRepository(db sqlrun.Runner) model.TagRepository {
+func NewTagRepository(db DBTX) model.TagRepository {
 	return &tagRepository{
 		baseTagRepository: newBaseTagRepository(db, nil), // nil = no filter, works with all tags
 	}

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -23,7 +22,7 @@ type artworkQueueRepository struct {
 	sqlRepository
 }
 
-func NewArtworkQueueRepository(db sqlrun.Runner) model.ArtworkQueueRepository {
+func NewArtworkQueueRepository(db DBTX) model.ArtworkQueueRepository {
 	r := &artworkQueueRepository{}
 	r.db = db
 	r.tableName = "artwork_queue"
@@ -139,8 +138,8 @@ func (r *artworkQueueRepository) CountBySource(ctx context.Context, kind model.K
 }
 
 func (r *artworkQueueRepository) SourcesInUse(ctx context.Context, kind model.Kind) ([]string, error) {
-	return sqlrun.Column[string](ctx, r.db, Select("distinct source").From(itemArtworkTable).
-		Where(Eq{"item_kind": kind.Prefix()}))
+	return Select("distinct source").From(itemArtworkTable).
+		Where(Eq{"item_kind": kind.Prefix()}).Column[string](ctx, r.db)
 }
 
 // EnqueueBySource deliberately leaves item_artwork alone: clearing state in bulk would blank the
@@ -148,7 +147,7 @@ func (r *artworkQueueRepository) SourcesInUse(ctx context.Context, kind model.Ki
 func (r *artworkQueueRepository) EnqueueBySource(ctx context.Context, kind model.Kind, sources []string, priority int) (int64, error) {
 	now := time.Now()
 	sel := Select("item_kind", "item_id", "image_type").
-		Column(Expr("?", priority)).Column(Expr("0")).Column(Expr("?", now)).Column(Expr("?", now)).
+		ColumnExpr("?", priority).ColumnExpr("0").ColumnExpr("?", now).ColumnExpr("?", now).
 		From(itemArtworkTable).Where(artworkSourceFilter(kind, sources))
 	return r.executeSQL(ctx, Insert(r.tableName).Columns(enqueueColumns...).Select(sel).Suffix(skipIfQueued))
 }

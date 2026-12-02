@@ -12,7 +12,6 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -78,7 +77,7 @@ func (fs dbFolders) toModels() []model.Folder {
 	return slice.Map(fs, func(f dbFolder) model.Folder { return *f.Folder })
 }
 
-func newFolderRepository(db sqlrun.Runner) model.FolderRepository {
+func newFolderRepository(db DBTX) model.FolderRepository {
 	r := &folderRepository{}
 	r.db = db
 	r.tableName = "folder"

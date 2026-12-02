@@ -7,7 +7,6 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
@@ -58,7 +57,7 @@ func chunkOptions(options []model.QueryOptions, idField SQL) func([]string) mode
 
 // hydrateItemImages returns per-item artwork info in one batched query per kind. On error it logs
 // and returns an empty map, so the page still renders.
-func hydrateItemImages(ctx context.Context, db sqlrun.Runner, kind model.Kind, ids []string) map[string]model.ItemArtworkInfo {
+func hydrateItemImages(ctx context.Context, db DBTX, kind model.Kind, ids []string) map[string]model.ItemArtworkInfo {
 	if len(ids) == 0 {
 		return map[string]model.ItemArtworkInfo{}
 	}
@@ -79,7 +78,7 @@ func applyItemImage(infos map[string]model.ItemArtworkInfo, id string, img *mode
 
 // hydrateItems fills every item's embedded ItemImage from one batched lookup. ref yields an
 // item's id and the ItemImage to fill, which is all that differs between the entity kinds.
-func hydrateItems[T any](ctx context.Context, db sqlrun.Runner, kind model.Kind, items []T,
+func hydrateItems[T any](ctx context.Context, db DBTX, kind model.Kind, items []T,
 	ref func(*T) (string, *model.ItemImage)) {
 	ids := make([]string, len(items))
 	for i := range items {
@@ -94,7 +93,7 @@ func hydrateItems[T any](ctx context.Context, db sqlrun.Runner, kind model.Kind,
 
 // hydrateMediaFileArtwork mirrors MediaFile.CoverArtID: an embedded-eligible file with resolved own
 // art uses it, else it falls back to the album's.
-func hydrateMediaFileArtwork(ctx context.Context, db sqlrun.Runner, mfs model.MediaFiles) {
+func hydrateMediaFileArtwork(ctx context.Context, db DBTX, mfs model.MediaFiles) {
 	if len(mfs) == 0 {
 		return
 	}
@@ -169,7 +168,7 @@ func hydrateCursor[T any](cursor iter.Seq2[T, error], hydrate func([]T)) iter.Se
 }
 
 // hydratePlaylistTrackArtwork hydrates the MediaFile embedded in each playlist track.
-func hydratePlaylistTrackArtwork(ctx context.Context, db sqlrun.Runner, tracks model.PlaylistTracks) {
+func hydratePlaylistTrackArtwork(ctx context.Context, db DBTX, tracks model.PlaylistTracks) {
 	if len(tracks) == 0 {
 		return
 	}

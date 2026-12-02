@@ -58,7 +58,7 @@ var _ = Describe("SelectBuilder", func() {
 	})
 
 	It("adds a column with arguments", func() {
-		sql, args := render(sqlb.Select("id").Column(sqlb.Expr("? AS p", 5)).From("t"))
+		sql, args := render(sqlb.Select("id").ColumnExpr("? AS p", 5).From("t"))
 		Expect(sql).To(Equal("SELECT id, ? AS p FROM t"))
 		Expect(args).To(Equal([]any{5}))
 	})

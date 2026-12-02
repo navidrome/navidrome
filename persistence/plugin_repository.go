@@ -8,7 +8,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -16,7 +15,7 @@ type pluginRepository struct {
 	sqlRepository
 }
 
-func NewPluginRepository(db sqlrun.Runner) model.PluginRepository {
+func NewPluginRepository(db DBTX) model.PluginRepository {
 	r := &pluginRepository{}
 	r.db = db
 	r.tableName = "plugin"
@@ -88,7 +87,7 @@ func (r *pluginRepository) Put(ctx context.Context, plugin *model.Plugin) error 
 		return errors.New("plugin ID cannot be empty")
 	}
 
-	values, err := sqlrun.ColumnValues(plugin)
+	values, err := ColumnValues(plugin)
 	if err != nil {
 		return err
 	}

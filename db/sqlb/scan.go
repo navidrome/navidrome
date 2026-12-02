@@ -1,4 +1,4 @@
-package sqlrun
+package sqlb
 
 import (
 	"database/sql"
@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/navidrome/navidrome/db/sqlb"
 )
 
 // postScanner is implemented by row structs that finish decoding after their columns are scanned.
@@ -47,7 +45,7 @@ func columnName(field string) string {
 
 type fieldInfo struct {
 	path      []int
-	column    sqlb.SQL
+	column    SQL
 	omitempty bool
 	writeonly bool
 }
@@ -91,7 +89,7 @@ func structInfoFor(t reflect.Type) *structInfo {
 	if t.Kind() == reflect.Struct {
 		si.build(t, map[string]*fieldInfo{}, nil, false)
 	} else {
-		si.err = fmt.Errorf("sqlrun: %s is not a struct", t)
+		si.err = fmt.Errorf("sqlb: %s is not a struct", t)
 	}
 	actual, _ := structInfos.LoadOrStore(t, si)
 	return actual.(*structInfo)
@@ -137,10 +135,10 @@ func (si *structInfo) build(t reflect.Type, byName map[string]*fieldInfo, path [
 		if fReadonly {
 			continue
 		}
-		column, err := sqlb.Ident(col)
+		column, err := Ident(col)
 		if err != nil {
 			if si.err == nil {
-				si.err = fmt.Errorf("sqlrun: field %s of %s: %w", f.Name, t, err)
+				si.err = fmt.Errorf("sqlb: field %s of %s: %w", f.Name, t, err)
 			}
 			continue
 		}

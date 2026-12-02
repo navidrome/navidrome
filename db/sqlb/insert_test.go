@@ -20,7 +20,7 @@ var _ = Describe("InsertBuilder", func() {
 	})
 
 	It("inserts from a select, with a suffix", func() {
-		sel := sqlb.Select("id").Column(sqlb.Expr("?", "k")).From("album").Where(sqlb.Eq{"x": 1})
+		sel := sqlb.Select("id").ColumnExpr("?", "k").From("album").Where(sqlb.Eq{"x": 1})
 		sql, args := render(sqlb.Insert("q").Columns("id", "k").Select(sel).Suffix("ON CONFLICT DO NOTHING"))
 		Expect(sql).To(Equal("INSERT INTO q (id,k) SELECT id, ? FROM album WHERE x = ? ON CONFLICT DO NOTHING"))
 		Expect(args).To(Equal([]any{"k", 1}))

@@ -1,4 +1,4 @@
-// Package sqlb builds SQLite statements from SQL text typed as SQL, which only constants convert to:
+// Package sqlb builds and runs SQLite statements from SQL text typed as SQL, which only constants convert to:
 // runtime values go in as bound arguments, and runtime names only through Ident or JSONPath.
 package sqlb
 
@@ -71,7 +71,7 @@ func List[T any](vals []T) Sqlizer {
 	for i, v := range vals {
 		args[i] = v
 	}
-	return expr{sql: Placeholders(len(vals)), args: args}
+	return ExprBuilder{sql: Placeholders(len(vals)), args: args}
 }
 
 // ReplaceAll is strings.ReplaceAll for SQL: the result holds only text from s and repl.
@@ -145,17 +145,18 @@ func isIdent(s string) bool {
 	return s != ""
 }
 
-type expr struct {
+// ExprBuilder is a SQL fragment with its arguments, built by Expr.
+type ExprBuilder struct {
 	sql  SQL
 	args []any
 }
 
 // Expr is a SQL fragment with its arguments. A Sqlizer argument is rendered in place of its "?".
-func Expr(sql SQL, args ...any) Sqlizer {
-	return expr{sql: sql, args: args}
+func Expr(sql SQL, args ...any) ExprBuilder {
+	return ExprBuilder{sql: sql, args: args}
 }
 
-func (e expr) ToSQL() (SQL, []any, error) {
+func (e ExprBuilder) ToSQL() (SQL, []any, error) {
 	if !hasSqlizer(e.args) {
 		return e.sql, e.args, nil
 	}

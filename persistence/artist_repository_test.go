@@ -13,7 +13,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils"
@@ -223,7 +222,7 @@ var _ = Describe("ArtistRepository", func() {
 				// An admin sees every library, so only the membership check can narrow here. The request
 				// has as many entries as there are libraries but misses the first one.
 				_, _, _ = restrictedFixture("dupscope")
-				allLibs, err := sqlrun.Column[int](ctx, testDB(), sqlb.Select("id").From("library"))
+				allLibs, err := sqlb.Select("id").From("library").Column[int](ctx, testDB())
 				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allLibs)).To(BeNumerically(">", 1))
 				req := append(slices.Clone(allLibs[1:]), allLibs[1])
@@ -233,7 +232,7 @@ var _ = Describe("ArtistRepository", func() {
 
 			It("still narrows when the request covers all the user's libraries but not every library", func() {
 				_, _, _ = restrictedFixture("coverscope")
-				allLibs, err := sqlrun.Column[int](ctx, testDB(), sqlb.Select("id").From("library"))
+				allLibs, err := sqlb.Select("id").From("library").Column[int](ctx, testDB())
 				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allLibs)).To(BeNumerically(">", 1))
 				granted := allLibs[1:]
@@ -260,7 +259,7 @@ var _ = Describe("ArtistRepository", func() {
 			It("returns nil (fast-path) for an admin requesting all existing libraries", func() {
 				// Admins see every library, so the visible set is the whole library table — derive
 				// it from the DB rather than assuming a count.
-				allLibs, err := sqlrun.Column[int](ctx, testDB(), sqlb.Select("id").From("library"))
+				allLibs, err := sqlb.Select("id").From("library").Column[int](ctx, testDB())
 				Expect(err).ToNot(HaveOccurred())
 				admin := model.User{ID: "a", IsAdmin: true}
 				Expect(scope(admin, sqlb.Eq{"library_id": allLibs})).To(BeNil())
@@ -353,7 +352,7 @@ var _ = Describe("ArtistRepository", func() {
 
 				It("does not override empty sort_artist_name and mbz_artist_id", func() {
 					artist.SortArtistName = ""
-					m, err := sqlrun.ColumnValues(dba)
+					m, err := sqlb.ColumnValues(dba)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(m).ToNot(HaveKey(sqlb.SQL("sort_artist_name")))
 					Expect(m).ToNot(HaveKey(sqlb.SQL("mbz_artist_id")))
@@ -1387,7 +1386,7 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(repo.purgeEmpty(ctx)).To(Succeed())
 
 			// Artist should still exist (check directly, bypassing library filter)
-			ids, err := sqlrun.Column[string](ctx, repo.db, sqlb.Select("id").From("artist").Where(sqlb.Eq{"id": "kept-artist"}))
+			ids, err := sqlb.Select("id").From("artist").Where(sqlb.Eq{"id": "kept-artist"}).Column[string](ctx, repo.db)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ids).To(HaveLen(1))
 
@@ -1401,7 +1400,7 @@ var _ = Describe("ArtistRepository", func() {
 		var repo *artistRepository
 
 		missing := func(id string) bool {
-			vals, err := sqlrun.Column[bool](ctx, repo.db, sqlb.Select("missing").From("artist").Where(sqlb.Eq{"id": id}))
+			vals, err := sqlb.Select("missing").From("artist").Where(sqlb.Eq{"id": id}).Column[bool](ctx, repo.db)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(vals).To(HaveLen(1))
 			return vals[0]
@@ -1431,9 +1430,9 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(missing(emptyArtist.ID)).To(BeTrue())
-			orphanIDs, err := sqlrun.Column[string](ctx, repo.db, sqlb.Select("id").From("artist").
+			orphanIDs, err := sqlb.Select("id").From("artist").
 				Where(sqlb.Expr("missing = false")).
-				Where(sqlb.Expr("id not in (select artist_id from library_artist)")))
+				Where(sqlb.Expr("id not in (select artist_id from library_artist)")).Column[string](ctx, repo.db)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(orphanIDs).ToNot(ContainElement(emptyArtist.ID))
 		})
