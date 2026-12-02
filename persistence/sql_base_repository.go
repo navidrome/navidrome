@@ -461,18 +461,16 @@ func (r sqlRepository) requireRow(ctx context.Context, id string) error {
 // updateOwned performs an atomic, ownership-restricted update of the row identified by id, for
 // repositories whose table has a user_id column. Non-admins can only update rows they own: the
 // ownership predicate is part of the UPDATE's WHERE clause, so a row owned by another user simply
-// does not match and no write happens. Ownership itself is immutable here: user_id is never written,
-// so no caller (admin included) can reassign a row to a different owner via an update. Unlike put,
-// it never falls through to an INSERT, so a non-matching id never creates a row.
+// does not match and no write happens. The models tag user_id noupdate, so no caller (admin included)
+// can reassign a row to a different owner via an update. Unlike put, it never falls through to an
+// INSERT, so a non-matching id never creates a row.
 //
 // When the update matches no row it classifies the failure: if the row exists but is owned by
 // another user it returns rest.ErrPermissionDenied, otherwise rest.ErrNotFound. The write itself is
 // still atomic; the extra lookup happens only on the failure path (count == 0), where no write
 // occurred, so there is no TOCTOU on the update.
 func (r sqlRepository) updateOwned[T any](ctx context.Context, id string, m *T, colsToUpdate ...string) error {
-	upd := Update(r.tableName).Model(m, colsToUpdate...).Set("id", id).
-		Remove("user_id"). // ownership is immutable on update
-		Where(r.ownedRow(ctx, id, ownerOrAdmin))
+	upd := Update(r.tableName).Model(m, colsToUpdate...).Set("id", id).Where(r.ownedRow(ctx, id, ownerOrAdmin))
 	return r.runRowWrite(ctx, id, upd)
 }
 

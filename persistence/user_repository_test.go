@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
@@ -75,6 +76,22 @@ var _ = Describe("UserRepository", func() {
 			actual, err := repo.FindByUsernameWithPassword(ctx, "admin")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(actual.Password).To(Equal("newpass"))
+		})
+		It("keeps created_at when it updates an existing user", func() {
+			u := model.User{ID: id.NewRandom(), UserName: "created-at-user", Name: "Before", NewPassword: "pass"}
+			Expect(repo.Put(ctx, &u)).To(Succeed())
+			DeferCleanup(func() { _, _ = sqlb.Delete("user").Where(sqlb.Eq{"id": u.ID}).Exec(ctx, testDB()) })
+			original := time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+			_, err := sqlb.Update("user").Set("created_at", original).Where(sqlb.Eq{"id": u.ID}).Exec(ctx, testDB())
+			Expect(err).ToNot(HaveOccurred())
+
+			u.Name, u.NewPassword, u.CreatedAt = "After", "", time.Now()
+			Expect(repo.Put(ctx, &u)).To(Succeed())
+
+			actual, err := repo.Get(ctx, u.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(actual.Name).To(Equal("After"))
+			Expect(actual.CreatedAt).To(BeTemporally("~", original, time.Second))
 		})
 		It("never logs the stored password, on insert or update, but still logs the user name", func() {
 			logs := captureTraceLogs()

@@ -12,7 +12,7 @@ import (
 
 type Share struct {
 	ID            string     `db:"id" json:"id,omitempty"`
-	UserID        string     `db:"user_id" json:"userId,omitempty"`
+	UserID        string     `db:"user_id,noupdate" json:"userId,omitempty"`
 	Username      string     `db:",readonly" json:"username,omitempty"`
 	Description   string     `db:"description" json:"description,omitempty"`
 	Downloadable  bool       `db:"downloadable" json:"downloadable"`
