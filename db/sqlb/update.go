@@ -56,14 +56,11 @@ func setColumn(sets []setClause, n int, column SQL, value any) []setClause {
 // is not empty, only the columns it names are set, each given as a column or a Go field name.
 func (b UpdateBuilder) Model[T any](rec *T, cols ...string) UpdateBuilder {
 	values, si, err := columnValues(rec)
-	if err == nil {
-		values, err = si.updateValues(values, cols)
-	}
 	if err != nil {
 		b.err = cmp.Or(b.err, err)
 		return b
 	}
-	return b.SetMap(values)
+	return b.SetMap(si.updateValues(values, cols))
 }
 
 // Remove drops the Sets of columns.

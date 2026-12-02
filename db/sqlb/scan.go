@@ -67,7 +67,6 @@ func (fi *fieldInfo) field(v reflect.Value) reflect.Value {
 }
 
 type structInfo struct {
-	typ      reflect.Type
 	byColumn map[string]*fieldInfo // fields read from each column
 	writes   map[string]*fieldInfo // fields written to each column
 	byName   map[string]*fieldInfo // fields by lower-cased Go name
@@ -89,7 +88,7 @@ func structInfoFor(t reflect.Type) *structInfo {
 	if si, ok := structInfos.Load(t); ok {
 		return si.(*structInfo)
 	}
-	si := &structInfo{typ: t, byColumn: map[string]*fieldInfo{}, writes: map[string]*fieldInfo{},
+	si := &structInfo{byColumn: map[string]*fieldInfo{}, writes: map[string]*fieldInfo{},
 		byName: map[string]*fieldInfo{}, noUpdate: map[SQL]bool{}}
 	if t.Kind() == reflect.Struct {
 		byName := map[string]*fieldInfo{}

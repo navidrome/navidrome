@@ -98,9 +98,9 @@ var _ = Describe("Model", func() {
 			Expect(sql).To(Equal("UPDATE t SET name = ?"))
 		})
 
-		It("returns an error from ToSQL for a name that is not a column or field", func() {
-			_, _, err := sqlb.Update("t").Model(rec, "name", "nope").ToSQL()
-			Expect(err).To(MatchError(ContainSubstring(`"nope"`)))
+		It("skips a name that is not a column or field", func() {
+			sql, _ := render(sqlb.Update("t").Model(rec, "name", "nope"))
+			Expect(sql).To(Equal("UPDATE t SET name = ?"))
 		})
 
 		It("replaces a Set of the same column in place and removes Sets", func() {

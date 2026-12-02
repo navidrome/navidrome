@@ -1,7 +1,6 @@
 package sqlb
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"time"
@@ -44,43 +43,38 @@ func columnValues[T any](rec *T) (map[SQL]any, *structInfo, error) {
 }
 
 // updateValues keeps the values an UPDATE may write: all but the noupdate columns, and only those named
-// in cols when it is not empty.
-func (si *structInfo) updateValues(values map[SQL]any, cols []string) (map[SQL]any, error) {
+// in cols when it is not empty. Names it cannot resolve are skipped, as REST updates pass client keys.
+func (si *structInfo) updateValues(values map[SQL]any, cols []string) map[SQL]any {
 	if len(cols) == 0 {
 		for col := range si.noUpdate {
 			delete(values, col)
 		}
-		return values, nil
+		return values
 	}
 	out := make(map[SQL]any, len(cols))
 	for _, name := range cols {
-		col, ok := si.resolve(name, values)
-		if !ok {
-			return nil, fmt.Errorf("sqlb: %q is not a column or field of %s", name, si.typ)
-		}
+		col := si.resolve(name, values)
 		if v, written := values[col]; written && !si.noUpdate[col] {
 			out[col] = v
 		}
 	}
-	return out, nil
+	return out
 }
 
-// resolve finds the column for name, a column or a Go field name in any case. A readonly field resolves
-// to "", as it is a known name with nothing to write.
-func (si *structInfo) resolve(name string, values map[SQL]any) (SQL, bool) {
+// resolve finds the written column for name, a column or a Go field name in any case, or "" if none.
+func (si *structInfo) resolve(name string, values map[SQL]any) SQL {
 	if fi, ok := si.writes[name]; ok {
-		return fi.column, true
+		return fi.column
 	}
 	if col, err := Ident(name); err == nil {
 		if _, ok := values[col]; ok {
-			return col, true
+			return col
 		}
 	}
 	if fi, ok := si.byName[strings.ToLower(name)]; ok {
-		return fi.column, true
+		return fi.column
 	}
-	_, ok := si.byColumn[name]
-	return "", ok
+	return ""
 }
 
 // ColumnsOf returns the columns of T that are both read and written.
