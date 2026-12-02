@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"reflect"
+	"strings"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
@@ -610,6 +612,22 @@ var _ = Describe("PlayerRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(stored.Name).To(Equal("renamed-by-owner"))
 			Expect(stored.UserId).To(Equal(regularUser.ID))
+		})
+
+		It("accepts every field of the player's JSON as an update column, as the web UI sends them all", func() {
+			update := regularPlayer
+			update.Name = "renamed-with-all-fields"
+			var fields []string
+			for f := range reflect.TypeFor[model.Player]().Fields() {
+				name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+				fields = append(fields, name)
+			}
+
+			Expect(regularRepo.Update(regularCtx, regularPlayer.ID, update, fields...)).To(Succeed())
+
+			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.Name).To(Equal("renamed-with-all-fields"))
 		})
 
 		It("returns not found when updating a nonexistent player", func() {

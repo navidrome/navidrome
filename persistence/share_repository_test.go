@@ -438,6 +438,26 @@ var _ = Describe("ShareRepository", func() {
 		})
 
 		Describe("Update", func() {
+			It("keeps CreatedAt when updating every column", func() {
+				original := time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+				insertShare("created-at-share", ownerUser.ID)
+				_, err := sqlb.Update("share").Set("created_at", original).Where(sqlb.Eq{"id": "created-at-share"}).Exec(ctx, testDB())
+				Expect(err).ToNot(HaveOccurred())
+
+				err = repo.Update(ctx, "created-at-share", model.Share{Description: "All columns", CreatedAt: time.Now(),
+					ResourceType: "media_file", ResourceIDs: "1001"})
+				Expect(err).ToNot(HaveOccurred())
+
+				saved, err := sqlb.Select("description", "created_at").From("share").Where(sqlb.Eq{"id": "created-at-share"}).
+					One[struct {
+					Description string
+					CreatedAt   time.Time
+				}](ctx, testDB())
+				Expect(err).ToNot(HaveOccurred())
+				Expect(saved.Description).To(Equal("All columns"))
+				Expect(saved.CreatedAt).To(BeTemporally("~", original, time.Second))
+			})
+
 			It("allows a non-admin user to update their own share", func() {
 				insertShare("own-share-upd", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)

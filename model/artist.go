@@ -42,7 +42,7 @@ type Artist struct {
 
 	UploadedImage string `db:"uploaded_image" json:"uploadedImage,omitempty"`
 
-	CreatedAt *time.Time `db:"created_at" json:"createdAt,omitempty"`
+	CreatedAt *time.Time `db:"created_at,noupdate" json:"createdAt,omitempty"`
 	UpdatedAt *time.Time `db:"updated_at" json:"updatedAt,omitempty"`
 }
 

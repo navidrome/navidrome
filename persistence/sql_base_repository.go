@@ -470,13 +470,10 @@ func (r sqlRepository) requireRow(ctx context.Context, id string) error {
 // still atomic; the extra lookup happens only on the failure path (count == 0), where no write
 // occurred, so there is no TOCTOU on the update.
 func (r sqlRepository) updateOwned[T any](ctx context.Context, id string, m *T, colsToUpdate ...string) error {
-	values, err := ColumnValues(m)
-	if err != nil {
-		return fmt.Errorf("error preparing values to write to DB: %w", err)
-	}
-	updateValues := filterUpdateValues(values, id, colsToUpdate...)
-	delete(updateValues, "user_id") // ownership is immutable on update
-	return r.updateOwnedRow(ctx, id, ownerOrAdmin, updateValues)
+	upd := Update(r.tableName).Model(m, colsToUpdate...).Set("id", id).
+		Remove("user_id"). // ownership is immutable on update
+		Where(r.ownedRow(ctx, id, ownerOrAdmin))
+	return r.runRowWrite(ctx, id, upd)
 }
 
 // updateOwnedRow sets values on the row rowID if the logged-in user may write it under access.
@@ -551,41 +548,10 @@ func (r sqlRepository) putByMatch[T any](ctx context.Context, filter Sqlizer, id
 	return r.put(ctx, existing, m, colsToUpdate...)
 }
 
-// selectUpdateColumns keeps only the requested colsToUpdate (or all columns when none are
-// specified), dropping columns that must never be overwritten on update (created_at, birth_time).
-func selectUpdateColumns(values map[SQL]any, colsToUpdate ...string) map[SQL]any {
-	updateValues := map[SQL]any{}
-
-	c2upd := slice.ToMap(colsToUpdate, func(s string) (string, struct{}) {
-		return toSnakeCase(s), struct{}{}
-	})
-	for k, v := range values {
-		if _, found := c2upd[string(k)]; len(c2upd) == 0 || found {
-			updateValues[k] = v
-		}
-	}
-
-	delete(updateValues, "created_at")
-	// To avoid updating the media_file and album birth_time on each scan. Not the best solution, but it works for now
-	// TODO move to each repository when each repo has its own upsert method
-	delete(updateValues, "birth_time")
-	return updateValues
-}
-
-func filterUpdateValues(values map[SQL]any, id string, colsToUpdate ...string) map[SQL]any {
-	updateValues := selectUpdateColumns(values, colsToUpdate...)
-	updateValues["id"] = id
-	return updateValues
-}
-
 func (r sqlRepository) put[T any](ctx context.Context, id string, m *T, colsToUpdate ...string) (newId string, err error) {
-	values, err := ColumnValues(m)
-	if err != nil {
-		return "", fmt.Errorf("error preparing values to write to DB: %w", err)
-	}
 	// If there's an ID, try to update first
 	if id != "" {
-		update := Update(r.tableName).Where(Eq{"id": id}).SetMap(filterUpdateValues(values, id, colsToUpdate...))
+		update := Update(r.tableName).Model(m, colsToUpdate...).Set("id", id).Where(Eq{"id": id})
 		count, err := r.executeSQL(ctx, update)
 		if err != nil {
 			return "", err
@@ -595,11 +561,11 @@ func (r sqlRepository) put[T any](ctx context.Context, id string, m *T, colsToUp
 		}
 	}
 	// If it does not have an ID OR the ID was not found (when it is a new record with predefined id)
+	insert := Insert(r.tableName).Model(m)
 	if id == "" {
 		id = id2.NewRandom()
-		values["id"] = id
+		insert = insert.Set("id", id)
 	}
-	insert := Insert(r.tableName).SetMap(values)
 	_, err = r.executeSQL(ctx, insert)
 	return id, err
 }

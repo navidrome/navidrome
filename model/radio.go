@@ -16,7 +16,7 @@ type Radio struct {
 	Name          string    `db:"name" json:"name"`
 	HomePageUrl   string    `db:"home_page_url" json:"homePageUrl"`
 	UploadedImage string    `db:"uploaded_image" json:"uploadedImage,omitempty"`
-	CreatedAt     time.Time `db:"created_at" json:"createdAt"`
+	CreatedAt     time.Time `db:"created_at,noupdate" json:"createdAt"`
 	UpdatedAt     time.Time `db:"updated_at" json:"updatedAt"`
 }
 

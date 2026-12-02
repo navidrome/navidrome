@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
@@ -260,6 +261,23 @@ var _ = Describe("PlaylistRepository", func() {
 	})
 
 	Describe("Put", func() {
+		It("keeps CreatedAt when updating an existing playlist", func() {
+			pls := model.Playlist{Name: "Created At", OwnerID: "userid"}
+			Expect(repo.Put(ctx, &pls)).To(Succeed())
+			DeferCleanup(func() { Expect(repo.Delete(ctx, pls.ID)).To(Succeed()) })
+			created, err := repo.Get(ctx, pls.ID)
+			Expect(err).ToNot(HaveOccurred())
+
+			pls.CreatedAt = time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+			pls.Name = "Created At (renamed)"
+			Expect(repo.Put(ctx, &pls)).To(Succeed())
+
+			saved, err := repo.Get(ctx, pls.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.Name).To(Equal("Created At (renamed)"))
+			Expect(saved.CreatedAt).To(BeTemporally("==", created.CreatedAt))
+		})
+
 		It("does not overwrite counters when saving a smart playlist", func() {
 			pls := model.Playlist{Name: "Smart Counters", OwnerID: "userid", Rules: &criteria.Criteria{
 				Expression: criteria.All{criteria.Contains{"title": "love"}},

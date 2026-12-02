@@ -20,7 +20,7 @@ type Plugin struct {
 	Enabled          bool      `db:"enabled" json:"enabled"`
 	LastError        string    `db:"last_error" json:"lastError,omitempty"`
 	SHA256           string    `db:"sha256" json:"sha256"`
-	CreatedAt        time.Time `db:"created_at" json:"createdAt"`
+	CreatedAt        time.Time `db:"created_at,noupdate" json:"createdAt"`
 	UpdatedAt        time.Time `db:"updated_at" json:"updatedAt"`
 }
 

@@ -66,11 +66,11 @@ type Album struct {
 	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // All imported tags for this album
 	Participants Participants `db:"participants" json:"participants" hash:"ignore"` // All artists that participated in this album
 
-	Missing    bool      `db:"missing" json:"missing"`                      // If all file of the album ar missing
-	ImportedAt time.Time `db:"imported_at" json:"importedAt" hash:"ignore"` // When this album was imported/updated
-	CreatedAt  time.Time `db:"created_at" json:"createdAt" hash:"ignore"`   // Oldest CreatedAt for all songs in this album
-	BirthTime  time.Time `db:"birth_time" json:"birthTime" hash:"ignore"`   // Oldest BirthTime for all songs in this album
-	UpdatedAt  time.Time `db:"updated_at" json:"updatedAt"`                 // Newest UpdatedAt for all songs in this album
+	Missing    bool      `db:"missing" json:"missing"`                             // If all file of the album ar missing
+	ImportedAt time.Time `db:"imported_at" json:"importedAt" hash:"ignore"`        // When this album was imported/updated
+	CreatedAt  time.Time `db:"created_at,noupdate" json:"createdAt" hash:"ignore"` // Oldest CreatedAt for all songs in this album
+	BirthTime  time.Time `db:"birth_time,noupdate" json:"birthTime" hash:"ignore"` // Oldest BirthTime for all songs in this album
+	UpdatedAt  time.Time `db:"updated_at" json:"updatedAt"`                        // Newest UpdatedAt for all songs in this album
 }
 
 // RecentlyAddedAt is the timestamp the "recently added" sort uses, so API clients can reproduce

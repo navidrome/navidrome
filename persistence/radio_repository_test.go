@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/log"
@@ -36,6 +37,24 @@ var _ = Describe("RadioRepository", func() {
 			for i := range testRadios {
 				Expect(repo.Put(ctx, new(testRadios[i]))).To(Succeed())
 			}
+		})
+
+		Describe("Put", func() {
+			It("keeps CreatedAt when updating an existing radio", func() {
+				radio := model.Radio{Name: "Created At", StreamUrl: "https://example.com/created.mp3"}
+				Expect(repo.Put(ctx, &radio)).To(Succeed())
+				created, err := repo.Get(ctx, radio.ID)
+				Expect(err).ToNot(HaveOccurred())
+
+				radio.CreatedAt = time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+				radio.Name = "Created At (renamed)"
+				Expect(repo.Put(ctx, &radio)).To(Succeed())
+
+				saved, err := repo.Get(ctx, radio.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(saved.Name).To(Equal("Created At (renamed)"))
+				Expect(saved.CreatedAt).To(BeTemporally("==", created.CreatedAt))
+			})
 		})
 
 		Describe("Count", func() {
