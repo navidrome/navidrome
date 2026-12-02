@@ -84,6 +84,25 @@ var _ = Describe("Runner functions", func() {
 		})
 	})
 
+	Describe("Value", func() {
+		It("returns the first column of the first row", func() {
+			name, err := sqlrun.Value[string](GinkgoT().Context(), db, sqlb.Select("name", "size").From("item").OrderBy("id"))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(name).To(Equal("first"))
+		})
+
+		It("returns sql.ErrNoRows when nothing matches", func() {
+			_, err := sqlrun.Value[string](GinkgoT().Context(), db, sqlb.Select("name").From("item").Where(sqlb.Eq{"id": "z"}))
+			Expect(err).To(MatchError(sql.ErrNoRows))
+		})
+
+		It("scans a NULL into a nullable type", func() {
+			v, err := sqlrun.Value[sql.NullInt32](GinkgoT().Context(), db, sqlb.Select("max(size)").From("item").Where(sqlb.Eq{"id": "z"}))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(v.Valid).To(BeFalse())
+		})
+	})
+
 	Describe("All", func() {
 		It("returns every row, keeping the named slice type", func() {
 			type items []item
