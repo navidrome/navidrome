@@ -97,6 +97,14 @@ func (b SelectBuilder) Offset(offset uint64) SelectBuilder {
 	return b
 }
 
+// CurrentOffset returns the offset set with Offset, or 0.
+func (b SelectBuilder) CurrentOffset() uint64 {
+	if b.offset == nil {
+		return 0
+	}
+	return *b.offset
+}
+
 func (b SelectBuilder) RemoveOffset() SelectBuilder {
 	b.offset = nil
 	return b

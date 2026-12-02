@@ -2,7 +2,9 @@ package persistence
 
 import (
 	"context"
+	"errors"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -19,25 +21,42 @@ var _ = Describe("sqlRepository", func() {
 		r.tableName = "table"
 	})
 
-	Describe("ownedRow", func() {
-		DescribeTable("matches the row, limited to what the logged-in user may write",
-			func(user model.User, access writeAccess, expectedSQL string, expectedArgs ...any) {
-				userCtx := request.WithUser(GinkgoT().Context(), user)
-				sql, args, err := r.ownedRow(userCtx, "row-1", access).ToSQL()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(BeEquivalentTo(expectedSQL))
-				Expect(args).To(Equal(expectedArgs))
-			},
-			Entry("admin, ownerOrAdmin: any row", model.User{ID: "admin", IsAdmin: true}, ownerOrAdmin,
-				"(id = ?)", "row-1"),
-			Entry("regular, ownerOrAdmin: own rows", model.User{ID: "user"}, ownerOrAdmin,
-				"(id = ? AND user_id = ?)", "row-1", "user"),
-			Entry("admin, ownerOnly: own rows", model.User{ID: "admin", IsAdmin: true}, ownerOnly,
-				"(id = ? AND user_id = ?)", "row-1", "admin"),
-			Entry("regular, ownerOnly: own rows", model.User{ID: "user"}, ownerOnly,
-				"(id = ? AND user_id = ?)", "row-1", "user"),
-		)
+	Describe("modelCursor", func() {
+		It("yields the models of the rows", func() {
+			rows := func(yield func(dbAlbum, error) bool) {
+				_ = yield(dbAlbum{Album: &model.Album{ID: "a1"}}, nil) && yield(dbAlbum{Album: &model.Album{ID: "a2"}}, nil)
+			}
+			Expect(collectCursor(modelCursor(rows), nil)).To(Equal([]model.Album{{ID: "a1"}, {ID: "a2"}}))
+		})
+
+		It("reports the query's error when the row has no model", func() {
+			dbErr := errors.New("database is locked")
+			rows := func(yield func(dbAlbum, error) bool) { yield(dbAlbum{}, dbErr) }
+			var gotErr error
+			for _, err := range modelCursor(rows) {
+				gotErr = err
+			}
+			Expect(gotErr).To(MatchError(dbErr))
+			Expect(gotErr).To(MatchError(ContainSubstring("unexpected nil model.Album")))
+		})
 	})
+
+	DescribeTable("optimizePagination",
+		func(sq sqlb.SelectBuilder, expected string) {
+			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 100 })
+			sql, _, err := r.optimizePagination(sq).ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(BeEquivalentTo(expected))
+		},
+		Entry("keeps a query without an offset", sqlb.Select("name").From("table").Limit(10),
+			"SELECT name FROM table LIMIT 10"),
+		Entry("keeps an offset up to the threshold", sqlb.Select("name").From("table").Limit(10).Offset(100),
+			"SELECT name FROM table LIMIT 10 OFFSET 100"),
+		Entry("excludes the skipped rows after the threshold",
+			sqlb.Select("name").From("table").Where(sqlb.Eq{"a": 1}).OrderBy("name").Limit(10).Offset(101),
+			"SELECT name FROM table WHERE a = ? AND table.rowid not in "+
+				"(SELECT table.rowid FROM table WHERE a = ? ORDER BY name LIMIT 101) ORDER BY name LIMIT 10"),
+	)
 
 	Describe("applyOptions", func() {
 		var sq sqlb.SelectBuilder
@@ -87,12 +106,11 @@ var _ = Describe("sqlRepository", func() {
 
 	Describe("sanitizeSort", func() {
 		BeforeEach(func() {
-			r.registerModel[struct {
+			r = newRepository[struct {
 				Field string `db:"field"`
-			}](nil)
-			r.sortMappings = map[string]sqlb.SQL{
-				"sort1": "mappedSort1",
-			}
+			}](nil, "table", tableConfig{
+				sorts: map[string]sqlb.SQL{"sort1": "mappedSort1"},
+			})
 		})
 
 		When("sanitizing sort", func() {

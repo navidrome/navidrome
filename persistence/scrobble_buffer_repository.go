@@ -29,10 +29,7 @@ func (t *dbScrobbleBuffer) PostScan() error {
 }
 
 func NewScrobbleBufferRepository(db DBTX) model.ScrobbleBufferRepository {
-	r := &scrobbleBufferRepository{}
-	r.db = db
-	r.tableName = "scrobble_buffer"
-	return r
+	return &scrobbleBufferRepository{newRepository[model.ScrobbleEntry](db, "scrobble_buffer", tableConfig{})}
 }
 
 func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) ([]string, error) {

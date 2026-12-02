@@ -142,7 +142,7 @@ type DiscID struct {
 
 type Albums []Album
 
-type AlbumCursor iter.Seq2[Album, error]
+type AlbumCursor = iter.Seq2[Album, error]
 
 type AlbumRepository interface {
 	rest.Repository[Album]

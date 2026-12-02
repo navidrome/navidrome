@@ -30,17 +30,15 @@ func (r *scrobbleRepository) baseQuery(ctx context.Context, options ...model.Que
 }
 
 func NewScrobbleRepository(db DBTX) model.ScrobbleRepository {
-	r := &scrobbleRepository{}
-	r.db = db
-	r.tableName = "scrobbles"
-	r.registerModel[model.Scrobble](map[string]filterFunc{
-		"from": fromTs,
-		"to":   toTs,
-	})
-	r.setSortMappings(map[string]SQL{
-		"submission_time": "submission_time",
-	})
-	return r
+	return &scrobbleRepository{newRepository[model.Scrobble](db, "scrobbles", tableConfig{
+		filters: map[string]filterFunc{
+			"from": fromTs,
+			"to":   toTs,
+		},
+		sorts: map[string]SQL{
+			"submission_time": "submission_time",
+		},
+	})}
 }
 
 func (r *scrobbleRepository) RecordScrobble(ctx context.Context, mediaFileID string, submissionTime time.Time) error {

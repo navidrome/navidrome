@@ -15,6 +15,21 @@ import (
 // artworkBatchSize so a page re-chunks into even hydration batches.
 const artworkChunkSize = artworkBatchSize * 3
 
+// cursorByIDs streams what getAll returns, in chunks of the ids getIDs finds for the same options.
+func (r sqlRepository) cursorByIDs[S ~[]T, T any](ctx context.Context, options []model.QueryOptions,
+	getIDs func(context.Context, ...model.QueryOptions) ([]string, error),
+	getAll func(context.Context, ...model.QueryOptions) (S, error),
+) (iter.Seq2[T, error], error) {
+	ids, err := getIDs(ctx, options...)
+	if err != nil {
+		return nil, err
+	}
+	opts := chunkOptions(options)
+	return streamByIDs(ids, func(chunk []string) (S, error) {
+		return getAll(ctx, opts.Where(Eq{r.tableName + ".id": chunk}))
+	}), nil
+}
+
 // streamByIDs yields rows in id chunks through the caller's hydrating fetch. Resolving ids first
 // keeps OFFSET out of the joined query.
 func streamByIDs[S ~[]T, T any](ids []string, fetch func(chunk []string) (S, error)) iter.Seq2[T, error] {
@@ -35,24 +50,15 @@ func streamByIDs[S ~[]T, T any](ids []string, fetch func(chunk []string) (S, err
 	}
 }
 
-// chunkOptions narrows options to a chunk of ids, dropping Max/Offset (the id pre-pass already
-// consumed them) and reusing Sort and the random Seed the pre-pass settled on.
-func chunkOptions(options []model.QueryOptions, idField SQL) func([]string) model.QueryOptions {
-	var base model.QueryOptions
-	if len(options) > 0 {
-		base = model.QueryOptions{
-			Sort: options[0].Sort, Order: options[0].Order, SortOrders: options[0].SortOrders,
-			Seed: options[0].Seed, Filters: options[0].Filters,
-		}
+// chunkOptions returns options for fetching a chunk of ids: without Max/Offset (the id pre-pass
+// already consumed them), but with the Sort and the random Seed the pre-pass settled on.
+func chunkOptions(options []model.QueryOptions) model.QueryOptions {
+	if len(options) == 0 {
+		return model.QueryOptions{}
 	}
-	return func(chunk []string) model.QueryOptions {
-		opts := base
-		opts.Filters = Eq{idField: chunk}
-		if base.Filters != nil {
-			opts.Filters = And{base.Filters, opts.Filters}
-		}
-		return opts
-	}
+	opts := options[0]
+	opts.Max, opts.Offset = 0, 0
+	return opts
 }
 
 // hydrateItemImages returns per-item artwork info in one batched query per kind. On error it logs

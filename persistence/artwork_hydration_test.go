@@ -688,21 +688,14 @@ var _ = Describe("Artwork hydration", func() {
 			base := model.QueryOptions{Sort: "name", Order: "desc", Seed: "s", Max: 10, Offset: 20,
 				Filters: sqlb.Eq{"missing": false}}
 
-			got := chunkOptions([]model.QueryOptions{base}, "album.id")([]string{"al-1", "al-2"})
+			got := chunkOptions([]model.QueryOptions{base})
 
 			Expect(got.Max).To(BeZero())
 			Expect(got.Offset).To(BeZero())
 			Expect(got.Sort).To(Equal("name"))
 			Expect(got.Order).To(Equal("desc"))
 			Expect(got.Seed).To(Equal("s"))
-			Expect(got.Filters).To(Equal(sqlb.And{
-				base.Filters, sqlb.Eq{"album.id": []string{"al-1", "al-2"}},
-			}))
-		})
-
-		It("filters by ids alone when the caller passed no filters", func() {
-			got := chunkOptions(nil, "artist.id")([]string{"ar-1"})
-			Expect(got.Filters).To(Equal(sqlb.Eq{"artist.id": []string{"ar-1"}}))
+			Expect(got.Filters).To(Equal(base.Filters))
 		})
 	})
 

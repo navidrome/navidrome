@@ -9,7 +9,6 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type playlistTrackRepository struct {
@@ -24,6 +23,8 @@ type dbPlaylistTrack struct {
 	*model.PlaylistTrack
 }
 
+func (t dbPlaylistTrack) toModel() *model.PlaylistTrack { return t.PlaylistTrack }
+
 func (t *dbPlaylistTrack) PostScan() error {
 	if err := t.dbMediaFile.PostScan(); err != nil {
 		return err
@@ -33,39 +34,31 @@ func (t *dbPlaylistTrack) PostScan() error {
 	return nil
 }
 
-type dbPlaylistTracks []dbPlaylistTrack
-
-func (t dbPlaylistTracks) toModels() model.PlaylistTracks {
-	return slice.Map(t, func(trk dbPlaylistTrack) model.PlaylistTrack {
-		return *trk.PlaylistTrack
-	})
-}
-
 func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refreshSmartPlaylist bool) model.PlaylistTrackRepository {
-	p := &playlistTrackRepository{}
-	p.playlistRepo = r
-	p.playlistId = playlistId
-	p.db = r.db
-	p.tableName = "playlist_tracks"
-	p.registerModel[model.PlaylistTrack](map[string]filterFunc{
-		"missing":    booleanFilter,
-		"library_id": libraryIdFilter,
-	})
-	p.setSortMappings(
-		map[string]SQL{
-			"id":           "playlist_tracks.id",
-			"artist":       "order_artist_name",
-			"album_artist": "order_album_artist_name",
-			"album":        "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("f.title"),
-			"title":        "order_title",
-			"random":       "random()",
-			// To make sure these fields will be whitelisted
-			"duration": "duration",
-			"year":     "year",
-			"bpm":      "bpm",
-			"channels": "channels",
-		},
-		"f") // TODO I don't like this solution, but I won't change it now as it's not the focus of BFR.
+	p := &playlistTrackRepository{
+		sqlRepository: newRepository[model.PlaylistTrack](r.db, "playlist_tracks", tableConfig{
+			filters: map[string]filterFunc{
+				"missing":    booleanFilter,
+				"library_id": libraryIdFilter,
+			},
+			sorts: map[string]SQL{
+				"id":           "playlist_tracks.id",
+				"artist":       "order_artist_name",
+				"album_artist": "order_album_artist_name",
+				"album":        "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("f.title"),
+				"title":        "order_title",
+				"random":       "random()",
+				// To make sure these fields will be whitelisted
+				"duration": "duration",
+				"year":     "year",
+				"bpm":      "bpm",
+				"channels": "channels",
+			},
+			sortTable: "f",
+		}),
+		playlistId:   playlistId,
+		playlistRepo: r,
+	}
 
 	pls, err := r.Get(ctx, playlistId)
 	if err != nil {
@@ -115,8 +108,7 @@ func (r *playlistTrackRepository) Read(ctx context.Context, id string) (*model.P
 		Join("media_file f on f.id = media_file_id").
 		Where(And{Eq{"playlist_id": r.playlistId}, Eq{"playlist_tracks.id": id}})
 	sel = r.applyLibraryFilter(ctx, sel, "f")
-	trk, err := r.queryOne[dbPlaylistTrack](ctx, sel)
-	return trk.PlaylistTrack, err
+	return r.queryModel[dbPlaylistTrack](ctx, sel)
 }
 
 func (r *playlistTrackRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.PlaylistTracks, error) {
@@ -129,16 +121,13 @@ func (r *playlistTrackRepository) GetAll(ctx context.Context, options ...model.Q
 
 func (r *playlistTrackRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistTrackCursor, error) {
 	sel := r.playlistRepo.tracksQuery(ctx, r.newSelect(ctx, options...), r.playlistId)
-	cursor, err := r.queryWithStableResults[dbPlaylistTrack](ctx, sel)
+	tracks, err := r.queryCursor[dbPlaylistTrack](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
-	tracks := wrapCursor(cursor, func(t dbPlaylistTrack) *model.PlaylistTrack {
-		return t.PlaylistTrack
-	})
-	return model.PlaylistTrackCursor(hydrateCursor(tracks, func(batch []model.PlaylistTrack) {
+	return hydrateCursor(tracks, func(batch []model.PlaylistTrack) {
 		hydratePlaylistTrackArtwork(ctx, r.db, batch)
-	})), nil
+	}), nil
 }
 
 // GetMediaFileIDs returns the tracks' song ids, for callers that need every id but no track data.
@@ -234,7 +223,7 @@ func (r *playlistTrackRepository) AddAlbums(ctx context.Context, albumIds []stri
 func (r *playlistTrackRepository) AddArtists(ctx context.Context, artistIds []string) (int, error) {
 	// Match by album-artist participation, not the deprecated album_artist_id
 	// column, which only holds the first album artist.
-	return r.addMediaFileIds(ctx, ParticipantIDFilter("media_file", artistIds, model.RoleAlbumArtist))
+	return r.addMediaFileIds(ctx, SongFilters.ByArtistIDs(artistIds, model.RoleAlbumArtist))
 }
 
 func (r *playlistTrackRepository) AddDiscs(ctx context.Context, discs []model.DiscID) (int, error) {

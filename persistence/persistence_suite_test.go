@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"iter"
 	"os"
 	"path/filepath"
 	"testing"
@@ -334,9 +335,7 @@ func storedRows(playlistID string) []string {
 	return rows
 }
 
-// collectCursor takes the cursor's underlying func type so the named cursor types
-// (model.AlbumCursor, ...) infer T.
-func collectCursor[T any](cursor func(func(T, error) bool), err error) []T {
+func collectCursor[T any](cursor iter.Seq2[T, error], err error) []T {
 	GinkgoHelper()
 	Expect(err).ToNot(HaveOccurred())
 	var out []T

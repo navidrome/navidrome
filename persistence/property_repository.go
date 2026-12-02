@@ -13,10 +13,7 @@ type propertyRepository struct {
 }
 
 func NewPropertyRepository(db DBTX) model.PropertyRepository {
-	r := &propertyRepository{}
-	r.db = db
-	r.tableName = "property"
-	return r
+	return &propertyRepository{newRepository[struct{}](db, "property", tableConfig{})}
 }
 
 func (r propertyRepository) Put(ctx context.Context, id string, value string) error {

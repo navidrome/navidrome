@@ -83,7 +83,7 @@ type ArtistIndex struct {
 }
 type ArtistIndexes []ArtistIndex
 
-type ArtistCursor iter.Seq2[Artist, error]
+type ArtistCursor = iter.Seq2[Artist, error]
 
 type ArtistRepository interface {
 	rest.Repository[Artist]

@@ -15,17 +15,16 @@ import (
 
 type shareRepository struct {
 	sqlRepository
+	ownership
 }
 
 func NewShareRepository(db DBTX) model.ShareRepository {
-	r := &shareRepository{}
-	r.db = db
-	r.tableName = "share"
-	r.registerModel[model.Share](nil)
-	r.setSortMappings(map[string]SQL{
-		"username": "username",
+	r := newRepository[model.Share](db, "share", tableConfig{
+		sorts: map[string]SQL{
+			"username": "username",
+		},
 	})
-	return r
+	return &shareRepository{r, ownership{r}}
 }
 
 func (r *shareRepository) Delete(ctx context.Context, ids ...string) error {
@@ -85,12 +84,12 @@ func (r *shareRepository) loadMedia(ctx context.Context, share *model.Share) err
 		// Match by album-artist participation, not the deprecated album_artist_id
 		// column (first album artist only), so co-album-artists are included too.
 		albumRepo := NewAlbumRepository(r.db)
-		share.Albums, err = albumRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(ParticipantIDFilter("album", ids, model.RoleAlbumArtist)), Sort: "artist"})
+		share.Albums, err = albumRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(AlbumFilters.ByArtistIDs(ids, model.RoleAlbumArtist)), Sort: "artist"})
 		if err != nil {
 			return err
 		}
 		mfRepo := NewMediaFileRepository(r.db)
-		share.Tracks, err = mfRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(ParticipantIDFilter("media_file", ids, model.RoleAlbumArtist)), Sort: "artist"})
+		share.Tracks, err = mfRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(SongFilters.ByArtistIDs(ids, model.RoleAlbumArtist)), Sort: "artist"})
 		return err
 	case "album":
 		albumRepo := NewAlbumRepository(r.db)

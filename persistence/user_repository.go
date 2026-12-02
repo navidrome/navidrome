@@ -20,7 +20,6 @@ import (
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils"
-	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type userRepository struct {
@@ -32,6 +31,8 @@ type dbUser struct {
 	LibrariesJSON string `db:",readonly" json:"-"`
 }
 
+func (u dbUser) toModel() *model.User { return u.User }
+
 func (u *dbUser) PostScan() error {
 	if u.LibrariesJSON != "" {
 		if err := json.Unmarshal([]byte(u.LibrariesJSON), &u.Libraries); err != nil {
@@ -41,26 +42,19 @@ func (u *dbUser) PostScan() error {
 	return nil
 }
 
-type dbUsers []dbUser
-
-func (us dbUsers) toModels() model.Users {
-	return slice.Map(us, func(u dbUser) model.User { return *u.User })
-}
-
 var (
 	once   sync.Once
 	encKey []byte
 )
 
 func NewUserRepository(db DBTX) model.UserRepository {
-	r := &userRepository{}
-	r.db = db
-	r.tableName = "user"
-	r.registerModel[model.User](map[string]filterFunc{
-		"id":       idFilter(r.tableName),
-		"password": invalidFilter,
-		"name":     startsWithFilter(r.tableName + ".name"),
-	})
+	r := &userRepository{newRepository[model.User](db, "user", tableConfig{
+		filters: map[string]filterFunc{
+			"id":       idFilter("user"),
+			"password": invalidFilter,
+			"name":     startsWithFilter("user.name"),
+		},
+	})}
 	once.Do(func() {
 		_ = r.initPasswordEncryptionKey(context.Background())
 	})
@@ -94,20 +88,12 @@ func (r *userRepository) CountAll(ctx context.Context, qo ...model.QueryOptions)
 
 func (r *userRepository) Get(ctx context.Context, id string) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx).Where(Eq{"user.id": id})
-	res, err := r.queryOne[dbUser](ctx, sel)
-	if err != nil {
-		return nil, err
-	}
-	return res.User, nil
+	return r.queryModel[dbUser](ctx, sel)
 }
 
 func (r *userRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Users, error) {
 	sel := r.selectUserWithLibraries(ctx, options...)
-	res, err := r.queryAll[dbUsers](ctx, sel)
-	if err != nil {
-		return nil, err
-	}
-	return res.toModels(), nil
+	return r.queryModels[dbUser](ctx, sel)
 }
 
 func (r *userRepository) Put(ctx context.Context, u *model.User) error {
@@ -180,20 +166,12 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 
 func (r *userRepository) FindFirstAdmin(ctx context.Context) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx, model.QueryOptions{Sort: "updated_at", Max: 1}).Where(Eq{"user.is_admin": true})
-	usr, err := r.queryOne[dbUser](ctx, sel)
-	if err != nil {
-		return nil, err
-	}
-	return usr.User, nil
+	return r.queryModel[dbUser](ctx, sel)
 }
 
 func (r *userRepository) FindByUsername(ctx context.Context, username string) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx).Where(Expr("user.user_name = ? COLLATE NOCASE", username))
-	usr, err := r.queryOne[dbUser](ctx, sel)
-	if err != nil {
-		return nil, err
-	}
-	return usr.User, nil
+	return r.queryModel[dbUser](ctx, sel)
 }
 
 func (r *userRepository) FindByUsernameWithPassword(ctx context.Context, username string) (*model.User, error) {
