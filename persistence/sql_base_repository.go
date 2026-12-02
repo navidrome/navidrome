@@ -462,8 +462,8 @@ func (r sqlRepository) requireRow(ctx context.Context, id string) error {
 // repositories whose table has a user_id column. Non-admins can only update rows they own: the
 // ownership predicate is part of the UPDATE's WHERE clause, so a row owned by another user simply
 // does not match and no write happens. The models tag user_id noupdate, so no caller (admin included)
-// can reassign a row to a different owner via an update. Unlike put,
-// it never falls through to an INSERT, so a non-matching id never creates a row.
+// can reassign a row to a different owner via an update. Unlike put, it never falls through to an
+// INSERT, so a non-matching id never creates a row.
 //
 // When the update matches no row it classifies the failure: if the row exists but is owned by
 // another user it returns rest.ErrPermissionDenied, otherwise rest.ErrNotFound. The write itself is
