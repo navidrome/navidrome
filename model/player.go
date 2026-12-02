@@ -13,7 +13,7 @@ type Player struct {
 	ID              string    `db:"id" json:"id"`
 	Name            string    `db:"name" json:"name"`
 	UserAgent       string    `db:"user_agent" json:"userAgent"`
-	UserId          string    `db:"user_id" json:"userId"`
+	UserId          string    `db:"user_id,noupdate" json:"userId"`
 	Client          string    `db:"client" json:"client"`
 	IP              string    `db:"ip" json:"ip"`
 	LastSeen        time.Time `db:"last_seen" json:"lastSeen"`

@@ -601,6 +601,18 @@ var _ = Describe("PlayerRepository", func() {
 			Expect(stored.UserId).To(Equal(regularUser.ID))
 		})
 
+		It("does not let Put move an existing player to another user", func() {
+			moved := regularPlayer
+			moved.UserId = adminUser.ID
+			moved.Name = "renamed-by-put"
+			Expect(adminRepo.Put(ctx, &moved)).To(Succeed())
+
+			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.Name).To(Equal("renamed-by-put"))
+			Expect(stored.UserId).To(Equal(regularUser.ID))
+		})
+
 		It("lets the owner update their own player", func() {
 			update := regularPlayer
 			update.Name = "renamed-by-owner"
