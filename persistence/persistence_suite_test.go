@@ -179,20 +179,20 @@ func p(path string) string {
 // specs can assert that a query filters by library. Cleans itself up after the spec.
 func restrictedFixture(name string) (context.Context, model.Library, model.User) {
 	adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-	db := testDB()
+	ds := newSQLStore(testDB())
 
 	lib := model.Library{Name: name + " Library", Path: "/" + name}
-	lr := newSQLStore(db).Library()
+	lr := ds.Library()
 	Expect(lr.Put(adminCtx, &lib)).To(Succeed())
 
 	user := createUserWithLibraries(name+"-restricted", []int{1})
-	ur := newSQLStore(db).User()
+	ur := ds.User()
 	Expect(ur.Put(adminCtx, &user)).To(Succeed())
 	Expect(ur.SetUserLibraries(adminCtx, user.ID, []int{1})).To(Succeed())
 
 	DeferCleanup(func() {
-		_ = newSQLStore(db).User().Delete(adminCtx, user.ID)
-		_ = newSQLStore(db).Library().(*libraryRepository).delete(adminCtx, sqlb.Eq{"id": lib.ID})
+		_ = ur.Delete(adminCtx, user.ID)
+		_ = lr.(*libraryRepository).delete(adminCtx, sqlb.Eq{"id": lib.ID})
 	})
 	return adminCtx, lib, user
 }
@@ -207,23 +207,23 @@ func quoteUserCtx(ctx context.Context) context.Context {
 }
 
 var _ = BeforeSuite(func() {
-	conn := testDB()
+	ds := newSQLStore(testDB())
 	ctx := log.NewContext(GinkgoT().Context())
 	ctx = request.WithUser(ctx, adminUser)
 
-	ur := newSQLStore(conn).User()
+	ur := ds.User()
 	for i := range testUsers {
 		Expect(ur.Put(ctx, &testUsers[i])).To(Succeed())
 		Expect(ur.SetUserLibraries(ctx, testUsers[i].ID, []int{1})).To(Succeed())
 	}
 
-	alr := newSQLStore(conn).Album().(*albumRepository)
+	alr := ds.Album().(*albumRepository)
 	for i := range testAlbums {
 		Expect(alr.Put(ctx, new(testAlbums[i]))).To(Succeed())
 	}
 
-	arr := newSQLStore(conn).Artist()
-	lr := newSQLStore(conn).Library()
+	arr := ds.Artist()
+	lr := ds.Library()
 	for i := range testArtists {
 		Expect(arr.Put(ctx, new(testArtists[i]))).To(Succeed())
 		Expect(lr.AddArtist(ctx, 1, testArtists[i].ID)).To(Succeed())
@@ -248,12 +248,12 @@ var _ = BeforeSuite(func() {
 		Expect(err).ToNot(HaveOccurred())
 	}
 
-	mr := newSQLStore(conn).MediaFile()
+	mr := ds.MediaFile()
 	for i := range testSongs {
 		Expect(mr.Put(ctx, &testSongs[i])).To(Succeed())
 	}
 
-	rar := newSQLStore(conn).Radio()
+	rar := ds.Radio()
 	for i := range testRadios {
 		Expect(rar.Put(ctx, new(testRadios[i]))).To(Succeed())
 	}
@@ -271,7 +271,7 @@ var _ = BeforeSuite(func() {
 	plsCool.AddMediaFilesByID([]string{"1004"})
 	testPlaylists = []*model.Playlist{&plsBest, &plsCool}
 
-	pr := newSQLStore(conn).Playlist()
+	pr := ds.Playlist()
 	for i := range testPlaylists {
 		Expect(pr.Put(ctx, testPlaylists[i])).To(Succeed())
 	}
@@ -300,7 +300,7 @@ var _ = BeforeSuite(func() {
 	songComeTogether.StarredAt = mf.StarredAt
 	testSongs[1] = songComeTogether
 
-	scrobbleRepo := newSQLStore(conn).Scrobble().(*scrobbleRepository)
+	scrobbleRepo := ds.Scrobble().(*scrobbleRepository)
 	for _, s := range scrobbles {
 		_, err := scrobbleRepo.executeSQL(ctx, sqlb.Insert("scrobbles").SetMap(map[sqlb.SQL]any{
 			"media_file_id":   s.MediaFileID,

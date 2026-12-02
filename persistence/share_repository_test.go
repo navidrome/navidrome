@@ -145,24 +145,26 @@ var _ = Describe("ShareRepository", func() {
 		BeforeEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 
+			ds := newSQLStore(testDB())
+
 			// A second library the owner has no access to, plus a track in it
-			lr := newSQLStore(testDB()).Library()
+			lr := ds.Library()
 			otherLib = model.Library{ID: 0, Name: "Share Other Library", Path: "/share/other/lib"}
 			Expect(lr.Put(adminCtx, &otherLib)).To(Succeed())
-			mr := newSQLStore(testDB()).MediaFile()
+			mr := ds.MediaFile()
 			Expect(mr.Put(adminCtx, &model.MediaFile{ID: "share-other", LibraryID: otherLib.ID, Path: "s/other.mp3", Title: "ShareOther"})).To(Succeed())
 			Expect(mr.Put(adminCtx, &model.MediaFile{ID: "share-ok", LibraryID: 1, Path: "s/ok.mp3", Title: "ShareOK"})).To(Succeed())
 
 			// Non-admin owner with access to library 1 only
 			owner = createUserWithLibraries("share-owner", []int{1})
-			ur := newSQLStore(testDB()).User()
+			ur := ds.User()
 			Expect(ur.Put(adminCtx, &owner)).To(Succeed())
 			Expect(ur.SetUserLibraries(adminCtx, owner.ID, []int{1})).To(Succeed())
 
 			// Owner-owned playlist containing tracks from both libraries
 			plsID = "share-scope-pls"
 			ownerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), owner)
-			pr := newSQLStore(testDB()).Playlist()
+			pr := ds.Playlist()
 			pls := &model.Playlist{ID: plsID, Name: "Scope Test", OwnerID: owner.ID}
 			pls.AddMediaFiles(model.MediaFiles{{ID: "share-ok"}, {ID: "share-other"}})
 			Expect(pr.Put(ownerCtx, pls)).To(Succeed())
@@ -186,14 +188,15 @@ var _ = Describe("ShareRepository", func() {
 		AfterEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 			b := testDB()
+			ds := newSQLStore(b)
 			_, _ = sqlb.Expr(`DELETE FROM share WHERE id = 'share-scope'`).Exec(ctx, b)
-			pr := newSQLStore(b).Playlist()
+			pr := ds.Playlist()
 			_ = pr.Delete(adminCtx, plsID)
-			mr := newSQLStore(b).MediaFile().(*mediaFileRepository)
+			mr := ds.MediaFile().(*mediaFileRepository)
 			_, _ = mr.executeSQL(adminCtx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": []string{"share-other", "share-ok"}}))
-			lr := newSQLStore(b).Library().(*libraryRepository)
+			lr := ds.Library().(*libraryRepository)
 			_ = lr.delete(adminCtx, sqlb.Eq{"id": otherLib.ID})
-			_ = newSQLStore(b).User().Delete(adminCtx, owner.ID)
+			_ = ds.User().Delete(adminCtx, owner.ID)
 		})
 
 		It("excludes tracks the owner cannot access from the shared playlist", func() {
@@ -252,13 +255,14 @@ var _ = Describe("ShareRepository", func() {
 		BeforeEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 			b := testDB()
+			ds := newSQLStore(b)
 
 			// A second library the owner has no access to
-			lr := newSQLStore(b).Library()
+			lr := ds.Library()
 			otherLib = model.Library{ID: 0, Name: "Artist Share Other Library", Path: "/share/artist/other"}
 			Expect(lr.Put(adminCtx, &otherLib)).To(Succeed())
 
-			ar := newSQLStore(b).Artist()
+			ar := ds.Artist()
 			Expect(createArtistWithLibrary(adminCtx, ar, &model.Artist{ID: primaryID, Name: "AA Primary", OrderArtistName: "aa primary"}, 1)).To(Succeed())
 			Expect(createArtistWithLibrary(adminCtx, ar, &model.Artist{ID: secondaryID, Name: "AA Secondary", OrderArtistName: "aa secondary"}, 1)).To(Succeed())
 
@@ -268,17 +272,17 @@ var _ = Describe("ShareRepository", func() {
 				{ID: primaryID, Name: "AA Primary"},
 				{ID: secondaryID, Name: "AA Secondary"},
 			}}
-			alr := newSQLStore(b).Album()
+			alr := ds.Album()
 			Expect(alr.Put(ctx, &model.Album{ID: "art-album-ok", LibraryID: 1, Name: "Art Album OK", AlbumArtistID: primaryID, AlbumArtist: "AA Primary", Participants: aaParticipants})).To(Succeed())
 			Expect(alr.Put(ctx, &model.Album{ID: "art-album-other", LibraryID: otherLib.ID, Name: "Art Album Other", AlbumArtistID: primaryID, AlbumArtist: "AA Primary", Participants: aaParticipants})).To(Succeed())
 
-			mr := newSQLStore(b).MediaFile()
+			mr := ds.MediaFile()
 			Expect(mr.Put(adminCtx, &model.MediaFile{ID: "art-ok", LibraryID: 1, AlbumID: "art-album-ok", Path: "a/ok.mp3", Title: "ArtOK", AlbumArtistID: primaryID, Participants: aaParticipants})).To(Succeed())
 			Expect(mr.Put(adminCtx, &model.MediaFile{ID: "art-other", LibraryID: otherLib.ID, AlbumID: "art-album-other", Path: "a/other.mp3", Title: "ArtOther", AlbumArtistID: primaryID, Participants: aaParticipants})).To(Succeed())
 
 			// Non-admin owner with access to library 1 only
 			owner = createUserWithLibraries("artist-share-owner", []int{1})
-			ur := newSQLStore(b).User()
+			ur := ds.User()
 			Expect(ur.Put(adminCtx, &owner)).To(Succeed())
 			Expect(ur.SetUserLibraries(adminCtx, owner.ID, []int{1})).To(Succeed())
 
@@ -306,16 +310,17 @@ var _ = Describe("ShareRepository", func() {
 		AfterEach(func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 			b := testDB()
+			ds := newSQLStore(b)
 			_, _ = sqlb.Expr(`DELETE FROM share WHERE id IN ('art-share', 'art-album-share', 'art-mf-share')`).Exec(ctx, b)
-			mr := newSQLStore(b).MediaFile().(*mediaFileRepository)
+			mr := ds.MediaFile().(*mediaFileRepository)
 			_, _ = mr.executeSQL(adminCtx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": []string{"art-ok", "art-other"}}))
-			alr := newSQLStore(b).Album().(*albumRepository)
+			alr := ds.Album().(*albumRepository)
 			_, _ = alr.executeSQL(adminCtx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"art-album-ok", "art-album-other"}}))
-			ar := newSQLStore(b).Artist().(*artistRepository)
+			ar := ds.Artist().(*artistRepository)
 			_, _ = ar.executeSQL(adminCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": []string{primaryID, secondaryID}}))
-			lr := newSQLStore(b).Library().(*libraryRepository)
+			lr := ds.Library().(*libraryRepository)
 			_ = lr.delete(adminCtx, sqlb.Eq{"id": otherLib.ID})
-			_ = newSQLStore(b).User().Delete(adminCtx, owner.ID)
+			_ = ds.User().Delete(adminCtx, owner.ID)
 		})
 
 		It("includes co-album-artist tracks the owner can access and excludes those they cannot", func() {
