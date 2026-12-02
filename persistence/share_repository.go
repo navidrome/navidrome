@@ -82,12 +82,12 @@ func (r *shareRepository) loadMedia(ctx context.Context, share *model.Share) err
 		// Match by album-artist participation, not the deprecated album_artist_id
 		// column (first album artist only), so co-album-artists are included too.
 		albumRepo := NewAlbumRepository(r.db)
-		share.Albums, err = albumRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(AlbumFilters.ByArtistID(ids, model.RoleAlbumArtist)), Sort: "artist"})
+		share.Albums, err = albumRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(AlbumFilters.ByArtistIDs(ids, model.RoleAlbumArtist)), Sort: "artist"})
 		if err != nil {
 			return err
 		}
 		mfRepo := NewMediaFileRepository(r.db)
-		share.Tracks, err = mfRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(SongFilters.ByArtistID(ids, model.RoleAlbumArtist)), Sort: "artist"})
+		share.Tracks, err = mfRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(SongFilters.ByArtistIDs(ids, model.RoleAlbumArtist)), Sort: "artist"})
 		return err
 	case "album":
 		albumRepo := NewAlbumRepository(r.db)

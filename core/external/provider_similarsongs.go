@@ -219,7 +219,7 @@ func (e *provider) sampleArtistTracks(ctx context.Context, artistID string, n in
 }
 
 func (e *provider) sampleGenreTracks(ctx context.Context, genre *model.Genre, n int) (model.MediaFiles, error) {
-	return e.sampleTracks(ctx, persistence.SongFilters.ByGenreID(genre.ID), n)
+	return e.sampleTracks(ctx, persistence.SongFilters.ByGenreIDs(genre.ID), n)
 }
 
 // sampleTracks returns up to n random present tracks. Seeds can end up in the mix verbatim, so

@@ -269,4 +269,14 @@ var _ = Describe("sqlRestful", func() {
 		})
 	})
 
+	DescribeTable("restIDs",
+		func(value any, expected ...string) {
+			Expect(restIDs(value)).To(HaveExactElements(expected))
+		},
+		Entry("one id in the URL", "a", "a"),
+		Entry("repeated ids in the URL", []string{"a", "b"}, "a", "b"),
+		Entry("a JSON list", []any{"a", "b"}, "a", "b"),
+		Entry("a JSON number", float64(5), "5"),
+		Entry("a JSON null", nil),
+	)
 })

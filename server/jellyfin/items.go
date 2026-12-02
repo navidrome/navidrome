@@ -789,11 +789,11 @@ func (api *Router) listAlbums(ctx context.Context, opts model.QueryOptions, q it
 	// albums"; contributingArtistIds means "albums they only appear on" (Featured On).
 	switch {
 	case q.contributingOnly && len(q.artistIds) > 0:
-		filters = append(filters, filter.AlbumsByContributingArtistID(q.artistIds).Filters)
+		filters = append(filters, filter.AlbumsByContributingArtistIDs(q.artistIds...).Filters)
 	case len(q.artistIds) > 0:
-		filters = append(filters, filter.AlbumsByArtistID(q.artistIds).Filters)
+		filters = append(filters, filter.AlbumsByArtistIDs(q.artistIds...).Filters)
 	case q.entityParent != "":
-		filters = append(filters, filter.AlbumsByArtistID(q.entityParent).Filters)
+		filters = append(filters, filter.AlbumsByArtistIDs(q.entityParent).Filters)
 	default:
 		filters = append(filters, notMissing)
 	}
@@ -835,7 +835,7 @@ func (api *Router) listSongs(ctx context.Context, opts model.QueryOptions, q ite
 	// For songs, ArtistIds/AlbumArtistIds selects an artist's tracks; ParentId selects an album's.
 	switch {
 	case len(q.artistIds) > 0:
-		filters = append(filters, filter.SongsByArtistID(q.artistIds).Filters)
+		filters = append(filters, filter.SongsByArtistIDs(q.artistIds...).Filters)
 	case q.entityParent != "":
 		filters = append(filters, filter.SongsByAlbum(q.entityParent).Filters)
 	default:
@@ -1072,7 +1072,7 @@ func (api *Router) getLatest(w http.ResponseWriter, r *http.Request) {
 	// rather than widening back to every library.
 	scopeIDs, isLibrary := resolveLibraryScope(ctx, parentID)
 	if parentID != "" && !isLibrary {
-		opts = opts.Where(filter.AlbumsByArtistID(parentID).Filters)
+		opts = opts.Where(filter.AlbumsByArtistIDs(parentID).Filters)
 	}
 	opts = filter.ApplyLibraryFilter(opts, scopeIDs)
 	repo := api.ds.Album()

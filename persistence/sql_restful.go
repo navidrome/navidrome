@@ -10,6 +10,7 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type filterFunc = func(field SQL, value any) Sqlizer
@@ -130,6 +131,22 @@ func substringFilter(field SQL, value any) Sqlizer {
 
 func idFilter(tableName SQL) filterFunc {
 	return func(_ SQL, value any) Sqlizer { return Eq{tableName + ".id": value} }
+}
+
+// restIDs returns the ids in a REST filter value: text or a list from the URL, or any type from JSON.
+func restIDs(value any) []string {
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case string:
+		return []string{v}
+	case []string:
+		return v
+	case []any:
+		return slice.Map(v, func(id any) string { return fmt.Sprint(id) })
+	default:
+		return []string{fmt.Sprint(v)}
+	}
 }
 
 func invalidFilter(field SQL, value any) Sqlizer {

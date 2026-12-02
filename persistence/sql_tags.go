@@ -96,7 +96,7 @@ func AlbumArtistsByGenreID(tagIDs []string) Sqlizer {
 
 func genreFilter(filters itemFilters) filterFunc {
 	return func(_ SQL, v any) Sqlizer {
-		return filters.ByGenreID(v)
+		return filters.ByGenreIDs(restIDs(v)...)
 	}
 }
 

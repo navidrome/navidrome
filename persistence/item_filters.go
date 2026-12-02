@@ -15,27 +15,32 @@ var (
 	SongFilters  = itemFilters{"media_file"}
 )
 
-// ByArtistID matches items where the artist (an id or a slice of ids) has any of the given roles
-// (any role when empty). Semi-joins <table>_artists; json_tree over the JSON is far slower at scale.
-func (f itemFilters) ByArtistID(artistID any, roles ...model.Role) Sqlizer {
-	return Expr(f.table+".id IN (?)", f.withArtist(artistID, roles))
+// ByArtistID matches items where the artist has any of the given roles (any role when empty).
+func (f itemFilters) ByArtistID(artistID string, roles ...model.Role) Sqlizer {
+	return f.ByArtistIDs([]string{artistID}, roles...)
 }
 
-// NotByArtistID is the negation of ByArtistID.
-func (f itemFilters) NotByArtistID(artistID any, roles ...model.Role) Sqlizer {
-	return Expr(f.table+".id NOT IN (?)", f.withArtist(artistID, roles))
+// ByArtistIDs is ByArtistID for items with at least one of the artists.
+func (f itemFilters) ByArtistIDs(artistIDs []string, roles ...model.Role) Sqlizer {
+	return Expr(f.table+".id IN (?)", f.withArtists(artistIDs, roles))
 }
 
-func (f itemFilters) withArtist(artistID any, roles []model.Role) SelectBuilder {
-	sel := Select(f.table + "_id").From(f.table + "_artists").Where(Eq{"artist_id": artistID})
+// NotByArtistIDs is the negation of ByArtistIDs.
+func (f itemFilters) NotByArtistIDs(artistIDs []string, roles ...model.Role) Sqlizer {
+	return Expr(f.table+".id NOT IN (?)", f.withArtists(artistIDs, roles))
+}
+
+// withArtists reads <table>_artists, because json_tree over the participants JSON is far slower at scale.
+func (f itemFilters) withArtists(artistIDs []string, roles []model.Role) SelectBuilder {
+	sel := Select(f.table + "_id").From(f.table + "_artists").Where(Eq{"artist_id": artistIDs})
 	if len(roles) > 0 {
 		sel = sel.Where(Eq{"role": slice.Map(roles, model.Role.String)})
 	}
 	return sel
 }
 
-// ByGenreID matches items tagged with any of the given genre tag ids (an id or a slice of ids).
-func (f itemFilters) ByGenreID(tagIDs any) Sqlizer {
+// ByGenreIDs matches items tagged with any of the given genre tag ids.
+func (f itemFilters) ByGenreIDs(tagIDs ...string) Sqlizer {
 	return Expr(f.table+".id IN (?)", Select(f.table+"_id").From(f.table+"_tags").Where(Eq{"tag_id": tagIDs}))
 }
 

@@ -46,25 +46,25 @@ func AlbumsByArtist() Options {
 	return addDefaultFilters(Options{Sort: "artist"})
 }
 
-func AlbumsByArtistID(artistId any) Options {
+func AlbumsByArtistIDs(artistIds ...string) Options {
 	roles := []model.Role{model.RoleAlbumArtist}
 	if conf.Server().Subsonic.ArtistParticipations {
 		roles = append(roles, model.RoleArtist)
 	}
 	return addDefaultFilters(Options{
 		Sort:    "max_year",
-		Filters: persistence.AlbumFilters.ByArtistID(artistId, roles...),
+		Filters: persistence.AlbumFilters.ByArtistIDs(artistIds, roles...),
 	})
 }
 
-// AlbumsByContributingArtistID matches albums where the artist (an id or a slice of ids) performs on
-// a track but is not the album artist: Jellyfin's "Featured On", the complement of AlbumsByArtistID.
-func AlbumsByContributingArtistID(artistId any) Options {
+// AlbumsByContributingArtistIDs matches albums where any of the artists performs on a track but none is
+// the album artist: Jellyfin's "Featured On", the complement of AlbumsByArtistIDs.
+func AlbumsByContributingArtistIDs(artistIds ...string) Options {
 	return addDefaultFilters(Options{
 		Sort: "max_year",
 		Filters: And{
-			persistence.AlbumFilters.ByArtistID(artistId, model.RoleArtist),
-			persistence.AlbumFilters.NotByArtistID(artistId, model.RoleAlbumArtist),
+			persistence.AlbumFilters.ByArtistIDs(artistIds, model.RoleArtist),
+			persistence.AlbumFilters.NotByArtistIDs(artistIds, model.RoleAlbumArtist),
 		},
 	})
 }
@@ -98,12 +98,12 @@ func SongsByAlbum(albumId string) Options {
 	})
 }
 
-// SongsByArtistID matches media files where the artist participates as album or track artist, in
+// SongsByArtistIDs matches media files where any of the artists participates as album or track artist, in
 // album order.
-func SongsByArtistID(artistId any) Options {
+func SongsByArtistIDs(artistIds ...string) Options {
 	return addDefaultFilters(Options{
 		Sort:    "album",
-		Filters: persistence.SongFilters.ByArtistID(artistId, model.RoleArtist, model.RoleAlbumArtist),
+		Filters: persistence.SongFilters.ByArtistIDs(artistIds, model.RoleArtist, model.RoleAlbumArtist),
 	})
 }
 
@@ -154,8 +154,12 @@ func ArtistsByRole(opts Options, role model.Role) Options {
 
 // SongsByGenreID / AlbumsByGenreID (by tag id) and AlbumsByGenre / SongsByGenre (by name, wrapped
 // as Options for Subsonic) delegate to the persistence genre filters, which own the join schema.
-func SongsByGenreID(genreIds []string) Sqlizer  { return persistence.SongFilters.ByGenreID(genreIds) }
-func AlbumsByGenreID(genreIds []string) Sqlizer { return persistence.AlbumFilters.ByGenreID(genreIds) }
+func SongsByGenreID(genreIds []string) Sqlizer {
+	return persistence.SongFilters.ByGenreIDs(genreIds...)
+}
+func AlbumsByGenreID(genreIds []string) Sqlizer {
+	return persistence.AlbumFilters.ByGenreIDs(genreIds...)
+}
 
 func AlbumsByGenre(genre string) Options {
 	return addDefaultFilters(Options{Sort: "name", Filters: persistence.AlbumFilters.ByGenreName(genre)})

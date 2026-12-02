@@ -155,7 +155,7 @@ func yearFilter(_ SQL, value any) Sqlizer {
 }
 
 func artistFilter(_ SQL, value any) Sqlizer {
-	return AlbumFilters.ByArtistID(value, model.RoleAlbumArtist, model.RoleArtist)
+	return AlbumFilters.ByArtistIDs(restIDs(value), model.RoleAlbumArtist, model.RoleArtist)
 }
 
 func artistRoleFilter(name SQL, value any) Sqlizer {
@@ -166,11 +166,11 @@ func artistRoleFilter(name SQL, value any) Sqlizer {
 	if !ok {
 		return Gt{"": nil}
 	}
-	return AlbumFilters.ByArtistID(value, role)
+	return AlbumFilters.ByArtistIDs(restIDs(value), role)
 }
 
 func allRolesFilter(_ SQL, value any) Sqlizer {
-	return AlbumFilters.ByArtistID(value)
+	return AlbumFilters.ByArtistIDs(restIDs(value))
 }
 
 func (r *albumRepository) CountAll(ctx context.Context, options ...model.QueryOptions) (int64, error) {

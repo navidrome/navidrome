@@ -274,7 +274,7 @@ func (api *Router) expandContainerIDs(ctx context.Context, ids []string) ([]stri
 		} else if _, err := api.ds.Album().Get(ctx, id); err == nil {
 			out = append(out, api.songIDs(ctx, filter.SongsByAlbum(id), limit)...)
 		} else if _, err := api.ds.Artist().Get(ctx, id); err == nil {
-			out = append(out, api.songIDs(ctx, filter.SongsByArtistID(id), limit)...)
+			out = append(out, api.songIDs(ctx, filter.SongsByArtistIDs(id), limit)...)
 		} else if repo, err := api.playlists.Tracks(ctx, id); err == nil {
 			out = append(out, playlistSongIDs(ctx, repo, limit)...)
 		} else {

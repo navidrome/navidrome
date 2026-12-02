@@ -805,7 +805,7 @@ var _ = Describe("AlbumRepository", func() {
 				sqlizer := artistRoleFilter(sqlb.SQL(filterName), artistID)
 				sql, args, err := sqlizer.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
+				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id IN (?) AND role IN (?))"))
 				Expect(args).To(Equal([]any{artistID, expectedRole}))
 			},
 			Entry("artist role", "role_artist_id", "123", "artist"),
@@ -826,7 +826,7 @@ var _ = Describe("AlbumRepository", func() {
 				sqlizer := filterFunc(col, "test-id")
 				sql, args, err := sqlizer.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
+				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id IN (?) AND role IN (?))"))
 				Expect(args).To(Equal([]any{"test-id", roleName}))
 			}
 		})

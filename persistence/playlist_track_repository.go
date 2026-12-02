@@ -223,7 +223,7 @@ func (r *playlistTrackRepository) AddAlbums(ctx context.Context, albumIds []stri
 func (r *playlistTrackRepository) AddArtists(ctx context.Context, artistIds []string) (int, error) {
 	// Match by album-artist participation, not the deprecated album_artist_id
 	// column, which only holds the first album artist.
-	return r.addMediaFileIds(ctx, SongFilters.ByArtistID(artistIds, model.RoleAlbumArtist))
+	return r.addMediaFileIds(ctx, SongFilters.ByArtistIDs(artistIds, model.RoleAlbumArtist))
 }
 
 func (r *playlistTrackRepository) AddDiscs(ctx context.Context, discs []model.DiscID) (int, error) {
