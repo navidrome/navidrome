@@ -112,9 +112,12 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 		// Try to update first
 		cols := libraryUpdateColumns
 		if len(colsToUpdate) > 0 {
-			cols = slices.DeleteFunc(slices.Clone(cols), func(c string) bool {
-				return !slices.ContainsFunc(colsToUpdate, func(u string) bool { return toSnakeCase(u) == c })
-			})
+			cols = nil
+			for _, c := range colsToUpdate {
+				if col := toSnakeCase(c); slices.Contains(libraryUpdateColumns, col) {
+					cols = append(cols, col)
+				}
+			}
 		}
 		sq := Update(r.tableName).Model(l, append(cols, "updated_at")...).Where(Eq{"id": l.ID})
 		rowsAffected, updateErr := r.executeSQL(ctx, sq)

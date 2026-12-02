@@ -15,7 +15,6 @@ type InsertBuilder struct {
 	rows     []Sqlizer
 	values   map[SQL]any // the one row set by SetMap, Model and Set
 	noUpdate map[SQL]bool
-	upsert   bool
 	target   []SQL
 	sel      *SelectBuilder
 	suffixes []Sqlizer
@@ -82,7 +81,9 @@ func (b InsertBuilder) Remove(columns ...SQL) InsertBuilder {
 // OnConflictUpdate makes a row that conflicts on target update the existing one instead, setting
 // every inserted column but the target and the noupdate ones of the Model.
 func (b InsertBuilder) OnConflictUpdate(target ...SQL) InsertBuilder {
-	b.upsert = true
+	if len(target) == 0 {
+		b.err = cmp.Or(b.err, errors.New("insert statements need a conflict target to update on conflict"))
+	}
 	b.target = slices.Clone(target)
 	return b
 }
@@ -143,7 +144,7 @@ func (b InsertBuilder) ToSQL() (SQL, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if b.upsert {
+	if len(b.target) > 0 {
 		if err = b.writeUpsert(&buf); err != nil {
 			return "", nil, err
 		}
@@ -161,8 +162,8 @@ func (b InsertBuilder) writeUpsert(buf *strings.Builder) error {
 			sets = append(sets, c+" = excluded."+c)
 		}
 	}
-	if len(b.target) == 0 || len(sets) == 0 {
-		return errors.New("insert statements need a conflict target and a column to update on conflict")
+	if len(sets) == 0 {
+		return errors.New("insert statements need a column to update on conflict")
 	}
 	buf.WriteString(" ON CONFLICT(" + string(Join(b.target, ",")) + ") DO UPDATE SET " + string(Join(sets, ", ")))
 	return nil

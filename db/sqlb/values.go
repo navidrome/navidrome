@@ -63,13 +63,8 @@ func (si *structInfo) updateValues(values map[SQL]any, cols []string) map[SQL]an
 
 // resolve finds the written column for name, a column or a Go field name in any case, or "" if none.
 func (si *structInfo) resolve(name string, values map[SQL]any) SQL {
-	if fi, ok := si.writes[name]; ok {
-		return fi.column
-	}
-	if col, err := Ident(name); err == nil {
-		if _, ok := values[col]; ok {
-			return col
-		}
+	if _, ok := values[SQL(name)]; ok {
+		return SQL(name)
 	}
 	if fi, ok := si.byName[strings.ToLower(name)]; ok {
 		return fi.column

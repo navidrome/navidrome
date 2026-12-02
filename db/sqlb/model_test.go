@@ -74,6 +74,11 @@ var _ = Describe("Model", func() {
 			Expect(err).To(MatchError("bad values"))
 		})
 
+		It("rejects OnConflictUpdate without a target", func() {
+			_, _, err := sqlb.Insert("t").Model(rec).OnConflictUpdate().ToSQL()
+			Expect(err).To(MatchError(ContainSubstring("conflict target")))
+		})
+
 		It("rejects mixing Model with Values", func() {
 			_, _, err := sqlb.Insert("t").Model(rec).Columns("a").Values(1).ToSQL()
 			Expect(err).To(HaveOccurred())

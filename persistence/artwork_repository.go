@@ -39,9 +39,8 @@ func (r *artworkRepository) GetImage(ctx context.Context, hash string) (*model.A
 }
 
 func (r *artworkRepository) PutImage(ctx context.Context, a *model.Artwork) error {
-	// created_at is the last-acquisition-write time the prune grace window keys on.
+	// created_at is updated on conflict too: reacquiring an orphan must reset the prune grace window.
 	a.CreatedAt = time.Now()
-	// created_at is updated too: reacquiring an orphan must reset the prune grace window.
 	_, err := r.executeSQL(ctx, Insert(r.tableName).Model(a).OnConflictUpdate("hash"))
 	return err
 }
