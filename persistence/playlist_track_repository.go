@@ -14,7 +14,6 @@ import (
 type playlistTrackRepository struct {
 	sqlRepository
 	playlistId   string
-	playlist     *model.Playlist
 	playlistRepo *playlistRepository
 }
 
@@ -35,31 +34,6 @@ func (t *dbPlaylistTrack) PostScan() error {
 }
 
 func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refreshSmartPlaylist bool) model.PlaylistTrackRepository {
-	p := &playlistTrackRepository{
-		sqlRepository: newRepository[model.PlaylistTrack](r.db, "playlist_tracks", tableConfig{
-			filters: map[string]filterFunc{
-				"missing":    booleanFilter,
-				"library_id": libraryIdFilter,
-			},
-			sorts: map[string]SQL{
-				"id":           "playlist_tracks.id",
-				"artist":       "order_artist_name",
-				"album_artist": "order_album_artist_name",
-				"album":        "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("f.title"),
-				"title":        "order_title",
-				"random":       "random()",
-				// To make sure these fields will be whitelisted
-				"duration": "duration",
-				"year":     "year",
-				"bpm":      "bpm",
-				"channels": "channels",
-			},
-			sortTable: "f",
-		}),
-		playlistId:   playlistId,
-		playlistRepo: r,
-	}
-
 	pls, err := r.Get(ctx, playlistId)
 	if err != nil {
 		log.Warn(ctx, "Error getting playlist's tracks", "playlistId", playlistId, err)
@@ -68,8 +42,7 @@ func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refr
 	if refreshSmartPlaylist {
 		r.refreshSmartPlaylist(ctx, pls)
 	}
-	p.playlist = pls
-	return p
+	return &playlistTrackRepository{r.tracks, playlistId, r}
 }
 
 func (r *playlistTrackRepository) CountAll(ctx context.Context, options ...model.QueryOptions) (int64, error) {
@@ -126,7 +99,7 @@ func (r *playlistTrackRepository) GetCursor(ctx context.Context, options ...mode
 		return nil, err
 	}
 	return hydrateCursor(tracks, func(batch []model.PlaylistTrack) {
-		hydratePlaylistTrackArtwork(ctx, r.db, batch)
+		hydratePlaylistTrackArtwork(ctx, r.playlistRepo.artwork, batch)
 	}), nil
 }
 

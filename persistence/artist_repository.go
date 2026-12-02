@@ -26,6 +26,7 @@ import (
 type artistRepository struct {
 	sqlRepository
 	annotations
+	artwork     model.ArtworkRepository
 	indexGroups utils.IndexGroups
 }
 
@@ -141,7 +142,7 @@ func NewArtistRepository(db DBTX) model.ArtistRepository {
 			"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
 		},
 	})
-	return &artistRepository{r, annotations{r}, utils.ParseIndexGroups(conf.Server().IndexGroups)}
+	return &artistRepository{r, annotations{r}, NewArtworkRepository(db), utils.ParseIndexGroups(conf.Server().IndexGroups)}
 }
 
 func roleFilter(_ SQL, role any) Sqlizer {
@@ -272,7 +273,7 @@ func (r *artistRepository) getAllIDs(ctx context.Context, options ...model.Query
 
 // hydrateArtwork fills each artist's ImageHash/ImageAbsent from one batched item_artwork lookup.
 func (r *artistRepository) hydrateArtwork(ctx context.Context, artists model.Artists) {
-	hydrateItems(ctx, r.db, model.KindArtistArtwork, artists,
+	hydrateItems(ctx, r.artwork, model.KindArtistArtwork, artists,
 		func(a *model.Artist) (string, *model.ItemImage) { return a.ID, &a.ItemImage })
 }
 

@@ -12,6 +12,7 @@ import (
 
 type scrobbleBufferRepository struct {
 	sqlRepository
+	artist model.ArtistRepository
 }
 
 type dbScrobbleBuffer struct {
@@ -29,7 +30,7 @@ func (t *dbScrobbleBuffer) PostScan() error {
 }
 
 func NewScrobbleBufferRepository(db DBTX) model.ScrobbleBufferRepository {
-	return &scrobbleBufferRepository{newRepository[model.ScrobbleEntry](db, "scrobble_buffer", tableConfig{})}
+	return &scrobbleBufferRepository{newRepository[model.ScrobbleEntry](db, "scrobble_buffer", tableConfig{}), NewArtistRepository(db)}
 }
 
 func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) ([]string, error) {
@@ -74,7 +75,7 @@ func (r *scrobbleBufferRepository) Next(ctx context.Context, service string, use
 	if err != nil {
 		return nil, err
 	}
-	res.ScrobbleEntry.Participants, err = r.getParticipants(ctx, &res.ScrobbleEntry.MediaFile)
+	res.ScrobbleEntry.Participants, err = getParticipants(ctx, r.artist, &res.ScrobbleEntry.MediaFile)
 	if err != nil {
 		return nil, err
 	}

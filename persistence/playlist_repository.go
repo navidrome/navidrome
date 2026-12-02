@@ -19,6 +19,9 @@ import (
 type playlistRepository struct {
 	sqlRepository
 	annotations
+	tracks       sqlRepository
+	artwork      model.ArtworkRepository
+	artworkQueue model.ArtworkQueueRepository
 }
 
 type dbPlaylist struct {
@@ -65,7 +68,27 @@ func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
 			"owner_name": naturalSort("owner_name"),
 		},
 	})
-	return &playlistRepository{r, annotations{r}}
+	tracks := newRepository[model.PlaylistTrack](db, "playlist_tracks", tableConfig{
+		filters: map[string]filterFunc{
+			"missing":    booleanFilter,
+			"library_id": libraryIdFilter,
+		},
+		sorts: map[string]SQL{
+			"id":           "playlist_tracks.id",
+			"artist":       "order_artist_name",
+			"album_artist": "order_album_artist_name",
+			"album":        "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("f.title"),
+			"title":        "order_title",
+			"random":       "random()",
+			// To make sure these fields will be whitelisted
+			"duration": "duration",
+			"year":     "year",
+			"bpm":      "bpm",
+			"channels": "channels",
+		},
+		sortTable: "f",
+	})
+	return &playlistRepository{r, annotations{r}, tracks, NewArtworkRepository(db), NewArtworkQueueRepository(db)}
 }
 
 var playlistFilter = textFilter(func(_ SQL, value string) Sqlizer {
@@ -190,7 +213,7 @@ func (r *playlistRepository) findBy(ctx context.Context, sql Sqlizer) (*model.Pl
 }
 
 func (r *playlistRepository) hydrateArtwork(ctx context.Context, playlists model.Playlists) {
-	hydrateItems(ctx, r.db, model.KindPlaylistArtwork, playlists,
+	hydrateItems(ctx, r.artwork, model.KindPlaylistArtwork, playlists,
 		func(p *model.Playlist) (string, *model.ItemImage) { return p.ID, &p.ItemImage })
 }
 
@@ -343,7 +366,7 @@ func (r *playlistRepository) refreshCounters(ctx context.Context, pls *model.Pla
 func (r *playlistRepository) enqueueCoverRebuild(ctx context.Context, id string) {
 	item := model.ArtworkQueueItem{ItemKind: model.KindPlaylistArtwork.Prefix(), ItemID: id,
 		ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityScan}
-	if err := NewArtworkQueueRepository(r.db).Enqueue(ctx, item); err != nil {
+	if err := r.artworkQueue.Enqueue(ctx, item); err != nil {
 		log.Warn(ctx, "could not enqueue playlist artwork after content change", "id", id, err)
 	}
 }
@@ -379,7 +402,7 @@ func (r *playlistRepository) loadTracks(ctx context.Context, query SelectBuilder
 	if err != nil {
 		return nil, err
 	}
-	hydratePlaylistTrackArtwork(ctx, r.db, tracks)
+	hydratePlaylistTrackArtwork(ctx, r.artwork, tracks)
 	return tracks, nil
 }
 
