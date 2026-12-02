@@ -15,7 +15,7 @@ type User struct {
 	IsAdmin      bool       `db:"is_admin" json:"isAdmin"`
 	LastLoginAt  *time.Time `db:"last_login_at" json:"lastLoginAt"`
 	LastAccessAt *time.Time `db:"last_access_at" json:"lastAccessAt"`
-	CreatedAt    time.Time  `db:"created_at" json:"createdAt"`
+	CreatedAt    time.Time  `db:"created_at,noupdate" json:"createdAt"`
 	UpdatedAt    time.Time  `db:"updated_at" json:"updatedAt"`
 	// Smart-playlist criteria JSON; matching songs are not sent to external scrobblers
 	ScrobbleFilter string `db:"scrobble_filter" json:"scrobbleFilter"`
