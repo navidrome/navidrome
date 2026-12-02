@@ -419,13 +419,14 @@ func (r sqlRepository) queryAll[S ~[]E, E any](ctx context.Context, sq SelectBui
 	return sq.All[S](ctx, r.db)
 }
 
-// optimizePagination makes a big offset faster, by not using OFFSET. Call it last, when sq has all its
-// filters and its sort. See https://gist.github.com/ssokolow/262503
+// optimizePagination makes a big offset faster, by sorting only the rowids and then loading one page of
+// full rows. Call it last, when sq has all its filters and its sort.
 func (r sqlRepository) optimizePagination(sq SelectBuilder) SelectBuilder {
 	if offset := sq.CurrentOffset(); offset > uint64(max(0, conf.Server().DevOffsetOptimize)) {
-		sq = sq.RemoveOffset()
-		rowidSq := sq.RemoveColumns().Columns(r.tableName + ".rowid").Limit(offset)
-		sq = sq.Where(Expr(r.tableName+".rowid not in (?)", rowidSq))
+		// Keep the columns of sq: without them, SQLite can't resolve some sorts, or puts ties in another order.
+		page := sq.Columns(r.tableName + ".rowid as _page_rowid")
+		sq = sq.RemoveLimit().RemoveOffset().
+			Where(Expr(r.tableName+".rowid in (SELECT _page_rowid FROM (?))", page))
 	}
 	return sq
 }

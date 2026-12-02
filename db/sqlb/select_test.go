@@ -51,6 +51,11 @@ var _ = Describe("SelectBuilder", func() {
 		Expect(sql).To(Equal("SELECT id FROM t"))
 	})
 
+	It("writes an unlimited LIMIT for an offset alone, which SQLite rejects", func() {
+		sql, _ := render(sqlb.Select("a").From("t").Offset(20))
+		Expect(sql).To(BeEquivalentTo("SELECT a FROM t LIMIT -1 OFFSET 20"))
+	})
+
 	It("replaces columns, limit and offset when removed", func() {
 		q := sqlb.Select("a", "b").From("t").Limit(1).Offset(2)
 		sql, _ := render(q.RemoveColumns().Columns("count(*)").RemoveLimit().RemoveOffset())

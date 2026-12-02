@@ -232,6 +232,8 @@ func appendClause(buf *strings.Builder, keyword string, parts []Sqlizer, sep str
 func writeLimitOffset(buf *strings.Builder, limit, offset *uint64) {
 	if limit != nil {
 		buf.WriteString(" LIMIT " + strconv.FormatUint(*limit, 10))
+	} else if offset != nil {
+		buf.WriteString(" LIMIT -1") // SQLite has no OFFSET without a LIMIT
 	}
 	if offset != nil {
 		buf.WriteString(" OFFSET " + strconv.FormatUint(*offset, 10))
