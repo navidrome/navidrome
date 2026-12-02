@@ -14,11 +14,11 @@ import (
 )
 
 type shareRepository struct {
-	ownedRepository
+	sqlRepository
 }
 
 func NewShareRepository(db DBTX) model.ShareRepository {
-	return &shareRepository{restfulRepository: newRestfulRepository[model.Share](db, "share", tableConfig{
+	return &shareRepository{newRepository[model.Share](db, "share", tableConfig{
 		sorts: map[string]SQL{
 			"username": "username",
 		},

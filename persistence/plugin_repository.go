@@ -11,11 +11,11 @@ import (
 )
 
 type pluginRepository struct {
-	restfulRepository
+	sqlRepository
 }
 
 func NewPluginRepository(db DBTX) model.PluginRepository {
-	return &pluginRepository{newRestfulRepository[model.Plugin](db, "plugin", tableConfig{
+	return &pluginRepository{newRepository[model.Plugin](db, "plugin", tableConfig{
 		filters: map[string]filterFunc{
 			"id":      idFilter("plugin"),
 			"enabled": booleanFilter,

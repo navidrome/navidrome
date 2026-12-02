@@ -20,7 +20,7 @@ import (
 )
 
 type mediaFileRepository struct {
-	bookmarkedRepository
+	sqlRepository
 }
 
 type dbMediaFile struct {
@@ -75,7 +75,7 @@ func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 }
 
 func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
-	return &mediaFileRepository{annotatedRepository: newAnnotatedRepository[model.MediaFile](db, "media_file", tableConfig{
+	return &mediaFileRepository{newRepository[model.MediaFile](db, "media_file", tableConfig{
 		filters: mediaFileRestFilters(),
 		sorts: map[string]SQL{
 			"title":          "order_title",

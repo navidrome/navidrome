@@ -1,11 +1,13 @@
 package persistence
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"iter"
+	"reflect"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
@@ -19,12 +21,53 @@ import (
 	"github.com/zeebo/xxh3"
 )
 
-// sqlRepository is a table plus the queries every repository shares. Repositories embed it, or one of
-// the types built on it: restfulRepository, annotatedRepository, bookmarkedRepository, ownedRepository.
+// sqlRepository is a table plus the queries repositories share. Every repository embeds it, and gets it
+// from newRepository.
 type sqlRepository struct {
-	tableName    SQL
-	db           DBTX
-	sortMappings map[string]SQL
+	tableName      SQL
+	db             DBTX
+	columns        func() []SQL // that clients can sort and filter by without a mapping
+	sortMappings   map[string]SQL
+	filterMappings map[string]filterFunc
+}
+
+// tableConfig maps the names clients sort and filter by to SQL. Its keys must be in snake_case.
+// A name without a mapping works too, if it is a column of the repository's model.
+type tableConfig struct {
+	filters map[string]filterFunc
+
+	// A key here also applies to that name inside a comma-separated sort list. Wrap a value that has
+	// spaces in parentheses, or it is split at the space: "(lyrics != '[]')".
+	sorts map[string]SQL
+
+	// sortTable is the alias holding the order_* and sort_* columns, when it is not the table itself.
+	sortTable SQL
+}
+
+// newRepository returns the repository for a table. T is its model, or struct{} if it has none.
+func newRepository[T any](db DBTX, tableName SQL, cfg tableConfig) sqlRepository {
+	// Sorting by these expressions is only fast with an index on them.
+	if conf.Server().PreferSortTags || conf.Server().EnableNaturalSorting {
+		for k, v := range cfg.sorts {
+			cfg.sorts[k] = mapSortOrder(cmp.Or(cfg.sortTable, tableName), v)
+		}
+	}
+	return sqlRepository{
+		tableName:      tableName,
+		db:             db,
+		columns:        clientColumns[T],
+		sortMappings:   cfg.sorts,
+		filterMappings: cfg.filters,
+	}
+}
+
+// clientColumns returns the columns of T, and the annotation columns if T has model.Annotations.
+func clientColumns[T any]() []SQL {
+	cols := ColumnsOf[T]()
+	if _, annotated := reflect.TypeFor[T]().FieldByName("Annotations"); annotated {
+		cols = append(cols, ColumnsOf[model.Annotations]()...)
+	}
+	return cols
 }
 
 const invalidUserId = "-1"

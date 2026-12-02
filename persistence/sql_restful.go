@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/deluan/rest"
-	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -17,51 +16,14 @@ import (
 
 type filterFunc = func(field SQL, value any) Sqlizer
 
-// restfulRepository is for a table that clients can sort and filter by name, through the native API.
-type restfulRepository struct {
-	sqlRepository
-	columns        func() []SQL // that work without a mapping
-	filterMappings map[string]filterFunc
-}
-
-// tableConfig maps the names clients sort and filter by to SQL. Its keys must be in snake_case.
-// A name without a mapping works too, if it is a column of the repository's model.
-type tableConfig struct {
-	filters map[string]filterFunc
-
-	// A key here also applies to that name inside a comma-separated sort list. Wrap a value that has
-	// spaces in parentheses, or it is split at the space: "(lyrics != '[]')".
-	sorts map[string]SQL
-
-	// sortTable is the alias holding the order_* and sort_* columns, when it is not the table itself.
-	sortTable SQL
-}
-
-// newRestfulRepository returns the repository for a table whose rows load into T.
-func newRestfulRepository[T any](db DBTX, tableName SQL, cfg tableConfig) restfulRepository {
-	// Sorting by these expressions is only fast with an index on them.
-	if conf.Server().PreferSortTags || conf.Server().EnableNaturalSorting {
-		for k, v := range cfg.sorts {
-			cfg.sorts[k] = mapSortOrder(cmp.Or(cfg.sortTable, tableName), v)
-		}
-	}
-	return restfulRepository{
-		tableName:      tableName,
-		db:             db,
-		sortMappings:   cfg.sorts,
-		columns:        ColumnsOf[T],
-		filterMappings: cfg.filters,
-	}
-}
-
 // isField reports whether name is a column clients may sort and filter by.
-func (r restfulRepository) isField(name string) bool {
+func (r sqlRepository) isField(name string) bool {
 	return slices.ContainsFunc(r.columns(), func(col SQL) bool { return string(col) == name })
 }
 
 // parseRestFilters turns REST filters into a condition. It ignores names that are neither in
 // tableConfig.filters nor a column of the model.
-func (r restfulRepository) parseRestFilters(ctx context.Context, options rest.QueryOptions) Sqlizer {
+func (r sqlRepository) parseRestFilters(ctx context.Context, options rest.QueryOptions) Sqlizer {
 	if len(options.Filters) == 0 {
 		return nil
 	}
@@ -107,7 +69,7 @@ func (r restfulRepository) parseRestFilters(ctx context.Context, options rest.Qu
 
 // parseRestOptions makes a REST request's options safe to use in queries. Call it in every REST list or
 // count method.
-func (r restfulRepository) parseRestOptions(ctx context.Context, options ...rest.QueryOptions) model.QueryOptions {
+func (r sqlRepository) parseRestOptions(ctx context.Context, options ...rest.QueryOptions) model.QueryOptions {
 	qo := model.QueryOptions{}
 	if len(options) > 0 {
 		qo.Sort, qo.Order = r.sanitizeSort(ctx, options[0].Sort, options[0].Order)
@@ -123,7 +85,7 @@ func (r restfulRepository) parseRestOptions(ctx context.Context, options ...rest
 }
 
 // sanitizeSort blanks a sort that is neither in tableConfig.sorts nor a column of the model.
-func (r restfulRepository) sanitizeSort(ctx context.Context, sort, order string) (string, string) {
+func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (string, string) {
 	if sort != "" {
 		sort = toSnakeCase(sort)
 		// Validate only: buildSortOrder resolves the mapping later, and mapping here as well would

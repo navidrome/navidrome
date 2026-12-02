@@ -72,7 +72,7 @@ func (f *dbFolder) PostValues(args map[SQL]any) error {
 }
 
 func newFolderRepository(db DBTX) model.FolderRepository {
-	return &folderRepository{db: db, tableName: "folder"}
+	return &folderRepository{newRepository[model.Folder](db, "folder", tableConfig{})}
 }
 
 func (r folderRepository) selectFolder(ctx context.Context, options ...model.QueryOptions) SelectBuilder {

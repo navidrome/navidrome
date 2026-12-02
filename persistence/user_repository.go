@@ -23,7 +23,7 @@ import (
 )
 
 type userRepository struct {
-	restfulRepository
+	sqlRepository
 }
 
 type dbUser struct {
@@ -48,7 +48,7 @@ var (
 )
 
 func NewUserRepository(db DBTX) model.UserRepository {
-	r := &userRepository{newRestfulRepository[model.User](db, "user", tableConfig{
+	r := &userRepository{newRepository[model.User](db, "user", tableConfig{
 		filters: map[string]filterFunc{
 			"id":       idFilter("user"),
 			"password": invalidFilter,

@@ -13,7 +13,7 @@ import (
 )
 
 var _ = Describe("sqlRepository", func() {
-	var r restfulRepository
+	var r sqlRepository
 	var ctx context.Context
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "user-id"})
@@ -88,7 +88,7 @@ var _ = Describe("sqlRepository", func() {
 
 	Describe("sanitizeSort", func() {
 		BeforeEach(func() {
-			r = newRestfulRepository[struct {
+			r = newRepository[struct {
 				Field string `db:"field"`
 			}](nil, "table", tableConfig{
 				sorts: map[string]sqlb.SQL{"sort1": "mappedSort1"},

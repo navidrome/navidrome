@@ -15,13 +15,8 @@ import (
 
 const bookmarkTable = "bookmark"
 
-// bookmarkedRepository is for a table whose rows users can also bookmark.
-type bookmarkedRepository struct {
-	annotatedRepository
-}
-
 // withBookmark adds the logged-in user's bookmark position. idField is the item id in query.
-func (r bookmarkedRepository) withBookmark(ctx context.Context, query SelectBuilder, idField SQL) SelectBuilder {
+func (r sqlRepository) withBookmark(ctx context.Context, query SelectBuilder, idField SQL) SelectBuilder {
 	userID := loggedUser(ctx).ID
 	if userID == invalidUserId {
 		return query
@@ -33,7 +28,7 @@ func (r bookmarkedRepository) withBookmark(ctx context.Context, query SelectBuil
 		Columns("coalesce(position, 0) as bookmark_position")
 }
 
-func (r bookmarkedRepository) bmkID(ctx context.Context, itemID ...string) And {
+func (r sqlRepository) bmkID(ctx context.Context, itemID ...string) And {
 	return And{
 		Eq{bookmarkTable + ".user_id": loggedUser(ctx).ID},
 		Eq{bookmarkTable + ".item_type": r.tableName},
@@ -41,7 +36,7 @@ func (r bookmarkedRepository) bmkID(ctx context.Context, itemID ...string) And {
 	}
 }
 
-func (r bookmarkedRepository) bmkUpsert(ctx context.Context, itemID, comment string, position int64) error {
+func (r sqlRepository) bmkUpsert(ctx context.Context, itemID, comment string, position int64) error {
 	client, _ := request.ClientFrom(ctx)
 	user, _ := request.UserFrom(ctx)
 	values := map[SQL]any{
@@ -73,7 +68,7 @@ func (r bookmarkedRepository) bmkUpsert(ctx context.Context, itemID, comment str
 	return err
 }
 
-func (r bookmarkedRepository) AddBookmark(ctx context.Context, id, comment string, position int64) error {
+func (r sqlRepository) AddBookmark(ctx context.Context, id, comment string, position int64) error {
 	user, _ := request.UserFrom(ctx)
 	err := r.bmkUpsert(ctx, id, comment, position)
 	if err != nil {
@@ -82,7 +77,7 @@ func (r bookmarkedRepository) AddBookmark(ctx context.Context, id, comment strin
 	return err
 }
 
-func (r bookmarkedRepository) DeleteBookmark(ctx context.Context, id string) error {
+func (r sqlRepository) DeleteBookmark(ctx context.Context, id string) error {
 	user, _ := request.UserFrom(ctx)
 	del := Delete(bookmarkTable).Where(r.bmkID(ctx, id))
 	_, err := r.executeSQL(ctx, del)
@@ -103,7 +98,7 @@ type bookmark struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-func (r bookmarkedRepository) GetBookmarks(ctx context.Context) (model.Bookmarks, error) {
+func (r sqlRepository) GetBookmarks(ctx context.Context) (model.Bookmarks, error) {
 	user, _ := request.UserFrom(ctx)
 
 	idField := r.tableName + ".id"
@@ -150,14 +145,14 @@ func (r bookmarkedRepository) GetBookmarks(ctx context.Context) (model.Bookmarks
 	return resp, nil
 }
 
-func (r bookmarkedRepository) reassignBookmark(ctx context.Context, prevID, newID string) error {
+func (r sqlRepository) reassignBookmark(ctx context.Context, prevID, newID string) error {
 	upd := Expr("update or ignore "+bookmarkTable+" set item_id = ? where item_type = ? and item_id = ?",
 		newID, r.tableName, prevID)
 	_, err := r.executeSQL(ctx, upd)
 	return err
 }
 
-func (r bookmarkedRepository) cleanBookmarks(ctx context.Context) error {
+func (r sqlRepository) cleanBookmarks(ctx context.Context) error {
 	del := Delete(bookmarkTable).Where(Eq{"item_type": r.tableName}).Where(Expr("item_id not in (select id from " + r.tableName + ")"))
 	c, err := r.executeSQL(ctx, del)
 	if err != nil {

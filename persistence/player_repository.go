@@ -15,11 +15,11 @@ import (
 )
 
 type playerRepository struct {
-	ownedRepository
+	sqlRepository
 }
 
 func NewPlayerRepository(db DBTX) model.PlayerRepository {
-	return &playerRepository{restfulRepository: newRestfulRepository[model.Player](db, "player", tableConfig{
+	return &playerRepository{newRepository[model.Player](db, "player", tableConfig{
 		filters: map[string]filterFunc{
 			"name":      containsFilter("player.name"),
 			"hasapikey": hasAPIKeyFilter,

@@ -7,6 +7,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,11 +21,11 @@ var _ = Describe("sqlRestful", func() {
 	})
 
 	Describe("parseRestFilters", func() {
-		var r restfulRepository
+		var r sqlRepository
 		var options rest.QueryOptions
 
 		BeforeEach(func() {
-			r = newRestfulRepository[struct{ ID, Name string }](nil, "test", tableConfig{})
+			r = newRepository[struct{ ID, Name string }](nil, "test", tableConfig{})
 		})
 
 		It("returns nil if filters is empty", func() {
@@ -76,12 +77,15 @@ var _ = Describe("sqlRestful", func() {
 			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Gt{"test": 100}}))
 		})
 
-		It("accepts annotation columns only in tables with annotations", func() {
-			type item struct{ ID string }
+		It("accepts annotation columns only in tables whose model has annotations", func() {
 			options.Filters = map[string]any{"play_date": "2026"}
 			Expect(r.parseRestFilters(ctx, options)).To(BeEmpty())
-			annotated := newAnnotatedRepository[item](nil, "table", tableConfig{})
-			Expect(annotated.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Like{"play_date": "2026%"}}))
+
+			byPlayDate := Equal(sqlb.And{sqlb.Like{"play_date": "2026%"}})
+			album := newRepository[model.Album](nil, "album", tableConfig{})
+			Expect(album.parseRestFilters(ctx, options)).To(byPlayDate)
+			track := newRepository[model.PlaylistTrack](nil, "playlist_tracks", tableConfig{})
+			Expect(track.parseRestFilters(ctx, options)).To(byPlayDate, "annotations of its embedded song")
 		})
 
 		It("uses the filter of a configured tag whose name is not an identifier", func() {
@@ -97,7 +101,7 @@ var _ = Describe("sqlRestful", func() {
 	DescribeTable("filters for text accept any value a client can send",
 		func(filter filterFunc, value any, expectedSQL string, expectedArgs ...any) {
 			conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
-			r := restfulRepository{filterMappings: map[string]filterFunc{"field": filter}}
+			r := sqlRepository{filterMappings: map[string]filterFunc{"field": filter}}
 			options := rest.QueryOptions{Filters: map[string]any{"field": value}}
 
 			sql, args, err := r.parseRestFilters(ctx, options).ToSQL()

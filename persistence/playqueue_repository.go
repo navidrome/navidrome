@@ -18,7 +18,7 @@ type playQueueRepository struct {
 }
 
 func NewPlayQueueRepository(db DBTX) model.PlayQueueRepository {
-	return &playQueueRepository{db: db, tableName: "playqueue"}
+	return &playQueueRepository{newRepository[model.PlayQueue](db, "playqueue", tableConfig{})}
 }
 
 type playQueue struct {

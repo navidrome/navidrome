@@ -12,7 +12,7 @@ import (
 )
 
 type playlistTrackRepository struct {
-	restfulRepository
+	sqlRepository
 	playlistId   string
 	playlist     *model.Playlist
 	playlistRepo *playlistRepository
@@ -36,7 +36,7 @@ func (t *dbPlaylistTrack) PostScan() error {
 
 func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refreshSmartPlaylist bool) model.PlaylistTrackRepository {
 	p := &playlistTrackRepository{
-		restfulRepository: newAnnotatedRepository[model.PlaylistTrack](r.db, "playlist_tracks", tableConfig{
+		sqlRepository: newRepository[model.PlaylistTrack](r.db, "playlist_tracks", tableConfig{
 			filters: map[string]filterFunc{
 				"missing":    booleanFilter,
 				"library_id": libraryIdFilter,
@@ -55,7 +55,7 @@ func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refr
 				"channels": "channels",
 			},
 			sortTable: "f",
-		}).restfulRepository, // its annotations are the songs', so it cannot set them
+		}),
 		playlistId:   playlistId,
 		playlistRepo: r,
 	}
