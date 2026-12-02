@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/deluan/rest"
@@ -87,35 +88,21 @@ func (r *pluginRepository) Put(ctx context.Context, plugin *model.Plugin) error 
 		return errors.New("plugin ID cannot be empty")
 	}
 
-	// Upsert using INSERT ... ON CONFLICT for atomic operation
-	_, err := r.executeSQL(ctx, Insert(r.tableName).SetMap(map[SQL]any{
-		"id":                 plugin.ID,
-		"path":               plugin.Path,
-		"manifest":           plugin.Manifest,
-		"config":             plugin.Config,
-		"users":              plugin.Users,
-		"all_users":          plugin.AllUsers,
-		"libraries":          plugin.Libraries,
-		"all_libraries":      plugin.AllLibraries,
-		"allow_write_access": plugin.AllowWriteAccess,
-		"enabled":            plugin.Enabled,
-		"last_error":         plugin.LastError,
-		"sha256":             plugin.SHA256,
-		"created_at":         time.Now(),
-		"updated_at":         plugin.UpdatedAt,
-	}).Suffix(`ON CONFLICT(id) DO UPDATE SET
-			path = excluded.path,
-			manifest = excluded.manifest,
-			config = excluded.config,
-			users = excluded.users,
-			all_users = excluded.all_users,
-			libraries = excluded.libraries,
-			all_libraries = excluded.all_libraries,
-			allow_write_access = excluded.allow_write_access,
-			enabled = excluded.enabled,
-			last_error = excluded.last_error,
-			sha256 = excluded.sha256,
-			updated_at = excluded.updated_at`))
+	values, err := sqlrun.ColumnValues(plugin)
+	if err != nil {
+		return err
+	}
+	values["created_at"] = plugin.UpdatedAt
+
+	var updates []SQL
+	for col := range values {
+		if col != "id" && col != "created_at" {
+			updates = append(updates, col+" = excluded."+col)
+		}
+	}
+	slices.Sort(updates)
+	_, err = r.executeSQL(ctx, Insert(r.tableName).SetMap(values).
+		Suffix("ON CONFLICT(id) DO UPDATE SET "+Join(updates, ", ")))
 	return err
 }
 
