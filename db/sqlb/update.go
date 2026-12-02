@@ -53,7 +53,7 @@ func setColumn(sets []setClause, column SQL, value any) []setClause {
 }
 
 // Model sets the columns of rec, as Insert's Model maps them, except those tagged noupdate. When cols
-// is not empty, only the columns it names are set, each given as a column or a Go field name.
+// is not empty, only the columns it names are set, each given as an exact column or a Go field name in any case.
 func (b UpdateBuilder) Model[T any](rec *T, cols ...string) UpdateBuilder {
 	values, si, err := columnValues(rec)
 	if err != nil {
