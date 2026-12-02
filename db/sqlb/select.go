@@ -28,8 +28,8 @@ func (b SelectBuilder) Columns(columns ...SQL) SelectBuilder {
 	return b
 }
 
-// Column adds one result column that carries its own arguments.
-func (b SelectBuilder) Column(column Sqlizer) SelectBuilder {
+// ColumnExpr adds one result column that carries its own arguments.
+func (b SelectBuilder) ColumnExpr(column Sqlizer) SelectBuilder {
 	b.columns = with(b.columns, column)
 	return b
 }
@@ -53,7 +53,7 @@ func (b SelectBuilder) LeftJoin(join SQL, args ...any) SelectBuilder {
 }
 
 func (b SelectBuilder) joinClause(join SQL, args []any) SelectBuilder {
-	b.joins = with(b.joins, Expr(join, args...))
+	b.joins = with[Sqlizer](b.joins, Expr(join, args...))
 	return b
 }
 
@@ -78,7 +78,7 @@ func (b SelectBuilder) OrderBy(orderBys ...SQL) SelectBuilder {
 
 // OrderByClause adds an ORDER BY term that carries its own arguments.
 func (b SelectBuilder) OrderByClause(orderBy SQL, args ...any) SelectBuilder {
-	b.orderBys = with(b.orderBys, Expr(orderBy, args...))
+	b.orderBys = with[Sqlizer](b.orderBys, Expr(orderBy, args...))
 	return b
 }
 

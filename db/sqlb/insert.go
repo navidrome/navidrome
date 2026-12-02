@@ -55,7 +55,7 @@ func (b InsertBuilder) Select(sel SelectBuilder) InsertBuilder {
 }
 
 func (b InsertBuilder) Suffix(sql SQL, args ...any) InsertBuilder {
-	b.suffixes = with(b.suffixes, Expr(sql, args...))
+	b.suffixes = with[Sqlizer](b.suffixes, Expr(sql, args...))
 	return b
 }
 

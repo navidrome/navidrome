@@ -22,7 +22,7 @@ func Update(table SQL) UpdateBuilder {
 
 // Set assigns value to column. A Sqlizer value is rendered inline.
 func (b UpdateBuilder) Set(column SQL, value any) UpdateBuilder {
-	b.sets = with(b.sets, Expr(column+" = ?", value))
+	b.sets = with[Sqlizer](b.sets, Expr(column+" = ?", value))
 	return b
 }
 
@@ -44,7 +44,7 @@ func (b UpdateBuilder) Where(cond Sqlizer) UpdateBuilder {
 }
 
 func (b UpdateBuilder) Suffix(sql SQL, args ...any) UpdateBuilder {
-	b.suffixes = with(b.suffixes, Expr(sql, args...))
+	b.suffixes = with[Sqlizer](b.suffixes, Expr(sql, args...))
 	return b
 }
 
