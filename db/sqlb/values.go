@@ -1,7 +1,6 @@
 package sqlb
 
 import (
-	"database/sql/driver"
 	"reflect"
 	"time"
 )
@@ -26,16 +25,11 @@ func ColumnValues[T any](rec *T) (map[SQL]any, error) {
 			continue
 		}
 		val := f.Interface()
-		switch t := val.(type) {
-		case *time.Time:
-			if t != nil {
-				val = *t
-			}
-		case driver.Valuer:
-			var err error
-			if val, err = t.Value(); err != nil {
-				return nil, err
-			}
+		if t, ok := val.(*time.Time); ok && t != nil {
+			val = *t
+		}
+		if val, err = valuerValue(val); err != nil {
+			return nil, err
 		}
 		values[fi.column] = val
 	}

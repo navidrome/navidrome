@@ -147,7 +147,7 @@ func (r *artworkQueueRepository) SourcesInUse(ctx context.Context, kind model.Ki
 func (r *artworkQueueRepository) EnqueueBySource(ctx context.Context, kind model.Kind, sources []string, priority int) (int64, error) {
 	now := time.Now()
 	sel := Select("item_kind", "item_id", "image_type").
-		ColumnExpr(Expr("?", priority)).ColumnExpr(Expr("0")).ColumnExpr(Expr("?", now)).ColumnExpr(Expr("?", now)).
+		ColumnExpr("?", priority).ColumnExpr("0").ColumnExpr("?", now).ColumnExpr("?", now).
 		From(itemArtworkTable).Where(artworkSourceFilter(kind, sources))
 	return r.executeSQL(ctx, Insert(r.tableName).Columns(enqueueColumns...).Select(sel).Suffix(skipIfQueued))
 }

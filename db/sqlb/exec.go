@@ -30,11 +30,6 @@ func ExecWith(ctx context.Context, db Runner, q Sqlizer) (sql.Result, error) {
 	return res, err
 }
 
-// queryWith renders q, runs it on db and logs it. The caller must close the rows.
-func queryWith(ctx context.Context, db Runner, q Sqlizer) (*sql.Rows, error) {
-	return query(ctx, db, q, func(rows *sql.Rows) (*sql.Rows, int64, error) { return rows, -1, nil })
-}
-
 // query renders q, runs it on db, hands the rows to read and logs the statement with the row count
 // read reports. read closes the rows unless it returns them.
 func query[T any](ctx context.Context, db Runner, q Sqlizer, read func(*sql.Rows) (T, int64, error)) (T, error) {
@@ -67,9 +62,8 @@ func readQuery[T any](ctx context.Context, db Runner, text SQL, args []any, read
 // NullStringMap holds a row's values by column name, for queries whose columns are only known at run time.
 type NullStringMap map[string]sql.NullString
 
-// OneWith returns the first row of q as a T, a struct scanned as by iterRows. It returns sql.ErrNoRows
-// when q returns no rows.
-func OneWith[T any](ctx context.Context, db Runner, q Sqlizer) (T, error) {
+// oneWith returns the first row of q as a T. It returns sql.ErrNoRows when q returns no rows.
+func oneWith[T any](ctx context.Context, db Runner, q Sqlizer) (T, error) {
 	return query(ctx, db, q, func(rows *sql.Rows) (T, int64, error) {
 		for row, err := range iterRows[T](rows) {
 			return row, 1, err
@@ -121,7 +115,7 @@ func ValueWith[T any](ctx context.Context, db Runner, q Sqlizer) (T, error) {
 	})
 }
 
-// allWith returns every row of q, each scanned as by iterRows. With no rows it returns an empty, non-nil slice.
+// allWith returns every row of q.
 func allWith[S ~[]E, E any](ctx context.Context, db Runner, q Sqlizer) (S, error) {
 	return query(ctx, db, q, func(rows *sql.Rows) (S, int64, error) {
 		all := S{}
@@ -135,7 +129,7 @@ func allWith[S ~[]E, E any](ctx context.Context, db Runner, q Sqlizer) (S, error
 	})
 }
 
-// columnWith returns the first column of each row of q. With no rows it returns an empty, non-nil slice.
+// columnWith returns the first column of each row of q.
 func columnWith[E any](ctx context.Context, db Runner, q Sqlizer) ([]E, error) {
 	return query(ctx, db, q, func(rows *sql.Rows) ([]E, int64, error) {
 		all, err := scanColumn[E](rows, -1)
@@ -169,8 +163,7 @@ func scanColumn[E any](rows *sql.Rows, limit int) ([]E, error) {
 	return all, rows.Close()
 }
 
-// iterRows yields each row as a T, calling its PostScan, and closes rows when done. T's fields match
-// columns by `db` tag or columnName, through embedded structs; unmatched columns are dropped.
+// iterRows yields each row as a T and closes rows when done.
 func iterRows[T any](rows *sql.Rows) iter.Seq2[T, error] {
 	return func(yield func(T, error) bool) {
 		defer rows.Close()
@@ -201,9 +194,10 @@ func iterRows[T any](rows *sql.Rows) iter.Seq2[T, error] {
 	}
 }
 
-// One runs b with OneWith.
+// One returns the first row of b as a T, or sql.ErrNoRows. A struct T gets each column in the field with
+// that `db` tag (or columnName), through embedded structs, then its PostScan runs; other columns are dropped.
 func (b SelectBuilder) One[T any](ctx context.Context, db Runner) (T, error) {
-	return OneWith[T](ctx, db, b)
+	return oneWith[T](ctx, db, b)
 }
 
 // Value runs b with ValueWith.
@@ -211,7 +205,7 @@ func (b SelectBuilder) Value[T any](ctx context.Context, db Runner) (T, error) {
 	return ValueWith[T](ctx, db, b)
 }
 
-// All returns every row of b, each scanned as by OneWith. With no rows it returns an empty, non-nil slice.
+// All returns every row of b, scanned as One does. With no rows it returns an empty, non-nil slice.
 func (b SelectBuilder) All[S ~[]E, E any](ctx context.Context, db Runner) (S, error) {
 	return allWith[S](ctx, db, b)
 }
@@ -221,10 +215,10 @@ func (b SelectBuilder) Column[E any](ctx context.Context, db Runner) ([]E, error
 	return columnWith[E](ctx, db, b)
 }
 
-// Iter runs b and yields each row as a T, scanned as by OneWith. Ranging over the result is what closes
-// the rows, so the caller must do it.
+// Iter runs b and yields each row, scanned as One does. Ranging over the result is what closes the rows,
+// so the caller must do it.
 func (b SelectBuilder) Iter[T any](ctx context.Context, db Runner) (iter.Seq2[T, error], error) {
-	rows, err := queryWith(ctx, db, b)
+	rows, err := query(ctx, db, b, func(rows *sql.Rows) (*sql.Rows, int64, error) { return rows, -1, nil })
 	if err != nil {
 		return nil, err
 	}
@@ -251,9 +245,9 @@ func (e ExprBuilder) Exec(ctx context.Context, db Runner) (sql.Result, error) {
 	return ExecWith(ctx, db, e)
 }
 
-// One runs e with OneWith.
+// One returns the first row of e, as SelectBuilder.One does.
 func (e ExprBuilder) One[T any](ctx context.Context, db Runner) (T, error) {
-	return OneWith[T](ctx, db, e)
+	return oneWith[T](ctx, db, e)
 }
 
 // Value runs e with ValueWith.

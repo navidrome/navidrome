@@ -136,35 +136,6 @@ var _ = Describe("Runner functions", func() {
 			Expect(names).To(BeEmpty())
 		})
 	})
-
-	Describe("Iter", func() {
-		query := func() *sql.Rows {
-			rows, err := sqlb.QueryWith(GinkgoT().Context(), db, sqlb.Select("*").From("item").OrderBy("id"))
-			Expect(err).ToNot(HaveOccurred())
-			return rows
-		}
-
-		It("yields each row as a scanned struct", func() {
-			var items []item
-			for it, err := range sqlb.IterRows[item](query()) {
-				Expect(err).ToNot(HaveOccurred())
-				items = append(items, it)
-			}
-			Expect(items).To(Equal([]item{
-				{ID: "a", Name: "first", Size: 10, scanned: 1},
-				{ID: "b", Name: "second", Size: 20, scanned: 1},
-			}))
-		})
-
-		It("closes the rows when the caller stops early", func() {
-			rows := query()
-			for range sqlb.IterRows[item](rows) {
-				break
-			}
-			Expect(rows.Err()).To(Succeed())
-			Expect(rows.Next()).To(BeFalse(), "rows must be closed")
-		})
-	})
 })
 
 var _ = Describe("Builder run methods", func() {
@@ -195,6 +166,15 @@ var _ = Describe("Builder run methods", func() {
 			{ID: "a", Name: "first", Size: 10, scanned: 1},
 			{ID: "b", Name: "second", Size: 20, scanned: 1},
 		}))
+	})
+
+	It("SelectBuilder.Iter releases the connection when the caller stops early", func() {
+		seq, err := sqlb.Select("*").From("item").Iter[item](ctx, db)
+		Expect(err).ToNot(HaveOccurred())
+		for range seq {
+			break
+		}
+		Expect(db.Stats().InUse).To(BeZero())
 	})
 
 	It("SelectBuilder.Iter returns the render error", func() {

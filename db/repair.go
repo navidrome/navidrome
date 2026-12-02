@@ -42,11 +42,12 @@ type FKViolation struct {
 	Count  int64
 }
 
+const foreignKeyCheckSQL = `SELECT "table", "parent", count(*) AS count FROM pragma_foreign_key_check GROUP BY "table", "parent"`
+
 // ForeignKeyCheck runs PRAGMA foreign_key_check, aggregated per (table, parent) pair
 // because the raw pragma emits one row per orphan, unbounded on a large library.
 func ForeignKeyCheck(ctx context.Context, database *sql.DB) ([]FKViolation, error) {
-	violations, err := sqlb.Expr(
-		`SELECT "table", "parent", count(*) AS count FROM pragma_foreign_key_check GROUP BY "table", "parent"`).All[[]FKViolation](ctx, database)
+	violations, err := sqlb.Expr(foreignKeyCheckSQL).All[[]FKViolation](ctx, database)
 	if err != nil {
 		return nil, fmt.Errorf("running foreign_key_check: %w", err)
 	}

@@ -36,14 +36,14 @@ func NewScrobbleBufferRepository(db Runner) model.ScrobbleBufferRepository {
 }
 
 func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) ([]string, error) {
-	sql := Select().Columns("user_id").
+	sel := Select().Columns("user_id").
 		From(r.tableName).
 		Where(And{
 			Eq{"service": service},
 		}).
 		GroupBy("user_id").
 		OrderBy("count(*)")
-	return sql.Column[string](ctx, r.db)
+	return sel.Column[string](ctx, r.db)
 }
 
 func (r *scrobbleBufferRepository) Enqueue(ctx context.Context, service, userId, mediaFileId string, playTime time.Time) error {

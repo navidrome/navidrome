@@ -29,8 +29,8 @@ func (b SelectBuilder) Columns(columns ...SQL) SelectBuilder {
 }
 
 // ColumnExpr adds one result column that carries its own arguments.
-func (b SelectBuilder) ColumnExpr(column Sqlizer) SelectBuilder {
-	b.columns = with(b.columns, column)
+func (b SelectBuilder) ColumnExpr(sql SQL, args ...any) SelectBuilder {
+	b.columns = with[Sqlizer](b.columns, Expr(sql, args...))
 	return b
 }
 

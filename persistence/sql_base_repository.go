@@ -374,8 +374,8 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	return n, nil
 }
 
-func (r sqlRepository) queryOne[T any](ctx context.Context, sq Sqlizer) (T, error) {
-	res, err := OneWith[T](ctx, r.db, sq)
+func (r sqlRepository) queryOne[T any](ctx context.Context, sq SelectBuilder) (T, error) {
+	res, err := sq.One[T](ctx, r.db)
 	return res, notFound(err)
 }
 
