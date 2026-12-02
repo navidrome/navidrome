@@ -134,8 +134,9 @@ var _ = Describe("PluginRepository", func() {
 			})
 
 			It("writes every column on insert and on update", func() {
-				plugin := &model.Plugin{ID: "full-plugin", Path: "/plugins/old.wasm", Manifest: "{}", SHA256: "old"}
-				expectSaved := func() {
+				expectSaved := func(plugin *model.Plugin) {
+					GinkgoHelper()
+					Expect(repo.Put(ctx, plugin)).To(Succeed())
 					saved, err := repo.Get(ctx, plugin.ID)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(saved.CreatedAt).NotTo(BeZero())
@@ -143,10 +144,7 @@ var _ = Describe("PluginRepository", func() {
 					plugin.CreatedAt, plugin.UpdatedAt = saved.CreatedAt, saved.UpdatedAt
 					Expect(saved).To(Equal(plugin))
 				}
-				Expect(repo.Put(ctx, plugin)).To(Succeed())
-				expectSaved()
-
-				plugin = &model.Plugin{
+				expectSaved(&model.Plugin{
 					ID:               "full-plugin",
 					Path:             "/plugins/full.wasm",
 					Manifest:         `{"name":"full"}`,
@@ -159,9 +157,13 @@ var _ = Describe("PluginRepository", func() {
 					Enabled:          true,
 					LastError:        "boom",
 					SHA256:           "full-hash",
-				}
-				Expect(repo.Put(ctx, plugin)).To(Succeed())
-				expectSaved()
+				})
+				expectSaved(&model.Plugin{
+					ID:       "full-plugin",
+					Path:     "/plugins/other.wasm",
+					Manifest: `{"name":"other"}`,
+					SHA256:   "other-hash",
+				})
 			})
 
 			It("keeps created_at when updating", func() {
