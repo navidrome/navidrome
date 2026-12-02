@@ -60,7 +60,7 @@ var _ = Describe("sqlRepository", func() {
 				"(SELECT name, table.rowid as _page_rowid FROM table WHERE a = ? ORDER BY name LIMIT 10 OFFSET 101)) ORDER BY name"),
 	)
 
-	Describe("pages past DevOffsetOptimize", func() {
+	Describe("pages around DevOffsetOptimize", func() {
 		var ds *SQLStore
 		BeforeEach(func() {
 			ctx = request.WithUser(GinkgoT().Context(), adminUser)
@@ -92,6 +92,20 @@ var _ = Describe("sqlRepository", func() {
 			Entry("by comment, which bookmark also has", "comment"),
 			Entry("by rating, which has many ties", "rating"),
 			Entry("by playCount, which has many ties", "playCount"),
+		)
+
+		DescribeTable("return all the remaining songs without a limit",
+			func(threshold int) {
+				conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = threshold })
+				all, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: "id"})
+				Expect(err).ToNot(HaveOccurred())
+				rest, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: "id", Offset: 3})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(rest).To(HaveLen(len(all) - 3))
+				Expect(rest[0].ID).To(Equal(all[3].ID))
+			},
+			Entry("up to the threshold", 3),
+			Entry("after the threshold", 2),
 		)
 
 		It("works for a legacy search of albums, which sorts by a column that library also has", func() {
