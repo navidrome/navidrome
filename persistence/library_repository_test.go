@@ -23,7 +23,7 @@ var _ = Describe("LibraryRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
 		conn = testDB()
-		repo = NewLibraryRepository(conn)
+		repo = newSQLStore(conn).Library()
 	})
 
 	AfterEach(func() {
@@ -365,8 +365,8 @@ var _ = Describe("LibraryRepository", func() {
 
 		BeforeEach(func() {
 			adminCtx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			adminRepo = NewLibraryRepository(conn)
-			artistRepo = NewArtistRepository(conn)
+			adminRepo = newSQLStore(conn).Library()
+			artistRepo = newSQLStore(conn).Artist()
 		})
 
 		It("marks artists orphaned by the delete as missing", func() {

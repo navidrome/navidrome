@@ -12,12 +12,8 @@ type transcodingRepository struct {
 	sqlRepository
 }
 
-func NewTranscodingRepository(db DBTX) model.TranscodingRepository {
-	r := &transcodingRepository{}
-	r.db = db
-	r.tableName = "transcoding"
-	r.registerModel[model.Transcoding](nil)
-	return r
+func newTranscodingRepository(db DBTX) model.TranscodingRepository {
+	return &transcodingRepository{newRepository[model.Transcoding](db, "transcoding", tableConfig{})}
 }
 
 func (r *transcodingRepository) Get(ctx context.Context, id string) (*model.Transcoding, error) {

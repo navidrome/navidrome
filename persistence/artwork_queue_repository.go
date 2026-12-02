@@ -22,11 +22,8 @@ type artworkQueueRepository struct {
 	sqlRepository
 }
 
-func NewArtworkQueueRepository(db DBTX) model.ArtworkQueueRepository {
-	r := &artworkQueueRepository{}
-	r.db = db
-	r.tableName = "artwork_queue"
-	return r
+func newArtworkQueueRepository(db DBTX) model.ArtworkQueueRepository {
+	return &artworkQueueRepository{newRepository[model.ArtworkQueueItem](db, "artwork_queue", tableConfig{})}
 }
 
 func (r *artworkQueueRepository) Get(ctx context.Context, kind model.Kind, id, imageType string) (*model.ArtworkQueueItem, error) {

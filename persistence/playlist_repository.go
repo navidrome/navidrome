@@ -18,12 +18,18 @@ import (
 
 type playlistRepository struct {
 	sqlRepository
+	annotations
+	tracks       sqlRepository
+	artwork      model.ArtworkRepository
+	artworkQueue model.ArtworkQueueRepository
 }
 
 type dbPlaylist struct {
 	model.Playlist
 	Rules sql.NullString `db:",readonly"`
 }
+
+func (p dbPlaylist) toModel() *model.Playlist { return &p.Playlist }
 
 func (p *dbPlaylist) PostScan() error {
 	if p.Rules.String != "" {
@@ -49,21 +55,40 @@ func (p dbPlaylist) PostValues(args map[SQL]any) error {
 	return nil
 }
 
-func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
-	r := &playlistRepository{}
-	r.db = db
-	r.tableName = "playlist"
-	r.registerModel[model.Playlist](map[string]filterFunc{
-		"id":      idFilter("playlist"),
-		"q":       playlistFilter,
-		"smart":   smartPlaylistFilter,
-		"starred": annotationBoolFilter("starred"),
+func newPlaylistRepository(db DBTX, artwork model.ArtworkRepository, artworkQueue model.ArtworkQueueRepository) model.PlaylistRepository {
+	r := newRepository[model.Playlist](db, "playlist", tableConfig{
+		filters: map[string]filterFunc{
+			"id":      idFilter("playlist"),
+			"q":       playlistFilter,
+			"smart":   smartPlaylistFilter,
+			"starred": annotationBoolFilter("starred"),
+		},
+		sorts: map[string]SQL{
+			"name":       naturalSort("playlist.name"),
+			"owner_name": naturalSort("owner_name"),
+		},
 	})
-	r.setSortMappings(map[string]SQL{
-		"name":       naturalSort("playlist.name"),
-		"owner_name": naturalSort("owner_name"),
+	tracks := newRepository[model.PlaylistTrack](db, "playlist_tracks", tableConfig{
+		filters: map[string]filterFunc{
+			"missing":    booleanFilter,
+			"library_id": libraryIdFilter,
+		},
+		sorts: map[string]SQL{
+			"id":           "playlist_tracks.id",
+			"artist":       "order_artist_name",
+			"album_artist": "order_album_artist_name",
+			"album":        "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("f.title"),
+			"title":        "order_title",
+			"random":       "random()",
+			// To make sure these fields will be whitelisted
+			"duration": "duration",
+			"year":     "year",
+			"bpm":      "bpm",
+			"channels": "channels",
+		},
+		sortTable: "f",
 	})
-	return r
+	return &playlistRepository{r, annotations{r}, tracks, artwork, artworkQueue}
 }
 
 var playlistFilter = textFilter(func(_ SQL, value string) Sqlizer {
@@ -174,7 +199,7 @@ func (r *playlistRepository) FindByPath(ctx context.Context, path string) (*mode
 
 func (r *playlistRepository) findBy(ctx context.Context, sql Sqlizer) (*model.Playlist, error) {
 	sel := r.selectPlaylist(ctx).Where(sql)
-	pls, err := r.queryAll[[]dbPlaylist](ctx, sel)
+	pls, err := r.queryModels[dbPlaylist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -182,28 +207,24 @@ func (r *playlistRepository) findBy(ctx context.Context, sql Sqlizer) (*model.Pl
 		return nil, model.ErrNotFound
 	}
 
-	list := model.Playlists{pls[0].Playlist}
+	list := pls[:1]
 	r.hydrateArtwork(ctx, list)
 	return &list[0], nil
 }
 
 func (r *playlistRepository) hydrateArtwork(ctx context.Context, playlists model.Playlists) {
-	hydrateItems(ctx, r.db, model.KindPlaylistArtwork, playlists,
+	hydrateItems(ctx, r.artwork, model.KindPlaylistArtwork, playlists,
 		func(p *model.Playlist) (string, *model.ItemImage) { return p.ID, &p.ItemImage })
 }
 
 func (r *playlistRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Playlists, error) {
 	sel := r.selectPlaylist(ctx, options...).Where(r.userFilter(ctx))
-	res, err := r.queryAll[[]dbPlaylist](ctx, sel)
+	playlists, err := r.queryModels[dbPlaylist](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
-	playlists := make(model.Playlists, len(res))
-	for i, p := range res {
-		playlists[i] = p.Playlist
-	}
 	r.hydrateArtwork(ctx, playlists)
-	return playlists, err
+	return playlists, nil
 }
 
 // getAllIDs returns the IDs of GetAll's row set, skipping its per-row processing.
@@ -220,30 +241,16 @@ func (r *playlistRepository) getAllIDs(ctx context.Context, options ...model.Que
 
 func (r *playlistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistCursor, error) {
 	// Both passes apply userFilter, so a visibility change between them cannot widen the cursor.
-	ids, err := r.getAllIDs(ctx, options...)
-	if err != nil {
-		return nil, err
-	}
-	opts := chunkOptions(options, "playlist.id")
-	return model.PlaylistCursor(streamByIDs(ids, func(chunk []string) (model.Playlists, error) {
-		return r.GetAll(ctx, opts(chunk))
-	})), nil
+	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
 }
 
 func (r *playlistRepository) GetPlaylists(ctx context.Context, mediaFileId string) (model.Playlists, error) {
 	sel := r.selectPlaylist(ctx, model.QueryOptions{Sort: "name"}).
 		Join("playlist_tracks on playlist.id = playlist_tracks.playlist_id").
 		Where(And{Eq{"playlist_tracks.media_file_id": mediaFileId}, r.userFilter(ctx)})
-	res, err := r.queryAll[[]dbPlaylist](ctx, sel)
+	playlists, err := r.queryModels[dbPlaylist](ctx, sel)
 	if err != nil {
-		if errors.Is(err, model.ErrNotFound) {
-			return model.Playlists{}, nil
-		}
 		return nil, err
-	}
-	playlists := make(model.Playlists, len(res))
-	for i, p := range res {
-		playlists[i] = p.Playlist
 	}
 	r.hydrateArtwork(ctx, playlists)
 	return playlists, nil
@@ -359,7 +366,7 @@ func (r *playlistRepository) refreshCounters(ctx context.Context, pls *model.Pla
 func (r *playlistRepository) enqueueCoverRebuild(ctx context.Context, id string) {
 	item := model.ArtworkQueueItem{ItemKind: model.KindPlaylistArtwork.Prefix(), ItemID: id,
 		ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityScan}
-	if err := NewArtworkQueueRepository(r.db).Enqueue(ctx, item); err != nil {
+	if err := r.artworkQueue.Enqueue(ctx, item); err != nil {
 		log.Warn(ctx, "could not enqueue playlist artwork after content change", "id", id, err)
 	}
 }
@@ -391,13 +398,12 @@ func (r *playlistRepository) tracksQuery(ctx context.Context, query SelectBuilde
 }
 
 func (r *playlistRepository) loadTracks(ctx context.Context, query SelectBuilder, id string) (model.PlaylistTracks, error) {
-	tracks, err := r.queryAll[dbPlaylistTracks](ctx, r.tracksQuery(ctx, query, id))
+	tracks, err := r.queryModels[dbPlaylistTrack](ctx, r.tracksQuery(ctx, query, id))
 	if err != nil {
 		return nil, err
 	}
-	res := tracks.toModels()
-	hydratePlaylistTrackArtwork(ctx, r.db, res)
-	return res, err
+	hydratePlaylistTrackArtwork(ctx, r.artwork, tracks)
+	return tracks, nil
 }
 
 func (r *playlistRepository) Count(ctx context.Context, options ...rest.QueryOptions) (int64, error) {

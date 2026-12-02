@@ -4,10 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
@@ -18,7 +16,14 @@ import (
 
 type filterFunc = func(field SQL, value any) Sqlizer
 
-func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.QueryOptions) Sqlizer {
+// isField reports whether name is a column clients may sort and filter by.
+func (r sqlRepository) isField(name string) bool {
+	return slices.ContainsFunc(r.columns(), func(col SQL) bool { return string(col) == name })
+}
+
+// parseRestFilters turns REST filters into a condition. It ignores empty values, and names that are
+// neither in tableConfig.filters nor a field (see isField).
+func (r sqlRepository) parseRestFilters(ctx context.Context, options rest.QueryOptions) Sqlizer {
 	if len(options.Filters) == 0 {
 		return nil
 	}
@@ -43,7 +48,7 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 			continue
 		}
 		// Ignore invalid filters (not based on a field or filter function)
-		if r.isFieldWhiteListed != nil && !r.isFieldWhiteListed(f) {
+		if !r.isField(f) {
 			log.Warn(ctx, "Ignoring filter not whitelisted", "filter", f, "table", r.tableName)
 			continue
 		}
@@ -62,7 +67,9 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 	return filters
 }
 
-func (r *sqlRepository) parseRestOptions(ctx context.Context, options ...rest.QueryOptions) model.QueryOptions {
+// parseRestOptions makes a REST request's options safe to use in queries. Call it in every REST list or
+// count method.
+func (r sqlRepository) parseRestOptions(ctx context.Context, options ...rest.QueryOptions) model.QueryOptions {
 	qo := model.QueryOptions{}
 	if len(options) > 0 {
 		qo.Sort, qo.Order = r.sanitizeSort(ctx, options[0].Sort, options[0].Order)
@@ -77,12 +84,13 @@ func (r *sqlRepository) parseRestOptions(ctx context.Context, options ...rest.Qu
 	return qo
 }
 
+// sanitizeSort blanks a sort that is neither in tableConfig.sorts nor a field (see isField).
 func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (string, string) {
 	if sort != "" {
 		sort = toSnakeCase(sort)
 		// Validate only: buildSortOrder resolves the mapping later, and mapping here as well would
 		// feed sortMapping its own output.
-		if _, _, known := r.lookupSortMapping(sort); !known && !r.isFieldWhiteListed(sort) {
+		if _, _, known := r.lookupSortMapping(sort); !known && !r.isField(sort) {
 			log.Warn(ctx, "Ignoring sort not whitelisted", "sort", sort, "table", r.tableName)
 			sort = ""
 		}
@@ -177,36 +185,4 @@ func idFilter(tableName SQL) filterFunc {
 func invalidFilter(field SQL, value any) Sqlizer {
 	log.Warn("Invalid filter", "fieldName", field, "value", value)
 	return Eq{"1": "0"}
-}
-
-var (
-	whiteList = map[string]map[string]struct{}{}
-	mutex     sync.RWMutex
-)
-
-func registerModelWhiteList[T any]() fieldWhiteListedFunc {
-	name := reflect.TypeFor[T]().String()
-	mutex.Lock()
-	defer mutex.Unlock()
-	if whiteList[name] == nil {
-		whiteList[name] = map[string]struct{}{}
-		for _, col := range slices.Concat(ColumnsOf[T](), ColumnsOf[model.Annotations]()) {
-			whiteList[name][string(col)] = struct{}{}
-		}
-	}
-	return getFieldWhiteListedFunc(name)
-}
-
-type fieldWhiteListedFunc func(field string) bool
-
-func getFieldWhiteListedFunc(tableName string) fieldWhiteListedFunc {
-	return func(field string) bool {
-		mutex.RLock()
-		defer mutex.RUnlock()
-		if _, ok := whiteList[tableName]; !ok {
-			return false
-		}
-		_, ok := whiteList[tableName][field]
-		return ok
-	}
 }

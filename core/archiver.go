@@ -55,7 +55,7 @@ func (a *archiver) ZipArtist(ctx context.Context, id string, format string, bitr
 	// Match by album-artist participation, not the deprecated album_artist_id
 	// column (first album artist only), so co-album-artists are included too.
 	filter := sqlb.And{
-		persistence.ParticipantIDFilter("media_file", id, model.RoleAlbumArtist),
+		persistence.SongFilters.ByArtistID(id, model.RoleAlbumArtist),
 		sqlb.Eq{"missing": false},
 	}
 	return a.zipAlbums(ctx, id, format, bitrate, out, filter, model.Artist{ID: id}.CoverArtID())

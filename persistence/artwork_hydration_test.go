@@ -54,12 +54,12 @@ var _ = Describe("Artwork hydration", func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 		clearArtworkTables(ctx)
 		DeferCleanup(clearArtworkTables)
-		aw = NewArtworkRepository(testDB())
+		aw = newSQLStore(testDB()).Artwork()
 	})
 
 	Describe("albums", func() {
 		var repo model.AlbumRepository
-		BeforeEach(func() { repo = NewAlbumRepository(testDB()) })
+		BeforeEach(func() { repo = newSQLStore(testDB()).Album() })
 
 		It("hydrates the found / known-absent / unresolved states", func() {
 			putInfo("al", albumSgtPeppers.ID, "althash11111111")
@@ -108,7 +108,7 @@ var _ = Describe("Artwork hydration", func() {
 
 	Describe("artists", func() {
 		var repo model.ArtistRepository
-		BeforeEach(func() { repo = NewArtistRepository(testDB()) })
+		BeforeEach(func() { repo = newSQLStore(testDB()).Artist() })
 
 		It("hydrates the found / known-absent / unresolved states", func() {
 			putInfo("ar", artistBeatles.ID, "arhash444444444")
@@ -145,7 +145,7 @@ var _ = Describe("Artwork hydration", func() {
 
 	Describe("playlists", func() {
 		var repo model.PlaylistRepository
-		BeforeEach(func() { repo = NewPlaylistRepository(testDB()) })
+		BeforeEach(func() { repo = newSQLStore(testDB()).Playlist() })
 
 		It("hydrates the found / known-absent states", func() {
 			putInfo("pl", plsBest.ID, "plhash777777777")
@@ -198,7 +198,7 @@ var _ = Describe("Artwork hydration", func() {
 
 	Describe("radios", func() {
 		var repo model.RadioRepository
-		BeforeEach(func() { repo = NewRadioRepository(testDB()) })
+		BeforeEach(func() { repo = newSQLStore(testDB()).Radio() })
 
 		It("hydrates the found / known-absent states", func() {
 			putInfo("ra", radioWithHomePage.ID, "rahash999999999")
@@ -237,7 +237,7 @@ var _ = Describe("Artwork hydration", func() {
 		}
 
 		BeforeEach(func() {
-			repo = NewMediaFileRepository(testDB())
+			repo = newSQLStore(testDB()).MediaFile()
 			conf.Update(func(c *conf.Options) { c.EnableMediaFileCoverArt = true })
 		})
 
@@ -395,9 +395,9 @@ var _ = Describe("Artwork hydration", func() {
 		}
 
 		BeforeEach(func() {
-			albumRepo = NewAlbumRepository(testDB())
-			artistRepo = NewArtistRepository(testDB())
-			playlistRepo = NewPlaylistRepository(testDB())
+			albumRepo = newSQLStore(testDB()).Album()
+			artistRepo = newSQLStore(testDB()).Artist()
+			playlistRepo = newSQLStore(testDB()).Playlist()
 			// Other specs leave rows behind, so scope every cursor spec to the fixtures.
 			onlyAlbums = sqlb.Eq{"album.id": []string{albumSgtPeppers.ID, albumAbbeyRoad.ID,
 				albumRadioactivity.ID, albumMultiDisc.ID, albumCJK.ID, albumPunctuation.ID}}
@@ -572,7 +572,7 @@ var _ = Describe("Artwork hydration", func() {
 
 		It("keeps a non-admin from streaming another user's private playlists", func() {
 			otherCtx := request.WithUser(ctx, regularUser)
-			repo := NewPlaylistRepository(testDB())
+			repo := newSQLStore(testDB()).Playlist()
 			opts := model.QueryOptions{Sort: "name", Filters: onlyPlaylists}
 
 			// Both phases must filter on their own: the id pre-pass and the chunk fetch.
@@ -593,7 +593,7 @@ var _ = Describe("Artwork hydration", func() {
 		var onlySongs sqlb.Eq
 
 		BeforeEach(func() {
-			mfRepo = NewMediaFileRepository(testDB())
+			mfRepo = newSQLStore(testDB()).MediaFile()
 			putInfo("al", albumSgtPeppers.ID, "curhash11111111")
 			// Distinct titles only: other fixture songs share titles (e.g. "Antenna" x3), which
 			// would make the positional comparisons against GetAll pass by tie-order coincidence.
@@ -688,21 +688,14 @@ var _ = Describe("Artwork hydration", func() {
 			base := model.QueryOptions{Sort: "name", Order: "desc", Seed: "s", Max: 10, Offset: 20,
 				Filters: sqlb.Eq{"missing": false}}
 
-			got := chunkOptions([]model.QueryOptions{base}, "album.id")([]string{"al-1", "al-2"})
+			got := chunkOptions([]model.QueryOptions{base})
 
 			Expect(got.Max).To(BeZero())
 			Expect(got.Offset).To(BeZero())
 			Expect(got.Sort).To(Equal("name"))
 			Expect(got.Order).To(Equal("desc"))
 			Expect(got.Seed).To(Equal("s"))
-			Expect(got.Filters).To(Equal(sqlb.And{
-				base.Filters, sqlb.Eq{"album.id": []string{"al-1", "al-2"}},
-			}))
-		})
-
-		It("filters by ids alone when the caller passed no filters", func() {
-			got := chunkOptions(nil, "artist.id")([]string{"ar-1"})
-			Expect(got.Filters).To(Equal(sqlb.Eq{"artist.id": []string{"ar-1"}}))
+			Expect(got.Filters).To(Equal(base.Filters))
 		})
 	})
 

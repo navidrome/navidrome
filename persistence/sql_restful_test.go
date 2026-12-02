@@ -7,6 +7,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,7 +25,7 @@ var _ = Describe("sqlRestful", func() {
 		var options rest.QueryOptions
 
 		BeforeEach(func() {
-			r = sqlRepository{tableName: "test"}
+			r = newRepository[struct{ ID, Name string }](nil, "test", tableConfig{})
 		})
 
 		It("returns nil if filters is empty", func() {
@@ -74,6 +75,17 @@ var _ = Describe("sqlRestful", func() {
 			}
 			options.Filters = map[string]any{"test": 100}
 			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Gt{"test": 100}}))
+		})
+
+		It("accepts annotation columns only in tables whose model has annotations", func() {
+			options.Filters = map[string]any{"play_date": "2026"}
+			Expect(r.parseRestFilters(ctx, options)).To(BeEmpty())
+
+			byPlayDate := Equal(sqlb.And{sqlb.Like{"play_date": "2026%"}})
+			album := newRepository[model.Album](nil, "album", tableConfig{})
+			Expect(album.parseRestFilters(ctx, options)).To(byPlayDate)
+			track := newRepository[model.PlaylistTrack](nil, "playlist_tracks", tableConfig{})
+			Expect(track.parseRestFilters(ctx, options)).To(byPlayDate, "annotations of its embedded song")
 		})
 
 		It("uses the filter of a configured tag whose name is not an identifier", func() {
@@ -297,13 +309,24 @@ var _ = Describe("sqlRestful", func() {
 		})
 	})
 
+	DescribeTable("restValues",
+		func(value any, expected ...string) {
+			Expect(restValues(value)).To(HaveExactElements(expected))
+		},
+		Entry("one value in the URL", "a", "a"),
+		Entry("a repeated parameter", []string{"a", "b"}, "a", "b"),
+		Entry("a JSON list", []any{"a", "b"}, "a", "b"),
+		Entry("a JSON number", float64(5), "5"),
+		Entry("a JSON null", nil),
+	)
+
 	Describe("filtering by a column that a joined table also has", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, adminUser)
 		})
 
 		It("finds the playlist by its name, not its owner's", func() {
-			playlists, err := NewPlaylistRepository(testDB()).(*playlistRepository).
+			playlists, err := newSQLStore(testDB()).Playlist().(*playlistRepository).
 				ReadAll(ctx, rest.QueryOptions{Filters: map[string]any{"name": "Best"}})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(playlists).To(HaveExactElements(HaveField("Name", "Best")))
@@ -311,15 +334,15 @@ var _ = Describe("sqlRestful", func() {
 
 		It("accepts every column of the model", func() {
 			db := testDB()
-			filterByEachColumn(ctx, NewAlbumRepository(db).(*albumRepository))
-			filterByEachColumn(ctx, NewArtistRepository(db).(*artistRepository))
-			filterByEachColumn(ctx, NewMediaFileRepository(db).(*mediaFileRepository))
-			filterByEachColumn(ctx, NewPlayerRepository(db).(*playerRepository))
-			filterByEachColumn(ctx, NewPlaylistRepository(db).(*playlistRepository))
-			filterByEachColumn(ctx, NewPlaylistRepository(db).Tracks(ctx, plsBest.ID, false))
-			filterByEachColumn(ctx, NewShareRepository(db).(*shareRepository))
-			filterByEachColumn(ctx, NewTagRepository(db).(*tagRepository))
-			filterByEachColumn(ctx, NewUserRepository(db).(*userRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Album().(*albumRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Artist().(*artistRepository))
+			filterByEachColumn(ctx, newSQLStore(db).MediaFile().(*mediaFileRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Player().(*playerRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Playlist().(*playlistRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Playlist().Tracks(ctx, plsBest.ID, false))
+			filterByEachColumn(ctx, newSQLStore(db).Share().(*shareRepository))
+			filterByEachColumn(ctx, newSQLStore(db).Tag().(*tagRepository))
+			filterByEachColumn(ctx, newSQLStore(db).User().(*userRepository))
 		})
 	})
 })

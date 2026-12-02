@@ -20,17 +20,19 @@ import (
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils"
-	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type userRepository struct {
 	sqlRepository
+	property model.PropertyRepository
 }
 
 type dbUser struct {
 	*model.User
 	LibrariesJSON string `db:",readonly" json:"-"`
 }
+
+func (u dbUser) toModel() *model.User { return u.User }
 
 func (u *dbUser) PostScan() error {
 	if u.LibrariesJSON != "" {
@@ -41,26 +43,19 @@ func (u *dbUser) PostScan() error {
 	return nil
 }
 
-type dbUsers []dbUser
-
-func (us dbUsers) toModels() model.Users {
-	return slice.Map(us, func(u dbUser) model.User { return *u.User })
-}
-
 var (
 	once   sync.Once
 	encKey []byte
 )
 
-func NewUserRepository(db DBTX) model.UserRepository {
-	r := &userRepository{}
-	r.db = db
-	r.tableName = "user"
-	r.registerModel[model.User](map[string]filterFunc{
-		"id":       idFilter(r.tableName),
-		"password": invalidFilter,
-		"name":     startsWithFilter(r.tableName + ".name"),
-	})
+func newUserRepository(db DBTX, property model.PropertyRepository) model.UserRepository {
+	r := &userRepository{newRepository[model.User](db, "user", tableConfig{
+		filters: map[string]filterFunc{
+			"id":       idFilter("user"),
+			"password": invalidFilter,
+			"name":     startsWithFilter("user.name"),
+		},
+	}), property}
 	once.Do(func() {
 		_ = r.initPasswordEncryptionKey(context.Background())
 	})
@@ -94,20 +89,12 @@ func (r *userRepository) CountAll(ctx context.Context, qo ...model.QueryOptions)
 
 func (r *userRepository) Get(ctx context.Context, id string) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx).Where(Eq{"user.id": id})
-	res, err := r.queryOne[dbUser](ctx, sel)
-	if err != nil {
-		return nil, err
-	}
-	return res.User, nil
+	return r.queryModel[dbUser](ctx, sel)
 }
 
 func (r *userRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Users, error) {
 	sel := r.selectUserWithLibraries(ctx, options...)
-	res, err := r.queryAll[dbUsers](ctx, sel)
-	if err != nil {
-		return nil, err
-	}
-	return res.toModels(), nil
+	return r.queryModels[dbUser](ctx, sel)
 }
 
 func (r *userRepository) Put(ctx context.Context, u *model.User) error {
@@ -180,20 +167,12 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 
 func (r *userRepository) FindFirstAdmin(ctx context.Context) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx, model.QueryOptions{Sort: "updated_at", Max: 1}).Where(Eq{"user.is_admin": true})
-	usr, err := r.queryOne[dbUser](ctx, sel)
-	if err != nil {
-		return nil, err
-	}
-	return usr.User, nil
+	return r.queryModel[dbUser](ctx, sel)
 }
 
 func (r *userRepository) FindByUsername(ctx context.Context, username string) (*model.User, error) {
 	sel := r.selectUserWithLibraries(ctx).Where(Expr("user.user_name = ? COLLATE NOCASE", username))
-	usr, err := r.queryOne[dbUser](ctx, sel)
-	if err != nil {
-		return nil, err
-	}
-	return usr.User, nil
+	return r.queryModel[dbUser](ctx, sel)
 }
 
 func (r *userRepository) FindByUsernameWithPassword(ctx context.Context, username string) (*model.User, error) {
@@ -393,8 +372,7 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 	keySum := fmt.Sprintf("%x", sha256.Sum256(key))
 	ctx = log.WithSecrets(ctx, keySum)
 
-	props := NewPropertyRepository(r.db)
-	savedKeySum, err := props.Get(ctx, consts.PasswordsEncryptedKey)
+	savedKeySum, err := r.property.Get(ctx, consts.PasswordsEncryptedKey)
 
 	// If passwords are already encrypted
 	if err == nil {
@@ -434,7 +412,7 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 		}
 	}
 
-	err = props.Put(ctx, consts.PasswordsEncryptedKey, keySum)
+	err = r.property.Put(ctx, consts.PasswordsEncryptedKey, keySum)
 	if err != nil {
 		log.Error("Could not flag passwords as encrypted. It will cause login errors", err)
 		return err

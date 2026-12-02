@@ -15,7 +15,7 @@ var _ = Describe("Property Repository", func() {
 
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
-		pr = NewPropertyRepository(testDB())
+		pr = newSQLStore(testDB()).Property()
 	})
 
 	It("saves and restore a new property", func() {

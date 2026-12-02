@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"iter"
 	"os"
 	"path/filepath"
 	"testing"
@@ -178,20 +179,20 @@ func p(path string) string {
 // specs can assert that a query filters by library. Cleans itself up after the spec.
 func restrictedFixture(name string) (context.Context, model.Library, model.User) {
 	adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-	db := testDB()
+	ds := newSQLStore(testDB())
 
 	lib := model.Library{Name: name + " Library", Path: "/" + name}
-	lr := NewLibraryRepository(db)
+	lr := ds.Library()
 	Expect(lr.Put(adminCtx, &lib)).To(Succeed())
 
 	user := createUserWithLibraries(name+"-restricted", []int{1})
-	ur := NewUserRepository(db)
+	ur := ds.User()
 	Expect(ur.Put(adminCtx, &user)).To(Succeed())
 	Expect(ur.SetUserLibraries(adminCtx, user.ID, []int{1})).To(Succeed())
 
 	DeferCleanup(func() {
-		_ = NewUserRepository(db).Delete(adminCtx, user.ID) //nolint:contextcheck // the password key is set up once per process, by a constructor with no ctx
-		_ = NewLibraryRepository(db).(*libraryRepository).delete(adminCtx, sqlb.Eq{"id": lib.ID})
+		_ = ur.Delete(adminCtx, user.ID)
+		_ = lr.(*libraryRepository).delete(adminCtx, sqlb.Eq{"id": lib.ID})
 	})
 	return adminCtx, lib, user
 }
@@ -199,30 +200,30 @@ func restrictedFixture(name string) (context.Context, model.Library, model.User)
 // quoteUserCtx stores an admin user whose id contains a quote and returns ctx logged in as them.
 func quoteUserCtx(ctx context.Context) context.Context {
 	user := model.User{ID: "o'neil", UserName: "o'neil", IsAdmin: true}
-	ur := NewUserRepository(testDB())
+	ur := newSQLStore(testDB()).User()
 	Expect(ur.Put(ctx, &user)).To(Succeed())
 	DeferCleanup(func() { _ = ur.Delete(ctx, user.ID) })
 	return request.WithUser(ctx, user)
 }
 
 var _ = BeforeSuite(func() {
-	conn := testDB()
+	ds := newSQLStore(testDB())
 	ctx := log.NewContext(GinkgoT().Context())
 	ctx = request.WithUser(ctx, adminUser)
 
-	ur := NewUserRepository(conn)
+	ur := ds.User()
 	for i := range testUsers {
 		Expect(ur.Put(ctx, &testUsers[i])).To(Succeed())
 		Expect(ur.SetUserLibraries(ctx, testUsers[i].ID, []int{1})).To(Succeed())
 	}
 
-	alr := NewAlbumRepository(conn).(*albumRepository)
+	alr := ds.Album().(*albumRepository)
 	for i := range testAlbums {
 		Expect(alr.Put(ctx, new(testAlbums[i]))).To(Succeed())
 	}
 
-	arr := NewArtistRepository(conn)
-	lr := NewLibraryRepository(conn)
+	arr := ds.Artist()
+	lr := ds.Library()
 	for i := range testArtists {
 		Expect(arr.Put(ctx, new(testArtists[i]))).To(Succeed())
 		Expect(lr.AddArtist(ctx, 1, testArtists[i].ID)).To(Succeed())
@@ -247,12 +248,12 @@ var _ = BeforeSuite(func() {
 		Expect(err).ToNot(HaveOccurred())
 	}
 
-	mr := NewMediaFileRepository(conn)
+	mr := ds.MediaFile()
 	for i := range testSongs {
 		Expect(mr.Put(ctx, &testSongs[i])).To(Succeed())
 	}
 
-	rar := NewRadioRepository(conn)
+	rar := ds.Radio()
 	for i := range testRadios {
 		Expect(rar.Put(ctx, new(testRadios[i]))).To(Succeed())
 	}
@@ -270,7 +271,7 @@ var _ = BeforeSuite(func() {
 	plsCool.AddMediaFilesByID([]string{"1004"})
 	testPlaylists = []*model.Playlist{&plsBest, &plsCool}
 
-	pr := NewPlaylistRepository(conn)
+	pr := ds.Playlist()
 	for i := range testPlaylists {
 		Expect(pr.Put(ctx, testPlaylists[i])).To(Succeed())
 	}
@@ -299,7 +300,7 @@ var _ = BeforeSuite(func() {
 	songComeTogether.StarredAt = mf.StarredAt
 	testSongs[1] = songComeTogether
 
-	scrobbleRepo := NewScrobbleRepository(conn).(*scrobbleRepository)
+	scrobbleRepo := ds.Scrobble().(*scrobbleRepository)
 	for _, s := range scrobbles {
 		_, err := scrobbleRepo.executeSQL(ctx, sqlb.Insert("scrobbles").SetMap(map[sqlb.SQL]any{
 			"media_file_id":   s.MediaFileID,
@@ -334,9 +335,7 @@ func storedRows(playlistID string) []string {
 	return rows
 }
 
-// collectCursor takes the cursor's underlying func type so the named cursor types
-// (model.AlbumCursor, ...) infer T.
-func collectCursor[T any](cursor func(func(T, error) bool), err error) []T {
+func collectCursor[T any](cursor iter.Seq2[T, error], err error) []T {
 	GinkgoHelper()
 	Expect(err).ToNot(HaveOccurred())
 	var out []T

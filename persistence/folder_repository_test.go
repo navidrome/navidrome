@@ -3,7 +3,6 @@ package persistence
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
@@ -25,10 +24,10 @@ var _ = Describe("FolderRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
 		conn = testDB()
-		repo = newFolderRepository(conn)
+		repo = newSQLStore(conn).Folder()
 
 		// Use existing library ID 1 from test fixtures
-		libRepo := NewLibraryRepository(conn)
+		libRepo := newSQLStore(conn).Library()
 		lib, err := libRepo.Get(ctx, 1)
 		Expect(err).ToNot(HaveOccurred())
 		testLib = *lib
@@ -359,46 +358,6 @@ var _ = Describe("FolderRepository", func() {
 		It("does not dereference a nil Folder", func() {
 			Expect(fmt.Sprint(dbFolder{})).To(Equal("<nil>"))
 			Expect(fmt.Sprint(&dbFolder{})).To(Equal("<nil>"))
-		})
-	})
-
-	Describe("wrapFolderCursor", func() {
-		It("does not panic when the cursor yields a dbFolder with nil Folder", func() {
-			// Simulate what queryWithStableResults does on the rows.Err() path:
-			// it yields a zero-value dbFolder (where Folder is nil) with an error.
-			dbErr := errors.New("database is locked")
-			cursor := func(yield func(dbFolder, error) bool) {
-				var empty dbFolder // Folder pointer is nil
-				yield(empty, dbErr)
-			}
-
-			// wrapFolderCursor should handle the nil Folder without panicking
-			wrappedCursor := wrapFolderCursor(cursor)
-			var gotErr error
-			Expect(func() {
-				for _, err := range wrappedCursor {
-					gotErr = err
-				}
-			}).ToNot(Panic())
-			Expect(gotErr).To(HaveOccurred())
-			Expect(gotErr.Error()).To(ContainSubstring("unexpected nil model.Folder"))
-			Expect(errors.Is(gotErr, dbErr)).To(BeTrue(), "should wrap the original cursor error")
-		})
-
-		It("yields folders from a valid cursor", func() {
-			folder := &model.Folder{ID: "f1", Name: "Test"}
-			cursor := func(yield func(dbFolder, error) bool) {
-				yield(dbFolder{Folder: folder}, nil)
-			}
-
-			wrappedCursor := wrapFolderCursor(cursor)
-			var folders []model.Folder
-			for f, err := range wrappedCursor {
-				Expect(err).ToNot(HaveOccurred())
-				folders = append(folders, f)
-			}
-			Expect(folders).To(HaveLen(1))
-			Expect(folders[0].ID).To(Equal("f1"))
 		})
 	})
 

@@ -565,7 +565,7 @@ func (mfs MediaFiles) ToM3U8(title string, absolutePaths bool) string {
 	return buf.String()
 }
 
-type MediaFileCursor iter.Seq2[MediaFile, error]
+type MediaFileCursor = iter.Seq2[MediaFile, error]
 
 type MediaFileRepository interface {
 	rest.Repository[MediaFile]

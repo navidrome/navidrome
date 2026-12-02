@@ -20,7 +20,7 @@ var _ = Describe("PlayQueueRepository", func() {
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
 		ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlayQueueRepository(testDB())
+		repo = newSQLStore(testDB()).PlayQueue()
 	})
 
 	Describe("Store", func() {
@@ -261,7 +261,7 @@ var _ = Describe("PlayQueueRepository", func() {
 			newSong := songRadioactivity
 			newSong.ID = "temp-track"
 			newSong.Path = "/new-path"
-			mfRepo := NewMediaFileRepository(testDB())
+			mfRepo := newSQLStore(testDB()).MediaFile()
 
 			Expect(mfRepo.Put(ctx, &newSong)).To(Succeed())
 
@@ -317,7 +317,7 @@ var _ = Describe("PlayQueueRepository", func() {
 			_, err = sqlb.Expr("ALTER TABLE media_file RENAME TO media_file_unavailable").Exec(ctx, tx)
 			Expect(err).ToNot(HaveOccurred())
 
-			actual, err := NewPlayQueueRepository(tx).RetrieveWithMediaFiles(ctx, "userid")
+			actual, err := newSQLStore(tx).PlayQueue().RetrieveWithMediaFiles(ctx, "userid")
 			Expect(err).To(MatchError(model.ErrIncompleteQueue))
 			Expect(actual.Items).To(BeEmpty())
 			Expect(actual.Current).To(Equal(1))
@@ -331,7 +331,7 @@ var _ = Describe("PlayQueueRepository", func() {
 			gone.Path = "/gone-track"
 
 			BeforeEach(func() {
-				mfRepo = NewMediaFileRepository(testDB())
+				mfRepo = newSQLStore(testDB()).MediaFile()
 				Expect(mfRepo.Put(ctx, &gone)).To(Succeed())
 				DeferCleanup(func() { _ = mfRepo.Delete(ctx, gone.ID) })
 			})
@@ -398,7 +398,7 @@ var _ = Describe("PlayQueueRepository", func() {
 
 		It("only clears the specified user's playqueue", func() {
 			By("Creating users in the database to avoid foreign key constraints")
-			userRepo := NewUserRepository(testDB())
+			userRepo := newSQLStore(testDB()).User()
 			user1 := &model.User{ID: "user1", UserName: "user1", Name: "User 1", Email: "user1@test.com"}
 			user2 := &model.User{ID: "user2", UserName: "user2", Name: "User 2", Email: "user2@test.com"}
 			Expect(userRepo.Put(ctx, user1)).To(Succeed())

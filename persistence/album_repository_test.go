@@ -36,7 +36,7 @@ var _ = Describe("AlbumRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe"})
-		albumRepo = NewAlbumRepository(testDB()).(*albumRepository)
+		albumRepo = newSQLStore(testDB()).Album().(*albumRepository)
 	})
 
 	Describe("natural sorting", func() {
@@ -62,7 +62,7 @@ var _ = Describe("AlbumRepository", func() {
 					c.EnableNaturalSorting = naturalSorting
 					c.PreferSortTags = preferSortTags
 				})
-				albumRepo = NewAlbumRepository(testDB()).(*albumRepository)
+				albumRepo = newSQLStore(testDB()).Album().(*albumRepository)
 				albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
 					Sort: "name", Filters: sqlb.Eq{"album.id": ids},
 				})
@@ -198,8 +198,8 @@ var _ = Describe("AlbumRepository", func() {
 
 	Describe("GetSoleAlbumArtistIDsInSubtrees", func() {
 		It("returns the sole album artists of albums with folders in the subtree", func() {
-			folderRepo := newFolderRepository(testDB())
-			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
+			folderRepo := newSQLStore(testDB()).Folder()
+			lib, err := newSQLStore(testDB()).Library().Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			inTree := model.NewFolder(*lib, "SubtreeAlbums/Artist")
 			outTree := model.NewFolder(*lib, "OtherTree/Artist")
@@ -227,7 +227,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		It("stays under SQLite's expression tree depth limit with many paths", func() {
-			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
+			lib, err := newSQLStore(testDB()).Library().Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			paths := make([]string, 200)
 			for i := range paths {
@@ -239,7 +239,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		It("returns nothing when given no paths", func() {
-			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
+			lib, err := newSQLStore(testDB()).Library().Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			ids, err := albumRepo.GetSoleAlbumArtistIDsInSubtrees(ctx, *lib)
 			Expect(err).ToNot(HaveOccurred())
@@ -783,29 +783,13 @@ var _ = Describe("AlbumRepository", func() {
 		})
 	})
 
-	Describe("dbAlbums.toModels", func() {
-		It("converts dbAlbums to model.Albums", func() {
-			dba := dbAlbums{
-				{Album: &model.Album{ID: "1", Name: "name", SongCount: 2, PlayCount: 4}},
-				{Album: &model.Album{ID: "2", Name: "name2", SongCount: 3, PlayCount: 6}},
-			}
-			albums := dba.toModels()
-			for i := range dba {
-				Expect(albums[i].ID).To(Equal(dba[i].ID))
-				Expect(albums[i].Name).To(Equal(dba[i].Name))
-				Expect(albums[i].SongCount).To(Equal(dba[i].SongCount))
-				Expect(albums[i].PlayCount).To(Equal(dba[i].PlayCount))
-			}
-		})
-	})
-
 	Describe("artistRoleFilter", func() {
 		DescribeTable("creates correct SQL expressions for artist roles",
 			func(filterName, artistID, expectedRole string) {
 				sqlizer := artistRoleFilter(sqlb.SQL(filterName), artistID)
 				sql, args, err := sqlizer.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
+				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id IN (?) AND role IN (?))"))
 				Expect(args).To(Equal([]any{artistID, expectedRole}))
 			},
 			Entry("artist role", "role_artist_id", "123", "artist"),
@@ -814,7 +798,7 @@ var _ = Describe("AlbumRepository", func() {
 		)
 
 		It("works with the actual filter map", func() {
-			filters := albumFilters()
+			filters := albumRestFilters()
 
 			for roleName := range model.AllRoles {
 				filterName := "role_" + roleName + "_id"
@@ -826,7 +810,7 @@ var _ = Describe("AlbumRepository", func() {
 				sqlizer := filterFunc(col, "test-id")
 				sql, args, err := sqlizer.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
+				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id IN (?) AND role IN (?))"))
 				Expect(args).To(Equal([]any{"test-id", roleName}))
 			}
 		})
@@ -857,7 +841,7 @@ var _ = Describe("AlbumRepository", func() {
 
 		BeforeEach(func() {
 			artistCtx = request.WithUser(ctx, adminUser)
-			artistRepo = NewArtistRepository(testDB()).(*artistRepository)
+			artistRepo = newSQLStore(testDB()).Artist().(*artistRepository)
 		})
 
 		// Helper to verify album_artists records
@@ -1261,46 +1245,6 @@ var _ = Describe("AlbumRepository", func() {
 			years, err := albumRepo.GetYears(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(years).ToNot(ContainElement(1911))
-		})
-	})
-
-	Describe("wrapAlbumCursor", func() {
-		It("does not panic when the cursor yields a dbAlbum with nil Album", func() {
-			// Simulate what queryWithStableResults does on the rows.Err() path:
-			// it yields a zero-value dbAlbum (where Album is nil) with an error.
-			dbErr := errors.New("database is locked")
-			cursor := func(yield func(dbAlbum, error) bool) {
-				var empty dbAlbum // Album pointer is nil
-				yield(empty, dbErr)
-			}
-
-			// wrapAlbumCursor should handle the nil Album without panicking
-			wrappedCursor := wrapAlbumCursor(cursor)
-			var gotErr error
-			Expect(func() {
-				for _, err := range wrappedCursor {
-					gotErr = err
-				}
-			}).ToNot(Panic())
-			Expect(gotErr).To(HaveOccurred())
-			Expect(gotErr.Error()).To(ContainSubstring("unexpected nil model.Album"))
-			Expect(errors.Is(gotErr, dbErr)).To(BeTrue(), "should wrap the original cursor error")
-		})
-
-		It("yields albums from a valid cursor", func() {
-			album := &model.Album{ID: "a1", Name: "Test"}
-			cursor := func(yield func(dbAlbum, error) bool) {
-				yield(dbAlbum{Album: album}, nil)
-			}
-
-			wrappedCursor := wrapAlbumCursor(cursor)
-			var albums []model.Album
-			for a, err := range wrappedCursor {
-				Expect(err).ToNot(HaveOccurred())
-				albums = append(albums, a)
-			}
-			Expect(albums).To(HaveLen(1))
-			Expect(albums[0].ID).To(Equal("a1"))
 		})
 	})
 
