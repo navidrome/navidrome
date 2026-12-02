@@ -157,19 +157,18 @@ type baseTagRepository struct {
 // If tagFilter is nil, the repository will work with all tags.
 // If tagFilter is provided, the repository will only work with tags of that specific name.
 func newBaseTagRepository(db DBTX, tagFilter *model.TagName) *baseTagRepository {
-	r := &baseTagRepository{
+	return &baseTagRepository{
+		sqlRepository: newRepository[model.Tag](db, "tag", tableConfig{
+			filters: map[string]filterFunc{
+				"name":       containsFilter("tag_value"),
+				"library_id": tagLibraryIdFilter,
+			},
+			sorts: map[string]SQL{
+				"name": "tag_value",
+			},
+		}),
 		tagFilter: tagFilter,
 	}
-	r.db = db
-	r.tableName = "tag"
-	r.registerModel[model.Tag](map[string]filterFunc{
-		"name":       containsFilter("tag_value"),
-		"library_id": tagLibraryIdFilter,
-	})
-	r.setSortMappings(map[string]SQL{
-		"name": "tag_value",
-	})
-	return r
 }
 
 // applyLibraryFiltering adds the appropriate library joins based on user context

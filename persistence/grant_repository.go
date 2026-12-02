@@ -14,10 +14,7 @@ type grantRepository struct {
 }
 
 func NewGrantRepository(db DBTX) model.GrantRepository {
-	r := &grantRepository{}
-	r.db = db
-	r.tableName = "api_grant"
-	return r
+	return &grantRepository{sqlRepository{db: db, tableName: "api_grant"}}
 }
 
 const grantLastActivity SQL = "COALESCE(last_used_at, created_at)"

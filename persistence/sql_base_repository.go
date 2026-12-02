@@ -1,11 +1,13 @@
 package persistence
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/deluan/rest"
@@ -20,26 +22,55 @@ import (
 	"github.com/zeebo/xxh3"
 )
 
-// sqlRepository is the base repository for all SQL repositories. It provides common functions to interact with the DB.
-// When creating a new repository using this base, you must:
-//
-//   - Embed this struct.
-//   - Set the db field.
-//   - Call registerModel with the model instance and any possible filters.
-//   - Set the tableName field.
-//   - Sort mappings must be set with setSortMappings method. If a sort field is not in the map, it will be used as the name of the column.
-//
-// All fields in filters and sortMappings must be in snake_case. Only sorts and filters based on real field names or
-// defined in the mappings will be allowed.
+// sqlRepository is a table plus the queries every repository shares. Repositories embed it.
+// Build it with newRepository when clients can sort or filter the table by name.
 type sqlRepository struct {
 	tableName SQL
 	db        DBTX
 
-	// Do not set these fields manually, they are set by the registerModel method
-	filterMappings     map[string]filterFunc
-	isFieldWhiteListed fieldWhiteListedFunc
-	// Do not set this field manually, it is set by the setSortMappings method
-	sortMappings map[string]SQL
+	fields         map[string]struct{}
+	filterMappings map[string]filterFunc
+	sortMappings   map[string]SQL
+}
+
+// tableConfig maps the names clients sort and filter by to SQL. Its keys must be in snake_case.
+// A name without a mapping works too, if it is a column of the repository's model.
+type tableConfig struct {
+	filters map[string]filterFunc
+
+	// A key here also applies to that name inside a comma-separated sort list. Wrap a value that has
+	// spaces in parentheses, or it is split at the space: "(lyrics != '[]')".
+	sorts map[string]SQL
+
+	// sortTable is the alias holding the order_* and sort_* columns, when it is not the table itself.
+	sortTable SQL
+}
+
+// newRepository returns the repository for a table whose rows load into T.
+func newRepository[T any](db DBTX, tableName SQL, cfg tableConfig) sqlRepository {
+	// Sorting by these expressions is only fast with an index on them.
+	if conf.Server().PreferSortTags || conf.Server().EnableNaturalSorting {
+		for k, v := range cfg.sorts {
+			cfg.sorts[k] = mapSortOrder(cmp.Or(cfg.sortTable, tableName), v)
+		}
+	}
+	fields := map[string]struct{}{}
+	for _, col := range slices.Concat(ColumnsOf[T](), ColumnsOf[model.Annotations]()) {
+		fields[string(col)] = struct{}{}
+	}
+	return sqlRepository{
+		tableName:      tableName,
+		db:             db,
+		fields:         fields,
+		filterMappings: cfg.filters,
+		sortMappings:   cfg.sorts,
+	}
+}
+
+// isField reports whether name is a column clients may sort and filter by.
+func (r sqlRepository) isField(name string) bool {
+	_, ok := r.fields[name]
+	return ok
 }
 
 const invalidUserId = "-1"
@@ -93,36 +124,6 @@ func (r sqlRepository) ownedRow(ctx context.Context, rowID string, access writeA
 		return And{Eq{"id": rowID}, Eq{"user_id": loggedUser(ctx).ID}}
 	}
 	return r.addRestriction(ctx, Eq{"id": rowID})
-}
-
-func (r *sqlRepository) registerModel[T any](filters map[string]filterFunc) {
-	r.isFieldWhiteListed = registerModelWhiteList[T]()
-	r.filterMappings = filters
-}
-
-// setSortMappings sets the mappings for the sort fields. If the sort field is not in the map, it will be used as is.
-// This applies per comma-separated part, so a key added here also defines that bare name wherever a
-// caller uses it inside a sort list.
-//
-// If PreferSortTags is enabled, it will map the order fields to the corresponding sort expression,
-// which gives precedence to sort tags.
-// Ex: order_title => (coalesce(nullif(sort_title,”),order_title) collate nocase)
-// To avoid performance issues, indexes should be created for these sort expressions
-//
-// NOTE: if an individual item has spaces, it should be wrapped in parentheses. For example,
-// you should write "(lyrics != '[]')". This prevents the item being split unexpectedly.
-// Without parentheses, "lyrics != '[]'" would be mapped as simply "lyrics"
-func (r *sqlRepository) setSortMappings(mappings map[string]SQL, tableName ...SQL) {
-	tn := r.tableName
-	if len(tableName) > 0 {
-		tn = tableName[0]
-	}
-	if conf.Server().PreferSortTags || conf.Server().EnableNaturalSorting {
-		for k, v := range mappings {
-			mappings[k] = mapSortOrder(tn, v)
-		}
-	}
-	r.sortMappings = mappings
 }
 
 func (r sqlRepository) newSelect(ctx context.Context, options ...model.QueryOptions) SelectBuilder {

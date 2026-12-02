@@ -4,10 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"reflect"
-	"slices"
 	"strings"
-	"sync"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
@@ -42,7 +39,7 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 			continue
 		}
 		// Ignore invalid filters (not based on a field or filter function)
-		if r.isFieldWhiteListed != nil && !r.isFieldWhiteListed(f) {
+		if r.fields != nil && !r.isField(f) {
 			log.Warn(ctx, "Ignoring filter not whitelisted", "filter", f, "table", r.tableName)
 			continue
 		}
@@ -77,7 +74,7 @@ func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (st
 		sort = toSnakeCase(sort)
 		// Validate only: buildSortOrder resolves the mapping later, and mapping here as well would
 		// feed sortMapping its own output.
-		if _, _, known := r.lookupSortMapping(sort); !known && !r.isFieldWhiteListed(sort) {
+		if _, _, known := r.lookupSortMapping(sort); !known && !r.isField(sort) {
 			log.Warn(ctx, "Ignoring sort not whitelisted", "sort", sort, "table", r.tableName)
 			sort = ""
 		}
@@ -138,36 +135,4 @@ func idFilter(tableName SQL) filterFunc {
 func invalidFilter(field SQL, value any) Sqlizer {
 	log.Warn("Invalid filter", "fieldName", field, "value", value)
 	return Eq{"1": "0"}
-}
-
-var (
-	whiteList = map[string]map[string]struct{}{}
-	mutex     sync.RWMutex
-)
-
-func registerModelWhiteList[T any]() fieldWhiteListedFunc {
-	name := reflect.TypeFor[T]().String()
-	mutex.Lock()
-	defer mutex.Unlock()
-	if whiteList[name] == nil {
-		whiteList[name] = map[string]struct{}{}
-		for _, col := range slices.Concat(ColumnsOf[T](), ColumnsOf[model.Annotations]()) {
-			whiteList[name][string(col)] = struct{}{}
-		}
-	}
-	return getFieldWhiteListedFunc(name)
-}
-
-type fieldWhiteListedFunc func(field string) bool
-
-func getFieldWhiteListedFunc(tableName string) fieldWhiteListedFunc {
-	return func(field string) bool {
-		mutex.RLock()
-		defer mutex.RUnlock()
-		if _, ok := whiteList[tableName]; !ok {
-			return false
-		}
-		_, ok := whiteList[tableName][field]
-		return ok
-	}
 }

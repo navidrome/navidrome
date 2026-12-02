@@ -50,20 +50,18 @@ func (p dbPlaylist) PostValues(args map[SQL]any) error {
 }
 
 func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
-	r := &playlistRepository{}
-	r.db = db
-	r.tableName = "playlist"
-	r.registerModel[model.Playlist](map[string]filterFunc{
-		"id":      idFilter("playlist"),
-		"q":       playlistFilter,
-		"smart":   smartPlaylistFilter,
-		"starred": annotationBoolFilter("starred"),
-	})
-	r.setSortMappings(map[string]SQL{
-		"name":       naturalSort("playlist.name"),
-		"owner_name": naturalSort("owner_name"),
-	})
-	return r
+	return &playlistRepository{newRepository[model.Playlist](db, "playlist", tableConfig{
+		filters: map[string]filterFunc{
+			"id":      idFilter("playlist"),
+			"q":       playlistFilter,
+			"smart":   smartPlaylistFilter,
+			"starred": annotationBoolFilter("starred"),
+		},
+		sorts: map[string]SQL{
+			"name":       naturalSort("playlist.name"),
+			"owner_name": naturalSort("owner_name"),
+		},
+	})}
 }
 
 func playlistFilter(_ SQL, value any) Sqlizer {

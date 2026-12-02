@@ -78,10 +78,7 @@ func (fs dbFolders) toModels() []model.Folder {
 }
 
 func newFolderRepository(db DBTX) model.FolderRepository {
-	r := &folderRepository{}
-	r.db = db
-	r.tableName = "folder"
-	return r
+	return &folderRepository{sqlRepository{db: db, tableName: "folder"}}
 }
 
 func (r folderRepository) selectFolder(ctx context.Context, options ...model.QueryOptions) SelectBuilder {

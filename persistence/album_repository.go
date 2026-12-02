@@ -100,23 +100,21 @@ func (as dbAlbums) toModels() model.Albums {
 }
 
 func NewAlbumRepository(db DBTX) model.AlbumRepository {
-	r := &albumRepository{}
-	r.db = db
-	r.tableName = "album"
-	r.registerModel[model.Album](albumFilters())
-	r.setSortMappings(map[string]SQL{
-		"name":         "order_album_name, order_album_artist_name",
-		"artist":       "compilation, order_album_artist_name, order_album_name",
-		"album_artist": "compilation, order_album_artist_name, order_album_name",
-		// TODO Rename this to just year (or date)
-		"max_year":       "coalesce(nullif(original_date,''), cast(max_year as text)), release_date, " + naturalSort("album.name"),
-		"release_date":   "coalesce(nullif(release_date,''), nullif(date,''), cast(max_year as text)), " + naturalSort("album.name"),
-		"random":         "random",
-		"recently_added": recentlyAddedSort("album"),
-		"starred_at":     "starred, starred_at",
-		"rated_at":       "rating, rated_at",
-	})
-	return r
+	return &albumRepository{newRepository[model.Album](db, "album", tableConfig{
+		filters: albumFilters(),
+		sorts: map[string]SQL{
+			"name":         "order_album_name, order_album_artist_name",
+			"artist":       "compilation, order_album_artist_name, order_album_name",
+			"album_artist": "compilation, order_album_artist_name, order_album_name",
+			// TODO Rename this to just year (or date)
+			"max_year":       "coalesce(nullif(original_date,''), cast(max_year as text)), release_date, " + naturalSort("album.name"),
+			"release_date":   "coalesce(nullif(release_date,''), nullif(date,''), cast(max_year as text)), " + naturalSort("album.name"),
+			"random":         "random",
+			"recently_added": recentlyAddedSort("album"),
+			"starred_at":     "starred, starred_at",
+			"rated_at":       "rating, rated_at",
+		},
+	})}
 }
 
 var albumFilters = sync.OnceValue(func() map[string]filterFunc {

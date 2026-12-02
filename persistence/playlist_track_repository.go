@@ -42,30 +42,30 @@ func (t dbPlaylistTracks) toModels() model.PlaylistTracks {
 }
 
 func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refreshSmartPlaylist bool) model.PlaylistTrackRepository {
-	p := &playlistTrackRepository{}
-	p.playlistRepo = r
-	p.playlistId = playlistId
-	p.db = r.db
-	p.tableName = "playlist_tracks"
-	p.registerModel[model.PlaylistTrack](map[string]filterFunc{
-		"missing":    booleanFilter,
-		"library_id": libraryIdFilter,
-	})
-	p.setSortMappings(
-		map[string]SQL{
-			"id":           "playlist_tracks.id",
-			"artist":       "order_artist_name",
-			"album_artist": "order_album_artist_name",
-			"album":        "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("f.title"),
-			"title":        "order_title",
-			"random":       "random()",
-			// To make sure these fields will be whitelisted
-			"duration": "duration",
-			"year":     "year",
-			"bpm":      "bpm",
-			"channels": "channels",
-		},
-		"f") // TODO I don't like this solution, but I won't change it now as it's not the focus of BFR.
+	p := &playlistTrackRepository{
+		sqlRepository: newRepository[model.PlaylistTrack](r.db, "playlist_tracks", tableConfig{
+			filters: map[string]filterFunc{
+				"missing":    booleanFilter,
+				"library_id": libraryIdFilter,
+			},
+			sorts: map[string]SQL{
+				"id":           "playlist_tracks.id",
+				"artist":       "order_artist_name",
+				"album_artist": "order_album_artist_name",
+				"album":        "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("f.title"),
+				"title":        "order_title",
+				"random":       "random()",
+				// To make sure these fields will be whitelisted
+				"duration": "duration",
+				"year":     "year",
+				"bpm":      "bpm",
+				"channels": "channels",
+			},
+			sortTable: "f",
+		}),
+		playlistId:   playlistId,
+		playlistRepo: r,
+	}
 
 	pls, err := r.Get(ctx, playlistId)
 	if err != nil {

@@ -21,12 +21,10 @@ type artworkRepository struct {
 }
 
 func NewArtworkRepository(db DBTX) model.ArtworkRepository {
-	r := &artworkRepository{}
-	r.db = db
-	r.tableName = "artwork"
-	r.items.db = db
-	r.items.tableName = itemArtworkTable
-	return r
+	return &artworkRepository{
+		sqlRepository: sqlRepository{db: db, tableName: "artwork"},
+		items:         sqlRepository{db: db, tableName: itemArtworkTable},
+	}
 }
 
 func (r *artworkRepository) GetImage(ctx context.Context, hash string) (*model.Artwork, error) {

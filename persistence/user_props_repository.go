@@ -13,10 +13,7 @@ type userPropsRepository struct {
 }
 
 func NewUserPropsRepository(db DBTX) model.UserPropsRepository {
-	r := &userPropsRepository{}
-	r.db = db
-	r.tableName = "user_props"
-	return r
+	return &userPropsRepository{sqlRepository{db: db, tableName: "user_props"}}
 }
 
 func (r userPropsRepository) Put(ctx context.Context, userId, key string, value string) error {

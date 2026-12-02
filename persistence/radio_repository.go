@@ -18,13 +18,11 @@ type radioRepository struct {
 }
 
 func NewRadioRepository(db DBTX) model.RadioRepository {
-	r := &radioRepository{}
-	r.db = db
-	r.tableName = "radio"
-	r.registerModel[model.Radio](map[string]filterFunc{
-		"name": containsFilter("name"),
-	})
-	return r
+	return &radioRepository{newRepository[model.Radio](db, "radio", tableConfig{
+		filters: map[string]filterFunc{
+			"name": containsFilter("name"),
+		},
+	})}
 }
 
 func (r *radioRepository) isPermitted(ctx context.Context) bool {

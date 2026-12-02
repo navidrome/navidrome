@@ -124,33 +124,33 @@ func (dba dbArtists) toModels() model.Artists {
 }
 
 func NewArtistRepository(db DBTX) model.ArtistRepository {
-	r := &artistRepository{}
-	r.db = db
-	r.indexGroups = utils.ParseIndexGroups(conf.Server().IndexGroups)
-	r.tableName = "artist" // To be used by the idFilter below
-	r.registerModel[model.Artist](map[string]filterFunc{
-		"id":         idFilter(r.tableName),
-		"name":       fullTextFilter(r.tableName, "mbz_artist_id"),
-		"starred":    annotationBoolFilter("starred"),
-		"has_rating": annotationBoolFilter("rating"),
-		"role":       roleFilter,
-		"missing":    booleanFilter,
-		"library_id": artistLibraryIdFilter,
-	})
-	r.setSortMappings(map[string]SQL{ //nolint:gosec
-		"name":        "order_artist_name",
-		"starred_at":  "starred, starred_at",
-		"rated_at":    "rating, rated_at",
-		"song_count":  "stats->>'total'->>'m'",
-		"album_count": "stats->>'total'->>'a'",
-		"size":        "stats->>'total'->>'s'",
+	return &artistRepository{
+		sqlRepository: newRepository[model.Artist](db, "artist", tableConfig{
+			filters: map[string]filterFunc{
+				"id":         idFilter("artist"),
+				"name":       fullTextFilter("artist", "mbz_artist_id"),
+				"starred":    annotationBoolFilter("starred"),
+				"has_rating": annotationBoolFilter("rating"),
+				"role":       roleFilter,
+				"missing":    booleanFilter,
+				"library_id": artistLibraryIdFilter,
+			},
+			sorts: map[string]SQL{ //nolint:gosec
+				"name":        "order_artist_name",
+				"starred_at":  "starred, starred_at",
+				"rated_at":    "rating, rated_at",
+				"song_count":  "stats->>'total'->>'m'",
+				"album_count": "stats->>'total'->>'a'",
+				"size":        "stats->>'total'->>'s'",
 
-		// Stats by credits that are currently available
-		"maincredit_song_count":  "sum(stats->>'maincredit'->>'m')",
-		"maincredit_album_count": "sum(stats->>'maincredit'->>'a')",
-		"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
-	})
-	return r
+				// Stats by credits that are currently available
+				"maincredit_song_count":  "sum(stats->>'maincredit'->>'m')",
+				"maincredit_album_count": "sum(stats->>'maincredit'->>'a')",
+				"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
+			},
+		}),
+		indexGroups: utils.ParseIndexGroups(conf.Server().IndexGroups),
+	}
 }
 
 func roleFilter(_ SQL, role any) Sqlizer {

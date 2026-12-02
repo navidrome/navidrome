@@ -35,11 +35,7 @@ func ClearLibraryPathCache() {
 }
 
 func NewLibraryRepository(db DBTX) model.LibraryRepository {
-	r := &libraryRepository{}
-	r.db = db
-	r.tableName = "library"
-	r.registerModel[model.Library](nil)
-	return r
+	return &libraryRepository{newRepository[model.Library](db, "library", tableConfig{})}
 }
 
 func (r *libraryRepository) Get(ctx context.Context, id int) (*model.Library, error) {

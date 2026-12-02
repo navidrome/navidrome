@@ -80,32 +80,30 @@ func (m dbMediaFiles) toModels() model.MediaFiles {
 }
 
 func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
-	r := &mediaFileRepository{}
-	r.db = db
-	r.tableName = "media_file"
-	r.registerModel[model.MediaFile](mediaFileFilter())
-	r.setSortMappings(map[string]SQL{
-		"title":          "order_title",
-		"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
-		"album_artist":   "order_album_artist_name, order_album_name, release_date, disc_number, track_number",
-		"album":          "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("media_file.title"),
-		"random":         "random",
-		"created_at":     "media_file.created_at",
-		"recently_added": recentlyAddedSort("media_file"),
-		"starred_at":     "starred, starred_at",
-		"rated_at":       "rating, rated_at",
-		"year":           "year",
-		"genre":          "genre",
-		"duration":       "duration",
-		"channels":       "channels",
-		"bpm":            "bpm",
-		"path":           "path",
-		"comment":        "comment",
-		"play_count":     "play_count",
-		"play_date":      "play_date",
-		"rating":         "rating",
-	})
-	return r
+	return &mediaFileRepository{newRepository[model.MediaFile](db, "media_file", tableConfig{
+		filters: mediaFileFilter(),
+		sorts: map[string]SQL{
+			"title":          "order_title",
+			"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
+			"album_artist":   "order_album_artist_name, order_album_name, release_date, disc_number, track_number",
+			"album":          "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("media_file.title"),
+			"random":         "random",
+			"created_at":     "media_file.created_at",
+			"recently_added": recentlyAddedSort("media_file"),
+			"starred_at":     "starred, starred_at",
+			"rated_at":       "rating, rated_at",
+			"year":           "year",
+			"genre":          "genre",
+			"duration":       "duration",
+			"channels":       "channels",
+			"bpm":            "bpm",
+			"path":           "path",
+			"comment":        "comment",
+			"play_count":     "play_count",
+			"play_date":      "play_date",
+			"rating":         "rating",
+		},
+	})}
 }
 
 var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {
