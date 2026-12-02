@@ -39,7 +39,7 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 			continue
 		}
 		// Ignore invalid filters (not based on a field or filter function)
-		if r.fields != nil && !r.isField(f) {
+		if r.columns != nil && !r.isField(f) {
 			log.Warn(ctx, "Ignoring filter not whitelisted", "filter", f, "table", r.tableName)
 			continue
 		}

@@ -22,8 +22,9 @@ type artworkRepository struct {
 
 func NewArtworkRepository(db DBTX) model.ArtworkRepository {
 	return &artworkRepository{
-		sqlRepository: sqlRepository{db: db, tableName: "artwork"},
-		items:         sqlRepository{db: db, tableName: itemArtworkTable},
+		db:        db,
+		tableName: "artwork",
+		items:     sqlRepository{db: db, tableName: itemArtworkTable},
 	}
 }
 

@@ -27,7 +27,7 @@ type sqlRepository struct {
 	tableName SQL
 	db        DBTX
 
-	fields         map[string]struct{}
+	columns        func() []SQL // of the model
 	filterMappings map[string]filterFunc
 	sortMappings   map[string]SQL
 }
@@ -53,14 +53,10 @@ func newRepository[T any](db DBTX, tableName SQL, cfg tableConfig) sqlRepository
 			cfg.sorts[k] = mapSortOrder(cmp.Or(cfg.sortTable, tableName), v)
 		}
 	}
-	fields := map[string]struct{}{}
-	for _, col := range slices.Concat(ColumnsOf[T](), ColumnsOf[model.Annotations]()) {
-		fields[string(col)] = struct{}{}
-	}
 	return sqlRepository{
 		tableName:      tableName,
 		db:             db,
-		fields:         fields,
+		columns:        ColumnsOf[T],
 		filterMappings: cfg.filters,
 		sortMappings:   cfg.sorts,
 	}
@@ -68,8 +64,8 @@ func newRepository[T any](db DBTX, tableName SQL, cfg tableConfig) sqlRepository
 
 // isField reports whether name is a column clients may sort and filter by.
 func (r sqlRepository) isField(name string) bool {
-	_, ok := r.fields[name]
-	return ok
+	cols := slices.Concat(r.columns(), ColumnsOf[model.Annotations]())
+	return slices.ContainsFunc(cols, func(col SQL) bool { return string(col) == name })
 }
 
 const invalidUserId = "-1"
