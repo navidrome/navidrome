@@ -12,7 +12,7 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 )
 
-// sortName must match the persistence ORDER BY key (see setSortMappings): Finamp's A-Z jump
+// sortName must match the persistence ORDER BY key (see tableConfig.sorts): Finamp's A-Z jump
 // scans SortName client-side, and any mismatch with the server's sort order scrolls to the top.
 func sortName(sortTag, orderName, displayName string) string {
 	if conf.Server().PreferSortTags {

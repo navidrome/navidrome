@@ -123,7 +123,7 @@ var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
 })
 
 func mediaFileArtistFilter(_ SQL, value any) Sqlizer {
-	return SongFilters.ByArtistIDs(restIDs(value), model.RoleAlbumArtist, model.RoleArtist)
+	return SongFilters.ByArtistIDs(restValues(value), model.RoleAlbumArtist, model.RoleArtist)
 }
 
 func (r *mediaFileRepository) CountAll(ctx context.Context, options ...model.QueryOptions) (int64, error) {

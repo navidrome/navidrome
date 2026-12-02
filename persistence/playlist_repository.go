@@ -66,12 +66,12 @@ func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
 	})}
 }
 
-func playlistFilter(_ SQL, value any) Sqlizer {
+var playlistFilter = textFilter(func(_ SQL, value string) Sqlizer {
 	return Or{
 		substringFilter("playlist.name", value),
 		substringFilter("playlist.comment", value),
 	}
-}
+})
 
 func smartPlaylistFilter(SQL, any) Sqlizer {
 	return Or{

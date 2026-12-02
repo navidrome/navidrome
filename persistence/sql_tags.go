@@ -96,7 +96,7 @@ func AlbumArtistsByGenreID(tagIDs []string) Sqlizer {
 
 func genreFilter(filters itemFilters) filterFunc {
 	return func(_ SQL, v any) Sqlizer {
-		return filters.ByGenreIDs(restIDs(v)...)
+		return filters.ByGenreIDs(restValues(v)...)
 	}
 }
 
@@ -138,8 +138,10 @@ func newBaseTagRepository(db DBTX, tagFilter *model.TagName) *baseTagRepository 
 	return &baseTagRepository{
 		restfulRepository: newRestfulRepository[model.Tag](db, "tag", tableConfig{
 			filters: map[string]filterFunc{
-				"name":       containsFilter("tag_value"),
-				"library_id": tagLibraryIdFilter,
+				"name":        containsFilter("tag_value"),
+				"library_id":  tagLibraryIdFilter,
+				"album_count": startsWithFilter("library_tag.album_count"),
+				"song_count":  startsWithFilter("library_tag.media_file_count"),
 			},
 			sorts: map[string]SQL{
 				"name": "tag_value",
