@@ -12,7 +12,7 @@ type transcodingRepository struct {
 	sqlRepository
 }
 
-func NewTranscodingRepository(db DBTX) model.TranscodingRepository {
+func newTranscodingRepository(db DBTX) model.TranscodingRepository {
 	return &transcodingRepository{newRepository[model.Transcoding](db, "transcoding", tableConfig{})}
 }
 

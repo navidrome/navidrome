@@ -41,7 +41,7 @@ var _ = Describe("PlayerRepository", func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 
 		database = testDB()
-		adminRepo = NewPlayerRepository(database).(*playerRepository)
+		adminRepo = newSQLStore(database).Player().(*playerRepository)
 
 		for idx := range players {
 			err := adminRepo.Put(ctx, &players[idx])
@@ -100,7 +100,7 @@ var _ = Describe("PlayerRepository", func() {
 				repo = adminRepo
 			} else {
 				repoCtx = request.WithUser(ctx, regularUser)
-				repo = NewPlayerRepository(database).(*playerRepository)
+				repo = newSQLStore(database).Player().(*playerRepository)
 			}
 		})
 
@@ -523,7 +523,7 @@ var _ = Describe("PlayerRepository", func() {
 
 		BeforeEach(func() {
 			regularCtx = request.WithUser(ctx, regularUser)
-			regularRepo = NewPlayerRepository(database).(*playerRepository)
+			regularRepo = newSQLStore(database).Player().(*playerRepository)
 		})
 
 		It("does not let a regular user hijack another user's player by spoofing userId in the body", func() {

@@ -108,7 +108,7 @@ var _ = Describe("Legacy Integration Search", func() {
 		conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
 
 		conn := testDB()
-		mr = NewMediaFileRepository(conn)
+		mr = newSQLStore(conn).MediaFile()
 	})
 
 	It("returns results using legacy LIKE-based search", func() {

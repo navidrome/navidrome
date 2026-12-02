@@ -22,7 +22,7 @@ type artworkQueueRepository struct {
 	sqlRepository
 }
 
-func NewArtworkQueueRepository(db DBTX) model.ArtworkQueueRepository {
+func newArtworkQueueRepository(db DBTX) model.ArtworkQueueRepository {
 	return &artworkQueueRepository{newRepository[model.ArtworkQueueItem](db, "artwork_queue", tableConfig{})}
 }
 

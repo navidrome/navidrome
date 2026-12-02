@@ -312,9 +312,9 @@ var _ = Describe("FTS5 Integration Search", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 		conn := testDB()
-		mr = NewMediaFileRepository(conn)
-		alr = NewAlbumRepository(conn)
-		arr = NewArtistRepository(conn)
+		mr = newSQLStore(conn).MediaFile()
+		alr = newSQLStore(conn).Album()
+		arr = newSQLStore(conn).Artist()
 	})
 
 	Describe("MediaFile search", func() {

@@ -31,7 +31,7 @@ var _ = Describe("ScrobbleRepository", func() {
 			userID = id.NewRandom()
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: userID, UserName: "johndoe", IsAdmin: true})
 			db := testDB()
-			repo = NewScrobbleRepository(db)
+			repo = newSQLStore(db).Scrobble()
 
 			rawRepo = sqlRepository{
 				tableName: "scrobbles",
@@ -87,7 +87,7 @@ var _ = Describe("ScrobbleRepository", func() {
 	Context("admin user (id userid)", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), adminUser)
-			repo = NewScrobbleRepository(testDB())
+			repo = newSQLStore(testDB()).Scrobble()
 		})
 
 		Describe("Count", func() {
@@ -156,7 +156,7 @@ var _ = Describe("ScrobbleRepository", func() {
 	Context("non-admin user", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), regularUser)
-			repo = NewScrobbleRepository(testDB())
+			repo = newSQLStore(testDB()).Scrobble()
 		})
 
 		Describe("Count", func() {

@@ -63,11 +63,11 @@ func chunkOptions(options []model.QueryOptions) model.QueryOptions {
 
 // hydrateItemImages returns per-item artwork info in one batched query per kind. On error it logs
 // and returns an empty map, so the page still renders.
-func hydrateItemImages(ctx context.Context, db DBTX, kind model.Kind, ids []string) map[string]model.ItemArtworkInfo {
+func hydrateItemImages(ctx context.Context, artwork model.ArtworkRepository, kind model.Kind, ids []string) map[string]model.ItemArtworkInfo {
 	if len(ids) == 0 {
 		return map[string]model.ItemArtworkInfo{}
 	}
-	infos, err := NewArtworkRepository(db).GetInfoForItems(ctx, kind, ids)
+	infos, err := artwork.GetInfoForItems(ctx, kind, ids)
 	if err != nil {
 		log.Error(ctx, "Failed to hydrate artwork info onto page", "kind", kind, err)
 		return map[string]model.ItemArtworkInfo{}
@@ -84,13 +84,13 @@ func applyItemImage(infos map[string]model.ItemArtworkInfo, id string, img *mode
 
 // hydrateItems fills every item's embedded ItemImage from one batched lookup. ref yields an
 // item's id and the ItemImage to fill, which is all that differs between the entity kinds.
-func hydrateItems[T any](ctx context.Context, db DBTX, kind model.Kind, items []T,
+func hydrateItems[T any](ctx context.Context, artwork model.ArtworkRepository, kind model.Kind, items []T,
 	ref func(*T) (string, *model.ItemImage)) {
 	ids := make([]string, len(items))
 	for i := range items {
 		ids[i], _ = ref(&items[i])
 	}
-	infos := hydrateItemImages(ctx, db, kind, ids)
+	infos := hydrateItemImages(ctx, artwork, kind, ids)
 	for i := range items {
 		id, img := ref(&items[i])
 		applyItemImage(infos, id, img)
@@ -99,7 +99,7 @@ func hydrateItems[T any](ctx context.Context, db DBTX, kind model.Kind, items []
 
 // hydrateMediaFileArtwork mirrors MediaFile.CoverArtID: an embedded-eligible file with resolved own
 // art uses it, else it falls back to the album's.
-func hydrateMediaFileArtwork(ctx context.Context, db DBTX, mfs model.MediaFiles) {
+func hydrateMediaFileArtwork(ctx context.Context, artwork model.ArtworkRepository, mfs model.MediaFiles) {
 	if len(mfs) == 0 {
 		return
 	}
@@ -111,8 +111,8 @@ func hydrateMediaFileArtwork(ctx context.Context, db DBTX, mfs model.MediaFiles)
 			eligibleIDs = append(eligibleIDs, mfs[i].ID)
 		}
 	}
-	albumInfos := hydrateItemImages(ctx, db, model.KindAlbumArtwork, albumIDs)
-	mfInfos := hydrateItemImages(ctx, db, model.KindMediaFileArtwork, eligibleIDs)
+	albumInfos := hydrateItemImages(ctx, artwork, model.KindAlbumArtwork, albumIDs)
+	mfInfos := hydrateItemImages(ctx, artwork, model.KindMediaFileArtwork, eligibleIDs)
 	for i := range mfs {
 		mf := &mfs[i]
 		applyItemImage(albumInfos, mf.AlbumID, &mf.AlbumImage)
@@ -174,7 +174,7 @@ func hydrateCursor[T any](cursor iter.Seq2[T, error], hydrate func([]T)) iter.Se
 }
 
 // hydratePlaylistTrackArtwork hydrates the MediaFile embedded in each playlist track.
-func hydratePlaylistTrackArtwork(ctx context.Context, db DBTX, tracks model.PlaylistTracks) {
+func hydratePlaylistTrackArtwork(ctx context.Context, artwork model.ArtworkRepository, tracks model.PlaylistTracks) {
 	if len(tracks) == 0 {
 		return
 	}
@@ -182,7 +182,7 @@ func hydratePlaylistTrackArtwork(ctx context.Context, db DBTX, tracks model.Play
 	for i := range tracks {
 		mfs[i] = tracks[i].MediaFile
 	}
-	hydrateMediaFileArtwork(ctx, db, mfs)
+	hydrateMediaFileArtwork(ctx, artwork, mfs)
 	for i := range tracks {
 		tracks[i].MediaFile = mfs[i]
 	}

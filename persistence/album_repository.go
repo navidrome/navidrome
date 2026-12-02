@@ -21,6 +21,7 @@ import (
 type albumRepository struct {
 	sqlRepository
 	annotations
+	artwork model.ArtworkRepository
 }
 
 type dbAlbum struct {
@@ -94,7 +95,7 @@ func (a *dbAlbum) PostValues(args map[SQL]any) error {
 	return nil
 }
 
-func NewAlbumRepository(db DBTX) model.AlbumRepository {
+func newAlbumRepository(db DBTX, artwork model.ArtworkRepository) model.AlbumRepository {
 	r := newRepository[model.Album](db, "album", tableConfig{
 		filters: albumRestFilters(),
 		sorts: map[string]SQL{
@@ -110,7 +111,7 @@ func NewAlbumRepository(db DBTX) model.AlbumRepository {
 			"rated_at":       "rating, rated_at",
 		},
 	})
-	return &albumRepository{r, annotations{r}}
+	return &albumRepository{r, annotations{r}, artwork}
 }
 
 var albumRestFilters = sync.OnceValue(func() map[string]filterFunc {
@@ -246,7 +247,7 @@ func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOpti
 }
 
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {
-	hydrateItems(ctx, r.db, model.KindAlbumArtwork, albums,
+	hydrateItems(ctx, r.artwork, model.KindAlbumArtwork, albums,
 		func(a *model.Album) (string, *model.ItemImage) { return a.ID, &a.ItemImage })
 }
 

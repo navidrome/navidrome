@@ -16,7 +16,7 @@ type tagRepository struct {
 	*baseTagRepository
 }
 
-func NewTagRepository(db DBTX) model.TagRepository {
+func newTagRepository(db DBTX) model.TagRepository {
 	return &tagRepository{
 		baseTagRepository: newBaseTagRepository(db, nil), // nil = no filter, works with all tags
 	}

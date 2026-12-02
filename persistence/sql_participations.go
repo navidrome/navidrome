@@ -107,10 +107,9 @@ func (r sqlRepository) updateParticipants(ctx context.Context, itemID string, pa
 }
 
 // getParticipants fills the artists in m.Participants, which hold only an id and name when m is loaded.
-func (r *sqlRepository) getParticipants(ctx context.Context, m *model.MediaFile) (model.Participants, error) {
-	ar := NewArtistRepository(r.db)
+func getParticipants(ctx context.Context, artistRepo model.ArtistRepository, m *model.MediaFile) (model.Participants, error) {
 	ids := m.Participants.AllIDs()
-	artists, err := ar.GetAll(ctx, model.QueryOptions{Filters: Eq{"artist.id": ids}})
+	artists, err := artistRepo.GetAll(ctx, model.QueryOptions{Filters: Eq{"artist.id": ids}})
 	if err != nil {
 		return nil, fmt.Errorf("getting participants: %w", err)
 	}

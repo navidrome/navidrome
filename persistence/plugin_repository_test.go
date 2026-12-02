@@ -23,7 +23,7 @@ var _ = Describe("PluginRepository", func() {
 	Describe("Admin User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			repo = NewPluginRepository(testDB())
+			repo = newSQLStore(testDB()).Plugin()
 
 			// Clean up any existing plugins
 			all, _ := repo.GetAll(ctx)
@@ -273,7 +273,7 @@ var _ = Describe("PluginRepository", func() {
 	Describe("Regular User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: false})
-			repo = NewPluginRepository(testDB())
+			repo = newSQLStore(testDB()).Plugin()
 		})
 
 		Describe("CountAll", func() {

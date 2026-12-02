@@ -27,7 +27,7 @@ var _ = Describe("ArtworkRepository", func() {
 		ctx = GinkgoT().Context()
 		clearArtworkTables(ctx)
 		DeferCleanup(clearArtworkTables)
-		repo = NewArtworkRepository(testDB())
+		repo = newSQLStore(testDB()).Artwork()
 	})
 
 	Context("resolution traces", func() {

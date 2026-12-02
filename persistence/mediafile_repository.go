@@ -23,6 +23,8 @@ type mediaFileRepository struct {
 	sqlRepository
 	annotations
 	bookmarks
+	artist  model.ArtistRepository
+	artwork model.ArtworkRepository
 }
 
 type dbMediaFile struct {
@@ -76,7 +78,7 @@ func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 	return nil
 }
 
-func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
+func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork model.ArtworkRepository) model.MediaFileRepository {
 	r := newRepository[model.MediaFile](db, "media_file", tableConfig{
 		filters: mediaFileRestFilters(),
 		sorts: map[string]SQL{
@@ -101,7 +103,7 @@ func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
 			"rating":         "rating",
 		},
 	})
-	return &mediaFileRepository{r, annotations{r}, bookmarks{r}}
+	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
 }
 
 var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
@@ -207,7 +209,7 @@ func (r *mediaFileRepository) GetWithParticipants(ctx context.Context, id string
 	if err != nil {
 		return nil, err
 	}
-	m.Participants, err = r.getParticipants(ctx, m)
+	m.Participants, err = getParticipants(ctx, r.artist, m)
 	return m, err
 }
 
@@ -222,7 +224,7 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {
-	hydrateMediaFileArtwork(ctx, r.db, mfs)
+	hydrateMediaFileArtwork(ctx, r.artwork, mfs)
 }
 
 // GetRandom uses two passes so the random sort runs over a narrow rowid index instead of the

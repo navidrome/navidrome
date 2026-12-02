@@ -24,6 +24,7 @@ import (
 
 type userRepository struct {
 	sqlRepository
+	property model.PropertyRepository
 }
 
 type dbUser struct {
@@ -47,14 +48,14 @@ var (
 	encKey []byte
 )
 
-func NewUserRepository(db DBTX) model.UserRepository {
+func newUserRepository(db DBTX, property model.PropertyRepository) model.UserRepository {
 	r := &userRepository{newRepository[model.User](db, "user", tableConfig{
 		filters: map[string]filterFunc{
 			"id":       idFilter("user"),
 			"password": invalidFilter,
 			"name":     startsWithFilter("user.name"),
 		},
-	})}
+	}), property}
 	once.Do(func() {
 		_ = r.initPasswordEncryptionKey(context.Background())
 	})
@@ -371,8 +372,7 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 	keySum := fmt.Sprintf("%x", sha256.Sum256(key))
 	ctx = log.WithSecrets(ctx, keySum)
 
-	props := NewPropertyRepository(r.db)
-	savedKeySum, err := props.Get(ctx, consts.PasswordsEncryptedKey)
+	savedKeySum, err := r.property.Get(ctx, consts.PasswordsEncryptedKey)
 
 	// If passwords are already encrypted
 	if err == nil {
@@ -412,7 +412,7 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 		}
 	}
 
-	err = props.Put(ctx, consts.PasswordsEncryptedKey, keySum)
+	err = r.property.Put(ctx, consts.PasswordsEncryptedKey, keySum)
 	if err != nil {
 		log.Error("Could not flag passwords as encrypted. It will cause login errors", err)
 		return err

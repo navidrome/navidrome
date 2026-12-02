@@ -14,7 +14,7 @@ type pluginRepository struct {
 	sqlRepository
 }
 
-func NewPluginRepository(db DBTX) model.PluginRepository {
+func newPluginRepository(db DBTX) model.PluginRepository {
 	return &pluginRepository{newRepository[model.Plugin](db, "plugin", tableConfig{
 		filters: map[string]filterFunc{
 			"id":      idFilter("plugin"),

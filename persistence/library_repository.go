@@ -19,6 +19,7 @@ import (
 
 type libraryRepository struct {
 	sqlRepository
+	artist *artistRepository
 }
 
 var (
@@ -34,8 +35,8 @@ func ClearLibraryPathCache() {
 	clear(libCache)
 }
 
-func NewLibraryRepository(db DBTX) model.LibraryRepository {
-	return &libraryRepository{newRepository[model.Library](db, "library", tableConfig{})}
+func newLibraryRepository(db DBTX, artist *artistRepository) model.LibraryRepository {
+	return &libraryRepository{newRepository[model.Library](db, "library", tableConfig{}), artist}
 }
 
 func (r *libraryRepository) Get(ctx context.Context, id int) (*model.Library, error) {
@@ -306,7 +307,7 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 	}
 
 	// The cascade above can drop an artist's last library_artist row; reconcile any such orphans.
-	if err := NewArtistRepository(r.db).(*artistRepository).markOrphansMissing(ctx); err != nil {
+	if err := r.artist.markOrphansMissing(ctx); err != nil {
 		return fmt.Errorf("marking orphaned artists missing after deleting library %d: %w", id, err)
 	}
 

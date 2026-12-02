@@ -23,7 +23,7 @@ var _ = Describe("RadioRepository", func() {
 	Describe("Admin User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			repo = NewRadioRepository(testDB())
+			repo = newSQLStore(testDB()).Radio()
 			_ = repo.Put(ctx, &radioWithHomePage)
 		})
 
@@ -143,7 +143,7 @@ var _ = Describe("RadioRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				created := all[len(all)-1]
 
-				queueRepo := NewArtworkQueueRepository(testDB())
+				queueRepo := newSQLStore(testDB()).ArtworkQueue()
 				queued, err := queueRepo.DequeueBatch(ctx, 1000)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(queued).To(ContainElement(SatisfyAll(
@@ -244,7 +244,7 @@ var _ = Describe("RadioRepository", func() {
 	Describe("Regular User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: "userid", UserName: "userid", IsAdmin: false})
-			repo = NewRadioRepository(testDB())
+			repo = newSQLStore(testDB()).Radio()
 		})
 
 		Describe("Count", func() {

@@ -12,7 +12,7 @@ type userPropsRepository struct {
 	sqlRepository
 }
 
-func NewUserPropsRepository(db DBTX) model.UserPropsRepository {
+func newUserPropsRepository(db DBTX) model.UserPropsRepository {
 	return &userPropsRepository{newRepository[struct{}](db, "user_props", tableConfig{})}
 }
 
