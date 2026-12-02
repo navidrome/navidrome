@@ -17,7 +17,7 @@ type playQueueRepository struct {
 	sqlRepository
 }
 
-func NewPlayQueueRepository(db Runner) model.PlayQueueRepository {
+func NewPlayQueueRepository(db DBTX) model.PlayQueueRepository {
 	r := &playQueueRepository{}
 	r.db = db
 	r.tableName = "playqueue"

@@ -17,7 +17,7 @@ type radioRepository struct {
 	sqlRepository
 }
 
-func NewRadioRepository(db Runner) model.RadioRepository {
+func NewRadioRepository(db DBTX) model.RadioRepository {
 	r := &radioRepository{}
 	r.db = db
 	r.tableName = "radio"

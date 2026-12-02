@@ -15,7 +15,7 @@ type pluginRepository struct {
 	sqlRepository
 }
 
-func NewPluginRepository(db Runner) model.PluginRepository {
+func NewPluginRepository(db DBTX) model.PluginRepository {
 	r := &pluginRepository{}
 	r.db = db
 	r.tableName = "plugin"

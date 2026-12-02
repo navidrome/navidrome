@@ -33,7 +33,7 @@ import (
 // defined in the mappings will be allowed.
 type sqlRepository struct {
 	tableName SQL
-	db        Runner
+	db        DBTX
 
 	// Do not set these fields manually, they are set by the registerModel method
 	filterMappings     map[string]filterFunc

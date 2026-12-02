@@ -18,7 +18,7 @@ type playerRepository struct {
 	sqlRepository
 }
 
-func NewPlayerRepository(db Runner) model.PlayerRepository {
+func NewPlayerRepository(db DBTX) model.PlayerRepository {
 	r := &playerRepository{}
 	r.db = db
 	r.tableName = "player"
@@ -163,7 +163,7 @@ func (r *playerRepository) Update(ctx context.Context, id string, entity model.P
 		return r.updateOwned(ctx, id, t, cols...)
 	}
 	// The key and the other columns are two writes; commit both or neither
-	return InTx(context.WithoutCancel(ctx), r.db, func(tx Runner) error {
+	return InTx(context.WithoutCancel(ctx), r.db, func(tx DBTX) error {
 		repo := NewPlayerRepository(tx).(*playerRepository)
 		if err := repo.SetAPIKey(ctx, id, *t.APIKey); err != nil {
 			return err

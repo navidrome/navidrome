@@ -9,7 +9,7 @@ import (
 // cleanupPluginUserReferences removes a user ID from all plugins' users JSON arrays
 // and auto-disables plugins that lose their only permitted user (when users permission is required).
 // This is called from userRepository.Delete() to maintain referential integrity.
-func cleanupPluginUserReferences(ctx context.Context, db Runner, userID string) error {
+func cleanupPluginUserReferences(ctx context.Context, db DBTX, userID string) error {
 	// SQLite JSON function: json_remove removes the element at the path where user matches.
 	// We use a subquery with json_each to find and remove the user ID from the array.
 	// This updates all plugins where the users array contains the given user ID.
@@ -51,7 +51,7 @@ func cleanupPluginUserReferences(ctx context.Context, db Runner, userID string) 
 // cleanupPluginLibraryReferences removes a library ID from all plugins' libraries JSON arrays
 // and auto-disables plugins that lose their only permitted library (when library permission is required).
 // This is called from libraryRepository.Delete() to maintain referential integrity.
-func cleanupPluginLibraryReferences(ctx context.Context, db Runner, libraryID int) error {
+func cleanupPluginLibraryReferences(ctx context.Context, db DBTX, libraryID int) error {
 	// SQLite JSON function: we filter out the library ID from the array.
 	// Libraries are stored as integers in the JSON array.
 	_, err := Expr(`

@@ -13,7 +13,7 @@ type grantRepository struct {
 	sqlRepository
 }
 
-func NewGrantRepository(db Runner) model.GrantRepository {
+func NewGrantRepository(db DBTX) model.GrantRepository {
 	r := &grantRepository{}
 	r.db = db
 	r.tableName = "api_grant"

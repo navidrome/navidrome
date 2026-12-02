@@ -33,7 +33,7 @@ func ClearLibraryPathCache() {
 	clear(libCache)
 }
 
-func NewLibraryRepository(db Runner) model.LibraryRepository {
+func NewLibraryRepository(db DBTX) model.LibraryRepository {
 	r := &libraryRepository{}
 	r.db = db
 	r.tableName = "library"

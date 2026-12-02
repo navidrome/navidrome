@@ -79,7 +79,7 @@ func (m dbMediaFiles) toModels() model.MediaFiles {
 	return slice.Map(m, func(mf dbMediaFile) model.MediaFile { return *mf.MediaFile })
 }
 
-func NewMediaFileRepository(db Runner) model.MediaFileRepository {
+func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
 	r := &mediaFileRepository{}
 	r.db = db
 	r.tableName = "media_file"

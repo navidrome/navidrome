@@ -49,7 +49,7 @@ func (p dbPlaylist) PostValues(args map[SQL]any) error {
 	return nil
 }
 
-func NewPlaylistRepository(db Runner) model.PlaylistRepository {
+func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
 	r := &playlistRepository{}
 	r.db = db
 	r.tableName = "playlist"

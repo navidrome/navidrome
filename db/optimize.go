@@ -191,7 +191,7 @@ func analyzeTargets(ctx context.Context, db *sql.DB) ([]string, error) {
 }
 
 func recordAnalyzeSuccess(ctx context.Context, db *sql.DB, now time.Time) error {
-	return sqlb.InTx(ctx, db, func(tx sqlb.Runner) error {
+	return sqlb.InTx(ctx, db, func(tx sqlb.DBTX) error {
 		if err := putProperty(ctx, tx, consts.LastDBAnalyzeAtKey, now.UTC().Format(time.RFC3339Nano)); err != nil {
 			return fmt.Errorf("recording ANALYZE time: %w", err)
 		}
@@ -213,7 +213,7 @@ func recordAnalyzeError(ctx context.Context, db *sql.DB, now time.Time, analyzeE
 }
 
 func recordAnalyzeFailure(ctx context.Context, db *sql.DB, now time.Time) error {
-	return sqlb.InTx(ctx, db, func(tx sqlb.Runner) error {
+	return sqlb.InTx(ctx, db, func(tx sqlb.DBTX) error {
 		value, found, err := getProperty(ctx, tx, consts.DBAnalyzeFailureCountKey)
 		if err != nil {
 			return err
@@ -233,13 +233,13 @@ func recordAnalyzeFailure(ctx context.Context, db *sql.DB, now time.Time) error 
 	})
 }
 
-func putProperty(ctx context.Context, db sqlb.Runner, key, value string) error {
+func putProperty(ctx context.Context, db sqlb.DBTX, key, value string) error {
 	_, err := sqlb.Expr(`insert into property(id, value) values(?, ?)
 		on conflict(id) do update set value=excluded.value`, key, value).Exec(ctx, db)
 	return err
 }
 
-func getProperty(ctx context.Context, db sqlb.Runner, key string) (string, bool, error) {
+func getProperty(ctx context.Context, db sqlb.DBTX, key string) (string, bool, error) {
 	value, err := sqlb.Expr("select value from property where id=?", key).Value[string](ctx, db)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil

@@ -28,7 +28,7 @@ func (t *dbScrobbleBuffer) PostScan() error {
 	return nil
 }
 
-func NewScrobbleBufferRepository(db Runner) model.ScrobbleBufferRepository {
+func NewScrobbleBufferRepository(db DBTX) model.ScrobbleBufferRepository {
 	r := &scrobbleBufferRepository{}
 	r.db = db
 	r.tableName = "scrobble_buffer"

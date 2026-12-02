@@ -12,7 +12,7 @@ type propertyRepository struct {
 	sqlRepository
 }
 
-func NewPropertyRepository(db Runner) model.PropertyRepository {
+func NewPropertyRepository(db DBTX) model.PropertyRepository {
 	r := &propertyRepository{}
 	r.db = db
 	r.tableName = "property"

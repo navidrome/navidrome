@@ -99,7 +99,7 @@ func (as dbAlbums) toModels() model.Albums {
 	return slice.Map(as, func(a dbAlbum) model.Album { return *a.Album })
 }
 
-func NewAlbumRepository(db Runner) model.AlbumRepository {
+func NewAlbumRepository(db DBTX) model.AlbumRepository {
 	r := &albumRepository{}
 	r.db = db
 	r.tableName = "album"

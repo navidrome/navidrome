@@ -20,7 +20,7 @@ type artworkRepository struct {
 	items sqlRepository
 }
 
-func NewArtworkRepository(db Runner) model.ArtworkRepository {
+func NewArtworkRepository(db DBTX) model.ArtworkRepository {
 	r := &artworkRepository{}
 	r.db = db
 	r.tableName = "artwork"

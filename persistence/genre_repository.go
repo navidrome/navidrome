@@ -12,7 +12,7 @@ type genreRepository struct {
 	*baseTagRepository
 }
 
-func NewGenreRepository(db Runner) model.GenreRepository {
+func NewGenreRepository(db DBTX) model.GenreRepository {
 	return &genreRepository{
 		baseTagRepository: newBaseTagRepository(db, new(model.TagGenre)),
 	}

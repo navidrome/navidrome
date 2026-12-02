@@ -13,7 +13,7 @@ var _ = Describe("InTx", func() {
 	var db *sql.DB
 	BeforeEach(func() { db = openTestDB() })
 
-	insert := func(tx sqlb.Runner, id string) error {
+	insert := func(tx sqlb.DBTX, id string) error {
 		_, err := sqlb.Insert("item").Columns("id").Values(id).Exec(GinkgoT().Context(), tx)
 		return err
 	}
@@ -24,12 +24,12 @@ var _ = Describe("InTx", func() {
 	}
 
 	It("commits when f succeeds", func() {
-		Expect(sqlb.InTx(GinkgoT().Context(), db, func(tx sqlb.Runner) error { return insert(tx, "a") })).To(Succeed())
+		Expect(sqlb.InTx(GinkgoT().Context(), db, func(tx sqlb.DBTX) error { return insert(tx, "a") })).To(Succeed())
 		Expect(count()).To(BeEquivalentTo(1))
 	})
 
 	It("rolls back when f fails", func() {
-		err := sqlb.InTx(GinkgoT().Context(), db, func(tx sqlb.Runner) error {
+		err := sqlb.InTx(GinkgoT().Context(), db, func(tx sqlb.DBTX) error {
 			Expect(insert(tx, "a")).To(Succeed())
 			return errors.New("boom")
 		})
@@ -40,7 +40,7 @@ var _ = Describe("InTx", func() {
 	It("joins a transaction it is given instead of committing it", func() {
 		outer, err := db.BeginTx(GinkgoT().Context(), nil)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(sqlb.InTx(GinkgoT().Context(), outer, func(tx sqlb.Runner) error {
+		Expect(sqlb.InTx(GinkgoT().Context(), outer, func(tx sqlb.DBTX) error {
 			Expect(tx).To(BeIdenticalTo(outer))
 			return insert(tx, "a")
 		})).To(Succeed())

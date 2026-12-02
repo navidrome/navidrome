@@ -123,7 +123,7 @@ func (dba dbArtists) toModels() model.Artists {
 	return res
 }
 
-func NewArtistRepository(db Runner) model.ArtistRepository {
+func NewArtistRepository(db DBTX) model.ArtistRepository {
 	r := &artistRepository{}
 	r.db = db
 	r.indexGroups = utils.ParseIndexGroups(conf.Server().IndexGroups)

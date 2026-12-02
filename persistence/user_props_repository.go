@@ -12,7 +12,7 @@ type userPropsRepository struct {
 	sqlRepository
 }
 
-func NewUserPropsRepository(db Runner) model.UserPropsRepository {
+func NewUserPropsRepository(db DBTX) model.UserPropsRepository {
 	r := &userPropsRepository{}
 	r.db = db
 	r.tableName = "user_props"

@@ -52,7 +52,7 @@ var (
 	encKey []byte
 )
 
-func NewUserRepository(db Runner) model.UserRepository {
+func NewUserRepository(db DBTX) model.UserRepository {
 	r := &userRepository{}
 	r.db = db
 	r.tableName = "user"

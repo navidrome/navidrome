@@ -33,7 +33,7 @@ func (i *item) PostScan() error {
 	return nil
 }
 
-var _ = Describe("Runner functions", func() {
+var _ = Describe("DBTX functions", func() {
 	var db *sql.DB
 	BeforeEach(func() {
 		ctx := GinkgoT().Context()

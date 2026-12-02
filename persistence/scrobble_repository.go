@@ -29,7 +29,7 @@ func (r *scrobbleRepository) baseQuery(ctx context.Context, options ...model.Que
 		Where(Eq{"scrobbles.user_id": user.ID})
 }
 
-func NewScrobbleRepository(db Runner) model.ScrobbleRepository {
+func NewScrobbleRepository(db DBTX) model.ScrobbleRepository {
 	r := &scrobbleRepository{}
 	r.db = db
 	r.tableName = "scrobbles"

@@ -17,7 +17,7 @@ type shareRepository struct {
 	sqlRepository
 }
 
-func NewShareRepository(db Runner) model.ShareRepository {
+func NewShareRepository(db DBTX) model.ShareRepository {
 	r := &shareRepository{}
 	r.db = db
 	r.tableName = "share"

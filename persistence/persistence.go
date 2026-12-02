@@ -16,7 +16,7 @@ import (
 )
 
 type SQLStore struct {
-	db           sqlb.Runner
+	db           sqlb.DBTX
 	library      func() model.LibraryRepository
 	folder       func() model.FolderRepository
 	album        func() model.AlbumRepository
@@ -43,7 +43,7 @@ type SQLStore struct {
 
 // newSQLStore builds repositories on first use, so a transaction store only pays for the ones its block
 // touches.
-func newSQLStore(db sqlb.Runner) *SQLStore {
+func newSQLStore(db sqlb.DBTX) *SQLStore {
 	return &SQLStore{
 		db:           db,
 		library:      sync.OnceValue(func() model.LibraryRepository { return NewLibraryRepository(db) }),
@@ -180,7 +180,7 @@ func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string)
 	} else {
 		log.Trace("Transaction started", "scope", msg)
 	}
-	return sqlb.InTx(context.Background(), conn, func(tx sqlb.Runner) error {
+	return sqlb.InTx(context.Background(), conn, func(tx sqlb.DBTX) error {
 		newDb := newSQLStore(tx)
 		err := block(newDb)
 		if !inTx {

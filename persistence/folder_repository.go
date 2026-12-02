@@ -77,7 +77,7 @@ func (fs dbFolders) toModels() []model.Folder {
 	return slice.Map(fs, func(f dbFolder) model.Folder { return *f.Folder })
 }
 
-func newFolderRepository(db Runner) model.FolderRepository {
+func newFolderRepository(db DBTX) model.FolderRepository {
 	r := &folderRepository{}
 	r.db = db
 	r.tableName = "folder"
