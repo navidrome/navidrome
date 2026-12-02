@@ -189,6 +189,8 @@ linters:
       forbid:
         - pattern: '^context\.(Background|TODO)$'
           msg: "in tests use the spec's ctx (from GinkgoT().Context()), t.Context() or b.Context()"
+        - pattern: '^(persistence\.N|n)ew[A-Z]\w*Repository$'
+          msg: "get repositories from the DataStore, like ds.Album(). If a repository needs another one, pass it in newSQLStore"
         - pattern: '^panic$'
           msg: "don't panic: return an error, or Expect(...)/Fail(...) in tests; log.Fatal only for startup failures that must stop the server"
     nolintlint:
@@ -212,6 +214,20 @@ linters:
         name: false
   exclusions:
     rules:
+      # newSQLStore is the one place that builds repositories
+      - linters:
+          - forbidigo
+        path: ^persistence/persistence\.go$
+        text: "get repositories from the DataStore"
+      # the base that the tag and genre repositories embed
+      - linters:
+          - forbidigo
+        text: "`newBaseTagRepository`"
+      # other packages have their own repositories, such as nativeapi's newMissingRepository
+      - linters:
+          - forbidigo
+        path-except: ^persistence/
+        text: "`new\\w+Repository`"
       - linters:
           - gosec
         path: _test\.go
