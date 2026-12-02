@@ -93,22 +93,6 @@ var _ = Describe("Values", func() {
 	})
 })
 
-var _ = Describe("ColumnOf", func() {
-	DescribeTable("resolves a column or a Go field name to the written column",
-		func(name string, want sqlb.SQL, found bool) {
-			col, ok := sqlb.ColumnOf[valuedRow](name)
-			Expect(ok).To(Equal(found))
-			Expect(col).To(Equal(want))
-		},
-		Entry("column", "album_id", sqlb.SQL("album_id"), true),
-		Entry("Go field name", "AlbumID", sqlb.SQL("album_id"), true),
-		Entry("JSON-style key", "albumId", sqlb.SQL("album_id"), true),
-		Entry("readonly field", "Computed", sqlb.SQL(""), false),
-		Entry("ignored field", "Ignored", sqlb.SQL(""), false),
-		Entry("unknown name", "nope", sqlb.SQL(""), false),
-	)
-})
-
 var _ = Describe("Columns", func() {
 	It("lists only the columns that are both read and written", func() {
 		Expect(sqlb.ColumnsOf[valuedRow]()).To(ConsistOf(

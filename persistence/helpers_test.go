@@ -3,7 +3,6 @@ package persistence
 import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -35,18 +34,6 @@ var _ = Describe("Helpers", func() {
 		})
 		It("converts ALLCAPS", func() {
 			Expect(toCamelCase("ALLCAPS")).To(Equal("ALLCAPS"))
-		})
-	})
-	Describe("allowedColumns", func() {
-		allowed := []sqlb.SQL{"name", "remote_path"}
-
-		It("keeps the allowed columns named by client keys, columns or Go field names", func() {
-			keys := []string{"remotePath", "Name", "total_songs", "nope"}
-			Expect(allowedColumns[model.Library](allowed, keys)).To(Equal([]string{"remote_path", "name"}))
-		})
-
-		It("returns every allowed column when no key is given", func() {
-			Expect(allowedColumns[model.Library](allowed, nil)).To(Equal([]string{"name", "remote_path"}))
 		})
 	})
 	Describe("Exists", func() {

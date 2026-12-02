@@ -66,23 +66,10 @@ func (si *structInfo) resolve(name string, values map[SQL]any) SQL {
 	if _, ok := values[SQL(name)]; ok {
 		return SQL(name)
 	}
-	col, _ := si.column(name)
-	return col
-}
-
-func (si *structInfo) column(name string) (SQL, bool) {
-	if fi, ok := si.writes[name]; ok {
-		return fi.column, true
+	if fi, ok := si.byName[strings.ToLower(name)]; ok {
+		return fi.column
 	}
-	if fi, ok := si.byName[strings.ToLower(name)]; ok && fi.column != "" {
-		return fi.column, true
-	}
-	return "", false
-}
-
-// ColumnOf returns the column T writes for name, given as a column or a Go field name in any case.
-func ColumnOf[T any](name string) (SQL, bool) {
-	return structInfoFor(reflect.TypeFor[T]()).column(name)
+	return ""
 }
 
 // ColumnsOf returns the columns of T that are both read and written.

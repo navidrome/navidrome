@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
@@ -18,23 +17,6 @@ func toSnakeCase(str string) string {
 	snake := matchFirstCap.ReplaceAllString(str, "${1}_${2}")
 	snake = matchAllCap.ReplaceAllString(snake, "${1}_${2}")
 	return strings.ToLower(snake)
-}
-
-// allowedColumns returns the columns in allowed that keys name, as columns or Go field names of T,
-// or all of allowed when keys is empty.
-func allowedColumns[T any](allowed []sqlb.SQL, keys []string) []string {
-	var cols []string
-	for _, k := range keys {
-		if col, ok := sqlb.ColumnOf[T](k); ok && slices.Contains(allowed, col) {
-			cols = append(cols, string(col))
-		}
-	}
-	if len(keys) == 0 {
-		for _, col := range allowed {
-			cols = append(cols, string(col))
-		}
-	}
-	return cols
 }
 
 var matchUnderscore = regexp.MustCompile("_([A-Za-z])")
