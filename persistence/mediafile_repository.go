@@ -21,7 +21,7 @@ import (
 )
 
 type mediaFileRepository struct {
-	sqlRepository
+	bookmarkedRepository
 }
 
 type dbMediaFile struct {
@@ -80,7 +80,7 @@ func (m dbMediaFiles) toModels() model.MediaFiles {
 }
 
 func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
-	return &mediaFileRepository{newRepository[model.MediaFile](db, "media_file", tableConfig{
+	return &mediaFileRepository{bookmarkedRepository{annotatedRepository{newRepository[model.MediaFile](db, "media_file", tableConfig{
 		filters: mediaFileFilter(),
 		sorts: map[string]SQL{
 			"title":          "order_title",
@@ -103,7 +103,7 @@ func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
 			"play_date":      "play_date",
 			"rating":         "rating",
 		},
-	})}
+	})}}}
 }
 
 var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {

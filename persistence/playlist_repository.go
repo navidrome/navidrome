@@ -17,7 +17,7 @@ import (
 )
 
 type playlistRepository struct {
-	sqlRepository
+	annotatedRepository
 }
 
 type dbPlaylist struct {
@@ -50,7 +50,7 @@ func (p dbPlaylist) PostValues(args map[SQL]any) error {
 }
 
 func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
-	return &playlistRepository{newRepository[model.Playlist](db, "playlist", tableConfig{
+	return &playlistRepository{annotatedRepository{newRepository[model.Playlist](db, "playlist", tableConfig{
 		filters: map[string]filterFunc{
 			"id":      idFilter("playlist"),
 			"q":       playlistFilter,
@@ -61,7 +61,7 @@ func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
 			"name":       naturalSort("playlist.name"),
 			"owner_name": naturalSort("owner_name"),
 		},
-	})}
+	})}}
 }
 
 func playlistFilter(_ SQL, value any) Sqlizer {

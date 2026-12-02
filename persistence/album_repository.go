@@ -21,7 +21,7 @@ import (
 )
 
 type albumRepository struct {
-	sqlRepository
+	annotatedRepository
 }
 
 type dbAlbum struct {
@@ -100,7 +100,7 @@ func (as dbAlbums) toModels() model.Albums {
 }
 
 func NewAlbumRepository(db DBTX) model.AlbumRepository {
-	return &albumRepository{newRepository[model.Album](db, "album", tableConfig{
+	return &albumRepository{annotatedRepository{newRepository[model.Album](db, "album", tableConfig{
 		filters: albumFilters(),
 		sorts: map[string]SQL{
 			"name":         "order_album_name, order_album_artist_name",
@@ -114,7 +114,7 @@ func NewAlbumRepository(db DBTX) model.AlbumRepository {
 			"starred_at":     "starred, starred_at",
 			"rated_at":       "rating, rated_at",
 		},
-	})}
+	})}}
 }
 
 var albumFilters = sync.OnceValue(func() map[string]filterFunc {

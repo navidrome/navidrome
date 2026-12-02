@@ -15,11 +15,11 @@ import (
 )
 
 type playerRepository struct {
-	sqlRepository
+	ownedRepository
 }
 
 func NewPlayerRepository(db DBTX) model.PlayerRepository {
-	return &playerRepository{newRepository[model.Player](db, "player", tableConfig{
+	return &playerRepository{ownedRepository{newRepository[model.Player](db, "player", tableConfig{
 		filters: map[string]filterFunc{
 			"name":      containsFilter("player.name"),
 			"hasapikey": hasAPIKeyFilter,
@@ -27,7 +27,7 @@ func NewPlayerRepository(db DBTX) model.PlayerRepository {
 		sorts: map[string]SQL{
 			"user_name": "username", //TODO rename all user_name and userName to username
 		},
-	})}
+	})}}
 }
 
 func hasAPIKeyFilter(_ SQL, value any) Sqlizer {

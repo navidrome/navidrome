@@ -24,7 +24,7 @@ import (
 )
 
 type artistRepository struct {
-	sqlRepository
+	annotatedRepository
 	indexGroups utils.IndexGroups
 }
 
@@ -125,7 +125,7 @@ func (dba dbArtists) toModels() model.Artists {
 
 func NewArtistRepository(db DBTX) model.ArtistRepository {
 	return &artistRepository{
-		sqlRepository: newRepository[model.Artist](db, "artist", tableConfig{
+		annotatedRepository: annotatedRepository{newRepository[model.Artist](db, "artist", tableConfig{
 			filters: map[string]filterFunc{
 				"id":         idFilter("artist"),
 				"name":       fullTextFilter("artist", "mbz_artist_id"),
@@ -148,7 +148,7 @@ func NewArtistRepository(db DBTX) model.ArtistRepository {
 				"maincredit_album_count": "sum(stats->>'maincredit'->>'a')",
 				"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
 			},
-		}),
+		})},
 		indexGroups: utils.ParseIndexGroups(conf.Server().IndexGroups),
 	}
 }
