@@ -357,10 +357,9 @@ func (r sqlRepository) queryModel[R dbRow[T], T any](ctx context.Context, sq Sel
 	return row.toModel(), nil
 }
 
-// queryModels is queryAll for a model with a dbRow type. The options only speed up a big offset: sq must
-// already have their filters, sort and page.
-func (r sqlRepository) queryModels[R dbRow[T], T any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) ([]T, error) {
-	rows, err := r.queryAll[[]R](ctx, sq, options...)
+// queryModels is queryAll for a model with a dbRow type.
+func (r sqlRepository) queryModels[R dbRow[T], T any](ctx context.Context, sq SelectBuilder) ([]T, error) {
+	rows, err := r.queryAll[[]R](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
@@ -416,19 +415,16 @@ func notFound(err error) error {
 }
 
 // queryAll returns all rows of sq. Use queryModels when E has a dbRow type.
-func (r sqlRepository) queryAll[S ~[]E, E any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) (S, error) {
-	if len(options) > 0 && options[0].Offset > 0 {
-		sq = r.optimizePagination(sq, options[0])
-	}
+func (r sqlRepository) queryAll[S ~[]E, E any](ctx context.Context, sq SelectBuilder) (S, error) {
 	return sq.All[S](ctx, r.db)
 }
 
-// optimizePagination uses a less inefficient pagination, by not using OFFSET.
-// See https://gist.github.com/ssokolow/262503
-func (r sqlRepository) optimizePagination(sq SelectBuilder, options model.QueryOptions) SelectBuilder {
-	if options.Offset > conf.Server().DevOffsetOptimize {
+// optimizePagination makes a big offset faster, by not using OFFSET. Call it last, when sq has all its
+// filters and its sort. See https://gist.github.com/ssokolow/262503
+func (r sqlRepository) optimizePagination(sq SelectBuilder) SelectBuilder {
+	if offset := sq.CurrentOffset(); offset > uint64(max(0, conf.Server().DevOffsetOptimize)) {
 		sq = sq.RemoveOffset()
-		rowidSq := sq.RemoveColumns().Columns(r.tableName + ".rowid").Limit(uint64(options.Offset))
+		rowidSq := sq.RemoveColumns().Columns(r.tableName + ".rowid").Limit(offset)
 		sq = sq.Where(Expr(r.tableName+".rowid not in (?)", rowidSq))
 	}
 	return sq

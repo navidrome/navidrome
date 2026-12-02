@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -39,6 +40,23 @@ var _ = Describe("sqlRepository", func() {
 			Expect(gotErr).To(MatchError(ContainSubstring("unexpected nil model.Album")))
 		})
 	})
+
+	DescribeTable("optimizePagination",
+		func(sq sqlb.SelectBuilder, expected string) {
+			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 100 })
+			sql, _, err := r.optimizePagination(sq).ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(BeEquivalentTo(expected))
+		},
+		Entry("keeps a query without an offset", sqlb.Select("name").From("table").Limit(10),
+			"SELECT name FROM table LIMIT 10"),
+		Entry("keeps an offset up to the threshold", sqlb.Select("name").From("table").Limit(10).Offset(100),
+			"SELECT name FROM table LIMIT 10 OFFSET 100"),
+		Entry("excludes the skipped rows after the threshold",
+			sqlb.Select("name").From("table").Where(sqlb.Eq{"a": 1}).OrderBy("name").Limit(10).Offset(101),
+			"SELECT name FROM table WHERE a = ? AND table.rowid not in "+
+				"(SELECT table.rowid FROM table WHERE a = ? ORDER BY name LIMIT 101) ORDER BY name LIMIT 10"),
+	)
 
 	Describe("applyOptions", func() {
 		var sq sqlb.SelectBuilder

@@ -36,7 +36,7 @@ type searchStrategy interface {
 }
 
 // searchFetchFunc runs a search's final query into the caller's results.
-type searchFetchFunc func(sq SelectBuilder, options ...model.QueryOptions) error
+type searchFetchFunc func(sq SelectBuilder) error
 
 // getSearchStrategy returns the appropriate search strategy based on config and query content.
 // Returns nil when the query produces no searchable tokens.
@@ -56,8 +56,8 @@ func getSearchStrategy(tableName SQL, query string) searchStrategy {
 // filters and pagination independently.
 func (r sqlRepository) doSearch[R dbRow[T], T any](ctx context.Context, sq SelectBuilder, q string, cfg searchConfig, options model.QueryOptions) ([]T, error) {
 	models := []T{} // some searches return without a fetch
-	fetch := func(sel SelectBuilder, opts ...model.QueryOptions) (err error) {
-		models, err = r.queryModels[R](ctx, sel, opts...)
+	fetch := func(sel SelectBuilder) (err error) {
+		models, err = r.queryModels[R](ctx, sel)
 		return err
 	}
 	if err := r.search(ctx, sq, q, fetch, cfg, options); err != nil {
