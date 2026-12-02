@@ -10,6 +10,7 @@ import (
 	"time"
 
 	ppl "github.com/google/go-pipeline/pkg/pipeline"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/log"
@@ -43,6 +44,12 @@ func (s *scanState) sendProgress(info *ProgressInfo) {
 
 func (s *scanState) isSelectiveScan() bool {
 	return len(s.targets) > 0
+}
+
+// purgeMissing reports whether Scanner.PurgeMissing asks this run to delete what lost its file.
+func (s *scanState) purgeMissing() bool {
+	mode := conf.Server().Scanner.PurgeMissing
+	return mode == consts.PurgeMissingAlways || (mode == consts.PurgeMissingFull && s.fullScan)
 }
 
 func (s *scanState) sendWarning(msg string) {

@@ -6,12 +6,14 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
@@ -181,6 +183,147 @@ var _ = Describe("phasePlaylists", func() {
 			v, _ := ds.Property().Get(ctx, consts.PlaylistsImportPendingFlagKey)
 			Expect(v).To(Equal("1"))
 		})
+	})
+
+	Describe("purgeMissingPlaylists", func() {
+		var (
+			lib       model.Library
+			folderDir string
+			adminCtx  context.Context
+		)
+
+		putFolder := func(missing bool) {
+			GinkgoHelper()
+			f := model.NewFolder(lib, "playlists")
+			Expect(ds.Folder().Put(ctx, f)).To(Succeed())
+			if missing {
+				Expect(ds.Folder().MarkMissing(ctx, true, f.ID)).To(Succeed())
+			}
+		}
+		putPlaylist := func(p model.Playlist) {
+			GinkgoHelper()
+			p.OwnerID = "123"
+			Expect(ds.Playlist().Put(adminCtx, &p)).To(Succeed())
+		}
+		remaining := func() []string {
+			GinkgoHelper()
+			all, err := ds.Playlist().GetAll(adminCtx)
+			Expect(err).ToNot(HaveOccurred())
+			names := make([]string, len(all))
+			for i, p := range all {
+				names[i] = p.Name
+			}
+			return names
+		}
+
+		BeforeEach(func() {
+			conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = consts.PurgeMissingAlways })
+			lib = model.Library{ID: model.DefaultLibraryID, Path: GinkgoT().TempDir(), LastScanAt: time.Now().Add(-time.Hour)}
+			state.libraries = model.Libraries{lib}
+			folderDir = filepath.Join(lib.Path, "playlists")
+			Expect(os.MkdirAll(folderDir, 0755)).To(Succeed())
+			adminCtx = request.WithUser(ctx, model.User{ID: "123", IsAdmin: true})
+		})
+
+		It("removes synced playlists whose file is gone, smart playlists included", func() {
+			putFolder(false)
+			kept := filepath.Join(folderDir, "kept.m3u")
+			Expect(os.WriteFile(kept, []byte{}, 0600)).To(Succeed())
+			putPlaylist(model.Playlist{Name: "kept", Path: kept, Sync: true})
+			putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+			putPlaylist(model.Playlist{Name: "smart", Path: filepath.Join(folderDir, "smart.nsp"), Sync: true,
+				Rules: &criteria.Criteria{Expression: criteria.All{criteria.Is{"loved": true}}}})
+			putPlaylist(model.Playlist{Name: "manual"})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("kept", "manual"))
+			Expect(state.changesDetected.Load()).To(BeTrue())
+		})
+
+		It("removes the uploaded cover of a removed playlist", func() {
+			dataDir := GinkgoT().TempDir()
+			conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(dataDir) })
+			putFolder(false)
+			cover := filepath.Join(dataDir, consts.ArtworkFolder, consts.EntityPlaylist, "gone.jpg")
+			Expect(os.MkdirAll(filepath.Dir(cover), 0755)).To(Succeed())
+			Expect(os.WriteFile(cover, []byte("jpg"), 0600)).To(Succeed())
+			putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true, UploadedImage: "gone.jpg"})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(BeEmpty())
+			Expect(cover).ToNot(BeAnExistingFile())
+		})
+
+		It("finds the folder when the library path is not clean", func() {
+			lib.Path += string(filepath.Separator) + "."
+			state.libraries = model.Libraries{lib}
+			putFolder(false)
+			putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(BeEmpty())
+		})
+
+		It("keeps playlists with sync turned off", func() {
+			putFolder(false)
+			putPlaylist(model.Playlist{Name: "taken over", Path: filepath.Join(folderDir, "gone.m3u"), Sync: false})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("taken over"))
+		})
+
+		It("keeps playlists in a folder marked missing, such as an unmounted share", func() {
+			putFolder(true)
+			Expect(os.RemoveAll(folderDir)).To(Succeed())
+			putPlaylist(model.Playlist{Name: "on share", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("on share"))
+		})
+
+		It("keeps playlists of a library that could not be scanned in this run", func() {
+			putFolder(false)
+			Expect(os.RemoveAll(lib.Path)).To(Succeed())
+			state.markFailed(lib.ID)
+			putPlaylist(model.Playlist{Name: "offline", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("offline"))
+		})
+
+		It("keeps playlists whose folder was not scanned in this run", func() {
+			putFolder(false)
+			lib.LastScanAt = time.Now().Add(time.Hour)
+			state.libraries = model.Libraries{lib}
+			putPlaylist(model.Playlist{Name: "untouched", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("untouched"))
+		})
+
+		DescribeTable("follows Scanner.PurgeMissing",
+			func(purgeMissing string, fullScan bool, expected []string) {
+				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = purgeMissing })
+				state.fullScan = fullScan
+				putFolder(false)
+				putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+				Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+				Expect(remaining()).To(ConsistOf(expected))
+			},
+			Entry("never", consts.PurgeMissingNever, true, []string{"gone"}),
+			Entry("full, in a quick scan", consts.PurgeMissingFull, false, []string{"gone"}),
+			Entry("full, in a full scan", consts.PurgeMissingFull, true, []string{}),
+			Entry("always", consts.PurgeMissingAlways, false, []string{}),
+		)
 	})
 
 	Describe("processPlaylistsInFolder", func() {
