@@ -7,6 +7,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -84,6 +85,34 @@ var _ = Describe("sqlRestful", func() {
 			Expect(args).To(ContainElement("tag-1"))
 		})
 	})
+
+	DescribeTable("filters for text accept any value a client can send",
+		func(filter filterFunc, value any, expectedSQL string, expectedArgs ...any) {
+			conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
+			r := sqlRepository{filterMappings: map[string]filterFunc{"field": filter}}
+			options := rest.QueryOptions{Filters: map[string]any{"field": value}}
+
+			sql, args, err := r.parseRestFilters(ctx, options).ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(BeEquivalentTo(expectedSQL))
+			Expect(args).To(HaveExactElements(expectedArgs...))
+		},
+		Entry("boolean: text", booleanFilter, "True", "(field = ?)", true),
+		Entry("boolean: JSON true", booleanFilter, true, "(field = ?)", true),
+		Entry("boolean: JSON false", booleanFilter, false, "(field = ?)", false),
+		Entry("boolean: repeated parameter", booleanFilter, []string{"true", "false"}, "((field = ? OR field = ?))", true, false),
+		Entry("boolean: JSON list", booleanFilter, []any{true, "false"}, "((field = ? OR field = ?))", true, false),
+		Entry("boolean: JSON null", booleanFilter, nil, "(1=1)"),
+		Entry("boolean: empty JSON list", booleanFilter, []any{}, "(1=1)"),
+		Entry("full text: JSON number", fullTextFilter("t"), float64(1999), "(t.full_text LIKE ?)", "% 1999%"),
+		Entry("full text: repeated parameter", fullTextFilter("t"), []string{"abba", "queen"},
+			"((t.full_text LIKE ? OR t.full_text LIKE ?))", "% abba%", "% queen%"),
+		Entry("full text: skips a value with nothing to search", fullTextFilter("t"), []string{"'", "queen"},
+			"(t.full_text LIKE ?)", "% queen%"),
+		Entry("playlist q: repeated parameter", playlistFilter, []string{"a", "b"},
+			"((((playlist.name LIKE ?) OR (playlist.comment LIKE ?)) OR ((playlist.name LIKE ?) OR (playlist.comment LIKE ?))))",
+			"%a%", "%a%", "%b%", "%b%"),
+	)
 
 	Describe("fullTextFilter function", func() {
 		var filter filterFunc
@@ -269,4 +298,39 @@ var _ = Describe("sqlRestful", func() {
 		})
 	})
 
+	Describe("filtering by a column that a joined table also has", func() {
+		BeforeEach(func() {
+			ctx = request.WithUser(ctx, adminUser)
+		})
+
+		It("finds the playlist by its name, not its owner's", func() {
+			playlists, err := NewPlaylistRepository(testDB()).(*playlistRepository).
+				ReadAll(ctx, rest.QueryOptions{Filters: map[string]any{"name": "Best"}})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playlists).To(HaveExactElements(HaveField("Name", "Best")))
+		})
+
+		It("accepts every column of the model", func() {
+			db := testDB()
+			filterByEachColumn(ctx, NewAlbumRepository(db).(*albumRepository))
+			filterByEachColumn(ctx, NewArtistRepository(db).(*artistRepository))
+			filterByEachColumn(ctx, NewMediaFileRepository(db).(*mediaFileRepository))
+			filterByEachColumn(ctx, NewPlayerRepository(db).(*playerRepository))
+			filterByEachColumn(ctx, NewPlaylistRepository(db).(*playlistRepository))
+			filterByEachColumn(ctx, NewPlaylistRepository(db).Tracks(ctx, plsBest.ID, false))
+			filterByEachColumn(ctx, NewShareRepository(db).(*shareRepository))
+			filterByEachColumn(ctx, NewUserRepository(db).(*userRepository))
+		})
+	})
 })
+
+func filterByEachColumn[T any](ctx context.Context, repo rest.Repository[T]) {
+	GinkgoHelper()
+	for _, col := range sqlb.ColumnsOf[T]() {
+		options := rest.QueryOptions{Filters: map[string]any{string(col): "1"}}
+		_, err := repo.ReadAll(ctx, options)
+		Expect(err).ToNot(HaveOccurred(), "ReadAll of %T by %s", repo, col)
+		_, err = repo.Count(ctx, options)
+		Expect(err).ToNot(HaveOccurred(), "Count of %T by %s", repo, col)
+	}
+}
