@@ -1,4 +1,4 @@
-package sqlrun_test
+package sqlb_test
 
 import (
 	"database/sql/driver"
@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -48,7 +47,7 @@ var _ = Describe("Values", func() {
 			Name:        "n",
 			Extras:      "e",
 		}
-		values, err := sqlrun.ColumnValues(row)
+		values, err := sqlb.ColumnValues(row)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(values).To(Equal(map[sqlb.SQL]any{
 			"id":         "1",
@@ -61,13 +60,13 @@ var _ = Describe("Values", func() {
 	})
 
 	It("leaves out empty omitempty fields and fields behind a nil embedded pointer", func() {
-		values, err := sqlrun.ColumnValues(&valuedRow{Name: "n"})
+		values, err := sqlb.ColumnValues(&valuedRow{Name: "n"})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(values).To(Equal(map[sqlb.SQL]any{"name": "UP:n", "extras": "post:"}))
 	})
 
 	It("leaves out an omitempty field holding its zero value", func() {
-		values, err := sqlrun.ColumnValues(&valuedRow{valuedInner: &valuedInner{ID: "1"}})
+		values, err := sqlb.ColumnValues(&valuedRow{valuedInner: &valuedInner{ID: "1"}})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(values).ToNot(HaveKey(sqlb.SQL("secret")))
 		Expect(values).To(HaveKeyWithValue(sqlb.SQL("id"), "1"))
@@ -75,7 +74,7 @@ var _ = Describe("Values", func() {
 
 	It("writes a named struct field as one column", func() {
 		type rules struct{ Limit int }
-		values, err := sqlrun.ColumnValues(&struct {
+		values, err := sqlb.ColumnValues(&struct {
 			Rules rules `db:"rules"`
 		}{Rules: rules{Limit: 5}})
 		Expect(err).ToNot(HaveOccurred())
@@ -83,20 +82,20 @@ var _ = Describe("Values", func() {
 	})
 
 	It("returns the PostValues error", func() {
-		_, err := sqlrun.ColumnValues(&failingValues{ID: "1"})
+		_, err := sqlb.ColumnValues(&failingValues{ID: "1"})
 		Expect(err).To(MatchError("bad values"))
 	})
 
 	It("rejects a value that is not a struct", func() {
 		s := "x"
-		_, err := sqlrun.ColumnValues(&s)
+		_, err := sqlb.ColumnValues(&s)
 		Expect(err).To(HaveOccurred())
 	})
 })
 
 var _ = Describe("Columns", func() {
 	It("lists only the columns that are both read and written", func() {
-		Expect(sqlrun.Columns[valuedRow]()).To(ConsistOf(
+		Expect(sqlb.ColumnsOf[valuedRow]()).To(ConsistOf(
 			sqlb.SQL("id"), sqlb.SQL("album_id"), sqlb.SQL("updated_at"), sqlb.SQL("name"),
 		))
 	})

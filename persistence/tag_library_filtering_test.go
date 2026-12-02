@@ -6,7 +6,6 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -52,24 +51,24 @@ var _ = Describe("Tag Library Filtering", func() {
 
 		// Clean up database
 		db := testDB()
-		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM library_tag"))
+		_, err := sqlb.Expr("DELETE FROM library_tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
+		_, err = sqlb.Expr("DELETE FROM tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM user_library WHERE user_id != ? AND user_id != ?", adminUserID, regularUserID))
+		_, err = sqlb.Expr("DELETE FROM user_library WHERE user_id != ? AND user_id != ?", adminUserID, regularUserID).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM library WHERE id > 1"))
+		_, err = sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Create test libraries with unique names and paths to avoid conflicts with other tests
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT INTO library (id, name, path) VALUES (?, ?, ?)", libraryID2, "Library 2-"+uniqueSuffix, "/music/lib2-"+uniqueSuffix))
+		_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (?, ?, ?)", libraryID2, "Library 2-"+uniqueSuffix, "/music/lib2-"+uniqueSuffix).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT INTO library (id, name, path) VALUES (?, ?, ?)", libraryID3, "Library 3-"+uniqueSuffix, "/music/lib3-"+uniqueSuffix))
+		_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (?, ?, ?)", libraryID3, "Library 3-"+uniqueSuffix, "/music/lib3-"+uniqueSuffix).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Give admin access to all libraries
 		for _, libID := range []int{libraryID1, libraryID2, libraryID3} {
-			_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES (?, ?)", adminUserID, libID))
+			_, err = sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES (?, ?)", adminUserID, libID).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 		}
 
@@ -90,7 +89,7 @@ var _ = Describe("Tag Library Filtering", func() {
 
 		// Set tag counts (manually for testing)
 		setCounts := func(tagID string, libID, albums, songs int) {
-			_, err := sqlrun.Exec(ctx, db, sqlb.Expr("UPDATE library_tag SET album_count = ?, media_file_count = ? WHERE tag_id = ? AND library_id = ?", albums, songs, tagID, libID))
+			_, err := sqlb.Expr("UPDATE library_tag SET album_count = ?, media_file_count = ? WHERE tag_id = ? AND library_id = ?", albums, songs, tagID, libID).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 		}
 
@@ -100,7 +99,7 @@ var _ = Describe("Tag Library Filtering", func() {
 		setCounts(tagRockID, libraryID2, 1, 4)
 
 		// Give regular user access to library 2 only
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT INTO user_library (user_id, library_id) VALUES (?, ?)", regularUserID, libraryID2))
+		_, err = sqlb.Expr("INSERT INTO user_library (user_id, library_id) VALUES (?, ?)", regularUserID, libraryID2).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 	})
 

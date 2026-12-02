@@ -1,4 +1,4 @@
-// Package sqlb builds SQLite statements from SQL text typed as SQL, which only constants convert to:
+// Package sqlb builds and runs SQLite statements from SQL text typed as SQL, which only constants convert to:
 // runtime values go in as bound arguments, and runtime names only through Ident or JSONPath.
 package sqlb
 

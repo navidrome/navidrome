@@ -7,7 +7,6 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -29,17 +28,17 @@ var _ = Describe("TagRepository", func() {
 
 		// Clean the database before each test to ensure isolation
 		db := testDB()
-		_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
+		_, err := sqlb.Expr("DELETE FROM tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM library_tag"))
+		_, err = sqlb.Expr("DELETE FROM library_tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure library 1 exists (if it doesn't already)
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)"))
+		_, err = sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure the admin user has access to library 1
-		_, err = sqlrun.Exec(ctx, db, sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)"))
+		_, err = sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Add comprehensive test data that covers all test scenarios
@@ -128,7 +127,7 @@ var _ = Describe("TagRepository", func() {
 		It("should handle empty database gracefully", func() {
 			// Clear the database first
 			db := testDB()
-			_, err := sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM tag"))
+			_, err := sqlb.Expr("DELETE FROM tag").Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 
 			err = repo.UpdateCounts(ctx)
@@ -147,7 +146,7 @@ var _ = Describe("TagRepository", func() {
 			albumWithBadTags := `{"genre":[{"id":"` + nonExistentTagID + `","value":"nonexistent-genre"}]}`
 
 			// Insert album directly into database with the problematic JSON
-			_, err := sqlrun.Exec(ctx, db, sqlb.Expr("INSERT INTO album (id, name, library_id, tags) VALUES (?, ?, ?, ?)", "test-album-bad-tags", "Album With Bad Tags", 1, albumWithBadTags))
+			_, err := sqlb.Expr("INSERT INTO album (id, name, library_id, tags) VALUES (?, ?, ?, ?)", "test-album-bad-tags", "Album With Bad Tags", 1, albumWithBadTags).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 
 			// This should not fail with foreign key constraint error
@@ -155,7 +154,7 @@ var _ = Describe("TagRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Cleanup
-			_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM album WHERE id = ?", "test-album-bad-tags"))
+			_, err = sqlb.Expr("DELETE FROM album WHERE id = ?", "test-album-bad-tags").Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 		})
 
@@ -170,7 +169,7 @@ var _ = Describe("TagRepository", func() {
 			mediaFileWithBadTags := `{"genre":[{"id":"` + nonExistentTagID + `","value":"another-nonexistent-genre"}]}`
 
 			// Insert media file directly into database with the problematic JSON
-			_, err := sqlrun.Exec(ctx, db, sqlb.Expr("INSERT INTO media_file (id, title, library_id, tags) VALUES (?, ?, ?, ?)", "test-media-bad-tags", "Media File With Bad Tags", 1, mediaFileWithBadTags))
+			_, err := sqlb.Expr("INSERT INTO media_file (id, title, library_id, tags) VALUES (?, ?, ?, ?)", "test-media-bad-tags", "Media File With Bad Tags", 1, mediaFileWithBadTags).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 
 			// This should not fail with foreign key constraint error
@@ -178,7 +177,7 @@ var _ = Describe("TagRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Cleanup
-			_, err = sqlrun.Exec(ctx, db, sqlb.Expr("DELETE FROM media_file WHERE id = ?", "test-media-bad-tags"))
+			_, err = sqlb.Expr("DELETE FROM media_file WHERE id = ?", "test-media-bad-tags").Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 		})
 	})

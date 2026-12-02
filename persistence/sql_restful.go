@@ -11,7 +11,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
@@ -152,7 +151,7 @@ func registerModelWhiteList[T any]() fieldWhiteListedFunc {
 	defer mutex.Unlock()
 	if whiteList[name] == nil {
 		whiteList[name] = map[string]struct{}{}
-		for _, col := range slices.Concat(sqlrun.Columns[T](), sqlrun.Columns[model.Annotations]()) {
+		for _, col := range slices.Concat(ColumnsOf[T](), ColumnsOf[model.Annotations]()) {
 			whiteList[name][string(col)] = struct{}{}
 		}
 	}

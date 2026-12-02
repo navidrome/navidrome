@@ -14,7 +14,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -53,7 +52,7 @@ var (
 	encKey []byte
 )
 
-func NewUserRepository(db sqlrun.Runner) model.UserRepository {
+func NewUserRepository(db Runner) model.UserRepository {
 	r := &userRepository{}
 	r.db = db
 	r.tableName = "user"
@@ -120,7 +119,7 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 		_ = r.encryptPassword(ctx, u)
 		ctx = log.WithSecrets(ctx, u.NewPassword)
 	}
-	values, err := sqlrun.ColumnValues(u)
+	values, err := ColumnValues(u)
 	if err != nil {
 		return fmt.Errorf("error converting user to SQL args: %w", err)
 	}

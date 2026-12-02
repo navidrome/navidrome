@@ -9,7 +9,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -675,8 +674,8 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				testPlaylistID = ""
 			}
 			// Clean up test media files
-			_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-1"}))
-			_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-2"}))
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-1"}).Exec(ctx, testDB())
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-2"}).Exec(ctx, testDB())
 		})
 
 		It("matches tracks with a tag value using 'contains' with empty string (issue #4728 workaround)", func() {
@@ -807,10 +806,10 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				testPlaylistID = ""
 			}
 			// Clean up test data
-			_, _ = sqlrun.Exec(ctx, db, sqlb.Delete("media_file").Where(sqlb.Eq{"id": "lib1-song"}))
-			_, _ = sqlrun.Exec(ctx, db, sqlb.Delete("media_file").Where(sqlb.Eq{"id": "lib2-song"}))
-			_, _ = sqlrun.Exec(ctx, db, sqlb.Delete("user_library").Where(sqlb.Eq{"user_id": restrictedUserID}))
-			_, _ = sqlrun.Exec(ctx, db, sqlb.Delete("user").Where(sqlb.Eq{"id": restrictedUserID}))
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "lib1-song"}).Exec(ctx, db)
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "lib2-song"}).Exec(ctx, db)
+			_, _ = sqlb.Delete("user_library").Where(sqlb.Eq{"user_id": restrictedUserID}).Exec(ctx, db)
+			_, _ = sqlb.Delete("user").Where(sqlb.Eq{"id": restrictedUserID}).Exec(ctx, db)
 			_, _ = db.ExecContext(ctx, "DELETE FROM library WHERE id = ?", lib2ID)
 		})
 

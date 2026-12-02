@@ -7,7 +7,6 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -21,7 +20,7 @@ type artworkRepository struct {
 	items sqlRepository
 }
 
-func NewArtworkRepository(db sqlrun.Runner) model.ArtworkRepository {
+func NewArtworkRepository(db Runner) model.ArtworkRepository {
 	r := &artworkRepository{}
 	r.db = db
 	r.tableName = "artwork"
@@ -42,7 +41,7 @@ func (r *artworkRepository) GetImage(ctx context.Context, hash string) (*model.A
 func (r *artworkRepository) PutImage(ctx context.Context, a *model.Artwork) error {
 	// created_at is the last-acquisition-write time the prune grace window keys on.
 	a.CreatedAt = time.Now()
-	values, err := sqlrun.ColumnValues(a)
+	values, err := ColumnValues(a)
 	if err != nil {
 		return err
 	}
@@ -126,7 +125,7 @@ func (r *artworkRepository) PutItemArtwork(ctx context.Context, ia *model.ItemAr
 	if ia.AttemptedAt.IsZero() {
 		ia.AttemptedAt = ia.UpdatedAt
 	}
-	values, err := sqlrun.ColumnValues(ia)
+	values, err := ColumnValues(ia)
 	if err != nil {
 		return err
 	}

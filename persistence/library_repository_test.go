@@ -8,7 +8,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -29,7 +28,7 @@ var _ = Describe("LibraryRepository", func() {
 
 	AfterEach(func() {
 		// Clean up test libraries (keep ID 1 which is the default library)
-		_, _ = sqlrun.Exec(ctx, conn, sqlb.Expr("DELETE FROM library WHERE id > 1"))
+		_, _ = sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, conn)
 	})
 
 	Describe("Put", func() {
@@ -171,7 +170,7 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			DeferCleanup(func() {
-				_, _ = sqlrun.Exec(ctx, conn, sqlb.Expr("update library set path = ?, updated_at = ? where id = ?", libBefore.Path, libBefore.UpdatedAt, model.DefaultLibraryID))
+				_, _ = sqlb.Expr("update library set path = ?, updated_at = ? where id = ?", libBefore.Path, libBefore.UpdatedAt, model.DefaultLibraryID).Exec(ctx, conn)
 				libLock.Lock()
 				defer libLock.Unlock()
 				delete(libCache, model.DefaultLibraryID)
@@ -235,21 +234,21 @@ var _ = Describe("LibraryRepository", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(libAfter.UpdatedAt).To(BeTemporally(">", libBefore.UpdatedAt))
 
-		songsRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 0", 1))
+		songsRes, err := sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
-		albumsRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from album where library_id = ? and missing = 0", 1))
+		albumsRes, err := sqlb.Expr("select count(*) as count from album where library_id = ? and missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
-		artistsRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from library_artist la join artist a on la.artist_id = a.id where la.library_id = ? and a.missing = 0", 1))
+		artistsRes, err := sqlb.Expr("select count(*) as count from library_artist la join artist a on la.artist_id = a.id where la.library_id = ? and a.missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
-		foldersRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from folder where library_id = ? and missing = 0", 1))
+		foldersRes, err := sqlb.Expr("select count(*) as count from folder where library_id = ? and missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
-		filesRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count from folder where library_id = ? and missing = 0", 1))
+		filesRes, err := sqlb.Expr("select ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count from folder where library_id = ? and missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
-		missingRes, err := sqlrun.One[struct{ Count int64 }](ctx, conn, sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 1", 1))
+		missingRes, err := sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 1", 1).One[struct{ Count int64 }](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
-		sizeRes, err := sqlrun.One[struct{ Sum int64 }](ctx, conn, sqlb.Expr("select ifnull(sum(size),0) as sum from album where library_id = ? and missing = 0", 1))
+		sizeRes, err := sqlb.Expr("select ifnull(sum(size),0) as sum from album where library_id = ? and missing = 0", 1).One[struct{ Sum int64 }](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
-		durationRes, err := sqlrun.One[struct{ Sum float64 }](ctx, conn, sqlb.Expr("select ifnull(sum(duration),0) as sum from album where library_id = ? and missing = 0", 1))
+		durationRes, err := sqlb.Expr("select ifnull(sum(duration),0) as sum from album where library_id = ? and missing = 0", 1).One[struct{ Sum float64 }](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
 
 		Expect(libAfter.TotalSongs).To(Equal(int(songsRes.Count)))

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -436,7 +435,7 @@ var _ = Describe("FTS5 Integration Search", func() {
 			// Registered before the inserts so a mid-loop failure cannot leak corpus rows.
 			DeferCleanup(func() {
 				// library_artist rows are removed by the artist_id ON DELETE CASCADE FK.
-				_, err := sqlrun.Exec(ctx, testDB(), sqlb.Expr("DELETE FROM artist WHERE id LIKE 'fts-rank-%'"))
+				_, err := sqlb.Expr("DELETE FROM artist WHERE id LIKE 'fts-rank-%'").Exec(ctx, testDB())
 				Expect(err).ToNot(HaveOccurred())
 			})
 			// Corpus has no competing exact-word names ("Mo X"): exact-vs-exact order depends

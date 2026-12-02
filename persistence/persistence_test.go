@@ -9,7 +9,6 @@ import (
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
@@ -85,7 +84,7 @@ var _ = Describe("SQLStore", func() {
 		// busyLogLevel runs a statement that fails as busy and returns the level it was logged at,
 		// which shows whether ctx marks an attempt that will be retried.
 		busyLogLevel := func(ctx context.Context) logrus.Level {
-			_, _ = sqlrun.Exec(ctx, busyRunner{busy}, sqlb.Expr("SELECT 1"))
+			_, _ = sqlb.Expr("SELECT 1").Exec(ctx, busyRunner{busy})
 			return hook.LastEntry().Level
 		}
 

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/hasher"
@@ -315,12 +314,12 @@ var _ = Describe("sqlRepository", func() {
 			// Add library 2 so a user granted only library 1 is a genuine strict subset.
 			savedDB = r.db
 			r.db = testDB()
-			_, err := sqlrun.Exec(ctx, r.db, sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Lib 2', '/lib2')"))
+			_, err := sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Lib 2', '/lib2')").Exec(ctx, r.db)
 			Expect(err).ToNot(HaveOccurred())
 		})
 
 		AfterEach(func() {
-			_, err := sqlrun.Exec(ctx, r.db, sqlb.Expr("DELETE FROM library WHERE id = 2"))
+			_, err := sqlb.Expr("DELETE FROM library WHERE id = 2").Exec(ctx, r.db)
 			Expect(err).ToNot(HaveOccurred())
 			r.db = savedDB
 		})
@@ -381,7 +380,7 @@ var _ = Describe("sqlRepository", func() {
 				// Grant every library that currently exists in the (shared) DB, so the filter
 				// would exclude nothing. Querying the real IDs keeps this correct even if other
 				// specs left extra libraries behind, which happens under Ginkgo's randomized order.
-				ids, err := sqlrun.Column[int](ctx, r.db, sqlb.Expr("SELECT id FROM library ORDER BY id"))
+				ids, err := sqlb.Expr("SELECT id FROM library ORDER BY id").Column[int](ctx, r.db)
 				Expect(err).ToNot(HaveOccurred())
 				libs := make(model.Libraries, 0, len(ids))
 				for _, id := range ids {

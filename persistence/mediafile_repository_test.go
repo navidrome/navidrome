@@ -11,7 +11,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -53,8 +52,8 @@ var _ = Describe("MediaRepository", func() {
 			Expect(mr.Put(ctx, &model.MediaFile{ID: "fol-mf-3", LibraryID: 1, AlbumID: "fol-al-2", FolderID: sibling.ID, Path: "t/3.mp3"})).To(Succeed())
 			Expect(mr.Put(ctx, &model.MediaFile{ID: "fol-mf-4", LibraryID: 1, AlbumID: "fol-al-3", FolderID: disc1.ID, Path: "t/4.mp3", Missing: true})).To(Succeed())
 			DeferCleanup(func() {
-				_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Expr("DELETE FROM media_file WHERE id LIKE 'fol-mf-%'"))
-				_, _ = sqlrun.Exec(ctx, testDB(), sqlb.Expr("DELETE FROM folder WHERE path LIKE 'ByFolder%' OR name = 'ByFolder'"))
+				_, _ = sqlb.Expr("DELETE FROM media_file WHERE id LIKE 'fol-mf-%'").Exec(ctx, testDB())
+				_, _ = sqlb.Expr("DELETE FROM folder WHERE path LIKE 'ByFolder%' OR name = 'ByFolder'").Exec(ctx, testDB())
 			})
 		})
 
@@ -566,33 +565,33 @@ var _ = Describe("MediaRepository", func() {
 				newTime := time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC)
 
 				// Update "Old Song": created long ago, updated recently
-				_, err := sqlrun.Exec(ctx, db, sqlb.Update("media_file").
+				_, err := sqlb.Update("media_file").
 					SetMap(map[sqlb.SQL]any{
 						"created_at": oldTime,
 						"updated_at": newTime,
 						"birth_time": middleTime,
 					}).
-					Where(sqlb.Eq{"id": testMediaFiles[0].ID}))
+					Where(sqlb.Eq{"id": testMediaFiles[0].ID}).Exec(ctx, db)
 				Expect(err).ToNot(HaveOccurred())
 
 				// Update "Middle Song": created and updated at the same middle time
-				_, err = sqlrun.Exec(ctx, db, sqlb.Update("media_file").
+				_, err = sqlb.Update("media_file").
 					SetMap(map[sqlb.SQL]any{
 						"created_at": middleTime,
 						"updated_at": middleTime,
 						"birth_time": newTime,
 					}).
-					Where(sqlb.Eq{"id": testMediaFiles[1].ID}))
+					Where(sqlb.Eq{"id": testMediaFiles[1].ID}).Exec(ctx, db)
 				Expect(err).ToNot(HaveOccurred())
 
 				// Update "New Song": created recently, updated long ago
-				_, err = sqlrun.Exec(ctx, db, sqlb.Update("media_file").
+				_, err = sqlb.Update("media_file").
 					SetMap(map[sqlb.SQL]any{
 						"created_at": newTime,
 						"updated_at": oldTime,
 						"birth_time": oldTime,
 					}).
-					Where(sqlb.Eq{"id": testMediaFiles[2].ID}))
+					Where(sqlb.Eq{"id": testMediaFiles[2].ID}).Exec(ctx, db)
 				Expect(err).ToNot(HaveOccurred())
 			})
 
@@ -704,9 +703,9 @@ var _ = Describe("MediaRepository", func() {
 
 				ids := []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}
 				sameTime := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)
-				_, err := sqlrun.Exec(ctx, testDB(), sqlb.Update("media_file").
+				_, err := sqlb.Update("media_file").
 					Set("created_at", sameTime).
-					Where(sqlb.Eq{"id": []string{ids[0], ids[1], ids[2]}}))
+					Where(sqlb.Eq{"id": []string{ids[0], ids[1], ids[2]}}).Exec(ctx, testDB())
 				Expect(err).ToNot(HaveOccurred())
 
 				order := func() []string {
@@ -1356,10 +1355,10 @@ var _ = Describe("MediaRepository", func() {
 
 			// Also verify via raw SQL that the columns are truly NULL (not 0)
 			db := testDB()
-			row, err := sqlrun.One[struct {
+			row, err := sqlb.Expr("SELECT bpm, bit_depth FROM media_file WHERE id=?", newID).One[struct {
 				BPM      *int `db:"bpm"`
 				BitDepth *int `db:"bit_depth"`
-			}](ctx, db, sqlb.Expr("SELECT bpm, bit_depth FROM media_file WHERE id=?", newID))
+			}](ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(row.BPM).To(BeNil(), "bpm should be stored as NULL in the database")
 			Expect(row.BitDepth).To(BeNil(), "bit_depth should be stored as NULL in the database")

@@ -11,7 +11,6 @@ import (
 	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
@@ -103,19 +102,19 @@ var _ = Describe("SQLite error classification", func() {
 	})
 
 	run := func(ctx context.Context, err error) *logrus.Entry {
-		_, _ = sqlrun.Exec(ctx, failingRunner{err: err}, sqlb.Expr("SELECT 1"))
+		_, _ = sqlb.Expr("SELECT 1").Exec(ctx, failingRunner{err: err})
 		return hook.LastEntry()
 	}
 
 	It("logs a busy error as a warning, with its codes, when the caller will retry", func() {
-		entry := run(sqlrun.WithRetry(GinkgoT().Context()), sqlite3.Error{Code: sqlite3.ErrBusy, ExtendedCode: sqlite3.ErrBusySnapshot})
+		entry := run(sqlb.WithRetry(GinkgoT().Context()), sqlite3.Error{Code: sqlite3.ErrBusy, ExtendedCode: sqlite3.ErrBusySnapshot})
 		Expect(entry.Level).To(Equal(logrus.WarnLevel))
 		Expect(entry.Data).To(HaveKeyWithValue("sqliteCode", int(sqlite3.ErrBusy)))
 		Expect(entry.Data).To(HaveKeyWithValue("sqliteExtended", int(sqlite3.ErrBusySnapshot)))
 	})
 
 	It("logs other SQLite errors as errors", func() {
-		entry := run(sqlrun.WithRetry(GinkgoT().Context()), sqlite3.Error{Code: sqlite3.ErrConstraint})
+		entry := run(sqlb.WithRetry(GinkgoT().Context()), sqlite3.Error{Code: sqlite3.ErrConstraint})
 		Expect(entry.Level).To(Equal(logrus.ErrorLevel))
 		Expect(entry.Data).To(HaveKeyWithValue("sqliteCode", int(sqlite3.ErrConstraint)))
 	})
