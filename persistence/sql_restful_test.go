@@ -19,11 +19,11 @@ var _ = Describe("sqlRestful", func() {
 	})
 
 	Describe("parseRestFilters", func() {
-		var r sqlRepository
+		var r restfulRepository
 		var options rest.QueryOptions
 
 		BeforeEach(func() {
-			r = newRepository[struct{ ID, Name string }](nil, "table", tableConfig{})
+			r = newRestfulRepository[struct{ ID, Name string }](nil, "table", tableConfig{})
 		})
 
 		It("returns nil if filters is empty", func() {
@@ -73,6 +73,14 @@ var _ = Describe("sqlRestful", func() {
 			}
 			options.Filters = map[string]any{"test": 100}
 			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Gt{"test": 100}}))
+		})
+
+		It("accepts annotation columns only in tables with annotations", func() {
+			type item struct{ ID string }
+			options.Filters = map[string]any{"play_date": "2026"}
+			Expect(r.parseRestFilters(ctx, options)).To(BeEmpty())
+			annotated := newAnnotatedRepository[item](nil, "table", tableConfig{})
+			Expect(annotated.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Like{"play_date": "2026%"}}))
 		})
 
 		It("uses the filter of a configured tag whose name is not an identifier", func() {

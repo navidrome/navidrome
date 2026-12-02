@@ -18,7 +18,7 @@ import (
 )
 
 type libraryRepository struct {
-	sqlRepository
+	restfulRepository
 }
 
 var (
@@ -35,7 +35,7 @@ func ClearLibraryPathCache() {
 }
 
 func NewLibraryRepository(db DBTX) model.LibraryRepository {
-	return &libraryRepository{newRepository[model.Library](db, "library", tableConfig{})}
+	return &libraryRepository{newRestfulRepository[model.Library](db, "library", tableConfig{})}
 }
 
 func (r *libraryRepository) Get(ctx context.Context, id int) (*model.Library, error) {

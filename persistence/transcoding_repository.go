@@ -9,11 +9,11 @@ import (
 )
 
 type transcodingRepository struct {
-	sqlRepository
+	restfulRepository
 }
 
 func NewTranscodingRepository(db DBTX) model.TranscodingRepository {
-	return &transcodingRepository{newRepository[model.Transcoding](db, "transcoding", tableConfig{})}
+	return &transcodingRepository{newRestfulRepository[model.Transcoding](db, "transcoding", tableConfig{})}
 }
 
 func (r *transcodingRepository) Get(ctx context.Context, id string) (*model.Transcoding, error) {

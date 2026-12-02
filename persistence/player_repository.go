@@ -19,7 +19,7 @@ type playerRepository struct {
 }
 
 func NewPlayerRepository(db DBTX) model.PlayerRepository {
-	return &playerRepository{sqlRepository: newRepository[model.Player](db, "player", tableConfig{
+	return &playerRepository{restfulRepository: newRestfulRepository[model.Player](db, "player", tableConfig{
 		filters: map[string]filterFunc{
 			"name":      containsFilter("player.name"),
 			"hasapikey": hasAPIKeyFilter,

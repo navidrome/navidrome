@@ -10,7 +10,7 @@ import (
 )
 
 type scrobbleRepository struct {
-	sqlRepository
+	restfulRepository
 }
 
 func fromTs(_ SQL, value any) Sqlizer {
@@ -30,7 +30,7 @@ func (r *scrobbleRepository) baseQuery(ctx context.Context, options ...model.Que
 }
 
 func NewScrobbleRepository(db DBTX) model.ScrobbleRepository {
-	return &scrobbleRepository{newRepository[model.Scrobble](db, "scrobbles", tableConfig{
+	return &scrobbleRepository{newRestfulRepository[model.Scrobble](db, "scrobbles", tableConfig{
 		filters: map[string]filterFunc{
 			"from": fromTs,
 			"to":   toTs,

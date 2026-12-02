@@ -9,7 +9,7 @@ import (
 
 // ownedRepository is for a table with a user_id column, where non-admins only reach their own rows.
 type ownedRepository struct {
-	sqlRepository
+	restfulRepository
 }
 
 // ownerFilter returns the predicate restricting access to rows owned by the logged-in user, for

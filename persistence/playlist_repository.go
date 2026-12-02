@@ -52,7 +52,7 @@ func (p dbPlaylist) PostValues(args map[SQL]any) error {
 }
 
 func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
-	return &playlistRepository{sqlRepository: newRepository[model.Playlist](db, "playlist", tableConfig{
+	return &playlistRepository{annotatedRepository: newAnnotatedRepository[model.Playlist](db, "playlist", tableConfig{
 		filters: map[string]filterFunc{
 			"id":      idFilter("playlist"),
 			"q":       playlistFilter,

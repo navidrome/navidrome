@@ -117,7 +117,7 @@ func (a *dbArtist) PostValues(m map[SQL]any) error {
 
 func NewArtistRepository(db DBTX) model.ArtistRepository {
 	return &artistRepository{
-		sqlRepository: newRepository[model.Artist](db, "artist", tableConfig{
+		annotatedRepository: newAnnotatedRepository[model.Artist](db, "artist", tableConfig{
 			filters: map[string]filterFunc{
 				"id":         idFilter("artist"),
 				"name":       fullTextFilter("artist", "mbz_artist_id"),

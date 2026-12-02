@@ -94,7 +94,7 @@ func (a *dbAlbum) PostValues(args map[SQL]any) error {
 }
 
 func NewAlbumRepository(db DBTX) model.AlbumRepository {
-	return &albumRepository{sqlRepository: newRepository[model.Album](db, "album", tableConfig{
+	return &albumRepository{annotatedRepository: newAnnotatedRepository[model.Album](db, "album", tableConfig{
 		filters: albumRestFilters(),
 		sorts: map[string]SQL{
 			"name":         "order_album_name, order_album_artist_name",

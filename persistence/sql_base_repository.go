@@ -1,13 +1,11 @@
 package persistence
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
 	"iter"
-	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
@@ -21,51 +19,12 @@ import (
 	"github.com/zeebo/xxh3"
 )
 
-// sqlRepository is a table plus the queries every repository shares. Repositories embed it.
-// Build it with newRepository when clients can sort or filter the table by name.
+// sqlRepository is a table plus the queries every repository shares. Repositories embed it, or one of
+// the types built on it: restfulRepository, annotatedRepository, bookmarkedRepository, ownedRepository.
 type sqlRepository struct {
-	tableName SQL
-	db        DBTX
-
-	columns        func() []SQL // of the model
-	filterMappings map[string]filterFunc
-	sortMappings   map[string]SQL
-}
-
-// tableConfig maps the names clients sort and filter by to SQL. Its keys must be in snake_case.
-// A name without a mapping works too, if it is a column of the repository's model.
-type tableConfig struct {
-	filters map[string]filterFunc
-
-	// A key here also applies to that name inside a comma-separated sort list. Wrap a value that has
-	// spaces in parentheses, or it is split at the space: "(lyrics != '[]')".
-	sorts map[string]SQL
-
-	// sortTable is the alias holding the order_* and sort_* columns, when it is not the table itself.
-	sortTable SQL
-}
-
-// newRepository returns the repository for a table whose rows load into T.
-func newRepository[T any](db DBTX, tableName SQL, cfg tableConfig) sqlRepository {
-	// Sorting by these expressions is only fast with an index on them.
-	if conf.Server().PreferSortTags || conf.Server().EnableNaturalSorting {
-		for k, v := range cfg.sorts {
-			cfg.sorts[k] = mapSortOrder(cmp.Or(cfg.sortTable, tableName), v)
-		}
-	}
-	return sqlRepository{
-		tableName:      tableName,
-		db:             db,
-		columns:        ColumnsOf[T],
-		filterMappings: cfg.filters,
-		sortMappings:   cfg.sorts,
-	}
-}
-
-// isField reports whether name is a column clients may sort and filter by.
-func (r sqlRepository) isField(name string) bool {
-	cols := slices.Concat(r.columns(), ColumnsOf[model.Annotations]())
-	return slices.ContainsFunc(cols, func(col SQL) bool { return string(col) == name })
+	tableName    SQL
+	db           DBTX
+	sortMappings map[string]SQL
 }
 
 const invalidUserId = "-1"

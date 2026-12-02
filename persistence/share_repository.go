@@ -18,7 +18,7 @@ type shareRepository struct {
 }
 
 func NewShareRepository(db DBTX) model.ShareRepository {
-	return &shareRepository{sqlRepository: newRepository[model.Share](db, "share", tableConfig{
+	return &shareRepository{restfulRepository: newRestfulRepository[model.Share](db, "share", tableConfig{
 		sorts: map[string]SQL{
 			"username": "username",
 		},

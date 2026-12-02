@@ -127,7 +127,7 @@ func tagLibraryIdFilter(_ SQL, value any) Sqlizer {
 // baseTagRepository provides common functionality for all tag-based repositories.
 // It handles CRUD operations with optional filtering by tag name.
 type baseTagRepository struct {
-	sqlRepository
+	restfulRepository
 	tagFilter *model.TagName // nil = no filter (all tags), non-nil = filter by specific tag name
 }
 
@@ -136,7 +136,7 @@ type baseTagRepository struct {
 // If tagFilter is provided, the repository will only work with tags of that specific name.
 func newBaseTagRepository(db DBTX, tagFilter *model.TagName) *baseTagRepository {
 	return &baseTagRepository{
-		sqlRepository: newRepository[model.Tag](db, "tag", tableConfig{
+		restfulRepository: newRestfulRepository[model.Tag](db, "tag", tableConfig{
 			filters: map[string]filterFunc{
 				"name":       containsFilter("tag_value"),
 				"library_id": tagLibraryIdFilter,

@@ -14,11 +14,11 @@ import (
 )
 
 type radioRepository struct {
-	sqlRepository
+	restfulRepository
 }
 
 func NewRadioRepository(db DBTX) model.RadioRepository {
-	return &radioRepository{newRepository[model.Radio](db, "radio", tableConfig{
+	return &radioRepository{newRestfulRepository[model.Radio](db, "radio", tableConfig{
 		filters: map[string]filterFunc{
 			"name": containsFilter("name"),
 		},

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -23,7 +24,15 @@ const annotationTable = "annotation"
 // annotatedRepository is for a table whose rows users can star, rate and play. The table needs an
 // average_rating column.
 type annotatedRepository struct {
-	sqlRepository
+	restfulRepository
+}
+
+// newAnnotatedRepository is newRestfulRepository for queries that join the annotations, with withAnnotation
+// or their own join.
+func newAnnotatedRepository[T any](db DBTX, tableName SQL, cfg tableConfig) annotatedRepository {
+	r := newRestfulRepository[T](db, tableName, cfg)
+	r.columns = func() []SQL { return slices.Concat(ColumnsOf[T](), ColumnsOf[model.Annotations]()) }
+	return annotatedRepository{r}
 }
 
 // annotationColumns are the columns withAnnotation's LEFT JOIN contributes, derived from
