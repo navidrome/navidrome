@@ -54,6 +54,8 @@ func unmarshalParticipants(data string) (model.Participants, error) {
 	return participants, nil
 }
 
+// updateParticipants replaces this item's <table>_artists rows. Artists not in the database are skipped,
+// so save them first.
 func (r sqlRepository) updateParticipants(ctx context.Context, itemID string, participants model.Participants) error {
 	// Delete all existing participant entries for this item.
 	// This ensures stale role associations are removed when an artist's role changes
@@ -104,6 +106,7 @@ func (r sqlRepository) updateParticipants(ctx context.Context, itemID string, pa
 	return err
 }
 
+// getParticipants fills the artists in m.Participants, which hold only an id and name when m is loaded.
 func (r *sqlRepository) getParticipants(ctx context.Context, m *model.MediaFile) (model.Participants, error) {
 	ar := NewArtistRepository(r.db)
 	ids := m.Participants.AllIDs()

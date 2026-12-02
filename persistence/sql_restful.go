@@ -15,6 +15,8 @@ import (
 
 type filterFunc = func(field SQL, value any) Sqlizer
 
+// parseRestFilters turns REST filters into a condition. It ignores names that are neither in
+// tableConfig.filters nor a column of the model.
 func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.QueryOptions) Sqlizer {
 	if len(options.Filters) == 0 {
 		return nil
@@ -55,6 +57,8 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 	return filters
 }
 
+// parseRestOptions makes a REST request's options safe to use in queries. Call it in every REST list or
+// count method.
 func (r *sqlRepository) parseRestOptions(ctx context.Context, options ...rest.QueryOptions) model.QueryOptions {
 	qo := model.QueryOptions{}
 	if len(options) > 0 {
@@ -70,6 +74,7 @@ func (r *sqlRepository) parseRestOptions(ctx context.Context, options ...rest.Qu
 	return qo
 }
 
+// sanitizeSort blanks a sort that is neither in tableConfig.sorts nor a column of the model.
 func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (string, string) {
 	if sort != "" {
 		sort = toSnakeCase(sort)

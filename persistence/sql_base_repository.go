@@ -78,6 +78,8 @@ func loggedUser(ctx context.Context) *model.User {
 	}
 }
 
+// newSelect selects from the table with the sort, page and filters of options. It has no columns and
+// no library or owner filter: add those yourself.
 func (r sqlRepository) newSelect(ctx context.Context, options ...model.QueryOptions) SelectBuilder {
 	sq := Select().From(r.tableName)
 	if len(options) > 0 {
@@ -88,6 +90,7 @@ func (r sqlRepository) newSelect(ctx context.Context, options ...model.QueryOpti
 	return sq
 }
 
+// applyOptions adds the sort and page of options, but not their filters: see applyFilters.
 func (r sqlRepository) applyOptions(ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) SelectBuilder {
 	if len(options) > 0 {
 		if options[0].Max > 0 {
@@ -114,6 +117,7 @@ func (r sqlRepository) applyOptions(ctx context.Context, sq SelectBuilder, optio
 
 // TODO Change all sortMappings to have a consistent case
 
+// sortMapping turns a client's sort keys into ORDER BY terms, and drops the ones that are not valid.
 func (r sqlRepository) sortMapping(sort string) SQL {
 	if mapping, _, ok := r.lookupSortMapping(sort); ok {
 		return mapping
@@ -206,6 +210,7 @@ func descendingOrder(i int, orders []string) bool {
 	return raw == "desc"
 }
 
+// buildSortOrder is sortMapping plus a direction. With desc, terms that have their own direction flip.
 func (r sqlRepository) buildSortOrder(sort, order string) SQL {
 	return applySortDirection(r.sortMapping(sort), order)
 }
@@ -231,6 +236,7 @@ func applySortDirection(sort SQL, order string) SQL {
 	return Join(newSort, ", ")
 }
 
+// applyFilters adds only the filters of options, for queries that set their own sort and page.
 func (r sqlRepository) applyFilters(sq SelectBuilder, options ...model.QueryOptions) SelectBuilder {
 	if len(options) > 0 && options[0].Filters != nil {
 		sq = sq.Where(options[0].Filters)
@@ -294,6 +300,7 @@ func (r sqlRepository) visibleLibraryIDs(ctx context.Context) ([]int, error) {
 	return slice.Map(user.Libraries, func(lib model.Library) int { return lib.ID }), nil
 }
 
+// seedKey names the logged-in user's random order of this table in the hasher package.
 func (r sqlRepository) seedKey(ctx context.Context) string {
 	// Seed keys must be all lowercase, or else SQLite3 will encode it, making it not match the seed
 	// used in the query. Hashing the user ID and converting it to a hex string will do the trick
@@ -301,6 +308,7 @@ func (r sqlRepository) seedKey(ctx context.Context) string {
 	return fmt.Sprintf("%s|%016x", r.tableName, userIDHash)
 }
 
+// resetSeededRandom starts a new random order on the first page, and keeps it for the next ones.
 func (r sqlRepository) resetSeededRandom(ctx context.Context, options []model.QueryOptions) {
 	if len(options) == 0 || options[0].Sort != "random" {
 		return
@@ -327,7 +335,7 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	return n, nil
 }
 
-// queryOne returns the first row of sq. Use queryModel when T has a dbRow type.
+// queryOne returns the first row of sq, or model.ErrNotFound. Use queryModel when T has a dbRow type.
 func (r sqlRepository) queryOne[T any](ctx context.Context, sq SelectBuilder) (T, error) {
 	res, err := sq.One[T](ctx, r.db)
 	return res, notFound(err)
@@ -383,11 +391,14 @@ func modelCursor[R dbRow[T], T any](rows iter.Seq2[R, error]) iter.Seq2[T, error
 	}
 }
 
+// queryOneMap is queryOne for columns only known at run time. Otherwise, use queryOne with a struct.
 func (r sqlRepository) queryOneMap(ctx context.Context, sq Sqlizer) (NullStringMap, error) {
 	res, err := OneMapWith(ctx, r.db, sq)
 	return res, notFound(err)
 }
 
+// queryValue returns the first column of the first row of sq, or model.ErrNotFound. Use it for a
+// single value, like max(id) or an INSERT with RETURNING. To count this table's rows, use count.
 func (r sqlRepository) queryValue[T any](ctx context.Context, sq Sqlizer) (T, error) {
 	res, err := ValueWith[T](ctx, r.db, sq)
 	return res, notFound(err)
@@ -420,6 +431,7 @@ func (r sqlRepository) optimizePagination(sq SelectBuilder, options model.QueryO
 	return sq
 }
 
+// exists reports whether any row of the table matches cond, even one the logged-in user cannot see.
 func (r sqlRepository) exists(ctx context.Context, cond Sqlizer) (bool, error) {
 	existsQuery := Select("count(*) as exist").From(r.tableName).Where(cond)
 	n, err := r.queryValue[int64](ctx, existsQuery)
@@ -435,6 +447,8 @@ func (r sqlRepository) requireRow(ctx context.Context, id string) error {
 	return err
 }
 
+// count counts the distinct ids of countQuery that match the filters of options. It drops the columns,
+// sort and page of countQuery, so a list query can be reused.
 func (r sqlRepository) count(ctx context.Context, countQuery SelectBuilder, options ...model.QueryOptions) (int64, error) {
 	countQuery = countQuery.
 		RemoveColumns().Columns("count(distinct " + r.tableName + ".id) as count").
@@ -445,6 +459,7 @@ func (r sqlRepository) count(ctx context.Context, countQuery SelectBuilder, opti
 	return r.queryValue[int64](ctx, countQuery)
 }
 
+// putByMatch is put for a model that may have no id yet: it then updates the row matching filter, if any.
 func (r sqlRepository) putByMatch[T any](ctx context.Context, filter Sqlizer, id string, m *T, colsToUpdate ...string) (string, error) {
 	if id != "" {
 		return r.put(ctx, id, m, colsToUpdate...)
@@ -458,6 +473,8 @@ func (r sqlRepository) putByMatch[T any](ctx context.Context, filter Sqlizer, id
 	return r.put(ctx, existing, m, colsToUpdate...)
 }
 
+// put updates the row with this id, or inserts it if there is none. colsToUpdate limits only the update.
+// For a REST update, call requireRow first; for a table with owners, use updateOwned.
 func (r sqlRepository) put[T any](ctx context.Context, id string, m *T, colsToUpdate ...string) (newId string, err error) {
 	// If there's an ID, try to update first
 	if id != "" {
@@ -480,6 +497,7 @@ func (r sqlRepository) put[T any](ctx context.Context, id string, m *T, colsToUp
 	return id, err
 }
 
+// delete deletes all rows that match cond. No match is not an error: see deleteByID.
 func (r sqlRepository) delete(ctx context.Context, cond Sqlizer) error {
 	_, err := r.executeSQL(ctx, Delete(r.tableName).Where(cond))
 	return err

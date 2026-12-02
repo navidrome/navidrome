@@ -20,6 +20,7 @@ type bookmarkedRepository struct {
 	annotatedRepository
 }
 
+// withBookmark adds the logged-in user's bookmark position. idField is the item id in query.
 func (r bookmarkedRepository) withBookmark(ctx context.Context, query SelectBuilder, idField SQL) SelectBuilder {
 	userID := loggedUser(ctx).ID
 	if userID == invalidUserId {

@@ -66,6 +66,7 @@ func (r sqlRepository) doSearch[R dbRow[T], T any](ctx context.Context, sq Selec
 	return models, nil
 }
 
+// search is doSearch without the row type: it picks how to search, and fetch keeps the results.
 func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
 	q = strings.TrimSpace(q)
 	q = strings.TrimSuffix(q, "*")

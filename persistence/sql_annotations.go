@@ -65,6 +65,7 @@ func filtersNeedAnnotation(query SelectBuilder) bool {
 	return annotationColumnRE().MatchString(string(sql))
 }
 
+// withAnnotation adds the logged-in user's stars, rating and plays. idField is the item id in query.
 func (r annotatedRepository) withAnnotation(ctx context.Context, query SelectBuilder, idField SQL) SelectBuilder {
 	userID := loggedUser(ctx).ID
 	if userID == invalidUserId {
