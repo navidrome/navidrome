@@ -21,6 +21,8 @@ import (
 
 type mediaFileRepository struct {
 	sqlRepository
+	annotations
+	bookmarks
 }
 
 type dbMediaFile struct {
@@ -75,7 +77,7 @@ func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 }
 
 func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
-	return &mediaFileRepository{newRepository[model.MediaFile](db, "media_file", tableConfig{
+	r := newRepository[model.MediaFile](db, "media_file", tableConfig{
 		filters: mediaFileRestFilters(),
 		sorts: map[string]SQL{
 			"title":          "order_title",
@@ -98,7 +100,8 @@ func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
 			"play_date":      "play_date",
 			"rating":         "rating",
 		},
-	})}
+	})
+	return &mediaFileRepository{r, annotations{r}, bookmarks{r}}
 }
 
 var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {

@@ -20,6 +20,7 @@ import (
 
 type albumRepository struct {
 	sqlRepository
+	annotations
 }
 
 type dbAlbum struct {
@@ -94,7 +95,7 @@ func (a *dbAlbum) PostValues(args map[SQL]any) error {
 }
 
 func NewAlbumRepository(db DBTX) model.AlbumRepository {
-	return &albumRepository{newRepository[model.Album](db, "album", tableConfig{
+	r := newRepository[model.Album](db, "album", tableConfig{
 		filters: albumRestFilters(),
 		sorts: map[string]SQL{
 			"name":         "order_album_name, order_album_artist_name",
@@ -108,7 +109,8 @@ func NewAlbumRepository(db DBTX) model.AlbumRepository {
 			"starred_at":     "starred, starred_at",
 			"rated_at":       "rating, rated_at",
 		},
-	})}
+	})
+	return &albumRepository{r, annotations{r}}
 }
 
 var albumRestFilters = sync.OnceValue(func() map[string]filterFunc {

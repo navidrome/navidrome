@@ -15,14 +15,16 @@ import (
 
 type shareRepository struct {
 	sqlRepository
+	ownership
 }
 
 func NewShareRepository(db DBTX) model.ShareRepository {
-	return &shareRepository{newRepository[model.Share](db, "share", tableConfig{
+	r := newRepository[model.Share](db, "share", tableConfig{
 		sorts: map[string]SQL{
 			"username": "username",
 		},
-	})}
+	})
+	return &shareRepository{r, ownership{r}}
 }
 
 func (r *shareRepository) Delete(ctx context.Context, ids ...string) error {

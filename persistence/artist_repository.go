@@ -25,6 +25,7 @@ import (
 
 type artistRepository struct {
 	sqlRepository
+	annotations
 	indexGroups utils.IndexGroups
 }
 
@@ -116,33 +117,31 @@ func (a *dbArtist) PostValues(m map[SQL]any) error {
 }
 
 func NewArtistRepository(db DBTX) model.ArtistRepository {
-	return &artistRepository{
-		sqlRepository: newRepository[model.Artist](db, "artist", tableConfig{
-			filters: map[string]filterFunc{
-				"id":         idFilter("artist"),
-				"name":       fullTextFilter("artist", "mbz_artist_id"),
-				"starred":    annotationBoolFilter("starred"),
-				"has_rating": annotationBoolFilter("rating"),
-				"role":       roleFilter,
-				"missing":    booleanFilter,
-				"library_id": artistLibraryIdFilter,
-			},
-			sorts: map[string]SQL{ //nolint:gosec
-				"name":        "order_artist_name",
-				"starred_at":  "starred, starred_at",
-				"rated_at":    "rating, rated_at",
-				"song_count":  "stats->>'total'->>'m'",
-				"album_count": "stats->>'total'->>'a'",
-				"size":        "stats->>'total'->>'s'",
+	r := newRepository[model.Artist](db, "artist", tableConfig{
+		filters: map[string]filterFunc{
+			"id":         idFilter("artist"),
+			"name":       fullTextFilter("artist", "mbz_artist_id"),
+			"starred":    annotationBoolFilter("starred"),
+			"has_rating": annotationBoolFilter("rating"),
+			"role":       roleFilter,
+			"missing":    booleanFilter,
+			"library_id": artistLibraryIdFilter,
+		},
+		sorts: map[string]SQL{ //nolint:gosec
+			"name":        "order_artist_name",
+			"starred_at":  "starred, starred_at",
+			"rated_at":    "rating, rated_at",
+			"song_count":  "stats->>'total'->>'m'",
+			"album_count": "stats->>'total'->>'a'",
+			"size":        "stats->>'total'->>'s'",
 
-				// Stats by credits that are currently available
-				"maincredit_song_count":  "sum(stats->>'maincredit'->>'m')",
-				"maincredit_album_count": "sum(stats->>'maincredit'->>'a')",
-				"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
-			},
-		}),
-		indexGroups: utils.ParseIndexGroups(conf.Server().IndexGroups),
-	}
+			// Stats by credits that are currently available
+			"maincredit_song_count":  "sum(stats->>'maincredit'->>'m')",
+			"maincredit_album_count": "sum(stats->>'maincredit'->>'a')",
+			"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
+		},
+	})
+	return &artistRepository{r, annotations{r}, utils.ParseIndexGroups(conf.Server().IndexGroups)}
 }
 
 func roleFilter(_ SQL, role any) Sqlizer {

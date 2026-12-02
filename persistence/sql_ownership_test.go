@@ -7,8 +7,8 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("row ownership", func() {
-	var r sqlRepository
+var _ = Describe("ownership", func() {
+	var r ownership
 
 	Describe("ownedRow", func() {
 		DescribeTable("matches the row, limited to what the logged-in user may write",

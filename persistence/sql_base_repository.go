@@ -22,7 +22,7 @@ import (
 )
 
 // sqlRepository is a table plus the queries repositories share. Every repository embeds it, and gets it
-// from newRepository.
+// from newRepository. The ones that need more also embed parts: annotations, bookmarks, ownership.
 type sqlRepository struct {
 	tableName      SQL
 	db             DBTX
