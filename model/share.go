@@ -24,7 +24,7 @@ type Share struct {
 	Format        string     `db:"format" json:"format,omitempty"`
 	MaxBitRate    int        `db:"max_bit_rate" json:"maxBitRate,omitempty"`
 	VisitCount    int        `db:"visit_count" json:"visitCount,omitempty"`
-	CreatedAt     time.Time  `db:"created_at" json:"createdAt"`
+	CreatedAt     time.Time  `db:"created_at,noupdate" json:"createdAt"`
 	UpdatedAt     time.Time  `db:"updated_at" json:"updatedAt"`
 	Tracks        MediaFiles `db:",readonly" json:"tracks,omitempty"`
 	Albums        Albums     `db:",readonly" json:"albums,omitempty"`

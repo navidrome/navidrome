@@ -30,7 +30,7 @@ type Folder struct {
 	Hash            string    `db:"hash"`
 	Missing         bool      `db:"missing"`
 	UpdateAt        time.Time `db:"updated_at"`
-	CreatedAt       time.Time `db:"created_at"`
+	CreatedAt       time.Time `db:"created_at,noupdate"`
 }
 
 func (f Folder) AbsolutePath() string {

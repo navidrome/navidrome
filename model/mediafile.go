@@ -101,11 +101,11 @@ type MediaFile struct {
 	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // All imported tags from the original file
 	Participants Participants `db:"participants" json:"participants" hash:"ignore"` // All artists that participated in this track
 
-	Missing   bool      `db:"missing" json:"missing" hash:"ignore"`            // If the file is not found in the library's FS
-	BirthTime time.Time `db:"birth_time" json:"birthTime" hash:"ignore"`       // Time of file creation (ctime)
-	CreatedAt time.Time `db:"created_at" json:"createdAt" hash:"ignore"`       // Time this entry was created in the DB
-	UpdatedAt time.Time `db:"updated_at" json:"updatedAt" hash:"ignore"`       // Time of file last update (mtime)
-	AddedAt   time.Time `db:",readonly" json:"addedAt,omitzero" hash:"ignore"` // RecentlyAddedAt(), filled on DB reads
+	Missing   bool      `db:"missing" json:"missing" hash:"ignore"`               // If the file is not found in the library's FS
+	BirthTime time.Time `db:"birth_time,noupdate" json:"birthTime" hash:"ignore"` // Time of file creation (ctime)
+	CreatedAt time.Time `db:"created_at,noupdate" json:"createdAt" hash:"ignore"` // Time this entry was created in the DB
+	UpdatedAt time.Time `db:"updated_at" json:"updatedAt" hash:"ignore"`          // Time of file last update (mtime)
+	AddedAt   time.Time `db:",readonly" json:"addedAt,omitzero" hash:"ignore"`    // RecentlyAddedAt(), filled on DB reads
 }
 
 func (mf MediaFile) FullTitle() string {
