@@ -482,7 +482,13 @@ var _ = Describe("Artwork", func() {
 						errs[i] = err
 						return
 					}
-					sizes[i] = len(readAll(img))
+					defer img.Close()
+					data, err := io.ReadAll(img)
+					if err != nil {
+						errs[i] = err
+						return
+					}
+					sizes[i] = len(data)
 				}(i)
 			}
 			wg.Wait()

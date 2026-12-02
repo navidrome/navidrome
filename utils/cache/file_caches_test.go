@@ -339,7 +339,7 @@ var _ = Describe("File Caches", func() {
 					joined <- result{stream: s, err: err}
 				}()
 
-				Consistently(joined, 50*time.Millisecond).ShouldNot(Receive())
+				waitForWaiter(fc, "unavailable")
 				close(release)
 
 				Expect(<-missErr).To(MatchError("no image"))
@@ -385,7 +385,7 @@ var _ = Describe("File Caches", func() {
 					waiter <- result{data: data, err: err}
 				}()
 
-				Consistently(waiter, 50*time.Millisecond).ShouldNot(Receive())
+				waitForWaiter(fc, "cancel-leader")
 				cancelLeader()
 
 				Expect(<-leaderErr).To(MatchError(context.Canceled))
@@ -526,6 +526,17 @@ func (r *partialThenErrReader) Read(p []byte) (int, error) {
 	}
 	r.done = true
 	return copy(p, r.data), nil
+}
+
+func waitForWaiter(fc *fileCache, key string) {
+	Eventually(func() int {
+		fc.openMu.Lock()
+		defer fc.openMu.Unlock()
+		if call := fc.opening[key]; call != nil {
+			return call.waiters
+		}
+		return 0
+	}).Should(Equal(1))
 }
 
 func fcSpreadFS(fc *fileCache) *spreadFS {

@@ -108,8 +108,10 @@ func NewFileCache(name, cacheSize, cacheFolder string, maxItems int, getReader R
 }
 
 type openCall struct {
-	done chan struct{}
-	err  error
+	done        chan struct{}
+	err         error
+	ctxCanceled bool
+	waiters     int
 }
 
 type fileCache struct {
@@ -232,6 +234,7 @@ func (fc *fileCache) acquire(ctx context.Context, key string) (fscache.ReadAtClo
 	for {
 		fc.openMu.Lock()
 		if call, ok := fc.opening[key]; ok {
+			call.waiters++
 			fc.openMu.Unlock()
 			select {
 			case <-call.done:
@@ -239,7 +242,7 @@ func (fc *fileCache) acquire(ctx context.Context, key string) (fscache.ReadAtClo
 				return nil, nil, nil, ctx.Err()
 			}
 			if call.err != nil {
-				if (errors.Is(call.err, context.Canceled) || errors.Is(call.err, context.DeadlineExceeded)) && ctx.Err() == nil {
+				if call.ctxCanceled && ctx.Err() == nil {
 					continue
 				}
 				return nil, nil, nil, call.err
@@ -279,6 +282,7 @@ func (fc *fileCache) abortOpen(ctx context.Context, key string, r io.Closer, w i
 	}
 	_ = r.Close()
 	_ = fc.invalidate(ctx, key)
+	call.ctxCanceled = ctx.Err() != nil
 	fc.finishOpen(key, call, err)
 }
 
