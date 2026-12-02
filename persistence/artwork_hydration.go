@@ -61,12 +61,7 @@ func chunkOptions(options []model.QueryOptions, idField SQL) func([]string) mode
 		}
 	}
 	return func(chunk []string) model.QueryOptions {
-		opts := base
-		opts.Filters = Eq{idField: chunk}
-		if base.Filters != nil {
-			opts.Filters = And{base.Filters, opts.Filters}
-		}
-		return opts
+		return base.Where(Eq{idField: chunk})
 	}
 }
 

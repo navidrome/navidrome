@@ -1072,7 +1072,7 @@ func (api *Router) getLatest(w http.ResponseWriter, r *http.Request) {
 	// rather than widening back to every library.
 	scopeIDs, isLibrary := resolveLibraryScope(ctx, parentID)
 	if parentID != "" && !isLibrary {
-		opts.Filters = sqlb.And{opts.Filters, filter.AlbumsByArtistID(parentID).Filters}
+		opts = opts.Where(filter.AlbumsByArtistID(parentID).Filters)
 	}
 	opts = filter.ApplyLibraryFilter(opts, scopeIDs)
 	repo := api.ds.Album()

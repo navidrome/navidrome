@@ -127,15 +127,7 @@ func ApplyLibraryFilter(opts Options, musicFolderIds []int) Options {
 	if len(musicFolderIds) == 0 {
 		return opts
 	}
-
-	libraryFilter := Eq{"library_id": musicFolderIds}
-	if opts.Filters == nil {
-		opts.Filters = libraryFilter
-	} else {
-		opts.Filters = And{opts.Filters, libraryFilter}
-	}
-
-	return opts
+	return opts.Where(Eq{"library_id": musicFolderIds})
 }
 
 // ApplyArtistLibraryFilter applies a filter to the given Options to ensure that only artists
@@ -144,15 +136,7 @@ func ApplyArtistLibraryFilter(opts Options, musicFolderIds []int) Options {
 	if len(musicFolderIds) == 0 {
 		return opts
 	}
-
-	artistLibraryFilter := Eq{"library_artist.library_id": musicFolderIds}
-	if opts.Filters == nil {
-		opts.Filters = artistLibraryFilter
-	} else {
-		opts.Filters = And{opts.Filters, artistLibraryFilter}
-	}
-
-	return opts
+	return opts.Where(Eq{"library_artist.library_id": musicFolderIds})
 }
 
 // ArtistsByRole restricts an artist query to artists appearing in the given role (album artist,
@@ -165,13 +149,7 @@ func ArtistsByRole(opts Options, role model.Role) Options {
 	if err != nil {
 		return opts
 	}
-	roleFilter := Expr("JSON_EXTRACT(library_artist.stats, " + path + ") IS NOT NULL")
-	if opts.Filters == nil {
-		opts.Filters = roleFilter
-	} else {
-		opts.Filters = And{opts.Filters, roleFilter}
-	}
-	return opts
+	return opts.Where(Expr("JSON_EXTRACT(library_artist.stats, " + path + ") IS NOT NULL"))
 }
 
 // SongsByGenreID / AlbumsByGenreID (by tag id) and AlbumsByGenre / SongsByGenre (by name, wrapped
