@@ -327,6 +327,7 @@ func (r sqlRepository) executeSQL(ctx context.Context, sq Sqlizer) (int64, error
 	return n, nil
 }
 
+// queryOne returns the first row of sq. Use queryModel when T has a dbRow type.
 func (r sqlRepository) queryOne[T any](ctx context.Context, sq SelectBuilder) (T, error) {
 	res, err := sq.One[T](ctx, r.db)
 	return res, notFound(err)
@@ -400,6 +401,7 @@ func notFound(err error) error {
 	return err
 }
 
+// queryAll returns all rows of sq. Use queryModels when E has a dbRow type.
 func (r sqlRepository) queryAll[S ~[]E, E any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) (S, error) {
 	if len(options) > 0 && options[0].Offset > 0 {
 		sq = r.optimizePagination(sq, options[0])
