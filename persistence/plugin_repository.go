@@ -3,7 +3,6 @@ package persistence
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/deluan/rest"
@@ -87,21 +86,7 @@ func (r *pluginRepository) Put(ctx context.Context, plugin *model.Plugin) error 
 		return errors.New("plugin ID cannot be empty")
 	}
 
-	values, err := ColumnValues(plugin)
-	if err != nil {
-		return err
-	}
-	values["created_at"] = plugin.UpdatedAt
-
-	var updates []SQL
-	for col := range values {
-		if col != "id" && col != "created_at" {
-			updates = append(updates, col+" = excluded."+col)
-		}
-	}
-	slices.Sort(updates)
-	_, err = r.executeSQL(ctx, Insert(r.tableName).SetMap(values).
-		Suffix("ON CONFLICT(id) DO UPDATE SET "+Join(updates, ", ")))
+	_, err := r.executeSQL(ctx, Insert(r.tableName).Model(plugin).Set("created_at", plugin.UpdatedAt).OnConflictUpdate("id"))
 	return err
 }
 

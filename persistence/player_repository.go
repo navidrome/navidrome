@@ -139,21 +139,16 @@ func (r *playerRepository) Save(ctx context.Context, t *model.Player) (string, e
 	if err := validateAPIKey(*t.APIKey); err != nil {
 		return "", err
 	}
-	values, err := ColumnValues(t)
-	if err != nil {
-		return "", err
-	}
 	// Save only creates, so the key hash goes in the same INSERT and the unique index settles races
-	values["id"] = id.NewRandom()
-	values["api_key_hash"] = hashAPIKey(*t.APIKey)
-	_, err = r.executeSQL(ctx, Insert(r.tableName).SetMap(values))
+	newID := id.NewRandom()
+	_, err := r.executeSQL(ctx, Insert(r.tableName).Model(t).Set("id", newID).Set("api_key_hash", hashAPIKey(*t.APIKey)))
 	if isUniqueViolation(err) {
 		return "", apiKeyValidationError("ra.validation.unique")
 	}
 	if err != nil {
 		return "", err
 	}
-	return values["id"].(string), nil
+	return newID, nil
 }
 
 func (r *playerRepository) Update(ctx context.Context, id string, entity model.Player, cols ...string) error {

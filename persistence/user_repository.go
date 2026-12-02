@@ -119,14 +119,9 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 		_ = r.encryptPassword(ctx, u)
 		ctx = log.WithSecrets(ctx, u.NewPassword)
 	}
-	values, err := ColumnValues(u)
-	if err != nil {
-		return fmt.Errorf("error converting user to SQL args: %w", err)
-	}
-
 	// The epoch bump rides the password UPDATE: as two statements they can interleave with a
 	// concurrent change and leave a session valid that the other change should have revoked.
-	update := Update(r.tableName).Where(Eq{"id": u.ID}).SetMap(values)
+	update := Update(r.tableName).Where(Eq{"id": u.ID}).Model(u)
 	var isNewUser bool
 	var epoch int
 	if u.NewPassword != "" {
@@ -148,10 +143,8 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 		isNewUser = count == 0
 	}
 	if isNewUser {
-		values["created_at"] = time.Now()
-		insert := Insert(r.tableName).SetMap(values)
-		_, err = r.executeSQL(ctx, insert)
-		if err != nil {
+		insert := Insert(r.tableName).Model(u).Set("created_at", time.Now())
+		if _, err := r.executeSQL(ctx, insert); err != nil {
 			return err
 		}
 	}

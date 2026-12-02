@@ -35,11 +35,7 @@ func (r *grantRepository) Put(ctx context.Context, g *model.Grant) error {
 		t := g.LastUsedAt.UTC()
 		g.LastUsedAt = &t
 	}
-	values, err := ColumnValues(g)
-	if err != nil {
-		return err
-	}
-	_, err = r.executeSQL(ctx, Insert(r.tableName).SetMap(values))
+	_, err := r.executeSQL(ctx, Insert(r.tableName).Model(g))
 	return err
 }
 

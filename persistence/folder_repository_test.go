@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
@@ -77,6 +78,24 @@ var _ = Describe("FolderRepository", func() {
 
 		It("matches the whole library for the root path", func() {
 			Expect(matching(".")).To(ContainElements(parent.ID, child.ID, grandchild.ID, other.ID))
+		})
+	})
+
+	Describe("Put", func() {
+		It("keeps CreatedAt when updating an existing folder", func() {
+			original := time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+			f := model.NewFolder(testLib, "TestCreatedAt/Album")
+			f.CreatedAt = original
+			Expect(repo.Put(ctx, f)).To(Succeed())
+
+			f.CreatedAt = time.Now()
+			f.Hash = "changed"
+			Expect(repo.Put(ctx, f)).To(Succeed())
+
+			saved, err := repo.Get(ctx, f.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.Hash).To(Equal("changed"))
+			Expect(saved.CreatedAt).To(BeTemporally("~", original, time.Second))
 		})
 	})
 

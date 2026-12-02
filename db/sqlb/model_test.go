@@ -33,7 +33,7 @@ var _ = Describe("Model", func() {
 	t1 := time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)
 	var rec *modelRow
 	BeforeEach(func() {
-		rec = &modelRow{modelInner: modelInner{BornAt: t0}, ID: "1", Name: "n", UpdatedAt: t1, CreatedAt: t0, DerivedSrc: "x"}
+		rec = &modelRow{BornAt: t0, ID: "1", Name: "n", UpdatedAt: t1, CreatedAt: t0, DerivedSrc: "x"}
 	})
 
 	Describe("InsertBuilder", func() {

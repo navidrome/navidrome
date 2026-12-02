@@ -43,12 +43,6 @@ func columnValues[T any](rec *T) (map[SQL]any, *structInfo, error) {
 	return values, si, nil
 }
 
-// ColumnValues maps rec to the column values to write, like Insert's Model.
-func ColumnValues[T any](rec *T) (map[SQL]any, error) {
-	values, _, err := columnValues(rec)
-	return values, err
-}
-
 // updateValues keeps the values an UPDATE may write: all but the noupdate columns, and only those named
 // in cols when it is not empty.
 func (si *structInfo) updateValues(values map[SQL]any, cols []string) (map[SQL]any, error) {

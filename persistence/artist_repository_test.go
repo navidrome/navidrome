@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
@@ -352,11 +353,11 @@ var _ = Describe("ArtistRepository", func() {
 
 				It("does not override empty sort_artist_name and mbz_artist_id", func() {
 					artist.SortArtistName = ""
-					m, err := sqlb.ColumnValues(dba)
+					sql, _, err := sqlb.Insert("artist").Model(dba).ToSQL()
 					Expect(err).ToNot(HaveOccurred())
-					Expect(m).ToNot(HaveKey(sqlb.SQL("sort_artist_name")))
-					Expect(m).ToNot(HaveKey(sqlb.SQL("mbz_artist_id")))
-					Expect(m).To(HaveKey(sqlb.SQL("name")))
+					Expect(sql).ToNot(ContainSubstring("sort_artist_name"))
+					Expect(sql).ToNot(ContainSubstring("mbz_artist_id"))
+					Expect(sql).To(ContainSubstring(",name,"))
 				})
 			})
 		})
@@ -1312,6 +1313,33 @@ var _ = Describe("ArtistRepository", func() {
 				Expect(raw.userSeesAllLibraries(restrictedCtx, allLibs[:total-1])).To(BeFalse())
 				Expect(raw.userSeesAllLibraries(restrictedCtx, []int{})).To(BeFalse())
 			})
+		})
+	})
+
+	Describe("Put", func() {
+		It("keeps CreatedAt when updating an existing artist", func() {
+			ctx = request.WithUser(ctx, adminUser)
+			repo := NewArtistRepository(testDB())
+			original := time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+			artist := model.Artist{ID: "created-at-artist", Name: "Created At"}
+			Expect(repo.Put(ctx, &artist)).To(Succeed())
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": artist.ID}).Exec(ctx, testDB())
+			})
+			_, err := sqlb.Update("artist").Set("created_at", original).Where(sqlb.Eq{"id": artist.ID}).Exec(ctx, testDB())
+			Expect(err).ToNot(HaveOccurred())
+
+			artist.Name = "Created At (renamed)"
+			Expect(repo.Put(ctx, &artist)).To(Succeed())
+
+			saved, err := sqlb.Select("name", "created_at").From("artist").Where(sqlb.Eq{"id": artist.ID}).
+				One[struct {
+				Name      string
+				CreatedAt time.Time
+			}](ctx, testDB())
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.Name).To(Equal("Created At (renamed)"))
+			Expect(saved.CreatedAt).To(BeTemporally("~", original, time.Second))
 		})
 	})
 
