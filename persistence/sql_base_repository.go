@@ -21,8 +21,8 @@ import (
 	"github.com/zeebo/xxh3"
 )
 
-// sqlRepository is a table plus the queries repositories share. Every repository embeds it, and gets it
-// from newRepository. The ones that need more also embed parts: annotations, bookmarks, ownership.
+// sqlRepository is a table plus the queries all repositories share. Embed it, plus annotations, bookmarks or
+// ownership if the table needs them. Build those without field names: then a forgotten part won't compile.
 type sqlRepository struct {
 	tableName      SQL
 	db             DBTX
@@ -31,12 +31,12 @@ type sqlRepository struct {
 	filterMappings map[string]filterFunc
 }
 
-// tableConfig maps the names clients sort and filter by to SQL. Its keys must be in snake_case.
-// A name without a mapping works too, if it is a column of the repository's model.
+// tableConfig maps the names clients sort and filter by to SQL. A name without a mapping works too, if it
+// is one of clientColumns.
 type tableConfig struct {
-	filters map[string]filterFunc
+	filters map[string]filterFunc // keys in lower case: hasApiKey is looked up as hasapikey
 
-	// A key here also applies to that name inside a comma-separated sort list. Wrap a value that has
+	// Keys in snake_case, also used for that name inside a comma-separated sort list. Wrap a value that has
 	// spaces in parentheses, or it is split at the space: "(lyrics != '[]')".
 	sorts map[string]SQL
 

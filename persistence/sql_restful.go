@@ -21,8 +21,8 @@ func (r sqlRepository) isField(name string) bool {
 	return slices.ContainsFunc(r.columns(), func(col SQL) bool { return string(col) == name })
 }
 
-// parseRestFilters turns REST filters into a condition. It ignores names that are neither in
-// tableConfig.filters nor a column of the model.
+// parseRestFilters turns REST filters into a condition. It ignores empty values, and names that are
+// neither in tableConfig.filters nor a field (see isField).
 func (r sqlRepository) parseRestFilters(ctx context.Context, options rest.QueryOptions) Sqlizer {
 	if len(options.Filters) == 0 {
 		return nil
@@ -84,7 +84,7 @@ func (r sqlRepository) parseRestOptions(ctx context.Context, options ...rest.Que
 	return qo
 }
 
-// sanitizeSort blanks a sort that is neither in tableConfig.sorts nor a column of the model.
+// sanitizeSort blanks a sort that is neither in tableConfig.sorts nor a field (see isField).
 func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (string, string) {
 	if sort != "" {
 		sort = toSnakeCase(sort)
