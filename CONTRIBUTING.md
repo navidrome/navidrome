@@ -16,9 +16,13 @@ A reported problem may involve intended behavior, configuration, or a product de
 
 ## Agree on the change before implementation
 
+**If an open issue covers the change, do not open a PR, not even a draft, until a maintainer gives you the go-ahead in that issue.** This includes small and obvious fixes. A clear bug report, a `bug` label, or a maintainer confirming the bug is not a go-ahead.
+
+**The issue author has the first choice to submit the fix**, followed by anyone who already offered in the issue. To work on an issue someone else opened, ask there and wait for the maintainer's answer. A go-ahead given to another person does not apply to you. PRs that skip these steps may be closed without review, even if the fix is correct.
+
 For code contributions beyond the small exceptions below, explain the problem, intended behavior, and smallest proposed scope in an existing issue or discussion. Wait for an explicit maintainer comment agreeing that the change should be pursued. Keep the discussion in one place. Silence, community support, and previous merged contributions do not replace that agreement.
 
-Small documentation corrections and small, unambiguous fixes that restore established behavior may be submitted directly. Provide evidence of the defect. These exceptions do not cover disputed behavior, new product choices, dependencies, or broader refactoring. If the intended behavior is unclear, discuss it first.
+Small documentation corrections and small, unambiguous fixes that restore established behavior (regressions) may be submitted directly, but only when no open issue covers them. You do not need to open an issue first. Provide evidence of the defect. These exceptions do not cover disputed behavior, new product choices, dependencies, or broader refactoring. If the intended behavior is unclear, discuss it first.
 
 For large or cross-cutting changes, agree on the design and a sequence of small, reviewable phases before implementation. Explain why the change belongs in the core, what new complexity or dependencies it introduces, and which simpler alternatives you considered. Consider existing configuration, APIs, plugins, or external tools where appropriate. Splitting a change into PRs does not remove the need to agree on the overall design and scope.
 
@@ -56,7 +60,7 @@ Add new or changed UI strings in English to `ui/src/i18n/en.json`. You may also 
 
 ## Submitting and review
 
-- Check existing [open and closed PRs](https://github.com/navidrome/navidrome/pulls?q=is%3Apr) to avoid duplicate work. If the issue author or another contributor has offered to submit a fix, ask in the issue before you start.
+- Check existing [open and closed PRs](https://github.com/navidrome/navidrome/pulls?q=is%3Apr) to avoid duplicate work. If an open issue covers the change, [get the go-ahead there](#agree-on-the-change-before-implementation) before you start.
 - Use the [development environment instructions](https://www.navidrome.org/docs/developers/dev-environment/). Work on a branch in your fork.
 - Complete the [PR template](.github/pull_request_template.md) with the scope agreement or why agreement is not needed, verification evidence, and maintenance implications. Keep each PR focused.
 - Follow the [commit conventions and DCO requirements](#commit-conventions-and-dco) below.
