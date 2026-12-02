@@ -55,15 +55,15 @@ func getSearchStrategy(tableName SQL, query string) searchStrategy {
 // via newSelect(options...). options is forwarded so FTS Phase 1 can apply the same
 // filters and pagination independently.
 func (r sqlRepository) doSearch[R dbRow[T], T any](ctx context.Context, sq SelectBuilder, q string, cfg searchConfig, options model.QueryOptions) ([]T, error) {
-	var rows []R
+	models := []T{} // some searches return without a fetch
 	fetch := func(sel SelectBuilder, opts ...model.QueryOptions) (err error) {
-		rows, err = r.queryAll[[]R](ctx, sel, opts...)
+		models, err = r.queryModels[R](ctx, sel, opts...)
 		return err
 	}
 	if err := r.search(ctx, sq, q, fetch, cfg, options); err != nil {
 		return nil, err
 	}
-	return toModels(rows), nil
+	return models, nil
 }
 
 func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {

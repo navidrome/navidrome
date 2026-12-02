@@ -352,7 +352,7 @@ func (r sqlRepository) queryModels[R dbRow[T], T any](ctx context.Context, sq Se
 	if err != nil {
 		return nil, err
 	}
-	return toModels(rows), nil
+	return slice.Map(rows, func(row R) T { return *row.toModel() }), nil
 }
 
 // queryCursor is queryModels for results too big to load at once. Ranging over the result is what
@@ -363,10 +363,6 @@ func (r sqlRepository) queryCursor[R dbRow[T], T any](ctx context.Context, sq Se
 		return nil, err
 	}
 	return modelCursor(rows), nil
-}
-
-func toModels[R dbRow[T], T any](rows []R) []T {
-	return slice.Map(rows, func(row R) T { return *row.toModel() })
 }
 
 func modelCursor[R dbRow[T], T any](rows iter.Seq2[R, error]) iter.Seq2[T, error] {

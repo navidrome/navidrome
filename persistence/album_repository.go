@@ -94,8 +94,8 @@ func (a *dbAlbum) PostValues(args map[SQL]any) error {
 }
 
 func NewAlbumRepository(db DBTX) model.AlbumRepository {
-	return &albumRepository{annotatedRepository{newRepository[model.Album](db, "album", tableConfig{
-		filters: albumFilters(),
+	return &albumRepository{sqlRepository: newRepository[model.Album](db, "album", tableConfig{
+		filters: albumRestFilters(),
 		sorts: map[string]SQL{
 			"name":         "order_album_name, order_album_artist_name",
 			"artist":       "compilation, order_album_artist_name, order_album_name",
@@ -108,10 +108,10 @@ func NewAlbumRepository(db DBTX) model.AlbumRepository {
 			"starred_at":     "starred, starred_at",
 			"rated_at":       "rating, rated_at",
 		},
-	})}}
+	})}
 }
 
-var albumFilters = sync.OnceValue(func() map[string]filterFunc {
+var albumRestFilters = sync.OnceValue(func() map[string]filterFunc {
 	filters := map[string]filterFunc{
 		"id":              idFilter("album"),
 		"name":            fullTextFilter("album", "mbz_album_id", "mbz_release_group_id"),
@@ -291,7 +291,7 @@ func (r *albumRepository) GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, l
 }
 
 func (r *albumRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.AlbumCursor, error) {
-	return cursorByIDs(ctx, options, "album.id", r.getAllIDs, r.GetAll)
+	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
 }
 
 func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]int, error) {

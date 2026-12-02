@@ -40,7 +40,7 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 			continue
 		}
 		// Ignore invalid filters (not based on a field or filter function)
-		if r.columns != nil && !r.isField(f) {
+		if !r.isField(f) {
 			log.Warn(ctx, "Ignoring filter not whitelisted", "filter", f, "table", r.tableName)
 			continue
 		}
@@ -138,8 +138,6 @@ func restIDs(value any) []string {
 	switch v := value.(type) {
 	case nil:
 		return nil
-	case string:
-		return []string{v}
 	case []string:
 		return v
 	case []any:

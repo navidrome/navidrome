@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
@@ -17,6 +18,26 @@ var _ = Describe("sqlRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "user-id"})
 		r.tableName = "table"
+	})
+
+	Describe("modelCursor", func() {
+		It("yields the models of the rows", func() {
+			rows := func(yield func(dbAlbum, error) bool) {
+				_ = yield(dbAlbum{Album: &model.Album{ID: "a1"}}, nil) && yield(dbAlbum{Album: &model.Album{ID: "a2"}}, nil)
+			}
+			Expect(collectCursor(modelCursor(rows), nil)).To(Equal([]model.Album{{ID: "a1"}, {ID: "a2"}}))
+		})
+
+		It("reports the query's error when the row has no model", func() {
+			dbErr := errors.New("database is locked")
+			rows := func(yield func(dbAlbum, error) bool) { yield(dbAlbum{}, dbErr) }
+			var gotErr error
+			for _, err := range modelCursor(rows) {
+				gotErr = err
+			}
+			Expect(gotErr).To(MatchError(dbErr))
+			Expect(gotErr).To(MatchError(ContainSubstring("unexpected nil model.Album")))
+		})
 	})
 
 	Describe("applyOptions", func() {

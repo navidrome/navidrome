@@ -117,7 +117,7 @@ func (a *dbArtist) PostValues(m map[SQL]any) error {
 
 func NewArtistRepository(db DBTX) model.ArtistRepository {
 	return &artistRepository{
-		annotatedRepository: annotatedRepository{newRepository[model.Artist](db, "artist", tableConfig{
+		sqlRepository: newRepository[model.Artist](db, "artist", tableConfig{
 			filters: map[string]filterFunc{
 				"id":         idFilter("artist"),
 				"name":       fullTextFilter("artist", "mbz_artist_id"),
@@ -140,7 +140,7 @@ func NewArtistRepository(db DBTX) model.ArtistRepository {
 				"maincredit_album_count": "sum(stats->>'maincredit'->>'a')",
 				"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
 			},
-		})},
+		}),
 		indexGroups: utils.ParseIndexGroups(conf.Server().IndexGroups),
 	}
 }
@@ -278,7 +278,7 @@ func (r *artistRepository) hydrateArtwork(ctx context.Context, artists model.Art
 }
 
 func (r *artistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.ArtistCursor, error) {
-	return cursorByIDs(ctx, options, "artist.id", r.getAllIDs, r.GetAll)
+	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
 }
 
 func (r *artistRepository) getIndexKey(a model.Artist) string {

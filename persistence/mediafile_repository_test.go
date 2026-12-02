@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"time"
@@ -1301,46 +1300,6 @@ var _ = Describe("MediaRepository", func() {
 		It("does not dereference a nil MediaFile", func() {
 			Expect(fmt.Sprint(dbMediaFile{})).To(Equal("<nil>"))
 			Expect(fmt.Sprint(&dbMediaFile{})).To(Equal("<nil>"))
-		})
-	})
-
-	Describe("modelCursor", func() {
-		It("does not panic when the cursor yields a dbMediaFile with nil MediaFile", func() {
-			// Simulate what queryCursor gets on the rows.Err() path:
-			// it yields a zero-value dbMediaFile (where MediaFile is nil) with an error.
-			dbErr := errors.New("database is locked")
-			cursor := func(yield func(dbMediaFile, error) bool) {
-				var empty dbMediaFile // MediaFile pointer is nil
-				yield(empty, dbErr)
-			}
-
-			// modelCursor should handle the nil MediaFile without panicking
-			wrappedCursor := modelCursor(cursor)
-			var gotErr error
-			Expect(func() {
-				for _, err := range wrappedCursor {
-					gotErr = err
-				}
-			}).ToNot(Panic())
-			Expect(gotErr).To(HaveOccurred())
-			Expect(gotErr.Error()).To(ContainSubstring("unexpected nil model.MediaFile"))
-			Expect(errors.Is(gotErr, dbErr)).To(BeTrue(), "should wrap the original cursor error")
-		})
-
-		It("yields mediafiles from a valid cursor", func() {
-			mf := &model.MediaFile{ID: "mf1", Title: "Test"}
-			cursor := func(yield func(dbMediaFile, error) bool) {
-				yield(dbMediaFile{MediaFile: mf}, nil)
-			}
-
-			wrappedCursor := modelCursor(cursor)
-			var mediafiles []model.MediaFile
-			for m, err := range wrappedCursor {
-				Expect(err).ToNot(HaveOccurred())
-				mediafiles = append(mediafiles, m)
-			}
-			Expect(mediafiles).To(HaveLen(1))
-			Expect(mediafiles[0].ID).To(Equal("mf1"))
 		})
 	})
 

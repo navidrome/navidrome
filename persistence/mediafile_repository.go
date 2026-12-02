@@ -75,8 +75,8 @@ func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 }
 
 func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
-	return &mediaFileRepository{bookmarkedRepository{annotatedRepository{newRepository[model.MediaFile](db, "media_file", tableConfig{
-		filters: mediaFileFilter(),
+	return &mediaFileRepository{sqlRepository: newRepository[model.MediaFile](db, "media_file", tableConfig{
+		filters: mediaFileRestFilters(),
 		sorts: map[string]SQL{
 			"title":          "order_title",
 			"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
@@ -98,10 +98,10 @@ func NewMediaFileRepository(db DBTX) model.MediaFileRepository {
 			"play_date":      "play_date",
 			"rating":         "rating",
 		},
-	})}}}
+	})}
 }
 
-var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {
+var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
 	filters := map[string]filterFunc{
 		"id":         idFilter("media_file"),
 		"title":      fullTextFilter("media_file", "mbz_recording_id", "mbz_release_track_id"),
@@ -315,7 +315,7 @@ func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model
 
 // GetCursorWithArtwork streams the same rows as GetCursor, hydrated, via an id pre-pass.
 func (r *mediaFileRepository) GetCursorWithArtwork(ctx context.Context, options ...model.QueryOptions) (model.MediaFileCursor, error) {
-	return cursorByIDs(ctx, options, "media_file.id", r.getAllIDs, r.GetAll)
+	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
 }
 
 // FindByPaths finds media files by their paths.

@@ -23,7 +23,7 @@ var _ = Describe("sqlRestful", func() {
 		var options rest.QueryOptions
 
 		BeforeEach(func() {
-			r = sqlRepository{}
+			r = newRepository[struct{ ID, Name string }](nil, "table", tableConfig{})
 		})
 
 		It("returns nil if filters is empty", func() {

@@ -52,7 +52,7 @@ func (p dbPlaylist) PostValues(args map[SQL]any) error {
 }
 
 func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
-	return &playlistRepository{annotatedRepository{newRepository[model.Playlist](db, "playlist", tableConfig{
+	return &playlistRepository{sqlRepository: newRepository[model.Playlist](db, "playlist", tableConfig{
 		filters: map[string]filterFunc{
 			"id":      idFilter("playlist"),
 			"q":       playlistFilter,
@@ -63,7 +63,7 @@ func NewPlaylistRepository(db DBTX) model.PlaylistRepository {
 			"name":       naturalSort("playlist.name"),
 			"owner_name": naturalSort("owner_name"),
 		},
-	})}}
+	})}
 }
 
 func playlistFilter(_ SQL, value any) Sqlizer {
@@ -216,7 +216,7 @@ func (r *playlistRepository) getAllIDs(ctx context.Context, options ...model.Que
 
 func (r *playlistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.PlaylistCursor, error) {
 	// Both passes apply userFilter, so a visibility change between them cannot widen the cursor.
-	return cursorByIDs(ctx, options, "playlist.id", r.getAllIDs, r.GetAll)
+	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
 }
 
 func (r *playlistRepository) GetPlaylists(ctx context.Context, mediaFileId string) (model.Playlists, error) {

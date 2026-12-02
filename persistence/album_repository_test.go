@@ -783,22 +783,6 @@ var _ = Describe("AlbumRepository", func() {
 		})
 	})
 
-	Describe("toModels", func() {
-		It("converts []dbAlbum to model.Albums", func() {
-			dba := []dbAlbum{
-				{Album: &model.Album{ID: "1", Name: "name", SongCount: 2, PlayCount: 4}},
-				{Album: &model.Album{ID: "2", Name: "name2", SongCount: 3, PlayCount: 6}},
-			}
-			albums := toModels(dba)
-			for i := range dba {
-				Expect(albums[i].ID).To(Equal(dba[i].ID))
-				Expect(albums[i].Name).To(Equal(dba[i].Name))
-				Expect(albums[i].SongCount).To(Equal(dba[i].SongCount))
-				Expect(albums[i].PlayCount).To(Equal(dba[i].PlayCount))
-			}
-		})
-	})
-
 	Describe("artistRoleFilter", func() {
 		DescribeTable("creates correct SQL expressions for artist roles",
 			func(filterName, artistID, expectedRole string) {
@@ -814,7 +798,7 @@ var _ = Describe("AlbumRepository", func() {
 		)
 
 		It("works with the actual filter map", func() {
-			filters := albumFilters()
+			filters := albumRestFilters()
 
 			for roleName := range model.AllRoles {
 				filterName := "role_" + roleName + "_id"
@@ -1261,46 +1245,6 @@ var _ = Describe("AlbumRepository", func() {
 			years, err := albumRepo.GetYears(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(years).ToNot(ContainElement(1911))
-		})
-	})
-
-	Describe("modelCursor", func() {
-		It("does not panic when the cursor yields a dbAlbum with nil Album", func() {
-			// Simulate what queryCursor gets on the rows.Err() path:
-			// it yields a zero-value dbAlbum (where Album is nil) with an error.
-			dbErr := errors.New("database is locked")
-			cursor := func(yield func(dbAlbum, error) bool) {
-				var empty dbAlbum // Album pointer is nil
-				yield(empty, dbErr)
-			}
-
-			// modelCursor should handle the nil Album without panicking
-			wrappedCursor := modelCursor(cursor)
-			var gotErr error
-			Expect(func() {
-				for _, err := range wrappedCursor {
-					gotErr = err
-				}
-			}).ToNot(Panic())
-			Expect(gotErr).To(HaveOccurred())
-			Expect(gotErr.Error()).To(ContainSubstring("unexpected nil model.Album"))
-			Expect(errors.Is(gotErr, dbErr)).To(BeTrue(), "should wrap the original cursor error")
-		})
-
-		It("yields albums from a valid cursor", func() {
-			album := &model.Album{ID: "a1", Name: "Test"}
-			cursor := func(yield func(dbAlbum, error) bool) {
-				yield(dbAlbum{Album: album}, nil)
-			}
-
-			wrappedCursor := modelCursor(cursor)
-			var albums []model.Album
-			for a, err := range wrappedCursor {
-				Expect(err).ToNot(HaveOccurred())
-				albums = append(albums, a)
-			}
-			Expect(albums).To(HaveLen(1))
-			Expect(albums[0].ID).To(Equal("a1"))
 		})
 	})
 
