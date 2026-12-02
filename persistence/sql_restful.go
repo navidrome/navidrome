@@ -13,6 +13,7 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type filterFunc = func(field SQL, value any) Sqlizer
@@ -45,6 +46,10 @@ func (r *sqlRepository) parseRestFilters(ctx context.Context, options rest.Query
 		if r.isFieldWhiteListed != nil && !r.isFieldWhiteListed(f) {
 			log.Warn(ctx, "Ignoring filter not whitelisted", "filter", f, "table", r.tableName)
 			continue
+		}
+		// Joined tables can have the same column. Annotations are the only fields not in the model's table.
+		if !slices.Contains(ColumnsOf[model.Annotations](), col) {
+			col = r.tableName + "." + col
 		}
 		// For fields ending in "id", use an exact match
 		if strings.HasSuffix(f, "id") {
@@ -107,23 +112,57 @@ func containsFilter(field SQL) filterFunc {
 	}
 }
 
-func booleanFilter(field SQL, value any) Sqlizer {
-	v := strings.ToLower(value.(string))
-	return Eq{field: v == "true"}
+// textFilter makes a filter for one text accept any REST value. A list matches any of its values, and
+// null or an empty list does not filter, like an empty text.
+func textFilter(filter func(field SQL, value string) Sqlizer) filterFunc {
+	return func(field SQL, value any) Sqlizer {
+		var conds Or
+		for _, v := range restValues(value) {
+			if cond := filter(field, v); cond != nil {
+				conds = append(conds, cond)
+			}
+		}
+		switch len(conds) {
+		case 0:
+			return nil
+		case 1:
+			return conds[0]
+		default:
+			return conds
+		}
+	}
 }
 
+// restValues returns the values in a REST filter: text or a list from the URL, or any type from JSON.
+func restValues(value any) []string {
+	switch v := value.(type) {
+	case nil:
+		return nil
+	case []string:
+		return v
+	case []any:
+		return slice.Map(v, func(item any) string { return fmt.Sprint(item) })
+	default:
+		return []string{fmt.Sprint(v)}
+	}
+}
+
+var booleanFilter = textFilter(func(field SQL, value string) Sqlizer {
+	return Eq{field: strings.EqualFold(value, "true")}
+})
+
 func fullTextFilter(tableName SQL, mbidFields ...SQL) filterFunc {
-	return func(_ SQL, value any) Sqlizer {
-		v := strings.ToLower(value.(string))
+	return textFilter(func(_ SQL, value string) Sqlizer {
+		v := strings.ToLower(value)
 		return cmp.Or[Sqlizer](
 			mbidExpr(tableName, v, mbidFields...),
 			getSearchStrategy(tableName, v),
 		)
-	}
+	})
 }
 
-func substringFilter(field SQL, value any) Sqlizer {
-	parts := strings.Fields(value.(string))
+func substringFilter(field SQL, value string) Sqlizer {
+	parts := strings.Fields(value)
 	filters := And{}
 	for _, part := range parts {
 		filters = append(filters, Like{field: "%" + part + "%"})

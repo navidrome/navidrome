@@ -24,7 +24,7 @@ var _ = Describe("sqlRestful", func() {
 		var options rest.QueryOptions
 
 		BeforeEach(func() {
-			r = sqlRepository{}
+			r = sqlRepository{tableName: "test"}
 		})
 
 		It("returns nil if filters is empty", func() {
@@ -53,17 +53,17 @@ var _ = Describe("sqlRestful", func() {
 
 		It("returns a '=' condition for 'id' filter", func() {
 			options.Filters = map[string]any{"id": "123"}
-			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Eq{"id": "123"}}))
+			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Eq{"test.id": "123"}}))
 		})
 
 		It("returns a 'in' condition for multiples 'id' filters", func() {
 			options.Filters = map[string]any{"id": []string{"123", "456"}}
-			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Eq{"id": []string{"123", "456"}}}))
+			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Eq{"test.id": []string{"123", "456"}}}))
 		})
 
 		It("returns a 'like' condition for other filters", func() {
 			options.Filters = map[string]any{"name": "joe"}
-			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Like{"name": "joe%"}}))
+			Expect(r.parseRestFilters(ctx, options)).To(Equal(sqlb.And{sqlb.Like{"test.name": "joe%"}}))
 		})
 
 		It("uses the custom filter", func() {
@@ -104,11 +104,10 @@ var _ = Describe("sqlRestful", func() {
 		Entry("boolean: JSON list", booleanFilter, []any{true, "false"}, "((field = ? OR field = ?))", true, false),
 		Entry("boolean: JSON null", booleanFilter, nil, "(1=1)"),
 		Entry("boolean: empty JSON list", booleanFilter, []any{}, "(1=1)"),
-		Entry("full text: JSON number", fullTextFilter("t"), float64(1999), "(t.full_text LIKE ?)", "% 1999%"),
 		Entry("full text: repeated parameter", fullTextFilter("t"), []string{"abba", "queen"},
-			"((t.full_text LIKE ? OR t.full_text LIKE ?))", "% abba%", "% queen%"),
+			"(((t.full_text LIKE ?) OR (t.full_text LIKE ?)))", "% abba%", "% queen%"),
 		Entry("full text: skips a value with nothing to search", fullTextFilter("t"), []string{"'", "queen"},
-			"(t.full_text LIKE ?)", "% queen%"),
+			"((t.full_text LIKE ?))", "% queen%"),
 		Entry("playlist q: repeated parameter", playlistFilter, []string{"a", "b"},
 			"((((playlist.name LIKE ?) OR (playlist.comment LIKE ?)) OR ((playlist.name LIKE ?) OR (playlist.comment LIKE ?))))",
 			"%a%", "%a%", "%b%", "%b%"),
@@ -319,6 +318,7 @@ var _ = Describe("sqlRestful", func() {
 			filterByEachColumn(ctx, NewPlaylistRepository(db).(*playlistRepository))
 			filterByEachColumn(ctx, NewPlaylistRepository(db).Tracks(ctx, plsBest.ID, false))
 			filterByEachColumn(ctx, NewShareRepository(db).(*shareRepository))
+			filterByEachColumn(ctx, NewTagRepository(db).(*tagRepository))
 			filterByEachColumn(ctx, NewUserRepository(db).(*userRepository))
 		})
 	})

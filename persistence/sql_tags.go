@@ -163,8 +163,10 @@ func newBaseTagRepository(db DBTX, tagFilter *model.TagName) *baseTagRepository 
 	r.db = db
 	r.tableName = "tag"
 	r.registerModel[model.Tag](map[string]filterFunc{
-		"name":       containsFilter("tag_value"),
-		"library_id": tagLibraryIdFilter,
+		"name":        containsFilter("tag_value"),
+		"library_id":  tagLibraryIdFilter,
+		"album_count": startsWithFilter("library_tag.album_count"),
+		"song_count":  startsWithFilter("library_tag.media_file_count"),
 	})
 	r.setSortMappings(map[string]SQL{
 		"name": "tag_value",
