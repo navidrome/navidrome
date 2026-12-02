@@ -14,6 +14,7 @@ import (
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
 	_ "github.com/navidrome/navidrome/db/migrations"
+	"github.com/navidrome/navidrome/db/sqlrun"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/hasher"
 	"github.com/navidrome/navidrome/utils/natural"
@@ -64,6 +65,7 @@ func FilePath(dsn string) string {
 func Db() *sql.DB {
 	return singleton.GetInstance(func() *sql.DB {
 		registerDriverOnce.Do(func() {
+			sqlrun.SetErrorClassifier(classifyError)
 			sql.Register(Driver, &sqlite3.SQLiteDriver{
 				ConnectHook: func(conn *sqlite3.SQLiteConn) error {
 					if err := conn.RegisterFunc("SEEDEDRAND", hasher.HashFunc(), false); err != nil {
@@ -145,10 +147,10 @@ func Init(ctx context.Context) func() {
 	}
 }
 
-// ErrorCodes reports the SQLite result code and extended result code carried by err.
+// errorCodes reports the SQLite result code and extended result code carried by err.
 // The extended code is what distinguishes errors that share a message: "database is locked"
 // is both SQLITE_BUSY, which busy_timeout retries, and SQLITE_BUSY_SNAPSHOT, which it never can.
-func ErrorCodes(err error) (code, extended int, ok bool) {
+func errorCodes(err error) (code, extended int, ok bool) {
 	var se sqlite3.Error
 	if !errors.As(err, &se) {
 		return 0, 0, false
@@ -158,8 +160,17 @@ func ErrorCodes(err error) (code, extended int, ok bool) {
 
 // IsBusy reports whether err is SQLITE_BUSY, including BUSY_SNAPSHOT, which only a new transaction clears.
 func IsBusy(err error) bool {
-	code, _, ok := ErrorCodes(err)
+	code, _, ok := errorCodes(err)
 	return ok && code == int(sqlite3.ErrBusy)
+}
+
+// classifyError adds SQLite's result codes to a failed statement's log line; busy errors are transient.
+func classifyError(err error) ([]any, bool) {
+	code, extended, ok := errorCodes(err)
+	if !ok {
+		return nil, false
+	}
+	return []any{"sqliteCode", code, "sqliteExtended", extended}, code == int(sqlite3.ErrBusy)
 }
 
 type statusLogger struct{ numPending int }

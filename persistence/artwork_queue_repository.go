@@ -134,13 +134,12 @@ func artworkSourceFilter(kind model.Kind, sources []string) Sqlizer {
 }
 
 func (r *artworkQueueRepository) CountBySource(ctx context.Context, kind model.Kind, sources []string) (int64, error) {
-	res, err := r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From(itemArtworkTable).
+	return r.queryValue[int64](ctx, Select("count(*) as count").From(itemArtworkTable).
 		Where(artworkSourceFilter(kind, sources)))
-	return res.Count, err
 }
 
 func (r *artworkQueueRepository) SourcesInUse(ctx context.Context, kind model.Kind) ([]string, error) {
-	return r.queryColumn[string](ctx, Select("distinct source").From(itemArtworkTable).
+	return sqlrun.Column[string](ctx, r.db, Select("distinct source").From(itemArtworkTable).
 		Where(Eq{"item_kind": kind.Prefix()}))
 }
 
@@ -230,8 +229,7 @@ func (r *artworkQueueRepository) PurgeQueued(ctx context.Context, kinds []model.
 }
 
 func (r *artworkQueueRepository) Count(ctx context.Context) (int64, error) {
-	res, err := r.queryOne[struct{ Count int64 }](ctx, Select("count(*) as count").From(r.tableName))
-	return res.Count, err
+	return r.queryValue[int64](ctx, Select("count(*) as count").From(r.tableName))
 }
 
 var _ model.ArtworkQueueRepository = (*artworkQueueRepository)(nil)

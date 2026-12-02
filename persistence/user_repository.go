@@ -131,7 +131,7 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 	var isNewUser bool
 	var epoch int
 	if u.NewPassword != "" {
-		res, err := r.queryOne[struct{ TokenEpoch int }](ctx, update.Set("token_epoch", Expr("token_epoch + 1")).
+		newEpoch, err := r.queryValue[int](ctx, update.Set("token_epoch", Expr("token_epoch + 1")).
 			Suffix("RETURNING token_epoch"))
 		switch {
 		case errors.Is(err, model.ErrNotFound):
@@ -139,7 +139,7 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 		case err != nil:
 			return err
 		default:
-			epoch = res.TokenEpoch
+			epoch = newEpoch
 		}
 	} else {
 		count, err := r.executeSQL(ctx, update)
