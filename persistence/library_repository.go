@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -89,7 +88,7 @@ func (r *libraryRepository) insert(ctx context.Context, l *model.Library) error 
 }
 
 // libraryUpdateColumns are the columns Put may update. The others are set on insert or by the scanner.
-var libraryUpdateColumns = []string{"name", "path", "remote_path", "default_new_users", "pid_album", "pid_track"}
+var libraryUpdateColumns = []SQL{"name", "path", "remote_path", "default_new_users", "pid_album", "pid_track"}
 
 func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpdate ...string) error {
 	if l.ID == model.DefaultLibraryID {
@@ -110,15 +109,7 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 		err = r.insert(ctx, l)
 	} else {
 		// Try to update first
-		cols := libraryUpdateColumns
-		if len(colsToUpdate) > 0 {
-			cols = nil
-			for _, c := range colsToUpdate {
-				if col := toSnakeCase(c); slices.Contains(libraryUpdateColumns, col) {
-					cols = append(cols, col)
-				}
-			}
-		}
+		cols := allowedColumns[model.Library](libraryUpdateColumns, colsToUpdate)
 		sq := Update(r.tableName).Model(l, append(cols, "updated_at")...).Where(Eq{"id": l.ID})
 		rowsAffected, updateErr := r.executeSQL(ctx, sq)
 		if updateErr != nil {
