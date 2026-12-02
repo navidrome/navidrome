@@ -348,7 +348,7 @@ type dbRow[T any] interface {
 	toModel() *T
 }
 
-// queryModel returns the model of the first row of sq, read as an R.
+// queryModel is queryOne for a model with a dbRow type. Name only the row type, as in queryModel[dbUser].
 func (r sqlRepository) queryModel[R dbRow[T], T any](ctx context.Context, sq SelectBuilder) (*T, error) {
 	row, err := r.queryOne[R](ctx, sq)
 	if err != nil {
@@ -357,7 +357,8 @@ func (r sqlRepository) queryModel[R dbRow[T], T any](ctx context.Context, sq Sel
 	return row.toModel(), nil
 }
 
-// queryModels returns the models of all rows of sq, read as Rs.
+// queryModels is queryAll for a model with a dbRow type. The options only speed up a big offset: sq must
+// already have their filters, sort and page.
 func (r sqlRepository) queryModels[R dbRow[T], T any](ctx context.Context, sq SelectBuilder, options ...model.QueryOptions) ([]T, error) {
 	rows, err := r.queryAll[[]R](ctx, sq, options...)
 	if err != nil {
