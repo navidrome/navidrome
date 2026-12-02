@@ -53,7 +53,7 @@ func AlbumsByArtistID(artistId any) Options {
 	}
 	return addDefaultFilters(Options{
 		Sort:    "max_year",
-		Filters: persistence.ParticipantIDFilter("album", artistId, roles...),
+		Filters: persistence.AlbumFilters.ByArtistID(artistId, roles...),
 	})
 }
 
@@ -63,8 +63,8 @@ func AlbumsByContributingArtistID(artistId any) Options {
 	return addDefaultFilters(Options{
 		Sort: "max_year",
 		Filters: And{
-			persistence.ParticipantIDFilter("album", artistId, model.RoleArtist),
-			persistence.NotParticipantIDFilter("album", artistId, model.RoleAlbumArtist),
+			persistence.AlbumFilters.ByArtistID(artistId, model.RoleArtist),
+			persistence.AlbumFilters.NotByArtistID(artistId, model.RoleAlbumArtist),
 		},
 	})
 }
@@ -103,7 +103,7 @@ func SongsByAlbum(albumId string) Options {
 func SongsByArtistID(artistId any) Options {
 	return addDefaultFilters(Options{
 		Sort:    "album",
-		Filters: persistence.ParticipantIDFilter("media_file", artistId, model.RoleArtist, model.RoleAlbumArtist),
+		Filters: persistence.SongFilters.ByArtistID(artistId, model.RoleArtist, model.RoleAlbumArtist),
 	})
 }
 
@@ -111,7 +111,7 @@ func SongsByGenreAndYearRange(genre string, fromYear, toYear int) Options {
 	options := Options{}
 	ff := And{}
 	if genre != "" {
-		ff = append(ff, persistence.SongGenres.ByName(genre))
+		ff = append(ff, persistence.SongFilters.ByGenreName(genre))
 	}
 	if fromYear != 0 {
 		ff = append(ff, GtOrEq{"year": fromYear})
@@ -176,15 +176,15 @@ func ArtistsByRole(opts Options, role model.Role) Options {
 
 // SongsByGenreID / AlbumsByGenreID (by tag id) and AlbumsByGenre / SongsByGenre (by name, wrapped
 // as Options for Subsonic) delegate to the persistence genre filters, which own the join schema.
-func SongsByGenreID(genreIds []string) Sqlizer  { return persistence.SongGenres.ByID(genreIds) }
-func AlbumsByGenreID(genreIds []string) Sqlizer { return persistence.AlbumGenres.ByID(genreIds) }
+func SongsByGenreID(genreIds []string) Sqlizer  { return persistence.SongFilters.ByGenreID(genreIds) }
+func AlbumsByGenreID(genreIds []string) Sqlizer { return persistence.AlbumFilters.ByGenreID(genreIds) }
 
 func AlbumsByGenre(genre string) Options {
-	return addDefaultFilters(Options{Sort: "name", Filters: persistence.AlbumGenres.ByName(genre)})
+	return addDefaultFilters(Options{Sort: "name", Filters: persistence.AlbumFilters.ByGenreName(genre)})
 }
 
 func SongsByGenre(genre string) Options {
-	return addDefaultFilters(Options{Sort: "name", Filters: persistence.SongGenres.ByName(genre)})
+	return addDefaultFilters(Options{Sort: "name", Filters: persistence.SongFilters.ByGenreName(genre)})
 }
 
 // ByAlbumID matches media files belonging to any of the given albums.

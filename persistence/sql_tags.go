@@ -85,30 +85,8 @@ func (r sqlRepository) updateTags(ctx context.Context, itemID string, tags model
 	return err
 }
 
-// genreFilterDef builds indexed genre filters for one item type. Callers use the exported SongGenres / AlbumGenres instances.
-type genreFilterDef struct{ idCol, table, joinCol SQL }
-
-var (
-	SongGenres  = genreFilterDef{"media_file.id", "media_file_tags", "media_file_id"}
-	AlbumGenres = genreFilterDef{"album.id", "album_tags", "album_id"}
-)
-
-// ByID matches items tagged with any of the given genre tag ids (scalar or slice).
-func (g genreFilterDef) ByID(tagIDs any) Sqlizer {
-	return Expr(g.idCol+" IN (?)", Select(g.joinCol).From(g.table).Where(Eq{"tag_id": tagIDs}))
-}
-
-// ByName matches by genre name (Subsonic passes a name, not an id), resolved through the tag
-// dictionary, which is uniquely indexed on (tag_name, tag_value).
-func (g genreFilterDef) ByName(genre string) Sqlizer {
-	sub := Select("jt." + g.joinCol).From(g.table + " jt").
-		Join("tag on tag.id = jt.tag_id").
-		Where(And{Eq{"tag.tag_name": "genre"}, Like{"tag.tag_value": genre}})
-	return Expr(g.idCol+" IN (?)", sub)
-}
-
 // AlbumArtistsByGenreID matches album artists of albums tagged with any of the genre ids. It's a
-// two-table join (album_artists ⨝ album_tags), so it doesn't fit the single-table genreFilterDef.
+// two-table join (album_artists ⨝ album_tags), so it doesn't fit itemFilters.
 func AlbumArtistsByGenreID(tagIDs []string) Sqlizer {
 	sub := Select("aa.artist_id").From("album_artists aa").
 		Join("album_tags at on at.album_id = aa.album_id").
@@ -116,9 +94,9 @@ func AlbumArtistsByGenreID(tagIDs []string) Sqlizer {
 	return Expr("artist.id IN (?)", sub)
 }
 
-func genreFilter(filter genreFilterDef) filterFunc {
+func genreFilter(filters itemFilters) filterFunc {
 	return func(_ SQL, v any) Sqlizer {
-		return filter.ByID(v)
+		return filters.ByGenreID(v)
 	}
 }
 

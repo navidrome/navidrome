@@ -46,16 +46,6 @@ var _ = Describe("Helpers", func() {
 		})
 	})
 
-	Describe("NotExists", func() {
-		It("constructs the correct NOT EXISTS query", func() {
-			e := NotExists("artist", sqlb.Expr("id = artist_id"))
-			sql, args, err := e.ToSQL()
-			Expect(sql).To(BeEquivalentTo("not exists (select 1 from artist where id = artist_id)"))
-			Expect(args).To(BeEmpty())
-			Expect(err).ToNot(HaveOccurred())
-		})
-	})
-
 	Describe("mapSortOrder", func() {
 
 		It("does not change the sort string if there are no order columns", func() {

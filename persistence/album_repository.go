@@ -123,7 +123,7 @@ var albumFilters = sync.OnceValue(func() map[string]filterFunc {
 		"has_rating":      annotationBoolFilter("rating"),
 		"played":          annotationBoolFilter("play_count"),
 		"missing":         booleanFilter,
-		"genre_id":        genreFilter(AlbumGenres),
+		"genre_id":        genreFilter(AlbumFilters),
 		"role_total_id":   allRolesFilter,
 		"library_id":      libraryIdFilter,
 	}
@@ -155,7 +155,7 @@ func yearFilter(_ SQL, value any) Sqlizer {
 }
 
 func artistFilter(_ SQL, value any) Sqlizer {
-	return ParticipantIDFilter("album", value, model.RoleAlbumArtist, model.RoleArtist)
+	return AlbumFilters.ByArtistID(value, model.RoleAlbumArtist, model.RoleArtist)
 }
 
 func artistRoleFilter(name SQL, value any) Sqlizer {
@@ -166,11 +166,11 @@ func artistRoleFilter(name SQL, value any) Sqlizer {
 	if !ok {
 		return Gt{"": nil}
 	}
-	return ParticipantIDFilter("album", value, role)
+	return AlbumFilters.ByArtistID(value, role)
 }
 
 func allRolesFilter(_ SQL, value any) Sqlizer {
-	return ParticipantIDFilter("album", value)
+	return AlbumFilters.ByArtistID(value)
 }
 
 func (r *albumRepository) CountAll(ctx context.Context, options ...model.QueryOptions) (int64, error) {
@@ -264,7 +264,7 @@ var soleAlbumArtistFilter = Eq{"json_array_length(participants, '$.albumartist')
 // SoleAlbumArtistFilter matches the albums where the given artist is the only album artist.
 // Matches by album-artist participation, not the deprecated album_artist_id column.
 func SoleAlbumArtistFilter(artistID string) Sqlizer {
-	return And{ParticipantIDFilter("album", artistID, model.RoleAlbumArtist), soleAlbumArtistFilter}
+	return And{AlbumFilters.ByArtistID(artistID, model.RoleAlbumArtist), soleAlbumArtistFilter}
 }
 
 // GetSoleAlbumArtistIDsInSubtrees matches albums by their own folder_ids, which is the resolver's

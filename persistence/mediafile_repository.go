@@ -107,7 +107,7 @@ var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {
 		"title":      fullTextFilter("media_file", "mbz_recording_id", "mbz_release_track_id"),
 		"starred":    annotationBoolFilter("starred"),
 		"has_rating": annotationBoolFilter("rating"),
-		"genre_id":   genreFilter(SongGenres),
+		"genre_id":   genreFilter(SongFilters),
 		"missing":    booleanFilter,
 		"artists_id": mediaFileArtistFilter,
 		"library_id": libraryIdFilter,
@@ -123,7 +123,7 @@ var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {
 })
 
 func mediaFileArtistFilter(_ SQL, value any) Sqlizer {
-	return ParticipantIDFilter("media_file", value, model.RoleAlbumArtist, model.RoleArtist)
+	return SongFilters.ByArtistID(value, model.RoleAlbumArtist, model.RoleArtist)
 }
 
 func (r *mediaFileRepository) CountAll(ctx context.Context, options ...model.QueryOptions) (int64, error) {

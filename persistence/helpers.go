@@ -31,10 +31,6 @@ func Exists(subTable sqlb.SQL, cond sqlb.Sqlizer) sqlb.Sqlizer {
 	return sqlb.Expr("exists (select 1 from "+subTable+" where ?)", cond)
 }
 
-func NotExists(subTable sqlb.SQL, cond sqlb.Sqlizer) sqlb.Sqlizer {
-	return sqlb.Expr("not exists (select 1 from "+subTable+" where ?)", cond)
-}
-
 var sortOrderRegex = regexp.MustCompile(`order_([a-z_]+)`)
 
 // naturalSort makes a plain text column sort numbers by value, leaving it alone
