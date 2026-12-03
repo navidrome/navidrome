@@ -126,12 +126,27 @@ var _ = Describe("Browsing", func() {
 				Expect(response.Indexes).ToNot(BeNil())
 				Expect(response.Indexes.Index).To(BeEmpty())
 				Expect(response.Indexes.IgnoredArticles).To(Equal(conf.Server().IgnoredArticles))
-				Expect(response.Indexes.LastModified).To(Equal(lastScan.UnixMilli()))
+				Expect(response.Indexes.LastModified).To(BeZero())
 			},
 			Entry("empty library, no musicFolderId", "", 1),
 			Entry("empty library, valid musicFolderId", "?musicFolderId=1", 1),
 			Entry("user without libraries", ""),
 		)
+
+		It("should list artists added after the client saved an empty list", func() {
+			Expect(ds.Property().Put(ctx, consts.LastScanStartTimeKey, lastScan.Format(time.RFC3339))).To(Succeed())
+			userCtx := contextWithUser(ctx, "user-id", 1)
+			empty, err := api.GetIndexes(httptest.NewRequestWithContext(userCtx, http.MethodGet, "/rest/getIndexes", nil))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(empty.Indexes.Index).To(BeEmpty())
+
+			putArtistPerLibrary()
+			url := fmt.Sprintf("/rest/getIndexes?ifModifiedSince=%d", empty.Indexes.LastModified)
+			response, err := api.GetIndexes(httptest.NewRequestWithContext(userCtx, http.MethodGet, url, nil))
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(indexedArtistIDs(response.Indexes.Index)).To(ConsistOf("ar-1"))
+		})
 
 		It("should default to first accessible library when no musicFolderId specified", func() {
 			putArtistPerLibrary()
@@ -183,7 +198,7 @@ var _ = Describe("Browsing", func() {
 				Expect(response.Artist).ToNot(BeNil())
 				Expect(response.Artist.Index).To(BeEmpty())
 				Expect(response.Artist.IgnoredArticles).To(Equal(conf.Server().IgnoredArticles))
-				Expect(response.Artist.LastModified).To(Equal(lastScan.UnixMilli()))
+				Expect(response.Artist.LastModified).To(BeZero())
 			},
 			Entry("empty library, no musicFolderId", "", 1),
 			Entry("empty library, valid musicFolderId", "?musicFolderId=1", 1),

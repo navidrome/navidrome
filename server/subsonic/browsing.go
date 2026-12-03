@@ -50,6 +50,10 @@ func (api *Router) getArtist(r *http.Request, libIds []int, ifModifiedSince time
 			log.Error(ctx, "Error retrieving Indexes", err)
 			return nil, 0, err
 		}
+		if len(indexes) == 0 {
+			// A scan sets its start time before it adds artists, so a client must not cache an empty list.
+			return nil, 0, nil
+		}
 	}
 
 	return indexes, lastScan.UnixMilli(), err
