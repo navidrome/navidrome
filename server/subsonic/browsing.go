@@ -50,10 +50,6 @@ func (api *Router) getArtist(r *http.Request, libIds []int, ifModifiedSince time
 			log.Error(ctx, "Error retrieving Indexes", err)
 			return nil, 0, err
 		}
-		if len(indexes) == 0 {
-			log.Debug(ctx, "No artists found in library", "libId", libIds)
-			return nil, 0, newError(responses.ErrorDataNotFound, "Library not found or empty")
-		}
 	}
 
 	return indexes, lastScan.UnixMilli(), err
@@ -99,7 +95,10 @@ func (api *Router) getArtistIndexID3(r *http.Request, libIds []int, ifModifiedSi
 
 func (api *Router) GetIndexes(r *http.Request) (*responses.Subsonic, error) {
 	p := req.Params(r)
-	musicFolderIds, _ := selectedMusicFolderIds(r, false)
+	musicFolderIds, err := selectedMusicFolderIds(r, false)
+	if err != nil {
+		return nil, err
+	}
 	ifModifiedSince := p.TimeOr("ifModifiedSince", time.Time{})
 
 	res, err := api.getArtistIndex(r, musicFolderIds, ifModifiedSince)
@@ -113,7 +112,10 @@ func (api *Router) GetIndexes(r *http.Request) (*responses.Subsonic, error) {
 }
 
 func (api *Router) GetArtists(r *http.Request) (*responses.Subsonic, error) {
-	musicFolderIds, _ := selectedMusicFolderIds(r, false)
+	musicFolderIds, err := selectedMusicFolderIds(r, false)
+	if err != nil {
+		return nil, err
+	}
 
 	res, err := api.getArtistIndexID3(r, musicFolderIds, time.Time{})
 	if err != nil {

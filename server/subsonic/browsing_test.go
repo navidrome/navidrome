@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
+	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/external"
 	"github.com/navidrome/navidrome/db"
@@ -34,6 +37,7 @@ var _ = Describe("Browsing", func() {
 	var api *Router
 	var ctx context.Context
 	var ds model.DataStore
+	lastScan := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	// putArtistPerLibrary stores album artist ar-N in each library N, all granted to user-id.
 	putArtistPerLibrary := func() {
@@ -106,9 +110,28 @@ var _ = Describe("Browsing", func() {
 			response, err := api.GetIndexes(r)
 
 			// Should return error due to lack of access
-			Expect(err).To(HaveOccurred())
+			Expect(err).To(MatchError(newError(responses.ErrorDataNotFound, "Library %d not found or not accessible", 2)))
 			Expect(response).To(BeNil())
 		})
+
+		DescribeTable("should return an empty list when there are no artists to show",
+			func(query string, libraryIDs ...int) {
+				Expect(ds.Property().Put(ctx, consts.LastScanStartTimeKey, lastScan.Format(time.RFC3339))).To(Succeed())
+				ctx = contextWithUser(ctx, "user-id", libraryIDs...)
+				r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getIndexes"+query, nil)
+
+				response, err := api.GetIndexes(r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(response.Indexes).ToNot(BeNil())
+				Expect(response.Indexes.Index).To(BeEmpty())
+				Expect(response.Indexes.IgnoredArticles).To(Equal(conf.Server().IgnoredArticles))
+				Expect(response.Indexes.LastModified).To(Equal(lastScan.UnixMilli()))
+			},
+			Entry("empty library, no musicFolderId", "", 1),
+			Entry("empty library, valid musicFolderId", "?musicFolderId=1", 1),
+			Entry("user without libraries", ""),
+		)
 
 		It("should default to first accessible library when no musicFolderId specified", func() {
 			putArtistPerLibrary()
@@ -144,9 +167,28 @@ var _ = Describe("Browsing", func() {
 			response, err := api.GetArtists(r)
 
 			// Should return error due to lack of access
-			Expect(err).To(HaveOccurred())
+			Expect(err).To(MatchError(newError(responses.ErrorDataNotFound, "Library %d not found or not accessible", 3)))
 			Expect(response).To(BeNil())
 		})
+
+		DescribeTable("should return an empty list when there are no artists to show",
+			func(query string, libraryIDs ...int) {
+				Expect(ds.Property().Put(ctx, consts.LastScanStartTimeKey, lastScan.Format(time.RFC3339))).To(Succeed())
+				ctx = contextWithUser(ctx, "user-id", libraryIDs...)
+				r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtists"+query, nil)
+
+				response, err := api.GetArtists(r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(response.Artist).ToNot(BeNil())
+				Expect(response.Artist.Index).To(BeEmpty())
+				Expect(response.Artist.IgnoredArticles).To(Equal(conf.Server().IgnoredArticles))
+				Expect(response.Artist.LastModified).To(Equal(lastScan.UnixMilli()))
+			},
+			Entry("empty library, no musicFolderId", "", 1),
+			Entry("empty library, valid musicFolderId", "?musicFolderId=1", 1),
+			Entry("user without libraries", ""),
+		)
 
 		It("should default to first accessible library when no musicFolderId specified", func() {
 			putArtistPerLibrary()
