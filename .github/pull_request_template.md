@@ -1,3 +1,5 @@
+> **We only accept PRs for approved issues.** A maintainer must add the `planned` label to the issue and assign it to you first. A bot closes other PRs. See [how to get a change approved](https://github.com/navidrome/navidrome/blob/master/CONTRIBUTING.md#agree-on-the-change-before-implementation).
+>
 > **Before you open this PR:** read the full diff yourself and test the change. Do not submit AI output that you have not reviewed. See [Review your work before opening a PR](https://github.com/navidrome/navidrome/blob/master/CONTRIBUTING.md#review-your-work-before-opening-a-pr).
 
 ### Description
@@ -9,7 +11,7 @@
 <!-- Tool names and prompts are not required. -->
 
 ### Related Issues
-<!-- List related issues, such as "Fixes #123" or "Related to #456". When prior agreement is required, link the maintainer's agreement on the intended behavior and scope. Otherwise, explain why agreement is not needed, such as the small-change exception or a translation update. For a larger change, link the agreed design and identify this phase. -->
+<!-- Required: the approved issue, such as "Fixes #123" or "Part of #123". For a larger change, link the agreed design and identify this phase. -->
 
 ### Type of Change
 - [ ] Bug fix
