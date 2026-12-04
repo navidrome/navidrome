@@ -354,17 +354,20 @@ var _ = Describe("Configuration", func() {
 
 	})
 
-	DescribeTable("NormalizePlaylistsPattern",
+	DescribeTable("NormalizePlaylistsPattern on Windows",
 		func(input, expected string) {
+			DeferCleanup(conf.SetRuntimeInfoForTest("windows", -1))
 			Expect(conf.NormalizePlaylistsPattern(input)).To(Equal(expected))
 		},
 		Entry("forward slashes unchanged", "Playlists/navidrome", "Playlists/navidrome"),
 		Entry("backslash separators", `Playlists\navidrome`, "Playlists/navidrome"),
 		Entry("trailing backslash", `Playlists\navidrome\`, "Playlists/navidrome"),
+		Entry("doubled backslash separators", `Playlists\\navidrome\\`, "Playlists/navidrome"),
+		Entry("doubled backslash before escaped brackets", `Playlists\\[Mix\]`, `Playlists/\[Mix\]`),
+		Entry("doubled backslash before a bracket class", `Playlists\\[0-9]*`, "Playlists/[0-9]*"),
 		Entry("escaped brackets kept", `\[Mix\]`, `\[Mix\]`),
 		Entry("escaped glob then separator", `\[Mix\]\**`, `\[Mix\]/**`),
 		Entry("backslash before a wildcard", `Playlists\**`, "Playlists/**"),
-		Entry("escaped backslash kept", `a\\b`, `a\\b`),
 		Entry("separator before a bracket class", `Playlists\[0-9]*`, "Playlists/[0-9]*"),
 		Entry("escaped hyphen inside a class kept", `Playlists/[a\-z]`, `Playlists/[a\-z]`),
 		Entry("escaped bracket inside a class kept", `Playlists/[\]x]`, `Playlists/[\]x]`),
@@ -376,8 +379,23 @@ var _ = Describe("Configuration", func() {
 		Entry("current dir", ".", "."),
 	)
 
+	DescribeTable("NormalizePlaylistsPattern on other systems",
+		func(input, expected string) {
+			DeferCleanup(conf.SetRuntimeInfoForTest("linux", -1))
+			Expect(conf.NormalizePlaylistsPattern(input)).To(Equal(expected))
+		},
+		Entry("escaped wildcards", `Playlists/\*Star\*`, `Playlists/\*Star\*`),
+		Entry("escaped space", `My\ Playlists`, `My\ Playlists`),
+		Entry("escaped comma in an alternation", `{a\,b,c}`, `{a\,b,c}`),
+		Entry("escaped opening bracket only", `\[Mix]`, `\[Mix]`),
+		Entry("escaped backslash", `AC\\DC`, `AC\\DC`),
+		Entry("trailing slash dropped", "Playlists/navidrome/", "Playlists/navidrome"),
+		Entry("root pattern kept", "/", "/"),
+	)
+
 	Describe("validatePlaylistsPath", func() {
 		It("accepts a Windows path with a trailing backslash", func() {
+			DeferCleanup(conf.SetRuntimeInfoForTest("windows", -1))
 			Expect(conf.ValidatePlaylistsPath(&conf.Options{PlaylistsPath: `Playlists\navidrome\`})).To(Succeed())
 		})
 

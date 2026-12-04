@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -1163,7 +1164,10 @@ var _ = Describe("Playlists - Import", func() {
 			Expect(playlists.InPath(nsp)).To(BeTrue())
 		})
 
-		It("returns true if folder matches a backslash PlaylistsPath on any OS", func() {
+		It("returns true if folder matches a backslash PlaylistsPath on Windows", func() {
+			if runtime.GOOS != "windows" {
+				Skip("backslash is a path separator only on Windows")
+			}
 			nsp := model.Folder{
 				LibraryPath: "/music",
 				Path:        "Playlists",
@@ -1173,6 +1177,9 @@ var _ = Describe("Playlists - Import", func() {
 			Expect(playlists.InPath(nsp)).To(BeTrue())
 
 			conf.Update(func(c *conf.Options) { c.PlaylistsPath = `Playlists\navidrome\` })
+			Expect(playlists.InPath(nsp)).To(BeTrue())
+
+			conf.Update(func(c *conf.Options) { c.PlaylistsPath = `Playlists\\navidrome` })
 			Expect(playlists.InPath(nsp)).To(BeTrue())
 
 			conf.Update(func(c *conf.Options) { c.PlaylistsPath = `Playlists\**` })
@@ -1188,11 +1195,26 @@ var _ = Describe("Playlists - Import", func() {
 			conf.Update(func(c *conf.Options) { c.PlaylistsPath = `\[Mix\]` })
 			Expect(playlists.InPath(mix)).To(BeTrue())
 
-			conf.Update(func(c *conf.Options) { c.PlaylistsPath = `\[Mix\]\**` })
+			conf.Update(func(c *conf.Options) { c.PlaylistsPath = `\[Mix\]/**` })
 			Expect(playlists.InPath(mix)).To(BeTrue())
 		})
 
+		DescribeTable("keeps every backslash escape outside Windows",
+			func(name, pattern string) {
+				tests.SkipOnWindows("backslash is a path separator")
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = pattern })
+				Expect(playlists.InPath(model.Folder{LibraryPath: "/music", Path: "Playlists", Name: name})).To(BeTrue())
+			},
+			Entry("wildcards", "*Star*", `Playlists/\*Star\*`),
+			Entry("space", "My Mix", `Playlists/My\ Mix`),
+			Entry("opening bracket only", "[Mix]", `Playlists/\[Mix]`),
+			Entry("backslash in the folder name", `AC\DC`, `Playlists/AC\\DC`),
+		)
+
 		It("keeps a glob after a Windows separator", func() {
+			if runtime.GOOS != "windows" {
+				Skip("backslash is a path separator only on Windows")
+			}
 			nested := model.Folder{
 				LibraryPath: "/music",
 				Path:        "Playlists",

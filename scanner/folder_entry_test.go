@@ -440,7 +440,7 @@ var _ = Describe("folder_entry", func() {
 				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "other" })
 				outside := entry.hash()
 
-				conf.Update(func(c *conf.Options) { c.PlaylistsPath = `test\folder` })
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "test/folder" })
 				inside := entry.hash()
 
 				Expect(inside).ToNot(Equal(outside))
