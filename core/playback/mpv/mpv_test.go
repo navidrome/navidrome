@@ -2,60 +2,50 @@ package mpv
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/tests"
+	"github.com/navidrome/navidrome/tests/fakeproc"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
 var _ = Describe("MPV", func() {
 	var (
-		testScript string
-		tempDir    string
+		ctx     context.Context
+		mockMPV string
 	)
 
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
+		ctx = GinkgoT().Context()
 
 		// Reset MPV cache
 		mpvOnce = sync.Once{}
 		mpvPath = ""
 		mpvErr = nil
 
-		// Create temporary directory for test files
-		var err error
-		tempDir, err = os.MkdirTemp("", "mpv_test_*")
-		Expect(err).ToNot(HaveOccurred())
-		DeferCleanup(func() { os.RemoveAll(tempDir) })
-
-		// Create mock MPV script that outputs arguments to stdout
-		testScript = createMockMPVScript(tempDir)
+		mockMPV = fakeproc.Install(GinkgoT(), fakeproc.Behavior{EchoArgs: true})
 
 		// Configure test MPV path
-		conf.Server.MPVPath = testScript
+		conf.Update(func(c *conf.Options) { c.MPVPath = mockMPV })
 	})
 
 	Describe("createMPVCommand", func() {
 		Context("with default template", func() {
 			BeforeEach(func() {
-				conf.Server.MPVCmdTemplate = "mpv --audio-device=%d --no-audio-display --pause %f --input-ipc-server=%s"
+				conf.Update(func(c *conf.Options) {
+					c.MPVCmdTemplate = "mpv --audio-device=%d --no-audio-display --pause %f --input-ipc-server=%s"
+				})
 			})
 
 			It("creates correct command with simple paths", func() {
 				args := createMPVCommand("auto", "/music/test.mp3", "/tmp/socket")
 				Expect(args).To(Equal([]string{
-					testScript,
+					mockMPV,
 					"--audio-device=auto",
 					"--no-audio-display",
 					"--pause",
@@ -67,7 +57,7 @@ var _ = Describe("MPV", func() {
 			It("handles paths with spaces", func() {
 				args := createMPVCommand("auto", "/music/My Album/01 - Song.mp3", "/tmp/socket")
 				Expect(args).To(Equal([]string{
-					testScript,
+					mockMPV,
 					"--audio-device=auto",
 					"--no-audio-display",
 					"--pause",
@@ -80,7 +70,7 @@ var _ = Describe("MPV", func() {
 				deviceName := "coreaudio/AppleUSBAudioEngine:Cambridge Audio :Cambridge Audio USB Audio 1.0:0000:1"
 				args := createMPVCommand(deviceName, "/music/test.mp3", "/tmp/socket")
 				Expect(args).To(Equal([]string{
-					testScript,
+					mockMPV,
 					"--audio-device=" + deviceName,
 					"--no-audio-display",
 					"--pause",
@@ -93,13 +83,15 @@ var _ = Describe("MPV", func() {
 		Context("with snapcast template (issue #3619)", func() {
 			BeforeEach(func() {
 				// This is the template that fails with naive space splitting
-				conf.Server.MPVCmdTemplate = "mpv --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo --audio-samplerate=48000 --audio-format=s16 --ao=pcm --ao-pcm-file=/audio/snapcast_fifo"
+				conf.Update(func(c *conf.Options) {
+					c.MPVCmdTemplate = "mpv --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo --audio-samplerate=48000 --audio-format=s16 --ao=pcm --ao-pcm-file=/audio/snapcast_fifo"
+				})
 			})
 
 			It("creates correct command for snapcast integration", func() {
 				args := createMPVCommand("auto", "/music/test.mp3", "/tmp/socket")
 				Expect(args).To(Equal([]string{
-					testScript,
+					mockMPV,
 					"--no-audio-display",
 					"--pause",
 					"/music/test.mp3",
@@ -116,7 +108,9 @@ var _ = Describe("MPV", func() {
 		Context("with wrapper script template", func() {
 			BeforeEach(func() {
 				// Test case that would break with naive splitting due to quoted arguments
-				conf.Server.MPVCmdTemplate = `/tmp/mpv.sh --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo`
+				conf.Update(func(c *conf.Options) {
+					c.MPVCmdTemplate = `/tmp/mpv.sh --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo`
+				})
 			})
 
 			It("handles wrapper script paths", func() {
@@ -134,13 +128,15 @@ var _ = Describe("MPV", func() {
 
 		Context("with extra spaces in template", func() {
 			BeforeEach(func() {
-				conf.Server.MPVCmdTemplate = "mpv    --audio-device=%d   --no-audio-display     --pause %f --input-ipc-server=%s"
+				conf.Update(func(c *conf.Options) {
+					c.MPVCmdTemplate = "mpv    --audio-device=%d   --no-audio-display     --pause %f --input-ipc-server=%s"
+				})
 			})
 
 			It("handles extra spaces correctly", func() {
 				args := createMPVCommand("auto", "/music/test.mp3", "/tmp/socket")
 				Expect(args).To(Equal([]string{
-					testScript,
+					mockMPV,
 					"--audio-device=auto",
 					"--no-audio-display",
 					"--pause",
@@ -152,7 +148,9 @@ var _ = Describe("MPV", func() {
 		Context("with paths containing spaces in template arguments", func() {
 			BeforeEach(func() {
 				// Template with spaces in the path arguments themselves
-				conf.Server.MPVCmdTemplate = `mpv --no-audio-display --pause %f --ao-pcm-file="/audio/my folder/snapcast_fifo" --input-ipc-server=%s`
+				conf.Update(func(c *conf.Options) {
+					c.MPVCmdTemplate = `mpv --no-audio-display --pause %f --ao-pcm-file="/audio/my folder/snapcast_fifo" --input-ipc-server=%s`
+				})
 			})
 
 			It("handles spaces in quoted template argument paths", func() {
@@ -160,7 +158,7 @@ var _ = Describe("MPV", func() {
 				// This test reveals the limitation of strings.Fields() - it will split on all spaces
 				// Expected behavior would be to keep the path as one argument
 				Expect(args).To(Equal([]string{
-					testScript,
+					mockMPV,
 					"--no-audio-display",
 					"--pause",
 					"/music/test.mp3",
@@ -173,7 +171,9 @@ var _ = Describe("MPV", func() {
 		Context("with malformed template", func() {
 			BeforeEach(func() {
 				// Template with unmatched quotes that will cause shell parsing to fail
-				conf.Server.MPVCmdTemplate = `mpv --no-audio-display --pause %f --input-ipc-server=%s --ao-pcm-file="/unclosed/quote`
+				conf.Update(func(c *conf.Options) {
+					c.MPVCmdTemplate = `mpv --no-audio-display --pause %f --input-ipc-server=%s --ao-pcm-file="/unclosed/quote`
+				})
 			})
 
 			It("returns nil when shell parsing fails", func() {
@@ -184,7 +184,7 @@ var _ = Describe("MPV", func() {
 
 		Context("with empty template", func() {
 			BeforeEach(func() {
-				conf.Server.MPVCmdTemplate = ""
+				conf.Update(func(c *conf.Options) { c.MPVCmdTemplate = "" })
 			})
 
 			It("returns empty slice for empty template", func() {
@@ -196,12 +196,13 @@ var _ = Describe("MPV", func() {
 
 	Describe("start", func() {
 		BeforeEach(func() {
-			conf.Server.MPVCmdTemplate = "mpv --audio-device=%d --no-audio-display --pause %f --input-ipc-server=%s"
+			conf.Update(func(c *conf.Options) {
+				c.MPVCmdTemplate = "mpv --audio-device=%d --no-audio-display --pause %f --input-ipc-server=%s"
+			})
 		})
 
 		It("executes MPV command and captures arguments correctly", func() {
-			tests.SkipOnWindows("mpv binary not available in CI (#TBD-mpv-windows)")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
 
 			deviceName := "auto"
@@ -219,7 +220,7 @@ var _ = Describe("MPV", func() {
 			// Parse the captured arguments
 			lines := strings.Split(strings.TrimSpace(string(output)), "\n")
 			Expect(lines).To(HaveLen(6))
-			Expect(lines[0]).To(Equal(testScript))
+			Expect(lines[0]).To(Equal(mockMPV))
 			Expect(lines[1]).To(Equal("--audio-device=auto"))
 			Expect(lines[2]).To(Equal("--no-audio-display"))
 			Expect(lines[3]).To(Equal("--pause"))
@@ -228,8 +229,7 @@ var _ = Describe("MPV", func() {
 		})
 
 		It("handles file paths with spaces", func() {
-			tests.SkipOnWindows("mpv binary not available in CI (#TBD-mpv-windows)")
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
 
 			deviceName := "auto"
@@ -252,12 +252,13 @@ var _ = Describe("MPV", func() {
 
 		Context("with complex snapcast configuration", func() {
 			BeforeEach(func() {
-				conf.Server.MPVCmdTemplate = "mpv --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo --audio-samplerate=48000 --audio-format=s16 --ao=pcm --ao-pcm-file=/audio/snapcast_fifo"
+				conf.Update(func(c *conf.Options) {
+					c.MPVCmdTemplate = "mpv --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo --audio-samplerate=48000 --audio-format=s16 --ao=pcm --ao-pcm-file=/audio/snapcast_fifo"
+				})
 			})
 
 			It("passes all snapcast arguments correctly", func() {
-				tests.SkipOnWindows("mpv binary not available in CI (#TBD-mpv-windows)")
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
 
 				deviceName := "auto"
@@ -290,7 +291,7 @@ var _ = Describe("MPV", func() {
 
 		Context("with nil args", func() {
 			It("returns error when args is nil", func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+				ctx, cancel := context.WithTimeout(ctx, 1*time.Second)
 				defer cancel()
 
 				_, err := start(ctx, nil)
@@ -299,7 +300,7 @@ var _ = Describe("MPV", func() {
 			})
 
 			It("returns error when args is empty", func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+				ctx, cancel := context.WithTimeout(ctx, 1*time.Second)
 				defer cancel()
 
 				_, err := start(ctx, []string{})
@@ -318,10 +319,42 @@ var _ = Describe("MPV", func() {
 		})
 
 		It("finds the configured MPV path", func() {
-			conf.Server.MPVPath = testScript
+			conf.Update(func(c *conf.Options) { c.MPVPath = mockMPV })
 			path, err := mpvCommand()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(path).To(Equal(testScript))
+			Expect(path).To(Equal(mockMPV))
+		})
+	})
+
+	Describe("Version", func() {
+		BeforeEach(func() {
+			mpvOnce = sync.Once{}
+			mpvPath = ""
+			mpvErr = nil
+		})
+
+		It("returns the version token from mpv --version", func() {
+			fake := fakeproc.Install(GinkgoT(), fakeproc.Behavior{
+				Stdout: "mpv v0.38.0-525-g1a2b3c Copyright © 2000-2024 mpv/MPlayer/mplayer2 projects\n built on Jan  1 2024\n",
+			})
+			conf.Update(func(c *conf.Options) { c.MPVPath = fake })
+
+			Expect(IsAvailable()).To(BeTrue())
+			Expect(Version(ctx)).To(Equal("v0.38.0-525-g1a2b3c"))
+		})
+
+		It("returns empty when mpv fails", func() {
+			fake := fakeproc.Install(GinkgoT(), fakeproc.Behavior{Stdout: "mpv 0.38.0\n", ExitCode: 1})
+			conf.Update(func(c *conf.Options) { c.MPVPath = fake })
+
+			Expect(Version(ctx)).To(BeEmpty())
+		})
+
+		It("is not available when the binary does not exist", func() {
+			conf.Update(func(c *conf.Options) { c.MPVPath = "/nonexistent/mpv" })
+
+			Expect(IsAvailable()).To(BeFalse())
+			Expect(Version(ctx)).To(BeEmpty())
 		})
 	})
 
@@ -329,8 +362,7 @@ var _ = Describe("MPV", func() {
 		var testMediaFile model.MediaFile
 
 		BeforeEach(func() {
-			DeferCleanup(configtest.SetupConfig())
-			conf.Server.MPVPath = testScript
+			conf.Update(func(c *conf.Options) { c.MPVPath = mockMPV })
 
 			// Create a test media file
 			testMediaFile = model.MediaFile{
@@ -342,11 +374,13 @@ var _ = Describe("MPV", func() {
 		Context("with malformed template", func() {
 			BeforeEach(func() {
 				// Template with unmatched quotes that will cause shell parsing to fail
-				conf.Server.MPVCmdTemplate = `mpv --no-audio-display --pause %f --input-ipc-server=%s --ao-pcm-file="/unclosed/quote`
+				conf.Update(func(c *conf.Options) {
+					c.MPVCmdTemplate = `mpv --no-audio-display --pause %f --input-ipc-server=%s --ao-pcm-file="/unclosed/quote`
+				})
 			})
 
 			It("returns error when createMPVCommand fails", func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+				ctx, cancel := context.WithTimeout(ctx, 1*time.Second)
 				defer cancel()
 
 				playbackDone := make(chan bool, 1)
@@ -357,38 +391,3 @@ var _ = Describe("MPV", func() {
 		})
 	})
 })
-
-// createMockMPVScript creates a mock script that outputs arguments to stdout
-func createMockMPVScript(tempDir string) string {
-	var scriptContent string
-	var scriptExt string
-
-	if runtime.GOOS == "windows" {
-		scriptExt = ".bat"
-		scriptContent = `@echo off
-echo %0
-:loop
-if "%~1"=="" goto end
-echo %~1
-shift
-goto loop
-:end
-`
-	} else {
-		scriptExt = ".sh"
-		scriptContent = `#!/bin/sh
-echo "$0"
-for arg in "$@"; do
-    echo "$arg"
-done
-`
-	}
-
-	scriptPath := filepath.Join(tempDir, "mock_mpv"+scriptExt)
-	err := os.WriteFile(scriptPath, []byte(scriptContent), 0755) // nolint:gosec
-	if err != nil {
-		panic(fmt.Sprintf("Failed to create mock script: %v", err))
-	}
-
-	return scriptPath
-}

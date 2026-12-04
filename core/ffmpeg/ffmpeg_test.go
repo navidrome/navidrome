@@ -1,7 +1,9 @@
 package ffmpeg
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/tests/fakeproc"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -25,12 +28,14 @@ func TestFFmpeg(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)
 	appPath, _ := filepath.Abs(filepath.Join(filepath.Dir(file), "..", ".."))
 	confPath := filepath.Join(appPath, "tests", "navidrome-test.toml")
-	_ = os.Chdir(appPath)
+	t.Chdir(appPath)
 	conf.LoadFromFile(confPath)
 	log.SetLevel(log.LevelFatal)
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "FFmpeg Suite")
 }
+
+func TestMain(m *testing.M) { fakeproc.Main(m) }
 
 var _ = Describe("ffmpeg", func() {
 	BeforeEach(func() {
@@ -570,11 +575,7 @@ var _ = Describe("ffmpeg", func() {
 
 	Describe("probeClientReason", func() {
 		It("strips the file path from ffprobe stderr", func() {
-			if runtime.GOOS == "windows" {
-				Skip("uses /bin/sh")
-			}
-			_, err := exec.Command("/bin/sh", "-c", "echo '/music/foo.flac: Invalid data found' >&2; exit 1").Output()
-			Expect(err).To(HaveOccurred())
+			err := &exec.ExitError{Stderr: []byte("/music/foo.flac: Invalid data found\n")}
 			Expect(probeClientReason(err, "/music/foo.flac")).To(Equal("the file: Invalid data found"))
 		})
 
@@ -586,11 +587,7 @@ var _ = Describe("ffmpeg", func() {
 
 	Describe("probeDetail", func() {
 		It("surfaces ffprobe stderr for logging", func() {
-			if runtime.GOOS == "windows" {
-				Skip("uses /bin/sh")
-			}
-			_, err := exec.Command("/bin/sh", "-c", "echo 'boom detail' >&2; exit 1").Output()
-			Expect(err).To(HaveOccurred())
+			err := &exec.ExitError{Stderr: []byte("boom detail\n")}
 			Expect(probeDetail(err)).To(Equal("boom detail"))
 		})
 	})
@@ -712,21 +709,31 @@ var _ = Describe("ffmpeg", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(readTotalSamples(out)).To(Equal(uint64(2 * 44100)))
 			})
+
+			It("inserts an Info frame on a piped mp3 transcode", func() {
+				stream, err := ff.Transcode(GinkgoT().Context(), TranscodeOptions{
+					Command:  "ffmpeg -i %s -map 0:a:0 -v 0 -b:a 128k -f mp3 -",
+					Format:   "mp3",
+					FilePath: "tests/fixtures/test.flac",
+					Duration: 1, // the fixture is exactly 1s at 44100Hz
+				})
+				Expect(err).ToNot(HaveOccurred())
+				defer stream.Close()
+
+				out, err := io.ReadAll(stream)
+				Expect(err).ToNot(HaveOccurred())
+				at := bytes.Index(out, []byte("Info"))
+				Expect(at).To(BeNumerically(">", 0))
+				Expect(binary.BigEndian.Uint32(out[at+8:])).To(Equal(uint32(38)))
+			})
 		})
 
 		Context("stderr capture", func() {
-			BeforeEach(func() {
-				if runtime.GOOS == "windows" {
-					Skip("stderr capture tests use /bin/sh, skipping on Windows")
-				}
-			})
-
 			It("should include stderr in error when process fails", func() {
 				ff := &ffmpeg{}
 				ctx := GinkgoT().Context()
 
-				// Directly call start() with a bash command that writes to stderr and fails
-				args := []string{"/bin/sh", "-c", "echo 'codec not found: libopus' >&2; exit 1"}
+				args := []string{fakeproc.Install(GinkgoT(), fakeproc.Behavior{Stderr: "codec not found: libopus\n", ExitCode: 1})}
 				stream, err := ff.start(ctx, args)
 				Expect(err).ToNot(HaveOccurred())
 				defer stream.Close()
@@ -741,8 +748,7 @@ var _ = Describe("ffmpeg", func() {
 				ff := &ffmpeg{}
 				ctx := GinkgoT().Context()
 
-				// Command that writes to stderr but exits successfully
-				args := []string{"/bin/sh", "-c", "echo 'warning: something' >&2; printf 'output'"}
+				args := []string{fakeproc.Install(GinkgoT(), fakeproc.Behavior{Stdout: "output", Stderr: "warning: something\n"})}
 				stream, err := ff.start(ctx, args)
 				Expect(err).ToNot(HaveOccurred())
 				defer stream.Close()
@@ -755,29 +761,15 @@ var _ = Describe("ffmpeg", func() {
 		})
 
 		Context("with mock process behavior", func() {
-			var longRunningCmd string
-			BeforeEach(func() {
-				// Use a long-running command for testing cancellation
-				switch runtime.GOOS {
-				case "windows":
-					// Use PowerShell's Start-Sleep
-					ffmpegPath = "powershell"
-					longRunningCmd = "powershell -Command Start-Sleep -Seconds 10"
-				default:
-					// Use sleep on Unix-like systems
-					ffmpegPath = "sleep"
-					longRunningCmd = "sleep 10"
-				}
-			})
-
 			It("should terminate the underlying process when context is cancelled", func() {
+				ffmpegPath = fakeproc.Install(GinkgoT(), fakeproc.Behavior{Sleep: 10 * time.Second})
 				ff := New()
 				ctx, cancel := context.WithTimeout(GinkgoT().Context(), 5*time.Second)
 				defer cancel()
 
 				// Start a process that will run for a while
 				stream, err := ff.Transcode(ctx, TranscodeOptions{
-					Command:  longRunningCmd,
+					Command:  "ffmpeg -i %s -f mp3 -",
 					FilePath: "tests/fixtures/test.mp3",
 				})
 				Expect(err).ToNot(HaveOccurred())
@@ -833,23 +825,12 @@ var _ = Describe("ffmpeg", func() {
 	})
 
 	Describe("ConvertAnimatedImage", func() {
-		// Point ffmpegCmd at a stand-in binary that produces empty `-encoders`
-		// output so hasAnimatedWebPEncoder returns false. /usr/bin/true is
-		// portable across POSIX systems.
 		It("returns ErrAnimatedWebPUnsupported when the binary lacks libwebp_anim", func() {
-			truePath, err := exec.LookPath("true")
-			if err != nil {
-				Skip("true(1) not available")
-			}
-			origPath, origErr := ffmpegPath, ffmpegErr
-			ffmpegPath = truePath
-			ffmpegErr = nil
-			defer func() {
-				ffmpegPath, ffmpegErr = origPath, origErr
-			}()
+			// Empty `-encoders` output, so the encoder probe finds no libwebp_anim
+			ffmpegPath = fakeproc.Install(GinkgoT(), fakeproc.Behavior{})
 
 			ff := &ffmpeg{}
-			_, err = ff.ConvertAnimatedImage(GinkgoT().Context(), strings.NewReader("x"), 100, 75)
+			_, err := ff.ConvertAnimatedImage(GinkgoT().Context(), strings.NewReader("x"), 100, 75)
 			Expect(err).To(MatchError(ErrAnimatedWebPUnsupported))
 		})
 	})

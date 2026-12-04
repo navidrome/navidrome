@@ -50,11 +50,11 @@ func prettyMarshal(v any) ([]byte, error) {
 	out := v.([]core.InspectOutput)
 	var res strings.Builder
 	for i := range out {
-		res.WriteString(fmt.Sprintf("====================\nFile: %s\n\n", out[i].File))
+		fmt.Fprintf(&res, "====================\nFile: %s\n\n", out[i].File)
 		t, _ := toml.Marshal(out[i].RawTags)
-		res.WriteString(fmt.Sprintf("Raw tags:\n%s\n\n", t))
+		fmt.Fprintf(&res, "Raw tags:\n%s\n\n", t)
 		t, _ = toml.Marshal(out[i].MappedTags)
-		res.WriteString(fmt.Sprintf("Mapped tags:\n%s\n\n", t))
+		fmt.Fprintf(&res, "Mapped tags:\n%s\n\n", t)
 	}
 	return []byte(res.String()), nil
 }
@@ -76,7 +76,7 @@ func runInspector(ctx context.Context, args []string) {
 		if !ok && len(libs) > 0 {
 			log.Warn("File is not in any library, using the global PID config", "file", filePath)
 		}
-		output, err := core.Inspect(filePath, lib, "")
+		output, err := core.Inspect(ctx, filePath, lib, "")
 		if err != nil {
 			log.Warn("Unable to process file", "file", filePath, "error", err)
 			continue

@@ -49,15 +49,16 @@ type lastfmAgent struct {
 	getInfoMutex sync.Mutex
 }
 
+func lastFMEnabled() bool {
+	return conf.Server().LastFM.Enabled && conf.Server().LastFM.ApiKey != "" && conf.Server().LastFM.Secret != ""
+}
+
 func lastFMConstructor(ds model.DataStore) *lastfmAgent {
-	if !conf.Server.LastFM.Enabled || conf.Server.LastFM.ApiKey == "" || conf.Server.LastFM.Secret == "" {
-		return nil
-	}
 	l := &lastfmAgent{
 		ds:          ds,
-		languages:   conf.Server.LastFM.Languages,
-		apiKey:      conf.Server.LastFM.ApiKey,
-		secret:      conf.Server.LastFM.Secret,
+		languages:   conf.Server().LastFM.Languages,
+		apiKey:      conf.Server().LastFM.ApiKey,
+		secret:      conf.Server().LastFM.Secret,
 		sessionKeys: &agents.SessionKeys{DataStore: ds, KeyName: sessionKeyProperty},
 	}
 	hc := httpclient.New(consts.DefaultHttpClientTimeOut)
@@ -242,8 +243,8 @@ var (
 	artistOpenGraphQuery = cascadia.MustCompile(`html > head > meta[property="og:image"]`)
 	artistIgnoredImage   = "2a96cbd8b46e442fc41c2b86b821562f" // Last.fm artist placeholder image name
 
-	// Not a RetryLaterError on purpose: parking the agent would also stall its API-backed
-	// methods, which the page block does not affect.
+	// errNoArtistPage is not a RetryLaterError on purpose: parking the agent would also stall its
+	// API-backed methods, which the page block does not affect.
 	errNoArtistPage = errors.New("no artist image in Last.fm page")
 )
 
@@ -354,7 +355,7 @@ func (l *lastfmAgent) callTrackGetSimilar(ctx context.Context, name, artist stri
 }
 
 func (l *lastfmAgent) getArtistForScrobble(track *model.MediaFile, role model.Role, displayName string) string {
-	if conf.Server.LastFM.ScrobbleFirstArtistOnly && len(track.Participants[role]) > 0 {
+	if conf.Server().LastFM.ScrobbleFirstArtistOnly && len(track.Participants[role]) > 0 {
 		return track.Participants[role][0].Name
 	}
 	return displayName
@@ -376,10 +377,31 @@ func (l *lastfmAgent) NowPlaying(ctx context.Context, userId string, track *mode
 		albumArtist: l.getArtistForScrobble(track, model.RoleAlbumArtist, track.AlbumArtist),
 	})
 	if err != nil {
-		log.Warn(ctx, "Last.fm client.updateNowPlaying returned error", "track", track.Title, err)
+		log.Debug(ctx, "Last.fm client.updateNowPlaying returned error", "track", track.Title, err)
+		l.dropSessionKeyIfInvalid(ctx, userId, sk, err)
 		return errors.Join(err, scrobbler.ErrUnrecoverable)
 	}
 	return nil
+}
+
+// dropSessionKeyIfInvalid discards a session key Last.fm rejected, so the account shows as unlinked
+// and the user is prompted to re-authenticate instead of scrobbles failing silently.
+func (l *lastfmAgent) dropSessionKeyIfInvalid(ctx context.Context, userId, rejectedKey string, err error) {
+	if lfErr, ok := errors.AsType[*lastFMError](err); !ok || lfErr.Code != errorInvalidSessionKey {
+		return
+	}
+	log.Warn(ctx, "Last.fm session key was rejected, unlinking account", "userId", userId, err)
+	// IMMEDIATE takes the write lock first, so a re-link can't save a new key between the check and the delete.
+	delErr := l.ds.WithTxImmediate(func(tx model.DataStore) error {
+		current, err := tx.UserProps().DefaultGet(ctx, userId, sessionKeyProperty, "")
+		if err != nil || current != rejectedKey {
+			return err
+		}
+		return tx.UserProps().Delete(ctx, userId, sessionKeyProperty)
+	})
+	if delErr != nil {
+		log.Error(ctx, "Could not delete rejected Last.fm session key", "userId", userId, delErr)
+	}
 }
 
 func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.Scrobble) error {
@@ -388,10 +410,11 @@ func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.S
 		return errors.Join(err, scrobbler.ErrNotAuthorized)
 	}
 
-	if s.Duration <= 30 {
+	if s.Duration <= float32(conf.Server().LastFM.MinScrobbleDuration.Seconds()) {
 		log.Debug(ctx, "Skipping Last.fm scrobble for short song", "track", s.Title, "duration", s.Duration)
 		return nil
 	}
+
 	err = l.client.scrobble(ctx, sk, ScrobbleInfo{
 		artist:      l.getArtistForScrobble(&s.MediaFile, model.RoleArtist, s.Artist),
 		track:       s.Title,
@@ -415,6 +438,7 @@ func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.S
 	if lfErr.Code == 11 || lfErr.Code == 16 || errors.Is(err, scrobbler.ErrRetryLater) {
 		return errors.Join(err, scrobbler.ErrRetryLater)
 	}
+	l.dropSessionKeyIfInvalid(ctx, userId, sk, err)
 	return errors.Join(err, scrobbler.ErrUnrecoverable)
 }
 
@@ -430,22 +454,16 @@ func (l *lastfmAgent) PlaybackReport(context.Context, scrobbler.PlaybackSession)
 func init() {
 	conf.AddHook(func() {
 		agents.Register(lastFMAgentName, func(ds model.DataStore) agents.Interface {
-			// This is a workaround for the fact that a (Interface)(nil) is not the same as a (*lastfmAgent)(nil)
-			// See https://go.dev/doc/faq#nil_error
-			a := lastFMConstructor(ds)
-			if a != nil {
-				return a
+			if !lastFMEnabled() {
+				return nil
 			}
-			return nil
+			return lastFMConstructor(ds)
 		})
 		scrobbler.Register(lastFMAgentName, func(ds model.DataStore) scrobbler.Scrobbler {
-			// Same as above - this is a workaround for the fact that a (Scrobbler)(nil) is not the same as a (*lastfmAgent)(nil)
-			// See https://go.dev/doc/faq#nil_error
-			a := lastFMConstructor(ds)
-			if a != nil {
-				return a
+			if !lastFMEnabled() {
+				return nil
 			}
-			return nil
+			return lastFMConstructor(ds)
 		})
 	})
 }

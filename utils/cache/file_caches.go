@@ -221,6 +221,14 @@ type CachedStream struct {
 	Cached bool
 }
 
+// Size returns the length of a fully written cache hit, or -1 when the length is not known yet.
+func (s *CachedStream) Size() int64 {
+	if sr, ok := s.Reader.(*io.SectionReader); ok {
+		return sr.Size()
+	}
+	return -1
+}
+
 func (s *CachedStream) Close() error {
 	if s.Closer != nil {
 		return s.Closer.Close()
@@ -292,13 +300,13 @@ func newFSCache(name, cacheSize, cacheFolder string, maxItems int) (fscache.Cach
 		size = consts.DefaultCacheSize
 	}
 	if size == 0 {
-		log.Warn(fmt.Sprintf("%s cache disabled", name))
+		log.Warn(name + " cache disabled")
 		return nil, nil, nil
 	}
 
 	lru := NewFileHaunter(name, maxItems, size, consts.DefaultCacheCleanUpInterval)
 	h := fscache.NewLRUHaunterStrategy(lru)
-	cacheFolder = filepath.Join(conf.Server.CacheFolder.MustPath(), cacheFolder)
+	cacheFolder = filepath.Join(conf.Server().CacheFolder.MustPath(), cacheFolder)
 
 	var fs *spreadFS
 	log.Info(fmt.Sprintf("Creating %s cache", name), "path", cacheFolder, "maxSize", humanize.Bytes(size))

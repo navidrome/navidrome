@@ -110,6 +110,19 @@ func (j jailedFS) Utimens(path string, atim, mtim int64) experimentalsys.Errno {
 	return j.fs.Utimens(path, atim, mtim)
 }
 
+// readOnlyFS also refuses the open flags that change a file opened only for
+// reading, which sysfs.ReadFS lets through.
+type readOnlyFS struct {
+	*sysfs.ReadFS
+}
+
+func (r readOnlyFS) OpenFile(path string, flag experimentalsys.Oflag, perm fs.FileMode) (experimentalsys.File, experimentalsys.Errno) {
+	if flag&(experimentalsys.O_CREAT|experimentalsys.O_TRUNC) != 0 {
+		return nil, experimentalsys.EROFS
+	}
+	return r.ReadFS.OpenFile(path, flag, perm)
+}
+
 // mount is a host directory exposed to a plugin at guestPath.
 type mount struct {
 	hostPath  string
@@ -118,24 +131,19 @@ type mount struct {
 }
 
 // buildMounts lists the libraries the plugin may reach through the filesystem.
-func buildMounts(ctx context.Context, libraries model.Libraries, allowedLibraryIDs []int, allLibraries, allowWriteAccess bool) []mount {
-	allowedLibrarySet := make(map[int]struct{}, len(allowedLibraryIDs))
-	for _, id := range allowedLibraryIDs {
-		allowedLibrarySet[id] = struct{}{}
-	}
+func buildMounts(ctx context.Context, libraries model.Libraries, access libraryAccess, allowWriteAccess bool) []mount {
 	var mounts []mount
 	for _, lib := range libraries {
-		_, allowed := allowedLibrarySet[lib.ID]
-		if allLibraries || allowed {
+		if access.contains(lib.ID) {
 			m := mount{hostPath: lib.Path, guestPath: toPluginMountPoint(int32(lib.ID)), readOnly: !allowWriteAccess}
 			mounts = append(mounts, m)
 			log.Trace(ctx, "Added library to plugin mounts", "libraryID", lib.ID, "mountPoint", m.guestPath, "readOnly", m.readOnly, "hostPath", m.hostPath)
 		}
 	}
 	if allowWriteAccess {
-		log.Info(ctx, "Granting read-write filesystem access to libraries", "libraryCount", len(mounts), "allLibraries", allLibraries)
+		log.Info(ctx, "Granting read-write filesystem access to libraries", "libraryCount", len(mounts), "allLibraries", access.allLibraries)
 	} else {
-		log.Debug(ctx, "Granting read-only filesystem access to libraries", "libraryCount", len(mounts), "allLibraries", allLibraries)
+		log.Debug(ctx, "Granting read-only filesystem access to libraries", "libraryCount", len(mounts), "allLibraries", access.allLibraries)
 	}
 	return mounts
 }
@@ -149,7 +157,7 @@ func buildFSConfig(mounts []mount) wazero.FSConfig {
 	for _, m := range mounts {
 		var mounted experimentalsys.FS = jailedFS{fs: sysfs.DirFS(m.hostPath)}
 		if m.readOnly {
-			mounted = &sysfs.ReadFS{FS: mounted}
+			mounted = readOnlyFS{&sysfs.ReadFS{FS: mounted}}
 		}
 		cfg = cfg.(sysfs.FSConfig).WithSysFSMount(mounted, m.guestPath)
 	}

@@ -2,19 +2,21 @@ package persistence
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
+	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 var _ = Describe("PlaylistRepository - Smart Playlists", func() {
@@ -23,8 +25,21 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlaylistRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).Playlist()
 	})
+
+	trackIDsOf := func(rules *criteria.Criteria, id ...string) []string {
+		newPls := model.Playlist{Name: "Track IDs", OwnerID: "userid", Rules: rules}
+		if len(id) > 0 {
+			newPls.ID = id[0]
+		}
+		Expect(repo.Put(ctx, &newPls)).To(Succeed())
+		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
+
+		pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
+		Expect(err).ToNot(HaveOccurred())
+		return slice.Map(pls.Tracks, func(t model.PlaylistTrack) string { return t.MediaFileID })
+	}
 
 	Context("Smart Playlists", func() {
 		var rules *criteria.Criteria
@@ -44,6 +59,13 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				savedPls, err := repo.Get(ctx, newPls.ID)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(savedPls.Rules).To(Equal(rules))
+			})
+
+			It("refreshes a playlist whose id contains a quote", func() {
+				rules := &criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "a"}}}
+				want := trackIDsOf(rules)
+				Expect(want).ToNot(BeEmpty())
+				Expect(trackIDsOf(rules, "o'pls")).To(Equal(want))
 			})
 		})
 
@@ -113,13 +135,10 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		})
 
 		Context("child smart playlists", func() {
-			BeforeEach(func() {
-				DeferCleanup(configtest.SetupConfig())
-			})
 
 			When("refresh delay has expired", func() {
 				It("should refresh tracks for smart playlist referenced in parent smart playlist criteria", func() {
-					conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+					conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 
 					childRules := &criteria.Criteria{
 						Expression: criteria.All{
@@ -177,7 +196,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			})
 
 			It("does not recurse forever when two smart playlists reference each other", func() {
-				conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+				conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 
 				plsA := model.Playlist{Name: "Cycle A", OwnerID: "userid", Public: true, Rules: &criteria.Criteria{
 					Expression: criteria.All{criteria.Contains{"title": "Day"}},
@@ -199,7 +218,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			})
 
 			It("does not treat an empty path as a reference to every playlist without a path", func() {
-				conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+				conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 
 				bystander := model.Playlist{Name: "Bystander", OwnerID: "userid", Public: true, Rules: &criteria.Criteria{
 					Expression: criteria.All{criteria.Contains{"title": "Day"}},
@@ -222,7 +241,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			})
 
 			It("matches a child path stored in a different Unicode normalization form", func() {
-				conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+				conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 
 				child := model.Playlist{Name: "NFD Child", OwnerID: "userid", Public: true, Path: filepath.FromSlash("/mu\u0301sica/child.nsp"), Rules: &criteria.Criteria{
 					Expression: criteria.All{criteria.Contains{"title": "Day"}},
@@ -244,7 +263,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 			When("refresh delay has not expired", func() {
 				It("should NOT refresh tracks for smart playlist referenced in parent smart playlist criteria", func() {
-					conf.Server.SmartPlaylistRefreshDelay = 1 * time.Hour
+					conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = 1 * time.Hour })
 					childEvaluatedAt := time.Now().Add(-30 * time.Minute)
 
 					childRules := &criteria.Criteria{
@@ -285,12 +304,9 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			})
 
 			Context("per-playlist refreshDelay", func() {
-				BeforeEach(func() {
-					DeferCleanup(configtest.SetupConfig())
-				})
 
 				It("does NOT refresh when the per-playlist delay has not elapsed, even if global has", func() {
-					conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+					conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 					evaluatedAt := time.Now().Add(-1 * time.Hour)
 
 					rules := &criteria.Criteria{
@@ -309,7 +325,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				})
 
 				It("refreshes when the per-playlist delay has elapsed, even if global has not", func() {
-					conf.Server.SmartPlaylistRefreshDelay = 1 * time.Hour
+					conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = 1 * time.Hour })
 					evaluatedAt := time.Now().Add(-10 * time.Minute)
 
 					rules := &criteria.Criteria{
@@ -335,7 +351,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 		AfterEach(func() {
 			if testPlaylistID != "" {
-				Expect(repo.Delete(ctx, testPlaylistID)).To(BeNil())
+				Expect(repo.Delete(ctx, testPlaylistID)).To(Succeed())
 				testPlaylistID = ""
 			}
 		})
@@ -385,7 +401,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			Expect(repo.Put(ctx, &newPls)).To(Succeed())
 			testPlaylistID = newPls.ID
 
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -408,7 +424,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			Expect(repo.Put(ctx, &newPls)).To(Succeed())
 			testPlaylistID = newPls.ID
 
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -433,7 +449,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			Expect(repo.Put(ctx, &newPls)).To(Succeed())
 			testPlaylistID = newPls.ID
 
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -455,7 +471,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			Expect(repo.Put(ctx, &newPls)).To(Succeed())
 			testPlaylistID = newPls.ID
 
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -475,7 +491,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			Expect(repo.Put(ctx, &newPls)).To(Succeed())
 			testPlaylistID = newPls.ID
 
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -484,7 +500,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				trackIDs[i] = t.MediaFileID
 			}
 			Expect(trackIDs).To(ContainElement("1002"))
-			Expect(len(pls.Tracks)).To(BeNumerically(">=", 1))
+			Expect(pls.Tracks).ToNot(BeEmpty())
 		})
 
 		It("returns same results for string and bool loved values (issue #4826)", func() {
@@ -510,7 +526,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			Expect(repo.Put(ctx, &stringPls)).To(Succeed())
 			testPlaylistID = stringPls.ID
 
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 			boolResult, err := repo.GetWithTracks(ctx, boolPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 			stringResult, err := repo.GetWithTracks(ctx, stringPls.ID, true, false)
@@ -530,19 +546,8 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 	Describe("Smart Playlists with Album Aggregate Criteria", func() {
 		BeforeEach(func() {
-			DeferCleanup(configtest.SetupConfig())
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
 		})
-
-		trackIDsOf := func(rules *criteria.Criteria) []string {
-			newPls := model.Playlist{Name: "Album Aggregates", OwnerID: "userid", Rules: rules}
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
-
-			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
-			Expect(err).ToNot(HaveOccurred())
-			return slice.Map(pls.Tracks, func(t model.PlaylistTrack) string { return t.MediaFileID })
-		}
 
 		It("filters on albumSongCount", func() {
 			// albumMultiDisc (ID "104") is the only fixture album with SongCount > 3
@@ -562,6 +567,59 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		})
 	})
 
+	Describe("Smart Playlists with AlbumPlayCountMode", func() {
+		var albumRepo *albumRepository
+		var mfRepo model.MediaFileRepository
+		var albumID string
+		var songIDs []string
+
+		BeforeEach(func() {
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
+			albumRepo = newSQLStore(testDB()).Album().(*albumRepository)
+			mfRepo = newSQLStore(testDB()).MediaFile()
+
+			// Four plays over four songs normalize to 1 while the stored album play count is 4, so
+			// a filter on the normalized value can only match through the normalization.
+			albumID = id.NewRandom()
+			Expect(albumRepo.Put(ctx, &model.Album{ID: albumID, LibraryID: 1, Name: "Normalized Album", SongCount: 4})).To(Succeed())
+			songIDs = nil
+			for i := range 4 {
+				path := fmt.Sprintf("test/normalized/track%d.mp3", i)
+				song := mf(model.MediaFile{ID: id.NewRandom(), Title: fmt.Sprintf("Normalized %d", i), AlbumID: albumID, Album: "Normalized Album", ArtistID: "1", Artist: "Test Artist", Path: path})
+				Expect(mfRepo.Put(ctx, &song)).To(Succeed())
+				songIDs = append(songIDs, song.ID)
+			}
+			DeferCleanup(func() {
+				for _, songID := range songIDs {
+					_ = mfRepo.Delete(ctx, songID)
+				}
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": albumID}))
+			})
+			for range 4 {
+				Expect(albumRepo.IncPlayCount(ctx, albumID, time.Now())).To(Succeed())
+			}
+		})
+
+		// Rules loaded from JSON keep numbers that were quoted as strings, so the quoted entries
+		// check that the threshold still compares as a number.
+		DescribeTable("filters on albumPlayCount",
+			func(mode string, cond criteria.Expression, matches bool) {
+				conf.Update(func(c *conf.Options) { c.AlbumPlayCountMode = mode })
+				rules := &criteria.Criteria{Expression: criteria.All{criteria.Is{"album": "Normalized Album"}, cond}}
+				if matches {
+					Expect(trackIDsOf(rules)).To(ConsistOf(songIDs))
+				} else {
+					Expect(trackIDsOf(rules)).To(BeEmpty())
+				}
+			},
+			Entry("normalized: matches the normalized count", consts.AlbumPlayCountModeNormalized, criteria.Is{"albumPlayCount": 1}, true),
+			Entry("normalized: quoted > threshold", consts.AlbumPlayCountModeNormalized, criteria.Gt{"albumPlayCount": "0"}, true),
+			Entry("normalized: quoted = threshold", consts.AlbumPlayCountModeNormalized, criteria.Is{"albumPlayCount": "1"}, true),
+			Entry("absolute: matches the stored count", consts.AlbumPlayCountModeAbsolute, criteria.Is{"albumPlayCount": 4}, true),
+			Entry("absolute: ignores the normalized count", consts.AlbumPlayCountModeAbsolute, criteria.Is{"albumPlayCount": 1}, false),
+		)
+	})
+
 	Describe("Smart Playlists with Tag Criteria", func() {
 		var mfRepo model.MediaFileRepository
 		var testPlaylistID string
@@ -570,7 +628,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		BeforeEach(func() {
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			mfRepo = NewMediaFileRepository(GetDBXBuilder())
+			mfRepo = newSQLStore(testDB()).MediaFile()
 
 			// Register 'grouping' as a valid tag for smart playlists
 			criteria.AddTagNames([]string{"grouping"})
@@ -616,8 +674,8 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				testPlaylistID = ""
 			}
 			// Clean up test media files
-			_, _ = GetDBXBuilder().Delete("media_file", dbx.HashExp{"id": "test-grouping-1"}).Execute()
-			_, _ = GetDBXBuilder().Delete("media_file", dbx.HashExp{"id": "test-grouping-2"}).Execute()
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-1"}).Exec(ctx, testDB())
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-2"}).Exec(ctx, testDB())
 		})
 
 		It("matches tracks with a tag value using 'contains' with empty string (issue #4728 workaround)", func() {
@@ -634,7 +692,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			testPlaylistID = newPls.ID
 
 			By("refreshing the smart playlist")
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second // Force refresh
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second }) // Force refresh
 			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -655,7 +713,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			testPlaylistID = newPls.ID
 
 			By("refreshing the smart playlist")
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second // Force refresh
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second }) // Force refresh
 			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -684,7 +742,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		var uniqueLibPath string
 
 		BeforeEach(func() {
-			db := GetDBXBuilder()
+			db := testDB()
 
 			// Generate unique IDs for this test run
 			uniqueSuffix := time.Now().Format("20060102150405.000")
@@ -692,21 +750,21 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			uniqueLibPath = "/music/lib2-" + uniqueSuffix
 
 			// Create a second library with unique name and path to avoid conflicts with other tests
-			_, err := db.DB().Exec("INSERT INTO library (name, path, created_at, updated_at) VALUES (?, ?, datetime('now'), datetime('now'))", "Library 2-"+uniqueSuffix, uniqueLibPath)
+			_, err := db.ExecContext(ctx, "INSERT INTO library (name, path, created_at, updated_at) VALUES (?, ?, datetime('now'), datetime('now'))", "Library 2-"+uniqueSuffix, uniqueLibPath)
 			Expect(err).ToNot(HaveOccurred())
-			err = db.DB().QueryRow("SELECT last_insert_rowid()").Scan(&lib2ID)
+			err = db.QueryRowContext(ctx, "SELECT last_insert_rowid()").Scan(&lib2ID)
 			Expect(err).ToNot(HaveOccurred())
 
 			// Create a restricted user with access only to library 1
-			_, err = db.DB().Exec("INSERT INTO user (id, user_name, name, is_admin, password, created_at, updated_at) VALUES (?, ?, 'Restricted User', false, 'pass', datetime('now'), datetime('now'))", restrictedUserID, restrictedUserID)
+			_, err = db.ExecContext(ctx, "INSERT INTO user (id, user_name, name, is_admin, password, created_at, updated_at) VALUES (?, ?, 'Restricted User', false, 'pass', datetime('now'), datetime('now'))", restrictedUserID, restrictedUserID)
 			Expect(err).ToNot(HaveOccurred())
-			_, err = db.DB().Exec("INSERT INTO user_library (user_id, library_id) VALUES (?, 1)", restrictedUserID)
+			_, err = db.ExecContext(ctx, "INSERT INTO user_library (user_id, library_id) VALUES (?, 1)", restrictedUserID)
 			Expect(err).ToNot(HaveOccurred())
 
 			// Create test media files in each library
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			mfRepo = NewMediaFileRepository(db)
+			mfRepo = newSQLStore(db).MediaFile()
 
 			// Song in library 1 (accessible by restricted user)
 			songLib1 := model.MediaFile{
@@ -742,27 +800,27 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		})
 
 		AfterEach(func() {
-			db := GetDBXBuilder()
+			db := testDB()
 			if testPlaylistID != "" {
 				_ = repo.Delete(ctx, testPlaylistID)
 				testPlaylistID = ""
 			}
 			// Clean up test data
-			_, _ = db.Delete("media_file", dbx.HashExp{"id": "lib1-song"}).Execute()
-			_, _ = db.Delete("media_file", dbx.HashExp{"id": "lib2-song"}).Execute()
-			_, _ = db.Delete("user_library", dbx.HashExp{"user_id": restrictedUserID}).Execute()
-			_, _ = db.Delete("user", dbx.HashExp{"id": restrictedUserID}).Execute()
-			_, _ = db.DB().Exec("DELETE FROM library WHERE id = ?", lib2ID)
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "lib1-song"}).Exec(ctx, db)
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "lib2-song"}).Exec(ctx, db)
+			_, _ = sqlb.Delete("user_library").Where(sqlb.Eq{"user_id": restrictedUserID}).Exec(ctx, db)
+			_, _ = sqlb.Delete("user").Where(sqlb.Eq{"id": restrictedUserID}).Exec(ctx, db)
+			_, _ = db.ExecContext(ctx, "DELETE FROM library WHERE id = ?", lib2ID)
 		})
 
 		It("should only include tracks from libraries the user has access to (issue #4738)", func() {
-			db := GetDBXBuilder()
+			db := testDB()
 			ctx := log.NewContext(GinkgoT().Context())
 
 			// Create the smart playlist as the restricted user
 			restrictedUser := model.User{ID: restrictedUserID, UserName: restrictedUserID, IsAdmin: false}
 			ctx = request.WithUser(ctx, restrictedUser)
-			restrictedRepo := NewPlaylistRepository(db)
+			restrictedRepo := newSQLStore(db).Playlist()
 
 			// Create a smart playlist that matches all songs
 			rules := &criteria.Criteria{
@@ -775,7 +833,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			testPlaylistID = newPls.ID
 
 			By("refreshing the smart playlist")
-			conf.Server.SmartPlaylistRefreshDelay = -1 * time.Second // Force refresh
+			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second }) // Force refresh
 			pls, err := restrictedRepo.GetWithTracks(ctx, newPls.ID, true, false)
 			Expect(err).ToNot(HaveOccurred())
 
@@ -794,12 +852,12 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 			By("verifying playlist_tracks table only contains the accessible track")
 			var playlistTracksCount int
-			err = db.DB().QueryRow("SELECT count(*) FROM playlist_tracks WHERE playlist_id = ?", newPls.ID).Scan(&playlistTracksCount)
+			err = db.QueryRowContext(ctx, "SELECT count(*) FROM playlist_tracks WHERE playlist_id = ?", newPls.ID).Scan(&playlistTracksCount)
 			Expect(err).ToNot(HaveOccurred())
 			// Count should only include tracks visible to the user (lib1-song)
 			// The count may include other test songs from library 1, but NOT lib2-song
 			var lib2TrackCount int
-			err = db.DB().QueryRow("SELECT count(*) FROM playlist_tracks WHERE playlist_id = ? AND media_file_id = 'lib2-song'", newPls.ID).Scan(&lib2TrackCount)
+			err = db.QueryRowContext(ctx, "SELECT count(*) FROM playlist_tracks WHERE playlist_id = ? AND media_file_id = 'lib2-song'", newPls.ID).Scan(&lib2TrackCount)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(lib2TrackCount).To(Equal(0), "lib2-song should not be in playlist_tracks")
 

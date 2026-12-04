@@ -2,27 +2,30 @@ package persistence
 
 import (
 	"context"
+	"slices"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type radioRepository struct {
 	sqlRepository
+	artwork      model.ArtworkRepository
+	artworkQueue model.ArtworkQueueRepository
 }
 
-func NewRadioRepository(db dbx.Builder) model.RadioRepository {
-	r := &radioRepository{}
-	r.db = db
-	r.registerModel(&model.Radio{}, map[string]filterFunc{
-		"name": containsFilter("name"),
+func newRadioRepository(db DBTX, artwork model.ArtworkRepository, artworkQueue model.ArtworkQueueRepository) model.RadioRepository {
+	r := newRepository[model.Radio](db, "radio", tableConfig{
+		filters: map[string]filterFunc{
+			"name": containsFilter("name"),
+		},
 	})
-	return r
+	return &radioRepository{r, artwork, artworkQueue}
 }
 
 func (r *radioRepository) isPermitted(ctx context.Context) bool {
@@ -55,8 +58,7 @@ func (r *radioRepository) Delete(ctx context.Context, ids ...string) error {
 
 func (r *radioRepository) Get(ctx context.Context, id string) (*model.Radio, error) {
 	sel := r.newSelect(ctx).Where(Eq{"id": id}).Columns("*")
-	res := model.Radio{}
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Radio](ctx, sel)
 	if err != nil {
 		return &res, err
 	}
@@ -67,8 +69,7 @@ func (r *radioRepository) Get(ctx context.Context, id string) (*model.Radio, err
 
 func (r *radioRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Radios, error) {
 	sel := r.newSelect(ctx, options...).Columns("*")
-	res := model.Radios{}
-	err := r.queryAll(ctx, sel, &res)
+	res, err := r.queryAll[model.Radios](ctx, sel)
 	if err != nil {
 		return res, err
 	}
@@ -78,7 +79,7 @@ func (r *radioRepository) GetAll(ctx context.Context, options ...model.QueryOpti
 
 // hydrateArtwork fills each radio's ImageHash/ImageAbsent from one batched item_artwork lookup.
 func (r *radioRepository) hydrateArtwork(ctx context.Context, radios model.Radios) {
-	hydrateItems(ctx, r.db, model.KindRadioArtwork, radios,
+	hydrateItems(ctx, r.artwork, model.KindRadioArtwork, radios,
 		func(rd *model.Radio) (string, *model.ItemImage) { return rd.ID, &rd.ItemImage })
 }
 
@@ -103,7 +104,7 @@ func (r *radioRepository) Put(ctx context.Context, radio *model.Radio, colsToUpd
 	// radio's cover resolves proactively. Never fails the save.
 	item := model.ArtworkQueueItem{ItemKind: model.KindRadioArtwork.Prefix(), ItemID: radio.ID, ImageType: model.ImageTypePrimary,
 		Priority: model.ArtworkPriorityBump}
-	if err := NewArtworkQueueRepository(r.db).Enqueue(ctx, item); err != nil {
+	if err := r.artworkQueue.Enqueue(ctx, item); err != nil {
 		log.Warn(ctx, "could not enqueue radio artwork", "id", radio.ID, err)
 	}
 	return nil
@@ -121,21 +122,39 @@ func (r *radioRepository) ReadAll(ctx context.Context, options ...rest.QueryOpti
 	return r.GetAll(ctx, r.parseRestOptions(ctx, options...))
 }
 
+// radioRESTColumns are the only columns a REST client may write. The others are server-managed.
+var radioRESTColumns = []string{"name", "stream_url", "home_page_url"}
+
 func (r *radioRepository) Save(ctx context.Context, t *model.Radio) (string, error) {
 	if !r.isPermitted(ctx) {
 		return "", rest.ErrPermissionDenied
 	}
+	t.ID, t.UploadedImage = "", ""
 	err := r.Put(ctx, t)
 	return t.ID, err
 }
 
+// Update clears the uploaded image too, in case the row is deleted after requireRow and put inserts the full row.
 func (r *radioRepository) Update(ctx context.Context, id string, entity model.Radio, cols ...string) error {
 	t := &entity
 	t.ID = id
+	t.UploadedImage = ""
 	if !r.isPermitted(ctx) {
 		return rest.ErrPermissionDenied
 	}
-	return r.Put(ctx, t, cols...)
+	if err := r.requireRow(ctx, id); err != nil {
+		return err
+	}
+	if len(cols) == 0 {
+		cols = radioRESTColumns
+	}
+	allowed := slice.Filter(cols, func(c string) bool {
+		return slices.Contains(radioRESTColumns, toSnakeCase(c))
+	})
+	if len(allowed) == 0 {
+		return nil
+	}
+	return r.Put(ctx, t, allowed...)
 }
 
 var _ model.RadioRepository = (*radioRepository)(nil)
