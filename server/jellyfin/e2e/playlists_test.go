@@ -226,6 +226,26 @@ var _ = Describe("Playlists", func() {
 			Expect(perms[0].UserId).To(Equal(enc(testID("admin-1"))))
 			Expect(perms[0].CanEdit).To(BeTrue())
 		})
+
+		DescribeTable("reports CanEdit as the write path enforces it on a public playlist",
+			func(owner, caller *model.User, canEdit bool, writeStatus int) {
+				plID := createPlaylistBodyAs(*owner, `{"Name":"Shared","IsPublic":true}`)
+
+				var perms []dto.PlaylistUserPermissions
+				parseInto(getAs(*caller, "/Playlists/"+enc(plID)+"/Users"), &perms)
+				Expect(perms).To(Equal([]dto.PlaylistUserPermissions{{UserId: enc(caller.ID), CanEdit: canEdit}}))
+
+				var perm dto.PlaylistUserPermissions
+				parseInto(getAs(*caller, "/Playlists/"+enc(plID)+"/Users/"+enc(caller.ID)), &perm)
+				Expect(perm).To(Equal(dto.PlaylistUserPermissions{UserId: enc(caller.ID), CanEdit: canEdit}))
+
+				body := `{"Ids":["` + enc(songID("So What")) + `"]}`
+				Expect(postAs(*caller, "/Playlists/"+enc(plID), body).Code).To(Equal(writeStatus))
+			},
+			Entry("owner", &regularUser, &regularUser, true, http.StatusNoContent),
+			Entry("admin who is not the owner", &regularUser, &adminUser, true, http.StatusNoContent),
+			Entry("regular user who is not the owner", &adminUser, &regularUser, false, http.StatusForbidden),
+		)
 	})
 
 	Describe("listing", func() {

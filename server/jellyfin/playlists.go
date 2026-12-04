@@ -404,8 +404,7 @@ func (api *Router) movePlaylistItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // getPlaylistUsers answers the probe clients make before offering edits. Navidrome has no per-playlist
-// ACL, so CanEdit carries only editability; ownership is enforced on write, and a lookup error 404s to
-// prevent probing.
+// ACL, so it lists only the caller; a lookup error 404s to prevent probing.
 func (api *Router) getPlaylistUsers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, ok := itemIDParam(w, r, "playlistId")
@@ -418,7 +417,7 @@ func (api *Router) getPlaylistUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := request.UserFrom(ctx)
-	api.ok(w, r, []dto.PlaylistUserPermissions{{UserId: dto.EncodeID(u.ID), CanEdit: pls.TracksEditable()}})
+	api.ok(w, r, []dto.PlaylistUserPermissions{{UserId: dto.EncodeID(u.ID), CanEdit: pls.WritableBy(u) && pls.TracksEditable()}})
 }
 
 func (api *Router) getPlaylistUser(w http.ResponseWriter, r *http.Request) {
@@ -432,6 +431,7 @@ func (api *Router) getPlaylistUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Not Found", http.StatusNotFound)
 		return
 	}
+	u, _ := request.UserFrom(ctx)
 	userId := chi.URLParam(r, "userId")
-	api.ok(w, r, dto.PlaylistUserPermissions{UserId: userId, CanEdit: pls.TracksEditable()})
+	api.ok(w, r, dto.PlaylistUserPermissions{UserId: userId, CanEdit: pls.WritableBy(u) && pls.TracksEditable()})
 }
