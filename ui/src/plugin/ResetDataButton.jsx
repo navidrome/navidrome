@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react'
+import React, { useState } from 'react'
 import PropTypes from 'prop-types'
 import {
   Button,
@@ -23,7 +23,7 @@ const ResetDataButton = ({ manifest = null }) => {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
 
-  const handleConfirm = useCallback(() => {
+  const handleConfirm = () => {
     setLoading(true)
     dataProvider
       .resetPluginData(record.id)
@@ -40,7 +40,7 @@ const ResetDataButton = ({ manifest = null }) => {
         setOpen(false)
         refresh()
       })
-  }, [dataProvider, notify, record?.id, refresh])
+  }
 
   const storesData = DATA_PERMISSIONS.some((p) => manifest?.permissions?.[p])
   if (!record || !(storesData || record.leftoverData)) {

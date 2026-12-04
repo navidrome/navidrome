@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,15 +32,8 @@ func removePluginData(id string) error {
 		return fmt.Errorf("invalid plugin ID %q", id)
 	}
 	dir := pluginDataDir(id)
-	info, err := os.Stat(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
 	// Packages live here too by default, so the ID "foo.ndp" points at the package of plugin "foo"
-	if !info.IsDir() {
+	if info, err := os.Stat(dir); err == nil && !info.IsDir() {
 		return nil
 	}
 	return os.RemoveAll(dir)

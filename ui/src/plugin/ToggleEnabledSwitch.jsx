@@ -97,14 +97,12 @@ const ToggleEnabledSwitch = ({
     [record?.enabled, record?.leftoverData, toggleEnabled],
   )
 
-  const handleClose = useCallback(() => setDialogOpen(false), [])
-
-  const handleKeep = useCallback(() => {
+  const handleKeep = () => {
     setDialogOpen(false)
     toggleEnabled()
-  }, [toggleEnabled])
+  }
 
-  const handleStartFresh = useCallback(() => {
+  const handleStartFresh = () => {
     setDialogOpen(false)
     setResetting(true)
     dataProvider
@@ -117,7 +115,7 @@ const ToggleEnabledSwitch = ({
         })
       })
       .finally(() => setResetting(false))
-  }, [dataProvider, notify, record?.id, refresh, toggleEnabled])
+  }
 
   const hasError = !!record?.lastError
 
@@ -192,20 +190,11 @@ const ToggleEnabledSwitch = ({
     />
   )
 
-  const dialog = (
-    <LeftoverDataDialog
-      open={dialogOpen}
-      id={record?.id}
-      onClose={handleClose}
-      onKeep={handleKeep}
-      onStartFresh={handleStartFresh}
-    />
-  )
+  const showTooltip = hasError || (permissionRequired && !record?.enabled)
 
-  if (showLabel) {
-    const showTooltip = hasError || (permissionRequired && !record?.enabled)
-    return (
-      <>
+  return (
+    <>
+      {showLabel ? (
         <Tooltip
           title={tooltipTitle}
           disableHoverListener={!showTooltip}
@@ -220,17 +209,18 @@ const ToggleEnabledSwitch = ({
             )}
           />
         </Tooltip>
-        {dialog}
-      </>
-    )
-  }
-
-  return (
-    <>
-      <Tooltip title={tooltipTitle}>
-        <span>{switchElement}</span>
-      </Tooltip>
-      {dialog}
+      ) : (
+        <Tooltip title={tooltipTitle}>
+          <span>{switchElement}</span>
+        </Tooltip>
+      )}
+      <LeftoverDataDialog
+        open={dialogOpen}
+        id={record?.id}
+        onClose={() => setDialogOpen(false)}
+        onKeep={handleKeep}
+        onStartFresh={handleStartFresh}
+      />
     </>
   )
 }

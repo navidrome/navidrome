@@ -443,8 +443,9 @@ var _ = Describe("Plugin API", func() {
 				})
 
 				It("returns 404 for non-existent plugin", func() {
+					mockManager.ResetDataError = fmt.Errorf("getting plugin: %w", model.ErrNotFound)
+
 					Expect(deleteData("non-existent").Code).To(Equal(http.StatusNotFound))
-					Expect(mockManager.ResetPluginDataCalls).To(BeEmpty())
 				})
 
 				It("returns 409 when the plugin is enabled", func() {
