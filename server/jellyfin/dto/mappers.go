@@ -370,7 +370,7 @@ func LibraryToBaseItem(lib model.Library) BaseItemDto {
 		Type:              "CollectionFolder",
 		CollectionType:    "music",
 		IsFolder:          true,
-		Path:              lib.Path,
+		Path:              "/libraries/" + id, // Synthetic: lib.Path would expose the server's filesystem layout.
 		LocationType:      "FileSystem",
 		DateCreated:       JellyfinDate(&lib.CreatedAt),
 		ChildCount:        new(lib.TotalAlbums),
