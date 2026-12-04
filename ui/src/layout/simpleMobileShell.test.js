@@ -3,6 +3,8 @@ import { SIMPLE_MOBILE_KEY } from './simpleMobile'
 import {
   playerSnapshot,
   paintSimpleShell,
+  paintNowPlayingFromItem,
+  setNowPlayingOverride,
   bindSimpleMobilePlayer,
   unbindSimpleMobilePlayer,
   bindShellPressFeedback,
@@ -42,6 +44,7 @@ describe('simpleMobileShell', () => {
   beforeEach(() => {
     localStorage.clear()
     unbindSimpleMobilePlayer()
+    setNowPlayingOverride(null)
     delete window.__ndPlayRandom
     document.body.innerHTML = ''
   })
@@ -146,6 +149,60 @@ describe('simpleMobileShell', () => {
       canNext: false,
       elapsed: 0,
       duration: 0,
+    })
+  })
+
+  it('paints now-playing from a queue item onto the static shell', () => {
+    mountShell()
+    paintNowPlayingFromItem(
+      {
+        name: 'Two',
+        singer: 'B',
+        cover: '/two.jpg',
+        song: { title: 'Two', artist: 'B' },
+      },
+      { paused: false, currentTime: 1, duration: 80 },
+    )
+    expect(document.getElementById('nd-static-title').textContent).toBe('Two')
+    expect(document.getElementById('nd-static-artist').textContent).toBe('B')
+    expect(document.getElementById('nd-static-cover').getAttribute('src')).toBe(
+      '/two.jpg',
+    )
+    expect(document.getElementById('nd-static-simple').dataset.hasTrack).toBe(
+      '1',
+    )
+  })
+
+  it('keeps an override track in playerSnapshot until Redux catches up', () => {
+    setNowPlayingOverride({
+      uuid: 'b',
+      name: 'Two',
+      singer: 'B',
+      cover: '/two.jpg',
+      song: { title: 'Two', artist: 'B' },
+    })
+    expect(
+      playerSnapshot(
+        {
+          current: {
+            uuid: 'a',
+            name: 'One',
+            singer: 'A',
+            cover: '/one.jpg',
+            song: { title: 'One', artist: 'A' },
+          },
+          queue: [
+            { uuid: 'a', name: 'One' },
+            { uuid: 'b', name: 'Two' },
+          ],
+          savedPlayIndex: 0,
+        },
+        { paused: false },
+      ),
+    ).toMatchObject({
+      title: 'Two',
+      artist: 'B',
+      cover: '/two.jpg',
     })
   })
 

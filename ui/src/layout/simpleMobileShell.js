@@ -11,6 +11,15 @@ const DEFAULT_LABELS = {
   shuffleHint: 'Shuffle to start',
 }
 
+let nowPlayingOverride = null
+
+export const setNowPlayingOverride = (item) => {
+  nowPlayingOverride = item || null
+  return nowPlayingOverride
+}
+
+export const getNowPlayingOverride = () => nowPlayingOverride
+
 const queueIndex = (playerState) => {
   const queue = playerState?.queue || []
   const current = playerState?.current || {}
@@ -29,8 +38,8 @@ const queueIndex = (playerState) => {
 
 export const playerSnapshot = (playerState, audio) => {
   const queue = playerState?.queue || []
-  const current = playerState?.current || {}
-  const idx = queueIndex(playerState)
+  const current = nowPlayingOverride || playerState?.current || {}
+  const idx = queueIndex({ ...playerState, current })
   const queued = queue[idx] || queue[0] || {}
   const song = current.song || queued.song || {}
   const title = song.title || current.name || queued.name || ''
@@ -186,6 +195,23 @@ export const paintSimpleShell = (state, doc = document) => {
   if (hintSubEl) {
     hintSubEl.textContent = text.shuffleHint
   }
+}
+
+export const paintNowPlayingFromItem = (
+  item,
+  audio,
+  playerState,
+  doc = document,
+) => {
+  if (!item) {
+    return
+  }
+  setNowPlayingOverride(item)
+  const snap = playerSnapshot(
+    { ...(playerState || {}), current: item, queue: playerState?.queue || [] },
+    audio,
+  )
+  paintSimpleShell({ ...snap, hasTrack: true }, doc)
 }
 
 export const callPlayRandom = () => {

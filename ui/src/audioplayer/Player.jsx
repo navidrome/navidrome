@@ -40,6 +40,15 @@ import {
   unbindSimpleMobilePlayer,
 } from '../layout/simpleMobileShell'
 import { bindBackgroundAdvance, bindMediaSession } from './backgroundPlayback'
+import { getNowPlayingOverride } from '../layout/simpleMobileShell'
+
+const preferPresented = (info) => {
+  const presented = getNowPlayingOverride()
+  if (presented?.uuid && info?.uuid && presented.uuid !== info.uuid) {
+    return presented
+  }
+  return info
+}
 
 const Player = () => {
   const theme = useCurrentTheme()
@@ -225,7 +234,7 @@ const Player = () => {
       toggleMode: !isDesktop,
       glassBg: false,
       showThemeSwitch: false,
-      showMediaSession: true,
+      showMediaSession: false,
       restartCurrentOnPrev: true,
       quietUpdate: true,
       defaultPosition: {
@@ -262,7 +271,7 @@ const Player = () => {
         <PlayerToolbar id={current.trackId} isRadio={current.isRadio} />
       ),
       defaultVolume: isMobilePlayer ? 1 : playerState?.volume,
-      showMediaSession: !current.isRadio,
+      showMediaSession: false,
     }
   }, [playerState, defaultOptions, isMobilePlayer])
 
@@ -292,25 +301,26 @@ const Player = () => {
         context.resume()
       }
 
-      dispatch(currentPlaying(info))
-      if (info.duration) {
-        const song = info.song
+      const current = preferPresented(info)
+      dispatch(currentPlaying(current))
+      if (current.duration || current.song) {
+        const song = current.song || {}
         document.title = `${song.title} - ${song.artist} - Navidrome`
-        if (!info.isRadio) {
-          const posMs = Math.floor(info.currentTime * 1000)
+        if (!current.isRadio) {
+          const posMs = Math.floor((current.currentTime || 0) * 1000)
           lastPositionMsRef.current = posMs
-          const isNewTrack = info.trackId !== currentTrackId
+          const isNewTrack = current.trackId !== currentTrackId
           if (isNewTrack) {
             subsonic
-              .reportPlayback(info.trackId, posMs, 'starting')
+              .reportPlayback(current.trackId, posMs, 'starting')
               .then(() =>
-                subsonic.reportPlayback(info.trackId, posMs, 'playing'),
+                subsonic.reportPlayback(current.trackId, posMs, 'playing'),
               )
-            setCurrentTrackId(info.trackId)
+            setCurrentTrackId(current.trackId)
           } else {
-            subsonic.reportPlayback(info.trackId, posMs, 'playing')
+            subsonic.reportPlayback(current.trackId, posMs, 'playing')
           }
-          setHeartbeatTrackId(info.trackId)
+          setHeartbeatTrackId(current.trackId)
         }
         if (config.gaTrackingId) {
           ReactGA.event({
@@ -323,7 +333,7 @@ const Player = () => {
           sendNotification(
             song.title,
             `${song.artist} - ${song.album}`,
-            info.cover,
+            current.cover,
           )
         }
       }
@@ -345,8 +355,9 @@ const Player = () => {
 
   const onAudioPause = useCallback(
     (info) => {
-      dispatch(currentPlaying(info))
-      if (!info.isRadio && currentTrackId) {
+      const current = preferPresented(info)
+      dispatch(currentPlaying(current))
+      if (!current.isRadio && currentTrackId) {
         const posMs = Math.floor(info.currentTime * 1000)
         lastPositionMsRef.current = posMs
         subsonic.reportPlayback(currentTrackId, posMs, 'paused')
@@ -454,8 +465,12 @@ const Player = () => {
     if (!audioInstance) {
       return undefined
     }
-    return bindBackgroundAdvance(audioInstance, () => playerStateRef.current)
-  }, [audioInstance])
+    return bindBackgroundAdvance(audioInstance, () => playerStateRef.current, {
+      onCurrentChange: (item) => {
+        dispatch(currentPlaying(item))
+      },
+    })
+  }, [audioInstance, dispatch])
 
   useEffect(() => {
     if (!audioInstance) {

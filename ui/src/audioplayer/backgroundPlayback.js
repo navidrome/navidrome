@@ -1,6 +1,11 @@
 import { decisionService } from '../transcode'
 import subsonic from '../subsonic'
 import { logPlayback } from './playbackDebug'
+import {
+  paintNowPlayingFromItem,
+  setNowPlayingOverride,
+  getNowPlayingOverride,
+} from '../layout/simpleMobileShell'
 
 const sameSrc = (a, b) => {
   if (!a || !b) {
@@ -171,6 +176,7 @@ const installSrcGuard = (audio) => {
   let heldUrl = ''
   let advancing = false
   let pauseBlockUntil = 0
+  let onExternal = null
   const proto = Object.getOwnPropertyDescriptor(
     HTMLMediaElement.prototype,
     'src',
@@ -194,6 +200,7 @@ const installSrcGuard = (audio) => {
       advancing = false
       heldUrl = ''
       endedSrc = ''
+      onExternal?.(value)
     }
     return true
   }
@@ -266,6 +273,9 @@ const installSrcGuard = (audio) => {
         pauseBlockUntil = Date.now() + PAUSE_BLOCK_MS
       }
     },
+    onExternalSrc(fn) {
+      onExternal = fn
+    },
     release() {
       advancing = false
     },
@@ -292,12 +302,13 @@ export const bindBackgroundAdvance = (audio, getPlayerState, deps) => {
   if (!audio || typeof audio.addEventListener !== 'function') {
     return () => {}
   }
-  const resolve = deps || defaultDeps()
+  const resolve = { ...defaultDeps(), ...(deps || {}) }
   const guard = installSrcGuard(audio)
   let logicalUuid = ''
   let armed = { item: null, url: '', replay: false }
   let lastAdvanceSrc = ''
   let lastAdvanceAt = 0
+  let lastPresented = null
   const ADVANCE_LOCK_MS = 1000
   try {
     audio.playsInline = true
@@ -339,6 +350,32 @@ export const bindBackgroundAdvance = (audio, getPlayerState, deps) => {
       })
     }
     return armed
+  }
+
+  const present = (item, reason) => {
+    if (!item) {
+      return
+    }
+    lastPresented = item
+    logPlayback('shell', {
+      reason,
+      title: (item.song && item.song.title) || item.name || '',
+      artist: (item.song && item.song.artist) || item.singer || '',
+      cover: item.cover || '',
+    })
+    setMediaSessionFromItem(item, reason)
+    paintNowPlayingFromItem(item, audio, getPlayerState?.() || {})
+  }
+
+  const syncCurrent = (item) => {
+    if (!item || typeof resolve.onCurrentChange !== 'function') {
+      return
+    }
+    logPlayback('sync-current', {
+      uuid: item.uuid || '',
+      title: (item.song && item.song.title) || item.name || '',
+    })
+    resolve.onCurrentChange(item)
   }
 
   const playHeld = (nextUrl) => {
@@ -389,7 +426,7 @@ export const bindBackgroundAdvance = (audio, getPlayerState, deps) => {
     logicalUuid = next.item?.uuid || logicalUuid
     logPlayback(reason, { from, url: next.url, uuid: logicalUuid })
     applyEndedAdvance(audio, next.url)
-    setMediaSessionFromItem(next.item)
+    present(next.item, reason)
     try {
       const q = (getPlayerState?.() || {}).queue || []
       const i = q.findIndex((item) => item.uuid === logicalUuid)
@@ -436,10 +473,22 @@ export const bindBackgroundAdvance = (audio, getPlayerState, deps) => {
 
   const onPlaying = () => {
     logPlayback('playing', { src: readSrc(audio) })
+    if (lastPresented) {
+      present(lastPresented, 'playing')
+      syncCurrent(lastPresented)
+    }
     if (guard.held() && sameSrc(readSrc(audio), guard.held())) {
       lastAdvanceSrc = ''
       guard.release()
     }
+  }
+
+  const onVisibility = () => {
+    if (!lastPresented) {
+      return
+    }
+    present(lastPresented, 'visibility')
+    syncCurrent(lastPresented)
   }
 
   const onPlay = () => {
@@ -468,6 +517,10 @@ export const bindBackgroundAdvance = (audio, getPlayerState, deps) => {
     }
   }
 
+  guard.onExternalSrc(() => {
+    lastPresented = null
+    setNowPlayingOverride(null)
+  })
   arm('bind')
   audio.addEventListener('ended', onEnded, { capture: true })
   audio.addEventListener('timeupdate', onTimeUpdate)
@@ -478,6 +531,9 @@ export const bindBackgroundAdvance = (audio, getPlayerState, deps) => {
   audio.addEventListener('pause', onPause)
   if (typeof window !== 'undefined' && window.addEventListener) {
     window.addEventListener('ended', onWindowEnded, true)
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', onVisibility)
   }
   return () => {
     audio.removeEventListener('ended', onEnded, { capture: true })
@@ -490,11 +546,28 @@ export const bindBackgroundAdvance = (audio, getPlayerState, deps) => {
     if (typeof window !== 'undefined' && window.removeEventListener) {
       window.removeEventListener('ended', onWindowEnded, true)
     }
+    if (typeof document !== 'undefined' && document.removeEventListener) {
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
     guard.teardown()
   }
 }
 
-const setMediaSessionFromItem = (item) => {
+const absoluteUrl = (value) => {
+  if (!value || typeof value !== 'string') {
+    return ''
+  }
+  try {
+    if (typeof window !== 'undefined' && window.location) {
+      return new URL(value, window.location.href).href
+    }
+  } catch {
+    // ignore
+  }
+  return value
+}
+
+export const setMediaSessionFromItem = (item, reason = 'meta') => {
   const MediaMeta =
     typeof window !== 'undefined' ? window.MediaMetadata : undefined
   if (
@@ -508,12 +581,14 @@ const setMediaSessionFromItem = (item) => {
   const song = item.song || {}
   const title = song.title || item.name || ''
   const artist = song.artist || item.singer || ''
+  const cover = absoluteUrl(item.cover || '')
+  logPlayback('meta', { reason, title, artist, cover })
   try {
     navigator.mediaSession.metadata = new MediaMeta({
       title,
       artist,
       album: song.album || title,
-      artwork: artworkList(item.cover),
+      artwork: artworkList(cover),
     })
   } catch {
     // ignore
@@ -543,11 +618,14 @@ export const bindMediaSession = (audio, getPlayerState) => {
   const state = getPlayerState?.() || {}
   const queue = state.queue || []
   const idx = queueIndex(state)
-  const item = queue[idx] || state.current || {}
-  setMediaSessionFromItem({
-    ...item,
-    cover: item.cover || state.current?.cover || '',
-  })
+  const item = getNowPlayingOverride() || queue[idx] || state.current || {}
+  setMediaSessionFromItem(
+    {
+      ...item,
+      cover: item.cover || state.current?.cover || '',
+    },
+    'bind',
+  )
 
   const onPlay = () => mediaPlay(audio)
   const onPause = () => mediaPause(audio)

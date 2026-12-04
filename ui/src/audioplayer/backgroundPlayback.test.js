@@ -6,6 +6,7 @@ import {
   bindBackgroundAdvance,
   bindMediaSession,
 } from './backgroundPlayback'
+import { setNowPlayingOverride } from '../layout/simpleMobileShell'
 
 const queue = [
   {
@@ -15,7 +16,7 @@ const queue = [
     singer: 'A',
     cover: '/one.jpg',
     musicSrc: 'https://example/stream/s1',
-    song: { title: 'One', artist: 'A' },
+    song: { title: 'One', artist: 'A', album: 'Album A' },
   },
   {
     uuid: 'b',
@@ -24,7 +25,7 @@ const queue = [
     singer: 'B',
     cover: '/two.jpg',
     musicSrc: 'https://example/stream/s2',
-    song: { title: 'Two', artist: 'B' },
+    song: { title: 'Two', artist: 'B', album: 'Album B' },
   },
   {
     uuid: 'c',
@@ -33,7 +34,7 @@ const queue = [
     singer: 'C',
     cover: '/three.jpg',
     musicSrc: 'https://example/stream/s3',
-    song: { title: 'Three', artist: 'C' },
+    song: { title: 'Three', artist: 'C', album: 'Album C' },
   },
 ]
 
@@ -169,7 +170,27 @@ describe('applyEndedAdvance', () => {
   })
 })
 
+const mountShell = () => {
+  document.body.innerHTML = `
+    <div id="nd-static-simple" data-has-track="1">
+      <img id="nd-static-cover" alt="" src="/one.jpg" />
+      <div id="nd-static-title">One</div>
+      <div id="nd-static-artist">A</div>
+    </div>
+  `
+}
+
 describe('bindBackgroundAdvance', () => {
+  beforeEach(() => {
+    setNowPlayingOverride(null)
+    document.body.innerHTML = ''
+  })
+
+  afterEach(() => {
+    setNowPlayingOverride(null)
+    document.body.innerHTML = ''
+  })
+
   it('on ended, swaps src of the same element and plays before any timeout', () => {
     const audio = fakeAudio()
     const stop = bindBackgroundAdvance(audio, () => stateAt('a'))
@@ -279,6 +300,46 @@ describe('bindBackgroundAdvance', () => {
     el.pause()
     expect(nativePause).not.toHaveBeenCalled()
     stop()
+  })
+
+  it('updates Media Session and the simple-screen cover on ended, then syncs current on playing', () => {
+    mountShell()
+    navigator.mediaSession = { metadata: null, setActionHandler: vi.fn() }
+    window.MediaMetadata = class {
+      constructor(init) {
+        Object.assign(this, init)
+      }
+    }
+    const onCurrentChange = vi.fn()
+    const audio = fakeAudio()
+    const stop = bindBackgroundAdvance(audio, () => stateAt('a'), {
+      onCurrentChange,
+    })
+    audio.emit('ended', { type: 'ended', stopImmediatePropagation: vi.fn() })
+
+    expect(document.getElementById('nd-static-title').textContent).toBe('Two')
+    expect(document.getElementById('nd-static-artist').textContent).toBe('B')
+    expect(document.getElementById('nd-static-cover').getAttribute('src')).toBe(
+      '/two.jpg',
+    )
+    expect(navigator.mediaSession.metadata.title).toBe('Two')
+    expect(navigator.mediaSession.metadata.artist).toBe('B')
+    expect(navigator.mediaSession.metadata.album).toBe('Album B')
+    expect(navigator.mediaSession.metadata.artwork[0].src).toContain('two.jpg')
+    expect(onCurrentChange).not.toHaveBeenCalled()
+
+    audio.emit('playing')
+    expect(onCurrentChange).toHaveBeenCalledWith(
+      expect.objectContaining({ uuid: 'b', cover: '/two.jpg' }),
+    )
+
+    navigator.mediaSession.metadata = null
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(navigator.mediaSession.metadata.title).toBe('Two')
+    expect(navigator.mediaSession.metadata.artwork[0].src).toContain('two.jpg')
+    stop()
+    delete navigator.mediaSession
+    delete window.MediaMetadata
   })
 })
 
