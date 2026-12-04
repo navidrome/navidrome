@@ -110,7 +110,7 @@ const VolumeControl = ({ initialVolume, onVolumeChange, onMutedChange }) => {
   const label = isMuted ? 'Unmute' : 'Mute'
   const level = isMuted ? 0 : volume
   // iPhone ignores the volume, so only mute silences it there
-  const silent = adjustable ? level === 0 : isMuted
+  const silent = isMuted || (adjustable && volume === 0)
 
   const muteButton = (
     <button

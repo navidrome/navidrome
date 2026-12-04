@@ -102,16 +102,6 @@ describe('SharePlayer', () => {
     expectVolume(expected)
   })
 
-  it('restores the volume after a reload', () => {
-    const { unmount } = render(<SharePlayer />)
-    fireEvent.keyDown(screen.getByRole('slider'), { key: 'PageDown' })
-    unmount()
-
-    render(<SharePlayer />)
-
-    expectVolume(0.4)
-  })
-
   it('restores the volume but not the mute after a reload', () => {
     const { unmount } = render(<SharePlayer />)
     fireEvent.keyDown(screen.getByRole('slider'), { key: 'PageDown' })
