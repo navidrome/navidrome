@@ -3,7 +3,7 @@ package model
 import (
 	"context"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 )
 
 type QueryOptions struct {
@@ -11,11 +11,20 @@ type QueryOptions struct {
 	Order   string
 	Max     int
 	Offset  int
-	Filters squirrel.Sqlizer
+	Filters sqlb.Sqlizer
 	Seed    string // for random sorting
 	// SortOrders is one "asc"/"desc" per Sort key, kept on every column its mapping expands into.
 	// Empty means Order applies to every key; a key past the end reuses the first entry.
 	SortOrders []string
+}
+
+// Where returns a copy of o that also requires cond, after any filter o already has.
+func (o QueryOptions) Where(cond sqlb.Sqlizer) QueryOptions {
+	if o.Filters != nil {
+		cond = sqlb.And{o.Filters, cond}
+	}
+	o.Filters = cond
+	return o
 }
 
 type DataStore interface {
@@ -40,6 +49,7 @@ type DataStore interface {
 	Plugin() PluginRepository
 	Artwork() ArtworkRepository
 	ArtworkQueue() ArtworkQueueRepository
+	Grant() GrantRepository
 
 	WithTx(block func(tx DataStore) error, scope ...string) error
 	WithTxImmediate(block func(tx DataStore) error, scope ...string) error

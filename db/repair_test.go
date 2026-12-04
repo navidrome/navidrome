@@ -260,10 +260,10 @@ var _ = Describe("Repair", func() {
 		It("recreates tables and triggers dropped by hand", func() {
 			for _, table := range db.FTSTables {
 				for _, suffix := range db.FTSTriggerSuffixes {
-					_, err := database.ExecContext(ctx, "drop trigger "+table+suffix)
+					_, err := database.ExecContext(ctx, string("drop trigger "+table+suffix))
 					Expect(err).ToNot(HaveOccurred())
 				}
-				_, err := database.ExecContext(ctx, "drop table "+table)
+				_, err := database.ExecContext(ctx, string("drop table "+table))
 				Expect(err).ToNot(HaveOccurred())
 			}
 
@@ -275,7 +275,7 @@ var _ = Describe("Repair", func() {
 		It("rolls back and keeps the old index when the rebuild fails", func() {
 			// Triggers go first: SQLite refuses to drop a column they reference.
 			for _, suffix := range db.FTSTriggerSuffixes {
-				_, err := database.ExecContext(ctx, "drop trigger media_file_fts"+suffix)
+				_, err := database.ExecContext(ctx, string("drop trigger media_file_fts"+suffix))
 				Expect(err).ToNot(HaveOccurred())
 			}
 			_, err := database.ExecContext(ctx, `alter table media_file drop column disc_subtitle`)

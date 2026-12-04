@@ -14,6 +14,7 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/plugins/capabilities"
@@ -98,7 +99,7 @@ func newTaskQueueService(ctx context.Context, pluginName string, manager *Manage
 	db.SetMaxOpenConns(3)
 	db.SetMaxIdleConns(1)
 
-	if err := createTaskQueueSchema(db); err != nil {
+	if err := createTaskQueueSchema(ctx, db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("creating taskqueue schema: %w", err)
 	}
@@ -124,8 +125,8 @@ func newTaskQueueService(ctx context.Context, pluginName string, manager *Manage
 
 // createTaskQueueSchema applies schema migrations to the taskqueue database.
 // New migrations must be appended at the end of the slice.
-func createTaskQueueSchema(db *sql.DB) error {
-	return migrateDB(db, []string{
+func createTaskQueueSchema(ctx context.Context, db *sql.DB) error {
+	return migrateDB(ctx, db, []sqlb.SQL{
 		`CREATE TABLE IF NOT EXISTS queues (
 			name TEXT PRIMARY KEY,
 			concurrency INTEGER NOT NULL DEFAULT 1,
@@ -199,7 +200,7 @@ func (s *taskQueueServiceImpl) clampConcurrency(ctx context.Context, name string
 
 func (s *taskQueueServiceImpl) CreateQueue(ctx context.Context, name string, config host.QueueConfig) error {
 	if len(name) == 0 {
-		return fmt.Errorf("queue name cannot be empty")
+		return errors.New("queue name cannot be empty")
 	}
 	if len(name) > maxQueueNameLength {
 		return fmt.Errorf("queue name exceeds maximum length of %d bytes", maxQueueNameLength)
@@ -422,7 +423,7 @@ func (s *taskQueueServiceImpl) processTask(queueName string, qs *queueState) boo
 	if qs.limiter != nil {
 		if err := qs.limiter.Wait(s.ctx); err != nil {
 			// Context cancelled during wait — revert task to pending for recovery
-			s.revertTaskToPending(taskID)
+			s.revertTaskToPending(s.ctx, taskID)
 			return false
 		}
 	}
@@ -433,7 +434,7 @@ func (s *taskQueueServiceImpl) processTask(queueName string, qs *queueState) boo
 
 	// If context was cancelled (shutdown), revert task to pending for recovery
 	if s.ctx.Err() != nil {
-		s.revertTaskToPending(taskID)
+		s.revertTaskToPending(s.ctx, taskID)
 		return false
 	}
 
@@ -491,12 +492,26 @@ func (s *taskQueueServiceImpl) handleTaskFailure(queueName, taskID string, attem
 
 // revertTaskToPending puts a running task back to pending status and decrements the attempt
 // counter (used during shutdown to ensure the interrupted attempt doesn't count).
-func (s *taskQueueServiceImpl) revertTaskToPending(taskID string) {
+func (s *taskQueueServiceImpl) revertTaskToPending(ctx context.Context, taskID string) {
 	now := time.Now().UnixMilli()
-	_, err := s.db.Exec(`UPDATE tasks SET status = ?, attempt = MAX(attempt - 1, 0), updated_at = ? WHERE id = ? AND status = ?`, taskStatusPending, now, taskID, taskStatusRunning)
+	// Runs once ctx is cancelled (shutdown), so the update must not inherit the cancellation.
+	_, err := s.db.ExecContext(context.WithoutCancel(ctx), `UPDATE tasks SET status = ?, attempt = MAX(attempt - 1, 0), updated_at = ? WHERE id = ? AND status = ?`, taskStatusPending, now, taskID, taskStatusRunning)
 	if err != nil {
-		log.Error("Failed to revert task to pending", "plugin", s.pluginName, "taskID", taskID, err)
+		log.Error(ctx, "Failed to revert task to pending", "plugin", s.pluginName, "taskID", taskID, err)
 	}
+}
+
+// taskCallTimeout is the time limit for one nd_task_execute call.
+func taskCallTimeout(perm *TaskQueuePermission) time.Duration {
+	limit := conf.Server().Plugins.MaxTaskDuration
+	if perm == nil || perm.MaxTaskDuration <= 0 || limit <= 0 {
+		return defaultTimeout
+	}
+	// Compare in seconds first: a huge manifest value would overflow time.Duration.
+	if int64(perm.MaxTaskDuration) > int64(limit/time.Second) {
+		return limit
+	}
+	return time.Duration(perm.MaxTaskDuration) * time.Second
 }
 
 // defaultInvokeCallback calls the plugin's nd_task_execute function.
@@ -516,7 +531,12 @@ func (s *taskQueueServiceImpl) defaultInvokeCallback(ctx context.Context, queueN
 		Attempt:   attempt,
 	}
 
-	message, err := callPluginFunction[capabilities.TaskExecuteRequest, string](ctx, p, FuncTaskWorkerCallback, input)
+	var perm *TaskQueuePermission
+	if p.manifest.Permissions != nil {
+		perm = p.manifest.Permissions.Taskqueue
+	}
+	message, err := callPluginFunctionWithTimeout[capabilities.TaskExecuteRequest, string](
+		ctx, p, FuncTaskWorkerCallback, taskCallTimeout(perm), input)
 	if err != nil {
 		return "", err
 	}
@@ -581,7 +601,7 @@ func (s *taskQueueServiceImpl) Close() error {
 	// Mark running tasks as pending for recovery on next startup
 	if s.db != nil {
 		now := time.Now().UnixMilli()
-		if _, err := s.db.Exec(`UPDATE tasks SET status = ?, updated_at = ? WHERE status = ?`, taskStatusPending, now, taskStatusRunning); err != nil {
+		if _, err := s.db.ExecContext(context.WithoutCancel(s.ctx), `UPDATE tasks SET status = ?, updated_at = ? WHERE status = ?`, taskStatusPending, now, taskStatusRunning); err != nil {
 			log.Error("Failed to reset running tasks on shutdown", "plugin", s.pluginName, err)
 		}
 		log.Debug("Closing plugin taskqueue", "plugin", s.pluginName)

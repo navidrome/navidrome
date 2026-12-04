@@ -60,8 +60,10 @@ func (api *Router) getItemImage(w http.ResponseWriter, r *http.Request) {
 	if imghttp.WriteImageHeaders(w, r, img, hashFromTag(r)) {
 		return
 	}
-	// Leave Content-Type unset so net/http sniffs it (covers may be PNG/WebP/JPEG).
-	_, _ = io.Copy(w, img)
+	if err := imghttp.WriteImage(w, r, img); err != nil {
+		log.Warn(ctx, "Error sending image", "id", itemId, err)
+		http.Error(w, "Error sending image", http.StatusInternalServerError)
+	}
 }
 
 // hashFromTag returns the ?tag query param when it is exactly a 16-char lowercase-hex content
@@ -80,7 +82,7 @@ func hashFromTag(r *http.Request) string {
 }
 
 // resolveArtworkID maps a Jellyfin item id to a Navidrome ArtworkID, probing
-// album -> artist -> media file -> playlist.
+// album -> artist -> media file -> radio station -> playlist.
 func (api *Router) resolveArtworkID(ctx context.Context, itemId string) string {
 	if al, err := api.ds.Album().Get(ctx, itemId); err == nil {
 		return al.CoverArtID().String()
@@ -90,6 +92,9 @@ func (api *Router) resolveArtworkID(ctx context.Context, itemId string) string {
 	}
 	if mf, err := api.ds.MediaFile().Get(ctx, itemId); err == nil {
 		return mf.CoverArtID().String()
+	}
+	if rd, err := api.ds.Radio().Get(ctx, itemId); err == nil {
+		return rd.CoverArtID().String()
 	}
 	if pl, err := api.ds.Playlist().Get(ctx, itemId); err == nil {
 		return pl.CoverArtID().String()
@@ -151,7 +156,7 @@ func (api *Router) postItemImage(w http.ResponseWriter, r *http.Request) {
 	ext := "." + format
 
 	if err := api.playlists.SetImage(ctx, id, bytes.NewReader(imgBytes), ext); err != nil {
-		api.internalError(w, r, err)
+		api.playlistError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -171,7 +176,7 @@ func (api *Router) deleteItemImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := api.playlists.RemoveImage(ctx, id); err != nil {
-		api.internalError(w, r, err)
+		api.playlistError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

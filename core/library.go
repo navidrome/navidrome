@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/core/storage"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/metadata"
@@ -111,7 +111,7 @@ func (s *libraryService) SetUserLibraries(ctx context.Context, userID string, li
 func (s *libraryService) ValidateLibraryAccess(ctx context.Context, userID string, libraryID int) error {
 	user, ok := request.UserFrom(ctx)
 	if !ok {
-		return fmt.Errorf("user not found in context")
+		return errors.New("user not found in context")
 	}
 
 	// Admin users have access to all libraries
@@ -153,6 +153,7 @@ type libraryRepositoryWrapper struct {
 }
 
 func (r *libraryRepositoryWrapper) Save(ctx context.Context, lib *model.Library) (string, error) {
+	lib.ID = 0
 	if err := r.validateLibrary(ctx, lib); err != nil {
 		return "", err
 	}
@@ -350,7 +351,7 @@ func updatesColumn(cols []string, col string) bool {
 func (r *libraryRepositoryWrapper) validateLibraryPath(ctx context.Context, library *model.Library) error {
 	// Validate path format
 	if !filepath.IsAbs(library.Path) {
-		return fmt.Errorf("library path must be absolute")
+		return errors.New("library path must be absolute")
 	}
 
 	// Clean the path to normalize it
@@ -377,7 +378,7 @@ func (r *libraryRepositoryWrapper) validateLibraryPath(ctx context.Context, libr
 	}
 
 	if !info.IsDir() {
-		return fmt.Errorf("resources.library.validation.pathNotDirectory")
+		return errors.New("resources.library.validation.pathNotDirectory")
 	}
 
 	return nil
@@ -406,7 +407,7 @@ func (s *libraryService) validateLibraryIDs(ctx context.Context, libraryIDs []in
 
 	// Use CountAll to efficiently validate library IDs exist
 	count, err := s.ds.Library().CountAll(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"id": libraryIDs},
+		Filters: sqlb.Eq{"id": libraryIDs},
 	})
 	if err != nil {
 		return fmt.Errorf("error validating library IDs: %w", err)
