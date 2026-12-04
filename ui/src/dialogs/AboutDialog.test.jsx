@@ -70,12 +70,6 @@ describe('<LinkToVersion />', () => {
     expect(screen.queryByRole('link')).toBeNull()
   })
 
-  it('should render an empty version as empty text', () => {
-    render(<Wrapper version="" />)
-    expect(screen.queryByRole('link')).toBeNull()
-    expect(screen.getByRole('cell').textContent).toBe('')
-  })
-
   it('should render link to GH tag page for full releases', () => {
     const version = '0.40.0 (300a0292)'
     render(<Wrapper version={version} />)

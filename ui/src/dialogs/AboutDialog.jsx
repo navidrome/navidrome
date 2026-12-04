@@ -80,24 +80,22 @@ const links = {
 }
 
 const LinkToVersion = ({ version }) => {
-  // 'dev' builds and the server version before the ping answers ('') have no
-  // "(commit)" part to link to.
-  const match = version.match(/^(\S+) \((\S+)\)$/)
-  if (!match) {
+  if (version === 'dev') {
     return <>{version}</>
   }
 
-  const [, tag, commitID] = match
-  const isSnapshot = tag.includes('SNAPSHOT')
+  const parts = version.split(' ')
+  const commitID = parts[1].replace(/[()]/g, '')
+  const isSnapshot = version.includes('SNAPSHOT')
   const url = isSnapshot
     ? `https://github.com/navidrome/navidrome/compare/v${
-        tag.split('-')[0]
+        parts[0].split('-')[0]
       }...${commitID}`
-    : `https://github.com/navidrome/navidrome/releases/tag/v${tag}`
+    : `https://github.com/navidrome/navidrome/releases/tag/v${parts[0]}`
   return (
     <>
       <Link href={url} target="_blank" rel="noopener noreferrer">
-        {tag}
+        {parts[0]}
       </Link>
       {' (' + commitID + ')'}
     </>
@@ -106,7 +104,7 @@ const LinkToVersion = ({ version }) => {
 
 const ShowVersion = ({ uiVersion, serverVersion }) => {
   const translate = useTranslate()
-  const showRefresh = serverVersion !== '' && uiVersion !== serverVersion
+  const showRefresh = uiVersion !== serverVersion
 
   return (
     <>
@@ -440,7 +438,7 @@ const AboutDialog = ({ open, onClose }) => {
     'insights',
     'insights_status',
   )
-  const [serverVersion, setServerVersion] = useState('')
+  const [serverVersion, setServerVersion] = useState(config.version)
   const showConfigTab = permissions === 'admin' && config.devUIShowConfig
   const [tab, setTab] = useState(0)
   const { data: configData } = useGetOne('config', 'config', {
