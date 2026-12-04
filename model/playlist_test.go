@@ -88,6 +88,15 @@ var _ = Describe("Playlist", func() {
 		})
 	})
 
+	DescribeTable("WritableBy",
+		func(user model.User, expected bool) {
+			Expect(model.Playlist{OwnerID: "owner"}.WritableBy(user)).To(Equal(expected))
+		},
+		Entry("allows the owner", model.User{ID: "owner"}, true),
+		Entry("allows an admin who is not the owner", model.User{ID: "other", IsAdmin: true}, true),
+		Entry("refuses any other user", model.User{ID: "other"}, false),
+	)
+
 	Describe("NormalizedRules()", func() {
 		// absPath builds an OS-native absolute path so these specs also run on Windows.
 		absPath := func(parts ...string) string {
