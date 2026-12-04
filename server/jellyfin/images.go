@@ -156,7 +156,7 @@ func (api *Router) postItemImage(w http.ResponseWriter, r *http.Request) {
 	ext := "." + format
 
 	if err := api.playlists.SetImage(ctx, id, bytes.NewReader(imgBytes), ext); err != nil {
-		api.internalError(w, r, err)
+		api.playlistError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -176,7 +176,7 @@ func (api *Router) deleteItemImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := api.playlists.RemoveImage(ctx, id); err != nil {
-		api.internalError(w, r, err)
+		api.playlistError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
