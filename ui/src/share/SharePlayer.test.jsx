@@ -114,6 +114,18 @@ describe('SharePlayer', () => {
     expect(screen.getByRole('button', { name: 'Mute' })).toBeInTheDocument()
   })
 
+  it('unmutes when the slider moves, even if the volume cannot be saved', () => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    render(<SharePlayer />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
+
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'End' })
+
+    expect(audio.muted).toBe(false)
+  })
+
   it('downloads via an anchor so the service worker does not intercept it', () => {
     render(<SharePlayer />)
 

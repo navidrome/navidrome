@@ -92,7 +92,11 @@ const SharePlayer = () => {
   // Not audio.volume: the player would keep a stale volume and restore it after a pause
   const setVolume = useCallback((volume) => {
     player.current?.setAudioVolume(volume)
-    localStorage.setItem(VOLUME_KEY, volume)
+    try {
+      localStorage.setItem(VOLUME_KEY, volume)
+    } catch (err) {
+      // Ignore write errors
+    }
   }, [])
   const setMuted = useCallback((muted) => {
     if (player.current) player.current.audio.muted = muted
