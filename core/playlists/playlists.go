@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -214,7 +214,7 @@ func (s *playlists) Update(ctx context.Context, playlistID string,
 		if len(idxToRemove) > 0 {
 			tracksRepo := repo.Tracks(ctx, playlistID, false)
 			// Indexes refer to GetWithTracks' list, which hides missing and inaccessible-library tracks.
-			visible, err := tracksRepo.GetPositionIDs(ctx, model.QueryOptions{Sort: "id", Filters: squirrel.Eq{"missing": false}})
+			visible, err := tracksRepo.GetPositionIDs(ctx, model.QueryOptions{Sort: "id", Filters: sqlb.Eq{"missing": false}})
 			if err != nil {
 				return err
 			}

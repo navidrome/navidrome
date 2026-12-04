@@ -29,14 +29,14 @@ import (
 )
 
 func newGetRequest(queryParams ...string) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, "/ping?"+strings.Join(queryParams, "&"), nil)
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "/ping?"+strings.Join(queryParams, "&"), nil)
 	ctx := r.Context()
 	return r.WithContext(log.NewContext(ctx))
 }
 
 func newPostRequest(queryParam string, formFields ...string) *http.Request {
 	GinkgoHelper()
-	r, err := http.NewRequest(http.MethodPost, "/ping?"+queryParam, strings.NewReader(strings.Join(formFields, "&")))
+	r, err := http.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, "/ping?"+queryParam, strings.NewReader(strings.Join(formFields, "&")))
 	Expect(err).ToNot(HaveOccurred())
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded; param=value")
 	ctx := r.Context()
@@ -238,7 +238,7 @@ var _ = Describe("Middlewares", func() {
 
 			BeforeEach(func() {
 				conf.Update(func(c *conf.Options) { c.SessionTimeout = time.Minute })
-				auth.Init(ds)
+				auth.Init(ctx, ds)
 			})
 
 			It("passes authentication with correct token", func() {
@@ -294,6 +294,29 @@ var _ = Describe("Middlewares", func() {
 				cp.ServeHTTP(w, r)
 
 				Expect(w.Body.String()).To(ContainSubstring(`code="40"`))
+				Expect(next.called).To(BeFalse())
+			})
+
+			It("ignores the header on a request that another site started", func() {
+				r := newGetRequest("u=admin")
+				r.Header.Add("Remote-User", "admin")
+				r.Header.Add("Sec-Fetch-Site", "cross-site")
+				r = r.WithContext(request.WithReverseProxyIp(r.Context(), "192.168.1.1"))
+				cp := authenticate(ds)(next)
+				cp.ServeHTTP(w, r)
+
+				Expect(w.Body.String()).To(ContainSubstring(`code="40"`))
+				Expect(next.called).To(BeFalse())
+			})
+
+			It("ignores the header for JSONP responses", func() {
+				r := newGetRequest("u=admin", "f=jsonp", "callback=cb")
+				r.Header.Add("Remote-User", "admin")
+				r = r.WithContext(request.WithReverseProxyIp(r.Context(), "192.168.1.1"))
+				cp := authenticate(ds)(next)
+				cp.ServeHTTP(w, r)
+
+				Expect(w.Body.String()).To(ContainSubstring(`"code":40`))
 				Expect(next.called).To(BeFalse())
 			})
 		})
@@ -834,7 +857,7 @@ var _ = Describe("Middlewares", func() {
 
 			BeforeEach(func() {
 				conf.Update(func(c *conf.Options) { c.SessionTimeout = time.Minute })
-				auth.Init(ds)
+				auth.Init(ctx, ds)
 
 				usr = &model.User{UserName: "admin"}
 				var err error
@@ -866,7 +889,7 @@ var _ = Describe("Middlewares", func() {
 
 			BeforeEach(func() {
 				conf.Update(func(c *conf.Options) { c.SessionTimeout = time.Minute })
-				auth.Init(ds)
+				auth.Init(ctx, ds)
 				usr = &model.User{ID: "u1", UserName: "johndoe", TokenEpoch: 1}
 			})
 

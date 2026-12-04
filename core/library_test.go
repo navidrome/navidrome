@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -81,13 +82,25 @@ var _ = Describe("Library Service", func() {
 
 		Describe("Create", func() {
 			It("creates a new library successfully", func() {
-				library := &model.Library{ID: 2, Name: "New Library", Path: tempDir}
-
-				_, err := repo.Save(ctx, library)
+				id, err := repo.Save(ctx, &model.Library{Name: "New Library", Path: tempDir})
 
 				Expect(err).NotTo(HaveOccurred())
-				Expect(storedLibrary(2).Name).To(Equal("New Library"))
-				Expect(storedLibrary(2).Path).To(Equal(tempDir))
+				libID, err := strconv.Atoi(id)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(storedLibrary(libID).Name).To(Equal("New Library"))
+				Expect(storedLibrary(libID).Path).To(Equal(tempDir))
+			})
+
+			It("ignores the client's id instead of overwriting that library", func() {
+				otherDir := GinkgoT().TempDir()
+				putLibrary(model.Library{ID: 5, Name: "Existing", Path: otherDir})
+
+				id, err := repo.Save(ctx, &model.Library{ID: 5, Name: "New Library", Path: tempDir})
+
+				Expect(err).NotTo(HaveOccurred())
+				Expect(id).NotTo(Equal("5"))
+				Expect(storedLibrary(5).Name).To(Equal("Existing"))
+				Expect(storedLibrary(5).Path).To(Equal(otherDir))
 			})
 
 			It("fails when library name is empty", func() {
@@ -131,7 +144,7 @@ var _ = Describe("Library Service", func() {
 					Expect(err).NotTo(HaveOccurred())
 					DeferCleanup(func() { os.RemoveAll(otherTempDir) })
 
-					library := &model.Library{ID: 3, Name: "Existing Library", Path: otherTempDir}
+					library := &model.Library{Name: "Existing Library", Path: otherTempDir}
 
 					_, err = repo.Save(ctx, library)
 
@@ -142,7 +155,7 @@ var _ = Describe("Library Service", func() {
 				})
 
 				It("handles path uniqueness constraint violation from database", func() {
-					library := &model.Library{ID: 3, Name: "Different Library", Path: tempDir}
+					library := &model.Library{Name: "Different Library", Path: tempDir}
 
 					_, err := repo.Save(ctx, library)
 
@@ -601,7 +614,7 @@ var _ = Describe("Library Service", func() {
 		})
 
 		It("triggers scan when creating a new library", func() {
-			library := &model.Library{ID: 2, Name: "New Library", Path: tempDir}
+			library := &model.Library{Name: "New Library", Path: tempDir}
 
 			_, err := repo.Save(ctx, library)
 			Expect(err).NotTo(HaveOccurred())
@@ -756,9 +769,9 @@ var _ = Describe("Library Service", func() {
 
 		Context("Watcher Integration", func() {
 			It("starts watcher when creating a new library", func() {
-				library := &model.Library{ID: 2, Name: "New Library", Path: tempDir}
+				library := &model.Library{Name: "New Library", Path: tempDir}
 
-				_, err := repo.Save(ctx, library)
+				id, err := repo.Save(ctx, library)
 				Expect(err).NotTo(HaveOccurred())
 
 				// Verify watcher was started
@@ -766,7 +779,7 @@ var _ = Describe("Library Service", func() {
 					return watcherManager.lenStarted()
 				}, time.Second, 10*time.Millisecond).Should(Equal(1))
 
-				Expect(watcherManager.StartedWatchers[0].ID).To(Equal(2))
+				Expect(strconv.Itoa(watcherManager.StartedWatchers[0].ID)).To(Equal(id))
 				Expect(watcherManager.StartedWatchers[0].Name).To(Equal("New Library"))
 				Expect(watcherManager.StartedWatchers[0].Path).To(Equal(tempDir))
 			})
@@ -854,7 +867,7 @@ var _ = Describe("Library Service", func() {
 		})
 
 		It("sends refresh event when creating a library", func() {
-			library := &model.Library{ID: 2, Name: "New Library", Path: tempDir}
+			library := &model.Library{Name: "New Library", Path: tempDir}
 
 			_, err := repo.Save(ctx, library)
 

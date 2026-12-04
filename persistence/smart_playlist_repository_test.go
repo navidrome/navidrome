@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -17,7 +17,6 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 var _ = Describe("PlaylistRepository - Smart Playlists", func() {
@@ -26,11 +25,14 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlaylistRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).Playlist()
 	})
 
-	trackIDsOf := func(rules *criteria.Criteria) []string {
+	trackIDsOf := func(rules *criteria.Criteria, id ...string) []string {
 		newPls := model.Playlist{Name: "Track IDs", OwnerID: "userid", Rules: rules}
+		if len(id) > 0 {
+			newPls.ID = id[0]
+		}
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
 
@@ -57,6 +59,13 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				savedPls, err := repo.Get(ctx, newPls.ID)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(savedPls.Rules).To(Equal(rules))
+			})
+
+			It("refreshes a playlist whose id contains a quote", func() {
+				rules := &criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "a"}}}
+				want := trackIDsOf(rules)
+				Expect(want).ToNot(BeEmpty())
+				Expect(trackIDsOf(rules, "o'pls")).To(Equal(want))
 			})
 		})
 
@@ -566,8 +575,8 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 		BeforeEach(func() {
 			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			albumRepo = NewAlbumRepository(GetDBXBuilder()).(*albumRepository)
-			mfRepo = NewMediaFileRepository(GetDBXBuilder())
+			albumRepo = newSQLStore(testDB()).Album().(*albumRepository)
+			mfRepo = newSQLStore(testDB()).MediaFile()
 
 			// Four plays over four songs normalize to 1 while the stored album play count is 4, so
 			// a filter on the normalized value can only match through the normalization.
@@ -584,7 +593,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				for _, songID := range songIDs {
 					_ = mfRepo.Delete(ctx, songID)
 				}
-				_, _ = albumRepo.executeSQL(ctx, squirrel.Delete("album").Where(squirrel.Eq{"id": albumID}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": albumID}))
 			})
 			for range 4 {
 				Expect(albumRepo.IncPlayCount(ctx, albumID, time.Now())).To(Succeed())
@@ -619,7 +628,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		BeforeEach(func() {
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			mfRepo = NewMediaFileRepository(GetDBXBuilder())
+			mfRepo = newSQLStore(testDB()).MediaFile()
 
 			// Register 'grouping' as a valid tag for smart playlists
 			criteria.AddTagNames([]string{"grouping"})
@@ -665,8 +674,8 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				testPlaylistID = ""
 			}
 			// Clean up test media files
-			_, _ = GetDBXBuilder().Delete("media_file", dbx.HashExp{"id": "test-grouping-1"}).Execute()
-			_, _ = GetDBXBuilder().Delete("media_file", dbx.HashExp{"id": "test-grouping-2"}).Execute()
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-1"}).Exec(ctx, testDB())
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "test-grouping-2"}).Exec(ctx, testDB())
 		})
 
 		It("matches tracks with a tag value using 'contains' with empty string (issue #4728 workaround)", func() {
@@ -733,7 +742,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		var uniqueLibPath string
 
 		BeforeEach(func() {
-			db := GetDBXBuilder()
+			db := testDB()
 
 			// Generate unique IDs for this test run
 			uniqueSuffix := time.Now().Format("20060102150405.000")
@@ -741,21 +750,21 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			uniqueLibPath = "/music/lib2-" + uniqueSuffix
 
 			// Create a second library with unique name and path to avoid conflicts with other tests
-			_, err := db.DB().Exec("INSERT INTO library (name, path, created_at, updated_at) VALUES (?, ?, datetime('now'), datetime('now'))", "Library 2-"+uniqueSuffix, uniqueLibPath)
+			_, err := db.ExecContext(ctx, "INSERT INTO library (name, path, created_at, updated_at) VALUES (?, ?, datetime('now'), datetime('now'))", "Library 2-"+uniqueSuffix, uniqueLibPath)
 			Expect(err).ToNot(HaveOccurred())
-			err = db.DB().QueryRow("SELECT last_insert_rowid()").Scan(&lib2ID)
+			err = db.QueryRowContext(ctx, "SELECT last_insert_rowid()").Scan(&lib2ID)
 			Expect(err).ToNot(HaveOccurred())
 
 			// Create a restricted user with access only to library 1
-			_, err = db.DB().Exec("INSERT INTO user (id, user_name, name, is_admin, password, created_at, updated_at) VALUES (?, ?, 'Restricted User', false, 'pass', datetime('now'), datetime('now'))", restrictedUserID, restrictedUserID)
+			_, err = db.ExecContext(ctx, "INSERT INTO user (id, user_name, name, is_admin, password, created_at, updated_at) VALUES (?, ?, 'Restricted User', false, 'pass', datetime('now'), datetime('now'))", restrictedUserID, restrictedUserID)
 			Expect(err).ToNot(HaveOccurred())
-			_, err = db.DB().Exec("INSERT INTO user_library (user_id, library_id) VALUES (?, 1)", restrictedUserID)
+			_, err = db.ExecContext(ctx, "INSERT INTO user_library (user_id, library_id) VALUES (?, 1)", restrictedUserID)
 			Expect(err).ToNot(HaveOccurred())
 
 			// Create test media files in each library
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			mfRepo = NewMediaFileRepository(db)
+			mfRepo = newSQLStore(db).MediaFile()
 
 			// Song in library 1 (accessible by restricted user)
 			songLib1 := model.MediaFile{
@@ -791,27 +800,27 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		})
 
 		AfterEach(func() {
-			db := GetDBXBuilder()
+			db := testDB()
 			if testPlaylistID != "" {
 				_ = repo.Delete(ctx, testPlaylistID)
 				testPlaylistID = ""
 			}
 			// Clean up test data
-			_, _ = db.Delete("media_file", dbx.HashExp{"id": "lib1-song"}).Execute()
-			_, _ = db.Delete("media_file", dbx.HashExp{"id": "lib2-song"}).Execute()
-			_, _ = db.Delete("user_library", dbx.HashExp{"user_id": restrictedUserID}).Execute()
-			_, _ = db.Delete("user", dbx.HashExp{"id": restrictedUserID}).Execute()
-			_, _ = db.DB().Exec("DELETE FROM library WHERE id = ?", lib2ID)
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "lib1-song"}).Exec(ctx, db)
+			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": "lib2-song"}).Exec(ctx, db)
+			_, _ = sqlb.Delete("user_library").Where(sqlb.Eq{"user_id": restrictedUserID}).Exec(ctx, db)
+			_, _ = sqlb.Delete("user").Where(sqlb.Eq{"id": restrictedUserID}).Exec(ctx, db)
+			_, _ = db.ExecContext(ctx, "DELETE FROM library WHERE id = ?", lib2ID)
 		})
 
 		It("should only include tracks from libraries the user has access to (issue #4738)", func() {
-			db := GetDBXBuilder()
+			db := testDB()
 			ctx := log.NewContext(GinkgoT().Context())
 
 			// Create the smart playlist as the restricted user
 			restrictedUser := model.User{ID: restrictedUserID, UserName: restrictedUserID, IsAdmin: false}
 			ctx = request.WithUser(ctx, restrictedUser)
-			restrictedRepo := NewPlaylistRepository(db)
+			restrictedRepo := newSQLStore(db).Playlist()
 
 			// Create a smart playlist that matches all songs
 			rules := &criteria.Criteria{
@@ -843,12 +852,12 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 			By("verifying playlist_tracks table only contains the accessible track")
 			var playlistTracksCount int
-			err = db.DB().QueryRow("SELECT count(*) FROM playlist_tracks WHERE playlist_id = ?", newPls.ID).Scan(&playlistTracksCount)
+			err = db.QueryRowContext(ctx, "SELECT count(*) FROM playlist_tracks WHERE playlist_id = ?", newPls.ID).Scan(&playlistTracksCount)
 			Expect(err).ToNot(HaveOccurred())
 			// Count should only include tracks visible to the user (lib1-song)
 			// The count may include other test songs from library 1, but NOT lib2-song
 			var lib2TrackCount int
-			err = db.DB().QueryRow("SELECT count(*) FROM playlist_tracks WHERE playlist_id = ? AND media_file_id = 'lib2-song'", newPls.ID).Scan(&lib2TrackCount)
+			err = db.QueryRowContext(ctx, "SELECT count(*) FROM playlist_tracks WHERE playlist_id = ? AND media_file_id = 'lib2-song'", newPls.ID).Scan(&lib2TrackCount)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(lib2TrackCount).To(Equal(0), "lib2-song should not be in playlist_tracks")
 

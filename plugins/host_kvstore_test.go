@@ -181,14 +181,14 @@ var _ = Describe("KVStoreService", func() {
 
 			used, err = service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(4 + 5)))
 
 			err = service.Set(ctx, "key2", []byte("67890"))
 			Expect(err).ToNot(HaveOccurred())
 
 			used, err = service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(10)))
+			Expect(used).To(Equal(int64(4 + 4 + 5 + 5)))
 		})
 
 		It("updates storage when value is overwritten", func() {
@@ -196,14 +196,14 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			used, _ := service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(4 + 5)))
 
 			// Overwrite with smaller value
 			err = service.Set(ctx, "key1", []byte("ab"))
 			Expect(err).ToNot(HaveOccurred())
 
 			used, _ = service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(2)))
+			Expect(used).To(Equal(int64(4 + 2)))
 		})
 
 		It("decreases storage when key is deleted", func() {
@@ -212,13 +212,13 @@ var _ = Describe("KVStoreService", func() {
 
 			used, err := service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(10)))
+			Expect(used).To(Equal(int64(4 + 4 + 5 + 5)))
 
 			Expect(service.Delete(ctx, "key1")).To(Succeed())
 
 			used, err = service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(4 + 5)))
 		})
 
 		It("updates storage when value is overwritten with larger value", func() {
@@ -226,14 +226,14 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			used, _ := service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(2)))
+			Expect(used).To(Equal(int64(4 + 2)))
 
 			// Overwrite with larger value
 			err = service.Set(ctx, "key1", []byte("12345"))
 			Expect(err).ToNot(HaveOccurred())
 
 			used, _ = service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(4 + 5)))
 		})
 
 		It("restores correct size after service restart", func() {
@@ -242,7 +242,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(service.Set(ctx, "key2", []byte("67890"))).To(Succeed())
 
 			used, _ := service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(10)))
+			Expect(used).To(Equal(int64(4 + 4 + 5 + 5)))
 
 			// Close and reopen the service (simulating restart)
 			Expect(service.Close()).To(Succeed())
@@ -254,7 +254,23 @@ var _ = Describe("KVStoreService", func() {
 			// Size should be restored from database
 			used, err = service2.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(10)))
+			Expect(used).To(Equal(int64(4 + 4 + 5 + 5)))
+		})
+
+		It("reports extended character size in key", func() {
+			err := service.Set(ctx, "ção", []byte("1234"))
+			Expect(err).ToNot(HaveOccurred())
+
+			used, _ := service.GetStorageUsed(ctx)
+			Expect(used).To(Equal(int64(5 + 4)))
+		})
+
+		It("reports extended character size in value", func() {
+			err := service.Set(ctx, "key", []byte("ção"))
+			Expect(err).ToNot(HaveOccurred())
+
+			used, _ := service.GetStorageUsed(ctx)
+			Expect(used).To(Equal(int64(3 + 5)))
 		})
 	})
 
@@ -276,6 +292,14 @@ var _ = Describe("KVStoreService", func() {
 			// Overwrite with same size should work
 			err = service.Set(ctx, "big", almostFull)
 			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("rejects key and value when storage limit would be exceeded", func() {
+			almostFull := make([]byte, 900)
+			largeKey := strings.Repeat("a", 256)
+			err := service.Set(ctx, largeKey, almostFull)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("storage limit exceeded"))
 		})
 	})
 
@@ -340,7 +364,7 @@ var _ = Describe("KVStoreService", func() {
 
 	Describe("TTL Expiration", func() {
 		It("Get returns not-exists for expired keys", func() {
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('expired_key', 'old', 3, datetime('now', '-1 seconds'))
 			`)
@@ -351,7 +375,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(value).To(BeNil())
 		})
 		It("Has returns false for expired keys", func() {
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('expired_has', 'old', 3, datetime('now', '-1 seconds'))
 			`)
@@ -362,7 +386,7 @@ var _ = Describe("KVStoreService", func() {
 		})
 		It("List excludes expired keys", func() {
 			Expect(service.Set(ctx, "live:1", []byte("alive"))).To(Succeed())
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('live:expired', 'dead', 4, datetime('now', '-1 seconds'))
 			`)
@@ -373,7 +397,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(keys).To(ContainElement("live:1"))
 		})
 		It("Get returns value for non-expired keys with TTL", func() {
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('future_key', 'still alive', 11, datetime('now', '+3600 seconds'))
 			`)
@@ -385,7 +409,7 @@ var _ = Describe("KVStoreService", func() {
 		})
 		It("Set clears expires_at from a key previously set with TTL", func() {
 			// Insert a key with a TTL that has already expired
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('ttl_then_set', 'temp', 4, datetime('now', '-1 seconds'))
 			`)
@@ -403,11 +427,11 @@ var _ = Describe("KVStoreService", func() {
 
 			// Verify expires_at is actually NULL
 			var expiresAt *string
-			Expect(service.db.QueryRow(`SELECT expires_at FROM kvstore WHERE key = 'ttl_then_set'`).Scan(&expiresAt)).To(Succeed())
+			Expect(service.db.QueryRowContext(ctx, `SELECT expires_at FROM kvstore WHERE key = 'ttl_then_set'`).Scan(&expiresAt)).To(Succeed())
 			Expect(expiresAt).To(BeNil())
 		})
 		It("expired keys are not counted in storage used", func() {
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('expired_key', '12345', 5, datetime('now', '-1 seconds'))
 			`)
@@ -419,7 +443,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(used).To(Equal(int64(0)))
 		})
 		It("cleanup removes expired rows from disk", func() {
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('cleanup_me', '12345', 5, datetime('now', '-1 seconds'))
 			`)
@@ -427,13 +451,13 @@ var _ = Describe("KVStoreService", func() {
 
 			// Row exists in DB but is logically expired
 			var count int
-			Expect(service.db.QueryRow(`SELECT COUNT(*) FROM kvstore`).Scan(&count)).To(Succeed())
+			Expect(service.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM kvstore`).Scan(&count)).To(Succeed())
 			Expect(count).To(Equal(1))
 
 			service.cleanupExpired(ctx)
 
 			// Row should be physically deleted
-			Expect(service.db.QueryRow(`SELECT COUNT(*) FROM kvstore`).Scan(&count)).To(Succeed())
+			Expect(service.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM kvstore`).Scan(&count)).To(Succeed())
 			Expect(count).To(Equal(0))
 		})
 	})
@@ -449,7 +473,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Insert an expired key so cleanup has work to do
-			_, err = svc.db.Exec(`
+			_, err = svc.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('cleanup_race', 'old', 3, datetime('now', '-1 seconds'))
 			`)
@@ -461,7 +485,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Verify the database is actually closed (further queries should fail)
-			_, err = svc.db.Exec(`SELECT 1`)
+			_, err = svc.db.ExecContext(ctx, `SELECT 1`)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("database is closed"))
 		})
@@ -480,7 +504,7 @@ var _ = Describe("KVStoreService", func() {
 
 		It("value is not retrievable after expiry", func() {
 			// Insert a key with an already-expired TTL
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('short_ttl', 'gone_soon', 9, datetime('now', '-1 seconds'))
 			`)
@@ -516,7 +540,7 @@ var _ = Describe("KVStoreService", func() {
 
 		It("overwrites existing key and updates TTL", func() {
 			// Insert a key with an already-expired TTL
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('overwrite_ttl', 'first', 5, datetime('now', '-1 seconds'))
 			`)
@@ -538,7 +562,7 @@ var _ = Describe("KVStoreService", func() {
 
 			used, err := service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(5)))
+			Expect(used).To(Equal(int64(9 + 5)))
 		})
 	})
 
@@ -581,7 +605,7 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			usedAfter, _ := service.GetStorageUsed(ctx)
-			Expect(usedAfter).To(Equal(int64(4)))
+			Expect(usedAfter).To(Equal(int64(14 + 4)))
 		})
 
 		It("handles special LIKE characters in prefix", func() {
@@ -600,7 +624,7 @@ var _ = Describe("KVStoreService", func() {
 		})
 
 		It("also deletes expired keys matching prefix", func() {
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('cache:expired', 'old', 3, datetime('now', '-1 seconds'))
 			`)
@@ -651,7 +675,7 @@ var _ = Describe("KVStoreService", func() {
 		})
 
 		It("excludes expired keys", func() {
-			_, err := service.db.Exec(`
+			_, err := service.db.ExecContext(ctx, `
 				INSERT INTO kvstore (key, value, size, expires_at)
 				VALUES ('expired_many', 'old', 3, datetime('now', '-1 seconds'))
 			`)
@@ -719,8 +743,8 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 		err = manager.Start(GinkgoT().Context())
 		Expect(err).ToNot(HaveOccurred())
 
-		DeferCleanup(func() {
-			_ = manager.Stop()
+		DeferCleanup(func(ctx SpecContext) {
+			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
 		})
 	})
@@ -768,7 +792,7 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 			defer instance.Close(ctx)
 
 			inputBytes, _ := json.Marshal(input)
-			_, outputBytes, err := instance.Call("nd_test_kvstore", inputBytes)
+			_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_kvstore", inputBytes)
 			if err != nil {
 				return nil, err
 			}
