@@ -187,6 +187,11 @@ func (api *Router) serveStream(w http.ResponseWriter, r *http.Request, mf *model
 		return
 	}
 	s, err := api.streamer.NewStream(ctx, mf, streamReq)
+	if errors.Is(err, stream.ErrTooManyTranscodes) {
+		w.Header().Set("Retry-After", strconv.Itoa(stream.RetryAfterSeconds))
+		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		api.internalError(w, r, err)
 		return
