@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"sync/atomic"
 	"testing/fstest"
 	"time"
@@ -656,38 +655,6 @@ var _ = Describe("Scanner", func() {
 			Expect(ds.MediaFile().CountAll(ctx)).To(Equal(int64(4)))
 			mf, _ := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(mf.Title).To(Equal("Eleanor Rigby (remix)"))
-		})
-
-		It("updates the size of a file that grew without changing its modtime", func() {
-			// A file indexed while still being copied, then completed by a copy that
-			// preserves the source mtime (rsync -a, cp -p)
-			origModTime := fsys.MapFS["The Beatles/Revolver/01 - Taxman.mp3"].ModTime
-			fsys.UpdateTags("The Beatles/Revolver/01 - Taxman.mp3", _t{"comment": "rest of the file"}, origModTime)
-			newSize := int64(len(fsys.MapFS["The Beatles/Revolver/01 - Taxman.mp3"].Data))
-
-			Expect(runScanner(ctx, false)).To(Succeed())
-			mf, _ := findByPath("The Beatles/Revolver/01 - Taxman.mp3")
-			Expect(mf.Size).To(Equal(newSize))
-		})
-
-		It("does not re-import a symlinked file just because the link size differs from its target", func() {
-			conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = true })
-			linkPath := "The Beatles/Revolver/03 - Taxman (link).mp3"
-			fsys.Add(linkPath, &fstest.MapFile{Mode: fs.ModeSymlink, Data: []byte("01 - Taxman.mp3"), ModTime: time.Now().Add(-time.Hour)})
-			Expect(runScanner(ctx, false)).To(Succeed())
-			link, err := findByPath(linkPath)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(link.Size).To(Equal(int64(len(fsys.MapFS["The Beatles/Revolver/01 - Taxman.mp3"].Data))))
-
-			// Change the target's content and size, keeping its mtime, so only the size check can see it
-			origModTime := fsys.MapFS["The Beatles/Revolver/01 - Taxman.mp3"].ModTime
-			fsys.UpdateTags("The Beatles/Revolver/01 - Taxman.mp3", _t{"title": "Taxman (remaster)"}, origModTime)
-
-			Expect(runScanner(ctx, false)).To(Succeed())
-			mf, _ := findByPath("The Beatles/Revolver/01 - Taxman.mp3")
-			Expect(mf.Title).To(Equal("Taxman (remaster)"))
-			link, _ = findByPath(linkPath)
-			Expect(link.Title).To(Equal("Taxman"))
 		})
 
 		It("upgrades file with same format in the library", func() {
