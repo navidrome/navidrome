@@ -187,7 +187,7 @@ func SongToBaseItem(mf model.MediaFile, fields Fields) BaseItemDto {
 		RunTimeTicks:      TicksFromSeconds(mf.Duration),
 		DateCreated:       JellyfinDate(new(mf.RecentlyAddedAt())),
 		Container:         mf.Suffix,
-		CanDownload:       true,
+		CanDownload:       true, // Even when downloads are disabled: Music Assistant marks the track unavailable otherwise.
 		BackdropImageTags: []string{},
 		UserData:          UserData(mf.Annotations, mf.ID),
 	}
@@ -370,7 +370,7 @@ func LibraryToBaseItem(lib model.Library) BaseItemDto {
 		Type:              "CollectionFolder",
 		CollectionType:    "music",
 		IsFolder:          true,
-		Path:              lib.Path,
+		Path:              "/libraries/" + id, // Synthetic: lib.Path would expose the server's filesystem layout.
 		LocationType:      "FileSystem",
 		DateCreated:       JellyfinDate(&lib.CreatedAt),
 		ChildCount:        new(lib.TotalAlbums),

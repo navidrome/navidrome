@@ -226,6 +226,33 @@ var _ = Describe("Playlists", func() {
 			Expect(perms[0].UserId).To(Equal(enc(testID("admin-1"))))
 			Expect(perms[0].CanEdit).To(BeTrue())
 		})
+
+		DescribeTable("reports CanEdit as the write path enforces it on a public playlist",
+			func(owner, caller *model.User, canEdit bool, writeStatus int) {
+				plID := createPlaylistBodyAs(*owner, `{"Name":"Shared","IsPublic":true}`)
+
+				var perms []dto.PlaylistUserPermissions
+				parseInto(getAs(*caller, "/Playlists/"+enc(plID)+"/Users"), &perms)
+				Expect(perms).To(Equal([]dto.PlaylistUserPermissions{{UserId: enc(caller.ID), CanEdit: canEdit}}))
+
+				var perm dto.PlaylistUserPermissions
+				parseInto(getAs(*caller, "/Playlists/"+enc(plID)+"/Users/"+enc(caller.ID)), &perm)
+				Expect(perm).To(Equal(dto.PlaylistUserPermissions{UserId: enc(caller.ID), CanEdit: canEdit}))
+
+				body := `{"Ids":["` + enc(songID("So What")) + `"]}`
+				Expect(postAs(*caller, "/Playlists/"+enc(plID), body).Code).To(Equal(writeStatus))
+			},
+			Entry("owner", &regularUser, &regularUser, true, http.StatusNoContent),
+			Entry("admin who is not the owner", &regularUser, &adminUser, true, http.StatusNoContent),
+			Entry("regular user who is not the owner", &adminUser, &regularUser, false, http.StatusForbidden),
+		)
+
+		It("answers for the caller when asked about another user", func() {
+			plID := createPlaylistBodyAs(adminUser, `{"Name":"Shared","IsPublic":true}`)
+			var perm dto.PlaylistUserPermissions
+			parseInto(getAs(regularUser, "/Playlists/"+enc(plID)+"/Users/"+enc(adminUser.ID)), &perm)
+			Expect(perm).To(Equal(dto.PlaylistUserPermissions{UserId: enc(regularUser.ID), CanEdit: false}))
+		})
 	})
 
 	Describe("listing", func() {
@@ -328,6 +355,29 @@ var _ = Describe("Playlists", func() {
 			Expect(del("/Items/" + enc(plID) + "/Images/Primary").Code).To(Equal(http.StatusNoContent))
 			pls, _ = ds.Playlist().Get(ctx, plID)
 			Expect(pls.UploadedImage).To(BeEmpty())
+		})
+
+		It("forbids a non-owner from setting a public playlist's cover", func() {
+			plID := createWith(`{"Name":"Public Cover","IsPublic":true}`)
+
+			Expect(upload(regularUser, "/Items/"+enc(plID)+"/Images/Primary", "image/jpeg", jpeg).Code).
+				To(Equal(http.StatusForbidden))
+
+			pls, err := ds.Playlist().Get(ctx, plID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(pls.UploadedImage).To(BeEmpty())
+		})
+
+		It("forbids a non-owner from removing a public playlist's cover", func() {
+			plID := createWith(`{"Name":"Public Cover","IsPublic":true}`)
+			Expect(upload(adminUser, "/Items/"+enc(plID)+"/Images/Primary", "image/jpeg", jpeg).Code).
+				To(Equal(http.StatusNoContent))
+
+			Expect(delAs(regularUser, "/Items/"+enc(plID)+"/Images/Primary").Code).To(Equal(http.StatusForbidden))
+
+			pls, err := ds.Playlist().Get(ctx, plID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(pls.UploadedImage).ToNot(BeEmpty())
 		})
 
 		It("rejects cover upload for a non-playlist item", func() {

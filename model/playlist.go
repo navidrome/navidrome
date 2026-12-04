@@ -53,6 +53,11 @@ func (pls Playlist) TracksEditable() bool {
 	return !pls.IsSmartPlaylist() && !pls.Sync
 }
 
+// WritableBy reports whether the user may modify the playlist: its owner or any admin.
+func (pls Playlist) WritableBy(u User) bool {
+	return u.IsAdmin || pls.OwnerID == u.ID
+}
+
 // RefreshDelay returns the playlist's own refresh window when set, falling
 // back to the global SmartPlaylistRefreshDelay.
 func (pls Playlist) RefreshDelay() time.Duration {
