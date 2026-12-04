@@ -387,6 +387,62 @@ var _ = Describe("Configuration", func() {
 
 	})
 
+	DescribeTable("NormalizePlaylistsPattern on Windows",
+		func(input, expected string) {
+			DeferCleanup(conf.SetRuntimeInfoForTest("windows", -1))
+			Expect(conf.NormalizePlaylistsPattern(input)).To(Equal(expected))
+		},
+		Entry("forward slashes unchanged", "Playlists/navidrome", "Playlists/navidrome"),
+		Entry("backslash separators", `Playlists\navidrome`, "Playlists/navidrome"),
+		Entry("trailing backslash", `Playlists\navidrome\`, "Playlists/navidrome"),
+		Entry("doubled backslash separators", `Playlists\\navidrome\\`, "Playlists/navidrome"),
+		Entry("doubled backslash before escaped brackets", `Playlists\\[Mix\]`, `Playlists/\[Mix\]`),
+		Entry("doubled backslash before a bracket class", `Playlists\\[0-9]*`, "Playlists/[0-9]*"),
+		Entry("escaped brackets kept", `\[Mix\]`, `\[Mix\]`),
+		Entry("escaped glob then separator", `\[Mix\]\**`, `\[Mix\]/**`),
+		Entry("backslash before a wildcard", `Playlists\**`, "Playlists/**"),
+		Entry("separator before a bracket class", `Playlists\[0-9]*`, "Playlists/[0-9]*"),
+		Entry("escaped hyphen inside a class kept", `Playlists/[a\-z]`, `Playlists/[a\-z]`),
+		Entry("escaped bracket inside a class kept", `Playlists/[\]x]`, `Playlists/[\]x]`),
+		Entry("separator after a class", `Playlists\[QR]ock\navidrome`, "Playlists/[QR]ock/navidrome"),
+		Entry("separator before a brace alternation", `Playlists\{Rock,Jazz}`, "Playlists/{Rock,Jazz}"),
+		Entry("escaped braces kept", `\{Live\}`, `\{Live\}`),
+		Entry("unclosed escaped bracket kept", `\[Mix`, `\[Mix`),
+		Entry("escaped opening bracket at the start kept", `\[Mix]\sub`, `\[Mix]/sub`),
+		Entry("escaped opening bracket after a slash kept", `**/\[Mix]`, `**/\[Mix]`),
+		Entry("root pattern kept", "/", "/"),
+		Entry("current dir", ".", "."),
+	)
+
+	DescribeTable("NormalizePlaylistsPattern on other systems",
+		func(input, expected string) {
+			DeferCleanup(conf.SetRuntimeInfoForTest("linux", -1))
+			Expect(conf.NormalizePlaylistsPattern(input)).To(Equal(expected))
+		},
+		Entry("escaped wildcards", `Playlists/\*Star\*`, `Playlists/\*Star\*`),
+		Entry("escaped space", `My\ Playlists`, `My\ Playlists`),
+		Entry("escaped comma in an alternation", `{a\,b,c}`, `{a\,b,c}`),
+		Entry("escaped opening bracket only", `\[Mix]`, `\[Mix]`),
+		Entry("escaped backslash", `AC\\DC`, `AC\\DC`),
+		Entry("trailing slash dropped", "Playlists/navidrome/", "Playlists/navidrome"),
+		Entry("root pattern kept", "/", "/"),
+	)
+
+	Describe("validatePlaylistsPath", func() {
+		It("accepts a Windows path with a trailing backslash", func() {
+			DeferCleanup(conf.SetRuntimeInfoForTest("windows", -1))
+			Expect(conf.ValidatePlaylistsPath(&conf.Options{PlaylistsPath: `Playlists\navidrome\`})).To(Succeed())
+		})
+
+		It("accepts escaped glob characters", func() {
+			Expect(conf.ValidatePlaylistsPath(&conf.Options{PlaylistsPath: `\[Mix\]`})).To(Succeed())
+		})
+
+		It("rejects an invalid pattern", func() {
+			Expect(conf.ValidatePlaylistsPath(&conf.Options{PlaylistsPath: "Playlists/[navidrome"})).To(MatchError(ContainSubstring("invalid PlaylistsPath")))
+		})
+	})
+
 	Describe("ValidateByteSize", func() {
 		DescribeTable("accepts valid size values",
 			func(input string) {
