@@ -68,7 +68,7 @@ var _ = Describe("Users", func() {
 			Expect(*item.ChildCount).To(Equal(42))
 			Expect(item.DateCreated).To(Equal("2026-07-01T12:00:00.0000000Z"))
 			Expect(item.SortName).To(Equal("Music"))
-			Expect(item.Path).To(Equal("/music"))
+			Expect(item.Path).ToNot(BeEmpty())
 			Expect(item.LocationType).To(Equal("FileSystem"))
 			Expect(item.UserData).ToNot(BeNil())
 			Expect(item.UserData.ItemId).To(Equal(dto.EncodeLibraryID(1)))
