@@ -330,7 +330,7 @@ var _ = Describe("Playlists", func() {
 			Expect(pls.UploadedImage).To(BeEmpty())
 		})
 
-		It("forbids a non-owner from replacing a public playlist's cover", func() {
+		It("forbids a non-owner from setting a public playlist's cover", func() {
 			plID := createWith(`{"Name":"Public Cover","IsPublic":true}`)
 
 			Expect(upload(regularUser, "/Items/"+enc(plID)+"/Images/Primary", "image/jpeg", jpeg).Code).
