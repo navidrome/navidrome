@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import {
   useUpdate,
   useNotify,
@@ -11,6 +11,8 @@ import Switch from '@material-ui/core/Switch'
 import { makeStyles } from '@material-ui/core/styles'
 import { Tooltip, FormControlLabel } from '@material-ui/core'
 import PropTypes from 'prop-types'
+import { useDirectDataProvider } from '../dataProvider'
+import LeftoverDataDialog from './LeftoverDataDialog'
 
 const useStyles = makeStyles((theme) => ({
   enabledSwitch: {
@@ -53,6 +55,9 @@ const ToggleEnabledSwitch = ({
   const refresh = useRefresh()
   const translate = useTranslate()
   const classes = useStyles()
+  const dataProvider = useDirectDataProvider()
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [resetting, setResetting] = useState(false)
 
   const [toggleEnabled, { loading }] = useUpdate(
     resource,
@@ -83,10 +88,36 @@ const ToggleEnabledSwitch = ({
   const handleClick = useCallback(
     (e) => {
       e.stopPropagation()
+      if (!record?.enabled && record?.leftoverData) {
+        setDialogOpen(true)
+        return
+      }
       toggleEnabled()
     },
-    [toggleEnabled],
+    [record?.enabled, record?.leftoverData, toggleEnabled],
   )
+
+  const handleClose = useCallback(() => setDialogOpen(false), [])
+
+  const handleKeep = useCallback(() => {
+    setDialogOpen(false)
+    toggleEnabled()
+  }, [toggleEnabled])
+
+  const handleStartFresh = useCallback(() => {
+    setDialogOpen(false)
+    setResetting(true)
+    dataProvider
+      .resetPluginData(record.id)
+      .then(() => toggleEnabled())
+      .catch(() => {
+        refresh()
+        notify('resources.plugin.notifications.resetDataError', {
+          type: 'warning',
+        })
+      })
+      .finally(() => setResetting(false))
+  }, [dataProvider, notify, record?.id, refresh, toggleEnabled])
 
   const hasError = !!record?.lastError
 
@@ -121,7 +152,7 @@ const ToggleEnabledSwitch = ({
   const permissionRequired =
     usersPermissionRequired || libraryPermissionRequired
   const isDisabled =
-    loading || hasError || (permissionRequired && !record?.enabled)
+    loading || resetting || hasError || (permissionRequired && !record?.enabled)
 
   const tooltipTitle = useMemo(() => {
     if (hasError) {
@@ -161,30 +192,46 @@ const ToggleEnabledSwitch = ({
     />
   )
 
+  const dialog = (
+    <LeftoverDataDialog
+      open={dialogOpen}
+      id={record?.id}
+      onClose={handleClose}
+      onKeep={handleKeep}
+      onStartFresh={handleStartFresh}
+    />
+  )
+
   if (showLabel) {
     const showTooltip = hasError || (permissionRequired && !record?.enabled)
     return (
-      <Tooltip
-        title={tooltipTitle}
-        disableHoverListener={!showTooltip}
-        disableFocusListener={!showTooltip}
-      >
-        <FormControlLabel
-          control={switchElement}
-          label={translate(
-            record?.enabled
-              ? 'resources.plugin.actions.disable'
-              : 'resources.plugin.actions.enable',
-          )}
-        />
-      </Tooltip>
+      <>
+        <Tooltip
+          title={tooltipTitle}
+          disableHoverListener={!showTooltip}
+          disableFocusListener={!showTooltip}
+        >
+          <FormControlLabel
+            control={switchElement}
+            label={translate(
+              record?.enabled
+                ? 'resources.plugin.actions.disable'
+                : 'resources.plugin.actions.enable',
+            )}
+          />
+        </Tooltip>
+        {dialog}
+      </>
     )
   }
 
   return (
-    <Tooltip title={tooltipTitle}>
-      <span>{switchElement}</span>
-    </Tooltip>
+    <>
+      <Tooltip title={tooltipTitle}>
+        <span>{switchElement}</span>
+      </Tooltip>
+      {dialog}
+    </>
   )
 }
 

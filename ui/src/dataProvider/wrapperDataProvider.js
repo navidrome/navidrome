@@ -267,6 +267,8 @@ const wrapperDataProvider = {
     }),
   unlinkListenBrainz: () =>
     fetchData(`${REST_URL}/listenbrainz/link`, { method: 'DELETE' }),
+  resetPluginData: (id) =>
+    fetchData(`${REST_URL}/plugin/${id}/data`, { method: 'DELETE' }),
   rescanPlugins: () =>
     fetchData(`${REST_URL}/plugin/rescan`, { method: 'POST' }),
 }

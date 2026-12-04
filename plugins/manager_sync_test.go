@@ -2,9 +2,11 @@ package plugins
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/scrobbler"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
@@ -50,6 +52,132 @@ var _ = Describe("syncPlugins", func() {
 		all, err := repo.GetAll(ctx)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(all).To(BeEmpty())
+	})
+})
+
+var _ = Describe("leftover plugin data", func() {
+	var ctx context.Context
+	var m *Manager
+	var repo model.PluginRepository
+	var folder string
+
+	BeforeEach(func() {
+		ctx = adminContext(GinkgoT().Context())
+		dataFolder := GinkgoT().TempDir()
+		folder = filepath.Join(dataFolder, "plugins") // The default plugins folder
+		Expect(os.MkdirAll(folder, 0700)).To(Succeed())
+		conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(dataFolder) })
+		ds := newTestDataStore()
+		repo = ds.Plugin()
+		m = &Manager{ds: ds}
+	})
+
+	install := func(name, version string) {
+		GinkgoHelper()
+		manifest := &Manifest{Name: name, Author: "Test Author", Version: version}
+		path := filepath.Join(folder, "my-plugin"+PackageExtension)
+		Expect(createTestPackage(path, manifest, []byte{0x00, 0x61, 0x73, 0x6d})).To(Succeed())
+		Expect(m.syncPlugins(ctx, folder)).To(Succeed())
+	}
+	uninstall := func() {
+		GinkgoHelper()
+		Expect(os.Remove(filepath.Join(folder, "my-plugin"+PackageExtension))).To(Succeed())
+		Expect(m.syncPlugins(ctx, folder)).To(Succeed())
+		_, err := repo.Get(ctx, "my-plugin")
+		Expect(err).To(MatchError(model.ErrNotFound))
+	}
+	leftoverData := func() bool {
+		GinkgoHelper()
+		p, err := repo.Get(ctx, "my-plugin")
+		Expect(err).ToNot(HaveOccurred())
+		return p.LeftoverData
+	}
+
+	It("does not flag a fresh install", func() {
+		writePluginData("other-plugin")
+
+		install("My Plugin", "1.0.0")
+
+		Expect(leftoverData()).To(BeFalse())
+	})
+
+	It("does not flag an empty data folder", func() {
+		Expect(os.Mkdir(filepath.Join(folder, "my-plugin"), 0700)).To(Succeed())
+
+		install("My Plugin", "1.0.0")
+
+		Expect(leftoverData()).To(BeFalse())
+	})
+
+	It("keeps the data of a removed plugin, and flags it when the file name is used again", func() {
+		install("My Plugin", "1.0.0")
+		dataFile := writePluginData("my-plugin")
+
+		uninstall()
+		Expect(dataFile).To(BeAnExistingFile())
+
+		install("My Plugin", "1.0.0")
+		Expect(leftoverData()).To(BeTrue())
+		Expect(dataFile).To(BeAnExistingFile())
+	})
+
+	It("does not flag an in-place upgrade of the same plugin", func() {
+		install("My Plugin", "1.0.0")
+		writePluginData("my-plugin")
+
+		install(" my plugin ", "2.0.0")
+
+		Expect(leftoverData()).To(BeFalse())
+	})
+
+	It("flags the data when another plugin replaces the file in place", func() {
+		install("My Plugin", "1.0.0")
+		dataFile := writePluginData("my-plugin")
+
+		install("Another Plugin", "1.0.0")
+
+		Expect(leftoverData()).To(BeTrue())
+		Expect(dataFile).To(BeAnExistingFile())
+	})
+
+	It("does not flag a replacement when there is no data", func() {
+		install("My Plugin", "1.0.0")
+
+		install("Another Plugin", "1.0.0")
+
+		Expect(leftoverData()).To(BeFalse())
+	})
+
+	It("flags the data when the previous manifest cannot be read", func() {
+		install("My Plugin", "1.0.0")
+		writePluginData("my-plugin")
+		p, err := repo.Get(ctx, "my-plugin")
+		Expect(err).ToNot(HaveOccurred())
+		p.Manifest = "not json"
+		Expect(repo.Put(ctx, p)).To(Succeed())
+
+		install("My Plugin", "2.0.0")
+
+		Expect(leftoverData()).To(BeTrue())
+	})
+
+	It("stays flagged when the plugin is upgraded before the admin decides", func() {
+		writePluginData("my-plugin")
+		install("My Plugin", "1.0.0")
+
+		install("My Plugin", "2.0.0")
+
+		Expect(leftoverData()).To(BeTrue())
+	})
+
+	It("stays flagged when enabling the plugin fails", func() {
+		writePluginData("my-plugin")
+		install("My Plugin", "1.0.0")
+
+		// The test package has no valid wasm
+		Expect(m.EnablePlugin(ctx, "my-plugin")).To(MatchError(ContainSubstring("loading plugin")))
+
+		Expect(leftoverData()).To(BeTrue())
 	})
 })
 

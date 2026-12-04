@@ -361,7 +361,9 @@ func (m *Manager) EnablePlugin(ctx context.Context, id string) error {
 	}
 
 	// Update DB
+	keptLeftoverData := plugin.LeftoverData
 	plugin.Enabled = true
+	plugin.LeftoverData = false
 	plugin.LastError = ""
 	plugin.UpdatedAt = time.Now()
 	if err := repo.Put(adminCtx, plugin); err != nil {
@@ -370,7 +372,7 @@ func (m *Manager) EnablePlugin(ctx context.Context, id string) error {
 		return fmt.Errorf("updating plugin in DB: %w", err)
 	}
 
-	log.Info(ctx, "Enabled plugin", "plugin", id)
+	log.Info(ctx, "Enabled plugin", "plugin", id, "keptLeftoverData", keptLeftoverData)
 	m.sendPluginRefreshEvent(ctx, id)
 	return nil
 }

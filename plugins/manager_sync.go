@@ -64,13 +64,14 @@ func (m *Manager) addPluginToDB(ctx context.Context, repo model.PluginRepository
 	}
 	now := time.Now()
 	newPlugin := &model.Plugin{
-		ID:        name,
-		Path:      path,
-		Manifest:  manifest,
-		SHA256:    metadata.SHA256,
-		Enabled:   false,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:           name,
+		Path:         path,
+		Manifest:     manifest,
+		SHA256:       metadata.SHA256,
+		Enabled:      false,
+		LeftoverData: hasPluginData(name),
+		CreatedAt:    now,
+		UpdatedAt:    now,
 	}
 	if err := repo.Put(ctx, newPlugin); err != nil {
 		return fmt.Errorf("adding plugin to DB: %w", err)
@@ -92,6 +93,9 @@ func (m *Manager) updatePluginInDB(ctx context.Context, repo model.PluginReposit
 		if err := m.unloadPlugin(ctx, dbPlugin.ID); err != nil {
 			log.Debug(ctx, "Plugin not loaded during change", "plugin", dbPlugin.ID, err)
 		}
+	}
+	if !isSamePlugin(dbPlugin.Manifest, metadata.Manifest) && hasPluginData(dbPlugin.ID) {
+		dbPlugin.LeftoverData = true
 	}
 	dbPlugin.Path = path
 	dbPlugin.Manifest = manifest

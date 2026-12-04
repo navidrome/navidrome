@@ -665,7 +665,7 @@ entries, err := os.ReadDir(storageDir)
 
 `StorageOpen` and `StorageCreate` give the file as a stream instead, to pass to another host function (for example as an `HTTPExecute` body) or to return to Navidrome. Their path is relative to the storage folder (`"episodes/42.mp3"`, not `"/storage/episodes/42.mp3"`) and must stay inside it; unlike the mount, they also refuse symlinks that lead outside it. `StorageCreate` creates missing parent folders, and its stream is write-only.
 
-> **Note:** There is no size limit, unlike [KVStore](#kvstore). The directory is not deleted when a plugin is uninstalled.
+> **Note:** There is no size limit, unlike [KVStore](#kvstore). See [Plugin Data](#plugin-data) for what happens to the directory when the plugin is uninstalled.
 
 ### Streams
 
@@ -1406,6 +1406,14 @@ If `AutoReload` is disabled, Navidrome needs to be restarted to pick up plugin c
 ### Enabling/Disabling Plugins
 
 Plugins can be enabled/disabled via the Navidrome UI or the [`navidrome plugin` CLI](#command-line-interface). The plugin state is persisted in the database.
+
+### Plugin Data
+
+[KVStore](#kvstore), [Task](#task) queues and [Storage](#storage) keep their files in `${DataFolder}/plugins/${pluginID}`. Navidrome never deletes this folder on its own, so the data survives upgrades and uninstalls.
+
+The plugin ID comes from the file name, so a plugin installed later under the same name finds the old data. The same happens when the `.ndp` file is replaced by a plugin with a different manifest `name`. In both cases, the UI asks whether to keep the data or start fresh when you enable the plugin. Enabling it with the CLI keeps the data.
+
+To delete the data of a disabled plugin, use **Reset plugin data** on its page in the UI. This cannot be undone. The plugin's configuration and permissions are kept.
 
 ### Important Notes
 

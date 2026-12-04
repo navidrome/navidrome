@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/plugins"
 	"github.com/navidrome/navidrome/server"
 )
 
@@ -25,6 +26,7 @@ func (api *Router) addPluginRoute(r chi.Router) {
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
 			r.Put("/", api.updatePlugin)
+			r.Delete("/data", api.resetPluginData)
 		})
 	})
 }
@@ -66,23 +68,62 @@ type PluginUpdateRequest struct {
 // maxPluginUpdateBody leaves room for large plugin configs.
 const maxPluginUpdateBody = 1 << 20
 
+// getPlugin returns false when the plugin can't be read, after writing the error response.
+func (api *Router) getPlugin(w http.ResponseWriter, r *http.Request, id string) (*model.Plugin, bool) {
+	ctx := r.Context()
+	plugin, err := api.ds.Plugin().Get(ctx, id)
+	if err != nil {
+		if errors.Is(err, rest.ErrPermissionDenied) {
+			http.Error(w, "Access denied: admin privileges required", http.StatusForbidden)
+			return nil, false
+		}
+		if errors.Is(err, model.ErrNotFound) {
+			http.Error(w, "Plugin not found", http.StatusNotFound)
+			return nil, false
+		}
+		log.Error(ctx, "Error getting plugin", "id", id, err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return nil, false
+	}
+	return plugin, true
+}
+
+func (api *Router) resetPluginData(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	ctx := r.Context()
+
+	// The manager runs as admin, so this read is also the permission check
+	if _, ok := api.getPlugin(w, r, id); !ok {
+		return
+	}
+
+	if err := api.pluginManager.ResetPluginData(ctx, id); err != nil {
+		if errors.Is(err, plugins.ErrPluginEnabled) {
+			http.Error(w, "Disable the plugin before resetting its data", http.StatusConflict)
+			return
+		}
+		log.Error(ctx, "Error resetting plugin data", "id", id, err)
+		http.Error(w, "Error resetting plugin data: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	plugin, ok := api.getPlugin(w, r, id)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(plugin); err != nil {
+		log.Error(ctx, "Error encoding plugin response", err)
+	}
+}
+
 func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	ctx := r.Context()
 	repo := api.ds.Plugin()
 
 	// Get existing plugin to verify it exists
-	if _, err := repo.Get(ctx, id); err != nil {
-		if errors.Is(err, rest.ErrPermissionDenied) {
-			http.Error(w, "Access denied: admin privileges required", http.StatusForbidden)
-			return
-		}
-		if errors.Is(err, model.ErrNotFound) {
-			http.Error(w, "Plugin not found", http.StatusNotFound)
-			return
-		}
-		log.Error(ctx, "Error getting plugin", "id", id, err)
-		http.Error(w, "Internal server error", http.StatusInternalServerError)
+	if _, ok := api.getPlugin(w, r, id); !ok {
 		return
 	}
 

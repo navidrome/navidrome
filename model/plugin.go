@@ -19,6 +19,7 @@ type Plugin struct {
 	AllowWriteAccess bool      `db:"allow_write_access" json:"allowWriteAccess,omitempty"`
 	Enabled          bool      `db:"enabled" json:"enabled"`
 	LastError        string    `db:"last_error" json:"lastError,omitempty"`
+	LeftoverData     bool      `db:"leftover_data" json:"leftoverData,omitempty"` // Data on disk from an earlier install, not yet kept or reset by the admin
 	SHA256           string    `db:"sha256" json:"sha256"`
 	CreatedAt        time.Time `db:"created_at,noupdate" json:"createdAt"`
 	UpdatedAt        time.Time `db:"updated_at" json:"updatedAt"`
