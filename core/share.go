@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -160,7 +160,7 @@ func (r *shareRepositoryWrapper) contentsLabelFromArtist(ctx context.Context, sh
 
 func (r *shareRepositoryWrapper) contentsLabelFromAlbums(ctx context.Context, shareID string, ids string) string {
 	idList := strings.Split(ids, ",")
-	all, err := r.ds.Album().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album.id": idList}})
+	all, err := r.ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.id": idList}})
 	if err != nil {
 		log.Error(ctx, "Error retrieving album names for share", "share", shareID, err)
 		return ""
@@ -179,9 +179,9 @@ func (r *shareRepositoryWrapper) contentsLabelFromPlaylist(ctx context.Context, 
 
 func (r *shareRepositoryWrapper) contentsLabelFromMediaFiles(ctx context.Context, shareID string, ids string) string {
 	idList := strings.Split(ids, ",")
-	mfs, err := r.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.And{
-		squirrel.Eq{"media_file.id": idList},
-		squirrel.Eq{"missing": false},
+	mfs, err := r.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.And{
+		sqlb.Eq{"media_file.id": idList},
+		sqlb.Eq{"missing": false},
 	}})
 	if err != nil {
 		log.Error(ctx, "Error retrieving media files for share", "share", shareID, err)

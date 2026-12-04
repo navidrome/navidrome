@@ -169,9 +169,7 @@ func (api *Router) playlistTrackPage(ctx context.Context, repo model.PlaylistTra
 		return itemsResult{}, err
 	}
 	opts := model.QueryOptions{Sort: "id", Offset: offset, Max: limit, Filters: notMissing}
-	open := streamCursor(func() (func(func(model.PlaylistTrack, error) bool), error) {
-		return repo.GetCursor(ctx, opts)
-	}, func(t model.PlaylistTrack) dto.BaseItemDto { return trackToBaseItem(t, fields) })
+	open := streamCursor(ctx, repo.GetCursor, opts, func(t model.PlaylistTrack) dto.BaseItemDto { return trackToBaseItem(t, fields) })
 	return streamed(open, int(total), offset), nil
 }
 
@@ -276,7 +274,7 @@ func (api *Router) expandContainerIDs(ctx context.Context, ids []string) ([]stri
 		} else if _, err := api.ds.Album().Get(ctx, id); err == nil {
 			out = append(out, api.songIDs(ctx, filter.SongsByAlbum(id), limit)...)
 		} else if _, err := api.ds.Artist().Get(ctx, id); err == nil {
-			out = append(out, api.songIDs(ctx, filter.SongsByArtistID(id), limit)...)
+			out = append(out, api.songIDs(ctx, filter.SongsByArtistIDs(id), limit)...)
 		} else if repo, err := api.playlists.Tracks(ctx, id); err == nil {
 			out = append(out, playlistSongIDs(ctx, repo, limit)...)
 		} else {

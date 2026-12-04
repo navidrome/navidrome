@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/ffmpeg"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -37,7 +37,7 @@ func initialSetup(ctx context.Context, ds model.DataStore) error {
 // createInitialAdminUser creates the Dev Admin user if it is not present
 func createInitialAdminUser(ctx context.Context, ds model.DataStore, initialPassword string) error {
 	users := ds.User()
-	c, err := users.CountAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"user_name": consts.DevInitialUserName}})
+	c, err := users.CountAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"user_name": consts.DevInitialUserName}})
 	if err != nil {
 		return fmt.Errorf("could not access User table: %w", err)
 	}

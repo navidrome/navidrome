@@ -221,6 +221,14 @@ type CachedStream struct {
 	Cached bool
 }
 
+// Size returns the length of a fully written cache hit, or -1 when the length is not known yet.
+func (s *CachedStream) Size() int64 {
+	if sr, ok := s.Reader.(*io.SectionReader); ok {
+		return sr.Size()
+	}
+	return -1
+}
+
 func (s *CachedStream) Close() error {
 	if s.Closer != nil {
 		return s.Closer.Close()

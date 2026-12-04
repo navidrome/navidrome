@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -52,7 +53,7 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "media_file",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewMediaFileRepository(GetDBXBuilder()).(*mediaFileRepository).sqlRepository
+				return &newSQLStore(testDB()).MediaFile().(*mediaFileRepository).sqlRepository
 			},
 			exceptions: map[string]string{
 				"random":     "not a column sort",
@@ -67,19 +68,20 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "album",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewAlbumRepository(GetDBXBuilder()).(*albumRepository).sqlRepository
+				return &newSQLStore(testDB()).Album().(*albumRepository).sqlRepository
 			},
 			exceptions: map[string]string{
-				"random":     "not a column sort",
-				"starred_at": "sorts on annotation join columns",
-				"rated_at":   "sorts on annotation join columns",
-				"max_year":   "coalesce expression over original_date/max_year, no expression index",
+				"random":       "not a column sort",
+				"starred_at":   "sorts on annotation join columns",
+				"rated_at":     "sorts on annotation join columns",
+				"max_year":     "coalesce expression over original_date/max_year, no expression index",
+				"release_date": "coalesce expression over release_date/date/max_year, no expression index",
 			},
 		},
 		{
 			table: "artist",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewArtistRepository(GetDBXBuilder()).(*artistRepository).sqlRepository
+				return &newSQLStore(testDB()).Artist().(*artistRepository).sqlRepository
 			},
 			exceptions: map[string]string{ //nolint:gosec // G101 false positive, same as the artist sortMappings
 				"starred_at":             "sorts on annotation join columns",
@@ -166,7 +168,7 @@ func queryPlan(conn interface {
 	return details, rows.Err()
 }
 
-func checkSortUsesIndex(conn *sql.DB, table, orderBy string) error {
+func checkSortUsesIndex(conn *sql.DB, table string, orderBy sqlb.SQL) error {
 	details, err := queryPlan(conn, fmt.Sprintf("select * from %s order by %s limit 15", table, orderBy))
 	if err != nil {
 		return fmt.Errorf("explain query plan failed for order by %q: %w", orderBy, err)

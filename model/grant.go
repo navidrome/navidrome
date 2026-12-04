@@ -9,18 +9,18 @@ import (
 )
 
 type Grant struct {
-	ID            string     `structs:"id" json:"id"`
-	UserID        string     `structs:"user_id" json:"userId"`
-	Name          string     `structs:"name" json:"name"`
-	Client        string     `structs:"client" json:"client"`
-	ClientVersion string     `structs:"client_version" json:"clientVersion"`
-	Scopes        Scopes     `structs:"scopes" json:"scopes"`
-	Provider      string     `structs:"provider" json:"provider"`
-	SecretHash    string     `structs:"secret_hash" json:"-"`
-	UserEpoch     int        `structs:"user_epoch" json:"-"`
-	CreatedAt     time.Time  `structs:"created_at" json:"createdAt"`
-	LastUsedAt    *time.Time `structs:"last_used_at" json:"lastUsedAt"`
-	LastUsedIP    string     `structs:"last_used_ip" json:"lastUsedIp"`
+	ID            string     `db:"id" json:"id"`
+	UserID        string     `db:"user_id" json:"userId"`
+	Name          string     `db:"name" json:"name"`
+	Client        string     `db:"client" json:"client"`
+	ClientVersion string     `db:"client_version" json:"clientVersion"`
+	Scopes        Scopes     `db:"scopes" json:"scopes"`
+	Provider      string     `db:"provider" json:"provider"`
+	SecretHash    string     `db:"secret_hash" json:"-"`
+	UserEpoch     int        `db:"user_epoch" json:"-"`
+	CreatedAt     time.Time  `db:"created_at" json:"createdAt"`
+	LastUsedAt    *time.Time `db:"last_used_at" json:"lastUsedAt"`
+	LastUsedIP    string     `db:"last_used_ip" json:"lastUsedIp"`
 }
 
 func (g Grant) LastActivity() time.Time {
