@@ -107,6 +107,19 @@ var _ = Describe("Users", func() {
 		Expect(u.Configuration).ToNot(BeNil())
 	})
 
+	DescribeTable("reports the download permission from EnableDownloads",
+		func(enabled bool) {
+			conf.Update(func(c *conf.Options) { c.EnableDownloads = enabled })
+			w := httptest.NewRecorder()
+			api.getCurrentUser(w, authedWithLibraries(httptest.NewRequestWithContext(ctx, http.MethodGet, "/Users/Me", nil), nil))
+			var u dto.UserDto
+			Expect(json.Unmarshal(w.Body.Bytes(), &u)).To(Succeed())
+			Expect(u.Policy.EnableContentDownloading).To(Equal(enabled))
+		},
+		Entry("enabled", true),
+		Entry("disabled", false),
+	)
+
 	Describe("getPublicUsers", func() {
 		publicUsers := func() []dto.UserDto {
 			w := httptest.NewRecorder()
