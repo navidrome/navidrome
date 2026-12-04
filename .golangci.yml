@@ -10,7 +10,9 @@ linters:
     - bidichk
     - bodyclose
     - containedctx
+    - contextcheck
     - copyloopvar
+    - ctxvariant
     - depguard
     - dogsled
     - durationcheck
@@ -31,6 +33,7 @@ linters:
     - nolintlint
     - perfsprint
     - rowserrcheck
+    - sqltext
     - staticcheck
     - thelper
     - unconvert
@@ -38,8 +41,30 @@ linters:
     - usetesting
     - whitespace
   settings:
+    custom:
+      ctxvariant:
+        type: module
+        description: Reports calls to F when a FContext or FWithContext sibling takes the same parameters after a leading ctx, and known ctx-less stdlib calls
+      sqltext:
+        type: module
+        description: Reports runtime text converted to sqlb.SQL, and query methods given SQL text that is neither a constant nor a sqlb.SQL
     depguard:
       rules:
+        typed-sql:
+          list-mode: lax
+          deny:
+            - pkg: github.com/Masterminds/squirrel
+              desc: "Build SQL with github.com/navidrome/navidrome/db/sqlb, which types SQL text."
+        sql-leaf:
+          list-mode: lax
+          files:
+            - "**/db/sqlb/**"
+            - "!$test"
+          allow:
+            - github.com/navidrome/navidrome/log
+          deny:
+            - pkg: github.com/navidrome/navidrome
+              desc: "db/sqlb is a leaf package: it may import only log from this module."
         api-subsonic:
           list-mode: lax
           files:
@@ -162,14 +187,10 @@ linters:
       ignore-enum-types: ^(reflect\.Kind|go\.senan\.xyz/taglib\.FileFormat)$
     forbidigo:
       forbid:
-        - pattern: 'tx\.Exec$'
-          msg: "use tx.ExecContext(ctx, ...) in migrations to propagate context"
-        - pattern: 'tx\.Query$'
-          msg: "use tx.QueryContext(ctx, ...) in migrations to propagate context"
-        - pattern: 'tx\.QueryRow$'
-          msg: "use tx.QueryRowContext(ctx, ...) in migrations to propagate context"
         - pattern: '^context\.(Background|TODO)$'
           msg: "in tests use the spec's ctx (from GinkgoT().Context()), t.Context() or b.Context()"
+        - pattern: '^(persistence\.N|n)ew[A-Z]\w*Repository$'
+          msg: "get repositories from the DataStore, like ds.Album(). If a repository needs another one, pass it in newSQLStore"
         - pattern: '^panic$'
           msg: "don't panic: return an error, or Expect(...)/Fail(...) in tests; log.Fatal only for startup failures that must stop the server"
     nolintlint:
@@ -180,7 +201,7 @@ linters:
         - nilness
     staticcheck:
       dot-import-whitelist:
-        - github.com/Masterminds/squirrel
+        - github.com/navidrome/navidrome/db/sqlb
     thelper:
       # Helper() is what fixes failure line numbers; the t/tb/b/f parameter name does not
       test:
@@ -193,6 +214,20 @@ linters:
         name: false
   exclusions:
     rules:
+      # newSQLStore is the one place that builds repositories
+      - linters:
+          - forbidigo
+        path: ^persistence/persistence\.go$
+        text: "get repositories from the DataStore"
+      # the base that the tag and genre repositories embed
+      - linters:
+          - forbidigo
+        text: "`newBaseTagRepository`"
+      # other packages have their own repositories, such as nativeapi's newMissingRepository
+      - linters:
+          - forbidigo
+        path-except: ^persistence/
+        text: "`new\\w+Repository`"
       - linters:
           - gosec
         path: _test\.go
@@ -200,15 +235,29 @@ linters:
       - path: _test\.go
         linters:
           - containedctx
-      # forbidigo rules are scoped by their msg: "in migrations" or "in tests use"
-      - path-except: 'db/migrations/'
+      # log calls take ctx as their first `any` argument, which contextcheck cannot follow
+      - linters:
+          - contextcheck
+        text: "log->parseArgs` should pass the context parameter"
+      # tests build SQL from their own fixtures, and migrations are frozen once released
+      - path: (_test\.go|^db/migrations/)
         linters:
-          - forbidigo
-        text: "in migrations"
+          - sqltext
+      # a fresh request ctx keeps the caller's chi route ctx out of the internal Subsonic call
+      - path: ^plugins/host_subsonicapi\.go$
+        linters:
+          - ctxvariant
+        text: "use net/http\\.NewRequestWithContext"
+      # forbidigo rules are scoped by their msg: "in tests use"
       - path-except: '(_test\.go|^tests/)'
         linters:
           - forbidigo
         text: "in tests use"
+      # net/http's documented way to abort a response whose status is already sent
+      - linters:
+          - forbidigo
+        text: "don't panic"
+        source: '^\s*panic\(http\.ErrAbortHandler\)$'
       # the host must keep reading and writing these deprecated fields for older plugins
       - path: ^plugins/
         linters:

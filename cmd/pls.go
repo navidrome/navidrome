@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/playlists"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -107,7 +107,7 @@ func fetchPlaylists(ctx context.Context, ds model.DataStore, sort string) model.
 		if err != nil {
 			log.Fatal(ctx, "Error retrieving user", "username or id", userID)
 		}
-		options.Filters = squirrel.Eq{"owner_id": user.ID}
+		options.Filters = sqlb.Eq{"owner_id": user.ID}
 	}
 	pls, err := ds.Playlist().GetAll(ctx, options)
 	if err != nil {
@@ -122,7 +122,7 @@ func findPlaylist(ctx context.Context, ds model.DataStore, nameOrID string) *mod
 		log.Fatal("Error retrieving playlist", "name", nameOrID, err)
 	}
 	if errors.Is(err, model.ErrNotFound) {
-		playlists, err := ds.Playlist().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"playlist.name": nameOrID}})
+		playlists, err := ds.Playlist().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"playlist.name": nameOrID}})
 		if err != nil {
 			log.Fatal("Error retrieving playlist", "name", nameOrID, err)
 		}

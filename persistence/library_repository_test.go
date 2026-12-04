@@ -2,33 +2,33 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 var _ = Describe("LibraryRepository", func() {
 	var repo model.LibraryRepository
 	var ctx context.Context
-	var conn *dbx.DB
+	var conn *sql.DB
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
-		conn = GetDBXBuilder()
-		repo = NewLibraryRepository(conn)
+		conn = testDB()
+		repo = newSQLStore(conn).Library()
 	})
 
 	AfterEach(func() {
 		// Clean up test libraries (keep ID 1 which is the default library)
-		_, _ = conn.NewQuery("DELETE FROM library WHERE id > 1").Execute()
+		_, _ = sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, conn)
 	})
 
 	Describe("Put", func() {
@@ -52,6 +52,26 @@ var _ = Describe("LibraryRepository", func() {
 				Expect(savedLib.Name).To(Equal("Test Library"))
 				Expect(savedLib.Path).To(Equal("/music/test"))
 			})
+		})
+
+		It("inserts every field of a new library", func() {
+			scanned := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			lib := &model.Library{
+				Name: "All Fields", Path: "/music/all", RemotePath: "/remote/all",
+				LastScanAt: scanned, LastScanStartedAt: scanned, FullScanInProgress: true,
+				TotalSongs: 1, TotalAlbums: 2, TotalArtists: 3, TotalFolders: 4, TotalFiles: 5,
+				TotalMissingFiles: 6, TotalSize: 7, TotalDuration: 8.5, DefaultNewUsers: true,
+				PIDAlbum: "album_pid", PIDTrack: "track_pid", ScannedPIDAlbum: "s_album", ScannedPIDTrack: "s_track",
+			}
+			Expect(repo.Put(ctx, lib)).To(Succeed())
+
+			saved, err := repo.Get(ctx, lib.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.LastScanAt).To(BeTemporally("==", scanned))
+			Expect(saved.LastScanStartedAt).To(BeTemporally("==", scanned))
+			saved.LastScanAt, saved.LastScanStartedAt = lib.LastScanAt, lib.LastScanStartedAt
+			saved.CreatedAt, saved.UpdatedAt = lib.CreatedAt, lib.UpdatedAt
+			Expect(*saved).To(Equal(*lib))
 		})
 
 		Context("when colsToUpdate is specified", func() {
@@ -150,9 +170,7 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			DeferCleanup(func() {
-				_, _ = conn.NewQuery("update library set path = {:path}, updated_at = {:updated_at} where id = {:id}").
-					Bind(dbx.Params{"path": libBefore.Path, "updated_at": libBefore.UpdatedAt, "id": model.DefaultLibraryID}).
-					Execute()
+				_, _ = sqlb.Expr("update library set path = ?, updated_at = ? where id = ?", libBefore.Path, libBefore.UpdatedAt, model.DefaultLibraryID).Exec(ctx, conn)
 				libLock.Lock()
 				defer libLock.Unlock()
 				delete(libCache, model.DefaultLibraryID)
@@ -190,6 +208,22 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(libAfter.Path).To(Equal(conf.Server().MusicFolder))
 			Expect(libAfter.UpdatedAt).ToNot(Equal(libBefore.UpdatedAt))
 		})
+
+		It("fails with an actionable error when another library already uses the configured path", func() {
+			other := &model.Library{Name: "Other Library", Path: libBefore.Path + "-other"}
+			Expect(repo.Put(ctx, other)).To(Succeed())
+			conf.Update(func(c *conf.Options) { c.MusicFolder = other.Path })
+
+			err := repo.StoreMusicFolder(ctx)
+
+			Expect(err).To(MatchError(And(
+				ContainSubstring(`library "Other Library"`),
+				ContainSubstring(`set MusicFolder back to "`+libBefore.Path+`"`),
+			)))
+			libAfter, err := repo.Get(ctx, model.DefaultLibraryID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(libAfter.Path).To(Equal(libBefore.Path))
+		})
 	})
 
 	It("refreshes stats", func() {
@@ -200,18 +234,22 @@ var _ = Describe("LibraryRepository", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(libAfter.UpdatedAt).To(BeTemporally(">", libBefore.UpdatedAt))
 
-		var songsRes, albumsRes, artistsRes, foldersRes, filesRes, missingRes struct{ Count int64 }
-		var sizeRes struct{ Sum int64 }
-		var durationRes struct{ Sum float64 }
-
-		Expect(conn.NewQuery("select count(*) as count from media_file where library_id = {:id} and missing = 0").Bind(dbx.Params{"id": 1}).One(&songsRes)).To(Succeed())
-		Expect(conn.NewQuery("select count(*) as count from album where library_id = {:id} and missing = 0").Bind(dbx.Params{"id": 1}).One(&albumsRes)).To(Succeed())
-		Expect(conn.NewQuery("select count(*) as count from library_artist la join artist a on la.artist_id = a.id where la.library_id = {:id} and a.missing = 0").Bind(dbx.Params{"id": 1}).One(&artistsRes)).To(Succeed())
-		Expect(conn.NewQuery("select count(*) as count from folder where library_id = {:id} and missing = 0").Bind(dbx.Params{"id": 1}).One(&foldersRes)).To(Succeed())
-		Expect(conn.NewQuery("select ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count from folder where library_id = {:id} and missing = 0").Bind(dbx.Params{"id": 1}).One(&filesRes)).To(Succeed())
-		Expect(conn.NewQuery("select count(*) as count from media_file where library_id = {:id} and missing = 1").Bind(dbx.Params{"id": 1}).One(&missingRes)).To(Succeed())
-		Expect(conn.NewQuery("select ifnull(sum(size),0) as sum from album where library_id = {:id} and missing = 0").Bind(dbx.Params{"id": 1}).One(&sizeRes)).To(Succeed())
-		Expect(conn.NewQuery("select ifnull(sum(duration),0) as sum from album where library_id = {:id} and missing = 0").Bind(dbx.Params{"id": 1}).One(&durationRes)).To(Succeed())
+		songsRes, err := sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
+		albumsRes, err := sqlb.Expr("select count(*) as count from album where library_id = ? and missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
+		artistsRes, err := sqlb.Expr("select count(*) as count from library_artist la join artist a on la.artist_id = a.id where la.library_id = ? and a.missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
+		foldersRes, err := sqlb.Expr("select count(*) as count from folder where library_id = ? and missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
+		filesRes, err := sqlb.Expr("select ifnull(sum(num_audio_files + num_playlists + json_array_length(image_files)),0) as count from folder where library_id = ? and missing = 0", 1).One[struct{ Count int64 }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
+		missingRes, err := sqlb.Expr("select count(*) as count from media_file where library_id = ? and missing = 1", 1).One[struct{ Count int64 }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
+		sizeRes, err := sqlb.Expr("select ifnull(sum(size),0) as sum from album where library_id = ? and missing = 0", 1).One[struct{ Sum int64 }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
+		durationRes, err := sqlb.Expr("select ifnull(sum(duration),0) as sum from album where library_id = ? and missing = 0", 1).One[struct{ Sum float64 }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
 
 		Expect(libAfter.TotalSongs).To(Equal(int(songsRes.Count)))
 		Expect(libAfter.TotalAlbums).To(Equal(int(albumsRes.Count)))
@@ -320,16 +358,15 @@ var _ = Describe("LibraryRepository", func() {
 
 		artistMissing := func(id string) bool {
 			var missing bool
-			err := conn.NewQuery("SELECT missing FROM artist WHERE id = {:id}").
-				Bind(dbx.Params{"id": id}).Row(&missing)
+			err := conn.QueryRowContext(ctx, "SELECT missing FROM artist WHERE id = ?", id).Scan(&missing)
 			Expect(err).ToNot(HaveOccurred())
 			return missing
 		}
 
 		BeforeEach(func() {
 			adminCtx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			adminRepo = NewLibraryRepository(conn)
-			artistRepo = NewArtistRepository(conn)
+			adminRepo = newSQLStore(conn).Library()
+			artistRepo = newSQLStore(conn).Artist()
 		})
 
 		It("marks artists orphaned by the delete as missing", func() {
@@ -345,8 +382,8 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(adminRepo.AddArtist(adminCtx, 1, sharedArtist.ID)).To(Succeed())
 			DeferCleanup(func() {
 				if raw, ok := artistRepo.(*artistRepository); ok {
-					_, _ = raw.executeSQL(adminCtx, squirrel.Delete("artist").
-						Where(squirrel.Eq{"id": []string{orphanArtist.ID, sharedArtist.ID}}))
+					_, _ = raw.executeSQL(adminCtx, sqlb.Delete("artist").
+						Where(sqlb.Eq{"id": []string{orphanArtist.ID, sharedArtist.ID}}))
 				}
 			})
 

@@ -58,7 +58,7 @@ var _ = Describe("processor.acquire", func() {
 	// poisonBlurHash overwrites a stored image's blurhash, so a later re-decode would show.
 	poisonBlurHash := func(hash string) {
 		GinkgoHelper()
-		_, err := db.Db().Exec("UPDATE artwork SET blur_hash = 'SENTINEL' WHERE hash = ?", hash)
+		_, err := db.Db().ExecContext(ctx, "UPDATE artwork SET blur_hash = 'SENTINEL' WHERE hash = ?", hash)
 		Expect(err).ToNot(HaveOccurred())
 	}
 
@@ -186,6 +186,9 @@ var _ = Describe("processor.acquire", func() {
 		if runtime.GOOS == "windows" {
 			// The file would still open, so the spec would pass on the decode error instead.
 			Skip("chmod does not restrict read access on Windows")
+		}
+		if os.Geteuid() == 0 {
+			Skip("root reads a 0o000 file (e.g. tests in a container)")
 		}
 		dir := GinkgoT().TempDir()
 		conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(dir) })

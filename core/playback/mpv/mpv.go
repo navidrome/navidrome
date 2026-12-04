@@ -102,6 +102,29 @@ func createMPVCommand(deviceName string, filename string, socketName string) []s
 	return templateArgs
 }
 
+// IsAvailable reports whether the mpv binary (MPVPath, or mpv in the PATH) can be found.
+func IsAvailable() bool {
+	_, err := mpvCommand()
+	return err == nil
+}
+
+// Version returns the version token of "mpv --version", or "" when mpv cannot run.
+func Version(ctx context.Context) string {
+	cmd, err := mpvCommand()
+	if err != nil {
+		return ""
+	}
+	out, err := exec.CommandContext(ctx, cmd, "--version").Output()
+	if err != nil {
+		return ""
+	}
+	parts := strings.Fields(string(out))
+	if len(parts) < 2 {
+		return ""
+	}
+	return parts[1]
+}
+
 // mpvCommand is a 1:1 copy of the stuff in ffmpeg.go, need to be unified.
 func mpvCommand() (string, error) {
 	mpvOnce.Do(func() {

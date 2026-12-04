@@ -2,15 +2,18 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"reflect"
+	"strings"
 
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 const testAPIKey = "nds_0123456789abcdefghijkl"
@@ -23,7 +26,7 @@ func expectAPIKeyError(err error, msg string) {
 
 var _ = Describe("PlayerRepository", func() {
 	var adminRepo *playerRepository
-	var database *dbx.DB
+	var database *sql.DB
 	var ctx context.Context
 
 	var (
@@ -37,8 +40,8 @@ var _ = Describe("PlayerRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 
-		database = GetDBXBuilder()
-		adminRepo = NewPlayerRepository(database).(*playerRepository)
+		database = testDB()
+		adminRepo = newSQLStore(database).Player().(*playerRepository)
 
 		for idx := range players {
 			err := adminRepo.Put(ctx, &players[idx])
@@ -97,7 +100,7 @@ var _ = Describe("PlayerRepository", func() {
 				repo = adminRepo
 			} else {
 				repoCtx = request.WithUser(ctx, regularUser)
-				repo = NewPlayerRepository(database).(*playerRepository)
+				repo = newSQLStore(database).Player().(*playerRepository)
 			}
 		})
 
@@ -273,11 +276,10 @@ var _ = Describe("PlayerRepository", func() {
 		})
 
 		storedHash := func(id string) string {
-			var row struct {
+			row, err := sqlb.Expr("select coalesce(api_key_hash, '') as api_key_hash from player where id = ?", id).One[struct {
 				Hash string `db:"api_key_hash"`
-			}
-			Expect(database.NewQuery("select coalesce(api_key_hash, '') as api_key_hash from player where id = {:id}").
-				Bind(dbx.Params{"id": id}).One(&row)).To(Succeed())
+			}](ctx, database)
+			Expect(err).ToNot(HaveOccurred())
 			return row.Hash
 		}
 
@@ -436,11 +438,11 @@ var _ = Describe("PlayerRepository", func() {
 
 		Describe("Update (edit)", func() {
 			It("rolls back the key change when the rest of the edit fails", func() {
-				_, err := database.NewQuery(`create trigger fail_player_rename before update of name on player
-					when new.name = 'boom' begin select raise(abort, 'boom'); end`).Execute()
+				_, err := sqlb.Expr(`create trigger fail_player_rename before update of name on player
+					when new.name = 'boom' begin select raise(abort, 'boom'); end`).Exec(ctx, database)
 				Expect(err).ToNot(HaveOccurred())
 				DeferCleanup(func() {
-					_, _ = database.NewQuery("drop trigger if exists fail_player_rename").Execute()
+					_, _ = sqlb.Expr("drop trigger if exists fail_player_rename").Exec(ctx, database)
 				})
 
 				plr := regularPlayer
@@ -521,7 +523,7 @@ var _ = Describe("PlayerRepository", func() {
 
 		BeforeEach(func() {
 			regularCtx = request.WithUser(ctx, regularUser)
-			regularRepo = NewPlayerRepository(database).(*playerRepository)
+			regularRepo = newSQLStore(database).Player().(*playerRepository)
 		})
 
 		It("does not let a regular user hijack another user's player by spoofing userId in the body", func() {
@@ -599,6 +601,18 @@ var _ = Describe("PlayerRepository", func() {
 			Expect(stored.UserId).To(Equal(regularUser.ID))
 		})
 
+		It("does not let Put move an existing player to another user", func() {
+			moved := regularPlayer
+			moved.UserId = adminUser.ID
+			moved.Name = "renamed-by-put"
+			Expect(adminRepo.Put(ctx, &moved)).To(Succeed())
+
+			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.Name).To(Equal("renamed-by-put"))
+			Expect(stored.UserId).To(Equal(regularUser.ID))
+		})
+
 		It("lets the owner update their own player", func() {
 			update := regularPlayer
 			update.Name = "renamed-by-owner"
@@ -610,6 +624,22 @@ var _ = Describe("PlayerRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(stored.Name).To(Equal("renamed-by-owner"))
 			Expect(stored.UserId).To(Equal(regularUser.ID))
+		})
+
+		It("accepts every field of the player's JSON as an update column, as the web UI sends them all", func() {
+			update := regularPlayer
+			update.Name = "renamed-with-all-fields"
+			var fields []string
+			for f := range reflect.TypeFor[model.Player]().Fields() {
+				name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+				fields = append(fields, name)
+			}
+
+			Expect(regularRepo.Update(regularCtx, regularPlayer.ID, update, fields...)).To(Succeed())
+
+			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.Name).To(Equal("renamed-with-all-fields"))
 		})
 
 		It("returns not found when updating a nonexistent player", func() {

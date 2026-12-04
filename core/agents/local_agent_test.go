@@ -51,7 +51,7 @@ var _ = Describe("localAgent GetSimilarSongsByTrack", func() {
 		Expect(songs).To(ConsistOf(Song{ID: "rock", Name: "Rock"}))
 
 		Expect(ds.options).To(HaveLen(1))
-		sql, _, sqlErr := ds.options[0].Filters.ToSql()
+		sql, _, sqlErr := ds.options[0].Filters.ToSQL()
 		Expect(sqlErr).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("media_file_tags"), "must use the indexed join, not a json_tree scan")
 	})

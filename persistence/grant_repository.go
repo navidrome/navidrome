@@ -4,24 +4,20 @@ import (
 	"context"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type grantRepository struct {
 	sqlRepository
 }
 
-func NewGrantRepository(db dbx.Builder) model.GrantRepository {
-	r := &grantRepository{}
-	r.db = db
-	r.tableName = "api_grant"
-	return r
+func newGrantRepository(db DBTX) model.GrantRepository {
+	return &grantRepository{newRepository[model.Grant](db, "api_grant", tableConfig{})}
 }
 
-const grantLastActivity = "COALESCE(last_used_at, created_at)"
+const grantLastActivity SQL = "COALESCE(last_used_at, created_at)"
 
 func (r *grantRepository) Put(ctx context.Context, g *model.Grant) error {
 	if g.ID == "" {
@@ -36,11 +32,7 @@ func (r *grantRepository) Put(ctx context.Context, g *model.Grant) error {
 		t := g.LastUsedAt.UTC()
 		g.LastUsedAt = &t
 	}
-	values, err := toSQLArgs(*g)
-	if err != nil {
-		return err
-	}
-	_, err = r.executeSQL(ctx, Insert(r.tableName).SetMap(values))
+	_, err := r.executeSQL(ctx, Insert(r.tableName).Model(g))
 	return err
 }
 
@@ -53,8 +45,8 @@ func (r *grantRepository) FindBySecretHash(ctx context.Context, hash string) (*m
 }
 
 func (r *grantRepository) findOne(ctx context.Context, cond Sqlizer) (*model.Grant, error) {
-	var g model.Grant
-	if err := r.queryOne(ctx, r.newSelect(ctx).Columns("*").Where(cond), &g); err != nil {
+	g, err := r.queryOne[model.Grant](ctx, r.newSelect(ctx).Columns("*").Where(cond))
+	if err != nil {
 		return nil, err
 	}
 	return &g, nil
@@ -68,9 +60,7 @@ func (r *grantRepository) GetAllForUser(ctx context.Context, userID string, epoc
 	sel := r.newSelect(ctx).Columns("*").Where(activeForUser(userID, epoch, idleSince)).
 		OrderBy("last_used_at IS NULL", "last_used_at desc", "created_at desc", "id").
 		Offset(uint64(offset)).Limit(uint64(limit))
-	var res model.Grants
-	err := r.queryAll(ctx, sel, &res)
-	return res, err
+	return r.queryAll[model.Grants](ctx, sel)
 }
 
 func (r *grantRepository) CountForUser(ctx context.Context, userID string, epoch int, idleSince time.Time) (int64, error) {

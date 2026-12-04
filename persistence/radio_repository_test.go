@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/log"
@@ -22,7 +23,7 @@ var _ = Describe("RadioRepository", func() {
 	Describe("Admin User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			repo = NewRadioRepository(GetDBXBuilder())
+			repo = newSQLStore(testDB()).Radio()
 			_ = repo.Put(ctx, &radioWithHomePage)
 		})
 
@@ -36,6 +37,24 @@ var _ = Describe("RadioRepository", func() {
 			for i := range testRadios {
 				Expect(repo.Put(ctx, new(testRadios[i]))).To(Succeed())
 			}
+		})
+
+		Describe("Put", func() {
+			It("keeps CreatedAt when updating an existing radio", func() {
+				radio := model.Radio{Name: "Created At", StreamUrl: "https://example.com/created.mp3"}
+				Expect(repo.Put(ctx, &radio)).To(Succeed())
+				created, err := repo.Get(ctx, radio.ID)
+				Expect(err).ToNot(HaveOccurred())
+
+				radio.CreatedAt = time.Date(2019, 6, 1, 12, 0, 0, 0, time.UTC)
+				radio.Name = "Created At (renamed)"
+				Expect(repo.Put(ctx, &radio)).To(Succeed())
+
+				saved, err := repo.Get(ctx, radio.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(saved.Name).To(Equal("Created At (renamed)"))
+				Expect(saved.CreatedAt).To(BeTemporally("==", created.CreatedAt))
+			})
 		})
 
 		Describe("Count", func() {
@@ -124,7 +143,7 @@ var _ = Describe("RadioRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				created := all[len(all)-1]
 
-				queueRepo := NewArtworkQueueRepository(GetDBXBuilder())
+				queueRepo := newSQLStore(testDB()).ArtworkQueue()
 				queued, err := queueRepo.DequeueBatch(ctx, 1000)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(queued).To(ContainElement(SatisfyAll(
@@ -150,13 +169,82 @@ var _ = Describe("RadioRepository", func() {
 				Expect(item.StreamUrl).To(Equal(radio.StreamUrl))
 				Expect(item.HomePageUrl).To(Equal(radio.HomePageUrl))
 			})
+
+			Context("when the client sends an uploaded image", func() {
+				var radio model.Radio
+				planted := model.Radio{Name: "Renamed", StreamUrl: "https://example.com/new", UploadedImage: "../../navidrome.db"}
+
+				BeforeEach(func() {
+					radio = radioWithHomePage
+					radio.UploadedImage = "cover.png"
+					Expect(repo.Put(ctx, &radio)).To(Succeed())
+				})
+
+				It("ignores it when listed with other columns", func() {
+					Expect(repo.Update(ctx, radio.ID, planted, "name", "uploadedImage")).To(Succeed())
+
+					item, err := repo.Get(ctx, radio.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(item.Name).To(Equal("Renamed"))
+					Expect(item.UploadedImage).To(Equal("cover.png"))
+				})
+
+				It("changes nothing when it is the only column", func() {
+					Expect(repo.Update(ctx, radio.ID, planted, "uploadedImage")).To(Succeed())
+
+					item, err := repo.Get(ctx, radio.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(item.Name).To(Equal(radio.Name))
+					Expect(item.UploadedImage).To(Equal("cover.png"))
+				})
+
+				It("ignores it when no columns are listed", func() {
+					Expect(repo.Update(ctx, radio.ID, planted)).To(Succeed())
+
+					item, err := repo.Get(ctx, radio.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(item.Name).To(Equal("Renamed"))
+					Expect(item.StreamUrl).To(Equal("https://example.com/new"))
+					Expect(item.UploadedImage).To(Equal("cover.png"))
+				})
+			})
+
+			It("does not create a radio for an unknown id", func() {
+				err := repo.Update(ctx, "new-radio-id", model.Radio{Name: "Created", StreamUrl: "https://example.com/new"}, "name", "streamUrl")
+				Expect(err).To(MatchError(model.ErrNotFound))
+
+				_, err = repo.Get(ctx, "new-radio-id")
+				Expect(err).To(MatchError(model.ErrNotFound))
+			})
+		})
+
+		Describe("Save", func() {
+			It("creates a new radio without the client's id or uploaded image", func() {
+				id, err := repo.Save(ctx, &model.Radio{
+					ID:            radioWithHomePage.ID,
+					Name:          "Created",
+					StreamUrl:     "https://example.com/created",
+					UploadedImage: "../../navidrome.db",
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(id).ToNot(Equal(radioWithHomePage.ID))
+
+				item, err := repo.Get(ctx, id)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(item.Name).To(Equal("Created"))
+				Expect(item.UploadedImage).To(BeEmpty())
+
+				existing, err := repo.Get(ctx, radioWithHomePage.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(existing.Name).To(Equal(radioWithHomePage.Name))
+			})
 		})
 	})
 
 	Describe("Regular User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: "userid", UserName: "userid", IsAdmin: false})
-			repo = NewRadioRepository(GetDBXBuilder())
+			repo = newSQLStore(testDB()).Radio()
 		})
 
 		Describe("Count", func() {

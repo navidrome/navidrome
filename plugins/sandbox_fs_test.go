@@ -49,7 +49,7 @@ func startSandboxManager(tmpDir, libraryDir string, grant func(*model.Plugin)) *
 		subsonicRouter: http.NotFoundHandler(),
 	}
 	Expect(manager.Start(GinkgoT().Context())).To(Succeed())
-	DeferCleanup(func() { _ = manager.Stop() })
+	DeferCleanup(func(ctx SpecContext) { _ = manager.Stop(ctx) })
 	return manager
 }
 
@@ -68,7 +68,7 @@ func callSandbox(manager *Manager, input sandboxInput) sandboxOutput {
 
 	inputBytes, err := json.Marshal(input)
 	Expect(err).ToNot(HaveOccurred())
-	_, outputBytes, err := instance.Call("nd_test_library", inputBytes)
+	_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_library", inputBytes)
 	Expect(err).ToNot(HaveOccurred())
 
 	var output sandboxOutput
@@ -152,6 +152,47 @@ var _ = Describe("Plugin filesystem sandbox", Ordered, ContinueOnFailure, func()
 
 		Expect(out.Error).ToNot(BeNil())
 		Expect(filepath.Join(outsideDir, "via-dotdot.txt")).ToNot(BeAnExistingFile())
+	})
+})
+
+var _ = Describe("Plugin filesystem sandbox with read-only access", Ordered, ContinueOnFailure, func() {
+	var manager *Manager
+	var libraryDir string
+
+	BeforeAll(func() {
+		tmpDir := GinkgoT().TempDir()
+		libraryDir = filepath.Join(tmpDir, "music-library")
+		Expect(os.MkdirAll(libraryDir, 0755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(libraryDir, "track.mp3"), []byte("audio"), 0600)).To(Succeed())
+
+		manager = startSandboxManager(tmpDir, libraryDir, func(p *model.Plugin) { p.AllLibraries = true })
+	})
+
+	call := func(op, file string) sandboxOutput {
+		GinkgoHelper()
+		return callSandbox(manager, sandboxInput{Operation: op, MountPoint: toPluginMountPoint(1), FilePath: file})
+	}
+
+	It("can read library files", func() {
+		out := call("read_file", "track.mp3")
+
+		Expect(out.Error).To(BeNil())
+		Expect(out.FileContent).To(Equal("audio"))
+	})
+
+	It("cannot write library files", func() {
+		Expect(call("write_file", "new.txt").Error).ToNot(BeNil())
+		Expect(filepath.Join(libraryDir, "new.txt")).ToNot(BeAnExistingFile())
+	})
+
+	It("cannot truncate a library file by opening it for reading", func() {
+		Expect(call("truncate_file", "track.mp3").Error).ToNot(BeNil())
+		Expect(os.ReadFile(filepath.Join(libraryDir, "track.mp3"))).To(BeEquivalentTo("audio"))
+	})
+
+	It("cannot create a library file by opening it for reading", func() {
+		Expect(call("create_file", "planted.txt").Error).ToNot(BeNil())
+		Expect(filepath.Join(libraryDir, "planted.txt")).ToNot(BeAnExistingFile())
 	})
 })
 

@@ -9,7 +9,6 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
@@ -19,6 +18,7 @@ import (
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -119,7 +119,7 @@ var _ = Describe("Scanner", func() {
 			It("should import all folders", func() {
 				Expect(runScanner(ctx, true)).To(Succeed())
 
-				folders, _ := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"library_id": lib.ID}})
+				folders, _ := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": lib.ID}})
 				paths := slice.Map(folders, func(f model.Folder) string { return f.Name })
 				Expect(paths).To(SatisfyAll(
 					HaveLen(4),
@@ -157,7 +157,7 @@ var _ = Describe("Scanner", func() {
 				Expect(runScanner(ctx, true)).To(Succeed())
 
 				albums, _ := ds.Album().GetAll(ctx)
-				artists, _ := ds.Artist().GetAll(ctx, model.QueryOptions{Filters: squirrel.NotEq{"name": consts.UnknownArtist}})
+				artists, _ := ds.Artist().GetAll(ctx, model.QueryOptions{Filters: sqlb.NotEq{"name": consts.UnknownArtist}})
 				queued, err := ds.ArtworkQueue().DequeueBatch(ctx, 1000)
 				Expect(err).ToNot(HaveOccurred())
 
@@ -192,14 +192,14 @@ var _ = Describe("Scanner", func() {
 			It("should update the media_file", func() {
 				Expect(runScanner(ctx, true)).To(Succeed())
 
-				mf, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"title": "Help!"}})
+				mf, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"title": "Help!"}})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mf[0].Tags).ToNot(HaveKey("barcode"))
 
 				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"barcode": "123"})
 				Expect(runScanner(ctx, true)).To(Succeed())
 
-				mf, err = ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"title": "Help!"}})
+				mf, err = ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"title": "Help!"}})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mf[0].Tags).To(HaveKeyWithValue(model.TagName("barcode"), []string{"123"}))
 			})
@@ -213,7 +213,7 @@ var _ = Describe("Scanner", func() {
 				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"producer": "George Martin"})
 				Expect(runScanner(ctx, false)).To(Succeed())
 
-				albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album.name": "Help!"}})
+				albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.name": "Help!"}})
 				Expect(err).ToNot(HaveOccurred())
 				requeued, err := ds.ArtworkQueue().DequeueBatch(ctx, 1000)
 				Expect(err).ToNot(HaveOccurred())
@@ -227,7 +227,7 @@ var _ = Describe("Scanner", func() {
 				tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 				Expect(runScanner(ctx, true)).To(Succeed())
 
-				albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album.name": "Help!"}})
+				albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.name": "Help!"}})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(albums).ToNot(BeEmpty())
 				Expect(albums[0].Participants.First(model.RoleProducer).Name).To(BeEmpty())
@@ -236,7 +236,7 @@ var _ = Describe("Scanner", func() {
 				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"producer": "George Martin"})
 				Expect(runScanner(ctx, false)).To(Succeed())
 
-				albums, err = ds.Album().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album.name": "Help!"}})
+				albums, err = ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.name": "Help!"}})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(albums[0].Participants.First(model.RoleProducer).Name).To(Equal("George Martin"))
 				Expect(albums[0].SongCount).To(Equal(3))
@@ -245,7 +245,7 @@ var _ = Describe("Scanner", func() {
 			It("invalidates the media_file artwork state so new embedded art is picked up lazily", func() {
 				Expect(runScanner(ctx, true)).To(Succeed())
 
-				mf, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"title": "Help!"}})
+				mf, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"title": "Help!"}})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mf).ToNot(BeEmpty())
 				trackID := mf[0].ID
@@ -265,7 +265,7 @@ var _ = Describe("Scanner", func() {
 			It("restarts a queued track, so a worker mid-resolve cannot settle it for the old file", func() {
 				Expect(runScanner(ctx, true)).To(Succeed())
 
-				mf, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"title": "Help!"}})
+				mf, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"title": "Help!"}})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mf).ToNot(BeEmpty())
 				trackID := mf[0].ID
@@ -273,6 +273,9 @@ var _ = Describe("Scanner", func() {
 				queue := ds.ArtworkQueue()
 				Expect(queue.Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "mf", ItemID: trackID,
 					ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityBump})).To(Succeed())
+				// Backdated, so the scan's reset cannot reuse this retry_at within one coarse Windows clock tick.
+				_, err = db.Db().ExecContext(ctx, "UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID)
+				Expect(err).ToNot(HaveOccurred())
 				seen, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
 				Expect(err).ToNot(HaveOccurred())
 
@@ -293,14 +296,14 @@ var _ = Describe("Scanner", func() {
 
 		albumID := func(name string) string {
 			GinkgoHelper()
-			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album.name": name}})
+			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.name": name}})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(albums).To(HaveLen(1))
 			return albums[0].ID
 		}
 		artistID := func(name string) string {
 			GinkgoHelper()
-			artists, err := ds.Artist().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"artist.name": name}})
+			artists, err := ds.Artist().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"artist.name": name}})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(artists).To(HaveLen(1))
 			return artists[0].ID
@@ -557,7 +560,7 @@ var _ = Describe("Scanner", func() {
 
 		getAlbum := func(name string) model.Album {
 			GinkgoHelper()
-			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album.name": name}})
+			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.name": name}})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(albums).To(HaveLen(1))
 			return albums[0]
@@ -582,7 +585,7 @@ var _ = Describe("Scanner", func() {
 			Expect(after.CreatedAt).To(BeTemporally("==", before.CreatedAt))
 			Expect(after.BirthTime).To(BeTemporally("==", before.BirthTime))
 
-			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album_id": after.ID}})
+			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album_id": after.ID}})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(after.Equals(mfs.ToAlbum())).To(BeTrue(), "phase 3 would rewrite an unchanged album on every scan")
 		})
@@ -744,7 +747,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the file is marked as missing")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": false},
+				Filters: sqlb.Eq{"missing": false},
 			})).To(Equal(int64(3)))
 			mf, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
@@ -765,14 +768,14 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the old file is not in the library")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": false},
+				Filters: sqlb.Eq{"missing": false},
 			})).To(Equal(int64(4)))
 			_, err = findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(err).To(MatchError(model.ErrNotFound))
 
 			By("Checking the new file is in the library")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": true},
+				Filters: sqlb.Eq{"missing": true},
 			})).To(BeZero())
 			mf, err := findByPath("The Beatles/Help!/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
@@ -794,7 +797,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the both instances of the file are in the lib")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"title": "Taxman"},
+				Filters: sqlb.Eq{"title": "Taxman"},
 			})).To(Equal(int64(2)))
 
 			By("Rescanning the library without error")
@@ -803,7 +806,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the old file is not in the library")
 			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"title": "Taxman"},
+				Filters: sqlb.Eq{"title": "Taxman"},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(mfs).To(HaveLen(1))
@@ -824,14 +827,14 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the old file is not in the library")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": true},
+				Filters: sqlb.Eq{"missing": true},
 			})).To(BeZero())
 			_, err = findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(err).To(MatchError(model.ErrNotFound))
 
 			By("Checking the new file is in the library")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": false},
+				Filters: sqlb.Eq{"missing": false},
 			})).To(Equal(int64(4)))
 			mf, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.flac")
 			Expect(err).ToNot(HaveOccurred())
@@ -851,7 +854,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the file is marked as missing")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": false},
+				Filters: sqlb.Eq{"missing": false},
 			})).To(Equal(int64(3)))
 			mf, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
@@ -865,7 +868,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the file is not marked as missing")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": false},
+				Filters: sqlb.Eq{"missing": false},
 			})).To(Equal(int64(4)))
 			mf, err = findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
@@ -890,7 +893,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the file was found in the new folder")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": false},
+				Filters: sqlb.Eq{"missing": false},
 			})).To(Equal(int64(4)))
 			mf, err = findByPath("The Beatles/Help!/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
@@ -904,7 +907,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Verifying initial state has 5 tracks")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": false},
+				Filters: sqlb.Eq{"missing": false},
 			})).To(Equal(int64(5)))
 
 			By("Removing the entire Revolver folder from filesystem")
@@ -943,7 +946,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Verifying only 2 non-missing tracks remain (Help! tracks)")
 			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"missing": false},
+				Filters: sqlb.Eq{"missing": false},
 			})).To(Equal(int64(2)))
 		})
 
@@ -969,7 +972,7 @@ var _ = Describe("Scanner", func() {
 			Expect(runScanner(ctx, true)).To(Succeed())
 
 			nonMissingArtists := func() []string {
-				aa, err := ds.Artist().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"missing": false}})
+				aa, err := ds.Artist().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"missing": false}})
 				Expect(err).ToNot(HaveOccurred())
 				return slice.Map(aa, func(a model.Artist) string { return a.Name })
 			}
@@ -1015,7 +1018,7 @@ var _ = Describe("Scanner", func() {
 		It("does not override artist fields when importing an undertagged file", func() {
 			By("Making sure artist in the DB contains MBID and sort name")
 			aa, err := ds.Artist().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"name": "The Beatles"},
+				Filters: sqlb.Eq{"name": "The Beatles"},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(aa).To(HaveLen(1))
@@ -1042,7 +1045,7 @@ var _ = Describe("Scanner", func() {
 
 			By("Makingsure the artist in the DB has not changed")
 			aa, err = ds.Artist().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"name": "The Beatles"},
+				Filters: sqlb.Eq{"name": "The Beatles"},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(aa).To(HaveLen(1))
@@ -1070,7 +1073,7 @@ var _ = Describe("Scanner", func() {
 
 					By("Checking files are marked as missing but not deleted")
 					count, err := ds.MediaFile().CountAll(ctx, model.QueryOptions{
-						Filters: squirrel.Eq{"missing": true},
+						Filters: sqlb.Eq{"missing": true},
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(count).To(Equal(int64(1)))
@@ -1098,7 +1101,7 @@ var _ = Describe("Scanner", func() {
 
 					By("Checking missing files are deleted")
 					count, err := ds.MediaFile().CountAll(ctx, model.QueryOptions{
-						Filters: squirrel.Eq{"missing": true},
+						Filters: sqlb.Eq{"missing": true},
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(count).To(BeZero())
@@ -1125,7 +1128,7 @@ var _ = Describe("Scanner", func() {
 
 					By("Checking files are marked as missing but not deleted")
 					count, err := ds.MediaFile().CountAll(ctx, model.QueryOptions{
-						Filters: squirrel.Eq{"missing": true},
+						Filters: sqlb.Eq{"missing": true},
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(count).To(Equal(int64(1)))
@@ -1147,7 +1150,7 @@ var _ = Describe("Scanner", func() {
 
 					By("Checking missing files are deleted")
 					count, err := ds.MediaFile().CountAll(ctx, model.QueryOptions{
-						Filters: squirrel.Eq{"missing": true},
+						Filters: sqlb.Eq{"missing": true},
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(count).To(BeZero())
@@ -1211,7 +1214,7 @@ var _ = Describe("Scanner", func() {
 
 				// Verify the comment was updated (which means the folder was processed and file re-imported)
 				mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"title": "Help!"},
+					Filters: sqlb.Eq{"title": "Help!"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mfs).To(HaveLen(1))
@@ -1245,7 +1248,7 @@ var _ = Describe("Scanner", func() {
 
 				// Verify the comment was updated (folder was processed despite unchanged hash)
 				mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"title": "Help!"},
+					Filters: sqlb.Eq{"title": "Help!"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mfs).To(HaveLen(1))
@@ -1280,7 +1283,7 @@ var _ = Describe("Scanner", func() {
 
 				// Verify the comment was updated
 				mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"title": "Help!"},
+					Filters: sqlb.Eq{"title": "Help!"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mfs).To(HaveLen(1))
@@ -1299,7 +1302,7 @@ var _ = Describe("Scanner", func() {
 
 				// Verify the comment was NOT updated (folder was skipped)
 				mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"title": "Help!"},
+					Filters: sqlb.Eq{"title": "Help!"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(mfs).To(HaveLen(1))
@@ -1352,7 +1355,7 @@ var _ = Describe("Scanner", func() {
 
 			// Verify initial artist stats - should have 1 album, 1 song
 			artists, err := ds.Artist().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"name": "The Beatles"},
+				Filters: sqlb.Eq{"name": "The Beatles"},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(artists).To(HaveLen(1))
@@ -1371,7 +1374,7 @@ var _ = Describe("Scanner", func() {
 			By("Verifying artist stats were updated correctly")
 			// Fetch the artist again to check updated stats
 			artists, err = ds.Artist().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"name": "The Beatles"},
+				Filters: sqlb.Eq{"name": "The Beatles"},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(artists).To(HaveLen(1))
@@ -1419,8 +1422,8 @@ var _ = Describe("Scanner", func() {
 
 			Expect(runScanner(ctx, true)).ToNot(Succeed())
 
-			Expect(ds.Folder().CountAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"missing": true}})).To(BeZero())
-			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"missing": true}})).To(BeZero())
+			Expect(ds.Folder().CountAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"missing": true}})).To(BeZero())
+			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"missing": true}})).To(BeZero())
 		})
 	})
 })
@@ -1451,9 +1454,10 @@ func createFindByPath(ctx context.Context, ds model.DataStore) func(string) (*mo
 	}
 }
 
-// scannerSpy fails GetMissingAndMatching or skips GC on demand, and records cursor reads and artist stats refreshes.
+// scannerSpy fails GetMissingAndMatching or one library's Get, or skips GC on demand, and records cursor reads and artist stats refreshes.
 type scannerSpy struct {
 	getMissingAndMatchingErr error
+	failLibraryGetID         int
 	cursorCalls              atomic.Int32
 	refreshStatsCalls        []bool
 	skipGC                   bool
@@ -1473,6 +1477,22 @@ func (d *scannerSpyDS) GC(ctx context.Context, libraryIDs ...int) error {
 		return nil
 	}
 	return d.DataStore.GC(ctx, libraryIDs...)
+}
+
+func (d *scannerSpyDS) Library() model.LibraryRepository {
+	return &spyLibraryRepo{LibraryRepository: d.DataStore.Library(), spy: d.spy}
+}
+
+type spyLibraryRepo struct {
+	model.LibraryRepository
+	spy *scannerSpy
+}
+
+func (r *spyLibraryRepo) Get(ctx context.Context, id int) (*model.Library, error) {
+	if r.spy.failLibraryGetID != 0 && id == r.spy.failLibraryGetID {
+		return nil, errors.New("library get failed")
+	}
+	return r.LibraryRepository.Get(ctx, id)
 }
 
 func (d *scannerSpyDS) Artist() model.ArtistRepository {

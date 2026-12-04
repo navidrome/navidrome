@@ -9,6 +9,8 @@ import (
 	"math"
 	"slices"
 	"sync"
+
+	"github.com/navidrome/navidrome/plugins/streams"
 )
 
 const maxOpenStreams = 64
@@ -42,8 +44,9 @@ type callScope struct {
 	closed  bool
 	done    chan struct{} // closed once every stream of the scope is closed
 	entries map[uint32]*streamBackend
-	lastErr error        // only touched by the call's goroutine, through host functions
-	length  kernelLength // like lastErr
+	held    map[*streamBackend]struct{} // taken by host code, still closed with the scope
+	lastErr error                       // only touched by the call's goroutine, through host functions
+	length  kernelLength                // like lastErr
 }
 
 func (t *streamTable) newScope(ctx context.Context) (*callScope, error) {
@@ -84,28 +87,46 @@ func (s *callScope) checkOpenLocked() error {
 	return nil
 }
 
+// registeredHook is for a stream value with a side effect that must wait until the stream holds a slot.
+type registeredHook interface{ registered() error }
+
 func (s *callScope) register(b *streamBackend) (uint32, error) {
 	h, err := s.insert(b)
 	if err != nil {
 		_ = b.Close()
+		return 0, err
 	}
-	return h, err
+	if hook, ok := b.c.(registeredHook); ok {
+		if err := hook.registered(); err != nil {
+			s.Release(h)
+			return 0, err
+		}
+	}
+	return h, nil
 }
 
 func (s *callScope) insert(b *streamBackend) (uint32, error) {
 	t := s.table
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if err := s.checkOpenLocked(); err != nil {
+	if err := s.admitLocked(); err != nil {
 		return 0, err
-	}
-	if t.open >= maxOpenStreams {
-		return 0, errTooManyStreams
 	}
 	h := t.nextHandleLocked()
 	s.entries[h] = b
-	t.open++
 	return h, nil
+}
+
+// admitLocked takes one of the table's open-stream slots for a new stream of the scope.
+func (s *callScope) admitLocked() error {
+	if err := s.checkOpenLocked(); err != nil {
+		return err
+	}
+	if s.table.open >= maxOpenStreams {
+		return errTooManyStreams
+	}
+	s.table.open++
+	return nil
 }
 
 // nextHandleLocked wraps around after 2^31-1 and skips live handles. At most maxOpenStreams are live, so
@@ -130,12 +151,16 @@ func (t *streamTable) liveLocked(h uint32) bool {
 
 func (s *callScope) lookup(h uint32, need streamRights) (*streamBackend, error) {
 	s.table.mu.Lock()
-	err := s.checkOpenLocked()
-	b, ok := s.entries[h]
-	s.table.mu.Unlock()
-	switch {
-	case err != nil:
+	defer s.table.mu.Unlock()
+	if err := s.checkOpenLocked(); err != nil {
 		return nil, err
+	}
+	return s.entryLocked(h, need)
+}
+
+func (s *callScope) entryLocked(h uint32, need streamRights) (*streamBackend, error) {
+	b, ok := s.entries[h]
+	switch {
 	case !ok:
 		return nil, errUnknownStream
 	case need&streamRead != 0 && b.rights&streamRead == 0:
@@ -146,15 +171,48 @@ func (s *callScope) lookup(h uint32, need streamRights) (*streamBackend, error) 
 	return b, nil
 }
 
+// take hands a stream to host code. It keeps its slot until its new owner closes it, or the scope closes.
+func (s *callScope) take(h uint32, need streamRights) (*streamBackend, error) {
+	s.table.mu.Lock()
+	defer s.table.mu.Unlock()
+	if err := s.checkOpenLocked(); err != nil {
+		return nil, err
+	}
+	b, err := s.entryLocked(h, need)
+	if err != nil {
+		return nil, err
+	}
+	delete(s.entries, h)
+	s.addHeldLocked(b)
+	b.heldBy = s
+	return b, nil
+}
+
+func (s *callScope) addHeldLocked(b *streamBackend) {
+	if s.held == nil {
+		s.held = map[*streamBackend]struct{}{}
+	}
+	s.held[b] = struct{}{}
+}
+
+func (s *callScope) releaseHeld(b *streamBackend) {
+	s.table.mu.Lock()
+	defer s.table.mu.Unlock()
+	if _, ok := s.held[b]; ok {
+		delete(s.held, b)
+		s.table.open--
+	}
+}
+
 func (s *callScope) detach(h uint32) (*streamBackend, error) {
 	s.table.mu.Lock()
 	defer s.table.mu.Unlock()
 	if err := s.checkOpenLocked(); err != nil {
 		return nil, err
 	}
-	b, ok := s.entries[h]
-	if !ok {
-		return nil, errUnknownStream
+	b, err := s.entryLocked(h, 0)
+	if err != nil {
+		return nil, err
 	}
 	delete(s.entries, h)
 	s.table.open--
@@ -198,9 +256,9 @@ func (s *callScope) close() {
 		return
 	}
 	s.closed = true
-	backends := slices.Collect(maps.Values(s.entries))
+	backends := slices.AppendSeq(slices.Collect(maps.Values(s.entries)), maps.Keys(s.held))
 	t.open -= len(backends)
-	s.entries = nil
+	s.entries, s.held = nil, nil
 	t.mu.Unlock()
 
 	for _, b := range backends {
@@ -213,15 +271,68 @@ func (s *callScope) close() {
 	close(s.done)
 }
 
-type callScopeKey struct{}
+type parentCtxKey struct{}
 
-func withCallScope(ctx context.Context, s *callScope) context.Context {
-	return context.WithValue(ctx, callScopeKey{}, s)
+// withCallScope stores s, and parent (the call's ctx before Extism wraps it) for detachedCtx.
+func withCallScope(ctx, parent context.Context, s *callScope) context.Context {
+	return context.WithValue(streams.WithStreams(ctx, s), parentCtxKey{}, parent)
 }
 
 func callScopeFrom(ctx context.Context) *callScope {
-	s, _ := ctx.Value(callScopeKey{}).(*callScope)
-	return s
+	cs, _ := streams.From(ctx).(*callScope)
+	return cs
+}
+
+// detachedCtx returns a ctx for work that outlives the call, from a ctx built by withCallScope. It never derives
+// from the host-function ctx, which holds the plugin instance and would keep it alive.
+func detachedCtx(ctx context.Context) context.Context {
+	return context.WithoutCancel(ctx.Value(parentCtxKey{}).(context.Context))
+}
+
+func (s *callScope) RegisterReader(rc io.ReadCloser) (uint32, error) {
+	return s.register(newReadStream(rc))
+}
+
+func (s *callScope) RegisterWriter(wc io.WriteCloser) (uint32, error) {
+	return s.register(newWriteStream(wc))
+}
+
+func (s *callScope) TakeReader(h uint32) (io.ReadCloser, error) {
+	b, err := s.take(h, streamRead)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (s *callScope) TakeWriter(h uint32) (io.WriteCloser, error) {
+	b, err := s.take(h, streamWrite)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// hold counts c as an open stream and closes it when the call ends, unless release ran first.
+func (s *callScope) hold(c io.Closer) (release func(), err error) {
+	b := &streamBackend{c: c}
+	s.table.mu.Lock()
+	err = s.admitLocked()
+	if err == nil {
+		s.addHeldLocked(b)
+	}
+	s.table.mu.Unlock()
+	if err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	return func() { s.releaseHeld(b) }, nil
+}
+
+func (s *callScope) Release(h uint32) {
+	if b, err := s.detach(h); err == nil {
+		_ = b.Close()
+	}
 }
 
 type streamRights uint8
@@ -253,6 +364,7 @@ type streamBackend struct {
 
 	closeOnce sync.Once
 	closeErr  error
+	heldBy    *callScope // set when host code takes the stream, cleared once it is closed
 }
 
 func newReadStream(rc io.ReadCloser) *streamBackend {
@@ -320,6 +432,10 @@ func (b *streamBackend) Close() error {
 		// A writer may accept every byte and still fail; the caller saw a full count, so Close reports it.
 		if b.closeErr == nil && b.w != nil {
 			b.closeErr = b.retainedErr()
+		}
+		if b.heldBy != nil {
+			b.heldBy.releaseHeld(b)
+			b.heldBy = nil
 		}
 	})
 	return b.closeErr

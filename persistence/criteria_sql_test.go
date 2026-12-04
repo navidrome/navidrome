@@ -23,9 +23,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(Equal(expectedSQL))
+			Expect(sql).To(BeEquivalentTo(expectedSQL))
 			Expect(args).To(HaveExactElements(expectedArgs...))
 		},
 		Entry("all group",
@@ -210,9 +210,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(Equal("media_file.id IN (SELECT media_file_id FROM playlist_tracks pl LEFT JOIN playlist on pl.playlist_id = playlist.id WHERE (pl.playlist_id = ? AND (playlist.public = ? OR playlist.owner_id = ?)))"))
+			Expect(sql).To(BeEquivalentTo("media_file.id IN (SELECT media_file_id FROM playlist_tracks pl LEFT JOIN playlist on pl.playlist_id = playlist.id WHERE (pl.playlist_id = ? AND (playlist.public = ? OR playlist.owner_id = ?)))"))
 			Expect(args).To(HaveExactElements("deadbeef-dead-beef", 1, "owner-id"))
 		})
 
@@ -223,9 +223,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(Equal("media_file.id IN (SELECT media_file_id FROM playlist_tracks pl LEFT JOIN playlist on pl.playlist_id = playlist.id WHERE (pl.playlist_id = ?))"))
+			Expect(sql).To(BeEquivalentTo("media_file.id IN (SELECT media_file_id FROM playlist_tracks pl LEFT JOIN playlist on pl.playlist_id = playlist.id WHERE (pl.playlist_id = ?))"))
 			Expect(args).To(HaveExactElements("deadbeef-dead-beef"))
 		})
 	})
@@ -234,9 +234,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.InTheLast{"lastPlayed": 30}}).where()
 		Expect(err).ToNot(HaveOccurred())
 
-		sql, args, err := sqlizer.ToSql()
+		sql, args, err := sqlizer.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
-		Expect(sql).To(Equal("annotation.play_date > ?"))
+		Expect(sql).To(BeEquivalentTo("annotation.play_date > ?"))
 		Expect(args).To(HaveExactElements(startOfPeriod(30, time.Now())))
 	})
 
@@ -244,9 +244,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.NotInTheLast{"lastPlayed": 30}}).where()
 		Expect(err).ToNot(HaveOccurred())
 
-		sql, args, err := sqlizer.ToSql()
+		sql, args, err := sqlizer.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
-		Expect(sql).To(Equal("(annotation.play_date < ? OR annotation.play_date IS NULL)"))
+		Expect(sql).To(BeEquivalentTo("(annotation.play_date < ? OR annotation.play_date IS NULL)"))
 		Expect(args).To(HaveExactElements(startOfPeriod(30, time.Now())))
 	})
 
@@ -288,46 +288,82 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Expect(err).To(MatchError(ContainSubstring("must be a [min, max] pair")))
 	})
 
+	Context("with a configured tag name that is not a valid JSON path key", func() {
+		BeforeEach(func() {
+			criteria.AddTagNames([]string{"bad')tag"})
+		})
+
+		It("returns an error instead of rendering the name into the query", func() {
+			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.Is{"bad')tag": "x"}}).where()
+			Expect(err).ToNot(HaveOccurred())
+			_, _, err = sqlizer.ToSQL()
+			Expect(err).To(MatchError(ContainSubstring("not a valid JSON path key")))
+		})
+
+		It("drops the field from the sort", func() {
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bad')tag,title"}).orderBy()).To(BeEquivalentTo("media_file.title asc"))
+		})
+
+		It("sorts by title when it was the only sort field", func() {
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bad')tag"}).orderBy()).To(BeEquivalentTo("media_file.title asc"))
+		})
+	})
+
+	Context("with a configured tag name that has a hyphen", func() {
+		BeforeEach(func() {
+			criteria.AddTagNames([]string{"custom-tag"})
+		})
+
+		It("renders the name into the JSON path", func() {
+			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.Is{"custom-tag": "x"}}).where()
+			Expect(err).ToNot(HaveOccurred())
+			sql, args, err := sqlizer.ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(ContainSubstring("json_tree(media_file.tags, '$.custom-tag')"))
+			Expect(args).To(ContainElement("x"))
+		})
+	})
+
 	Describe("sort", func() {
 		It("sorts by regular fields", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "title"}).orderBy()).To(Equal("media_file.title asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "title"}).orderBy()).To(BeEquivalentTo("media_file.title asc"))
 		})
 
 		It("sorts by tag fields", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "genre"}).orderBy()).To(Equal("COALESCE(json_extract(media_file.tags, '$.genre[0].value'), '') asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "genre"}).orderBy()).To(BeEquivalentTo("COALESCE(json_extract(media_file.tags, '$.genre[0].value'), '') asc"))
 		})
 
 		It("sorts by role fields", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "artist"}).orderBy()).To(Equal("COALESCE(json_extract(media_file.participants, '$.artist[0].name'), '') asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "artist"}).orderBy()).To(BeEquivalentTo("COALESCE(json_extract(media_file.participants, '$.artist[0].name'), '') asc"))
 		})
 
 		It("casts numeric tags when sorting", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "rate"}).orderBy()).To(Equal("CAST(COALESCE(json_extract(media_file.tags, '$.rate[0].value'), '') AS REAL) asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "rate"}).orderBy()).To(BeEquivalentTo("CAST(COALESCE(json_extract(media_file.tags, '$.rate[0].value'), '') AS REAL) asc"))
 		})
 
 		It("sorts by albumtype alias", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "albumtype"}).orderBy()).To(Equal("COALESCE(json_extract(media_file.tags, '$.releasetype[0].value'), '') asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "albumtype"}).orderBy()).To(BeEquivalentTo("COALESCE(json_extract(media_file.tags, '$.releasetype[0].value'), '') asc"))
 		})
 
 		It("sorts by random", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "random"}).orderBy()).To(Equal("random() asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "random"}).orderBy()).To(BeEquivalentTo("random() asc"))
 		})
 
 		It("sorts by album columns bare, with no COALESCE default", func() {
 			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "-albumDateAdded,trackNumber"}).orderBy()).
-				To(Equal("album.created_at desc, media_file.track_number asc"))
+				To(BeEquivalentTo("album.created_at desc, media_file.track_number asc"))
 		})
 
 		It("sorts by multiple fields", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "title,-rating"}).orderBy()).To(Equal("media_file.title asc, COALESCE(annotation.rating, 0) desc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "title,-rating"}).orderBy()).To(BeEquivalentTo("media_file.title asc, COALESCE(annotation.rating, 0) desc"))
 		})
 
 		It("reverts order when order is desc", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "-date,artist", Order: "desc"}).orderBy()).To(Equal("media_file.date asc, COALESCE(json_extract(media_file.participants, '$.artist[0].name'), '') desc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "-date,artist", Order: "desc"}).orderBy()).To(BeEquivalentTo("media_file.date asc, COALESCE(json_extract(media_file.participants, '$.artist[0].name'), '') desc"))
 		})
 
 		It("ignores invalid sort fields", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bogus,title"}).orderBy()).To(Equal("media_file.title asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bogus,title"}).orderBy()).To(BeEquivalentTo("media_file.title asc"))
 		})
 	})
 
@@ -357,7 +393,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			if field.expr == "" {
 				continue
 			}
-			table, _, ok := strings.Cut(field.expr, ".")
+			table, _, ok := strings.Cut(string(field.expr), ".")
 			Expect(ok).To(BeTrue(), "field %q has expr %q with no table prefix", name, field.expr)
 			want, known := joinByTable[table]
 			Expect(known).To(BeTrue(), "field %q selects from unknown table %q", name, table)
@@ -375,9 +411,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(Equal("(exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and (artist.name LIKE ? OR artist.name LIKE ? OR artist.name LIKE ?)))"))
+			Expect(sql).To(BeEquivalentTo("(exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and (artist.name LIKE ? OR artist.name LIKE ? OR artist.name LIKE ?)))"))
 			Expect(args).To(HaveExactElements("artist", "%Beatles%", "%Kraftwerk%", "%Pink Floyd%"))
 		})
 
@@ -389,11 +425,11 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, _, err := sqlizer.ToSql()
+			sql, _, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(sql).To(ContainSubstring("mfa.role = ?"))
 			// Two separate EXISTS since roles differ
-			Expect(strings.Count(sql, "exists")).To(Equal(2))
+			Expect(strings.Count(string(sql), "exists")).To(Equal(2))
 		})
 
 		It("does not merge negated role conditions", func() {
@@ -404,10 +440,10 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, _, err := sqlizer.ToSql()
+			sql, _, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			// Two separate "not exists" since they are negated
-			Expect(strings.Count(sql, "not exists")).To(Equal(2))
+			Expect(strings.Count(string(sql), "not exists")).To(Equal(2))
 		})
 
 		It("batches large groups to avoid SQLite expression tree depth limit", func() {
@@ -419,10 +455,10 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: anyExprs}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			// Should produce 2 EXISTS subqueries (one batch of jsonCondBatchSize, one of 1)
-			Expect(strings.Count(sql, "exists")).To(Equal(2))
+			Expect(strings.Count(string(sql), "exists")).To(Equal(2))
 			// First batch has jsonCondBatchSize patterns, second has 1 => total args:
 			// 2 roles + (jsonCondBatchSize + 1) patterns
 			Expect(args).To(HaveLen(2 + jsonCondBatchSize + 1))
@@ -437,7 +473,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(sql).To(ContainSubstring("media_file.title LIKE ?"))
 			Expect(sql).To(ContainSubstring("artist.name LIKE ? OR artist.name LIKE ?"))
@@ -453,9 +489,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(Equal("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? OR value LIKE ? OR value LIKE ?)))"))
+			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? OR value LIKE ? OR value LIKE ?)))"))
 			Expect(args).To(HaveExactElements("%Rock%", "%Metal%", "%Punk%"))
 		})
 
@@ -467,9 +503,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, _, err := sqlizer.ToSql()
+			sql, _, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(strings.Count(sql, "exists")).To(Equal(2))
+			Expect(strings.Count(string(sql), "exists")).To(Equal(2))
 		})
 
 		It("does not merge negated tag conditions", func() {
@@ -480,9 +516,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, _, err := sqlizer.ToSql()
+			sql, _, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(strings.Count(sql, "not exists")).To(Equal(2))
+			Expect(strings.Count(string(sql), "not exists")).To(Equal(2))
 		})
 
 		It("merges role and tag conditions independently", func() {
@@ -495,10 +531,10 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			// Two merged EXISTS: one for roles, one for tags
-			Expect(strings.Count(sql, "exists")).To(Equal(2))
+			Expect(strings.Count(string(sql), "exists")).To(Equal(2))
 			Expect(sql).To(ContainSubstring("artist.name LIKE ? OR artist.name LIKE ?"))
 			Expect(sql).To(ContainSubstring("value LIKE ? OR value LIKE ?"))
 			Expect(args).To(HaveLen(2 + 2 + 1)) // 2 tag patterns + 2 role patterns + 1 role name
@@ -512,10 +548,10 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			// A single NOT EXISTS with both names ORed inside (De Morgan)
-			Expect(strings.Count(sql, "not exists")).To(Equal(1))
+			Expect(strings.Count(string(sql), "not exists")).To(Equal(1))
 			Expect(sql).To(ContainSubstring("artist.name = ? OR artist.name = ?"))
 			Expect(args).To(HaveExactElements("artist", "Beatles", "Kraftwerk"))
 		})
@@ -528,9 +564,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(strings.Count(sql, "not exists")).To(Equal(1))
+			Expect(strings.Count(string(sql), "not exists")).To(Equal(1))
 			Expect(sql).To(ContainSubstring("artist.name LIKE ? OR artist.name LIKE ?"))
 			Expect(args).To(HaveExactElements("artist", "%Beatles%", "%Kraftwerk%"))
 		})
@@ -543,9 +579,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(strings.Count(sql, "not exists")).To(Equal(1))
+			Expect(strings.Count(string(sql), "not exists")).To(Equal(1))
 			Expect(sql).To(ContainSubstring("value LIKE ? OR value LIKE ?"))
 			Expect(args).To(HaveExactElements("%Rock%", "%Metal%"))
 		})
@@ -560,11 +596,11 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, _, err := sqlizer.ToSql()
+			sql, _, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			// One positive EXISTS and one negated NOT EXISTS, kept separate
-			Expect(strings.Count(sql, "not exists")).To(Equal(1))
-			Expect(strings.Count(sql, "exists")).To(Equal(2)) // "not exists" contains "exists"
+			Expect(strings.Count(string(sql), "not exists")).To(Equal(1))
+			Expect(strings.Count(string(sql), "exists")).To(Equal(2)) // "not exists" contains "exists"
 		})
 
 		It("does not merge negated conditions of different roles in AND", func() {
@@ -575,9 +611,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, _, err := sqlizer.ToSql()
+			sql, _, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(strings.Count(sql, "not exists")).To(Equal(2))
+			Expect(strings.Count(string(sql), "not exists")).To(Equal(2))
 		})
 
 		It("batches large negated AND groups to avoid SQLite expression tree depth limit", func() {
@@ -588,10 +624,10 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: allExprs}).where()
 			Expect(err).ToNot(HaveOccurred())
 
-			sql, args, err := sqlizer.ToSql()
+			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			// Two NOT EXISTS subqueries (one batch of jsonCondBatchSize, one of 1)
-			Expect(strings.Count(sql, "not exists")).To(Equal(2))
+			Expect(strings.Count(string(sql), "not exists")).To(Equal(2))
 			Expect(args).To(HaveLen(2 + jsonCondBatchSize + 1))
 		})
 	})

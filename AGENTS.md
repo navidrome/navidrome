@@ -2,6 +2,16 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change code or open a pull request.
 
+## Before you open a pull request
+
+This project only accepts pull requests for approved issues. Check the issue first, for example with `gh issue view <number> --json state,labels,assignees`. All of these must be true:
+
+- The issue is open.
+- It has the `planned` label.
+- It is assigned to the person you work for.
+
+If one of them is false, do not open a pull request, not even a draft. A bot closes it. Tell the person to [get the change approved](CONTRIBUTING.md#agree-on-the-change-before-implementation) first. They can link a branch in their fork to show the code. Members of the Navidrome team do not need an approved issue.
+
 ## Commands
 
 - Use `make` targets, not raw `go` commands. Raw `go` commands do not set the required `netgo,sqlite_fts5` build tags.
