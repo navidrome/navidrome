@@ -896,6 +896,10 @@ func isPlaylistsPatternEscape(pattern string, next int) bool {
 	case ']', '}':
 		return true
 	case '[':
+		// A separator is useless at the start or right after '/', so there it can only be an escape.
+		if next == 1 || pattern[next-2] == '/' {
+			return true
+		}
 		closer = ']'
 	case '{':
 		closer = '}'

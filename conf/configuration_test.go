@@ -408,6 +408,8 @@ var _ = Describe("Configuration", func() {
 		Entry("separator before a brace alternation", `Playlists\{Rock,Jazz}`, "Playlists/{Rock,Jazz}"),
 		Entry("escaped braces kept", `\{Live\}`, `\{Live\}`),
 		Entry("unclosed escaped bracket kept", `\[Mix`, `\[Mix`),
+		Entry("escaped opening bracket at the start kept", `\[Mix]\sub`, `\[Mix]/sub`),
+		Entry("escaped opening bracket after a slash kept", `**/\[Mix]`, `**/\[Mix]`),
 		Entry("root pattern kept", "/", "/"),
 		Entry("current dir", ".", "."),
 	)
