@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/spf13/cobra"
@@ -193,7 +193,7 @@ func runCreateUser(ctx context.Context) {
 		}
 
 		if len(libraryIds) > 0 && !setAdmin {
-			user.Libraries, err = tx.Library().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"id": libraryIds}})
+			user.Libraries, err = tx.Library().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"id": libraryIds}})
 			if err != nil {
 				return err
 			}
@@ -276,7 +276,7 @@ func runUserEdit(ctx context.Context) {
 		}
 
 		if len(libraryIds) > 0 && !setAdmin {
-			libraries, err := tx.Library().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"id": libraryIds}})
+			libraries, err := tx.Library().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"id": libraryIds}})
 
 			if err != nil {
 				return err

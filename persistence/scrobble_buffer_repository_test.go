@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -25,7 +25,7 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 		id := id.NewRandom()
 		ids = append(ids, id)
 
-		ins := squirrel.Insert("scrobble_buffer").SetMap(map[string]any{
+		ins := sqlb.Insert("scrobble_buffer").SetMap(map[sqlb.SQL]any{
 			"id":            id,
 			"user_id":       userId,
 			"service":       service,
@@ -39,8 +39,8 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		db := GetDBXBuilder()
-		scrobble = NewScrobbleBufferRepository(db)
+		db := testDB()
+		scrobble = newSQLStore(db).ScrobbleBuffer()
 
 		rawRepo = sqlRepository{
 			tableName: "scrobble_buffer",
@@ -50,7 +50,7 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 	})
 
 	AfterEach(func() {
-		del := squirrel.Delete(rawRepo.tableName)
+		del := sqlb.Delete(rawRepo.tableName)
 		_, err := rawRepo.executeSQL(ctx, del)
 		Expect(err).ToNot(HaveOccurred())
 	})

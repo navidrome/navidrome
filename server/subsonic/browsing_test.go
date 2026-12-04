@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
+	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/external"
 	"github.com/navidrome/navidrome/db"
@@ -34,6 +37,7 @@ var _ = Describe("Browsing", func() {
 	var api *Router
 	var ctx context.Context
 	var ds model.DataStore
+	lastScan := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	// putArtistPerLibrary stores album artist ar-N in each library N, all granted to user-id.
 	putArtistPerLibrary := func() {
@@ -65,7 +69,7 @@ var _ = Describe("Browsing", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		ds = persistence.New(db.Db())
-		auth.Init(ds)
+		auth.Init(ctx, ds)
 		api = &Router{ds: ds}
 	})
 
@@ -75,7 +79,7 @@ var _ = Describe("Browsing", func() {
 			ctx := contextWithUser(ctx, "user-id", 1, 2, 3)
 
 			// Create request
-			r := httptest.NewRequest(http.MethodGet, "/rest/getMusicFolders", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getMusicFolders", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
@@ -99,15 +103,49 @@ var _ = Describe("Browsing", func() {
 			ctx = contextWithUser(ctx, "user-id", 1)
 
 			// Create request with musicFolderId=2 (not accessible)
-			r := httptest.NewRequest(http.MethodGet, "/rest/getIndexes?musicFolderId=2", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getIndexes?musicFolderId=2", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
 			response, err := api.GetIndexes(r)
 
 			// Should return error due to lack of access
-			Expect(err).To(HaveOccurred())
+			Expect(err).To(MatchError(newError(responses.ErrorDataNotFound, "Library %d not found or not accessible", 2)))
 			Expect(response).To(BeNil())
+		})
+
+		DescribeTable("should return an empty list when there are no artists to show",
+			func(query string, libraryIDs ...int) {
+				Expect(ds.Property().Put(ctx, consts.LastScanStartTimeKey, lastScan.Format(time.RFC3339))).To(Succeed())
+				ctx = contextWithUser(ctx, "user-id", libraryIDs...)
+				r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getIndexes"+query, nil)
+
+				response, err := api.GetIndexes(r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(response.Indexes).ToNot(BeNil())
+				Expect(response.Indexes.Index).To(BeEmpty())
+				Expect(response.Indexes.IgnoredArticles).To(Equal(conf.Server().IgnoredArticles))
+				Expect(response.Indexes.LastModified).To(BeZero())
+			},
+			Entry("empty library, no musicFolderId", "", 1),
+			Entry("empty library, valid musicFolderId", "?musicFolderId=1", 1),
+			Entry("user without libraries", ""),
+		)
+
+		It("should list artists added after the client saved an empty list", func() {
+			Expect(ds.Property().Put(ctx, consts.LastScanStartTimeKey, lastScan.Format(time.RFC3339))).To(Succeed())
+			userCtx := contextWithUser(ctx, "user-id", 1)
+			empty, err := api.GetIndexes(httptest.NewRequestWithContext(userCtx, http.MethodGet, "/rest/getIndexes", nil))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(empty.Indexes.Index).To(BeEmpty())
+
+			putArtistPerLibrary()
+			url := fmt.Sprintf("/rest/getIndexes?ifModifiedSince=%d", empty.Indexes.LastModified)
+			response, err := api.GetIndexes(httptest.NewRequestWithContext(userCtx, http.MethodGet, url, nil))
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(indexedArtistIDs(response.Indexes.Index)).To(ConsistOf("ar-1"))
 		})
 
 		It("should default to first accessible library when no musicFolderId specified", func() {
@@ -116,7 +154,7 @@ var _ = Describe("Browsing", func() {
 			ctx = contextWithUser(ctx, "user-id", 2, 3)
 
 			// Create request without musicFolderId
-			r := httptest.NewRequest(http.MethodGet, "/rest/getIndexes", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getIndexes", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
@@ -137,16 +175,35 @@ var _ = Describe("Browsing", func() {
 			ctx = contextWithUser(ctx, "user-id", 1)
 
 			// Create request with musicFolderId=3 (not accessible)
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtists?musicFolderId=3", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtists?musicFolderId=3", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
 			response, err := api.GetArtists(r)
 
 			// Should return error due to lack of access
-			Expect(err).To(HaveOccurred())
+			Expect(err).To(MatchError(newError(responses.ErrorDataNotFound, "Library %d not found or not accessible", 3)))
 			Expect(response).To(BeNil())
 		})
+
+		DescribeTable("should return an empty list when there are no artists to show",
+			func(query string, libraryIDs ...int) {
+				Expect(ds.Property().Put(ctx, consts.LastScanStartTimeKey, lastScan.Format(time.RFC3339))).To(Succeed())
+				ctx = contextWithUser(ctx, "user-id", libraryIDs...)
+				r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtists"+query, nil)
+
+				response, err := api.GetArtists(r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(response.Artist).ToNot(BeNil())
+				Expect(response.Artist.Index).To(BeEmpty())
+				Expect(response.Artist.IgnoredArticles).To(Equal(conf.Server().IgnoredArticles))
+				Expect(response.Artist.LastModified).To(BeZero())
+			},
+			Entry("empty library, no musicFolderId", "", 1),
+			Entry("empty library, valid musicFolderId", "?musicFolderId=1", 1),
+			Entry("user without libraries", ""),
+		)
 
 		It("should default to first accessible library when no musicFolderId specified", func() {
 			putArtistPerLibrary()
@@ -154,7 +211,7 @@ var _ = Describe("Browsing", func() {
 			ctx = contextWithUser(ctx, "user-id", 1, 2)
 
 			// Create request without musicFolderId
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtists", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtists", nil)
 			r = r.WithContext(ctx)
 
 			// Call endpoint
@@ -171,7 +228,7 @@ var _ = Describe("Browsing", func() {
 	Describe("GetAlbumInfo", func() {
 		It("emits image URLs when the album artwork is unresolved", func() {
 			api.provider = &fakeInfoProvider{album: &model.Album{ID: "al-1"}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getAlbumInfo?id=al-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getAlbumInfo?id=al-1", nil)
 			resp, err := api.GetAlbumInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.AlbumInfo.SmallImageUrl).ToNot(BeEmpty())
@@ -179,7 +236,7 @@ var _ = Describe("Browsing", func() {
 		})
 		It("omits image URLs when the album artwork is known absent", func() {
 			api.provider = &fakeInfoProvider{album: &model.Album{ID: "al-1", ImageAbsent: true}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getAlbumInfo?id=al-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getAlbumInfo?id=al-1", nil)
 			resp, err := api.GetAlbumInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.AlbumInfo.SmallImageUrl).To(BeEmpty())
@@ -191,14 +248,14 @@ var _ = Describe("Browsing", func() {
 	Describe("GetArtistInfo", func() {
 		It("emits image URLs when the artist artwork is unresolved", func() {
 			api.provider = &fakeInfoProvider{artist: &model.Artist{ID: "ar-1"}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtistInfo?id=ar-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtistInfo?id=ar-1", nil)
 			resp, err := api.GetArtistInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.ArtistInfo.SmallImageUrl).ToNot(BeEmpty())
 		})
 		It("omits image URLs when the artist artwork is known absent", func() {
 			api.provider = &fakeInfoProvider{artist: &model.Artist{ID: "ar-1", ImageAbsent: true}}
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtistInfo?id=ar-1", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtistInfo?id=ar-1", nil)
 			resp, err := api.GetArtistInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.ArtistInfo.SmallImageUrl).To(BeEmpty())
@@ -216,7 +273,7 @@ var _ = Describe("Browsing", func() {
 		})
 
 		It("GetArtistInfo omits the artistImageUrl only for the artist not in the library", func() {
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtistInfo?id=ar-1&includeNotPresent=true", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtistInfo?id=ar-1&includeNotPresent=true", nil)
 			resp, err := api.GetArtistInfo(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.ArtistInfo.SimilarArtist).To(HaveLen(2))
@@ -227,7 +284,7 @@ var _ = Describe("Browsing", func() {
 		})
 
 		It("GetArtistInfo2 omits the artistImageUrl only for the artist not in the library", func() {
-			r := httptest.NewRequest(http.MethodGet, "/rest/getArtistInfo2?id=ar-1&includeNotPresent=true", nil)
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getArtistInfo2?id=ar-1&includeNotPresent=true", nil)
 			resp, err := api.GetArtistInfo2(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(resp.ArtistInfo2.SimilarArtist).To(HaveLen(2))

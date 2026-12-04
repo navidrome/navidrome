@@ -17,10 +17,10 @@ var _ = Describe("Plugin Cleanup", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "admin", UserName: "admin", IsAdmin: true})
-		db := GetDBXBuilder()
-		pluginRepo = NewPluginRepository(db)
-		userRepo = NewUserRepository(db)
-		libraryRepo = NewLibraryRepository(db)
+		db := testDB()
+		pluginRepo = newSQLStore(db).Plugin()
+		userRepo = newSQLStore(db).User()
+		libraryRepo = newSQLStore(db).Library()
 
 		// Clean up any existing plugins
 		all, _ := pluginRepo.GetAll(ctx)
@@ -68,8 +68,8 @@ var _ = Describe("Plugin Cleanup", func() {
 			Expect(pluginRepo.Put(ctx, plugin)).To(Succeed())
 
 			// Clean up user2 reference
-			db := GetDBXBuilder()
-			Expect(cleanupPluginUserReferences(db, "user2")).To(Succeed())
+			db := testDB()
+			Expect(cleanupPluginUserReferences(ctx, db, "user2")).To(Succeed())
 
 			// Verify user2 was removed
 			updated, err := pluginRepo.Get(ctx, "test-plugin")
@@ -92,8 +92,8 @@ var _ = Describe("Plugin Cleanup", func() {
 			Expect(pluginRepo.Put(ctx, plugin)).To(Succeed())
 
 			// Remove the only user
-			db := GetDBXBuilder()
-			Expect(cleanupPluginUserReferences(db, "only-user")).To(Succeed())
+			db := testDB()
+			Expect(cleanupPluginUserReferences(ctx, db, "only-user")).To(Succeed())
 
 			// Verify plugin was auto-disabled
 			updated, err := pluginRepo.Get(ctx, "user-plugin")
@@ -115,8 +115,8 @@ var _ = Describe("Plugin Cleanup", func() {
 			Expect(pluginRepo.Put(ctx, plugin)).To(Succeed())
 
 			// Remove the user (but allUsers is true)
-			db := GetDBXBuilder()
-			Expect(cleanupPluginUserReferences(db, "user1")).To(Succeed())
+			db := testDB()
+			Expect(cleanupPluginUserReferences(ctx, db, "user1")).To(Succeed())
 
 			// Plugin should still be enabled because allUsers is true
 			updated, err := pluginRepo.Get(ctx, "all-users-plugin")
@@ -136,8 +136,8 @@ var _ = Describe("Plugin Cleanup", func() {
 			Expect(pluginRepo.Put(ctx, plugin)).To(Succeed())
 
 			// Remove the user
-			db := GetDBXBuilder()
-			Expect(cleanupPluginUserReferences(db, "user1")).To(Succeed())
+			db := testDB()
+			Expect(cleanupPluginUserReferences(ctx, db, "user1")).To(Succeed())
 
 			// Plugin should still be enabled (no users permission requirement)
 			updated, err := pluginRepo.Get(ctx, "no-users-perm")
@@ -161,8 +161,8 @@ var _ = Describe("Plugin Cleanup", func() {
 			Expect(pluginRepo.Put(ctx, plugin)).To(Succeed())
 
 			// Clean up library 2 reference
-			db := GetDBXBuilder()
-			Expect(cleanupPluginLibraryReferences(db, 2)).To(Succeed())
+			db := testDB()
+			Expect(cleanupPluginLibraryReferences(ctx, db, 2)).To(Succeed())
 
 			// Verify library 2 was removed
 			updated, err := pluginRepo.Get(ctx, "lib-plugin")
@@ -184,8 +184,8 @@ var _ = Describe("Plugin Cleanup", func() {
 			Expect(pluginRepo.Put(ctx, plugin)).To(Succeed())
 
 			// Remove the only library
-			db := GetDBXBuilder()
-			Expect(cleanupPluginLibraryReferences(db, 99)).To(Succeed())
+			db := testDB()
+			Expect(cleanupPluginLibraryReferences(ctx, db, 99)).To(Succeed())
 
 			// Verify plugin was auto-disabled
 			updated, err := pluginRepo.Get(ctx, "lib-only-plugin")
@@ -207,8 +207,8 @@ var _ = Describe("Plugin Cleanup", func() {
 			Expect(pluginRepo.Put(ctx, plugin)).To(Succeed())
 
 			// Remove the library (but allLibraries is true)
-			db := GetDBXBuilder()
-			Expect(cleanupPluginLibraryReferences(db, 1)).To(Succeed())
+			db := testDB()
+			Expect(cleanupPluginLibraryReferences(ctx, db, 1)).To(Succeed())
 
 			// Plugin should still be enabled
 			updated, err := pluginRepo.Get(ctx, "all-libs-plugin")

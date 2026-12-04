@@ -1,0 +1,50 @@
+name: Implementation plan
+description: Only for an idea from Discussions, after a maintainer asked you to open an issue with your plan.
+title: "[Plan]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is for ideas that a maintainer already accepted in a discussion. To share a new idea, use [Discussions → Ideas](https://github.com/navidrome/navidrome/discussions/categories/ideas). An open plan is not an approval. Wait until a maintainer adds the `planned` label and assigns the issue to you before you open a PR. See the [Contribution Guide](https://github.com/navidrome/navidrome/blob/master/CONTRIBUTING.md#agree-on-the-change-before-implementation).
+  - type: checkboxes
+    id: requirements
+    attributes:
+      label: "I confirm that:"
+      options:
+        - label: A maintainer asked me to open this issue.
+          required: true
+  - type: input
+    id: discussion
+    attributes:
+      label: Discussion
+      description: Link the discussion where the maintainer asked for this plan.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Problem and intended behavior
+      description: What problem does this solve, and how should Navidrome behave after the change?
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: Plan
+      description: Describe the smallest scope that solves the problem, the main code changes, and any new dependency, configuration option, or API change. For a large change, list the phases. You can link a branch in your fork.
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: How you will test it
+    validations:
+      required: true
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Code of Conduct
+      description: By submitting this issue, you agree to follow our [Code of Conduct](https://github.com/navidrome/navidrome/blob/master/CODE_OF_CONDUCT.md).
+      options:
+        - label: I agree to follow Navidrome's Code of Conduct
+          required: true

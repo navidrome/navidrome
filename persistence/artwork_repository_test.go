@@ -5,16 +5,16 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
-func clearArtworkTables() {
-	db := GetDBXBuilder()
-	for _, t := range []string{"artwork_queue", "item_artwork", "artwork"} {
-		_, err := db.NewQuery("DELETE FROM " + t).Execute()
+func clearArtworkTables(ctx context.Context) {
+	db := testDB()
+	for _, t := range []sqlb.SQL{"artwork_queue", "item_artwork", "artwork"} {
+		_, err := sqlb.Expr("DELETE FROM "+t).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 	}
 }
@@ -25,9 +25,9 @@ var _ = Describe("ArtworkRepository", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		clearArtworkTables()
+		clearArtworkTables(ctx)
 		DeferCleanup(clearArtworkTables)
-		repo = NewArtworkRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).Artwork()
 	})
 
 	Context("resolution traces", func() {
@@ -120,8 +120,7 @@ var _ = Describe("ArtworkRepository", func() {
 
 		It("refreshes created_at when reacquiring an existing hash", func() {
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "reacq", Mime: "image/jpeg"})).To(Succeed())
-			_, err := GetDBXBuilder().NewQuery("UPDATE artwork SET created_at={:t} WHERE hash='reacq'").
-				Bind(dbx.Params{"t": "2000-01-01 00:00:00"}).Execute()
+			_, err := sqlb.Expr("UPDATE artwork SET created_at=? WHERE hash='reacq'", "2000-01-01 00:00:00").Exec(ctx, testDB())
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "reacq", Mime: "image/png"})).To(Succeed())

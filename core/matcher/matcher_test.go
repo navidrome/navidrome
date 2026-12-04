@@ -5,11 +5,11 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/matcher"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -1175,13 +1175,13 @@ func (r failingTitleFetchRepo) GetAll(ctx context.Context, options ...model.Quer
 
 // isTitleFetch reports whether opt is the title phase's track fetch, the only query that reads media_file_artists.
 func isTitleFetch(opt model.QueryOptions) bool {
-	and, ok := opt.Filters.(squirrel.And)
+	and, ok := opt.Filters.(sqlb.And)
 	if !ok {
 		return false
 	}
 	for _, f := range and {
-		sql, _, err := f.ToSql()
-		if err == nil && strings.Contains(sql, "media_file_artists") {
+		sql, _, err := f.ToSQL()
+		if err == nil && strings.Contains(string(sql), "media_file_artists") {
 			return true
 		}
 	}
