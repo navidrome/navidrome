@@ -39,6 +39,7 @@ import {
   syncSimpleMobilePlayer,
   unbindSimpleMobilePlayer,
 } from '../layout/simpleMobileShell'
+import { bindBackgroundAdvance, bindMediaSession } from './backgroundPlayback'
 
 const Player = () => {
   const theme = useCurrentTheme()
@@ -446,6 +447,22 @@ const Player = () => {
       },
     })
   }, [playerState, audioInstance, translate])
+
+  // iOS lock-screen auto-advance: on `ended`, set the same element's src and
+  // play() in that handler. jinke's path awaits musicSrc() + setState + load().
+  useEffect(() => {
+    if (!audioInstance) {
+      return undefined
+    }
+    return bindBackgroundAdvance(audioInstance, () => playerStateRef.current)
+  }, [audioInstance])
+
+  useEffect(() => {
+    if (!audioInstance) {
+      return undefined
+    }
+    return bindMediaSession(audioInstance, () => playerStateRef.current)
+  }, [audioInstance, playerState])
 
   useEffect(() => {
     return () => {

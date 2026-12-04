@@ -5,6 +5,7 @@ import {
   paintSimpleShell,
   bindSimpleMobilePlayer,
   unbindSimpleMobilePlayer,
+  bindShellPressFeedback,
   callPlayerToggle,
   callPlayerPlay,
   callPlayerPause,
@@ -12,6 +13,7 @@ import {
   callPlayerNext,
   callPlayRandom,
   syncSimpleMobilePlayer,
+  formatClock,
 } from './simpleMobileShell'
 
 const mountShell = () => {
@@ -21,12 +23,17 @@ const mountShell = () => {
       <img id="nd-static-cover" alt="" hidden />
       <div id="nd-static-title"></div>
       <div id="nd-static-artist"></div>
+      <div id="nd-static-progress-fill"></div>
+      <span id="nd-static-elapsed"></span>
+      <span id="nd-static-remaining"></span>
       <p id="nd-static-hint">Nothing playing</p>
       <p id="nd-static-hint-sub">Shuffle to start</p>
       <button type="button" id="nd-static-prev" aria-label="Previous track"></button>
       <button type="button" id="nd-static-play" aria-label="Play"></button>
       <button type="button" id="nd-static-next" aria-label="Next track"></button>
-      <button type="button" id="nd-static-shuffle">Play random songs</button>
+      <button type="button" id="nd-static-shuffle">
+        <span id="nd-static-shuffle-label">Play random songs</span>
+      </button>
     </div>
   `
 }
@@ -68,6 +75,8 @@ describe('simpleMobileShell', () => {
       playing: true,
       canPrev: false,
       canNext: false,
+      elapsed: 0,
+      duration: 0,
     })
   })
 
@@ -135,6 +144,8 @@ describe('simpleMobileShell', () => {
       playing: false,
       canPrev: false,
       canNext: false,
+      elapsed: 0,
+      duration: 0,
     })
   })
 
@@ -378,5 +389,48 @@ describe('simpleMobileShell', () => {
     stopPause()
     expect(window.__ndPlayer).toBeTruthy()
     unbindSimpleMobilePlayer()
+  })
+
+  it('paints elapsed, remaining, and progress fill', () => {
+    mountShell()
+    paintSimpleShell({
+      hasTrack: true,
+      playing: true,
+      elapsed: 65,
+      duration: 200,
+    })
+    expect(document.getElementById('nd-static-elapsed').textContent).toBe(
+      '1:05',
+    )
+    expect(document.getElementById('nd-static-remaining').textContent).toBe(
+      '-2:15',
+    )
+    expect(document.getElementById('nd-static-progress-fill').style.width).toBe(
+      '32.5%',
+    )
+    expect(formatClock(0)).toBe('0:00')
+  })
+
+  it('marks a button pressed on pointerdown and flips play immediately', () => {
+    mountShell()
+    const vibrate = vi.fn()
+    navigator.vibrate = vibrate
+    bindShellPressFeedback()
+    const play = document.getElementById('nd-static-play')
+    play.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(play.classList.contains('nd-pressed')).toBe(true)
+    expect(document.getElementById('nd-static-simple').dataset.playing).toBe(
+      '1',
+    )
+    expect(vibrate).toHaveBeenCalled()
+    play.dispatchEvent(new Event('pointerup', { bubbles: true }))
+    expect(play.classList.contains('nd-pressed')).toBe(false)
+
+    const shuffle = document.getElementById('nd-static-shuffle')
+    shuffle.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    expect(
+      document.getElementById('nd-static-simple').dataset.shuffleBusy,
+    ).toBe('1')
+    delete navigator.vibrate
   })
 })

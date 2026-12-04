@@ -234,6 +234,24 @@ describe('decisionService', () => {
     })
   })
 
+  describe('resolveStreamUrlSync', () => {
+    it('uses a cached transcode URL without fetching', async () => {
+      service.setProfile(fakeProfile)
+      await service.getDecision('song-1', fakeProfile)
+      mockFetchFn.mockClear()
+      const url = service.resolveStreamUrlSync('song-1')
+      expect(url).toContain('getTranscodeStream')
+      expect(mockFetchFn).not.toHaveBeenCalled()
+    })
+
+    it('falls back to the subsonic stream URL when the cache is cold', () => {
+      const url = service.resolveStreamUrlSync('song-9')
+      expect(url).toContain('stream')
+      expect(url).not.toContain('getTranscodeStream')
+      expect(mockFetchFn).not.toHaveBeenCalled()
+    })
+  })
+
   describe('buildStreamUrl', () => {
     it('builds URL with required parameters', () => {
       const url = service.buildStreamUrl('song-1', 'jwt-token-123')

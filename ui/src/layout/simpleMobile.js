@@ -68,8 +68,8 @@ export const applySimpleMobileDomHint = () => {
   try {
     if (shouldUseSimpleMobile()) {
       document.documentElement.setAttribute('data-simple-mobile', '1')
-      document.body.style.backgroundColor = '#121212'
-      document.body.style.color = '#ffffff'
+      document.body.style.backgroundColor = '#12100e'
+      document.body.style.color = '#f3ead8'
     } else {
       document.documentElement.removeAttribute('data-simple-mobile')
     }

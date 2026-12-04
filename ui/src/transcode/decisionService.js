@@ -90,6 +90,18 @@ export function createDecisionService(fetchFn) {
     return buildStreamUrl(songId, decision.transcodeParams)
   }
 
+  // Sync path for iOS background `ended`: never wait on a fetch/promise.
+  function resolveStreamUrlSync(songId) {
+    if (!songId) {
+      return ''
+    }
+    const decision = getCachedDecision(songId)
+    if (decision?.transcodeParams) {
+      return buildStreamUrl(songId, decision.transcodeParams)
+    }
+    return subsonic.streamUrl(songId)
+  }
+
   function getCachedDecision(songId) {
     const entry = cache.get(songId)
     if (entry && isFresh(entry)) {
@@ -103,6 +115,7 @@ export function createDecisionService(fetchFn) {
     getCachedDecision,
     prefetchDecisions,
     resolveStreamUrl,
+    resolveStreamUrlSync,
     invalidateAll,
     buildStreamUrl,
     setProfile,

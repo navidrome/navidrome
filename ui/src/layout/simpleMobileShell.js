@@ -40,7 +40,55 @@ export const playerSnapshot = (playerState, audio) => {
   const playing = !!(audio && audio.paused === false)
   const canPrev = hasTrack && idx > 0
   const canNext = hasTrack && idx < queue.length - 1
-  return { title, artist, cover, hasTrack, playing, canPrev, canNext }
+  const elapsedRaw = Number(audio?.currentTime)
+  const fromAudio = Number(audio?.duration)
+  const fromSong = Number(song.duration)
+  const duration =
+    Number.isFinite(fromAudio) && fromAudio > 0
+      ? fromAudio
+      : Number.isFinite(fromSong) && fromSong > 0
+        ? fromSong
+        : 0
+  return {
+    title,
+    artist,
+    cover,
+    hasTrack,
+    playing,
+    canPrev,
+    canNext,
+    elapsed: Number.isFinite(elapsedRaw) && elapsedRaw > 0 ? elapsedRaw : 0,
+    duration,
+  }
+}
+
+export const formatClock = (sec) => {
+  const s = Math.max(0, Math.floor(Number(sec) || 0))
+  const m = Math.floor(s / 60)
+  const r = s % 60
+  return `${m}:${r.toString().padStart(2, '0')}`
+}
+
+export const paintSimpleProgress = (
+  { elapsed = 0, duration = 0 } = {},
+  doc = document,
+) => {
+  if (typeof doc === 'undefined' || !doc.getElementById) {
+    return
+  }
+  const fillEl = doc.getElementById('nd-static-progress-fill')
+  const elapsedEl = doc.getElementById('nd-static-elapsed')
+  const remainingEl = doc.getElementById('nd-static-remaining')
+  const ratio = duration > 0 ? Math.min(1, Math.max(0, elapsed / duration)) : 0
+  if (fillEl) {
+    fillEl.style.width = `${Math.round(ratio * 1000) / 10}%`
+  }
+  if (elapsedEl) {
+    elapsedEl.textContent = formatClock(elapsed)
+  }
+  if (remainingEl) {
+    remainingEl.textContent = `-${formatClock(Math.max(0, duration - elapsed))}`
+  }
 }
 
 export const paintSimpleShell = (state, doc = document) => {
@@ -60,12 +108,17 @@ export const paintSimpleShell = (state, doc = document) => {
     playing = false,
     canPrev = false,
     canNext = false,
+    elapsed = 0,
+    duration = 0,
     labels = {},
   } = state || {}
   const text = { ...DEFAULT_LABELS, ...labels }
 
   shell.dataset.hasTrack = hasTrack ? '1' : '0'
   shell.dataset.playing = playing ? '1' : '0'
+  if (hasTrack) {
+    shell.dataset.shuffleBusy = '0'
+  }
 
   const titleEl = doc.getElementById('nd-static-title')
   const artistEl = doc.getElementById('nd-static-artist')
@@ -114,8 +167,15 @@ export const paintSimpleShell = (state, doc = document) => {
     nextBtn.disabled = !canNext
   }
 
+  paintSimpleProgress({ elapsed, duration }, doc)
+
   if (shuffleBtn) {
-    shuffleBtn.textContent = text.shuffle
+    const labelEl = doc.getElementById('nd-static-shuffle-label')
+    if (labelEl) {
+      labelEl.textContent = text.shuffle
+    } else {
+      shuffleBtn.textContent = text.shuffle
+    }
   }
   if (fullBtn) {
     fullBtn.textContent = text.full
@@ -240,6 +300,7 @@ export const syncSimpleMobilePlayer = ({
     return () => {}
   }
   bindSimpleMobilePlayer(audio)
+  bindShellPressFeedback()
   const paint = () =>
     paintSimpleShell({ ...playerSnapshot(playerState, audio), labels })
   paint()
@@ -250,15 +311,86 @@ export const syncSimpleMobilePlayer = ({
       }
     }
   }
+  const paintProgress = () =>
+    paintSimpleProgress({
+      elapsed: audio.currentTime,
+      duration: audio.duration,
+    })
   audio.addEventListener('play', paint)
   audio.addEventListener('pause', paint)
   audio.addEventListener('ended', paint)
+  audio.addEventListener('timeupdate', paintProgress)
   return () => {
     audio.removeEventListener('play', paint)
     audio.removeEventListener('pause', paint)
     audio.removeEventListener('ended', paint)
+    audio.removeEventListener('timeupdate', paintProgress)
     if (unbindOnCleanup) {
       unbindSimpleMobilePlayer()
     }
+  }
+}
+
+const vibratePress = () => {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate(12)
+    }
+  } catch {
+    // iOS: no-op
+  }
+}
+
+export const bindShellPressFeedback = (doc = document) => {
+  const shell = doc.getElementById('nd-static-simple')
+  if (!shell || shell.dataset.pressBound === '1') {
+    return () => {}
+  }
+  shell.dataset.pressBound = '1'
+
+  const press = (btn) => {
+    if (!btn || btn.disabled) {
+      return
+    }
+    btn.classList.add('nd-pressed')
+    vibratePress()
+    if (btn.id === 'nd-static-play') {
+      shell.dataset.playing = shell.dataset.playing === '1' ? '0' : '1'
+    }
+    if (btn.id === 'nd-static-shuffle') {
+      shell.dataset.shuffleBusy = '1'
+    }
+  }
+
+  const release = (btn) => {
+    if (btn) {
+      btn.classList.remove('nd-pressed')
+      return
+    }
+    shell.querySelectorAll('.nd-pressed').forEach((el) => {
+      el.classList.remove('nd-pressed')
+    })
+  }
+
+  const onPointerDown = (e) => {
+    const btn = e.target.closest?.('button')
+    if (!btn || !shell.contains(btn)) {
+      return
+    }
+    press(btn)
+  }
+  const onPointerUp = (e) => {
+    const btn = e.target.closest?.('button')
+    release(btn)
+  }
+
+  shell.addEventListener('pointerdown', onPointerDown)
+  shell.addEventListener('pointerup', onPointerUp)
+  shell.addEventListener('pointercancel', onPointerUp)
+  return () => {
+    shell.removeEventListener('pointerdown', onPointerDown)
+    shell.removeEventListener('pointerup', onPointerUp)
+    shell.removeEventListener('pointercancel', onPointerUp)
+    delete shell.dataset.pressBound
   }
 }
