@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
 	. "github.com/onsi/ginkgo/v2"
@@ -102,6 +103,33 @@ var _ = Describe("Streaming", func() {
 		It("serves /Items/{id}/Download", func() {
 			id := songID("Something")
 			Expect(get("/Items/" + enc(id) + "/Download").Code).To(Equal(http.StatusOK))
+		})
+
+		Context("when downloads are disabled", func() {
+			BeforeEach(func() {
+				conf.Update(func(c *conf.Options) { c.EnableDownloads = false })
+			})
+
+			DescribeTable("refuses /Items/{id}/Download",
+				func(method string) {
+					w := jReq(adminUser, method, "/Items/"+enc(songID("Something"))+"/Download", "")
+					Expect(w.Code).To(Equal(http.StatusForbidden))
+					Expect(w.Body.String()).ToNot(ContainSubstring("fake audio data"))
+				},
+				Entry("GET", "GET"),
+				Entry("HEAD", "HEAD"),
+			)
+
+			DescribeTable("keeps playback working",
+				func(path string) {
+					w := get(fmt.Sprintf(path, enc(songID("Something"))))
+					Expect(w.Code).To(Equal(http.StatusOK))
+					Expect(w.Body.String()).To(Equal("fake audio data"))
+				},
+				Entry("File (Finamp plays from it)", "/Items/%s/File"),
+				Entry("stream", "/Audio/%s/stream?static=true"),
+				Entry("universal", "/Audio/%s/universal"),
+			)
 		})
 	})
 

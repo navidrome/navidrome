@@ -187,7 +187,7 @@ func SongToBaseItem(mf model.MediaFile, fields Fields) BaseItemDto {
 		RunTimeTicks:      TicksFromSeconds(mf.Duration),
 		DateCreated:       JellyfinDate(new(mf.RecentlyAddedAt())),
 		Container:         mf.Suffix,
-		CanDownload:       true,
+		CanDownload:       true, // Even when downloads are disabled: Music Assistant marks the track unavailable otherwise.
 		BackdropImageTags: []string{},
 		UserData:          UserData(mf.Annotations, mf.ID),
 	}
