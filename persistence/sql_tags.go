@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"strings"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 // dbTag is the format of a tag in the DB
@@ -75,67 +75,52 @@ func (r sqlRepository) updateTags(ctx context.Context, itemID string, tags model
 	if err != nil {
 		return fmt.Errorf("marshaling tag ids: %w", err)
 	}
-	query := fmt.Sprintf(`
-		INSERT INTO %[1]s_tags (%[1]s_id, tag_id)
+	t := r.tableName
+	query := `
+		INSERT INTO ` + t + `_tags (` + t + `_id, tag_id)
 		SELECT ?, value FROM json_each(?)
 		JOIN tag ON tag.id = value
-		ON CONFLICT (%[1]s_id, tag_id) DO NOTHING`, r.tableName)
+		ON CONFLICT (` + t + `_id, tag_id) DO NOTHING`
 	_, err = r.executeSQL(ctx, Expr(query, itemID, string(idsJSON)))
 	return err
 }
 
-// genreFilterDef builds indexed genre filters for one item type. Callers use the exported SongGenres / AlbumGenres instances.
-type genreFilterDef struct{ idCol, table, joinCol string }
-
-var (
-	SongGenres  = genreFilterDef{"media_file.id", "media_file_tags", "media_file_id"}
-	AlbumGenres = genreFilterDef{"album.id", "album_tags", "album_id"}
-)
-
-// ByID matches items tagged with any of the given genre tag ids (scalar or slice).
-func (g genreFilterDef) ByID(tagIDs any) Sqlizer {
-	sub, args, _ := Select(g.joinCol).From(g.table).Where(Eq{"tag_id": tagIDs}).ToSql()
-	return Expr(g.idCol+" IN ("+sub+")", args...)
-}
-
-// ByName matches by genre name (Subsonic passes a name, not an id), resolved through the tag
-// dictionary, which is uniquely indexed on (tag_name, tag_value).
-func (g genreFilterDef) ByName(genre string) Sqlizer {
-	sub, args, _ := Select("jt." + g.joinCol).From(g.table + " jt").
-		Join("tag on tag.id = jt.tag_id").
-		Where(And{Eq{"tag.tag_name": "genre"}, Like{"tag.tag_value": genre}}).ToSql()
-	return Expr(g.idCol+" IN ("+sub+")", args...)
-}
-
 // AlbumArtistsByGenreID matches album artists of albums tagged with any of the genre ids. It's a
-// two-table join (album_artists ⨝ album_tags), so it doesn't fit the single-table genreFilterDef.
+// two-table join (album_artists ⨝ album_tags), so it doesn't fit itemFilters.
 func AlbumArtistsByGenreID(tagIDs []string) Sqlizer {
-	sub, args, _ := Select("aa.artist_id").From("album_artists aa").
+	sub := Select("aa.artist_id").From("album_artists aa").
 		Join("album_tags at on at.album_id = aa.album_id").
-		Where(And{Eq{"aa.role": "albumartist"}, Eq{"at.tag_id": tagIDs}}).ToSql()
-	return Expr("artist.id IN ("+sub+")", args...)
+		Where(And{Eq{"aa.role": "albumartist"}, Eq{"at.tag_id": tagIDs}})
+	return Expr("artist.id IN (?)", sub)
 }
 
-func genreFilter(filter genreFilterDef) func(_ string, v any) Sqlizer {
-	return func(_ string, v any) Sqlizer {
-		return filter.ByID(v)
+func genreFilter(filters itemFilters) filterFunc {
+	return func(_ SQL, v any) Sqlizer {
+		return filters.ByGenreIDs(restValues(v)...)
 	}
 }
 
 // tagIDFilter matches rows whose tags JSON contains the tag id(s); a "<name>_id" key maps to "$.<name>".
-func tagIDFilter(name string, idValue any) Sqlizer {
-	name = strings.TrimSuffix(name, "_id")
-	return Exists(
-		fmt.Sprintf(`json_tree(tags, "$.%s")`, name),
-		And{
-			NotEq{"json_tree.atom": nil},
-			Eq{"value": idValue},
-		},
-	)
+// It takes the configured name, which need not be a SQL identifier, instead of the filter's field.
+func tagIDFilter(name string) filterFunc {
+	path, err := JSONPath(strings.TrimSuffix(name, "_id"))
+	return func(_ SQL, idValue any) Sqlizer {
+		if err != nil {
+			log.Warn("Invalid tag filter", "tag", name, "value", idValue)
+			return Eq{"1": "0"}
+		}
+		return Exists(
+			"json_tree(tags, "+path+")",
+			And{
+				NotEq{"json_tree.atom": nil},
+				Eq{"value": idValue},
+			},
+		)
+	}
 }
 
 // tagLibraryIdFilter filters tags based on library access through the library_tag table
-func tagLibraryIdFilter(_ string, value any) Sqlizer {
+func tagLibraryIdFilter(_ SQL, value any) Sqlizer {
 	return Eq{"library_tag.library_id": value}
 }
 
@@ -149,20 +134,21 @@ type baseTagRepository struct {
 // newBaseTagRepository creates a new base tag repository with optional tag filtering.
 // If tagFilter is nil, the repository will work with all tags.
 // If tagFilter is provided, the repository will only work with tags of that specific name.
-func newBaseTagRepository(db dbx.Builder, tagFilter *model.TagName) *baseTagRepository {
-	r := &baseTagRepository{
+func newBaseTagRepository(db DBTX, tagFilter *model.TagName) *baseTagRepository {
+	return &baseTagRepository{
+		sqlRepository: newRepository[model.Tag](db, "tag", tableConfig{
+			filters: map[string]filterFunc{
+				"name":        containsFilter("tag_value"),
+				"library_id":  tagLibraryIdFilter,
+				"album_count": startsWithFilter("library_tag.album_count"),
+				"song_count":  startsWithFilter("library_tag.media_file_count"),
+			},
+			sorts: map[string]SQL{
+				"name": "tag_value",
+			},
+		}),
 		tagFilter: tagFilter,
 	}
-	r.db = db
-	r.tableName = "tag"
-	r.registerModel(&model.Tag{}, map[string]filterFunc{
-		"name":       containsFilter("tag_value"),
-		"library_id": tagLibraryIdFilter,
-	})
-	r.setSortMappings(map[string]string{
-		"name": "tag_value",
-	})
-	return r
 }
 
 // applyLibraryFiltering adds the appropriate library joins based on user context
@@ -218,16 +204,13 @@ func (r *baseTagRepository) Count(ctx context.Context, options ...rest.QueryOpti
 
 func (r *baseTagRepository) Read(ctx context.Context, id string) (*model.Tag, error) {
 	query := r.newSelect(ctx).Where(Eq{"id": id})
-	var res model.Tag
-	err := r.queryOne(ctx, query, &res)
+	res, err := r.queryOne[model.Tag](ctx, query)
 	return &res, err
 }
 
 func (r *baseTagRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Tag, error) {
 	query := r.newSelect(ctx, r.parseRestOptions(ctx, options...))
-	var res model.TagList
-	err := r.queryAll(ctx, query, &res)
-	return res, err
+	return r.queryAll[model.TagList](ctx, query)
 }
 
 // Interface compliance check

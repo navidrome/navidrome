@@ -4,18 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"iter"
 	"maps"
 	"path"
 	"slices"
 	"strings"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
-	"github.com/pocketbase/dbx"
 )
 
 type folderRepository struct {
@@ -23,9 +20,9 @@ type folderRepository struct {
 }
 
 type dbFolder struct {
-	*model.Folder `structs:",flatten"`
-	ImageFiles    string  `structs:"-" json:"-"`
-	LyricsFiles   *string `structs:"-" json:"-"`
+	*model.Folder
+	ImageFiles  string  `db:",readonly" json:"-"`
+	LyricsFiles *string `db:",readonly" json:"-"`
 }
 
 // String guards the promoted Folder.String(), which would dereference a nil Folder.
@@ -35,6 +32,8 @@ func (f dbFolder) String() string {
 	}
 	return f.Folder.String()
 }
+
+func (f dbFolder) toModel() *model.Folder { return f.Folder }
 
 func (f *dbFolder) PostScan() error {
 	var err error
@@ -51,7 +50,7 @@ func (f *dbFolder) PostScan() error {
 	return nil
 }
 
-func (f *dbFolder) PostMapArgs(args map[string]any) error {
+func (f *dbFolder) PostValues(args map[SQL]any) error {
 	if f.Folder.ImageFiles == nil {
 		args["image_files"] = "[]"
 	} else {
@@ -72,17 +71,8 @@ func (f *dbFolder) PostMapArgs(args map[string]any) error {
 	return nil
 }
 
-type dbFolders []dbFolder
-
-func (fs dbFolders) toModels() []model.Folder {
-	return slice.Map(fs, func(f dbFolder) model.Folder { return *f.Folder })
-}
-
-func newFolderRepository(db dbx.Builder) model.FolderRepository {
-	r := &folderRepository{}
-	r.db = db
-	r.tableName = "folder"
-	return r
+func newFolderRepository(db DBTX) model.FolderRepository {
+	return &folderRepository{newRepository[model.Folder](db, "folder", tableConfig{})}
 }
 
 func (r folderRepository) selectFolder(ctx context.Context, options ...model.QueryOptions) SelectBuilder {
@@ -93,9 +83,7 @@ func (r folderRepository) selectFolder(ctx context.Context, options ...model.Que
 
 func (r folderRepository) Get(ctx context.Context, id string) (*model.Folder, error) {
 	sq := r.selectFolder(ctx).Where(Eq{"folder.id": id})
-	var res dbFolder
-	err := r.queryOne(ctx, sq, &res)
-	return res.Folder, err
+	return r.queryModel[dbFolder](ctx, sq)
 }
 
 func (r folderRepository) GetByPath(ctx context.Context, lib model.Library, path string) (*model.Folder, error) {
@@ -105,9 +93,7 @@ func (r folderRepository) GetByPath(ctx context.Context, lib model.Library, path
 
 func (r folderRepository) GetAll(ctx context.Context, opt ...model.QueryOptions) ([]model.Folder, error) {
 	sq := r.selectFolder(ctx, opt...)
-	var res dbFolders
-	err := r.queryAll(ctx, sq, &res)
-	return res.toModels(), err
+	return r.queryModels[dbFolder](ctx, sq)
 }
 
 func (r folderRepository) CountAll(ctx context.Context, opt ...model.QueryOptions) (int64, error) {
@@ -191,14 +177,13 @@ func (r folderRepository) getFolderUpdateInfoBatch(ctx context.Context, lib mode
 // queryFolderUpdateInfo executes the query and returns the result map
 func (r folderRepository) queryFolderUpdateInfo(ctx context.Context, where And) (map[string]model.FolderUpdateInfo, error) {
 	sq := r.newSelect(ctx).Columns("id", "updated_at", "hash", "image_files", "images_updated_at").Where(where)
-	var res []struct {
+	res, err := r.queryAll[[]struct {
 		ID              string
 		UpdatedAt       time.Time
 		Hash            string
 		ImageFiles      string
 		ImagesUpdatedAt time.Time
-	}
-	err := r.queryAll(ctx, sq, &res)
+	}](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
@@ -291,13 +276,9 @@ func (r folderRepository) GetTouchedWithPlaylists(ctx context.Context) (model.Fo
 	query := r.selectFolder(ctx).Where(And{
 		Eq{"missing": false},
 		Gt{"num_playlists": 0},
-		ConcatExpr("folder.updated_at > library.last_scan_at"),
+		Expr("folder.updated_at > library.last_scan_at"),
 	})
-	cursor, err := queryWithStableResults[dbFolder](ctx, r.sqlRepository, query)
-	if err != nil {
-		return nil, err
-	}
-	return wrapFolderCursor(cursor), nil
+	return r.queryCursor[dbFolder](ctx, query)
 }
 
 func (r folderRepository) GetAllWithPlaylists(ctx context.Context) (model.FolderCursor, error) {
@@ -305,15 +286,7 @@ func (r folderRepository) GetAllWithPlaylists(ctx context.Context) (model.Folder
 		Eq{"missing": false},
 		Gt{"num_playlists": 0},
 	})
-	cursor, err := queryWithStableResults[dbFolder](ctx, r.sqlRepository, query)
-	if err != nil {
-		return nil, err
-	}
-	return wrapFolderCursor(cursor), nil
-}
-
-func wrapFolderCursor(cursor iter.Seq2[dbFolder, error]) model.FolderCursor {
-	return model.FolderCursor(wrapCursor(cursor, func(f dbFolder) *model.Folder { return f.Folder }))
+	return r.queryCursor[dbFolder](ctx, query)
 }
 
 func (r folderRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) error {
@@ -321,8 +294,8 @@ func (r folderRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) err
 		Eq{"num_audio_files": 0},
 		Eq{"num_playlists": 0},
 		Eq{"image_files": "[]"},
-		ConcatExpr("id not in (select parent_id from folder)"),
-		ConcatExpr("id not in (select folder_id from media_file)"),
+		Expr("id not in (select parent_id from folder)"),
+		Expr("id not in (select folder_id from media_file)"),
 	})
 	// If libraryIDs are specified, only purge folders from those libraries
 	if len(libraryIDs) > 0 {

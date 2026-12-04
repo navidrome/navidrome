@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -94,7 +94,7 @@ func (s *maintenanceService) RemapMissingFile(ctx context.Context, missingID, ta
 		}
 
 		if oldAlbumID != newAlbumID {
-			oldAlbumTracks, err := tx.MediaFile().CountAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"album_id": oldAlbumID}})
+			oldAlbumTracks, err := tx.MediaFile().CountAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album_id": oldAlbumID}})
 			if err != nil {
 				return fmt.Errorf("get old album tracks: %w", err)
 			}
@@ -197,7 +197,7 @@ func (s *maintenanceService) refreshAlbumChunk(ctx context.Context, albumIDs []s
 
 	// Batch load existing albums
 	albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"album.id": albumIDs},
+		Filters: sqlb.Eq{"album.id": albumIDs},
 	})
 	if err != nil {
 		return fmt.Errorf("loading albums: %w", err)
@@ -211,7 +211,7 @@ func (s *maintenanceService) refreshAlbumChunk(ctx context.Context, albumIDs []s
 
 	// Batch load all media files for these albums
 	mediaFiles, err := mfRepo.GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"album_id": albumIDs},
+		Filters: sqlb.Eq{"album_id": albumIDs},
 		Sort:    "album_id, path",
 	})
 	if err != nil {
@@ -255,11 +255,11 @@ func (s *maintenanceService) refreshAlbumChunk(ctx context.Context, albumIDs []s
 
 // getAffectedAlbumIDs returns distinct album IDs from missing media files
 func (s *maintenanceService) getAffectedAlbumIDs(ctx context.Context, ids []string) ([]string, error) {
-	var filters squirrel.Sqlizer = squirrel.Eq{"missing": true}
+	var filters sqlb.Sqlizer = sqlb.Eq{"missing": true}
 	if len(ids) > 0 {
-		filters = squirrel.And{
-			squirrel.Eq{"missing": true},
-			squirrel.Eq{"media_file.id": ids},
+		filters = sqlb.And{
+			sqlb.Eq{"missing": true},
+			sqlb.Eq{"media_file.id": ids},
 		}
 	}
 

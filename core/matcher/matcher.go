@@ -7,12 +7,11 @@ import (
 	"math"
 	"slices"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
 	"github.com/xrash/smetrics"
 )
@@ -96,9 +95,9 @@ func (m *Matcher) matchByID(ctx context.Context, songs []agents.Song, result map
 		return nil
 	}
 	res, err := m.ds.MediaFile().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.And{
-			squirrel.Eq{"media_file.id": ids},
-			squirrel.Eq{"missing": false},
+		Filters: sqlb.And{
+			sqlb.Eq{"media_file.id": ids},
+			sqlb.Eq{"missing": false},
 		},
 	})
 	if err != nil {
@@ -135,9 +134,9 @@ func (m *Matcher) matchByMBID(ctx context.Context, songs []agents.Song, result m
 		return nil
 	}
 	res, err := m.ds.MediaFile().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.And{
-			squirrel.Eq{"mbz_recording_id": mbids},
-			squirrel.Eq{"missing": false},
+		Filters: sqlb.And{
+			sqlb.Eq{"mbz_recording_id": mbids},
+			sqlb.Eq{"missing": false},
 		},
 	})
 	if err != nil {
@@ -181,7 +180,7 @@ func (m *Matcher) matchByISRC(ctx context.Context, songs []agents.Song, result m
 		return nil
 	}
 	res, err := m.ds.MediaFile().GetAllByTags(ctx, model.TagISRC, isrcs, model.QueryOptions{
-		Filters: squirrel.Eq{"missing": false},
+		Filters: sqlb.Eq{"missing": false},
 		Sort:    "starred desc, rating desc, year asc, compilation asc",
 	})
 	if err != nil {
@@ -431,15 +430,15 @@ func (m *Matcher) resolveArtists(ctx context.Context, queries []indexedQuery) (r
 
 	// Query the artist table for name/MBID artists AND for the fast-path IDs (so their MBIDs are
 	// available for specificity scoring).
-	var filter squirrel.Or
+	var filter sqlb.Or
 	if len(nameToQueries) > 0 {
-		filter = append(filter, squirrel.Eq{"order_artist_name": slices.Collect(maps.Keys(nameToQueries))})
+		filter = append(filter, sqlb.Eq{"order_artist_name": slices.Collect(maps.Keys(nameToQueries))})
 	}
 	if len(mbidToQueries) > 0 {
-		filter = append(filter, squirrel.Eq{"mbz_artist_id": slices.Collect(maps.Keys(mbidToQueries))})
+		filter = append(filter, sqlb.Eq{"mbz_artist_id": slices.Collect(maps.Keys(mbidToQueries))})
 	}
 	if len(allIDs) > 0 {
-		filter = append(filter, squirrel.Eq{"id": slices.Collect(maps.Keys(allIDs))})
+		filter = append(filter, sqlb.Eq{"id": slices.Collect(maps.Keys(allIDs))})
 	}
 	if len(filter) > 0 {
 		artists, err := m.ds.Artist().GetAll(ctx, model.QueryOptions{Filters: filter})
@@ -535,20 +534,18 @@ func (r resolvedArtists) bucketTracks(tracks []model.MediaFile) map[int][]scored
 // the main artist (role='artist', not albumartist — that avoids tribute/compilation false
 // positives). The non-correlated id IN (subquery) materializes the matching ids once from the
 // media_file_artists(artist_id) covering index, far cheaper than a correlated EXISTS that re-runs
-// per row. That form isn't expressible via the repository's role filters, so the raw squirrel.Expr
+// per row. That form isn't expressible via the repository's role filters, so the raw sqlb.Expr
 // keeps the media_file_artists schema knowledge here; a dedicated repository method would be the
 // cleaner home if this is reused.
 func (m *Matcher) fetchTracksCreditedTo(ctx context.Context, artistIDs []string) (model.MediaFiles, error) {
 	if len(artistIDs) == 0 {
 		return nil, nil
 	}
-	args := slice.Map(artistIDs, func(id string) any { return id })
 	return m.ds.MediaFile().GetAll(ctx, model.QueryOptions{
-		Filters: squirrel.And{
-			squirrel.Expr(
-				"media_file.id IN (SELECT media_file_id FROM media_file_artists "+
-					"WHERE role = 'artist' AND artist_id IN ("+squirrel.Placeholders(len(artistIDs))+"))", args...),
-			squirrel.Eq{"missing": false},
+		Filters: sqlb.And{
+			sqlb.Expr("media_file.id IN (SELECT media_file_id FROM media_file_artists "+
+				"WHERE role = 'artist' AND artist_id IN (?))", sqlb.List(artistIDs)),
+			sqlb.Eq{"missing": false},
 		},
 		Sort: "starred desc, rating desc, year asc, compilation asc",
 	})

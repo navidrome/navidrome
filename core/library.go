@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/core/storage"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/metadata"
@@ -153,6 +153,7 @@ type libraryRepositoryWrapper struct {
 }
 
 func (r *libraryRepositoryWrapper) Save(ctx context.Context, lib *model.Library) (string, error) {
+	lib.ID = 0
 	if err := r.validateLibrary(ctx, lib); err != nil {
 		return "", err
 	}
@@ -406,7 +407,7 @@ func (s *libraryService) validateLibraryIDs(ctx context.Context, libraryIDs []in
 
 	// Use CountAll to efficiently validate library IDs exist
 	count, err := s.ds.Library().CountAll(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"id": libraryIDs},
+		Filters: sqlb.Eq{"id": libraryIDs},
 	})
 	if err != nil {
 		return fmt.Errorf("error validating library IDs: %w", err)

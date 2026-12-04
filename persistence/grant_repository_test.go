@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -23,10 +24,10 @@ var _ = Describe("GrantRepository", func() {
 
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
-		repo = NewGrantRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).Grant()
 		now = time.Now().UTC().Truncate(time.Second)
 		DeferCleanup(func() {
-			_, _ = GetDBXBuilder().NewQuery("delete from api_grant").Execute()
+			_, _ = sqlb.Expr("delete from api_grant").Exec(ctx, testDB())
 		})
 	})
 
@@ -193,7 +194,7 @@ var _ = Describe("GrantRepository", func() {
 	})
 
 	It("deletes a user's grants when the user is deleted", func() {
-		users := NewUserRepository(GetDBXBuilder())
+		users := newSQLStore(testDB()).User()
 		u := model.User{ID: "grant-owner", UserName: "grant-owner", NewPassword: "pw"}
 		Expect(users.Put(ctx, &u)).To(Succeed())
 		g := newGrant(u.ID, "h-cascade")

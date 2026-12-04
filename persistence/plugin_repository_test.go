@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db"
@@ -22,7 +23,7 @@ var _ = Describe("PluginRepository", func() {
 	Describe("Admin User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			repo = NewPluginRepository(GetDBXBuilder())
+			repo = newSQLStore(testDB()).Plugin()
 
 			// Clean up any existing plugins
 			all, _ := repo.GetAll(ctx)
@@ -132,6 +133,55 @@ var _ = Describe("PluginRepository", func() {
 				Expect(saved.UpdatedAt).NotTo(BeZero())
 			})
 
+			It("writes every column on insert and on update", func() {
+				expectSaved := func(plugin *model.Plugin) {
+					GinkgoHelper()
+					Expect(repo.Put(ctx, plugin)).To(Succeed())
+					saved, err := repo.Get(ctx, plugin.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(saved.CreatedAt).NotTo(BeZero())
+					Expect(saved.UpdatedAt).To(BeTemporally("~", plugin.UpdatedAt, time.Second))
+					plugin.CreatedAt, plugin.UpdatedAt = saved.CreatedAt, saved.UpdatedAt
+					Expect(saved).To(Equal(plugin))
+				}
+				expectSaved(&model.Plugin{
+					ID:               "full-plugin",
+					Path:             "/plugins/full.wasm",
+					Manifest:         `{"name":"full"}`,
+					Config:           `{"k":"v"}`,
+					Users:            `["u1"]`,
+					AllUsers:         true,
+					Libraries:        `[1]`,
+					AllLibraries:     true,
+					AllowWriteAccess: true,
+					Enabled:          true,
+					LastError:        "boom",
+					SHA256:           "full-hash",
+				})
+				expectSaved(&model.Plugin{
+					ID:       "full-plugin",
+					Path:     "/plugins/other.wasm",
+					Manifest: `{"name":"other"}`,
+					SHA256:   "other-hash",
+				})
+			})
+
+			It("keeps created_at when updating", func() {
+				plugin := &model.Plugin{ID: "keep-created", Path: "/p.wasm", Manifest: "{}", SHA256: "h1"}
+				Expect(repo.Put(ctx, plugin)).To(Succeed())
+				first, err := repo.Get(ctx, plugin.ID)
+				Expect(err).ToNot(HaveOccurred())
+
+				time.Sleep(10 * time.Millisecond)
+				plugin.SHA256 = "h2"
+				Expect(repo.Put(ctx, plugin)).To(Succeed())
+
+				second, err := repo.Get(ctx, plugin.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(second.SHA256).To(Equal("h2"))
+				Expect(second.CreatedAt).To(BeTemporally("==", first.CreatedAt))
+			})
+
 			It("successfully updates an existing plugin", func() {
 				plugin := &model.Plugin{
 					ID:       "update-plugin",
@@ -223,7 +273,7 @@ var _ = Describe("PluginRepository", func() {
 	Describe("Regular User", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: false})
-			repo = NewPluginRepository(GetDBXBuilder())
+			repo = newSQLStore(testDB()).Plugin()
 		})
 
 		Describe("CountAll", func() {

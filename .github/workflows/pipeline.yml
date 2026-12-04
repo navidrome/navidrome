@@ -74,6 +74,10 @@ jobs:
         id: golangci-version
         run: echo "version=$(grep '^GOLANGCI_LINT_VERSION' Makefile | cut -d ' ' -f 3)" >> "$GITHUB_OUTPUT"
 
+      - name: Test custom linters
+        run: for d in tools/*/; do (cd "$d" && go test ./...) || exit 1; done
+
+      # The action finds .custom-gcl.yml and lints with a binary built with the linters in tools/
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

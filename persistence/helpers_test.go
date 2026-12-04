@@ -1,10 +1,8 @@
 package persistence
 
 import (
-	"time"
-
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -38,49 +36,12 @@ var _ = Describe("Helpers", func() {
 			Expect(toCamelCase("ALLCAPS")).To(Equal("ALLCAPS"))
 		})
 	})
-	Describe("toSQLArgs", func() {
-		type Embed struct{}
-		type Model struct {
-			Embed     `structs:"-"`
-			ID        string     `structs:"id" json:"id"`
-			AlbumId   string     `structs:"album_id" json:"albumId"`
-			PlayCount int        `structs:"play_count" json:"playCount"`
-			UpdatedAt *time.Time `structs:"updated_at"`
-			CreatedAt time.Time  `structs:"created_at"`
-		}
-
-		It("returns a map with snake_case keys", func() {
-			now := time.Now()
-			m := &Model{ID: "123", AlbumId: "456", CreatedAt: now, UpdatedAt: &now, PlayCount: 2}
-			args, err := toSQLArgs(m)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(args).To(SatisfyAll(
-				HaveKeyWithValue("id", "123"),
-				HaveKeyWithValue("album_id", "456"),
-				HaveKeyWithValue("play_count", 2),
-				HaveKeyWithValue("updated_at", BeTemporally("~", now)),
-				HaveKeyWithValue("created_at", BeTemporally("~", now)),
-				Not(HaveKey("Embed")),
-			))
-		})
-	})
-
 	Describe("Exists", func() {
 		It("constructs the correct EXISTS query", func() {
-			e := Exists("album", squirrel.Eq{"id": 1})
-			sql, args, err := e.ToSql()
-			Expect(sql).To(Equal("exists (select 1 from album where id = ?)"))
+			e := Exists("album", sqlb.Eq{"id": 1})
+			sql, args, err := e.ToSQL()
+			Expect(sql).To(BeEquivalentTo("exists (select 1 from album where id = ?)"))
 			Expect(args).To(ConsistOf(1))
-			Expect(err).ToNot(HaveOccurred())
-		})
-	})
-
-	Describe("NotExists", func() {
-		It("constructs the correct NOT EXISTS query", func() {
-			e := NotExists("artist", squirrel.ConcatExpr("id = artist_id"))
-			sql, args, err := e.ToSql()
-			Expect(sql).To(Equal("not exists (select 1 from artist where id = artist_id)"))
-			Expect(args).To(BeEmpty())
 			Expect(err).ToNot(HaveOccurred())
 		})
 	})
@@ -88,7 +49,7 @@ var _ = Describe("Helpers", func() {
 	Describe("mapSortOrder", func() {
 
 		It("does not change the sort string if there are no order columns", func() {
-			Expect(mapSortOrder("album", "album_name asc")).To(Equal("album_name asc"))
+			Expect(mapSortOrder("album", "album_name asc")).To(BeEquivalentTo("album_name asc"))
 		})
 
 		DescribeTable("maps order columns to a collated expression",
@@ -97,7 +58,7 @@ var _ = Describe("Helpers", func() {
 					c.PreferSortTags = preferSortTags
 					c.EnableNaturalSorting = naturalSorting
 				})
-				Expect(mapSortOrder("album", "ORDER_ALBUM_NAME asc")).To(Equal(expected))
+				Expect(mapSortOrder("album", "ORDER_ALBUM_NAME asc")).To(BeEquivalentTo(expected))
 			},
 			Entry("qualified column", false, false,
 				"(album.order_album_name collate nocase) asc"),
@@ -111,8 +72,8 @@ var _ = Describe("Helpers", func() {
 
 		It("changes multiple order columns to sort expressions", func() {
 			conf.Update(func(c *conf.Options) { c.PreferSortTags = true })
-			sort := "compilation, order_title asc, order_album_artist_name desc, year desc"
-			Expect(mapSortOrder("album", sort)).To(Equal(
+			const sort = "compilation, order_title asc, order_album_artist_name desc, year desc"
+			Expect(mapSortOrder("album", sort)).To(BeEquivalentTo(
 				`compilation, (coalesce(nullif(album.sort_title,''),album.order_title) collate nocase) asc,` +
 					` (coalesce(nullif(album.sort_album_artist_name,''),album.order_album_artist_name) collate nocase) desc, year desc`))
 		})
@@ -121,12 +82,12 @@ var _ = Describe("Helpers", func() {
 	Describe("naturalSort", func() {
 
 		It("leaves the column alone by default, keeping its declared collation", func() {
-			Expect(naturalSort("media_file.title")).To(Equal("media_file.title"))
+			Expect(naturalSort("media_file.title")).To(BeEquivalentTo("media_file.title"))
 		})
 
 		It("applies the natural collation when enabled", func() {
 			conf.Update(func(c *conf.Options) { c.EnableNaturalSorting = true })
-			Expect(naturalSort("media_file.title")).To(Equal("(media_file.title collate NATSORT)"))
+			Expect(naturalSort("media_file.title")).To(BeEquivalentTo("(media_file.title collate NATSORT)"))
 		})
 	})
 })

@@ -26,86 +26,86 @@ import (
 )
 
 type MediaFile struct {
-	Annotations  `structs:"-" hash:"ignore"`
-	Bookmarkable `structs:"-" hash:"ignore"`
-	ItemImage    `structs:"-" hash:"ignore"`
+	Annotations  `db:",readonly" hash:"ignore"`
+	Bookmarkable `db:",readonly" hash:"ignore"`
+	ItemImage    `db:",readonly" hash:"ignore"`
 
 	// AlbumImage is the parent album's artwork state, hydrated alongside the track's own so a
 	// song's Jellyfin album-art tag can be pixel-versioned without a second query.
-	AlbumImage ItemImage `structs:"-" json:"-" hash:"ignore"`
+	AlbumImage ItemImage `db:",readonly" json:"-" hash:"ignore"`
 
-	ID          string `structs:"id"  json:"id" hash:"ignore"`
-	PID         string `structs:"pid" json:"-" hash:"ignore"`
-	LibraryID   int    `structs:"library_id" json:"libraryId" hash:"ignore"`
-	LibraryPath string `structs:"-" json:"libraryPath" hash:"ignore"`
-	LibraryName string `structs:"-" json:"libraryName" hash:"ignore"`
-	FolderID    string `structs:"folder_id" json:"folderId" hash:"ignore"`
-	Path        string `structs:"path" json:"path" hash:"ignore"`
-	Title       string `structs:"title" json:"title"`
-	Album       string `structs:"album" json:"album"`
-	ArtistID    string `structs:"artist_id" json:"artistId"` // Deprecated: Use Participants instead
+	ID          string `db:"id" json:"id" hash:"ignore"`
+	PID         string `db:"pid" json:"-" hash:"ignore"`
+	LibraryID   int    `db:"library_id" json:"libraryId" hash:"ignore"`
+	LibraryPath string `db:",readonly" json:"libraryPath" hash:"ignore"`
+	LibraryName string `db:",readonly" json:"libraryName" hash:"ignore"`
+	FolderID    string `db:"folder_id" json:"folderId" hash:"ignore"`
+	Path        string `db:"path" json:"path" hash:"ignore"`
+	Title       string `db:"title" json:"title"`
+	Album       string `db:"album" json:"album"`
+	ArtistID    string `db:"artist_id" json:"artistId"` // Deprecated: Use Participants instead
 	// Artist is the display name used for the artist.
-	Artist        string `structs:"artist" json:"artist"`
-	AlbumArtistID string `structs:"album_artist_id" json:"albumArtistId"` // Deprecated: Use Participants instead
+	Artist        string `db:"artist" json:"artist"`
+	AlbumArtistID string `db:"album_artist_id" json:"albumArtistId"` // Deprecated: Use Participants instead
 	// AlbumArtist is the display name used for the album artist.
-	AlbumArtist          string   `structs:"album_artist" json:"albumArtist"`
-	AlbumID              string   `structs:"album_id" json:"albumId" hash:"ignore"`
-	HasCoverArt          bool     `structs:"has_cover_art" json:"hasCoverArt"`
-	TrackNumber          int      `structs:"track_number" json:"trackNumber"`
-	DiscNumber           int      `structs:"disc_number" json:"discNumber"`
-	DiscSubtitle         string   `structs:"disc_subtitle" json:"discSubtitle,omitempty"`
-	Year                 int      `structs:"year" json:"year"`
-	Date                 string   `structs:"date" json:"date,omitempty"`
-	OriginalYear         int      `structs:"original_year" json:"originalYear"`
-	OriginalDate         string   `structs:"original_date" json:"originalDate,omitempty"`
-	ReleaseYear          int      `structs:"release_year" json:"releaseYear"`
-	ReleaseDate          string   `structs:"release_date" json:"releaseDate,omitempty"`
-	Size                 int64    `structs:"size" json:"size"`
-	Suffix               string   `structs:"suffix" json:"suffix"`
-	Duration             float32  `structs:"duration" json:"duration"`
-	BitRate              int      `structs:"bit_rate" json:"bitRate"`
-	SampleRate           int      `structs:"sample_rate" json:"sampleRate"`
-	BitDepth             *int     `structs:"bit_depth" json:"bitDepth,omitempty"`
-	Channels             int      `structs:"channels" json:"channels"`
-	Codec                string   `structs:"codec" json:"codec"`
-	ProbeData            string   `structs:"probe_data" json:"-" hash:"ignore"`
-	Genre                string   `structs:"genre" json:"genre"`
-	Genres               Genres   `structs:"-" json:"genres,omitempty"`
-	SortTitle            string   `structs:"sort_title" json:"sortTitle,omitempty"`
-	SortAlbumName        string   `structs:"sort_album_name" json:"sortAlbumName,omitempty"`
-	SortArtistName       string   `structs:"sort_artist_name" json:"sortArtistName,omitempty"`            // Deprecated: Use Participants instead
-	SortAlbumArtistName  string   `structs:"sort_album_artist_name" json:"sortAlbumArtistName,omitempty"` // Deprecated: Use Participants instead
-	OrderTitle           string   `structs:"order_title" json:"orderTitle,omitempty"`
-	OrderAlbumName       string   `structs:"order_album_name" json:"orderAlbumName"`
-	OrderArtistName      string   `structs:"order_artist_name" json:"orderArtistName"`            // Deprecated: Use Participants instead
-	OrderAlbumArtistName string   `structs:"order_album_artist_name" json:"orderAlbumArtistName"` // Deprecated: Use Participants instead
-	Compilation          bool     `structs:"compilation" json:"compilation"`
-	Comment              string   `structs:"comment" json:"comment,omitempty"`
-	Lyrics               string   `structs:"lyrics" json:"lyrics"`
-	BPM                  *int     `structs:"bpm" json:"bpm,omitempty"`
-	ExplicitStatus       string   `structs:"explicit_status" json:"explicitStatus"`
-	CatalogNum           string   `structs:"catalog_num" json:"catalogNum,omitempty"`
-	MbzRecordingID       string   `structs:"mbz_recording_id" json:"mbzRecordingID,omitempty"`
-	MbzReleaseTrackID    string   `structs:"mbz_release_track_id" json:"mbzReleaseTrackId,omitempty"`
-	MbzAlbumID           string   `structs:"mbz_album_id" json:"mbzAlbumId,omitempty"`
-	MbzReleaseGroupID    string   `structs:"mbz_release_group_id" json:"mbzReleaseGroupId,omitempty"`
-	MbzArtistID          string   `structs:"mbz_artist_id" json:"mbzArtistId,omitempty"`            // Deprecated: Use Participants instead
-	MbzAlbumArtistID     string   `structs:"mbz_album_artist_id" json:"mbzAlbumArtistId,omitempty"` // Deprecated: Use Participants instead
-	MbzAlbumType         string   `structs:"mbz_album_type" json:"mbzAlbumType,omitempty"`
-	MbzAlbumComment      string   `structs:"mbz_album_comment" json:"mbzAlbumComment,omitempty"`
-	RGAlbumGain          *float64 `structs:"rg_album_gain" json:"rgAlbumGain"`
-	RGAlbumPeak          *float64 `structs:"rg_album_peak" json:"rgAlbumPeak"`
-	RGTrackGain          *float64 `structs:"rg_track_gain" json:"rgTrackGain"`
-	RGTrackPeak          *float64 `structs:"rg_track_peak" json:"rgTrackPeak"`
+	AlbumArtist          string   `db:"album_artist" json:"albumArtist"`
+	AlbumID              string   `db:"album_id" json:"albumId" hash:"ignore"`
+	HasCoverArt          bool     `db:"has_cover_art" json:"hasCoverArt"`
+	TrackNumber          int      `db:"track_number" json:"trackNumber"`
+	DiscNumber           int      `db:"disc_number" json:"discNumber"`
+	DiscSubtitle         string   `db:"disc_subtitle" json:"discSubtitle,omitempty"`
+	Year                 int      `db:"year" json:"year"`
+	Date                 string   `db:"date" json:"date,omitempty"`
+	OriginalYear         int      `db:"original_year" json:"originalYear"`
+	OriginalDate         string   `db:"original_date" json:"originalDate,omitempty"`
+	ReleaseYear          int      `db:"release_year" json:"releaseYear"`
+	ReleaseDate          string   `db:"release_date" json:"releaseDate,omitempty"`
+	Size                 int64    `db:"size" json:"size"`
+	Suffix               string   `db:"suffix" json:"suffix"`
+	Duration             float32  `db:"duration" json:"duration"`
+	BitRate              int      `db:"bit_rate" json:"bitRate"`
+	SampleRate           int      `db:"sample_rate" json:"sampleRate"`
+	BitDepth             *int     `db:"bit_depth" json:"bitDepth,omitempty"`
+	Channels             int      `db:"channels" json:"channels"`
+	Codec                string   `db:"codec" json:"codec"`
+	ProbeData            string   `db:"probe_data" json:"-" hash:"ignore"`
+	Genre                string   `db:"genre" json:"genre"`
+	Genres               Genres   `db:",readonly" json:"genres,omitempty"`
+	SortTitle            string   `db:"sort_title" json:"sortTitle,omitempty"`
+	SortAlbumName        string   `db:"sort_album_name" json:"sortAlbumName,omitempty"`
+	SortArtistName       string   `db:"sort_artist_name" json:"sortArtistName,omitempty"`            // Deprecated: Use Participants instead
+	SortAlbumArtistName  string   `db:"sort_album_artist_name" json:"sortAlbumArtistName,omitempty"` // Deprecated: Use Participants instead
+	OrderTitle           string   `db:"order_title" json:"orderTitle,omitempty"`
+	OrderAlbumName       string   `db:"order_album_name" json:"orderAlbumName"`
+	OrderArtistName      string   `db:"order_artist_name" json:"orderArtistName"`            // Deprecated: Use Participants instead
+	OrderAlbumArtistName string   `db:"order_album_artist_name" json:"orderAlbumArtistName"` // Deprecated: Use Participants instead
+	Compilation          bool     `db:"compilation" json:"compilation"`
+	Comment              string   `db:"comment" json:"comment,omitempty"`
+	Lyrics               string   `db:"lyrics" json:"lyrics"`
+	BPM                  *int     `db:"bpm" json:"bpm,omitempty"`
+	ExplicitStatus       string   `db:"explicit_status" json:"explicitStatus"`
+	CatalogNum           string   `db:"catalog_num" json:"catalogNum,omitempty"`
+	MbzRecordingID       string   `db:"mbz_recording_id" json:"mbzRecordingID,omitempty"`
+	MbzReleaseTrackID    string   `db:"mbz_release_track_id" json:"mbzReleaseTrackId,omitempty"`
+	MbzAlbumID           string   `db:"mbz_album_id" json:"mbzAlbumId,omitempty"`
+	MbzReleaseGroupID    string   `db:"mbz_release_group_id" json:"mbzReleaseGroupId,omitempty"`
+	MbzArtistID          string   `db:"mbz_artist_id" json:"mbzArtistId,omitempty"`            // Deprecated: Use Participants instead
+	MbzAlbumArtistID     string   `db:"mbz_album_artist_id" json:"mbzAlbumArtistId,omitempty"` // Deprecated: Use Participants instead
+	MbzAlbumType         string   `db:"mbz_album_type" json:"mbzAlbumType,omitempty"`
+	MbzAlbumComment      string   `db:"mbz_album_comment" json:"mbzAlbumComment,omitempty"`
+	RGAlbumGain          *float64 `db:"rg_album_gain" json:"rgAlbumGain"`
+	RGAlbumPeak          *float64 `db:"rg_album_peak" json:"rgAlbumPeak"`
+	RGTrackGain          *float64 `db:"rg_track_gain" json:"rgTrackGain"`
+	RGTrackPeak          *float64 `db:"rg_track_peak" json:"rgTrackPeak"`
 
-	Tags         Tags         `structs:"tags" json:"tags,omitempty" hash:"ignore"`       // All imported tags from the original file
-	Participants Participants `structs:"participants" json:"participants" hash:"ignore"` // All artists that participated in this track
+	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // All imported tags from the original file
+	Participants Participants `db:"participants" json:"participants" hash:"ignore"` // All artists that participated in this track
 
-	Missing   bool      `structs:"missing" json:"missing" hash:"ignore"`      // If the file is not found in the library's FS
-	BirthTime time.Time `structs:"birth_time" json:"birthTime" hash:"ignore"` // Time of file creation (ctime)
-	CreatedAt time.Time `structs:"created_at" json:"createdAt" hash:"ignore"` // Time this entry was created in the DB
-	UpdatedAt time.Time `structs:"updated_at" json:"updatedAt" hash:"ignore"` // Time of file last update (mtime)
-	AddedAt   time.Time `structs:"-" json:"addedAt,omitzero" hash:"ignore"`   // RecentlyAddedAt(), filled on DB reads
+	Missing   bool      `db:"missing" json:"missing" hash:"ignore"`               // If the file is not found in the library's FS
+	BirthTime time.Time `db:"birth_time,noupdate" json:"birthTime" hash:"ignore"` // Time of file creation (ctime)
+	CreatedAt time.Time `db:"created_at,noupdate" json:"createdAt" hash:"ignore"` // Time this entry was created in the DB
+	UpdatedAt time.Time `db:"updated_at" json:"updatedAt" hash:"ignore"`          // Time of file last update (mtime)
+	AddedAt   time.Time `db:",readonly" json:"addedAt,omitzero" hash:"ignore"`    // RecentlyAddedAt(), filled on DB reads
 }
 
 func (mf MediaFile) FullTitle() string {
@@ -565,7 +565,7 @@ func (mfs MediaFiles) ToM3U8(title string, absolutePaths bool) string {
 	return buf.String()
 }
 
-type MediaFileCursor iter.Seq2[MediaFile, error]
+type MediaFileCursor = iter.Seq2[MediaFile, error]
 
 type MediaFileRepository interface {
 	rest.Repository[MediaFile]

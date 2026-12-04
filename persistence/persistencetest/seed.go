@@ -9,6 +9,7 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -89,12 +90,10 @@ func SetArtistStats(ctx context.Context, libID int, stats map[model.Role]model.A
 	}
 	js, err := json.Marshal(counters)
 	gomega.Expect(err).ToNot(gomega.HaveOccurred())
-	args := []any{string(js), libID}
-	for _, id := range artistIDs {
-		args = append(args, id)
-	}
-	res, err := db.Db().ExecContext(ctx, "UPDATE library_artist SET stats = ? WHERE library_id = ? AND artist_id IN (?"+
-		strings.Repeat(",?", len(artistIDs)-1)+")", args...)
+	query, args, err := sqlb.Expr("UPDATE library_artist SET stats = ? WHERE library_id = ? AND artist_id IN (?)",
+		string(js), libID, sqlb.List(artistIDs)).ToSQL()
+	gomega.Expect(err).ToNot(gomega.HaveOccurred())
+	res, err := db.Db().ExecContext(ctx, string(query), args...)
 	gomega.Expect(err).ToNot(gomega.HaveOccurred())
 	gomega.Expect(res.RowsAffected()).To(gomega.BeEquivalentTo(len(artistIDs)), "artists not linked to library %d", libID)
 }

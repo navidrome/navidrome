@@ -9,14 +9,14 @@ import (
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
-	"github.com/pocketbase/dbx"
 )
 
 type SQLStore struct {
-	db           dbx.Builder
+	db           sqlb.DBTX
 	library      func() model.LibraryRepository
 	folder       func() model.FolderRepository
 	album        func() model.AlbumRepository
@@ -43,36 +43,44 @@ type SQLStore struct {
 
 // newSQLStore builds repositories on first use, so a transaction store only pays for the ones its block
 // touches.
-func newSQLStore(db dbx.Builder) *SQLStore {
-	return &SQLStore{
-		db:           db,
-		library:      sync.OnceValue(func() model.LibraryRepository { return NewLibraryRepository(db) }),
-		folder:       sync.OnceValue(func() model.FolderRepository { return newFolderRepository(db) }),
-		album:        sync.OnceValue(func() model.AlbumRepository { return NewAlbumRepository(db) }),
-		artist:       sync.OnceValue(func() model.ArtistRepository { return NewArtistRepository(db) }),
-		mediaFile:    sync.OnceValue(func() model.MediaFileRepository { return NewMediaFileRepository(db) }),
-		genre:        sync.OnceValue(func() model.GenreRepository { return NewGenreRepository(db) }),
-		tag:          sync.OnceValue(func() model.TagRepository { return NewTagRepository(db) }),
-		playlist:     sync.OnceValue(func() model.PlaylistRepository { return NewPlaylistRepository(db) }),
-		playQueue:    sync.OnceValue(func() model.PlayQueueRepository { return NewPlayQueueRepository(db) }),
-		transcoding:  sync.OnceValue(func() model.TranscodingRepository { return NewTranscodingRepository(db) }),
-		player:       sync.OnceValue(func() model.PlayerRepository { return NewPlayerRepository(db) }),
-		radio:        sync.OnceValue(func() model.RadioRepository { return NewRadioRepository(db) }),
-		share:        sync.OnceValue(func() model.ShareRepository { return NewShareRepository(db) }),
-		property:     sync.OnceValue(func() model.PropertyRepository { return NewPropertyRepository(db) }),
-		user:         sync.OnceValue(func() model.UserRepository { return NewUserRepository(db) }),
-		userProps:    sync.OnceValue(func() model.UserPropsRepository { return NewUserPropsRepository(db) }),
-		scrobbleBuf:  sync.OnceValue(func() model.ScrobbleBufferRepository { return NewScrobbleBufferRepository(db) }),
-		scrobble:     sync.OnceValue(func() model.ScrobbleRepository { return NewScrobbleRepository(db) }),
-		plugin:       sync.OnceValue(func() model.PluginRepository { return NewPluginRepository(db) }),
-		artwork:      sync.OnceValue(func() model.ArtworkRepository { return NewArtworkRepository(db) }),
-		artworkQueue: sync.OnceValue(func() model.ArtworkQueueRepository { return NewArtworkQueueRepository(db) }),
-		grant:        sync.OnceValue(func() model.GrantRepository { return NewGrantRepository(db) }),
-	}
+func newSQLStore(db sqlb.DBTX) *SQLStore {
+	// Take dependencies only from s: a repository from another store would run outside this transaction.
+	s := &SQLStore{db: db}
+	s.library = sync.OnceValue(func() model.LibraryRepository {
+		return newLibraryRepository(db, s.artist().(*artistRepository))
+	})
+	s.folder = sync.OnceValue(func() model.FolderRepository { return newFolderRepository(db) })
+	s.album = sync.OnceValue(func() model.AlbumRepository { return newAlbumRepository(db, s.artwork()) })
+	s.artist = sync.OnceValue(func() model.ArtistRepository { return newArtistRepository(db, s.artwork()) })
+	s.mediaFile = sync.OnceValue(func() model.MediaFileRepository {
+		return newMediaFileRepository(db, s.artist(), s.artwork())
+	})
+	s.genre = sync.OnceValue(func() model.GenreRepository { return newGenreRepository(db) })
+	s.tag = sync.OnceValue(func() model.TagRepository { return newTagRepository(db) })
+	s.playlist = sync.OnceValue(func() model.PlaylistRepository {
+		return newPlaylistRepository(db, s.artwork(), s.artworkQueue())
+	})
+	s.playQueue = sync.OnceValue(func() model.PlayQueueRepository { return newPlayQueueRepository(db, s.mediaFile()) })
+	s.transcoding = sync.OnceValue(func() model.TranscodingRepository { return newTranscodingRepository(db) })
+	s.player = sync.OnceValue(func() model.PlayerRepository { return newPlayerRepository(db) })
+	s.radio = sync.OnceValue(func() model.RadioRepository { return newRadioRepository(db, s.artwork(), s.artworkQueue()) })
+	s.share = sync.OnceValue(func() model.ShareRepository {
+		return newShareRepository(db, s.user(), s.album(), s.mediaFile(), s.playlist())
+	})
+	s.property = sync.OnceValue(func() model.PropertyRepository { return newPropertyRepository(db) })
+	s.user = sync.OnceValue(func() model.UserRepository { return newUserRepository(db, s.property()) })
+	s.userProps = sync.OnceValue(func() model.UserPropsRepository { return newUserPropsRepository(db) })
+	s.scrobbleBuf = sync.OnceValue(func() model.ScrobbleBufferRepository { return newScrobbleBufferRepository(db, s.artist()) })
+	s.scrobble = sync.OnceValue(func() model.ScrobbleRepository { return newScrobbleRepository(db) })
+	s.plugin = sync.OnceValue(func() model.PluginRepository { return newPluginRepository(db) })
+	s.artwork = sync.OnceValue(func() model.ArtworkRepository { return newArtworkRepository(db) })
+	s.artworkQueue = sync.OnceValue(func() model.ArtworkQueueRepository { return newArtworkQueueRepository(db) })
+	s.grant = sync.OnceValue(func() model.GrantRepository { return newGrantRepository(db) })
+	return s
 }
 
 func New(conn *sql.DB) model.DataStore {
-	return newSQLStore(dbx.NewFromDB(conn, db.Driver))
+	return newSQLStore(conn)
 }
 
 func (s *SQLStore) Album() model.AlbumRepository {
@@ -173,14 +181,14 @@ func scopeLabel(scope []string) string {
 func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string) error {
 	msg := scopeLabel(scope)
 	start := time.Now()
-	conn, inTx := s.db.(*dbx.DB)
+	conn, inTx := s.db.(*sql.DB)
 	if !inTx {
 		log.Trace("Nested Transaction started", "scope", msg)
-		conn = dbx.NewFromDB(db.Db(), db.Driver)
+		conn = db.Db()
 	} else {
 		log.Trace("Transaction started", "scope", msg)
 	}
-	return conn.Transactional(func(tx *dbx.Tx) error {
+	return sqlb.InTx(context.Background(), conn, func(tx sqlb.DBTX) error {
 		newDb := newSQLStore(tx)
 		err := block(newDb)
 		if !inTx {
@@ -214,13 +222,13 @@ const txMaxRetries = 3
 
 func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Context, tx model.DataStore) error, scope ...string) error {
 	// Inside a transaction, join it: the outer one holds the lock and owns commit and rollback
-	if _, ok := s.db.(*dbx.DB); !ok {
+	if _, ok := s.db.(*sql.DB); !ok {
 		return block(ctx, s)
 	}
 	for attempt := 0; ; attempt++ {
 		attemptCtx := ctx
 		if attempt < txMaxRetries {
-			attemptCtx = withBusyRetry(ctx)
+			attemptCtx = sqlb.WithRetry(ctx)
 		}
 		err := s.WithTx(func(tx model.DataStore) error { return block(attemptCtx, tx) }, scope...)
 		if attempt == txMaxRetries || !db.IsBusy(err) {
@@ -233,22 +241,6 @@ func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Conte
 		case <-time.After(time.Duration(attempt+1) * txRetryDelay):
 		}
 	}
-}
-
-type busyRetryKey struct{}
-
-// withBusyRetry marks a transaction attempt that WithTxRetry will rerun, so a busy statement in it
-// is logged as a warning rather than an error.
-func withBusyRetry(ctx context.Context) context.Context {
-	return context.WithValue(ctx, busyRetryKey{}, true)
-}
-
-func hasBusyRetry(ctx context.Context) bool {
-	if ctx == nil {
-		return false
-	}
-	retry, _ := ctx.Value(busyRetryKey{}).(bool)
-	return retry
 }
 
 func (s *SQLStore) GC(ctx context.Context, libraryIDs ...int) error {
