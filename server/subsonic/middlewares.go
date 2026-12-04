@@ -57,7 +57,13 @@ func fromInternalOrProxyAuth(r *http.Request) (string, bool) {
 		return username, true
 	}
 
-	return server.UsernameFromExtAuthHeader(r), false
+	username = server.UsernameFromExtAuthHeader(r)
+	// Any site can read a JSONP response, and plain-HTTP script loads carry no Origin to check.
+	if username != "" && req.Params(r).StringOr("f", "") == "jsonp" {
+		log.Warn(r.Context(), "Ignoring ExtAuth.UserHeader on a JSONP request", "username", username)
+		return "", false
+	}
+	return username, false
 }
 
 func checkRequiredParameters(next http.Handler) http.Handler {
@@ -368,8 +374,9 @@ func recordStats(metrics metrics.Metrics) func(next http.Handler) http.Handler {
 		fn := func(w http.ResponseWriter, r *http.Request) {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 
+			ctx := r.Context()
 			status := int32(-1)
-			contextWithStatus := context.WithValue(r.Context(), subsonicErrorPointer, &status)
+			contextWithStatus := context.WithValue(ctx, subsonicErrorPointer, &status)
 
 			start := time.Now()
 			defer func() {
@@ -386,7 +393,7 @@ func recordStats(metrics metrics.Metrics) func(next http.Handler) http.Handler {
 
 				shortPath := strings.Replace(r.URL.Path, ".view", "", 1)
 
-				metrics.RecordRequest(r.Context(), shortPath, r.Method, client, status, elapsed)
+				metrics.RecordRequest(ctx, shortPath, r.Method, client, status, elapsed)
 			}()
 
 			next.ServeHTTP(ww, r.WithContext(contextWithStatus))

@@ -12,6 +12,7 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/resources"
 	"github.com/navidrome/navidrome/server/imghttp"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
@@ -29,15 +30,18 @@ func (api *Router) GetAvatar(w http.ResponseWriter, r *http.Request) (*responses
 		return nil, err
 	}
 	ctx := r.Context()
-	u, err := api.ds.User().FindByUsername(ctx, username)
-	if err != nil {
-		return nil, err
+	loggedUser, ok := request.UserFrom(ctx)
+	if !ok {
+		return nil, newError(responses.ErrorGeneric, "Internal error")
 	}
-	if u.Email == "" {
+	if !strings.EqualFold(username, loggedUser.UserName) {
+		return nil, newError(responses.ErrorAuthorizationFail)
+	}
+	if loggedUser.Email == "" {
 		log.Warn(ctx, "User needs an email for gravatar to work", "username", username)
 		return api.getPlaceHolderAvatar(w, r)
 	}
-	http.Redirect(w, r, gravatar.Url(u.Email, 0), http.StatusFound) //nolint:gosec // URL is not constructed from user input
+	http.Redirect(w, r, gravatar.Url(loggedUser.Email, 0), http.StatusFound)
 	return nil, nil
 }
 
@@ -85,9 +89,9 @@ func (api *Router) GetCoverArt(w http.ResponseWriter, r *http.Request) (*respons
 	if imghttp.WriteImageHeaders(w, r, img, artID.Hash) {
 		return nil, nil
 	}
-	cnt, err := io.Copy(w, img)
+	err = imghttp.WriteImage(w, r, img)
 	if err != nil {
-		log.Warn(ctx, "Error sending image", "count", cnt, err)
+		log.Warn(ctx, "Error sending image", err)
 	}
 
 	return nil, err

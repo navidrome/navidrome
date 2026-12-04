@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/core/agents"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
@@ -187,7 +187,7 @@ func (e *provider) samplePlaylistTracks(ctx context.Context, playlistID string, 
 	tracks, err := repo.GetAll(ctx, model.QueryOptions{
 		Sort:    "random",
 		Max:     n * 4,
-		Filters: squirrel.Eq{"missing": false},
+		Filters: sqlb.Eq{"missing": false},
 	})
 	if err != nil {
 		return nil, err
@@ -208,25 +208,25 @@ func dedupByID(mfs model.MediaFiles) model.MediaFiles {
 }
 
 func (e *provider) sampleAlbumTracks(ctx context.Context, albumID string, n int) (model.MediaFiles, error) {
-	return e.sampleTracks(ctx, squirrel.Eq{"album_id": albumID}, n)
+	return e.sampleTracks(ctx, sqlb.Eq{"album_id": albumID}, n)
 }
 
 func (e *provider) sampleArtistTracks(ctx context.Context, artistID string, n int) (model.MediaFiles, error) {
 	// media_file.artist_id is the deprecated primary artist, so it misses an artist credited only
 	// on the album, as on compilations. Same filter the artist listings use.
-	filter := persistence.ParticipantIDFilter("media_file", artistID, model.RoleArtist, model.RoleAlbumArtist)
+	filter := persistence.SongFilters.ByArtistID(artistID, model.RoleArtist, model.RoleAlbumArtist)
 	return e.sampleTracks(ctx, filter, n)
 }
 
 func (e *provider) sampleGenreTracks(ctx context.Context, genre *model.Genre, n int) (model.MediaFiles, error) {
-	return e.sampleTracks(ctx, persistence.SongGenres.ByID(genre.ID), n)
+	return e.sampleTracks(ctx, persistence.SongFilters.ByGenreIDs(genre.ID), n)
 }
 
 // sampleTracks returns up to n random present tracks. Seeds can end up in the mix verbatim, so
 // missing files would surface as unplayable entries.
-func (e *provider) sampleTracks(ctx context.Context, filter squirrel.Sqlizer, n int) (model.MediaFiles, error) {
+func (e *provider) sampleTracks(ctx context.Context, filter sqlb.Sqlizer, n int) (model.MediaFiles, error) {
 	return e.ds.MediaFile().GetRandom(ctx, model.QueryOptions{
-		Filters: squirrel.And{filter, squirrel.Eq{"missing": false}},
+		Filters: sqlb.And{filter, sqlb.Eq{"missing": false}},
 		Max:     n,
 	})
 }

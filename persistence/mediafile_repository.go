@@ -3,7 +3,6 @@ package persistence
 import (
 	"context"
 	"fmt"
-	"iter"
 	"maps"
 	"slices"
 	"strconv"
@@ -11,30 +10,27 @@ import (
 	"sync"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
-	"github.com/pocketbase/dbx"
 )
 
 type mediaFileRepository struct {
 	sqlRepository
+	annotations
+	bookmarks
+	artist  model.ArtistRepository
+	artwork model.ArtworkRepository
 }
 
 type dbMediaFile struct {
-	*model.MediaFile `structs:",flatten"`
-	Participants     string `structs:"-" json:"-"`
-	Tags             string `structs:"-" json:"-"`
-	// These are necessary to map the correct names (rg_*) to the correct fields (RG*)
-	// without using `db` struct tags in the model.MediaFile struct
-	RgAlbumGain *float64 `structs:"-" json:"-"`
-	RgAlbumPeak *float64 `structs:"-" json:"-"`
-	RgTrackGain *float64 `structs:"-" json:"-"`
-	RgTrackPeak *float64 `structs:"-" json:"-"`
+	*model.MediaFile
+	Participants string `db:",readonly" json:"-"`
+	Tags         string `db:",readonly" json:"-"`
 }
 
 // String guards the promoted MediaFile.String(), which would dereference a nil MediaFile.
@@ -45,11 +41,9 @@ func (m dbMediaFile) String() string {
 	return m.MediaFile.String()
 }
 
+func (m dbMediaFile) toModel() *model.MediaFile { return m.MediaFile }
+
 func (m *dbMediaFile) PostScan() error {
-	m.RGTrackGain = m.RgTrackGain
-	m.RGTrackPeak = m.RgTrackPeak
-	m.RGAlbumGain = m.RgAlbumGain
-	m.RGAlbumPeak = m.RgAlbumPeak
 	m.AddedAt = m.RecentlyAddedAt()
 	var err error
 	m.MediaFile.Participants, err = unmarshalParticipants(m.Participants)
@@ -66,7 +60,7 @@ func (m *dbMediaFile) PostScan() error {
 	return nil
 }
 
-func (m *dbMediaFile) PostMapArgs(args map[string]any) error {
+func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 	fullText := []string{m.FullTitle(), m.Album, m.Artist, m.AlbumArtist,
 		m.SortTitle, m.SortAlbumName, m.SortArtistName, m.SortAlbumArtistName, m.DiscSubtitle}
 	participantNames := m.MediaFile.Participants.AllNames()
@@ -84,48 +78,41 @@ func (m *dbMediaFile) PostMapArgs(args map[string]any) error {
 	return nil
 }
 
-type dbMediaFiles []dbMediaFile
-
-func (m dbMediaFiles) toModels() model.MediaFiles {
-	return slice.Map(m, func(mf dbMediaFile) model.MediaFile { return *mf.MediaFile })
-}
-
-func NewMediaFileRepository(db dbx.Builder) model.MediaFileRepository {
-	r := &mediaFileRepository{}
-	r.db = db
-	r.tableName = "media_file"
-	r.registerModel(&model.MediaFile{}, mediaFileFilter())
-	r.setSortMappings(map[string]string{
-		"title":          "order_title",
-		"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
-		"album_artist":   "order_album_artist_name, order_album_name, release_date, disc_number, track_number",
-		"album":          "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("media_file.title"),
-		"random":         "random",
-		"created_at":     "media_file.created_at",
-		"recently_added": recentlyAddedSort("media_file"),
-		"starred_at":     "starred, starred_at",
-		"rated_at":       "rating, rated_at",
-		"year":           "year",
-		"genre":          "genre",
-		"duration":       "duration",
-		"channels":       "channels",
-		"bpm":            "bpm",
-		"path":           "path",
-		"comment":        "comment",
-		"play_count":     "play_count",
-		"play_date":      "play_date",
-		"rating":         "rating",
+func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork model.ArtworkRepository) model.MediaFileRepository {
+	r := newRepository[model.MediaFile](db, "media_file", tableConfig{
+		filters: mediaFileRestFilters(),
+		sorts: map[string]SQL{
+			"title":          "order_title",
+			"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
+			"album_artist":   "order_album_artist_name, order_album_name, release_date, disc_number, track_number",
+			"album":          "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("media_file.title"),
+			"random":         "random",
+			"created_at":     "media_file.created_at",
+			"recently_added": recentlyAddedSort("media_file"),
+			"starred_at":     "starred, starred_at",
+			"rated_at":       "rating, rated_at",
+			"year":           "year",
+			"genre":          "genre",
+			"duration":       "duration",
+			"channels":       "channels",
+			"bpm":            "bpm",
+			"path":           "path",
+			"comment":        "comment",
+			"play_count":     "play_count",
+			"play_date":      "play_date",
+			"rating":         "rating",
+		},
 	})
-	return r
+	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
 }
 
-var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {
+var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
 	filters := map[string]filterFunc{
 		"id":         idFilter("media_file"),
 		"title":      fullTextFilter("media_file", "mbz_recording_id", "mbz_release_track_id"),
 		"starred":    annotationBoolFilter("starred"),
 		"has_rating": annotationBoolFilter("rating"),
-		"genre_id":   genreFilter(SongGenres),
+		"genre_id":   genreFilter(SongFilters),
 		"missing":    booleanFilter,
 		"artists_id": mediaFileArtistFilter,
 		"library_id": libraryIdFilter,
@@ -134,14 +121,14 @@ var mediaFileFilter = sync.OnceValue(func() map[string]filterFunc {
 	// Add all album tags as filters
 	for tag := range model.TagMappings() {
 		if _, exists := filters[string(tag)]; !exists {
-			filters[string(tag)] = tagIDFilter
+			filters[string(tag)] = tagIDFilter(string(tag))
 		}
 	}
 	return filters
 })
 
-func mediaFileArtistFilter(_ string, value any) Sqlizer {
-	return ParticipantIDFilter("media_file", value, model.RoleAlbumArtist, model.RoleArtist)
+func mediaFileArtistFilter(_ SQL, value any) Sqlizer {
+	return SongFilters.ByArtistIDs(restValues(value), model.RoleAlbumArtist, model.RoleArtist)
 }
 
 func (r *mediaFileRepository) CountAll(ctx context.Context, options ...model.QueryOptions) (int64, error) {
@@ -158,11 +145,10 @@ func (r *mediaFileRepository) CountBySuffix(ctx context.Context, options ...mode
 	sel := r.newSelect(ctx, options...).
 		Columns("lower(suffix) as suffix", "count(*) as count").
 		GroupBy("lower(suffix)")
-	var res []struct {
+	res, err := r.queryAll[[]struct {
 		Suffix string
 		Count  int64
-	}
-	err := r.queryAll(ctx, sel, &res)
+	}](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -223,24 +209,22 @@ func (r *mediaFileRepository) GetWithParticipants(ctx context.Context, id string
 	if err != nil {
 		return nil, err
 	}
-	m.Participants, err = r.getParticipants(ctx, m)
+	m.Participants, err = getParticipants(ctx, r.artist, m)
 	return m, err
 }
 
 func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.MediaFiles, error) {
 	sq := r.selectMediaFile(ctx, options...)
-	var res dbMediaFiles
-	err := r.queryAll(ctx, sq, &res, options...)
+	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
 	if err != nil {
 		return nil, err
 	}
-	mfs := res.toModels()
 	r.hydrateArtwork(ctx, mfs)
 	return mfs, nil
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {
-	hydrateMediaFileArtwork(ctx, r.db, mfs)
+	hydrateMediaFileArtwork(ctx, r.artwork, mfs)
 }
 
 // GetRandom uses two passes so the random sort runs over a narrow rowid index instead of the
@@ -259,8 +243,8 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 		rowidQuery = rowidQuery.Limit(uint64(opt.Max))
 	}
 
-	var rowids []int64
-	if err := r.queryAllSlice(ctx, rowidQuery, &rowids); err != nil {
+	rowids, err := rowidQuery.Column[int64](ctx, r.db)
+	if err != nil {
 		return nil, err
 	}
 	if len(rowids) == 0 {
@@ -270,26 +254,22 @@ func (r *mediaFileRepository) GetRandom(ctx context.Context, options ...model.Qu
 	// Re-shuffle in Phase 2: `WHERE rowid IN (...)` returns rows in ascending rowid order, not
 	// the random order from Phase 1. Sorting only the (<=Max) hydrated rows is negligible.
 	sq := r.selectMediaFile(ctx).Where(Eq{"media_file.rowid": rowids}).OrderBy("random()")
-	var res dbMediaFiles
-	if err := r.queryAll(ctx, sq, &res); err != nil {
+	mfs, err := r.queryModels[dbMediaFile](ctx, sq)
+	if err != nil {
 		return nil, err
 	}
-	mfs := res.toModels()
 	r.hydrateArtwork(ctx, mfs)
 	return mfs, nil
 }
 
 func (r *mediaFileRepository) GetAllByTags(ctx context.Context, tag model.TagName, values []string, options ...model.QueryOptions) (model.MediaFiles, error) {
-	placeholders := make([]string, len(values))
-	args := make([]any, len(values))
-	for i, v := range values {
-		placeholders[i] = "?"
-		args[i] = v
+	path, err := JSONPath(string(tag))
+	if err != nil {
+		return nil, err
 	}
 	tagFilter := Expr(
-		fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value' and value in (%s))",
-			tag, strings.Join(placeholders, ",")),
-		args...,
+		"exists (select 1 from json_tree(media_file.tags, "+path+") where key='value' and value in (?))",
+		List(values),
 	)
 
 	var opts model.QueryOptions
@@ -306,11 +286,7 @@ func (r *mediaFileRepository) GetAllByTags(ctx context.Context, tag model.TagNam
 
 func (r *mediaFileRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.MediaFileCursor, error) {
 	sq := r.selectMediaFile(ctx, options...)
-	cursor, err := queryWithStableResults[dbMediaFile](ctx, r.sqlRepository, sq)
-	if err != nil {
-		return nil, err
-	}
-	return wrapMediaFileCursor(cursor), nil
+	return r.queryCursor[dbMediaFile](ctx, sq)
 }
 
 // getAllIDs returns the IDs of GetAll's row set, skipping its wide column projection.
@@ -319,9 +295,7 @@ func (r *mediaFileRepository) getAllIDs(ctx context.Context, options ...model.Qu
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "media_file.id")
 	}
-	ids := []string{}
-	err := r.queryAllSlice(ctx, sq, &ids)
-	return ids, err
+	return sq.Column[string](ctx, r.db)
 }
 
 func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model.Library, folderIDs ...string) ([]string, error) {
@@ -334,9 +308,9 @@ func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model
 			Or{Eq{"f.id": chunk}, Eq{"f.parent_id": chunk}},
 		})
 		sq := Select("distinct album_id").From("media_file").
-			Where(And{Eq{"missing": false}, ConcatExpr("folder_id IN (", inFolders, ")")})
-		var chunkIDs []string
-		if err := r.queryAllSlice(ctx, sq, &chunkIDs); err != nil {
+			Where(And{Eq{"missing": false}, Expr("folder_id IN (?)", inFolders)})
+		chunkIDs, err := sq.Column[string](ctx, r.db)
+		if err != nil {
 			return nil, err
 		}
 		ids = append(ids, chunkIDs...)
@@ -346,14 +320,7 @@ func (r *mediaFileRepository) GetAlbumIDsByFolder(ctx context.Context, lib model
 
 // GetCursorWithArtwork streams the same rows as GetCursor, hydrated, via an id pre-pass.
 func (r *mediaFileRepository) GetCursorWithArtwork(ctx context.Context, options ...model.QueryOptions) (model.MediaFileCursor, error) {
-	ids, err := r.getAllIDs(ctx, options...)
-	if err != nil {
-		return nil, err
-	}
-	opts := chunkOptions(options, "media_file.id")
-	return model.MediaFileCursor(streamByIDs(ids, func(chunk []string) (model.MediaFiles, error) {
-		return r.GetAll(ctx, opts(chunk))
-	})), nil
+	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
 }
 
 // FindByPaths finds media files by their paths.
@@ -393,12 +360,7 @@ func (r *mediaFileRepository) FindByPaths(ctx context.Context, paths []string) (
 	}
 
 	sel := r.applyLibraryFilter(ctx, r.newSelect(ctx).Columns("*").Where(query))
-	var res dbMediaFiles
-	if err := r.queryAll(ctx, sel, &res); err != nil {
-		return nil, err
-	}
-
-	return res.toModels(), nil
+	return r.queryModels[dbMediaFile](ctx, sel)
 }
 
 func (r *mediaFileRepository) Delete(ctx context.Context, id string) error {
@@ -495,27 +457,15 @@ func (r *mediaFileRepository) GetMissingAndMatching(ctx context.Context, libId i
 			Eq{"media_file.missing": true},
 			Eq{"library_id": libId},
 		})
-	subQText, subQArgs, err := subQ.PlaceholderFormat(Question).ToSql()
-	if err != nil {
-		return nil, err
-	}
 	sel := r.newSelect(ctx).Columns("media_file.*", "library.path as library_path", "library.name as library_name").
 		LeftJoin("library on media_file.library_id = library.id").
-		Where("pid in ("+subQText+")", subQArgs...).
+		Where(Expr("pid in (?)", subQ)).
 		Where(Or{
 			Eq{"missing": true},
-			ConcatExpr("media_file.created_at > library.last_scan_started_at"),
+			Expr("media_file.created_at > library.last_scan_started_at"),
 		}).
 		OrderBy("pid")
-	cursor, err := queryWithStableResults[dbMediaFile](ctx, r.sqlRepository, sel)
-	if err != nil {
-		return nil, err
-	}
-	return wrapMediaFileCursor(cursor), nil
-}
-
-func wrapMediaFileCursor(cursor iter.Seq2[dbMediaFile, error]) model.MediaFileCursor {
-	return model.MediaFileCursor(wrapCursor(cursor, func(m dbMediaFile) *model.MediaFile { return m.MediaFile }))
+	return r.queryCursor[dbMediaFile](ctx, sel)
 }
 
 // FindRecentFilesByMBZTrackID finds recently added files by MusicBrainz Track ID in other libraries
@@ -532,23 +482,13 @@ func (r *mediaFileRepository) FindRecentFilesByMBZTrackID(ctx context.Context, m
 			Eq{"media_file.missing": false},
 		}).OrderBy("media_file.created_at DESC")
 
-	var res dbMediaFiles
-	err := r.queryAll(ctx, sel, &res)
-	if err != nil {
-		return nil, err
-	}
-	return res.toModels(), nil
+	return r.queryModels[dbMediaFile](ctx, sel)
 }
 
 // FindRecentFilesByProperties finds recently added files by intrinsic properties in other libraries
 // It uses a lightweight query without annotation/bookmark joins since those are not needed for matching
 func (r *mediaFileRepository) FindRecentFilesByProperties(ctx context.Context, missing model.MediaFile, since time.Time) (model.MediaFiles, error) {
-	var res dbMediaFiles
-	err := r.queryAll(ctx, recentFilesByPropertiesQuery(missing, since), &res)
-	if err != nil {
-		return nil, err
-	}
-	return res.toModels(), nil
+	return r.queryModels[dbMediaFile](ctx, recentFilesByPropertiesQuery(missing, since))
 }
 
 func recentFilesByPropertiesQuery(missing model.MediaFile, since time.Time) SelectBuilder {
@@ -572,8 +512,8 @@ func recentFilesByPropertiesQuery(missing model.MediaFile, since time.Time) Sele
 
 var mediaFileSearchConfig = searchConfig{
 	NaturalOrder: "media_file.rowid",
-	OrderBy:      []string{"title"},
-	MBIDFields:   []string{"mbz_recording_id", "mbz_release_track_id"},
+	OrderBy:      []SQL{"title"},
+	MBIDFields:   []SQL{"mbz_recording_id", "mbz_release_track_id"},
 }
 
 func (r *mediaFileRepository) MatchesCriteria(ctx context.Context, id string, c criteria.Criteria) (bool, error) {
@@ -586,11 +526,11 @@ func (r *mediaFileRepository) MatchesCriteria(ctx context.Context, id string, c 
 	sq := Select("count(*) as count").From("media_file")
 	sq = rulesSQL.applyExpressionJoins(sq, usr.ID)
 	sq = sq.Where(And{Eq{"media_file.id": id}, cond})
-	var res struct{ Count int64 }
-	if err := r.queryOne(ctx, sq, &res); err != nil {
+	n, err := r.queryValue[int64](ctx, sq)
+	if err != nil {
 		return false, err
 	}
-	return res.Count > 0, nil
+	return n > 0, nil
 }
 
 func (r *mediaFileRepository) Search(ctx context.Context, q string, options ...model.QueryOptions) (model.MediaFiles, error) {
@@ -598,12 +538,10 @@ func (r *mediaFileRepository) Search(ctx context.Context, q string, options ...m
 	if len(options) > 0 {
 		opts = options[0]
 	}
-	var res dbMediaFiles
-	err := r.doSearch(ctx, r.selectMediaFile(ctx, options...), q, &res, mediaFileSearchConfig, opts)
+	mfs, err := r.doSearch[dbMediaFile](ctx, r.selectMediaFile(ctx, options...), q, mediaFileSearchConfig, opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching media_file %q: %w", q, err)
 	}
-	mfs := res.toModels()
 	r.hydrateArtwork(ctx, mfs)
 	return mfs, nil
 }

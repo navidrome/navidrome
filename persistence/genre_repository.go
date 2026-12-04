@@ -3,17 +3,16 @@ package persistence
 import (
 	"context"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
-	"github.com/pocketbase/dbx"
 )
 
 type genreRepository struct {
 	*baseTagRepository
 }
 
-func NewGenreRepository(db dbx.Builder) model.GenreRepository {
+func newGenreRepository(db DBTX) model.GenreRepository {
 	return &genreRepository{
 		baseTagRepository: newBaseTagRepository(db, new(model.TagGenre)),
 	}
@@ -25,15 +24,12 @@ func (r *genreRepository) selectGenre(ctx context.Context, opt ...model.QueryOpt
 
 func (r *genreRepository) GetAll(ctx context.Context, opt ...model.QueryOptions) (model.Genres, error) {
 	sq := r.selectGenre(ctx, opt...)
-	res := model.Genres{}
-	err := r.queryAll(ctx, sq, &res)
-	return res, err
+	return r.queryAll[model.Genres](ctx, sq)
 }
 
 func (r *genreRepository) Get(ctx context.Context, id string) (*model.Genre, error) {
 	sel := r.selectGenre(ctx).Where(Eq{"tag.id": id})
-	var res model.Genre
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Genre](ctx, sel)
 	return &res, err
 }
 

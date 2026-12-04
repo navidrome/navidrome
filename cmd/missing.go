@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/core"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -73,7 +73,7 @@ func runMissingList(ctx context.Context) {
 
 	ds, ctx := getAdminContext(ctx)
 	mfs, err := ds.MediaFile().GetCursor(ctx, model.QueryOptions{
-		Filters: squirrel.Eq{"missing": true},
+		Filters: sqlb.Eq{"missing": true},
 		Sort:    "path",
 	})
 	if err == nil {

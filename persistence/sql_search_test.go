@@ -22,7 +22,7 @@ var _ = Describe("sqlRepository", func() {
 
 			strategy := getSearchStrategy("media_file", "test")
 			Expect(strategy).ToNot(BeNil())
-			sql, _, err := strategy.ToSql()
+			sql, _, err := strategy.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(sql).To(ContainSubstring("MATCH"))
 		})
@@ -35,7 +35,7 @@ var _ = Describe("sqlRepository", func() {
 
 			strategy := getSearchStrategy("media_file", "test")
 			Expect(strategy).ToNot(BeNil())
-			sql, _, err := strategy.ToSql()
+			sql, _, err := strategy.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(sql).To(ContainSubstring("LIKE"))
 		})
@@ -48,7 +48,7 @@ var _ = Describe("sqlRepository", func() {
 
 			strategy := getSearchStrategy("media_file", "test")
 			Expect(strategy).ToNot(BeNil())
-			sql, _, err := strategy.ToSql()
+			sql, _, err := strategy.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(sql).To(ContainSubstring("LIKE"))
 		})
@@ -61,7 +61,7 @@ var _ = Describe("sqlRepository", func() {
 
 			strategy := getSearchStrategy("media_file", "周杰伦")
 			Expect(strategy).ToNot(BeNil())
-			sql, _, err := strategy.ToSql()
+			sql, _, err := strategy.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			// CJK should use LIKE, not MATCH
 			Expect(sql).To(ContainSubstring("LIKE"))
@@ -76,7 +76,7 @@ var _ = Describe("sqlRepository", func() {
 
 			strategy := getSearchStrategy("media_file", "beatles")
 			Expect(strategy).ToNot(BeNil())
-			sql, _, err := strategy.ToSql()
+			sql, _, err := strategy.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(sql).To(ContainSubstring("MATCH"))
 		})
@@ -109,7 +109,7 @@ var _ = Describe("sqlRepository", func() {
 
 			strategy := getSearchStrategy("media_file", "周杰伦")
 			Expect(strategy).ToNot(BeNil())
-			sql, _, err := strategy.ToSql()
+			sql, _, err := strategy.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			// Legacy should still use full_text column LIKE
 			Expect(sql).To(ContainSubstring("LIKE"))
