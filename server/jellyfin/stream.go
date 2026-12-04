@@ -253,7 +253,6 @@ func (api *Router) streamFile(w http.ResponseWriter, r *http.Request) {
 	api.serveStream(w, r, mf, api.transcodeDecider.ResolveRequest(r.Context(), mf, "raw", 0, 0))
 }
 
-// downloadFile is streamFile gated by EnableDownloads.
 func (api *Router) downloadFile(w http.ResponseWriter, r *http.Request) {
 	if !conf.Server().EnableDownloads {
 		log.Warn(r.Context(), "Jellyfin API: downloads are disabled", "path", r.URL.Path)
