@@ -1,5 +1,6 @@
 import { decisionService } from '../transcode'
 import subsonic from '../subsonic'
+import { logPlayback } from './playbackDebug'
 
 const sameSrc = (a, b) => {
   if (!a || !b) {
@@ -135,18 +136,41 @@ export const pickPrevTrack = (playerState, deps = defaultDeps()) => {
   return { item, url: syncStreamUrl(item, deps), replay: false }
 }
 
+const NEAR_END_SEC = 0.45
+
 export const applyEndedAdvance = (audio, nextUrl) => {
   if (!audio || !nextUrl) {
     return false
   }
   audio.src = nextUrl
-  mediaPlay(audio)
+  const played = mediaPlay(audio)
+  if (played && typeof played.catch === 'function') {
+    played.catch((err) => {
+      logPlayback('play-reject', {
+        src: nextUrl,
+        err: err && (err.message || String(err)),
+      })
+    })
+  }
   return true
+}
+
+const PAUSE_BLOCK_MS = 2500
+
+const shouldBlockPause = (advancing, pauseBlockUntil, heldUrl, audio) => {
+  if (advancing) {
+    return true
+  }
+  return (
+    Date.now() < pauseBlockUntil && heldUrl && sameSrc(readSrc(audio), heldUrl)
+  )
 }
 
 const installSrcGuard = (audio) => {
   let endedSrc = ''
   let heldUrl = ''
+  let advancing = false
+  let pauseBlockUntil = 0
   const proto = Object.getOwnPropertyDescriptor(
     HTMLMediaElement.prototype,
     'src',
@@ -156,6 +180,24 @@ const installSrcGuard = (audio) => {
     typeof HTMLMediaElement !== 'undefined' &&
     audio instanceof HTMLMediaElement
 
+  const allowWrite = (value) => {
+    if (endedSrc && sameSrc(value, endedSrc)) {
+      logPlayback('block-src', { src: value, held: heldUrl })
+      return false
+    }
+    if (
+      advancing &&
+      heldUrl &&
+      !sameSrc(value, heldUrl) &&
+      !sameSrc(value, endedSrc)
+    ) {
+      advancing = false
+      heldUrl = ''
+      endedSrc = ''
+    }
+    return true
+  }
+
   if (canGuard) {
     Object.defineProperty(audio, 'src', {
       configurable: true,
@@ -164,30 +206,52 @@ const installSrcGuard = (audio) => {
         return proto.get.call(audio)
       },
       set(value) {
-        if (endedSrc && sameSrc(value, endedSrc)) {
+        if (!allowWrite(value)) {
           return
         }
-        const alreadyHeld = !!(heldUrl && sameSrc(readSrc(audio), heldUrl))
+        logPlayback('src', { src: value })
         proto.set.call(audio, value)
-        if (alreadyHeld && heldUrl && sameSrc(value, heldUrl)) {
-          endedSrc = ''
-        }
-        if (heldUrl && !sameSrc(value, heldUrl)) {
-          heldUrl = ''
-          endedSrc = ''
-        }
       },
     })
+  }
+
+  const nativeSetAttribute =
+    typeof audio.setAttribute === 'function'
+      ? audio.setAttribute.bind(audio)
+      : null
+  if (nativeSetAttribute) {
+    audio.setAttribute = function guardedSetAttribute(name, value) {
+      if (String(name).toLowerCase() === 'src' && !allowWrite(value)) {
+        return
+      }
+      if (String(name).toLowerCase() === 'src') {
+        logPlayback('src', { src: value, via: 'setAttribute' })
+      }
+      return nativeSetAttribute(name, value)
+    }
   }
 
   const nativeLoad =
     typeof audio.load === 'function' ? audio.load.bind(audio) : null
   if (nativeLoad) {
     audio.load = function guardedLoad() {
-      if (heldUrl && sameSrc(readSrc(audio), heldUrl)) {
+      if (advancing || (heldUrl && sameSrc(readSrc(audio), heldUrl))) {
+        logPlayback('block-load', { src: readSrc(audio) })
         return
       }
       return nativeLoad()
+    }
+  }
+
+  const nativePause =
+    typeof audio.pause === 'function' ? audio.pause.bind(audio) : null
+  if (nativePause) {
+    audio.pause = function guardedPause() {
+      if (shouldBlockPause(advancing, pauseBlockUntil, heldUrl, audio)) {
+        logPlayback('block-pause', { src: readSrc(audio) })
+        return
+      }
+      return nativePause()
     }
   }
 
@@ -197,13 +261,28 @@ const installSrcGuard = (audio) => {
     },
     hold(url) {
       heldUrl = url || ''
+      advancing = Boolean(url)
+      if (url) {
+        pauseBlockUntil = Date.now() + PAUSE_BLOCK_MS
+      }
     },
+    release() {
+      advancing = false
+    },
+    isAdvancing: () => advancing,
+    held: () => heldUrl,
     teardown() {
       if (canGuard) {
         delete audio.src
       }
+      if (nativeSetAttribute) {
+        delete audio.setAttribute
+      }
       if (nativeLoad) {
         delete audio.load
+      }
+      if (nativePause) {
+        delete audio.pause
       }
     },
   }
@@ -215,32 +294,229 @@ export const bindBackgroundAdvance = (audio, getPlayerState, deps) => {
   }
   const resolve = deps || defaultDeps()
   const guard = installSrcGuard(audio)
+  let logicalUuid = ''
+  let armed = { item: null, url: '', replay: false }
+  let lastAdvanceSrc = ''
+  let lastAdvanceAt = 0
+  const ADVANCE_LOCK_MS = 1000
   try {
     audio.playsInline = true
     audio.setAttribute?.('playsinline', '')
+    audio.setAttribute?.('webkit-playsinline', '')
   } catch {
     // ignore
   }
 
-  const onEnded = () => {
-    const next = pickNextTrack(getPlayerState?.() || {}, resolve)
-    if (next.replay) {
-      audio.currentTime = 0
-      mediaPlay(audio)
-      return
+  const stateForPick = () => {
+    const state = getPlayerState?.() || {}
+    if (!logicalUuid) {
+      return state
     }
-    if (!next.url) {
-      return
+    return {
+      ...state,
+      current: { ...(state.current || {}), uuid: logicalUuid },
     }
-    guard.blockEnded(readSrc(audio))
-    guard.hold(next.url)
-    applyEndedAdvance(audio, next.url)
   }
 
+  const arm = (reason, verbose = true) => {
+    const state = stateForPick()
+    const cur = state.current || {}
+    const saved = state.savedPlayIndex
+    const trusted =
+      Boolean(logicalUuid) ||
+      Boolean(cur.uuid) ||
+      (Number.isInteger(saved) && saved >= 0)
+    if (!trusted && armed.url) {
+      return armed
+    }
+    armed = pickNextTrack(state, resolve)
+    if (verbose) {
+      logPlayback('arm', {
+        reason,
+        url: armed.url || '',
+        uuid: armed.item?.uuid || '',
+        replay: Boolean(armed.replay),
+      })
+    }
+    return armed
+  }
+
+  const playHeld = (nextUrl) => {
+    const played = mediaPlay(audio)
+    if (played && typeof played.catch === 'function') {
+      played.catch((err) => {
+        logPlayback('play-reject', {
+          src: nextUrl,
+          err: err && (err.message || String(err)),
+        })
+      })
+    }
+  }
+
+  const advance = (reason, event) => {
+    if (event) {
+      if (typeof event.stopImmediatePropagation === 'function') {
+        event.stopImmediatePropagation()
+      }
+      if (typeof event.stopPropagation === 'function') {
+        event.stopPropagation()
+      }
+    }
+    if (lastAdvanceAt && Date.now() - lastAdvanceAt < ADVANCE_LOCK_MS) {
+      logPlayback('advance-debounce', { reason, src: readSrc(audio) })
+      return false
+    }
+    const next = armed.url || armed.replay ? armed : arm(reason)
+    if (next.replay) {
+      lastAdvanceAt = Date.now()
+      logPlayback(reason, { replay: true, src: readSrc(audio) })
+      audio.currentTime = 0
+      playHeld(readSrc(audio))
+      return true
+    }
+    if (!next.url) {
+      logPlayback('no-next', { reason, src: readSrc(audio) })
+      return false
+    }
+    if (sameSrc(readSrc(audio), next.url) || lastAdvanceSrc === next.url) {
+      return false
+    }
+    const from = readSrc(audio)
+    guard.blockEnded(from)
+    guard.hold(next.url)
+    lastAdvanceSrc = next.url
+    lastAdvanceAt = Date.now()
+    logicalUuid = next.item?.uuid || logicalUuid
+    logPlayback(reason, { from, url: next.url, uuid: logicalUuid })
+    applyEndedAdvance(audio, next.url)
+    setMediaSessionFromItem(next.item)
+    try {
+      const q = (getPlayerState?.() || {}).queue || []
+      const i = q.findIndex((item) => item.uuid === logicalUuid)
+      const ids = q
+        .slice(Math.max(i, 0) + 1, Math.max(i, 0) + 4)
+        .map((item) => item.trackId)
+        .filter(Boolean)
+      if (ids.length) {
+        decisionService.prefetchDecisions(ids)
+      }
+    } catch {
+      // ignore
+    }
+    arm('post-advance')
+    return true
+  }
+
+  const onEnded = (event) => {
+    logPlayback('ended', { src: readSrc(audio), paused: audio.paused })
+    advance('ended', event)
+  }
+
+  const onTimeUpdate = () => {
+    const duration = Number(audio.duration)
+    const currentTime = Number(audio.currentTime)
+    arm('timeupdate', false)
+    if (!Number.isFinite(duration) || duration <= 0) {
+      return
+    }
+    const left = duration - currentTime
+    if (left > 0 && left <= NEAR_END_SEC) {
+      advance('near-end')
+    }
+  }
+
+  const onError = () => {
+    const err = audio.error
+    logPlayback('error', {
+      src: readSrc(audio),
+      code: err && err.code,
+      msg: err && err.message,
+    })
+  }
+
+  const onPlaying = () => {
+    logPlayback('playing', { src: readSrc(audio) })
+    if (guard.held() && sameSrc(readSrc(audio), guard.held())) {
+      lastAdvanceSrc = ''
+      guard.release()
+    }
+  }
+
+  const onPlay = () => {
+    logPlayback('play', { src: readSrc(audio), paused: audio.paused })
+  }
+
+  const onPause = () => {
+    logPlayback('pause', {
+      src: readSrc(audio),
+      paused: audio.paused,
+      advancing: guard.isAdvancing(),
+    })
+  }
+
+  const onWindowEnded = (event) => {
+    if (event && event.target !== audio) {
+      return
+    }
+    onEnded(event)
+  }
+
+  const onCanPlay = () => {
+    if (guard.isAdvancing() && audio.paused) {
+      logPlayback('canplay-replay', { src: readSrc(audio) })
+      playHeld(readSrc(audio))
+    }
+  }
+
+  arm('bind')
   audio.addEventListener('ended', onEnded, { capture: true })
+  audio.addEventListener('timeupdate', onTimeUpdate)
+  audio.addEventListener('error', onError)
+  audio.addEventListener('playing', onPlaying)
+  audio.addEventListener('canplay', onCanPlay)
+  audio.addEventListener('play', onPlay)
+  audio.addEventListener('pause', onPause)
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('ended', onWindowEnded, true)
+  }
   return () => {
     audio.removeEventListener('ended', onEnded, { capture: true })
+    audio.removeEventListener('timeupdate', onTimeUpdate)
+    audio.removeEventListener('error', onError)
+    audio.removeEventListener('playing', onPlaying)
+    audio.removeEventListener('canplay', onCanPlay)
+    audio.removeEventListener('play', onPlay)
+    audio.removeEventListener('pause', onPause)
+    if (typeof window !== 'undefined' && window.removeEventListener) {
+      window.removeEventListener('ended', onWindowEnded, true)
+    }
     guard.teardown()
+  }
+}
+
+const setMediaSessionFromItem = (item) => {
+  const MediaMeta =
+    typeof window !== 'undefined' ? window.MediaMetadata : undefined
+  if (
+    typeof navigator === 'undefined' ||
+    !('mediaSession' in navigator) ||
+    typeof MediaMeta !== 'function' ||
+    !item
+  ) {
+    return
+  }
+  const song = item.song || {}
+  const title = song.title || item.name || ''
+  const artist = song.artist || item.singer || ''
+  try {
+    navigator.mediaSession.metadata = new MediaMeta({
+      title,
+      artist,
+      album: song.album || title,
+      artwork: artworkList(item.cover),
+    })
+  } catch {
+    // ignore
   }
 }
 
@@ -268,21 +544,10 @@ export const bindMediaSession = (audio, getPlayerState) => {
   const queue = state.queue || []
   const idx = queueIndex(state)
   const item = queue[idx] || state.current || {}
-  const song = item.song || {}
-  const title = song.title || item.name || ''
-  const artist = song.artist || item.singer || ''
-  const cover = item.cover || state.current?.cover || ''
-
-  try {
-    navigator.mediaSession.metadata = new MediaMeta({
-      title,
-      artist,
-      album: song.album || title,
-      artwork: artworkList(cover),
-    })
-  } catch {
-    // ignore
-  }
+  setMediaSessionFromItem({
+    ...item,
+    cover: item.cover || state.current?.cover || '',
+  })
 
   const onPlay = () => mediaPlay(audio)
   const onPause = () => mediaPause(audio)

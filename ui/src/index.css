@@ -44,3 +44,44 @@ html[data-simple-mobile='1'] #root {
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+#nd-playback-debug-wrap {
+  display: none;
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2147483647;
+  max-height: 36vh;
+  overflow: auto;
+  background: rgba(10, 8, 6, 0.92);
+  color: #d4c4a8;
+  border: 1px solid #5a4a32;
+  border-radius: 8px;
+  padding: 8px;
+  font:
+    11px/1.35 ui-monospace,
+    Menlo,
+    monospace;
+  -webkit-overflow-scrolling: touch;
+}
+
+#nd-playback-debug-wrap:not([hidden]) {
+  display: block;
+}
+
+#nd-playback-debug-copy {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  font: inherit;
+  color: #1a140c;
+  background: #e8c27a;
+  border: 0;
+  border-radius: 4px;
+}
+
+#nd-playback-debug {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

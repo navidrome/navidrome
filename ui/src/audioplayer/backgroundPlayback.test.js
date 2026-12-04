@@ -68,7 +68,8 @@ const fakeAudio = (src = queue[0].musicSrc) => {
       listeners[name] = (listeners[name] || []).filter((h) => h !== fn)
     }),
     emit(name, event) {
-      ;(listeners[name] || []).forEach((h) => h(event || { type: name }))
+      const evt = event || { type: name, stopImmediatePropagation() {} }
+      ;(listeners[name] || []).forEach((h) => h(evt))
     },
   }
   return audio
@@ -178,7 +179,9 @@ describe('bindBackgroundAdvance', () => {
     expect(endedHandler).toBeTruthy()
     expect(endedHandler[2]).toEqual({ capture: true })
 
-    audio.emit('ended')
+    const evt = { type: 'ended', stopImmediatePropagation: vi.fn() }
+    audio.emit('ended', evt)
+    expect(evt.stopImmediatePropagation).toHaveBeenCalled()
     expect(audio.src).toBe('https://example/stream/s2')
     expect(audio.play).toHaveBeenCalledTimes(1)
     stop()
@@ -212,6 +215,69 @@ describe('bindBackgroundAdvance', () => {
     expect(el.src).toContain('s3')
     el.src = 'https://example/stream/s1'
     expect(el.src).toContain('s1')
+    stop()
+  })
+
+  it('ignores React setAttribute of the ended src after advance', () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const el = document.createElement('audio')
+    el.src = 'https://example/stream/s1'
+    const stop = bindBackgroundAdvance(el, () => stateAt('a'))
+    el.dispatchEvent(new Event('ended'))
+    expect(el.src).toContain('s2')
+    el.setAttribute('src', 'https://example/stream/s1')
+    expect(el.src).toContain('s2')
+    stop()
+  })
+
+  it('uses a URL armed before ended even if Redux current was cleared', () => {
+    let state = stateAt('a')
+    const audio = fakeAudio()
+    const stop = bindBackgroundAdvance(audio, () => state)
+    audio.currentTime = 10
+    audio.duration = 180
+    audio.emit('timeupdate')
+    state = { queue, current: {}, savedPlayIndex: -1, mode: 'order' }
+    audio.emit('ended', { type: 'ended', stopImmediatePropagation: vi.fn() })
+    expect(audio.src).toBe('https://example/stream/s2')
+    stop()
+  })
+
+  it('starts the next track on timeupdate near the end without waiting for ended', () => {
+    const audio = fakeAudio()
+    const stop = bindBackgroundAdvance(audio, () => stateAt('a'))
+    audio.currentTime = 179.7
+    audio.duration = 180
+    audio.emit('timeupdate')
+    expect(audio.src).toBe('https://example/stream/s2')
+    expect(audio.play).toHaveBeenCalled()
+    stop()
+  })
+
+  it('does not skip a track when ended fires right after a near-end swap', () => {
+    const audio = fakeAudio()
+    const stop = bindBackgroundAdvance(audio, () => stateAt('a'))
+    audio.currentTime = 179.7
+    audio.duration = 180
+    audio.emit('timeupdate')
+    expect(audio.src).toBe('https://example/stream/s2')
+    expect(audio.play).toHaveBeenCalledTimes(1)
+    audio.emit('ended', { type: 'ended', stopImmediatePropagation: vi.fn() })
+    expect(audio.src).toBe('https://example/stream/s2')
+    expect(audio.play).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('does not pause the next track when jinke pauses after ended', () => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
+    const el = document.createElement('audio')
+    el.src = 'https://example/stream/s1'
+    const nativePause = vi.fn()
+    el.pause = nativePause
+    const stop = bindBackgroundAdvance(el, () => stateAt('a'))
+    el.dispatchEvent(new Event('ended'))
+    el.pause()
+    expect(nativePause).not.toHaveBeenCalled()
     stop()
   })
 })
