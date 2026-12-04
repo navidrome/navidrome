@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -186,6 +187,11 @@ func (api *Router) serveStream(w http.ResponseWriter, r *http.Request, mf *model
 		return
 	}
 	s, err := api.streamer.NewStream(ctx, mf, streamReq)
+	if errors.Is(err, stream.ErrTooManyTranscodes) {
+		w.Header().Set("Retry-After", strconv.Itoa(stream.RetryAfterSeconds))
+		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		api.internalError(w, r, err)
 		return
@@ -242,13 +248,21 @@ func (api *Router) streamHls(w http.ResponseWriter, r *http.Request) {
 		int(math.Ceil(float64(mf.Duration))), mf.Duration, segment)
 }
 
-// streamFile serves /Items/{itemId}/File and /Download, Jellyfin's direct-file endpoints. Some
-// clients (Finamp's just_audio engine) fetch playback audio here instead of /Audio/{id}/stream, so
-// it must always resolve to direct play ("raw"), never a forced transcode.
+// streamFile serves /Items/{itemId}/File. Some clients (Finamp) play from it, so it must always
+// resolve to direct play ("raw") and must not depend on EnableDownloads.
 func (api *Router) streamFile(w http.ResponseWriter, r *http.Request) {
 	mf, ok := api.mediaFileForRequest(w, r)
 	if !ok {
 		return
 	}
 	api.serveStream(w, r, mf, api.transcodeDecider.ResolveRequest(r.Context(), mf, "raw", 0, 0))
+}
+
+func (api *Router) downloadFile(w http.ResponseWriter, r *http.Request) {
+	if !conf.Server().EnableDownloads {
+		log.Warn(r.Context(), "Jellyfin API: downloads are disabled", "path", r.URL.Path)
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	api.streamFile(w, r)
 }

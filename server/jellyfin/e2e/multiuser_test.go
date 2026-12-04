@@ -29,6 +29,21 @@ var _ = Describe("Multi-user access control", func() {
 		})
 	})
 
+	DescribeTable("hides the library's real folder path",
+		func(path string) {
+			lib, err := ds.Library().Get(ctx, 1)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(lib.Path).ToNot(BeEmpty())
+
+			w := getAs(regularUser, path)
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(w.Body.String()).To(ContainSubstring(lib.Name))
+			Expect(w.Body.String()).ToNot(ContainSubstring(lib.Path))
+		},
+		Entry("in /UserViews", "/UserViews"),
+		Entry("in /Items/{libraryId}", "/Items/"+dto.EncodeLibraryID(1)),
+	)
+
 	Describe("personal ratings", func() {
 		userData := func(u model.User, id string) *dto.UserItemDataDto {
 			var data dto.UserItemDataDto
