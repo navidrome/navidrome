@@ -74,7 +74,7 @@ The header is only honored from peers listed in `ExtAuth.TrustedSources`. Anyone
 
 Claims: a scanner (Trivy, Grype, Dependabot, Dynatrace, and so on) lists a CVE in a Go module or in the Docker base image.
 
-Dependabot bumps these weekly. A finding is only a Navidrome vulnerability if Navidrome calls the vulnerable code. If [`govulncheck`](https://go.dev/doc/tutorial/govulncheck) reports a reachable call path, report it with that output. Otherwise, open a regular issue or a pull request with the bump.
+Dependabot bumps these weekly. A finding is only a Navidrome vulnerability if Navidrome calls the vulnerable code. If [`govulncheck`](https://go.dev/doc/tutorial/govulncheck) reports a reachable call path, report it with that output. Otherwise, open a regular issue.
 
 ## Duplicates and credit
 

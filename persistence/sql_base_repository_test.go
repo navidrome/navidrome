@@ -3,12 +3,14 @@ package persistence
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/hasher"
+	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -52,11 +54,75 @@ var _ = Describe("sqlRepository", func() {
 			"SELECT name FROM table LIMIT 10"),
 		Entry("keeps an offset up to the threshold", sqlb.Select("name").From("table").Limit(10).Offset(100),
 			"SELECT name FROM table LIMIT 10 OFFSET 100"),
-		Entry("excludes the skipped rows after the threshold",
+		Entry("picks the rowids of the page after the threshold",
 			sqlb.Select("name").From("table").Where(sqlb.Eq{"a": 1}).OrderBy("name").Limit(10).Offset(101),
-			"SELECT name FROM table WHERE a = ? AND table.rowid not in "+
-				"(SELECT table.rowid FROM table WHERE a = ? ORDER BY name LIMIT 101) ORDER BY name LIMIT 10"),
+			"SELECT name FROM table WHERE a = ? AND table.rowid in (SELECT _page_rowid FROM "+
+				"(SELECT name, table.rowid as _page_rowid FROM table WHERE a = ? ORDER BY name LIMIT 10 OFFSET 101)) ORDER BY name"),
 	)
+
+	Describe("pages around DevOffsetOptimize", func() {
+		var ds *SQLStore
+		BeforeEach(func() {
+			ctx = request.WithUser(GinkgoT().Context(), adminUser)
+			ds = newSQLStore(testDB())
+		})
+
+		DescribeTable("have the same songs as a plain offset",
+			func(sort string) {
+				ids := func(mfs model.MediaFiles) []string {
+					return slice.Map(mfs, func(mf model.MediaFile) string { return mf.ID })
+				}
+				for _, order := range []string{"asc", "desc"} {
+					all, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: sort, Order: order})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(len(all)).To(BeNumerically(">", 6))
+
+					conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 2 })
+					for expected := range slices.Chunk(ids(all)[3:], 3) {
+						offset := slices.Index(ids(all), expected[0])
+						page, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: sort, Order: order, Max: 3, Offset: offset})
+						Expect(err).ToNot(HaveOccurred())
+						Expect(ids(page)).To(ConsistOf(expected), "%s, offset %d", order, offset)
+					}
+				}
+			},
+			Entry("by id, which library also has", "id"),
+			Entry("by path, which library also has", "path"),
+			Entry("by updatedAt, which library also has", "updatedAt"),
+			Entry("by comment, which bookmark also has", "comment"),
+			Entry("by rating, which has many ties", "rating"),
+			Entry("by playCount, which has many ties", "playCount"),
+		)
+
+		DescribeTable("return all the remaining songs without a limit",
+			func(threshold int) {
+				conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = threshold })
+				all, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: "id"})
+				Expect(err).ToNot(HaveOccurred())
+				rest, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: "id", Offset: 3})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(rest).To(HaveLen(len(all) - 3))
+				Expect(rest[0].ID).To(Equal(all[3].ID))
+			},
+			Entry("up to the threshold", 3),
+			Entry("after the threshold", 2),
+		)
+
+		It("works for a legacy search of albums, which sorts by a column that library also has", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Search.Backend = "legacy"
+				c.DevOffsetOptimize = 0
+			})
+			all, err := ds.Album().Search(ctx, "abbey", model.QueryOptions{Max: 10})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(HaveLen(2))
+
+			second, err := ds.Album().Search(ctx, "abbey", model.QueryOptions{Max: 1, Offset: 1})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(second).To(HaveLen(1))
+			Expect(second[0].ID).To(Equal(all[1].ID))
+		})
+	})
 
 	Describe("applyOptions", func() {
 		var sq sqlb.SelectBuilder
