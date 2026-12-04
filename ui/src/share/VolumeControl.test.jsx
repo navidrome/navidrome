@@ -1,19 +1,35 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { GoMute, GoUnmute } from 'react-icons/go'
 import VolumeControl, { VOLUME_PROBE_MS } from './VolumeControl'
 
 describe('VolumeControl', () => {
   let onVolumeChange
   let onMutedChange
 
-  const renderControl = () =>
+  const renderControl = (initialVolume = 1) =>
     render(
       <ul>
         <VolumeControl
+          initialVolume={initialVolume}
           onVolumeChange={onVolumeChange}
           onMutedChange={onMutedChange}
         />
       </ul>,
     )
+
+  const revertVolumeChanges = () => {
+    let volume = 1
+    vi.spyOn(HTMLMediaElement.prototype, 'volume', 'get').mockImplementation(
+      () => volume,
+    )
+    vi.spyOn(HTMLMediaElement.prototype, 'volume', 'set').mockImplementation(
+      (v) => {
+        volume = v
+        setTimeout(() => (volume = 1))
+      },
+    )
+  }
 
   beforeEach(() => {
     onVolumeChange = vi.fn()
@@ -92,16 +108,7 @@ describe('VolumeControl', () => {
 
   it('shows only the mute button where the browser reverts the volume', () => {
     vi.useFakeTimers()
-    let volume = 1
-    vi.spyOn(HTMLMediaElement.prototype, 'volume', 'get').mockImplementation(
-      () => volume,
-    )
-    vi.spyOn(HTMLMediaElement.prototype, 'volume', 'set').mockImplementation(
-      (v) => {
-        volume = v
-        setTimeout(() => (volume = 1))
-      },
-    )
+    revertVolumeChanges()
     renderControl()
 
     act(() => vi.advanceTimersByTime(VOLUME_PROBE_MS))
@@ -109,5 +116,18 @@ describe('VolumeControl', () => {
     expect(screen.queryByRole('slider')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
     expect(onMutedChange).toHaveBeenLastCalledWith(true)
+  })
+
+  it('shows the muted icon only when muted where the browser reverts the volume', () => {
+    vi.useFakeTimers()
+    revertVolumeChanges()
+    renderControl(0)
+    act(() => vi.advanceTimersByTime(VOLUME_PROBE_MS))
+    const button = screen.getByRole('button')
+
+    expect(button).toContainHTML(renderToStaticMarkup(<GoUnmute />))
+
+    fireEvent.click(button)
+    expect(button).toContainHTML(renderToStaticMarkup(<GoMute />))
   })
 })
