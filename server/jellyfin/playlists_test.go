@@ -723,7 +723,7 @@ var _ = Describe("Playlists", func() {
 			Expect(w.Code).To(Equal(http.StatusOK))
 			var res dto.PlaylistUserPermissions
 			Expect(json.Unmarshal(w.Body.Bytes(), &res)).To(Succeed())
-			Expect(res).To(Equal(dto.PlaylistUserPermissions{UserId: testID("u1"), CanEdit: true}))
+			Expect(res).To(Equal(dto.PlaylistUserPermissions{UserId: dto.EncodeID(testID("u1")), CanEdit: true}))
 		})
 
 		It("reports CanEdit false for a synced playlist", func() {

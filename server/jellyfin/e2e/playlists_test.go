@@ -246,6 +246,13 @@ var _ = Describe("Playlists", func() {
 			Entry("admin who is not the owner", &regularUser, &adminUser, true, http.StatusNoContent),
 			Entry("regular user who is not the owner", &adminUser, &regularUser, false, http.StatusForbidden),
 		)
+
+		It("answers for the caller when asked about another user", func() {
+			plID := createPlaylistBodyAs(adminUser, `{"Name":"Shared","IsPublic":true}`)
+			var perm dto.PlaylistUserPermissions
+			parseInto(getAs(regularUser, "/Playlists/"+enc(plID)+"/Users/"+enc(adminUser.ID)), &perm)
+			Expect(perm).To(Equal(dto.PlaylistUserPermissions{UserId: enc(regularUser.ID), CanEdit: false}))
+		})
 	})
 
 	Describe("listing", func() {
