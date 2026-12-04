@@ -33,6 +33,13 @@ var (
 
 func login(ds model.DataStore) func(w http.ResponseWriter, r *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
+		// Checked here and not in doLogin, which first-run admin creation also uses
+		if conf.Server().OIDC.PasswordLoginDisabled() {
+			log.Warn(r, "Password login is disabled, refusing login request")
+			_ = rest.RespondWithError(w, http.StatusForbidden, "Password login is disabled")
+			return
+		}
+
 		username, password, err := getCredentialsFromBody(r)
 		if err != nil {
 			log.Error(r, "Parsing request body", err)

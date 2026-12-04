@@ -84,6 +84,7 @@ var _ = Describe("Config API", func() {
 					c.PasswordEncryptionKey = "encryptionkey789"
 					c.DevAutoCreateAdminPassword = "adminpassword123"
 					c.Prometheus.Password = "prometheuspass"
+					c.OIDC.ClientSecret = "oidcclientsecret"
 				})
 
 				req := createAuthenticatedConfigRequest(adminToken)
@@ -110,6 +111,11 @@ var _ = Describe("Config API", func() {
 				prometheus, ok := resp.Config["Prometheus"].(map[string]any)
 				Expect(ok).To(BeTrue())
 				Expect(prometheus["Password"]).To(Equal("****"))
+
+				// Check OIDC.ClientSecret (fully masked)
+				oidcConfig, ok := resp.Config["OIDC"].(map[string]any)
+				Expect(ok).To(BeTrue())
+				Expect(oidcConfig["ClientSecret"]).To(Equal("****"))
 			})
 
 			It("handles empty sensitive values", func() {

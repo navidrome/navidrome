@@ -272,6 +272,40 @@ var _ = Describe("Auth", func() {
 				Expect(parsed["token"]).ToNot(BeEmpty())
 			})
 		})
+
+		Describe("when password login is disabled", func() {
+			BeforeEach(func() {
+				conf.Update(func(c *conf.Options) {
+					c.OIDC.Enabled = true
+					c.OIDC.DisablePasswordLogin = true
+				})
+				req = httptest.NewRequestWithContext(ctx, http.MethodPost, "/login", strings.NewReader(`{"username":"janedoe", "password":"abc123"}`))
+				resp = httptest.NewRecorder()
+			})
+
+			addUser := func() {
+				Expect(ds.User().Put(ctx, &model.User{ID: "111", UserName: "janedoe", NewPassword: "abc123"})).To(Succeed())
+			}
+
+			It("refuses a correct password", func() {
+				addUser()
+				login(ds)(resp, req)
+				Expect(resp.Code).To(Equal(http.StatusForbidden))
+				Expect(resp.Body.String()).ToNot(ContainSubstring("token"))
+			})
+
+			It("accepts passwords again when OIDC is turned off", func() {
+				addUser()
+				conf.Update(func(c *conf.Options) { c.OIDC.Enabled = false })
+				login(ds)(resp, req)
+				Expect(resp.Code).To(Equal(http.StatusOK))
+			})
+
+			It("still lets a fresh install create its first admin", func() {
+				createAdmin(ds)(resp, req)
+				Expect(resp.Code).To(Equal(http.StatusOK))
+			})
+		})
 	})
 
 	Describe("UsernameFromExtAuthHeader", func() {

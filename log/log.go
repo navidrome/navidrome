@@ -29,6 +29,8 @@ var redacted = &Hook{
 		// Keys from the config
 		"(ApiKey:[\\s]*\")[\\w]*",
 		"(Secret:[\\s]*\")[\\w]*",
+		// Must follow the Secret rule, which stops at the first symbol
+		`(ClientSecret:[\s]*")(?:[^"\\]|\\.)*`,
 		"(PasswordEncryptionKey:[\\s]*\")[^\"]*",
 		"(UserHeader:[\\s]*\")[^\"]*",
 		"(TrustedSources:[\\s]*\")[^\"]*",
@@ -42,6 +44,9 @@ var redacted = &Hook{
 		"(subsonicToken:)[\\w]+(\\s)",
 		"(subsonicSalt:)[\\w]+(\\s)",
 		"(token:)[^\\s]+",
+
+		// Session token in the index.html config, logged as JSON at trace level
+		`("token":")[^"]+`,
 
 		// Subsonic query params
 		"([^\\w]t=)[\\w]+",

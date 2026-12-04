@@ -47,6 +47,9 @@ const defaultConfig = {
   separator: '/',
   enableInspect: true,
   pluginsEnabled: true,
+  oidcEnabled: false,
+  passwordLoginDisabled: false,
+  oidcButtonText: '',
 }
 
 let config
