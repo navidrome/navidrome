@@ -25,10 +25,15 @@ describe('<QualityInfo />', () => {
     render(<QualityInfo record={info} />)
     expect(screen.getByText('FLAC 44.1/16')).toBeInTheDocument()
   })
-  it('keeps one decimal for rates that are not whole kHz', () => {
+  it('keeps the decimals of rates that are not whole kHz', () => {
     const info = { suffix: 'FLAC', sampleRate: 88200, bitDepth: 24 }
     render(<QualityInfo record={info} />)
     expect(screen.getByText('FLAC 88.2/24')).toBeInTheDocument()
+  })
+  it('does not round rates with more than one decimal', () => {
+    const info = { suffix: 'FLAC', sampleRate: 22050, bitDepth: 16 }
+    render(<QualityInfo record={info} />)
+    expect(screen.getByText('FLAC 22.05/16')).toBeInTheDocument()
   })
   it('renders the sample rate alone when bit depth is unknown', () => {
     const info = { suffix: 'FLAC', sampleRate: 192000 }
@@ -42,6 +47,11 @@ describe('<QualityInfo />', () => {
   })
   it('leaves DSD showing the container alone', () => {
     const info = { suffix: 'DSF', sampleRate: 2822400, bitDepth: 1 }
+    render(<QualityInfo record={info} />)
+    expect(screen.getByText('DSF')).toBeInTheDocument()
+  })
+  it('leaves DSF showing the container alone when it reports 8 bits', () => {
+    const info = { suffix: 'DSF', sampleRate: 2822400, bitDepth: 8 }
     render(<QualityInfo record={info} />)
     expect(screen.getByText('DSF')).toBeInTheDocument()
   })
