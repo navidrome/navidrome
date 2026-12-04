@@ -98,6 +98,14 @@ ARG TARGETPLATFORM
 RUN xx-apt install -y binutils gcc g++ libc6-dev zlib1g-dev
 RUN xx-verify --setup
 
+# xx has no FreeBSD toolchain. Zig bundles the FreeBSD headers and libc stubs.
+RUN <<EOT
+    set -e
+    [ "$(xx-info os)" = "freebsd" ] || exit 0
+    apt-get install -y --no-install-recommends python3-pip
+    pip install --break-system-packages ziglang==0.17.1
+EOT
+
 RUN --mount=type=bind,source=. \
     --mount=type=cache,target=/root/.cache \
     --mount=type=cache,target=/go/pkg/mod \
@@ -118,9 +126,13 @@ RUN --mount=type=bind,source=. \
     export CGO_ENABLED=1
     cat "$(go env GOENV)" 2>/dev/null || true
 
-    # Only Darwin (macOS) requires clang (default), Windows requires gcc, everything else can use any compiler.
-    # So let's use gcc for everything except Darwin.
-    if [ "$(xx-info os)" != "darwin" ]; then
+    # Only Darwin (macOS) requires clang (default), FreeBSD requires zig, Windows requires gcc, everything else
+    # can use any compiler. So let's use gcc for everything except Darwin and FreeBSD.
+    if [ "$(xx-info os)" = "freebsd" ]; then
+        export CC="python3 -m ziglang cc -target $(xx-info march)-freebsd.14.0"
+        # Go passes -g to the linker after -s, and zig obeys the last one.
+        export LD_EXTRA="-extldflags '-s'"
+    elif [ "$(xx-info os)" != "darwin" ]; then
         export CC=$(xx-info)-gcc
         export CXX=$(xx-info)-g++
         export LD_EXTRA="-extldflags '-static -latomic'"
@@ -142,12 +154,16 @@ RUN --mount=type=bind,source=. \
         -X github.com/navidrome/navidrome/consts.gitSha=${GIT_SHA} \
         -X github.com/navidrome/navidrome/consts.gitTag=${GIT_TAG}" \
         -o /out/navidrome${EXT} .
+    # Zig leaves the ELF OS ABI as SYSV, but FreeBSD's own binaries (and xx-verify) expect it to be set.
+    if [ "$(xx-info os)" = "freebsd" ]; then
+        elfedit --output-osabi=FreeBSD /out/navidrome
+    fi
     # Fail the build if native libwebp (purego) leaked into a 32-bit binary (issue #5738).
     ./release/verify-binary.sh /out/navidrome*
 EOT
 
-# Verify if the binary was built for the correct platform and it is statically linked
-RUN xx-verify --static /out/navidrome*
+# Verify if the binary was built for the correct platform and it is statically linked (except FreeBSD)
+RUN xx-verify $([ "$(xx-info os)" = "freebsd" ] || echo --static) /out/navidrome*
 
 FROM scratch AS binary
 COPY --from=build /out /
