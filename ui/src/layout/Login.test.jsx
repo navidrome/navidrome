@@ -5,6 +5,7 @@ import { Provider } from 'react-redux'
 import { createStore } from 'redux'
 import { createMuiTheme } from '@material-ui/core/styles'
 import Login from './Login'
+import config from '../config'
 
 const mocks = vi.hoisted(() => ({
   checkAuth: vi.fn(),
@@ -45,6 +46,8 @@ describe('<Login />', () => {
     mocks.checkAuth.mockReset()
     mocks.push.mockReset()
     mocks.replace.mockReset()
+    delete config.oidcEnabled
+    delete config.passwordLoginDisabled
   })
 
   it('replaces the login page with the home page when already signed in', async () => {
@@ -66,5 +69,20 @@ describe('<Login />', () => {
     expect(screen.getByText('ra.auth.sign_in')).toBeInTheDocument()
     expect(mocks.replace).not.toHaveBeenCalled()
     expect(mocks.push).not.toHaveBeenCalled()
+  })
+
+  it('offers only OIDC login when password login is disabled', async () => {
+    config.oidcEnabled = true
+    config.passwordLoginDisabled = true
+    mocks.checkAuth.mockRejectedValue()
+
+    renderLogin()
+
+    await waitFor(() => expect(mocks.checkAuth).toHaveBeenCalled())
+    expect(
+      screen.getByRole('link', { name: 'ra.auth.sign_in_sso' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('ra.auth.sign_in')).toBeNull()
+    expect(screen.queryByText('ra.auth.password')).toBeNull()
   })
 })

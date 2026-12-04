@@ -31,6 +31,7 @@ var sensitiveFieldsFullMask = []string{
 	"DevAutoCreateAdminPassword",
 	"PasswordEncryptionKey",
 	"Prometheus.Password",
+	"OIDC.ClientSecret",
 }
 
 type configResponse struct {

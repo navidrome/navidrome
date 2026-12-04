@@ -110,6 +110,9 @@ var _ = Describe("serveIndex", func() {
 		Entry("enableSharing", func(c *conf.Options) { c.EnableSharing = true }, "enableSharing", true),
 		Entry("devNewEventStream", func(c *conf.Options) { c.DevNewEventStream = true }, "devNewEventStream", true),
 		Entry("extAuthLogoutURL", func(c *conf.Options) { c.ExtAuth.LogoutURL = "https://auth.example.com/logout" }, "extAuthLogoutURL", "https://auth.example.com/logout"),
+		Entry("oidcEnabled", func(c *conf.Options) { c.OIDC.Enabled = true }, "oidcEnabled", true),
+		Entry("oidcButtonText", func(c *conf.Options) { c.OIDC.ButtonText = "Sign in with Pocket ID" }, "oidcButtonText", "Sign in with Pocket ID"),
+		Entry("passwordLoginDisabled", func(c *conf.Options) { c.OIDC.Enabled, c.OIDC.DisablePasswordLogin = true, true }, "passwordLoginDisabled", true),
 		Entry("playbackReportIntervalMs", func(c *conf.Options) { c.UIPlaybackReportInterval = 30 * time.Second }, "playbackReportIntervalMs", float64(30000)),
 	)
 

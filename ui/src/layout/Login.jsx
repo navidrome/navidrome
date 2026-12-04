@@ -21,6 +21,7 @@ import {
 import Logo from '../icons/android-icon-192x192.png'
 
 import Notification from './Notification'
+import OIDCLoginButton from './OIDCLoginButton'
 import useCurrentTheme from '../themes/useCurrentTheme'
 import config from '../config'
 import { clearQueue } from '../actions'
@@ -77,6 +78,9 @@ const useStyles = makeStyles(
     },
     actions: {
       padding: '0 1em 1em 1em',
+    },
+    ssoOnly: {
+      padding: '1em',
     },
     button: {},
     systemNameLink: {
@@ -145,40 +149,51 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                   dangerouslySetInnerHTML={{ __html: config.welcomeMessage }}
                 />
               )}
-              <div className={classes.form}>
-                <div className={classes.input}>
-                  <Field
-                    autoFocus
-                    name="username"
-                    component={renderInput}
-                    label={translate('ra.auth.username')}
-                    disabled={loading}
-                    spellCheck={false}
-                  />
-                </div>
-                <div className={classes.input}>
-                  <Field
-                    name="password"
-                    component={renderInput}
-                    label={translate('ra.auth.password')}
-                    type="password"
-                    disabled={loading}
-                  />
-                </div>
-              </div>
-              <CardActions className={classes.actions}>
-                <Button
-                  variant="contained"
-                  type="submit"
-                  color="primary"
-                  disabled={loading}
-                  className={classes.button}
-                  fullWidth
-                >
-                  {loading && <CircularProgress size={25} thickness={2} />}
-                  {translate('ra.auth.sign_in')}
-                </Button>
-              </CardActions>
+              {!config.passwordLoginDisabled && (
+                <>
+                  <div className={classes.form}>
+                    <div className={classes.input}>
+                      <Field
+                        autoFocus
+                        name="username"
+                        component={renderInput}
+                        label={translate('ra.auth.username')}
+                        disabled={loading}
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div className={classes.input}>
+                      <Field
+                        name="password"
+                        component={renderInput}
+                        label={translate('ra.auth.password')}
+                        type="password"
+                        disabled={loading}
+                      />
+                    </div>
+                  </div>
+                  <CardActions className={classes.actions}>
+                    <Button
+                      variant="contained"
+                      type="submit"
+                      color="primary"
+                      disabled={loading}
+                      className={classes.button}
+                      fullWidth
+                    >
+                      {loading && <CircularProgress size={25} thickness={2} />}
+                      {translate('ra.auth.sign_in')}
+                    </Button>
+                  </CardActions>
+                </>
+              )}
+              <OIDCLoginButton
+                className={
+                  config.passwordLoginDisabled
+                    ? classes.ssoOnly
+                    : classes.actions
+                }
+              />
             </Card>
             <Notification />
           </div>

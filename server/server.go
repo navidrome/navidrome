@@ -220,6 +220,7 @@ func (s *Server) mountAuthenticationRoutes() chi.Router {
 			r.Post("/login", login(s.ds))
 		}
 		r.Post("/createAdmin", createAdmin(s.ds))
+		mountOIDCRoutes(r, s.ds)
 	})
 }
 

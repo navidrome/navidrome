@@ -329,6 +329,8 @@ var _ = Describe("Logger", func() {
 				`        Secret:                  "[REDACTED]",`),
 			Entry("unpadded Prometheus Password", `Password:"p@ss w0rd!"`, `Password:"[REDACTED]"`),
 			Entry("padded Prometheus Password", `        Password:    "p@ss w0rd!",`, `        Password:    "[REDACTED]",`),
+			Entry("OIDC ClientSecret with symbols", `    ClientSecret:    "head-tail/+=",`, `    ClientSecret:    "[REDACTED]",`),
+			Entry("session token in the index config", `{"auth":{"token":"head.tail"}}`, `{"auth":{"token":"[REDACTED]"}}`),
 			Entry("Prometheus Password with escaped quotes", `        Password:    "a\"b\\\"c",`,
 				`        Password:    "[REDACTED]",`),
 		)
