@@ -369,6 +369,50 @@ var _ = Describe("Artwork hydration", func() {
 			Expect(al.DiscCoverArtID(1).String()).To(Equal(after))
 		})
 
+		It("changes a multi-disc track's dc- id when its album's tracks are re-imported", func() {
+			// Replacing a disc's first track's embedded art re-imports it, moving the album's
+			// updated_at and imported_at, which the disc art reader's cache stamp also uses.
+			db := GetDBXBuilder()
+			var orig struct {
+				UpdatedAt  string `db:"updated_at"`
+				ImportedAt string `db:"imported_at"`
+			}
+			Expect(db.NewQuery("SELECT updated_at, imported_at FROM album WHERE id='104'").One(&orig)).To(Succeed())
+			setTimes := func(updated, imported any) {
+				_, err := db.NewQuery("UPDATE album SET updated_at={:u}, imported_at={:i} WHERE id='104'").
+					Bind(dbx.Params{"u": updated, "i": imported}).Execute()
+				Expect(err).ToNot(HaveOccurred())
+			}
+			DeferCleanup(func() { setTimes(orig.UpdatedAt, orig.ImportedAt) })
+
+			before := discCoverArt(getByID()["2002"])
+			later := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+			setTimes(later, later)
+			Expect(discCoverArt(getByID()["2002"])).ToNot(Equal(before))
+		})
+
+		It("changes a multi-disc track's dc- id when its disc moves to another folder", func() {
+			// The destination folder has no newer images, so only the disc's folder membership moves.
+			db := GetDBXBuilder()
+			var origFolder string
+			Expect(db.NewQuery("SELECT folder_id FROM media_file WHERE id='2002'").Row(&origFolder)).To(Succeed())
+			setFolder := func(id string) {
+				_, err := db.NewQuery("UPDATE media_file SET folder_id={:f} WHERE album_id='104' AND disc_number=1").
+					Bind(dbx.Params{"f": id}).Execute()
+				Expect(err).ToNot(HaveOccurred())
+			}
+			DeferCleanup(func() { setFolder(origFolder) })
+
+			before := discCoverArt(getByID()["2002"])
+			setFolder("some-older-folder")
+			after := discCoverArt(getByID()["2002"])
+
+			Expect(after).ToNot(Equal(before))
+			al, err := NewAlbumRepository(db).Get(ctx, "104")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(al.DiscCoverArtID(1).String()).To(Equal(after))
+		})
+
 		It("keeps a multi-disc track requestable when its album is absent (disc art may resolve)", func() {
 			putInfo("al", "104", "") // songs 2002/2004 album known-absent
 

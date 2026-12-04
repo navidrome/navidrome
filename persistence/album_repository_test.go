@@ -83,6 +83,7 @@ var _ = Describe("AlbumRepository", func() {
 			album, err := albumRepo.Get(ctx, id)
 			if album != nil {
 				album.ImportedAt = time.Time{}
+				album.DiscStamp = ""
 				album.CreatedAt = time.Time{}
 				album.BirthTime = time.Time{}
 			}
@@ -272,6 +273,7 @@ var _ = Describe("AlbumRepository", func() {
 			albums, err := albumRepo.GetAll(ctx, opts...)
 			for i := range albums {
 				albums[i].ImportedAt = time.Time{}
+				albums[i].DiscStamp = ""
 				albums[i].CreatedAt = time.Time{}
 				albums[i].BirthTime = time.Time{}
 			}

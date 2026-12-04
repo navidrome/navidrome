@@ -83,6 +83,10 @@ var _ = Describe("MediaRepository", func() {
 			opts := model.QueryOptions{Sort: "title"}
 			want, err := mr.GetAll(ctx, opts)
 			Expect(err).ToNot(HaveOccurred())
+			// GetCursor skips artwork hydration, which stamps multi-disc tracks
+			for i := range want {
+				want[i].DiscStamp = ""
+			}
 			Expect(collectCursor(mr.GetCursor(ctx, opts))).To(Equal([]model.MediaFile(want)))
 		})
 

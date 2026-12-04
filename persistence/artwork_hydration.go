@@ -2,6 +2,8 @@ package persistence
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"iter"
 	"slices"
 
@@ -9,7 +11,6 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/pocketbase/dbx"
 )
 
@@ -93,26 +94,50 @@ func hydrateItems[T any](ctx context.Context, db dbx.Builder, kind model.Kind, i
 	}
 }
 
-// hydrateDiscStamps returns, per album, the newest image change in its folders, so a dc- id changes
-// when a disc folder gains or loses art without the album image changing.
+// hydrateDiscStamps returns, per album, the inputs of the disc art reader's cache stamp (album
+// updated_at/imported_at and its folders' newest image change) plus which folders hold which
+// disc, so a dc- id changes whenever the image a disc resolves to may have changed, including
+// replaced embedded art and a disc moved between folders.
 func hydrateDiscStamps(ctx context.Context, db dbx.Builder, albumIDs []string) map[string]string {
+	repo := sqlRepository{db: db, tableName: "album"}
 	res := map[string]string{}
 	for chunk := range slices.Chunk(slices.Compact(slices.Sorted(slices.Values(albumIDs))), artworkBatchSize) {
-		var rows []struct {
-			ID    string `db:"id"`
-			Stamp string `db:"stamp"`
+		var albums []struct {
+			ID         string `db:"id"`
+			UpdatedAt  string `db:"updated_at"`
+			ImportedAt string `db:"imported_at"`
+			ImagesAt   string `db:"images_at"`
 		}
-		err := db.Select("album.id", "max(f.images_updated_at) AS stamp").
-			From("album").InnerJoin("json_each(album.folder_ids) je", nil).
-			InnerJoin("folder f", dbx.NewExp("f.id = je.value")).
-			Where(dbx.In("album.id", slice.Map(chunk, func(id string) any { return id })...)).
-			GroupBy("album.id").WithContext(ctx).All(&rows)
-		if err != nil {
+		sel := Select("album.id", "album.updated_at", "album.imported_at",
+			"COALESCE(max(f.images_updated_at), '') AS images_at").
+			From("album").
+			LeftJoin("json_each(album.folder_ids) je").
+			LeftJoin("folder f ON f.id = je.value").
+			Where(Eq{"album.id": chunk}).
+			GroupBy("album.id")
+		var discs []struct {
+			AlbumID    string `db:"album_id"`
+			DiscNumber int    `db:"disc_number"`
+			FolderID   string `db:"folder_id"`
+		}
+		discSel := Select("DISTINCT album_id", "disc_number", "folder_id").
+			From("media_file").
+			Where(Eq{"album_id": chunk}).
+			OrderBy("album_id", "disc_number", "folder_id")
+		if err := repo.queryAll(ctx, sel, &albums); err != nil && !errors.Is(err, model.ErrNotFound) {
 			log.Error(ctx, "Failed to hydrate disc artwork stamps onto page", err)
 			return map[string]string{}
 		}
-		for _, r := range rows {
-			res[r.ID] = r.Stamp
+		if err := repo.queryAll(ctx, discSel, &discs); err != nil && !errors.Is(err, model.ErrNotFound) {
+			log.Error(ctx, "Failed to hydrate disc folder membership onto page", err)
+			return map[string]string{}
+		}
+		members := map[string]string{}
+		for _, d := range discs {
+			members[d.AlbumID] += fmt.Sprintf("%d:%s,", d.DiscNumber, d.FolderID)
+		}
+		for _, al := range albums {
+			res[al.ID] = al.UpdatedAt + "|" + al.ImportedAt + "|" + al.ImagesAt + "|" + members[al.ID]
 		}
 	}
 	return res
