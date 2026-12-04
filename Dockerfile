@@ -126,8 +126,7 @@ RUN --mount=type=bind,source=. \
     export CGO_ENABLED=1
     cat "$(go env GOENV)" 2>/dev/null || true
 
-    # Only Darwin (macOS) requires clang (default), FreeBSD requires zig, Windows requires gcc, everything else
-    # can use any compiler. So let's use gcc for everything except Darwin and FreeBSD.
+    # Darwin (macOS) requires clang (default) and Windows requires gcc. Every other xx target can use any compiler.
     if [ "$(xx-info os)" = "freebsd" ]; then
         export CC="python3 -m ziglang cc -target $(xx-info march)-freebsd.14.0"
         # Go passes -g to the linker after -s, and zig obeys the last one.
@@ -162,7 +161,7 @@ RUN --mount=type=bind,source=. \
     ./release/verify-binary.sh /out/navidrome*
 EOT
 
-# Verify if the binary was built for the correct platform and it is statically linked (except FreeBSD)
+# Verify if the binary was built for the correct platform and it is statically linked (Zig has no static FreeBSD libc)
 RUN xx-verify $([ "$(xx-info os)" = "freebsd" ] || echo --static) /out/navidrome*
 
 FROM scratch AS binary
