@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -308,6 +309,52 @@ var _ = Describe("phasePlaylists", func() {
 			Expect(remaining()).To(ConsistOf("untouched"))
 		})
 
+		DescribeTable("in a selective scan, removes only playlists under a target",
+			func(target string, expected []string) {
+				state.targets = map[int][]string{lib.ID: {target}}
+				putFolder(false)
+				putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+				Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+				Expect(remaining()).To(ConsistOf(expected))
+			},
+			Entry("the library root", ".", []string{}),
+			Entry("the playlist's folder", "playlists", []string{}),
+			Entry("another folder", "other", []string{"gone"}),
+			Entry("a folder whose name is a prefix of the playlist's folder", "play", []string{"gone"}),
+		)
+
+		It("keeps a playlist whose sync was turned off after the candidates were loaded", func() {
+			putFolder(false)
+			putPlaylist(model.Playlist{Name: "taken over", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+			all, err := ds.Playlist().GetAll(adminCtx)
+			Expect(err).ToNot(HaveOccurred())
+			taken := all[0]
+			var once sync.Once
+			withStub(persistencetest.Repos{Playlist: func(r model.PlaylistRepository) model.PlaylistRepository {
+				return &hookedPlaylistRepo{PlaylistRepository: r, afterGetAll: func() {
+					once.Do(func() {
+						taken.Sync = false
+						Expect(ds.Playlist().Put(adminCtx, &taken, "sync")).To(Succeed())
+					})
+				}}
+			}})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("taken over"))
+		})
+
+		It("fails the phase when the synced playlists cannot be loaded, so the next scan retries", func() {
+			putFolder(false)
+			withStub(persistencetest.Repos{Playlist: func(r model.PlaylistRepository) model.PlaylistRepository {
+				return &failingPlaylistRepo{PlaylistRepository: r, err: errors.New("db is locked")}
+			}})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(MatchError(ContainSubstring("db is locked")))
+		})
+
 		DescribeTable("follows Scanner.PurgeMissing",
 			func(purgeMissing string, fullScan bool, expected []string) {
 				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = purgeMissing })
@@ -428,4 +475,24 @@ type failingPropertyRepo struct {
 
 func (r *failingPropertyRepo) Put(context.Context, string, string) error {
 	return r.err
+}
+
+type failingPlaylistRepo struct {
+	model.PlaylistRepository
+	err error
+}
+
+func (r *failingPlaylistRepo) GetAll(context.Context, ...model.QueryOptions) (model.Playlists, error) {
+	return nil, r.err
+}
+
+type hookedPlaylistRepo struct {
+	model.PlaylistRepository
+	afterGetAll func()
+}
+
+func (r *hookedPlaylistRepo) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Playlists, error) {
+	all, err := r.PlaylistRepository.GetAll(ctx, options...)
+	r.afterGetAll()
+	return all, err
 }

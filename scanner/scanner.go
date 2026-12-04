@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -44,6 +47,21 @@ func (s *scanState) sendProgress(info *ProgressInfo) {
 
 func (s *scanState) isSelectiveScan() bool {
 	return len(s.targets) > 0
+}
+
+// walked reports whether the library-relative folder lies under a target of this run.
+func (s *scanState) walked(libID int, folder string) bool {
+	if !s.isSelectiveScan() {
+		return true
+	}
+	folder = filepath.ToSlash(folder)
+	for _, target := range s.targets[libID] {
+		target = path.Clean(filepath.ToSlash(target))
+		if target == "." || folder == target || strings.HasPrefix(folder, target+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // purgeMissing reports whether Scanner.PurgeMissing asks this run to delete what lost its file.
