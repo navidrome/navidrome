@@ -2,8 +2,10 @@ package core
 
 import (
 	"context"
+	"time"
 
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -59,6 +61,30 @@ var _ = Describe("Share", func() {
 				stored, err := ds.Share().Get(loggedInCtx, entity.ID)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(stored.UserID).To(Equal("logged-in-user"))
+			})
+
+			It("creates a usable share when DefaultShareExpiration is zero", func() {
+				// Zero is how an admin says "shares do not expire", so adding it as the
+				// default must not leave every new share expiring at the moment it is created.
+				conf.Update(func(c *conf.Options) { c.DefaultShareExpiration = 0 })
+
+				entity := &model.Share{Description: "test", ResourceIDs: "123"}
+				id, err := repo.Save(ctx, entity)
+				Expect(err).ToNot(HaveOccurred())
+
+				loaded, err := share.Load(ctx, id)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(loaded.ExpiresAt).To(BeNil())
+			})
+
+			It("still applies a positive DefaultShareExpiration", func() {
+				conf.Update(func(c *conf.Options) { c.DefaultShareExpiration = 48 * time.Hour })
+
+				entity := &model.Share{Description: "test", ResourceIDs: "123"}
+				_, err := repo.Save(ctx, entity)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(entity.ExpiresAt).ToNot(BeNil())
+				Expect(*entity.ExpiresAt).To(BeTemporally("~", time.Now().Add(48*time.Hour), time.Minute))
 			})
 
 			It("does not truncate ASCII labels shorter than 30 characters", func() {

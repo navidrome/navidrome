@@ -91,8 +91,12 @@ func (r *shareRepositoryWrapper) Save(ctx context.Context, s *model.Share) (stri
 		return "", err
 	}
 	s.ID = id
+	// A zero default means shares do not expire: adding it would set the expiration to
+	// the creation time, so every share would be born expired.
 	if gg.V(s.ExpiresAt).IsZero() {
-		s.ExpiresAt = new(time.Now().Add(conf.Server().DefaultShareExpiration))
+		if expiration := conf.Server().DefaultShareExpiration; expiration > 0 {
+			s.ExpiresAt = new(time.Now().Add(expiration))
+		}
 	}
 
 	s.ResourceType, err = r.resourceType(ctx, s.ResourceIDs)
