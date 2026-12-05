@@ -1200,6 +1200,11 @@ Manage plugins from the command line with `navidrome plugin`:
 | `navidrome plugin edit <id>`                           | Update a plugin's config and/or permissions                |
 | `navidrome plugin rescan`                              | Re-discover plugins in the plugins folder                  |
 
+**`plugin enable` flags**, for a plugin that finds [data from an earlier install](#plugin-data) (without one, the command asks):
+
+- `--keep-data` – Keep the data
+- `--reset-data` – Delete all data stored by the plugin before enabling it
+
 **`plugin edit` flags:**
 
 - `--config <json>` / `--config-file <path>` – Set the plugin configuration (`-` reads from stdin)
@@ -1411,7 +1416,7 @@ Plugins can be enabled/disabled via the Navidrome UI or the [`navidrome plugin` 
 
 [KVStore](#kvstore), [Task](#task) queues and [Storage](#storage) keep their files in `${DataFolder}/plugins/${pluginID}`. Navidrome never deletes this folder on its own, so the data survives upgrades and uninstalls.
 
-The plugin ID comes from the file name, so a plugin installed later under the same name finds the old data. The same happens when the `.ndp` file is replaced by a plugin with a different manifest `name`. In both cases, the UI asks whether to keep the data or start fresh when you enable the plugin. Enabling it with the CLI keeps the data.
+The plugin ID comes from the file name, so a plugin installed later under the same name finds the old data. The same happens when the `.ndp` file is replaced by a plugin with a different manifest `name`. In both cases, the UI and the [CLI](#command-line-interface) ask whether to keep the data or start fresh when you enable the plugin. In a script, use `--keep-data` or `--reset-data`, or the command fails.
 
 To delete the data of a disabled plugin, use **Reset plugin data** on its page in the UI. This cannot be undone. The plugin's configuration and permissions are kept.
 

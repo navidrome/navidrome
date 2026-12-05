@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 )
 
 var samplePlugins = model.Plugins{
@@ -70,11 +72,28 @@ var _ = Describe("enable/disable plugin", func() {
 		ctx = GinkgoT().Context()
 	})
 
-	It("calls EnablePlugin on the manager", func() {
+	It("enables the plugin without touching its data", func() {
 		mgr := &tests.MockPluginManager{}
-		err := enablePlugin(ctx, mgr, "alpha")
-		Expect(err).ToNot(HaveOccurred())
+		Expect(enablePlugin(ctx, mgr, "alpha", false)).To(Succeed())
 		Expect(mgr.EnablePluginCalls).To(Equal([]string{"alpha"}))
+		Expect(mgr.ResetPluginDataCalls).To(BeEmpty())
+	})
+
+	It("resets the data before enabling the plugin", func() {
+		mgr := &tests.MockPluginManager{}
+		mgr.ResetPluginDataFn = func(context.Context, string) error {
+			Expect(mgr.EnablePluginCalls).To(BeEmpty())
+			return nil
+		}
+		Expect(enablePlugin(ctx, mgr, "alpha", true)).To(Succeed())
+		Expect(mgr.ResetPluginDataCalls).To(Equal([]string{"alpha"}))
+		Expect(mgr.EnablePluginCalls).To(Equal([]string{"alpha"}))
+	})
+
+	It("does not enable the plugin when the reset fails", func() {
+		mgr := &tests.MockPluginManager{ResetDataError: errors.New("disk error")}
+		Expect(enablePlugin(ctx, mgr, "alpha", true)).To(MatchError(ContainSubstring("disk error")))
+		Expect(mgr.EnablePluginCalls).To(BeEmpty())
 	})
 
 	It("calls DisablePlugin on the manager", func() {
@@ -83,6 +102,38 @@ var _ = Describe("enable/disable plugin", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.DisablePluginCalls).To(Equal([]string{"beta"}))
 	})
+})
+
+var _ = Describe("shouldResetData", func() {
+	DescribeTable("without asking",
+		func(leftoverData, keepFlag, resetFlag, expected bool) {
+			var out strings.Builder
+			p := &model.Plugin{ID: "alpha", LeftoverData: leftoverData}
+			reset, err := shouldResetData(p, keepFlag, resetFlag, strings.NewReader(""), &out)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(reset).To(Equal(expected))
+			Expect(out.String()).To(BeEmpty())
+		},
+		Entry("no leftover data", false, false, false, false),
+		Entry("--keep-data", true, true, false, false),
+		Entry("--reset-data", true, false, true, true),
+		Entry("--reset-data with no leftover data", false, false, true, true),
+	)
+
+	DescribeTable("asking about leftover data",
+		func(input string, expected bool, expectedErr types.GomegaMatcher) {
+			p := &model.Plugin{ID: "alpha", LeftoverData: true}
+			reset, err := shouldResetData(p, false, false, strings.NewReader(input), io.Discard)
+			Expect(err).To(expectedErr)
+			Expect(reset).To(Equal(expected))
+		},
+		Entry("keep", "k\n", false, Succeed()),
+		Entry("start fresh, in any case", "S\n", true, Succeed()),
+		Entry("cancel", "c\n", false, MatchError(errEnableCancelled)),
+		Entry("just Enter cancels", "\n", false, MatchError(errEnableCancelled)),
+		Entry("an unknown answer cancels", "yes\n", false, MatchError(errEnableCancelled)),
+		Entry("no input names the flags", "", false, MatchError(ContainSubstring("--keep-data or --reset-data"))),
+	)
 })
 
 var _ = Describe("applyPluginEdit", func() {
