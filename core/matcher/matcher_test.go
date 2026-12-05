@@ -3,6 +3,8 @@ package matcher_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
@@ -133,6 +135,41 @@ var _ = Describe("Matcher", func() {
 				result, err := m.MatchSongs(ctx, songs, 5)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(result).To(BeEmpty())
+			})
+		})
+
+		Context("memory use", func() {
+			// Agents like Deezer send many songs credited to one artist. Matching them must not
+			// cost memory per song for every track of that artist (#6660).
+			It("allocates about as much for many songs of one artist as for one song", func() {
+				artist := model.Artist{ID: "prolific", Name: "Prolific", OrderArtistName: "prolific"}
+				persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist)
+				tracks := make(model.MediaFiles, 300)
+				for i := range tracks {
+					tracks[i] = model.MediaFile{
+						ID: fmt.Sprintf("prolific-%d", i), Title: fmt.Sprintf("Library song %d", i),
+						Album: "Library album", Artist: artist.Name, Participants: artistParticipants(artist),
+					}
+				}
+				persistencetest.PutMediaFiles(ctx, ds, tracks...)
+
+				allocated := func(n int) uint64 {
+					songs := make([]agents.Song, n)
+					for i := range songs {
+						songs[i] = agents.Song{Name: fmt.Sprintf("Unknown hit %d", i), Album: "Other album",
+							Artists: []agents.Artist{{Name: artist.Name}}}
+					}
+					var before, after runtime.MemStats
+					runtime.GC()
+					runtime.ReadMemStats(&before)
+					_, err := m.MatchSongs(ctx, songs, n)
+					runtime.ReadMemStats(&after)
+					Expect(err).ToNot(HaveOccurred())
+					return after.TotalAlloc - before.TotalAlloc
+				}
+
+				one := allocated(1)
+				Expect(allocated(75)).To(BeNumerically("<", 2*one))
 			})
 		})
 
