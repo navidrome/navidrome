@@ -435,6 +435,26 @@ var _ = Describe("Matcher", func() {
 				Expect(result[0].ID).To(Equal("both"))
 			})
 
+			It("breaks a tie between tracks of different song artists by fetch order", func() {
+				conf.Update(func(c *conf.Options) { c.Matcher.FuzzyThreshold = 85 })
+				songs := []agents.Song{
+					{Name: "Same Song", Artists: []agents.Artist{{Name: "Alpha"}, {Name: "Beta"}}},
+				}
+				// Equal scores; the fetch sorts by year ascending, so the 1990 track comes first.
+				byBeta := model.MediaFile{ID: "beta-1990", Title: "Same Song", Artist: "Beta", Year: 1990,
+					Participants: artistParticipants(model.Artist{ID: "beta", Name: "Beta", OrderArtistName: "beta"})}
+				byAlpha := model.MediaFile{ID: "alpha-2000", Title: "Same Song", Artist: "Alpha", Year: 2000,
+					Participants: artistParticipants(model.Artist{ID: "alpha", Name: "Alpha", OrderArtistName: "alpha"})}
+				putTracks(ctx, ds, model.MediaFiles{byAlpha, byBeta})
+
+				for range 10 { // the artist index is a map, so a wrong order shows up only on some runs
+					result, err := m.MatchSongs(ctx, songs, 5)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(result).To(HaveLen(1))
+					Expect(result[0].ID).To(Equal("beta-1990"))
+				}
+			})
+
 			It("matches a single-artist song against a track crediting several artists", func() {
 				conf.Update(func(c *conf.Options) { c.Matcher.FuzzyThreshold = 85 })
 				songs := []agents.Song{

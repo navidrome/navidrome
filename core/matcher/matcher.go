@@ -373,12 +373,24 @@ func (m *Matcher) matchByTitle(ctx context.Context, songs []agents.Song, result 
 	}
 
 	candidates := make([]sanitizedTrack, len(tracks))
+	byArtist := map[string][]int{}
 	for i := range tracks {
 		candidates[i] = newSanitizedTrack(&tracks[i])
+		for _, id := range candidates[i].credited {
+			byArtist[id] = append(byArtist[id], i)
+		}
 	}
 	threshold := float64(conf.Server().Matcher.FuzzyThreshold) / 100.0
+	var idxs []int
 	for _, iq := range queries {
-		if mf, found := resolved.findBestMatch(iq, candidates, threshold); found {
+		idxs = idxs[:0]
+		for id := range resolved.byQuery[iq.index] {
+			idxs = append(idxs, byArtist[id]...)
+		}
+		// A track may credit several of the query's artists, and score ties go to the first fetched.
+		slices.Sort(idxs)
+		idxs = slices.Compact(idxs)
+		if mf, found := resolved.findBestMatch(iq, candidates, idxs, threshold); found {
 			result[iq.index] = mf
 		}
 	}
@@ -536,9 +548,9 @@ func durationProximity(durationMs uint32, mediaFileDurationSec float32) float64 
 	return 1.0 / (1.0 + diff)
 }
 
-// findBestMatch finds the best matching track among those crediting one of the query's artists,
-// using combined title/album similarity and specificity scoring.
-func (r resolvedArtists) findBestMatch(iq indexedQuery, candidates []sanitizedTrack, threshold float64) (model.MediaFile, bool) {
+// findBestMatch finds the best matching track among candidates[idxs], the tracks crediting one of
+// the query's artists, using combined title/album similarity and specificity scoring.
+func (r resolvedArtists) findBestMatch(iq indexedQuery, candidates []sanitizedTrack, idxs []int, threshold float64) (model.MediaFile, bool) {
 	var bestMatch model.MediaFile
 	bestScore := matchScore{titleSimilarity: -1}
 	found := false
@@ -546,11 +558,8 @@ func (r resolvedArtists) findBestMatch(iq indexedQuery, candidates []sanitizedTr
 	q := iq.query
 	owned := ownedArtists{ids: r.byQuery[iq.index], mbids: r.mbid}
 	preferStarred := conf.Server().Matcher.PreferStarred
-	for _, c := range candidates {
-		overlap := owned.overlap(c)
-		if overlap == 0 {
-			continue
-		}
+	for _, i := range idxs {
+		c := candidates[i]
 		titleSim := similarityRatio(q.title, c.title)
 		if titleSim < threshold {
 			continue
@@ -565,7 +574,7 @@ func (r resolvedArtists) findBestMatch(iq indexedQuery, candidates []sanitizedTr
 			preferredMatch:    preferStarred && isPreferredTrack(c.mf),
 			albumSimilarity:   albumSim,
 			specificityLevel:  computeSpecificityLevel(q, c, owned, threshold),
-			artistOverlap:     overlap,
+			artistOverlap:     owned.overlap(c),
 		}
 		if score.betterThan(bestScore) {
 			bestScore = score
