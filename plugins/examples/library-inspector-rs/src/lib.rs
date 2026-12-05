@@ -6,11 +6,7 @@
 //!
 //! ## Configuration
 //!
-//! Set the `cron` config key to customize the schedule (default: "@every 1m"):
-//! ```toml
-//! [PluginConfig.library-inspector]
-//! cron = "@every 5m"
-//! ```
+//! Set the `cron` config key to customize the schedule, e.g. "@every 5m" (default: "@every 1m").
 
 use extism_pdk::*;
 use nd_pdk::host::{library, scheduler};

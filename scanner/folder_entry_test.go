@@ -168,7 +168,7 @@ var _ = Describe("folder_entry", func() {
 			})
 
 			It("sets NumPlaylists when folder is in playlists path", func() {
-				// Mock InPlaylistsPath to return true by setting empty PlaylistsPath
+				// An empty PlaylistsPath matches every folder
 				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "" })
 
 				folder := entry.toFolder()
@@ -176,7 +176,6 @@ var _ = Describe("folder_entry", func() {
 			})
 
 			It("does not set NumPlaylists when folder is not in playlists path", func() {
-				// Mock InPlaylistsPath to return false by setting a different path
 				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "different/path" })
 
 				folder := entry.toFolder()
@@ -451,6 +450,25 @@ var _ = Describe("folder_entry", func() {
 				hash2 := entry.hash()
 
 				Expect(hash1).ToNot(Equal(hash2))
+			})
+
+			It("produces different hash when the folder moves in or out of PlaylistsPath", func() {
+				entry.playlistFiles["list.nsp"] = &fakeDirEntry{name: "list.nsp"}
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "other" })
+				outside := entry.hash()
+
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "test/folder" })
+				inside := entry.hash()
+
+				Expect(inside).ToNot(Equal(outside))
+			})
+
+			It("ignores PlaylistsPath when the folder has no playlist files", func() {
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "other" })
+				outside := entry.hash()
+
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "test/folder" })
+				Expect(entry.hash()).To(Equal(outside))
 			})
 
 			It("produces valid hex-encoded hash", func() {

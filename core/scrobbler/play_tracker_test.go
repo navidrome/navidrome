@@ -1484,7 +1484,7 @@ type fakeScrobbler struct {
 	scrobbleAttempts     atomic.Int32
 }
 
-// SetError sets the error returned by IsAuthorized/NowPlaying/Scrobble/PlaybackReport.
+// SetError sets the error returned by NowPlaying/Scrobble/PlaybackReport. IsAuthorized is false while it is set.
 func (f *fakeScrobbler) SetError(err error) {
 	f.err.Store(&err)
 }

@@ -18,8 +18,7 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 )
 
-// discArtworkReader resolves disc-level artwork from a library's folder images
-// and embedded tags. It is used by the serving path's provisional disc read-through.
+// discArtworkReader resolves disc-level artwork from a library's folder images and embedded tags.
 type discArtworkReader struct {
 	album          model.Album
 	discNumber     int

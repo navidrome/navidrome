@@ -127,12 +127,12 @@ var _ = Describe("Config API", func() {
 				var resp configResponse
 				Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
 
-				// Check LastFM.ApiKey - should be preserved because it's sensitive
+				// Check LastFM.ApiKey - should be preserved because it's empty
 				lastfm, ok := resp.Config["LastFM"].(map[string]any)
 				Expect(ok).To(BeTrue())
 				Expect(lastfm["ApiKey"]).To(Equal(""))
 
-				// Empty sensitive values should remain empty - should be preserved because it's sensitive
+				// Empty sensitive values should remain empty
 				Expect(resp.Config["PasswordEncryptionKey"]).To(Equal(""))
 			})
 		})

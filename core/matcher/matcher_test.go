@@ -662,10 +662,8 @@ var _ = Describe("Matcher", func() {
 			songs := []agents.Song{
 				{Name: "Song A", Artists: []agents.Artist{{Name: "Artist One", MBID: "mbid-1"}}, Album: "Album One", AlbumMBID: "album-mbid-1"},
 			}
-			// Two tracks with the same title and album; only the one whose resolved artist
-			// carries mbid-1 (and whose album MBID matches) wins via Level 5. Without the
-			// resolved MBID, both tracks tie at Level 3 (name+album) and the first wins by
-			// chance — verifiable by RED-proof: see task-2-report.md.
+			// Same title and album: only the track whose resolved artist carries mbid-1 (and whose album MBID
+			// matches) reaches Level 5. Without the resolved MBID, both tie at Level 3 (name+album).
 			precise := model.MediaFile{
 				ID: "precise", Title: "Song A", Artist: "Artist One", Album: "Album One", MbzAlbumID: "album-mbid-1",
 				Participants: artistParticipants(model.Artist{ID: "a1", Name: "Artist One", OrderArtistName: "artist one", MbzArtistID: "mbid-1"}),

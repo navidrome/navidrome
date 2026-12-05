@@ -98,11 +98,11 @@ type MediaFile struct {
 	RGTrackGain          *float64 `db:"rg_track_gain" json:"rgTrackGain"`
 	RGTrackPeak          *float64 `db:"rg_track_peak" json:"rgTrackPeak"`
 
-	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // All imported tags from the original file
+	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // Imported tags, without the main ones that are not album-level
 	Participants Participants `db:"participants" json:"participants" hash:"ignore"` // All artists that participated in this track
 
 	Missing   bool      `db:"missing" json:"missing" hash:"ignore"`               // If the file is not found in the library's FS
-	BirthTime time.Time `db:"birth_time,noupdate" json:"birthTime" hash:"ignore"` // Time of file creation (ctime)
+	BirthTime time.Time `db:"birth_time,noupdate" json:"birthTime" hash:"ignore"` // Time of file creation (btime)
 	CreatedAt time.Time `db:"created_at,noupdate" json:"createdAt" hash:"ignore"` // Time this entry was created in the DB
 	UpdatedAt time.Time `db:"updated_at" json:"updatedAt" hash:"ignore"`          // Time of file last update (mtime)
 	AddedAt   time.Time `db:",readonly" json:"addedAt,omitzero" hash:"ignore"`    // RecentlyAddedAt(), filled on DB reads
@@ -249,7 +249,7 @@ func (mf MediaFile) Equals(other MediaFile) bool {
 	return mf.Hash() == other.Hash()
 }
 
-// IsEquivalent compares two MediaFiles by path only. Used for matching missing tracks.
+// IsEquivalent compares two MediaFiles by file name only, without folder and extension. Used for matching missing tracks.
 func (mf MediaFile) IsEquivalent(other MediaFile) bool {
 	return utils.BaseName(mf.Path) == utils.BaseName(other.Path)
 }
@@ -508,8 +508,8 @@ func older(t1, t2 time.Time) time.Time {
 	return t1
 }
 
-// fixAlbumArtist sets the AlbumArtist to "Various Artists" if the album has more than one artist
-// or if it is a compilation
+// fixAlbumArtist sets "Various Artists" on compilations with more than one album artist. Other albums with
+// no album artist get the first track artist.
 func fixAlbumArtist(a *Album) {
 	if !a.Compilation {
 		if a.AlbumArtistID == "" {

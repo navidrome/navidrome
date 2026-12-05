@@ -54,10 +54,10 @@ func recentlyAddedSort(table sqlb.SQL) sqlb.SQL {
 	return table + "." + col + ", " + table + ".id"
 }
 
-// mapSortOrder converts the order_* columns to a collated sort expression, falling back to the
-// sort_* column when those are preferred. Example:
-// order_album_name -> (coalesce(nullif(sort_album_name,”),order_album_name) collate nocase)
-// It finds order column names anywhere in the substring
+// mapSortOrder replaces every order_* column in order with a collated expression. With PreferSortTags,
+// that expression uses the sort_* column, and falls back to order_* when it is empty. Example:
+//
+//	order_album_name -> (coalesce(nullif(album.sort_album_name,''),album.order_album_name) collate nocase)
 func mapSortOrder(tableName, order sqlb.SQL) sqlb.SQL {
 	col := tableName + ".order_$1"
 	if conf.Server().PreferSortTags {

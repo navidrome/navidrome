@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -97,7 +98,7 @@ func userPolicy(u *model.User) *dto.UserPolicy {
 		ForceRemoteSourceTranscoding:     false,
 		EnableContentDeletion:            false,
 		EnableContentDeletionFromFolders: []string{},
-		EnableContentDownloading:         true,
+		EnableContentDownloading:         conf.Server().EnableDownloads,
 		EnableSyncTranscoding:            true,
 		EnableMediaConversion:            true,
 		EnabledDevices:                   []string{},

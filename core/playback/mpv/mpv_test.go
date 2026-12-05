@@ -82,7 +82,6 @@ var _ = Describe("MPV", func() {
 
 		Context("with snapcast template (issue #3619)", func() {
 			BeforeEach(func() {
-				// This is the template that fails with naive space splitting
 				conf.Update(func(c *conf.Options) {
 					c.MPVCmdTemplate = "mpv --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo --audio-samplerate=48000 --audio-format=s16 --ao=pcm --ao-pcm-file=/audio/snapcast_fifo"
 				})
@@ -107,7 +106,6 @@ var _ = Describe("MPV", func() {
 
 		Context("with wrapper script template", func() {
 			BeforeEach(func() {
-				// Test case that would break with naive splitting due to quoted arguments
 				conf.Update(func(c *conf.Options) {
 					c.MPVCmdTemplate = `/tmp/mpv.sh --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo`
 				})
@@ -155,8 +153,6 @@ var _ = Describe("MPV", func() {
 
 			It("handles spaces in quoted template argument paths", func() {
 				args := createMPVCommand("auto", "/music/test.mp3", "/tmp/socket")
-				// This test reveals the limitation of strings.Fields() - it will split on all spaces
-				// Expected behavior would be to keep the path as one argument
 				Expect(args).To(Equal([]string{
 					mockMPV,
 					"--no-audio-display",

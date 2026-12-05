@@ -187,7 +187,7 @@ func SongToBaseItem(mf model.MediaFile, fields Fields) BaseItemDto {
 		RunTimeTicks:      TicksFromSeconds(mf.Duration),
 		DateCreated:       JellyfinDate(new(mf.RecentlyAddedAt())),
 		Container:         mf.Suffix,
-		CanDownload:       true,
+		CanDownload:       true, // Even when downloads are disabled: Music Assistant marks the track unavailable otherwise.
 		BackdropImageTags: []string{},
 		UserData:          UserData(mf.Annotations, mf.ID),
 	}
@@ -318,8 +318,8 @@ func AlbumToBaseItem(al model.Album, fields Fields) BaseItemDto {
 			item.GenreItems = append(item.GenreItems, NameGuidPair{Id: EncodeID(g.ID), Name: g.Name})
 		}
 	}
-	// Jellyfin leaves Studios empty for music; we expose record labels here to match our /Studios
-	// list and StudioIds= filter, so a client can display and click through to filter by label.
+	// Record labels, to match our /Studios list and StudioIds= filter, so a client can display and click
+	// through to filter by label.
 	if fields.Has("Studios") {
 		for _, label := range al.Tags.Values(model.TagRecordLabel) {
 			id := EncodeID(model.NewTag(model.TagRecordLabel, label).ID)
@@ -370,7 +370,7 @@ func LibraryToBaseItem(lib model.Library) BaseItemDto {
 		Type:              "CollectionFolder",
 		CollectionType:    "music",
 		IsFolder:          true,
-		Path:              lib.Path,
+		Path:              "/libraries/" + id, // Synthetic: lib.Path would expose the server's filesystem layout.
 		LocationType:      "FileSystem",
 		DateCreated:       JellyfinDate(&lib.CreatedAt),
 		ChildCount:        new(lib.TotalAlbums),

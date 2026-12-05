@@ -65,7 +65,7 @@ func (qs *queueState) notifyWorkers() {
 	}
 }
 
-// taskQueueServiceImpl implements host.TaskQueueService with SQLite persistence
+// taskQueueServiceImpl implements host.TaskService with SQLite persistence
 // and background worker goroutines for task execution.
 type taskQueueServiceImpl struct {
 	pluginName     string
@@ -338,8 +338,8 @@ func (s *taskQueueServiceImpl) Cancel(ctx context.Context, taskID string) error 
 	return nil
 }
 
-// ClearQueue removes all pending tasks from the named queue.
-// Running tasks are not affected. Returns the number of tasks removed.
+// ClearQueue cancels all pending tasks in the named queue.
+// Running tasks are not affected. Returns the number of tasks cancelled.
 func (s *taskQueueServiceImpl) ClearQueue(ctx context.Context, queueName string) (int64, error) {
 	s.mu.Lock()
 	_, exists := s.queues[queueName]

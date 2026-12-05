@@ -118,7 +118,6 @@ var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
 		"library_id": libraryIdFilter,
 		"path":       startsWithFilter("media_file.path"),
 	}
-	// Add all album tags as filters
 	for tag := range model.TagMappings() {
 		if _, exists := filters[string(tag)]; !exists {
 			filters[string(tag)] = tagIDFilter(string(tag))
@@ -328,39 +327,35 @@ func (r *mediaFileRepository) GetCursorWithArtwork(ctx context.Context, options 
 // Library-qualified paths search within the specified library, while unqualified paths
 // search across all libraries for backward compatibility.
 func (r *mediaFileRepository) FindByPaths(ctx context.Context, paths []string) (model.MediaFiles, error) {
-	// One IN list per library instead of one OR term per path: SQLite abandons the
-	// path index at just two OR-ed equality terms and scans the whole table.
-	byLibrary := map[int][]string{}
-	var unqualified []string
+	if len(paths) == 0 {
+		return model.MediaFiles{}, nil
+	}
 
+	candidates := slices.Clone(paths)
+	byLibrary := map[int][]string{}
 	for _, path := range paths {
 		// A numeric prefix is ambiguous: "1:foo.mp3" qualifies a library, but "1999: A Life/01.mp3"
 		// is a plain path. Search both ways rather than guessing.
 		if id, rest, ok := strings.Cut(path, ":"); ok {
 			if libraryID, err := strconv.Atoi(id); err == nil {
 				byLibrary[libraryID] = append(byLibrary[libraryID], rest)
+				candidates = append(candidates, rest)
 			}
 		}
-		unqualified = append(unqualified, path)
 	}
 
-	query := Or{}
+	match := Or{Eq{"path collate nocase": paths}}
 	for _, libraryID := range slices.Sorted(maps.Keys(byLibrary)) {
-		query = append(query, And{
+		match = append(match, And{
 			Eq{"path collate nocase": byLibrary[libraryID]},
 			Eq{"library_id": libraryID},
 		})
 	}
-	if len(unqualified) > 0 {
-		query = append(query, Eq{"path collate nocase": unqualified})
-	}
 
-	if len(query) == 0 {
-		return model.MediaFiles{}, nil
-	}
-
-	sel := r.applyLibraryFilter(ctx, r.newSelect(ctx).Columns("*").Where(query))
-	return r.queryModels[dbMediaFile](ctx, sel)
+	// candidates looks redundant, but SQLite ignores the path index and scans the whole table
+	// when "path collate nocase" is only inside an OR.
+	sel := r.newSelect(ctx).Columns("*").Where(Eq{"path collate nocase": candidates}).Where(match)
+	return r.queryModels[dbMediaFile](ctx, r.applyLibraryFilter(ctx, sel))
 }
 
 func (r *mediaFileRepository) Delete(ctx context.Context, id string) error {
@@ -449,8 +444,8 @@ func (r *mediaFileRepository) MarkMissingByFolder(ctx context.Context, missing b
 }
 
 // GetMissingAndMatching returns all mediafiles that are missing and their potential matches (comparing PIDs)
-// that were added/updated after the last scan started. The result is ordered by PID.
-// It does not need to load bookmarks, annotations and participants, as they are not used by the scanner.
+// that were added after the last scan started. The result is ordered by PID.
+// It does not need to load bookmarks and annotations, as they are not used by the scanner.
 func (r *mediaFileRepository) GetMissingAndMatching(ctx context.Context, libId int) (model.MediaFileCursor, error) {
 	subQ := r.newSelect(ctx).Columns("pid").
 		Where(And{

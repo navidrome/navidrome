@@ -26,7 +26,7 @@ import (
 var notMissing = sqlb.Eq{"missing": false}
 
 // searchTerm trims, so a whitespace-only term is not a search: doSearch would read it as "match
-// everything" and materialize the library, where the unfiltered path streams.
+// everything", but capped at the search limits, where the unfiltered path streams every row.
 func searchTerm(p *req.Values) string {
 	return strings.TrimSpace(p.StringOr("searchterm", ""))
 }
@@ -45,7 +45,7 @@ type itemFilters struct {
 }
 
 // parseItemFilters reads the standalone params first and lets the Filters list win, matching real
-// Jellyfin. Tokens with no Navidrome equivalent (Likes, IsFolder, IsResumable) are dropped.
+// Jellyfin. Other tokens (Likes, IsFolder, IsResumable) are dropped.
 func parseItemFilters(p *req.Values) itemFilters {
 	f := itemFilters{favorite: p.BoolPtr("isfavorite"), played: p.BoolPtr("isplayed")}
 	for token := range strings.SplitSeq(joinedStrings(p, "filters"), ",") {
@@ -98,9 +98,9 @@ func (api *Router) getItems(w http.ResponseWriter, r *http.Request) {
 // itemsResult is the outcome of a collection query: a materialized page, or a cursor opener so a
 // full-library response never builds every DTO at once. Exactly one of items/openCursor is set.
 //
-// openCursor is deferred rather than opened here: it must run after the ServerId lookup, which
-// writes to the DB on first use and would deadlock against an open reader, but before the first
-// response byte, so a failed open is still a clean error rather than a truncated 200.
+// openCursor is deferred: it must run after the ServerId lookup, which needs a pooled connection of its
+// own and could wait forever for the one the cursor holds, but before the first response byte, so a
+// failed open is still a clean error rather than a truncated 200.
 type itemsResult struct {
 	items      []dto.BaseItemDto
 	openCursor func() (iter.Seq2[dto.BaseItemDto, error], error)
@@ -930,8 +930,8 @@ func (api *Router) listGenres(ctx context.Context, opts model.QueryOptions) (ite
 	return materialized(result(paginate(items, opts.Offset, opts.Max), len(items), opts.Offset)), nil
 }
 
-// listPlaylists lists playlists visible to the current user. Visibility (public or owned) is
-// enforced by playlistRepository, not scopeIDs.
+// listPlaylists lists playlists visible to the current user. Visibility (public or owned, or any for an
+// admin) is enforced by playlistRepository, not scopeIDs.
 func (api *Router) listPlaylists(ctx context.Context, opts model.QueryOptions, q itemsQuery) (itemsResult, error) {
 	if preds := q.filters.predicates(); len(preds) > 0 {
 		opts.Filters = sqlb.And(preds)
@@ -946,7 +946,7 @@ func (api *Router) listPlaylists(ctx context.Context, opts model.QueryOptions, q
 }
 
 // resolveItemByID resolves a decoded navidrome id to its BaseItemDto, trying library view, album,
-// artist, song, playlist and genre in turn. Albums and songs report not-found when the user lacks access
+// artist, song, radio station, playlist and genre in turn. Albums and songs report not-found when the user lacks access
 // to their library, so an id can't probe content outside the user's libraries.
 func (api *Router) resolveItemByID(ctx context.Context, id string, fields dto.Fields) (dto.BaseItemDto, bool) {
 	// The synthetic playlists folder must resolve by the id we advertised, not 404.

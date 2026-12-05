@@ -440,8 +440,8 @@ var _ = Describe("Worker", func() {
 			Expect(ia.Hash).To(Equal("cafebabe"), "recording the failure must not disturb the served art")
 		})
 
-		// Only a view enqueues a media file, and an absent row is exactly what stops a view from
-		// doing so: a transient read error would look permanent.
+		// Only a view or a refresh enqueues a media file, and an absent row is exactly what stops a view
+		// from doing so: a transient read error would look permanent.
 		It("does not settle absent on exhaustion for a media file", func() {
 			conf.Update(func(c *conf.Options) { c.EnableMediaFileCoverArt = true })
 			persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "mfX", Path: fixtureAlbumDir + "/gone.mp3", HasCoverArt: true})
@@ -766,7 +766,7 @@ var _ = Describe("Worker", func() {
 			persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artists...)
 			imageAgents(&fakeImageAgent{name: "slowAgent", block: block})
 
-			// Artists first, exactly as Backfill orders them.
+			// Artists first, so a shared pool would pick them before the album.
 			for _, a := range artists {
 				Expect(ds.ArtworkQueue().Enqueue(ctx, model.ArtworkQueueItem{
 					ItemKind: "ar", ItemID: a.ID, Priority: model.ArtworkPriorityBackfill,

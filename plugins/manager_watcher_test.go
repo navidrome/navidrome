@@ -23,7 +23,7 @@ var _ = Describe("Plugin Watcher", func() {
 		BeforeAll(func() {
 			ctx = adminContext(GinkgoT().Context())
 
-			// Create manager for watcher lifecycle tests (no plugin preloaded - tests copy plugin as needed)
+			// Create manager for watcher lifecycle tests (tests copy the plugin as needed)
 			manager, tmpDir = createTestManager(nil)
 
 			// Remove the auto-loaded plugin so tests can control loading

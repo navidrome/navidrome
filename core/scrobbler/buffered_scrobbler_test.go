@@ -80,10 +80,9 @@ var _ = Describe("BufferedScrobbler", func() {
 	})
 
 	It("stops the background goroutine when Stop is called", func() {
-		// Replace the real run method with one that signals when it exits
+		// The constructor's own goroutine cannot signal its exit, so run the loop again in one that can.
 		done := make(chan struct{})
 
-		// Start our instrumented run function that will signal when it exits
 		go func() {
 			defer close(done)
 			bs.run(bs.ctx)

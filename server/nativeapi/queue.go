@@ -32,8 +32,7 @@ func validateCurrentIndex(w http.ResponseWriter, current int, itemsLength int) b
 	return true
 }
 
-// retrieveQueue retrieves a user's play queue with proper error handling.
-// Returns the queue (nil if not found) and false if an error occurred and response was sent.
+// retrieveQueue returns an empty queue if none is stored, and false if an error response was already sent.
 func retrieveQueue(ctx context.Context, w http.ResponseWriter, userID string, retrieve func(context.Context, string) (*model.PlayQueue, error), ignore ...error) (*model.PlayQueue, bool) {
 	existing, err := retrieve(ctx, userID)
 	if err != nil && !errors.Is(err, model.ErrNotFound) && !slices.ContainsFunc(ignore, func(e error) bool { return errors.Is(err, e) }) {

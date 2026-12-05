@@ -140,7 +140,6 @@ var _ = Describe("Song Endpoints", func() {
 		token, err := auth.CreateToken(&testUser)
 		Expect(err).ToNot(HaveOccurred())
 
-		// Add JWT token to Authorization header
 		req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
 
 		return req
@@ -243,7 +242,6 @@ var _ = Describe("Song Endpoints", func() {
 				req := createAuthenticatedRequest("POST", "/song", body)
 				router.ServeHTTP(w, req)
 
-				// Should return 405 Method Not Allowed or 404 Not Found
 				Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
 			})
 		})
@@ -262,7 +260,6 @@ var _ = Describe("Song Endpoints", func() {
 				req := createAuthenticatedRequest("PUT", "/song/song-1", body)
 				router.ServeHTTP(w, req)
 
-				// Should return 405 Method Not Allowed or 404 Not Found
 				Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
 			})
 		})
@@ -272,7 +269,6 @@ var _ = Describe("Song Endpoints", func() {
 				req := createAuthenticatedRequest("DELETE", "/song/song-1", nil)
 				router.ServeHTTP(w, req)
 
-				// Should return 405 Method Not Allowed or 404 Not Found
 				Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
 			})
 		})

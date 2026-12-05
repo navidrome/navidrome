@@ -125,7 +125,7 @@ var _ = Describe("Decider", func() {
 			})
 
 			It("accepts WAV source against a wav codec profile (pcm->wav bridge)", func() {
-				// ffprobe normalizes PCM variants (pcm_s16le etc) to codec "pcm", but
+				// normalizeProbeCodec maps PCM variants (pcm_s16le etc) to codec "pcm", but
 				// browsers advertise WAV support as audioCodecs:["wav"] via audio/wav MIME.
 				mf := withProbe(&model.MediaFile{ID: "1", Suffix: "wav", Codec: "pcm", BitRate: 1411, Channels: 2})
 				ci := &ClientInfo{
@@ -506,7 +506,7 @@ var _ = Describe("Decider", func() {
 						},
 					},
 				}
-				// Source profile is empty (not yet populated from scanner), so Equals("LC") fails
+				// withProbe sets no audio profile, so Equals("LC") fails
 				decision, err := svc.MakeDecision(ctx, mf, ci, TranscodeOptions{})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(decision.CanDirectPlay).To(BeFalse())

@@ -312,7 +312,6 @@ describe('LibrarySelector', () => {
           selectedLibraries: [],
         })
 
-        // Clear the dispatch mock after initial mount (it sets user libraries)
         mockDispatch.mockClear()
 
         const chipButton = screen.getByRole('button')
@@ -337,7 +336,6 @@ describe('LibrarySelector', () => {
           selectedLibraries: ['1', '2', '3'],
         })
 
-        // Clear the dispatch mock after initial mount (it sets user libraries)
         mockDispatch.mockClear()
 
         const chipButton = screen.getByRole('button')
@@ -361,7 +359,6 @@ describe('LibrarySelector', () => {
           selectedLibraries: ['1'],
         })
 
-        // Clear the dispatch mock after initial mount (it sets user libraries)
         mockDispatch.mockClear()
 
         const chipButton = screen.getByRole('button')
@@ -401,7 +398,6 @@ describe('LibrarySelector', () => {
         const user = userEvent.setup()
         renderLibrarySelector()
 
-        // Clear the dispatch mock after initial mount (it sets user libraries)
         mockDispatch.mockClear()
 
         const chipButton = screen.getByRole('button')
@@ -425,7 +421,6 @@ describe('LibrarySelector', () => {
           selectedLibraries: ['1', '2'],
         })
 
-        // Clear the dispatch mock after initial mount (it sets user libraries)
         mockDispatch.mockClear()
 
         const chipButton = screen.getByRole('button')

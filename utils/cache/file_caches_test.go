@@ -197,8 +197,6 @@ var _ = Describe("File Caches", func() {
 					s, err := fc.Get(ctx, &testArg{"test"})
 					Expect(err).ToNot(HaveOccurred())
 					_, _ = io.Copy(io.Discard, s)
-					// TODO How to make the fscache reader return the underlying reader error?
-					//Expect(err).To(MatchError("read failure"))
 
 					// Data should not be cached (or eventually be removed from cache)
 					Eventually(func() bool {
@@ -214,7 +212,7 @@ var _ = Describe("File Caches", func() {
 
 		Context("crash leftover (issue #5636)", func() {
 			It("does not serve a partial file left on disk as a complete HIT", func() {
-				// First init: empties + writes the migration sentinel.
+				// First init: writes the migration sentinel.
 				fc1 := callNewFileCache("test", "10MB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
 					return strings.NewReader("UNUSED"), nil
 				})
@@ -263,8 +261,7 @@ var _ = Describe("File Caches", func() {
 			})
 
 			It("gets a writer that can report failures to readers", func() {
-				// Guards the fork adoption: if the fscache replace directive is ever lost,
-				// this fails in CI instead of silently reviving the truncation bug.
+				// Without CloseWithError on the fscache writer, a failed write reaches readers as a clean, truncated EOF.
 				fc := callNewFileCache("test", "10MB", "test", 0, nil)
 				_, w, err := fc.cache.Get("capability")
 				Expect(err).ToNot(HaveOccurred())

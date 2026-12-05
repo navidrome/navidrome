@@ -1,6 +1,5 @@
-// These defaults are only used in development mode. When bundled in the app,
-// the __APP_CONFIG__ object is dynamically filled by the ServeIndex function,
-// in the /server/app/serve_index.go
+// The server overrides these through __APP_CONFIG__ (see server/serve_index.go).
+// Keys that it does not send, like publicBaseUrl, keep the value below.
 const defaultConfig = {
   version: 'dev',
   firstTime: false,

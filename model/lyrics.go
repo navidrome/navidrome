@@ -78,8 +78,8 @@ func (ll LyricList) MarshalJSON() ([]byte, error) {
 
 // Main returns the main-kind lyric, falling back to the first entry so untyped
 // lyrics still resolve. The bool is false only when the list is empty. It is
-// used to surface a single lyric through the plain-text legacy getLyrics
-// endpoint, which has no notion of translation/pronunciation tracks.
+// for APIs that can return only one lyric, with no notion of
+// translation/pronunciation tracks.
 func (ll LyricList) Main() (Lyrics, bool) {
 	if len(ll) == 0 {
 		return Lyrics{}, false

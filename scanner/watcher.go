@@ -336,9 +336,8 @@ func isIgnoredPath(_ context.Context, _ fs.FS, path string) bool {
 	case name == ".DS_Store":
 		return true
 	}
-	// As it can be a deletion and not a change, we cannot reliably know if the
-	// path is a file or directory. But at this point, we can assume it's a
-	// directory. If it's a file, it would be ignored anyway.
+	// A deleted path can be a file or a directory, so it is checked as a directory. Files that are
+	// not media, like lyrics, then trigger a scan too.
 	return isIgnoredEntry(name, true)
 }
 

@@ -17,8 +17,7 @@ func TestChrono(t *testing.T) {
 }
 
 // Note: These tests use longer sleep durations and generous tolerances to avoid flakiness
-// due to system scheduling delays. For a more elegant approach in the future, consider
-// using Go 1.24's experimental testing/synctest package with GOEXPERIMENT=synctest.
+// due to system scheduling delays.
 
 var _ = Describe("Meter", func() {
 	var meter *Meter

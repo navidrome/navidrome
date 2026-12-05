@@ -631,9 +631,7 @@ var _ = Describe("ffmpeg", func() {
 				ctx, cancel := context.WithTimeout(GinkgoT().Context(), 5*time.Second)
 				defer cancel()
 
-				// Use a command that generates audio indefinitely
-				// -f lavfi uses FFmpeg's built-in audio source
-				// -t 0 means no time limit (runs forever)
+				// duration=0 makes the lavfi sine source endless.
 				command := "ffmpeg -f lavfi -i sine=frequency=1000:duration=0 -f mp3 -"
 
 				// The input file is not used here, but we need to provide a valid path to the Transcode function
@@ -693,8 +691,7 @@ var _ = Describe("ffmpeg", func() {
 			})
 
 			It("patches the duration net of the requested offset", func() {
-				// The command has no %t, so ffmpeg still emits the whole fixture.
-				// What is under test is the header arithmetic, not the audio.
+				// Without %t, -ss is added and seeks past the 1s fixture, so only the header arithmetic is under test.
 				stream, err := ff.Transcode(GinkgoT().Context(), TranscodeOptions{
 					Command:  "ffmpeg -i %s -map 0:a:0 -v 0 -c:a flac -f flac -",
 					Format:   "flac",

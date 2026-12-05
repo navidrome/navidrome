@@ -702,11 +702,11 @@ func (m *mockTranscodeDecision) ResolveRequestFromToken(_ context.Context, _ str
 	return req, nil
 }
 
-// fakeMediaStreamer captures the StreamRequest. Without newStream it returns a sentinel error,
-// allowing tests to verify parameter passing without constructing a real Stream. With newStream
-// it hands the handler a real Stream, so tests can check what Serve writes.
 var errStreamCaptured = errors.New("stream request captured")
 
+// fakeMediaStreamer captures the stream.Request. Without newStream it returns errStreamCaptured,
+// allowing tests to verify parameter passing without constructing a real Stream. With newStream
+// it hands the handler a real Stream, so tests can check what Serve writes.
 type fakeMediaStreamer struct {
 	captured  *stream.Request
 	newStream func(*model.MediaFile) *stream.Stream

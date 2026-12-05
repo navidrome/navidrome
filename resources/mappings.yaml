@@ -19,7 +19,7 @@
 # versions are available (ARTISTS and ALBUMARTISTS)
 artists:
   split: [" / ", " feat. ", " feat ", " ft. ", " ft ", "; "]
-# Applies to all remaining single-valued role tags (composer, lyricist, arranger...)
+# Applies to all remaining role tags (composer, lyricist, arranger...)
 roles:
   split: ["/", ";"]
 

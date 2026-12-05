@@ -57,8 +57,8 @@ func AlbumsByArtistIDs(artistIds ...string) Options {
 	})
 }
 
-// AlbumsByContributingArtistIDs matches albums where any of the artists performs on a track but none is
-// the album artist: Jellyfin's "Featured On", the complement of AlbumsByArtistIDs.
+// AlbumsByContributingArtistIDs matches albums where any of the artists performs on a track but none is the
+// album artist: Jellyfin's "Featured On". It overlaps AlbumsByArtistIDs when Subsonic.ArtistParticipations is on.
 func AlbumsByContributingArtistIDs(artistIds ...string) Options {
 	return addDefaultFilters(Options{
 		Sort: "max_year",

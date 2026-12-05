@@ -56,7 +56,7 @@ func (pd *Queue) IsEmpty() bool {
 	return len(pd.Items) < 1
 }
 
-// Set is similar to a clear followed by an add, but will not change the currently playing track.
+// Set replaces the items and leaves no current track (Index -1), unlike Add on an empty queue.
 func (pd *Queue) Set(items model.MediaFiles) {
 	pd.Clear()
 	pd.Items = append(pd.Items, items...)

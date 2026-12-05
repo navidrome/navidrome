@@ -50,7 +50,7 @@ type Capability struct {
 	Consts        []ConstGroup  // Const groups used by this capability
 	SourceFile    string        // Base name of source file without extension (e.g., "websocket_callback")
 	SharedAliases []SharedAlias // Aliases to types in the shared `types` package
-	SharedTypes   []StructDef   // Resolved shapes of every used shared type, keyed by canonical name (for schema inlining, alias or not)
+	SharedTypes   []StructDef   // Resolved shapes of every used shared type, sorted by canonical name (for schema inlining, alias or not)
 }
 
 // TypeAlias represents a type declaration (e.g. type ScrobblerErrorType string)
@@ -219,7 +219,7 @@ func (e Export) ImplVarName() string {
 }
 
 // ExportFuncName returns the unexported WASM export function name.
-// For "nd_get_artist_biography", returns "_ndGetArtistBiography".
+// For "nd_get_artist_biography", returns "_NdGetArtistBiography".
 func (e Export) ExportFuncName() string {
 	// Convert snake_case to PascalCase
 	parts := strings.Split(e.ExportName, "_")
@@ -261,7 +261,7 @@ type StructDef struct {
 type FieldDef struct {
 	Name      string // Go field name (e.g., "TotalSongs")
 	Type      string // Go type (e.g., "int32", "*string", "[]User")
-	JSONTag   string // JSON tag value (e.g., "totalSongs,omitempty")
+	JSONTag   string // JSON field name (e.g., "totalSongs")
 	OmitEmpty bool   // Whether the field has omitempty tag
 	Doc       string // Field documentation
 }

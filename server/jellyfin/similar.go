@@ -88,7 +88,7 @@ func (api *Router) getSimilarItems(w http.ResponseWriter, r *http.Request) {
 			return api.similarArtists(ctx, id, limit)
 		case *model.Album:
 			return api.similarAlbums(ctx, id, limit)
-		default: // *model.MediaFile
+		default: // *model.MediaFile, *model.Playlist or *model.Radio
 			return api.similarSongs(ctx, id, limit)
 		}
 	}))
@@ -152,7 +152,7 @@ func (api *Router) instantMix(w http.ResponseWriter, r *http.Request, id string)
 		return api.similarSongs(ctx, id, limit)
 	})
 	if !isSong {
-		// Container seeds: the provider's similar songs already blend the seed's own tracks.
+		// Only a track seed has to lead its own mix.
 		api.ok(w, r, tail)
 		return
 	}

@@ -63,7 +63,7 @@ type Album struct {
 
 	Genre        string       `db:"genre" json:"genre" hash:"ignore"`               // Easy access to the most common genre
 	Genres       Genres       `db:",readonly" json:"genres" hash:"ignore"`          // Easy access to all genres for this album
-	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // All imported tags for this album
+	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // Only the tags in AlbumLevelTags
 	Participants Participants `db:"participants" json:"participants" hash:"ignore"` // All artists that participated in this album
 
 	Missing    bool      `db:"missing" json:"missing"`                             // If all file of the album ar missing
@@ -106,7 +106,7 @@ func (a Album) Equals(other Album) bool {
 	return hash1 == hash2
 }
 
-// AlbumLevelTags contains all Tags marked as `album: true` in the mappings.yml file. They are not
+// AlbumLevelTags contains all Tags marked as `album: true` in the mappings.yaml file. They are not
 // "first-class citizens" in the Album struct, but are still stored in the album table, in the `tags` column.
 var AlbumLevelTags = sync.OnceValue(func() map[TagName]struct{} {
 	tags := make(map[TagName]struct{})
@@ -158,7 +158,7 @@ type AlbumRepository interface {
 	GetCursor(ctx context.Context, options ...QueryOptions) (AlbumCursor, error)
 	GetYears(ctx context.Context, libraryIDs ...int) ([]int, error)
 
-	// The following methods are used exclusively by the scanner:
+	// The following methods are used by the scanner and core.Maintenance:
 	Touch(ctx context.Context, ids ...string) error
 	TouchByMissingFolder(ctx context.Context) (int64, error)
 	GetTouchedAlbums(ctx context.Context, libID int) (AlbumCursor, error)

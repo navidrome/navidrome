@@ -231,7 +231,7 @@ var _ = Describe("TaskQueueService", func() {
 
 	Describe("GetTaskStatus", func() {
 		BeforeEach(func() {
-			// Use a callback that blocks until context is cancelled so tasks stay pending
+			// Use a callback that blocks until context is cancelled so tasks never complete
 			service.invokeCallbackFn = func(ctx context.Context, _, _ string, _ []byte, _ int32) (string, error) {
 				<-ctx.Done()
 				return "", ctx.Err()
@@ -624,7 +624,7 @@ var _ = Describe("TaskQueueService", func() {
 
 			err := service.CreateQueue(ctx, "backoff-overflow", host.QueueConfig{
 				MaxRetries: 3,
-				BackoffMs:  1_000_000_000, // Very large backoff to trigger overflow on exponentiation
+				BackoffMs:  1_000_000_000, // Above maxBackoffMs, so the first retry is already capped
 			})
 			Expect(err).ToNot(HaveOccurred())
 
@@ -636,7 +636,7 @@ var _ = Describe("TaskQueueService", func() {
 				return callCount.Load()
 			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(BeNumerically(">=", int32(1)))
 
-			// Check next_run_at is positive and reasonable (capped at maxRetentionMs from now)
+			// Check next_run_at is positive and reasonable (capped at maxBackoffMs from now)
 			var nextRunAt int64
 			err = service.db.QueryRowContext(ctx, `SELECT next_run_at FROM tasks WHERE id = ?`, taskID).Scan(&nextRunAt)
 			Expect(err).ToNot(HaveOccurred())
@@ -678,7 +678,6 @@ var _ = Describe("TaskQueueService", func() {
 				return len(dispatchTimes)
 			}).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal(5))
 
-			// Sort dispatch times and verify gaps
 			mu.Lock()
 			sort.Slice(dispatchTimes, func(i, j int) bool {
 				return dispatchTimes[i].Before(dispatchTimes[j])
@@ -719,7 +718,7 @@ var _ = Describe("TaskQueueService", func() {
 				return info.Status
 			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("running"))
 
-			// Close the service (simulates crash - tasks left in running state)
+			// Close puts the running task back to pending
 			service.Close()
 
 			// Create a new service pointing to the same DB
@@ -739,7 +738,7 @@ var _ = Describe("TaskQueueService", func() {
 			err = service.CreateQueue(ctx, "recovery-queue", host.QueueConfig{})
 			Expect(err).ToNot(HaveOccurred())
 
-			// The stale running task should now be reset to pending and eventually completed
+			// The new service should pick up the interrupted task and complete it
 			Eventually(func() string {
 				info, err := service.Get(ctx, taskID)
 				if err != nil || info == nil {

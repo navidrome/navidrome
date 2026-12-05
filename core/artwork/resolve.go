@@ -22,8 +22,8 @@ import (
 // resolution is one attempted acquisition outcome for an entity.
 type resolution struct {
 	reader     io.ReadCloser // nil when no source yielded an image
-	source     string        // model.ItemArtwork.Source value: "folder", "embedded", "external", "upload", "generated"
-	sourcePath string        // backing library/upload file (folder/upload: the image; embedded: the audio file); "" otherwise
+	source     string        // model.ItemArtwork.Source value: "folder", "embedded", "external" (m3u), "external:<agent>", "upload", "generated"
+	sourcePath string        // backing library/upload file (folder/upload: the image; embedded: the audio file), or the m3u image URL; "" otherwise
 	refMtime   int64         // sourcePath mtime (unix-nanoseconds) at resolution; 0 when no sourcePath
 	// a faulted external source, carrying the provider's requested delay when it named one.
 	// With no reader it forces failed (never absent); on a hit, serve this but retry later.
@@ -468,7 +468,7 @@ func (r *resolver) resolveMediaFile(ctx context.Context, id string) (resolution,
 }
 
 // resolveDisc walks conf.Server().DiscArtPriority. Disc artwork keeps no state row and is never
-// queued: the serving path reads it through on every request, so this only ever explains.
+// queued: the serving path has its own read-through, so this only ever explains.
 func (r *resolver) resolveDisc(ctx context.Context, id string) (resolution, error) {
 	dr, err := newDiscArtworkReader(ctx, r.ds, model.ArtworkID{Kind: model.KindDiscArtwork, ID: id})
 	if err != nil {

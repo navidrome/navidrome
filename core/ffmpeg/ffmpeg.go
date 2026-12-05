@@ -188,8 +188,7 @@ func (e *ProbeError) Error() string {
 	return fmt.Sprintf("probe failed on %q: %s", e.Path, probeDetail(e.err))
 }
 
-// Unwrap exposes the underlying cause so callers can test it with errors.Is
-// (e.g. fs.ErrNotExist to detect a missing file).
+// Unwrap exposes the underlying cause to errors.Is. Use NotFound, not fs.ErrNotExist, to detect a missing file.
 func (e *ProbeError) Unwrap() error { return e.err }
 
 // SafeReason returns the path-free reason, safe to send to clients.

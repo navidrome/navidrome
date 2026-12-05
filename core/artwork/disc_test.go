@@ -53,7 +53,6 @@ var _ = Describe("Disc Artwork Reader", func() {
 			// HasPrefix guard: filename doesn't share the pattern's literal prefix
 			Entry("cover.jpg with disc*.* (no prefix match)", "disc*.*", "cover.jpg", 0, false),
 
-			// Pattern with no wildcard before dot
 			Entry("front1.jpg with front*.*", "front*.*", "front1.jpg", 1, true),
 
 			// '?' single-char wildcard

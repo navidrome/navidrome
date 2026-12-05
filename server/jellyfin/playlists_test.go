@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/db"
@@ -675,7 +674,7 @@ var _ = Describe("Playlists", func() {
 
 	Describe("getPlaylistUsers", func() {
 		It("returns the current user with CanEdit true for an editable playlist", func() {
-			fp.getByIDPls = &model.Playlist{ID: testID("pl1")}
+			fp.getByIDPls = &model.Playlist{ID: testID("pl1"), OwnerID: testID("u1")}
 			w := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Playlists/"+testID("pl1")+"/Users", nil).WithContext(request.WithUser(ctx, model.User{ID: testID("u1"), UserName: "alice"}))
 			r = withChiURLParam(r, "playlistId", dto.EncodeID(testID("pl1")))
@@ -687,7 +686,7 @@ var _ = Describe("Playlists", func() {
 		})
 
 		It("reports CanEdit false for a synced playlist", func() {
-			fp.getByIDPls = &model.Playlist{ID: testID("pl1"), Sync: true}
+			fp.getByIDPls = &model.Playlist{ID: testID("pl1"), OwnerID: testID("u1"), Sync: true}
 			w := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Playlists/"+testID("pl1")+"/Users", nil).WithContext(request.WithUser(ctx, model.User{ID: testID("u1"), UserName: "alice"}))
 			r = withChiURLParam(r, "playlistId", dto.EncodeID(testID("pl1")))
@@ -712,25 +711,23 @@ var _ = Describe("Playlists", func() {
 		requestUser := func() *httptest.ResponseRecorder {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Playlists/"+testID("pl1")+"/Users/"+testID("u1"), nil)
-			rctx := chi.NewRouteContext()
-			rctx.URLParams.Add("playlistId", dto.EncodeID(testID("pl1")))
-			rctx.URLParams.Add("userId", testID("u1"))
-			r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, rctx))
+			r = r.WithContext(request.WithUser(ctx, model.User{ID: testID("u1")}))
+			r = withChiURLParam(r, "playlistId", dto.EncodeID(testID("pl1")), "userId", testID("u1"))
 			api.getPlaylistUser(w, r)
 			return w
 		}
 
 		It("returns CanEdit true for an editable playlist", func() {
-			fp.getByIDPls = &model.Playlist{ID: testID("pl1")}
+			fp.getByIDPls = &model.Playlist{ID: testID("pl1"), OwnerID: testID("u1")}
 			w := requestUser()
 			Expect(w.Code).To(Equal(http.StatusOK))
 			var res dto.PlaylistUserPermissions
 			Expect(json.Unmarshal(w.Body.Bytes(), &res)).To(Succeed())
-			Expect(res).To(Equal(dto.PlaylistUserPermissions{UserId: testID("u1"), CanEdit: true}))
+			Expect(res).To(Equal(dto.PlaylistUserPermissions{UserId: dto.EncodeID(testID("u1")), CanEdit: true}))
 		})
 
 		It("reports CanEdit false for a synced playlist", func() {
-			fp.getByIDPls = &model.Playlist{ID: testID("pl1"), Sync: true}
+			fp.getByIDPls = &model.Playlist{ID: testID("pl1"), OwnerID: testID("u1"), Sync: true}
 			w := requestUser()
 			Expect(w.Code).To(Equal(http.StatusOK))
 			var res dto.PlaylistUserPermissions

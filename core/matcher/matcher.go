@@ -350,7 +350,7 @@ func (m *Matcher) matchByTitle(ctx context.Context, songs []agents.Song, result 
 }
 
 // groupQueries builds one normalized title query per still-unmatched song, carrying its full
-// artist set. An artist is usable if it carries a Navidrome ID or a non-empty sanitized name;
+// artist set. An artist is usable if it carries a Navidrome ID, an MBID or a non-empty sanitized name;
 // songs with no usable artist are skipped (the title phase needs at least one to scope the query).
 func groupQueries(songs []agents.Song, result map[int]model.MediaFile) []indexedQuery {
 	var queries []indexedQuery
@@ -531,12 +531,10 @@ func (r resolvedArtists) bucketTracks(tracks []model.MediaFile) map[int][]scored
 }
 
 // fetchTracksCreditedTo fetches every non-missing track credited to any of the given artists as
-// the main artist (role='artist', not albumartist — that avoids tribute/compilation false
+// the main artist (role='artist', not albumartist: that avoids tribute/compilation false
 // positives). The non-correlated id IN (subquery) materializes the matching ids once from the
 // media_file_artists(artist_id) covering index, far cheaper than a correlated EXISTS that re-runs
-// per row. That form isn't expressible via the repository's role filters, so the raw sqlb.Expr
-// keeps the media_file_artists schema knowledge here; a dedicated repository method would be the
-// cleaner home if this is reused.
+// per row.
 func (m *Matcher) fetchTracksCreditedTo(ctx context.Context, artistIDs []string) (model.MediaFiles, error) {
 	if len(artistIDs) == 0 {
 		return nil, nil

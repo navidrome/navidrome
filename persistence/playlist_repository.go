@@ -161,7 +161,7 @@ func (r *playlistRepository) Put(ctx context.Context, p *model.Playlist, cols ..
 	if len(pls.Tracks) > 0 {
 		return r.updateTracks(ctx, id, p.MediaFiles())
 	}
-	pls.ID = id // r.put assigns the generated id to p, not to this copy
+	pls.ID = id // pls was copied from p before the id was generated
 	if isNew {
 		// Even a trackless new playlist has art to find (an imported m3u can carry an
 		// ExternalImageURL); an update landing here changed only metadata, so leave its cover be.

@@ -184,7 +184,7 @@ var _ = Describe("Generator", func() {
 		})
 
 		It("should use single PTR for mixed simple and complex params", func() {
-			// When any param needs JSON, all are bundled into one request struct
+			// All params are bundled into one JSON request struct, whatever their types
 			svc := Service{
 				Name:       "Test",
 				Permission: "test",
@@ -194,10 +194,10 @@ var _ = Describe("Generator", func() {
 						Name:     "MixedParam",
 						HasError: true,
 						Params: []Param{
-							NewParam("id", "string"),     // simple (PTR for string)
-							NewParam("tags", "[]string"), // complex - needs JSON
+							NewParam("id", "string"),
+							NewParam("tags", "[]string"),
 						},
-						Returns: []Param{NewParam("count", "int32")}, // simple
+						Returns: []Param{NewParam("count", "int32")},
 					},
 				},
 			}
@@ -209,7 +209,6 @@ var _ = Describe("Generator", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			codeStr := string(code)
-			// Request type IS needed because of complex param
 			Expect(codeStr).To(ContainSubstring("type TestMixedParamRequest struct"))
 			// When using request type, only ONE PTR for input (the JSON request)
 			Expect(codeStr).To(MatchRegexp(`\[\]extism\.ValueType\{extism\.ValueTypePTR\},\s*\[\]extism\.ValueType\{extism\.ValueTypePTR\}`))
@@ -1398,7 +1397,6 @@ var _ = Describe("Rust Generation", func() {
 			codeStr := string(code)
 
 			// Check that primitive output types are not prefixed with $crate::
-			// The template should use isPrimitiveRust to determine this
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<bool>>"))
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<String>>"))
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<i32>>"))

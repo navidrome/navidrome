@@ -437,7 +437,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 		It("matches tracks with combined album and artist criteria", func() {
 			// albumLoved=true → songs from album 103 (1003, 1004, 1005, 1006)
-			// artistLoved=true → songs with artist 3 (1001, 1002)
+			// artistLoved=true → songs with artist 3 (1001, 1002, 3002)
 			// Using Any: union of both sets
 			rules := &criteria.Criteria{
 				Expression: criteria.Any{
@@ -681,7 +681,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		It("matches tracks with a tag value using 'contains' with empty string (issue #4728 workaround)", func() {
 			By("creating a smart playlist that checks if grouping tag has any value")
 			// This is the workaround for issue #4728: using 'contains' with empty string
-			// generates SQL: value LIKE '%%' which matches any non-empty string
+			// generates SQL: value LIKE '%%' which matches any value the tag has
 			rules := &criteria.Criteria{
 				Expression: criteria.All{
 					criteria.Contains{"grouping": ""},

@@ -5,9 +5,8 @@ package capabilities
 // such as establishing connections, starting background processes, or
 // validating configuration.
 //
-// The OnInit function is called once when the plugin is loaded, and is NOT
-// called when the plugin is hot-reloaded. Plugins should not assume this
-// function will be called on every startup.
+// The OnInit function is called every time the plugin is loaded: when Navidrome
+// starts, when the plugin is enabled, and when it is reloaded after a settings change.
 //
 //nd:capability name=lifecycle
 type Lifecycle interface {

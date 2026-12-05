@@ -599,7 +599,7 @@ var _ = Describe("Scanner", func() {
 				Expect(runScanner(ctx, false)).To(Succeed())
 
 				conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = mode })
-				// Repositories read the sort mode when the store is created
+				// A repository reads the sort mode once, on its first use, so this needs a new store
 				albums, err := persistence.New(db.Db()).Album().GetAll(ctx, model.QueryOptions{Sort: "recently_added", Order: "desc"})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(slice.Map(albums, func(a model.Album) string { return a.Name })).To(Equal(expected))

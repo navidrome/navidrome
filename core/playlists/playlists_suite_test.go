@@ -85,7 +85,7 @@ func trackIDs(pls *model.Playlist) []string {
 	return ids
 }
 
-// backdate sets a playlist's updated_at, which every Put overwrites, so a spec can tell whether it was written again.
+// backdate sets a playlist's updated_at, which every full Put overwrites, so a spec can tell whether it was written again.
 func backdate(id string, t time.Time) {
 	GinkgoHelper()
 	_, err := db.Db().ExecContext(GinkgoT().Context(), "UPDATE playlist SET updated_at = ? WHERE id = ?", t, id)

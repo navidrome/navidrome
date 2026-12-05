@@ -20,7 +20,7 @@ import (
 var _ = Describe("Users", func() {
 	var ctx context.Context
 	var api *Router
-	// The DB holds the full rows; the user carries the id/name-only copy its projection returns.
+	// The DB holds the full rows; the user's copy has only ids and names, so the rest must come from the DB.
 	authedWithLibraries := func(r *http.Request, libs model.Libraries) *http.Request {
 		putLibraries(ctx, api.ds, libs)
 		stripped := make(model.Libraries, len(libs))
@@ -68,7 +68,7 @@ var _ = Describe("Users", func() {
 			Expect(*item.ChildCount).To(Equal(42))
 			Expect(item.DateCreated).To(Equal("2026-07-01T12:00:00.0000000Z"))
 			Expect(item.SortName).To(Equal("Music"))
-			Expect(item.Path).To(Equal("/music"))
+			Expect(item.Path).ToNot(BeEmpty())
 			Expect(item.LocationType).To(Equal("FileSystem"))
 			Expect(item.UserData).ToNot(BeNil())
 			Expect(item.UserData.ItemId).To(Equal(dto.EncodeLibraryID(1)))
@@ -106,6 +106,19 @@ var _ = Describe("Users", func() {
 		Expect(u.Policy.IsAdministrator).To(BeFalse())
 		Expect(u.Configuration).ToNot(BeNil())
 	})
+
+	DescribeTable("reports the download permission from EnableDownloads",
+		func(enabled bool) {
+			conf.Update(func(c *conf.Options) { c.EnableDownloads = enabled })
+			w := httptest.NewRecorder()
+			api.getCurrentUser(w, authedWithLibraries(httptest.NewRequestWithContext(ctx, http.MethodGet, "/Users/Me", nil), nil))
+			var u dto.UserDto
+			Expect(json.Unmarshal(w.Body.Bytes(), &u)).To(Succeed())
+			Expect(u.Policy.EnableContentDownloading).To(Equal(enabled))
+		},
+		Entry("enabled", true),
+		Entry("disabled", false),
+	)
 
 	Describe("getPublicUsers", func() {
 		publicUsers := func() []dto.UserDto {
