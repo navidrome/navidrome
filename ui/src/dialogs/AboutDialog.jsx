@@ -438,7 +438,7 @@ const AboutDialog = ({ open, onClose }) => {
     'insights',
     'insights_status',
   )
-  const [serverVersion, setServerVersion] = useState('')
+  const [serverVersion, setServerVersion] = useState(config.version)
   const showConfigTab = permissions === 'admin' && config.devUIShowConfig
   const [tab, setTab] = useState(0)
   const { data: configData } = useGetOne('config', 'config', {
