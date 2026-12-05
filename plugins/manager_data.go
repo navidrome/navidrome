@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,10 +22,19 @@ func pluginDataDir(id string) string {
 	return filepath.Join(conf.Server().DataFolder.String(), "plugins", id)
 }
 
-// hasPluginData reports whether the plugin's data folder exists and is not empty.
+// hasPluginData reports whether the plugin may have data. A folder that can't be read counts as data,
+// because syncPlugins does not check again until the package changes.
 func hasPluginData(id string) bool {
-	entries, err := os.ReadDir(pluginDataDir(id))
-	return err == nil && len(entries) > 0
+	dir := pluginDataDir(id)
+	info, err := os.Stat(dir)
+	if err != nil {
+		return !errors.Is(err, fs.ErrNotExist)
+	}
+	if !info.IsDir() {
+		return false
+	}
+	entries, err := os.ReadDir(dir)
+	return err != nil || len(entries) > 0
 }
 
 func removePluginData(id string) error {

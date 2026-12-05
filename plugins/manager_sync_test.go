@@ -9,6 +9,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/scrobbler"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -159,6 +160,28 @@ var _ = Describe("leftover plugin data", func() {
 		install("My Plugin", "2.0.0")
 
 		Expect(leftoverData()).To(BeTrue())
+	})
+
+	It("flags a data folder that can't be read", func() {
+		tests.SkipOnWindows("uses Unix file permissions")
+		if os.Geteuid() == 0 {
+			Skip("root ignores file permissions")
+		}
+		dir := filepath.Dir(filepath.Dir(writePluginData("my-plugin")))
+		Expect(os.Chmod(dir, 0)).To(Succeed())
+		DeferCleanup(func() { _ = os.Chmod(dir, 0700) })
+
+		install("My Plugin", "1.0.0")
+
+		Expect(leftoverData()).To(BeTrue())
+	})
+
+	It("does not flag a file with the same name as the data folder", func() {
+		Expect(os.WriteFile(filepath.Join(folder, "my-plugin"), []byte("package"), 0600)).To(Succeed())
+
+		install("My Plugin", "1.0.0")
+
+		Expect(leftoverData()).To(BeFalse())
 	})
 
 	It("stays flagged when the plugin is upgraded before the admin decides", func() {
