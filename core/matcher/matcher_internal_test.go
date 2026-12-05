@@ -201,31 +201,40 @@ var _ = Describe("groupQueries", func() {
 	})
 })
 
-var _ = Describe("bucketTracks", func() {
-	It("scores tracks by how many of the query's artists they credit (overlap)", func() {
-		r := resolvedArtists{
-			byQuery: map[int]map[string]struct{}{
-				0: {"ar-1": {}, "ar-2": {}},
-			},
-			mbid: map[string]string{},
-		}
+var _ = Describe("libraryTrack", func() {
+	owned := map[string]struct{}{"ar-1": {}, "ar-2": {}}
+	mbids := map[string]string{"ar-1": "mbz-1", "ar-3": "mbz-3"}
+
+	It("counts how many of the query's artists a track credits (overlap)", func() {
 		trackA := model.MediaFile{ID: "a", Title: "A",
 			Participants: artistParticipants(
 				model.Artist{ID: "ar-1", OrderArtistName: "one"},
 				model.Artist{ID: "ar-2", OrderArtistName: "two"},
+				model.Artist{ID: "ar-1", OrderArtistName: "one"},
 			),
 		}
 		trackB := model.MediaFile{ID: "b", Title: "B",
 			Participants: artistParticipants(model.Artist{ID: "ar-1", OrderArtistName: "one"}),
 		}
-		byQuery := r.bucketTracks(model.MediaFiles{trackA, trackB})
-		Expect(byQuery[0]).To(HaveLen(2))
-		overlaps := map[string]int{}
-		for _, st := range byQuery[0] {
-			overlaps[st.mf.ID] = st.overlap
+		trackC := model.MediaFile{ID: "c", Title: "C",
+			Participants: artistParticipants(model.Artist{ID: "ar-3", OrderArtistName: "three"}),
 		}
-		Expect(overlaps["a"]).To(Equal(2))
-		Expect(overlaps["b"]).To(Equal(1))
+		tracks := newLibraryTracks(model.MediaFiles{trackA, trackB, trackC})
+		Expect(tracks[0].overlap(owned)).To(Equal(2))
+		Expect(tracks[1].overlap(owned)).To(Equal(1))
+		Expect(tracks[2].overlap(owned)).To(Equal(0))
+	})
+
+	It("shows a query only the IDs and MBIDs of its own credited artists", func() {
+		track := model.MediaFile{ID: "a", Title: "A",
+			Participants: artistParticipants(
+				model.Artist{ID: "ar-1", OrderArtistName: "one"},
+				model.Artist{ID: "ar-3", OrderArtistName: "three"},
+			),
+		}
+		st := newLibraryTracks(model.MediaFiles{track})[0].forQuery(owned, mbids)
+		Expect(st.artistIDs).To(Equal(map[string]struct{}{"ar-1": {}}))
+		Expect(st.artistMBIDs).To(Equal(map[string]struct{}{"mbz-1": {}}))
 	})
 })
 
