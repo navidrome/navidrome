@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
 	"time"
@@ -1150,6 +1151,21 @@ var _ = Describe("MediaRepository", func() {
 			Expect(results).To(BeEmpty())
 		})
 
+		DescribeTable("searches by the path index",
+			func(paths ...string) {
+				spy := &querySpy{DBTX: testDB()}
+				_, err := newSQLStore(spy).MediaFile().FindByPaths(request.WithUser(ctx, adminUser), paths)
+				Expect(err).ToNot(HaveOccurred())
+
+				plan, err := queryPlan(testDB(), spy.query, spy.args...)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(plan).To(HaveExactElements(ContainSubstring("SEARCH media_file USING INDEX media_file_path_nocase")))
+			},
+			Entry("plain path", "a.mp3"),
+			Entry("library-qualified path", "1:a.mp3"),
+			Entry("paths from several libraries", "1:a.mp3", "2:b.mp3"),
+		)
+
 		Context("when the user has restricted library access", func() {
 			var otherLib model.Library
 			var restrictedUser model.User
@@ -1408,3 +1424,14 @@ var _ = Describe("MediaRepository", func() {
 		})
 	})
 })
+
+type querySpy struct {
+	sqlb.DBTX
+	query string
+	args  []any
+}
+
+func (s *querySpy) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	s.query, s.args = query, args
+	return s.DBTX.QueryContext(ctx, query, args...)
+}
