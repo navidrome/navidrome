@@ -20,7 +20,7 @@ import (
 var _ = Describe("Users", func() {
 	var ctx context.Context
 	var api *Router
-	// The DB holds the full rows; the user carries the id/name-only copy its projection returns.
+	// The DB holds the full rows; the user's copy has only ids and names, so the rest must come from the DB.
 	authedWithLibraries := func(r *http.Request, libs model.Libraries) *http.Request {
 		putLibraries(ctx, api.ds, libs)
 		stripped := make(model.Libraries, len(libs))

@@ -118,7 +118,6 @@ var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
 		"library_id": libraryIdFilter,
 		"path":       startsWithFilter("media_file.path"),
 	}
-	// Add all album tags as filters
 	for tag := range model.TagMappings() {
 		if _, exists := filters[string(tag)]; !exists {
 			filters[string(tag)] = tagIDFilter(string(tag))
@@ -449,8 +448,8 @@ func (r *mediaFileRepository) MarkMissingByFolder(ctx context.Context, missing b
 }
 
 // GetMissingAndMatching returns all mediafiles that are missing and their potential matches (comparing PIDs)
-// that were added/updated after the last scan started. The result is ordered by PID.
-// It does not need to load bookmarks, annotations and participants, as they are not used by the scanner.
+// that were added after the last scan started. The result is ordered by PID.
+// It does not need to load bookmarks and annotations, as they are not used by the scanner.
 func (r *mediaFileRepository) GetMissingAndMatching(ctx context.Context, libId int) (model.MediaFileCursor, error) {
 	subQ := r.newSelect(ctx).Columns("pid").
 		Where(And{

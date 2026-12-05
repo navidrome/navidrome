@@ -142,8 +142,7 @@ func (pls Playlist) CoverArtID() ArtworkID {
 
 // UploadedImagePath returns the absolute filesystem path for a manually uploaded
 // playlist cover image. Returns empty string if no image has been uploaded.
-// This does NOT cover sidecar images or external URLs — those are resolved
-// by the artwork reader's fallback chain.
+// This does NOT cover sidecar images or external URLs: the artwork resolver handles those.
 func (pls Playlist) UploadedImagePath() string {
 	return UploadedImagePath(consts.EntityPlaylist, pls.UploadedImage)
 }

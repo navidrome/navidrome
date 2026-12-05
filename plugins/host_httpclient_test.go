@@ -138,7 +138,7 @@ var _ = Describe("httpServiceImpl", func() {
 		})
 
 		It("should allow requests to public hostnames", func() {
-			// This will fail at the network level (connection refused or DNS),
+			// This will fail at the network level (connection refused or timeout),
 			// but it should NOT fail with a "private/loopback" error
 			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",

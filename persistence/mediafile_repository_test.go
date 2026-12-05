@@ -179,7 +179,7 @@ var _ = Describe("MediaRepository", func() {
 	})
 
 	It("returns songs ordered by lyrics with a specific title/artist", func() {
-		// attempt to mimic filters.SongsByArtistTitleWithLyricsFirst, except we want all items
+		// attempt to mimic songsByArtistTitleWithLyricsFirst from core/lyrics, except we want all items
 		results, err := mr.GetAll(ctx, model.QueryOptions{
 			Sort:  "lyrics, updated_at",
 			Order: "desc",

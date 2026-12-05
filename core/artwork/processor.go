@@ -52,7 +52,7 @@ func (o outcome) String() string {
 	}
 }
 
-// thumbnailSize is the max dimension fed to both hash encoders; thumbhash rejects anything larger.
+// thumbnailSize is the max dimension fed to both hash encoders; thumbhash would downscale anything larger again.
 const thumbnailSize = 100
 
 // maxImageBytes caps a resolved image read: a user-editable ExternalImageURL could point at

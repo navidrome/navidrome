@@ -43,7 +43,7 @@ var _ = Describe("LibraryService", func() {
 				TotalSize:     1024000,
 				TotalDuration: 3600.5,
 			}
-			lib.LastScanAt = lib.LastScanAt.Add(0) // Ensure time is set
+			lib.LastScanAt = lib.LastScanAt.Add(0)
 
 			putLibraries(ds, *lib)
 

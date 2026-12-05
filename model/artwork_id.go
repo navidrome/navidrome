@@ -58,7 +58,7 @@ type ArtworkID struct {
 	Kind       Kind
 	ID         string
 	Hash       string    // content-hash suffix; "" = unknown/none
-	LastUpdate time.Time // legacy: populated only when parsing old _<hexTimestamp> tokens
+	LastUpdate time.Time // set by NewArtworkID, or when parsing old _<hexTimestamp> tokens; not in String()
 }
 
 func (id ArtworkID) String() string {

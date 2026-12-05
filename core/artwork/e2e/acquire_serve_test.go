@@ -97,7 +97,7 @@ var _ = Describe("Acquisition → serve loop", func() {
 		persistencetest.SetLibraries(ctx, ds, repoRoot)
 		ffm := tests.NewMockFFmpeg("")
 		store = artwork.NewImageStore(GinkgoT().TempDir())
-		// size=0 requests stream originals, so this reader is never called (serving_test covers resizing).
+		// size=0 requests stream originals, so this reader is never called (artwork_test.go covers resizing).
 		imgCache := cache.NewFileCache("ArtworkPipelineE2E", "100MB", "images", 0,
 			func(context.Context, cache.Item) (io.Reader, error) {
 				return nil, errors.New("resize not exercised in e2e")
@@ -333,10 +333,10 @@ func mustGet(img *artwork.Image, err error) *artwork.Image {
 	return img
 }
 
-// Raw bytes on purpose: encoding a GIF here would register image/gif in the test binary, masking
 // jxlFixture is a JPEG XL bare codestream header: a real image format, with no stdlib decoder.
 var jxlFixture = []byte{0xff, 0x0a, 0x00, 0x10, 0x00}
 
+// Raw bytes on purpose: encoding a GIF here would register image/gif in the test binary, masking
 // the production import the spec above guards.
 var gifFixture = []byte{
 	0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x04, 0x00, 0x04, 0x00, 0x80, 0x00,

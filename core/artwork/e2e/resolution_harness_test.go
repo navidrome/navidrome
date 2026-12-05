@@ -86,7 +86,7 @@ func setupResolutionHarness() {
 
 	ffm := tests.NewMockFFmpeg("")
 	rstore = artwork.NewImageStore(filepath.Join(tempDir, consts.HashedArtworkFolder))
-	// size=0 requests stream originals, so this reader is never called (serving_test covers resizing).
+	// size=0 requests stream originals, so this reader is never called (artwork_test.go covers resizing).
 	imgCache := cache.NewFileCache("ArtworkResolutionE2E", "100MB", "images", 0,
 		func(context.Context, cache.Item) (io.Reader, error) {
 			return nil, errors.New("resize not exercised in e2e")

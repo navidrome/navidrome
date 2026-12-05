@@ -37,8 +37,6 @@ var _ = Describe("Streaming", func() {
 		})
 
 		It("forces raw format when static=true", func() {
-			// With ffmpeg unavailable the decider direct-plays regardless, but static=true must
-			// never resolve to a transcode.
 			id := songID("Help!")
 			get("/Audio/" + enc(id) + "/stream?static=true")
 			Expect(streamerSpy.LastRequest.Format).To(Equal("raw"))

@@ -209,8 +209,7 @@ func (a *archiver) zipMediaFiles(ctx context.Context, id, name string, format st
 		req := a.resolveRequest(ctx, &mf, format, bitrate)
 		file := a.playlistFilename(mf, req.Format, idx)
 		if addErr := a.addFileToZip(ctx, z, mf, req, file); errors.Is(addErr, stream.ErrTooManyTranscodes) {
-			// Abort the whole archive: continuing would silently emit
-			// empty zip entries since the headers are already written.
+			// Abort the whole archive, or it would silently miss the rejected tracks.
 			_ = z.Close()
 			return addErr
 		}

@@ -24,7 +24,7 @@ func prune(ctx context.Context, ds model.DataStore, store *ImageStore) error {
 		log.Info(ctx, "Artwork: Purged dangling item state", "count", purged)
 	}
 
-	// Queue rows for deleted entities would otherwise retry forever (Get -> not found -> failed).
+	// Queue rows for deleted entities would otherwise retry until giveUpAfter (Get -> not found -> failed).
 	queuePurged, err := ds.ArtworkQueue().PurgeDangling(ctx)
 	if err != nil {
 		return err

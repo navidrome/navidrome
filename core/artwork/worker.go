@@ -25,8 +25,8 @@ import (
 const (
 	workerPollInterval = 5 * time.Second
 	backoffBase        = 5 * time.Second
-	// giveUpAfter bounds the retry budget from enqueue; past it the item settles and only an
-	// explicit reprocess retries it.
+	// giveUpAfter bounds the retry budget from enqueue; past it the queue row is dropped, and only a
+	// new enqueue (a scan change, a view, a refresh or a reprocess) retries it.
 	giveUpAfter = 12 * time.Hour
 )
 

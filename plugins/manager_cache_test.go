@@ -38,7 +38,6 @@ var _ = Describe("purgeCacheBySize", func() {
 		Expect(err).ToNot(HaveOccurred())
 		defer f.Close()
 
-		// Write random data to reach desired size
 		if sizeBytes > 0 {
 			err = f.Truncate(sizeBytes)
 			Expect(err).ToNot(HaveOccurred())

@@ -98,7 +98,7 @@ var _ = Describe("Tag Library Filtering", func() {
 		setCounts(tagJazzID, libraryID3, 2, 8)
 		setCounts(tagRockID, libraryID2, 1, 4)
 
-		// Give regular user access to library 2 only
+		// Give regular user access to library 2, on top of the default library 1
 		_, err = sqlb.Expr("INSERT INTO user_library (user_id, library_id) VALUES (?, ?)", regularUserID, libraryID2).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 	})

@@ -1,8 +1,7 @@
-// Package gotaglib provides an alternative metadata extractor using go-taglib,
+// Package gotaglib provides the metadata extractor, using go-taglib,
 // a pure Go (WASM-based) implementation of TagLib.
 //
-// This extractor aims for parity with the CGO-based taglib extractor. It uses
-// TagLib's PropertyMap interface for standard tags. The File handle API provides
+// It uses TagLib's PropertyMap interface for standard tags. The File handle API provides
 // efficient access to format-specific tags (ID3v2 frames, MP4 atoms, ASF attributes)
 // through a single file open operation.
 //

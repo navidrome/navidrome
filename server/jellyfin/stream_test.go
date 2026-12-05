@@ -151,8 +151,6 @@ var _ = Describe("Stream", func() {
 		})
 
 		It("still returns 200 with a valid MediaSource and no Lyric stream when the lyrics pipeline errors", func() {
-			// Own ID: an erroring loader isn't cached, but a shared ID could still pick up
-			// another test's cached (non-error) result and mask this assertion.
 			persistencetest.PutMediaFiles(ctx, ds,
 				model.MediaFile{ID: testID("s-err"), Title: "Song", Suffix: "mp3", Duration: 100, Size: 1000, LibraryID: 1},
 			)

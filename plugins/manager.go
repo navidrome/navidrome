@@ -46,7 +46,7 @@ type PluginMetricsRecorder interface {
 }
 
 // Manager manages loading and lifecycle of WebAssembly plugins.
-// It implements both agents.PluginLoader and scrobbler.PluginLoader interfaces.
+// It implements the PluginLoader interfaces of the agents, scrobbler, lyrics and sonic packages.
 type Manager struct {
 	mu      sync.RWMutex
 	plugins map[string]*plugin
@@ -65,7 +65,7 @@ type Manager struct {
 	// transient is set by LoadPlugins, and nil for a server Start.
 	transient *transientLoad
 
-	// SubsonicAPI host function dependencies (set once before Start, not modified after)
+	// Dependencies, set once before Start and not modified after
 	subsonicRouter SubsonicRouter
 	ds             model.DataStore
 	broker         events.Broker
@@ -262,7 +262,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 }
 
 // PluginNames returns the names of all plugins that implement a particular capability.
-// This is used by both agents and scrobbler systems to discover available plugins.
+// The agents, scrobbler and sonic packages use it to discover available plugins.
 // Capabilities are auto-detected from the plugin's exported functions.
 func (m *Manager) PluginNames(capability string) []string {
 	m.mu.RLock()
@@ -480,8 +480,8 @@ func (m *Manager) RescanPlugins(ctx context.Context) error {
 
 // updatePluginSettings is a common implementation for updating plugin settings.
 // The updateFn is called to apply the specific field updates to the plugin.
-// If the plugin is enabled, it will be reloaded. If users permission is required
-// but no longer satisfied, the plugin will be disabled.
+// If the plugin is enabled, it will be reloaded. If a required users or library
+// permission is no longer satisfied, the plugin will be disabled.
 func (m *Manager) updatePluginSettings(ctx context.Context, id string, updateFn func(*model.Plugin)) error {
 	if m.ds == nil {
 		return errors.New("datastore not configured")
@@ -572,10 +572,8 @@ func (m *Manager) unloadPlugin(ctx context.Context, name string) error {
 		log.Error(ctx, "Error during plugin cleanup", "plugin", name, err)
 	}
 
-	// Close the compiled plugin outside the lock with a grace period
-	// to allow in-flight requests to complete
+	// Close runs outside the lock. It does not wait for in-flight calls.
 	if plugin.compiled != nil {
-		// Use a brief timeout for cleanup
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := plugin.compiled.Close(closeCtx); err != nil {

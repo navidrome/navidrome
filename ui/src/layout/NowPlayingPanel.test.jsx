@@ -308,7 +308,6 @@ describe('<NowPlayingPanel />', () => {
       </Provider>,
     )
 
-    // Clear initial mount fetch
     vi.clearAllMocks()
 
     // Advance time by 70 seconds to trigger polling interval
@@ -333,7 +332,6 @@ describe('<NowPlayingPanel />', () => {
       </Provider>,
     )
 
-    // Clear initial mount fetch
     vi.clearAllMocks()
 
     // Advance time - should not poll when server is down
@@ -351,7 +349,6 @@ describe('<NowPlayingPanel />', () => {
       </Provider>,
     )
 
-    // Clear the fetch that happens due to initial mount of rerender
     vi.clearAllMocks()
 
     // Advance time again - should now poll since server is up

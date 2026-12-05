@@ -37,7 +37,7 @@ func newFolderEntry(job *scanJob, id, path string, info model.FolderUpdateInfo) 
 type folderEntry struct {
 	job             *scanJob
 	elapsed         chrono.Meter
-	path            string    // Full path
+	path            string    // Relative to the library root
 	id              string    // DB ID
 	modTime         time.Time // From FS
 	updTime         time.Time // from DB

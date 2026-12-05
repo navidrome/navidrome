@@ -157,8 +157,7 @@ func (s *kvstoreServiceImpl) setValue(ctx context.Context, key string, value []b
 		return err
 	}
 
-	// Compute expires_at: sql.NullString{Valid:false} sends NULL (no expiration),
-	// otherwise we send a concrete timestamp.
+	// A NULL modifier makes datetime('now', ?) return NULL, which means no expiration.
 	var expiresAt sql.NullString
 	if ttlSeconds > 0 {
 		expiresAt = sql.NullString{String: fmt.Sprintf("+%d seconds", ttlSeconds), Valid: true}

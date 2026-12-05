@@ -334,13 +334,12 @@ func parseEnhancedLine(text string) (string, []Cue) {
 }
 
 // adjustGroup remaps a capture group index from the original match to our rewritten "[...]" string.
-// The rewrite shifts by -1 (removed '<', added '[') so positions within the brackets stay the same.
+// '[' takes the place of '<', so only the start of the match is subtracted.
 func adjustGroup(match []int, groupIdx int) int {
 	orig := match[groupIdx]
 	if orig == -1 {
 		return -1
 	}
-	// Offset is: original position minus the position of '<' in the original, plus 1 for '['
 	return orig - match[0]
 }
 

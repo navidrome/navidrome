@@ -187,7 +187,6 @@ func validateAndUpdateConfig(ctx context.Context, pm PluginManager, id, configJS
 		log.Warn(ctx, "Config validation failed", "id", id, err)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
-		// Try to return structured validation errors if available
 		response := map[string]any{"message": err.Error()}
 		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
 			log.Error(ctx, "Error encoding config validation response", "id", id, encErr)

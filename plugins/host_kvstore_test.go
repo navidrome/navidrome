@@ -480,7 +480,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Close should not panic or produce "database is closed" errors.
-			// Before the fix, the cleanup goroutine could race with db.Close().
 			err = svc.Close()
 			Expect(err).ToNot(HaveOccurred())
 

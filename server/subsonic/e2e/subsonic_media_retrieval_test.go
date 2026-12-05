@@ -21,7 +21,7 @@ var _ = Describe("Media Retrieval Endpoints", Ordered, func() {
 		var trackID string
 
 		BeforeAll(func() {
-			// All test tracks are mp3 at 320kbps
+			// The first track by title, Come Together, is an mp3 at 320kbps
 			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
@@ -124,7 +124,7 @@ var _ = Describe("Media Retrieval Endpoints", Ordered, func() {
 		var trackID, trackTitle, albumID string
 
 		BeforeAll(func() {
-			// All test tracks are mp3 at 320kbps
+			// The first track by title, Come Together, is an mp3 at 320kbps
 			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())

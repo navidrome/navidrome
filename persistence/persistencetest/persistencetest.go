@@ -85,8 +85,8 @@ func Snapshot(ctx context.Context, path string) error {
 
 // RestoreFrom replaces every table's rows with those in the SQLite file at path.
 func RestoreFrom(ctx context.Context, path string) error {
-	// ATTACH and PRAGMA foreign_keys are per connection and refused inside a transaction, so they
-	// run on one pinned connection, before it.
+	// ATTACH and PRAGMA foreign_keys are per connection, so they run on one pinned connection. The PRAGMA
+	// has no effect inside a transaction, so it runs before it.
 	conn, err := db.Db().Conn(ctx)
 	if err != nil {
 		return err

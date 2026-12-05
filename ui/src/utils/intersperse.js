@@ -1,7 +1,7 @@
 /* intersperse: Return an array with the separator interspersed between
  * each element of the input array.
  *
- * > _([1,2,3]).intersperse(0)
+ * > intersperse([1,2,3], 0)
  * [1,0,2,0,3]
  *
  * From: https://stackoverflow.com/a/23619085

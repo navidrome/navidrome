@@ -304,8 +304,6 @@ func (r sqlRepository) visibleLibraryIDs(ctx context.Context) ([]int, error) {
 
 // seedKey names the logged-in user's random order of this table in the hasher package.
 func (r sqlRepository) seedKey(ctx context.Context) string {
-	// Seed keys must be all lowercase, or else SQLite3 will encode it, making it not match the seed
-	// used in the query. Hashing the user ID and converting it to a hex string will do the trick
 	userIDHash := xxh3.Hash([]byte(loggedUser(ctx).ID))
 	return fmt.Sprintf("%s|%016x", r.tableName, userIDHash)
 }

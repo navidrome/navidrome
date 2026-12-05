@@ -33,10 +33,10 @@ import (
 // BY") is fine, as it only sorts rows with equal leading columns.
 //
 // A new sort mapping therefore fails this test until a matching index is created.
-// The only escape hatch is exceptions, for sorts that genuinely cannot be
-// served by a table index (random, annotation-join columns, JSON expressions):
-// declaring one requires writing down the reason, making the trade-off visible in
-// review. The checks run with the default config: PreferSortTags=true rewrites
+// The only escape hatch is exceptions, for sorts that cannot be served by a table index
+// (random, annotation-join columns, JSON expressions) or are not worth one: declaring
+// one requires writing down the reason, making the trade-off visible in review. The
+// checks run with the default config: PreferSortTags=true rewrites
 // mappings to coalesce expressions with no matching indexes (used by ~0.1% of
 // installations, per insights), and is out of scope here.
 var _ = Describe("Sort index coverage", func() {

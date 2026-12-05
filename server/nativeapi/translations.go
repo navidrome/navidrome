@@ -43,7 +43,7 @@ func (r *translationRepository) Count(context.Context, ...rest.QueryOptions) (in
 	return count, nil
 }
 
-// ReadAll simple implementation, only returns IDs. Does not support any `options`
+// ReadAll leaves Data empty to keep the list small, and ignores all `options`
 func (r *translationRepository) ReadAll(context.Context, ...rest.QueryOptions) ([]translation, error) {
 	translations, _ := loadTranslations()
 	var result []translation

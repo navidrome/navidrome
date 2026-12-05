@@ -6,7 +6,7 @@ import (
 )
 
 var (
-	// gitTag will be set in build time. If not, version will be set to "dev"
+	// gitTag and gitSha are set at build time. Without gitSha, Version is "dev"
 	gitTag string
 	gitSha string
 )
@@ -14,8 +14,8 @@ var (
 // Version holds the version string, with tag and git sha info.
 // Examples:
 // dev
-// v0.2.0 (5b84188)
-// v0.3.2-SNAPSHOT (715f552)
+// 0.2.0 (5b84188)
+// 0.3.2-SNAPSHOT (715f552)
 // master (9ed35cb)
 var Version = func() string {
 	if gitSha == "" {

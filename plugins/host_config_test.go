@@ -33,7 +33,7 @@ type testConfigOutput struct {
 }
 
 // setupTestConfigPlugin sets up a test environment with the test-config plugin loaded.
-// Returns a cleanup function and a helper to call the plugin's nd_test_config function.
+// Returns the manager and a helper to call the plugin's nd_test_config function.
 func setupTestConfigPlugin(configJSON string) (*Manager, func(context.Context, testConfigInput) (*testConfigOutput, error)) {
 	tmpDir, err := os.MkdirTemp("", "config-test-*")
 	Expect(err).ToNot(HaveOccurred())

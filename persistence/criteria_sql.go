@@ -498,8 +498,8 @@ func roleExistsSQL(innerCond sqlb.SQL) sqlb.SQL {
 }
 
 // jsonCondBatchSize limits how many conditions are ORed inside a single EXISTS subquery
-// to stay within SQLite's expression tree depth limit (max 1000). The EXISTS wrapper
-// consumes ~4 levels; each ORed condition adds 1 level. Empirically, 496 is the maximum.
+// to stay within SQLite's expression tree depth limit (max 1000). Each ORed condition adds
+// 2 levels, so about 496 fit.
 const jsonCondBatchSize = 350
 
 // mergeJsonConds collapses multiple non-negated roleCond or tagCond entries for the same
@@ -756,8 +756,8 @@ func comparisonExpr(values map[string]any, cmp comparator) (sqlb.Sqlizer, error)
 	return cmp.build(fields), nil
 }
 
-// annotationCond builds a comparison against a nullable annotation column (see smartPlaylistField
-// for why). When bareNullInclusion can reason about the comparison exactly it emits the
+// annotationCond builds a comparison against a nullable annotation column. When bareNullInclusion can
+// reason about the comparison exactly it emits the
 // index-friendly bare `col <cmp> ?`, adding `OR col IS NULL` only when the default would match;
 // otherwise it falls back to the COALESCE form, which can't use the index but is always equivalent.
 func annotationCond(f smartPlaylistField, cmp comparator, value any) sqlb.Sqlizer {
@@ -810,7 +810,7 @@ func boolToFloat(b bool) float64 {
 }
 
 // toFloat coerces a scalar criteria value to float64. Criteria values come from JSON (float64,
-// string) or are built in Go (int, float64), so only those types are handled; anything else —
+// string) or are built in Go (int, int64, float64), so only those types are handled; anything else —
 // including a slice or an unparseable string — reports ok=false so the caller keeps the COALESCE
 // form instead of an index-friendly bare comparison.
 func toFloat(v any) (float64, bool) {

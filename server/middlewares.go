@@ -170,10 +170,10 @@ func clientUniqueIDMiddleware(next http.Handler) http.Handler {
 }
 
 // realIPMiddleware resolves the request's client IP into the context, where it can be read with
-// middleware.GetClientIP, and mirrors it into RemoteAddr for logging and player registration.
+// middleware.GetClientIP, and mirrors it into RemoteAddr for logging and Jellyfin's network check.
 // Forwarding headers are only honoured when the peer is listed in ExtAuth.TrustedSources, so that
-// a client cannot pick its own identity and evade controls keyed on it. The peer address is kept
-// in the context as request.ReverseProxyIp.
+// a client cannot pick its own identity and evade controls keyed on it. When TrustedSources is set,
+// the peer address is kept in the context as request.ReverseProxyIp.
 func realIPMiddleware(next http.Handler) http.Handler {
 	trusted := conf.Server().ExtAuth.TrustedSources
 	fromPeer := middleware.ClientIPFromRemoteAddr(next)

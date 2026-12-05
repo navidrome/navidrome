@@ -177,7 +177,7 @@ var hostServices = []hostServiceEntry{
 
 // extractManifest reads manifest from an .ndp package and computes its SHA-256 hash.
 // This is a lightweight operation used for plugin discovery and change detection.
-// Unlike the old implementation, this does NOT compile the wasm - just reads the manifest JSON.
+// It does not compile the wasm.
 func (m *Manager) extractManifest(ndpPath string) (*PluginMetadata, error) {
 	if m.stopped.Load() {
 		return nil, errors.New("manager is stopped")
@@ -328,7 +328,7 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 
 	pluginManifest := buildExtismManifest(pkg, pluginConfig)
 
-	// Configure filesystem access for library permission, applied per instance
+	// Filesystem access for the library and storage permissions, applied per instance
 	var fsConfig wazero.FSConfig
 	if pkg.Manifest.HasLibraryFilesystemPermission() || pkg.Manifest.HasStoragePermission() {
 		mounts := []mount{}
@@ -489,7 +489,7 @@ func parsePluginConfig(configJSON string) (map[string]string, error) {
 var extismMaxMemoryPages uint32
 
 // buildExtismManifest describes the plugin to extism. It must never set AllowedPaths (extism would replace our
-// jailed FSConfig) nor AllowedHosts (extism's http_request has no SSRF guard; plugins must use host.HTTPSend).
+// jailed FSConfig) nor AllowedHosts (extism's http_request has no SSRF guard; plugins must use the HTTP host service).
 func buildExtismManifest(pkg *ndpPackage, pluginConfig map[string]string) extism.Manifest {
 	m := extism.Manifest{
 		Wasm:   []extism.Wasm{extism.WasmData{Data: pkg.WasmBytes, Name: "main"}},

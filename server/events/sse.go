@@ -55,7 +55,6 @@ func (c client) String() string {
 }
 
 type broker struct {
-	// Events are pushed to this channel by the main events-gathering routine
 	publish messageChan
 
 	// New client connections

@@ -10,9 +10,8 @@ import (
 	"github.com/navidrome/navidrome/log"
 )
 
-// lyricParser returns an empty list (not an error) when the input is not its
-// format, so parsers can be tried in order. lang is the default for formats that
-// do not carry their own.
+// lyricParser returns an empty list or an error when the input is not its format, so parsers
+// can be tried in order. lang is the default for formats that do not carry their own.
 type lyricParser func(lang string, contents []byte) (LyricList, error)
 
 // lyricFormats is the structured formats in content-sniff probe order; each

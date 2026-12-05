@@ -195,7 +195,7 @@ var _ = Describe("ArtworkService", Ordered, func() {
 	})
 })
 
-// Errorf creates an error from a format string (helper for tests)
+// Errorf returns an error with format as its text. It ignores args.
 func Errorf(format string, args ...any) error {
 	return &errorString{s: format}
 }
@@ -211,7 +211,7 @@ func (e *errorString) Error() string {
 // decodeArtworkURL extracts and decodes the JWT token from an artwork URL,
 // returning the parsed ArtworkID. Panics on error (test helper).
 func decodeArtworkURL(artworkURL string) model.ArtworkID {
-	// URL format: http://localhost/img/<token>?size=...
+	// URL format: http://localhost/share/img/<token>?size=...
 	// Extract token from path after /img/
 	idx := strings.Index(artworkURL, "/img/")
 	Expect(idx).To(BeNumerically(">=", 0), "URL should contain /img/")

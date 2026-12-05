@@ -99,7 +99,6 @@ var _ = Describe("GenreRepository", func() {
 		})
 		Describe("filtering and sorting", func() {
 			It("should filter by name using like match", func() {
-				// Test filtering by partial name match using the "name" filter which maps to containsFilter("tag_value")
 				options := model.QueryOptions{
 					Filters: sqlb.Like{"tag_value": "%rock%"}, // Direct field access
 				}

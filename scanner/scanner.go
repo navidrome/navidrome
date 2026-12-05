@@ -181,7 +181,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 		// Refresh artist and tags stats
 		s.runRefreshStats(ctx, &state),
 
-		// Update last_scan_completed_at for all libraries
+		// Update last_scan_at for the scanned libraries
 		s.runUpdateLibraries(ctx, &state),
 	)
 	if err != nil {
@@ -212,7 +212,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 }
 
 // prepareLibrariesForScan initializes the scan for all libraries in the state.
-// It calls ScanBegin for libraries that haven't started scanning yet (LastScanStartedAt is zero),
+// It calls ScanBegin for libraries with no scan in progress (LastScanStartedAt is zero) or that need a PID rescan,
 // reloads them to get the updated state, and filters out any libraries that fail to initialize.
 func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanState) error {
 	var successfulLibs []model.Library

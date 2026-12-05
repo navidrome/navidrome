@@ -103,7 +103,6 @@ var _ = Describe("Search Endpoints", func() {
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.SearchResult3).ToNot(BeNil())
-			// Verify ID3 format: Artist should be ArtistID3 with Name and AlbumCount
 			Expect(resp.SearchResult3.Artist).ToNot(BeEmpty())
 			Expect(resp.SearchResult3.Artist[0].Name).ToNot(BeEmpty())
 			Expect(resp.SearchResult3.Artist[0].Id).ToNot(BeEmpty())

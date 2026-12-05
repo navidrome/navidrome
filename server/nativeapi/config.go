@@ -14,7 +14,7 @@ import (
 
 // sensitiveFieldsPartialMask contains configuration field names that should be redacted
 // using partial masking (first and last character visible, middle replaced with *).
-// For values with 7+ characters: "secretvalue123" becomes "s***********3"
+// For values with 7+ characters: "secretvalue123" becomes "s************3"
 // For values with <7 characters: "short" becomes "****"
 // Add field paths using dot notation (e.g., "LastFM.ApiKey")
 var sensitiveFieldsPartialMask = []string{

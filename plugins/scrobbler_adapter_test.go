@@ -14,8 +14,6 @@ import (
 )
 
 // ctxWithUser returns a fresh context with the test user.
-// Must be called within each test, not in BeforeAll, because the context
-// from BeforeAll gets cancelled before tests run.
 func ctxWithUser() context.Context {
 	return request.WithUser(GinkgoT().Context(), model.User{ID: "user-1", UserName: "testuser"})
 }

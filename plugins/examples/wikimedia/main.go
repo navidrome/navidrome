@@ -251,7 +251,7 @@ func extractPageTitleFromURL(wikiURL string) (string, error) {
 func (*wikimediaPlugin) GetArtistURL(input metadata.ArtistRequest) (*metadata.ArtistURLResponse, error) {
 	pdk.Log(pdk.LogDebug, fmt.Sprintf("GetArtistURL: name=%s, mbid=%s", input.Name, input.MBID))
 
-	// 1. Try Wikidata (MBID first, then name)
+	// 1. Try Wikidata (by MBID, or by name when there is no MBID)
 	wikiURL, err := getWikidataWikipediaURL(input.MBID, input.Name)
 	if err == nil && wikiURL != "" {
 		return &metadata.ArtistURLResponse{URL: wikiURL}, nil

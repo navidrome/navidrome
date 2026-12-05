@@ -15,7 +15,7 @@ type eventCtxKey string
 
 const broadcastToAllKey eventCtxKey = "broadcastToAll"
 
-// broadcastToAll is a context key that can be used to broadcast an event to all clients
+// broadcastToAll marks ctx so that the event also reaches the sender's own client and other users' clients.
 func broadcastToAll(ctx context.Context) context.Context {
 	return context.WithValue(ctx, broadcastToAllKey, true)
 }

@@ -226,7 +226,7 @@ func TestProcessMemoryData(t *testing.T) {
 	}
 }
 
-// StoreAndRetrieve demonstrates Memory Store/Load methods.
+// TestMemoryStoreAndLoad demonstrates Memory Store/Load methods.
 func TestMemoryStoreAndLoad(t *testing.T) {
 	// Create empty memory
 	mem := pdk.NewStubMemory(100, 0, nil)
@@ -255,7 +255,7 @@ func TestMemoryStoreAndLoad(t *testing.T) {
 	}
 }
 
-// HTTPMethodString demonstrates that HTTPMethod.String() works without mocking.
+// TestHTTPMethodString demonstrates that HTTPMethod.String() works without mocking.
 func TestHTTPMethodString(t *testing.T) {
 	// These work directly - no mocking needed!
 	tests := []struct {

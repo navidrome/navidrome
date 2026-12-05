@@ -168,7 +168,7 @@ var _ = Describe("folder_entry", func() {
 			})
 
 			It("sets NumPlaylists when folder is in playlists path", func() {
-				// Mock InPlaylistsPath to return true by setting empty PlaylistsPath
+				// An empty PlaylistsPath matches every folder
 				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "" })
 
 				folder := entry.toFolder()
@@ -176,7 +176,6 @@ var _ = Describe("folder_entry", func() {
 			})
 
 			It("does not set NumPlaylists when folder is not in playlists path", func() {
-				// Mock InPlaylistsPath to return false by setting a different path
 				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "different/path" })
 
 				folder := entry.toFolder()

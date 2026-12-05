@@ -531,7 +531,7 @@ func Load(noConfigDump bool) {
 }
 
 // deprecatedOptions still work, but will be removed in a future release. An empty
-// replacement means the option is now ignored.
+// replacement means that no other option takes its value.
 var deprecatedOptions = []struct{ name, replacement string }{
 	{"Scanner.GenreSeparators", ""},
 	{"Scanner.GroupAlbumReleases", ""},

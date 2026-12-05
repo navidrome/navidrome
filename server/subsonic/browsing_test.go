@@ -160,7 +160,6 @@ var _ = Describe("Browsing", func() {
 			// Call endpoint
 			response, err := api.GetIndexes(r)
 
-			// Should succeed and use first accessible library (2)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(response).ToNot(BeNil())
 			Expect(response.Indexes).ToNot(BeNil())
@@ -217,7 +216,6 @@ var _ = Describe("Browsing", func() {
 			// Call endpoint
 			response, err := api.GetArtists(r)
 
-			// Should succeed and use first accessible library (1)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(response).ToNot(BeNil())
 			Expect(response.Artist).ToNot(BeNil())
