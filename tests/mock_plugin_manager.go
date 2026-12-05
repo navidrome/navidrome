@@ -5,7 +5,7 @@ import (
 )
 
 // MockPluginManager is a mock implementation of plugins.PluginManager for testing.
-// It implements EnablePlugin, DisablePlugin, UpdatePluginConfig, ValidatePluginConfig, UpdatePluginUsers, UpdatePluginLibraries and RescanPlugins methods.
+// It implements EnablePlugin, DisablePlugin, UpdatePluginConfig, ValidatePluginConfig, UpdatePluginUsers, UpdatePluginLibraries, ResetPluginData and RescanPlugins methods.
 type MockPluginManager struct {
 	// EnablePluginFn is called when EnablePlugin is invoked. If nil, returns EnableError.
 	EnablePluginFn func(ctx context.Context, id string) error
@@ -19,6 +19,8 @@ type MockPluginManager struct {
 	UpdatePluginUsersFn func(ctx context.Context, id, usersJSON string, allUsers bool) error
 	// UpdatePluginLibrariesFn is called when UpdatePluginLibraries is invoked. If nil, returns LibrariesError.
 	UpdatePluginLibrariesFn func(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
+	// ResetPluginDataFn is called when ResetPluginData is invoked. If nil, returns ResetDataError.
+	ResetPluginDataFn func(ctx context.Context, id string) error
 	// RescanPluginsFn is called when RescanPlugins is invoked. If nil, returns RescanError.
 	RescanPluginsFn func(ctx context.Context) error
 
@@ -29,6 +31,7 @@ type MockPluginManager struct {
 	ValidateError  error
 	UsersError     error
 	LibrariesError error
+	ResetDataError error
 	RescanError    error
 
 	// Track calls for assertions
@@ -53,7 +56,8 @@ type MockPluginManager struct {
 		AllLibraries     bool
 		AllowWriteAccess bool
 	}
-	RescanPluginsCalls int
+	ResetPluginDataCalls []string
+	RescanPluginsCalls   int
 }
 
 func (m *MockPluginManager) EnablePlugin(ctx context.Context, id string) error {
@@ -117,6 +121,14 @@ func (m *MockPluginManager) UpdatePluginLibraries(ctx context.Context, id, libra
 		return m.UpdatePluginLibrariesFn(ctx, id, librariesJSON, allLibraries, allowWriteAccess)
 	}
 	return m.LibrariesError
+}
+
+func (m *MockPluginManager) ResetPluginData(ctx context.Context, id string) error {
+	m.ResetPluginDataCalls = append(m.ResetPluginDataCalls, id)
+	if m.ResetPluginDataFn != nil {
+		return m.ResetPluginDataFn(ctx, id)
+	}
+	return m.ResetDataError
 }
 
 func (m *MockPluginManager) RescanPlugins(ctx context.Context) error {

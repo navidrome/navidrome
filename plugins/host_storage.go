@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/plugins/host"
 )
 
@@ -18,7 +17,7 @@ type storageServiceImpl struct {
 }
 
 func getHostStoragePath(pluginName string) string {
-	return filepath.Join(conf.Server().DataFolder.String(), "plugins", pluginName, "storage")
+	return filepath.Join(pluginDataDir(pluginName), "storage")
 }
 
 func newStorageService(pluginName string) (*storageServiceImpl, error) {

@@ -186,4 +186,18 @@ describe('wrapperDataProvider', () => {
       expect(result).toEqual({ data: { user: 'sam' } })
     })
   })
+
+  describe('plugins', () => {
+    it('deletes only the data of the plugin, and returns the updated plugin', async () => {
+      mockHttpClient.mockResolvedValue({ json: { id: 'my-plugin' } })
+
+      const result = await wrapperDataProvider.resetPluginData('my-plugin')
+
+      expect(mockHttpClient).toHaveBeenCalledWith(
+        '/api/plugin/my-plugin/data',
+        { method: 'DELETE' },
+      )
+      expect(result).toEqual({ data: { id: 'my-plugin' } })
+    })
+  })
 })

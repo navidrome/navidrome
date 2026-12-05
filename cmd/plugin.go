@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bufio"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -27,12 +28,18 @@ type pluginManager interface {
 	UpdatePluginConfig(ctx context.Context, id, configJSON string) error
 	UpdatePluginUsers(ctx context.Context, id, usersJSON string, allUsers bool) error
 	UpdatePluginLibraries(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
+	ResetPluginData(ctx context.Context, id string) error
 	RescanPlugins(ctx context.Context) error
 }
 
 var (
 	pluginListFormat string
 	pluginInfoFormat string
+)
+
+var (
+	enableKeepData  bool
+	enableResetData bool
 )
 
 var (
@@ -51,6 +58,10 @@ func init() {
 
 	pluginListCmd.Flags().StringVarP(&pluginListFormat, "format", "f", "table", "output format [supported values: table, csv, json]")
 	pluginRoot.AddCommand(pluginListCmd)
+
+	pluginEnableCmd.Flags().BoolVar(&enableKeepData, "keep-data", false, "keep any data left by an earlier install, without asking")
+	pluginEnableCmd.Flags().BoolVar(&enableResetData, "reset-data", false, "delete all data stored by the plugin before enabling it, without asking")
+	pluginEnableCmd.MarkFlagsMutuallyExclusive("keep-data", "reset-data")
 	pluginRoot.AddCommand(pluginEnableCmd)
 	pluginRoot.AddCommand(pluginDisableCmd)
 
@@ -95,10 +106,23 @@ var (
 		Args:  cobra.ExactArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			requirePluginsEnabled(cmd.Context())
-			_, ctx := getAdminContext(cmd.Context())
+			ds, ctx := getAdminContext(cmd.Context())
+			p, err := ds.Plugin().Get(ctx, args[0])
+			if err != nil {
+				log.Fatal(ctx, "Plugin not found", "id", args[0], err)
+			}
+			// Asked before creating the manager, as its startup logs would break up the prompt
+			resetData, err := shouldResetData(p, enableKeepData, enableResetData, os.Stdin, os.Stdout)
+			if errors.Is(err, errEnableCancelled) {
+				log.Warn(ctx, "Enable cancelled", "id", p.ID)
+				return
+			}
+			if err != nil {
+				log.Fatal(ctx, "Failed to enable plugin", "id", p.ID, err)
+			}
 			mgr := GetPluginManager(ctx)
-			if err := enablePlugin(ctx, mgr, args[0]); err != nil {
-				log.Fatal(ctx, "Failed to enable plugin", "id", args[0], err)
+			if err := enablePlugin(ctx, mgr, p.ID, resetData); err != nil {
+				log.Fatal(ctx, "Failed to enable plugin", "id", p.ID, err)
 			}
 		},
 	}
@@ -349,8 +373,37 @@ func requirePluginsEnabled(ctx context.Context) {
 	}
 }
 
-func enablePlugin(ctx context.Context, mgr pluginManager, id string) error {
+var errEnableCancelled = errors.New("cancelled")
+
+func enablePlugin(ctx context.Context, mgr pluginManager, id string, resetData bool) error {
+	if resetData {
+		if err := mgr.ResetPluginData(ctx, id); err != nil {
+			return fmt.Errorf("resetting plugin data: %w", err)
+		}
+	}
 	return mgr.EnablePlugin(ctx, id)
+}
+
+// shouldResetData follows the flags, and asks only when the plugin has leftover data and none is set.
+func shouldResetData(p *model.Plugin, keepFlag, resetFlag bool, in io.Reader, out io.Writer) (bool, error) {
+	if keepFlag || resetFlag || !p.LeftoverData {
+		return resetFlag, nil
+	}
+	fmt.Fprintf(out, "There is data from a plugin previously installed as '%s'.\n", p.ID)
+	fmt.Fprint(out, "[k]eep it, [s]tart fresh (deletes it, cannot be undone), or [c]ancel? [k/s/C] ")
+	answer, err := bufio.NewReader(in).ReadString('\n')
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	if err != nil && answer == "" {
+		return false, errors.New("the plugin has data from an earlier install: use --keep-data or --reset-data")
+	}
+	switch answer {
+	case "k", "keep":
+		return false, nil
+	case "s", "start fresh":
+		return true, nil
+	default:
+		return false, errEnableCancelled
+	}
 }
 
 func disablePlugin(ctx context.Context, mgr pluginManager, id string) error {

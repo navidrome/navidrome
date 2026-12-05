@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/plugins"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
@@ -410,6 +412,58 @@ var _ = Describe("Plugin API", func() {
 				})
 			})
 
+			Describe("DELETE /api/plugin/{id}/data", func() {
+				deleteData := func(id string) *httptest.ResponseRecorder {
+					req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/plugin/"+id+"/data", nil)
+					req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+adminToken)
+					w := httptest.NewRecorder()
+					router.ServeHTTP(w, req)
+					return w
+				}
+
+				It("resets the data and returns the updated plugin", func() {
+					adminCtx := request.WithUser(ctx, adminUser)
+					testPlugin1.LeftoverData = true
+					Expect(ds.Plugin().Put(adminCtx, &testPlugin1)).To(Succeed())
+					mockManager.ResetPluginDataFn = func(_ context.Context, id string) error {
+						p, err := ds.Plugin().Get(adminCtx, id)
+						Expect(err).ToNot(HaveOccurred())
+						p.LeftoverData = false
+						return ds.Plugin().Put(adminCtx, p)
+					}
+
+					w := deleteData("test-plugin-1")
+
+					Expect(w.Code).To(Equal(http.StatusOK))
+					Expect(mockManager.ResetPluginDataCalls).To(ConsistOf("test-plugin-1"))
+					var plugin model.Plugin
+					Expect(json.Unmarshal(w.Body.Bytes(), &plugin)).To(Succeed())
+					Expect(plugin.ID).To(Equal("test-plugin-1"))
+					Expect(plugin.LeftoverData).To(BeFalse())
+				})
+
+				It("returns 404 for non-existent plugin", func() {
+					mockManager.ResetDataError = fmt.Errorf("getting plugin: %w", model.ErrNotFound)
+
+					Expect(deleteData("non-existent").Code).To(Equal(http.StatusNotFound))
+				})
+
+				It("returns 409 when the plugin is enabled", func() {
+					mockManager.ResetDataError = fmt.Errorf("resetting: %w", plugins.ErrPluginEnabled)
+
+					Expect(deleteData("test-plugin-2").Code).To(Equal(http.StatusConflict))
+				})
+
+				It("returns 500 when the data can't be deleted", func() {
+					mockManager.ResetDataError = errors.New("disk error")
+
+					w := deleteData("test-plugin-1")
+
+					Expect(w.Code).To(Equal(http.StatusInternalServerError))
+					Expect(w.Body.String()).To(ContainSubstring("disk error"))
+				})
+			})
+
 			Describe("POST /api/plugin/rescan", func() {
 				It("triggers plugin rescan", func() {
 					req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/plugin/rescan", nil)
@@ -476,6 +530,18 @@ var _ = Describe("Plugin API", func() {
 				router.ServeHTTP(w, req)
 
 				Expect(w.Code).To(Equal(http.StatusForbidden))
+			})
+
+			It("denies access to DELETE /api/plugin/{id}/data", func() {
+				Expect(ds.Plugin().Put(request.WithUser(ctx, adminUser), &testPlugin1)).To(Succeed())
+				req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/plugin/test-plugin-1/data", nil)
+				req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+userToken)
+				w := httptest.NewRecorder()
+
+				router.ServeHTTP(w, req)
+
+				Expect(w.Code).To(Equal(http.StatusForbidden))
+				Expect(mockManager.ResetPluginDataCalls).To(BeEmpty())
 			})
 
 			It("denies access to POST /api/plugin/rescan", func() {

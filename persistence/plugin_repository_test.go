@@ -156,6 +156,7 @@ var _ = Describe("PluginRepository", func() {
 					AllowWriteAccess: true,
 					Enabled:          true,
 					LastError:        "boom",
+					LeftoverData:     true,
 					SHA256:           "full-hash",
 				})
 				expectSaved(&model.Plugin{

@@ -426,13 +426,19 @@
         "disabledUsersRequired": "Select users before enabling",
         "disabledLibrariesRequired": "Select libraries before enabling",
         "addConfig": "Add Configuration",
-        "rescan": "Rescan"
+        "rescan": "Rescan",
+        "keepData": "Keep data",
+        "startFresh": "Start fresh",
+        "resetData": "Reset plugin data",
+        "resetDataDisabled": "Disable the plugin before resetting its data"
       },
       "notifications": {
         "enabled": "Plugin enabled",
         "disabled": "Plugin disabled",
         "updated": "Plugin updated",
-        "error": "Error updating plugin"
+        "error": "Error updating plugin",
+        "dataReset": "Plugin data reset",
+        "resetDataError": "Error resetting plugin data"
       },
       "validation": {
         "invalidJson": "Configuration must be valid JSON"
@@ -452,7 +458,11 @@
         "noLibraries": "No libraries selected",
         "librariesRequired": "This plugin requires access to library information. Select which libraries the plugin can access, or enable 'Allow all libraries'.",
         "allowWriteAccessHelp": "When enabled, the plugin can modify files in the library directories. By default, plugins have read-only access.",
-        "requiredHosts": "Required hosts"
+        "requiredHosts": "Required hosts",
+        "leftoverDataTitle": "Keep the existing plugin data?",
+        "leftoverDataContent": "There is data from a plugin previously installed as '%{id}'. Keep it if this is the same plugin, or start fresh to delete it. Deleting the data cannot be undone. Plugin settings (configuration and permissions) are kept.",
+        "resetDataTitle": "Reset data for '%{id}'?",
+        "resetDataContent": "All data stored by this plugin will be deleted. This cannot be undone. Plugin settings (configuration and permissions) are kept."
       },
       "placeholders": {
         "configKey": "key",

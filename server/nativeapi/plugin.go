@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/plugins"
 	"github.com/navidrome/navidrome/server"
 )
 
@@ -25,6 +26,7 @@ func (api *Router) addPluginRoute(r chi.Router) {
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
 			r.Put("/", api.updatePlugin)
+			r.Delete("/data", api.resetPluginData)
 		})
 	})
 }
@@ -65,6 +67,24 @@ type PluginUpdateRequest struct {
 
 // maxPluginUpdateBody leaves room for large plugin configs.
 const maxPluginUpdateBody = 1 << 20
+
+func (api *Router) resetPluginData(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	ctx := r.Context()
+
+	err := api.pluginManager.ResetPluginData(ctx, id)
+	switch {
+	case err == nil:
+		rest.Get(api.ds.Plugin())(w, r)
+	case errors.Is(err, model.ErrNotFound):
+		http.Error(w, "Plugin not found", http.StatusNotFound)
+	case errors.Is(err, plugins.ErrPluginEnabled):
+		http.Error(w, "Disable the plugin before resetting its data", http.StatusConflict)
+	default:
+		log.Error(ctx, "Error resetting plugin data", "id", id, err)
+		http.Error(w, "Error resetting plugin data: "+err.Error(), http.StatusInternalServerError)
+	}
+}
 
 func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
