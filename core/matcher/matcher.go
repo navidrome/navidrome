@@ -256,43 +256,77 @@ func (s matchScore) betterThan(other matchScore) bool {
 	return s.albumSimilarity > other.albumSimilarity
 }
 
-// sanitizedTrack holds pre-sanitized fields for a media file, avoiding redundant sanitization
-// when the same track is scored against multiple queries. The `mf` field is a pointer to avoid
-// copying the large MediaFile struct into each entry of the sanitized slice.
+// sanitizedTrack holds pre-sanitized fields for a media file. Each fetched track is sanitized once
+// and shared by every query: a copy per query would cost memory for queries × tracks, and agents
+// send dozens of songs by one artist. The `mf` field is a pointer to avoid copying the large
+// MediaFile struct.
 type sanitizedTrack struct {
-	mf          *model.MediaFile
-	title       string
-	artist      string
-	album       string
-	artistIDs   map[string]struct{} // query's owned artist IDs this track credits; an ID match is the strongest identity signal
-	artistMBIDs map[string]struct{} // MBIDs of those artists (artist table; mf.MbzArtistID is not populated on the bulk path)
+	mf       *model.MediaFile
+	title    string
+	artist   string
+	album    string
+	credited []string // distinct IDs of the track's main artists (role=artist)
 }
 
-func newSanitizedTrack(mf *model.MediaFile, artistIDs, artistMBIDs map[string]struct{}) sanitizedTrack {
-	return sanitizedTrack{
-		mf:          mf,
-		title:       str.SanitizeFieldForSorting(mf.Title),
-		artist:      str.SanitizeFieldForSortingNoArticle(mf.Artist),
-		album:       str.SanitizeFieldForSorting(mf.Album),
-		artistIDs:   artistIDs,
-		artistMBIDs: artistMBIDs,
+func newSanitizedTrack(mf *model.MediaFile) sanitizedTrack {
+	t := sanitizedTrack{
+		mf:     mf,
+		title:  str.SanitizeFieldForSorting(mf.Title),
+		artist: str.SanitizeFieldForSortingNoArticle(mf.Artist),
+		album:  str.SanitizeFieldForSorting(mf.Album),
 	}
+	for _, p := range mf.Participants[model.RoleArtist] {
+		if !slices.Contains(t.credited, p.ID) {
+			t.credited = append(t.credited, p.ID)
+		}
+	}
+	return t
+}
+
+// ownedArtists is one query's view of the resolved artists: the artist IDs it owns, and the MBID
+// of each resolved artist (from the artist table; mf.MbzArtistID is not populated on the bulk path).
+type ownedArtists struct {
+	ids   map[string]struct{}
+	mbids map[string]string
+}
+
+// overlap counts the owned artists the track credits.
+func (o ownedArtists) overlap(t sanitizedTrack) int {
+	n := 0
+	for _, id := range t.credited {
+		if _, ok := o.ids[id]; ok {
+			n++
+		}
+	}
+	return n
+}
+
+// identifies reports whether the track credits an owned artist that is the query artist, by
+// Navidrome ID (the strongest signal, our own primary key) or by MBID.
+func (o ownedArtists) identifies(a queryArtist, t sanitizedTrack) bool {
+	for _, id := range t.credited {
+		if _, ok := o.ids[id]; !ok {
+			continue
+		}
+		if (a.id != "" && id == a.id) || (a.mbid != "" && o.mbids[id] == a.mbid) {
+			return true
+		}
+	}
+	return false
 }
 
 // computeSpecificityLevel determines how well query metadata matches a track (0-5), taking the best
 // level achievable across any of the query's artists. Fields must be pre-sanitized.
 //
-// A query artist counts as an identity match when the track credits its resolved Navidrome ID (the
-// strongest signal, our own primary key) or its MBID; that identity then unlocks the album tiers.
+// A query artist counts as an identity match when the track credits it (see identifies); that
+// identity then unlocks the album tiers.
 // Name matching is the lowest fallback for an artist with no identity match (e.g. a cover credited
 // to a different artist by the same name).
-func computeSpecificityLevel(q songQuery, t sanitizedTrack, albumThreshold float64) int {
+func computeSpecificityLevel(q songQuery, t sanitizedTrack, owned ownedArtists, albumThreshold float64) int {
 	best := 0
 	albumOK := q.album != "" && similarityRatio(t.album, q.album) >= albumThreshold
 	for _, a := range q.artists {
-		_, idMember := t.artistIDs[a.id]
-		_, mbidMember := t.artistMBIDs[a.mbid]
-		identity := (a.id != "" && idMember) || (a.mbid != "" && mbidMember)
+		identity := owned.identifies(a, t)
 		level := 0
 		switch {
 		case identity && q.albumMBID != "" && t.mf.MbzAlbumID == q.albumMBID:
@@ -338,11 +372,25 @@ func (m *Matcher) matchByTitle(ctx context.Context, songs []agents.Song, result 
 		return err
 	}
 
-	tracksByQuery := resolved.bucketTracks(tracks)
+	candidates := make([]sanitizedTrack, len(tracks))
+	byArtist := map[string][]int{}
+	for i := range tracks {
+		candidates[i] = newSanitizedTrack(&tracks[i])
+		for _, id := range candidates[i].credited {
+			byArtist[id] = append(byArtist[id], i)
+		}
+	}
 	threshold := float64(conf.Server().Matcher.FuzzyThreshold) / 100.0
+	var idxs []int
 	for _, iq := range queries {
-		sanitized := tracksByQuery[iq.index]
-		if mf, found := m.findBestMatch(iq.query, sanitized, threshold); found {
+		idxs = idxs[:0]
+		for id := range resolved.byQuery[iq.index] {
+			idxs = append(idxs, byArtist[id]...)
+		}
+		// A track may credit several of the query's artists, and score ties go to the first fetched.
+		slices.Sort(idxs)
+		idxs = slices.Compact(idxs)
+		if mf, found := resolved.findBestMatch(iq, candidates, idxs, threshold); found {
 			result[iq.index] = mf
 		}
 	}
@@ -470,66 +518,6 @@ func addToSet(m map[int]map[string]struct{}, k int, v string) {
 	m[k][v] = struct{}{}
 }
 
-// scoredTrack is a candidate track for a query; overlap is how many of the query's distinct
-// artist IDs the track credits.
-type scoredTrack struct {
-	sanitizedTrack
-	overlap int
-}
-
-// queryAccum tallies, for one track against one query, the overlap count, the credited artists'
-// owned IDs, and their MBIDs.
-type queryAccum struct {
-	overlap int
-	ids     map[string]struct{}
-	mbids   map[string]struct{}
-}
-
-func (r resolvedArtists) bucketTracks(tracks []model.MediaFile) map[int][]scoredTrack {
-	queriesByArtist := make(map[string][]int)
-	for idx, ids := range r.byQuery {
-		for id := range ids {
-			queriesByArtist[id] = append(queriesByArtist[id], idx)
-		}
-	}
-
-	byQuery := make(map[int][]scoredTrack, len(r.byQuery))
-	for i := range tracks {
-		acc := map[int]*queryAccum{}
-		credited := map[string]struct{}{}
-		for _, p := range tracks[i].Participants[model.RoleArtist] {
-			if _, dup := credited[p.ID]; dup {
-				continue
-			}
-			owners, owned := queriesByArtist[p.ID]
-			if !owned {
-				continue
-			}
-			credited[p.ID] = struct{}{}
-			mbid := r.mbid[p.ID] // "" if not in the artist-table result
-			for _, idx := range owners {
-				a := acc[idx]
-				if a == nil {
-					a = &queryAccum{ids: map[string]struct{}{}, mbids: map[string]struct{}{}}
-					acc[idx] = a
-				}
-				a.overlap++
-				a.ids[p.ID] = struct{}{}
-				if mbid != "" {
-					a.mbids[mbid] = struct{}{}
-				}
-			}
-		}
-		for idx, a := range acc {
-			byQuery[idx] = append(byQuery[idx], scoredTrack{
-				sanitizedTrack: newSanitizedTrack(&tracks[i], a.ids, a.mbids),
-				overlap:        a.overlap,
-			})
-		}
-	}
-	return byQuery
-}
-
 // fetchTracksCreditedTo fetches every non-missing track credited to any of the given artists as
 // the main artist (role='artist', not albumartist: that avoids tribute/compilation false
 // positives). The non-correlated id IN (subquery) materializes the matching ids once from the
@@ -560,14 +548,18 @@ func durationProximity(durationMs uint32, mediaFileDurationSec float32) float64 
 	return 1.0 / (1.0 + diff)
 }
 
-// findBestMatch finds the best matching track using combined title/album similarity and specificity scoring.
-func (m *Matcher) findBestMatch(q songQuery, candidates []scoredTrack, threshold float64) (model.MediaFile, bool) {
+// findBestMatch finds the best matching track among candidates[idxs], the tracks crediting one of
+// the query's artists, using combined title/album similarity and specificity scoring.
+func (r resolvedArtists) findBestMatch(iq indexedQuery, candidates []sanitizedTrack, idxs []int, threshold float64) (model.MediaFile, bool) {
 	var bestMatch model.MediaFile
 	bestScore := matchScore{titleSimilarity: -1}
 	found := false
 
+	q := iq.query
+	owned := ownedArtists{ids: r.byQuery[iq.index], mbids: r.mbid}
 	preferStarred := conf.Server().Matcher.PreferStarred
-	for _, c := range candidates {
+	for _, i := range idxs {
+		c := candidates[i]
 		titleSim := similarityRatio(q.title, c.title)
 		if titleSim < threshold {
 			continue
@@ -581,8 +573,8 @@ func (m *Matcher) findBestMatch(q songQuery, candidates []scoredTrack, threshold
 			durationProximity: durationProximity(q.durationMs, c.mf.Duration),
 			preferredMatch:    preferStarred && isPreferredTrack(c.mf),
 			albumSimilarity:   albumSim,
-			specificityLevel:  computeSpecificityLevel(q, c.sanitizedTrack, threshold),
-			artistOverlap:     c.overlap,
+			specificityLevel:  computeSpecificityLevel(q, c, owned, threshold),
+			artistOverlap:     owned.overlap(c),
 		}
 		if score.betterThan(bestScore) {
 			bestScore = score
