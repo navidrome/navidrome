@@ -23,8 +23,11 @@ func (api *Router) addRadioRoute(r chi.Router) {
 			r.Get("/", rest.Get(repo))
 			r.Put("/", rest.Put(repo))
 			r.Delete("/", rest.Delete(repo))
-			r.Post("/image", api.uploadRadioImage())
-			r.Delete("/image", api.deleteRadioImage())
+			// Check admin before the image handlers touch the disk.
+			r.With(adminOnlyMiddleware).Route("/image", func(r chi.Router) {
+				r.Post("/", api.uploadRadioImage())
+				r.Delete("/", api.deleteRadioImage())
+			})
 		})
 	})
 }

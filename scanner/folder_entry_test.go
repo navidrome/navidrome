@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,7 +18,6 @@ var _ = Describe("folder_entry", func() {
 	)
 
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
 		lib = model.Library{
 			ID:                 500,
 			Path:               "/music",
@@ -170,20 +168,15 @@ var _ = Describe("folder_entry", func() {
 			})
 
 			It("sets NumPlaylists when folder is in playlists path", func() {
-				// Mock InPlaylistsPath to return true by setting empty PlaylistsPath
-				originalPath := conf.Server.PlaylistsPath
-				conf.Server.PlaylistsPath = ""
-				DeferCleanup(func() { conf.Server.PlaylistsPath = originalPath })
+				// An empty PlaylistsPath matches every folder
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "" })
 
 				folder := entry.toFolder()
 				Expect(folder.NumPlaylists).To(Equal(3))
 			})
 
 			It("does not set NumPlaylists when folder is not in playlists path", func() {
-				// Mock InPlaylistsPath to return false by setting a different path
-				originalPath := conf.Server.PlaylistsPath
-				conf.Server.PlaylistsPath = "different/path"
-				DeferCleanup(func() { conf.Server.PlaylistsPath = originalPath })
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "different/path" })
 
 				folder := entry.toFolder()
 				Expect(folder.NumPlaylists).To(BeZero())
@@ -268,6 +261,24 @@ var _ = Describe("folder_entry", func() {
 				hash1 := entry.hash()
 
 				entry.playlistFiles["new.m3u"] = &fakeDirEntry{name: "new.m3u"}
+				hash2 := entry.hash()
+
+				Expect(hash1).ToNot(Equal(hash2))
+			})
+
+			It("produces different hash when lyrics files change", func() {
+				hash1 := entry.hash()
+
+				entry.lyricsFiles["song.lrc"] = &fakeDirEntry{name: "song.lrc"}
+				hash2 := entry.hash()
+
+				Expect(hash1).ToNot(Equal(hash2))
+			})
+
+			It("produces different hash when lyrics suffixes change", func() {
+				hash1 := entry.hash()
+
+				job.lyricsSuffixes = []string{".lrc"}
 				hash2 := entry.hash()
 
 				Expect(hash1).ToNot(Equal(hash2))
@@ -439,6 +450,25 @@ var _ = Describe("folder_entry", func() {
 				hash2 := entry.hash()
 
 				Expect(hash1).ToNot(Equal(hash2))
+			})
+
+			It("produces different hash when the folder moves in or out of PlaylistsPath", func() {
+				entry.playlistFiles["list.nsp"] = &fakeDirEntry{name: "list.nsp"}
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "other" })
+				outside := entry.hash()
+
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "test/folder" })
+				inside := entry.hash()
+
+				Expect(inside).ToNot(Equal(outside))
+			})
+
+			It("ignores PlaylistsPath when the folder has no playlist files", func() {
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "other" })
+				outside := entry.hash()
+
+				conf.Update(func(c *conf.Options) { c.PlaylistsPath = "test/folder" })
+				Expect(entry.hash()).To(Equal(outside))
 			})
 
 			It("produces valid hex-encoded hash", func() {

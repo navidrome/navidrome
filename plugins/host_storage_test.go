@@ -5,14 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	extism "github.com/extism/go-sdk"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -25,8 +25,8 @@ var _ = Describe("utility functions", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "storage-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.DataFolder = conf.NewDir(tmpDir)
+		DeferCleanup(conf.SnapshotConfig())
+		conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(tmpDir) })
 
 		DeferCleanup(func() {
 			_ = os.RemoveAll(tmpDir)
@@ -44,7 +44,7 @@ var _ = Describe("utility functions", Ordered, func() {
 	Describe("GetStoragePath", func() {
 		It("should return the fixed path", func() {
 			impl := storageServiceImpl{}
-			Expect(impl.GetStoragePath(context.TODO())).To(Equal("/storage"))
+			Expect(impl.GetStoragePath(GinkgoT().Context())).To(Equal("/storage"))
 		})
 	})
 
@@ -53,6 +53,7 @@ var _ = Describe("utility functions", Ordered, func() {
 			svc, err := newStorageService("plugin-name")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(svc).ToNot(BeNil())
+			DeferCleanup(svc.Close)
 
 			dataDir := filepath.Join(tmpDir, "plugins", "plugin-name", "storage")
 			Expect(dataDir).To(BeADirectory())
@@ -60,7 +61,119 @@ var _ = Describe("utility functions", Ordered, func() {
 	})
 })
 
+var _ = Describe("storageServiceImpl", func() {
+	var (
+		ctx  context.Context
+		svc  *storageServiceImpl
+		root string
+	)
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		DeferCleanup(conf.SnapshotConfig())
+		conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(GinkgoT().TempDir()) })
+		var err error
+		svc, err = newStorageService("plugin")
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(svc.Close)
+		root = getHostStoragePath("plugin")
+	})
+
+	readFile := func(rc io.ReadCloser) string {
+		GinkgoHelper()
+		defer rc.Close()
+		data, err := io.ReadAll(rc)
+		Expect(err).ToNot(HaveOccurred())
+		return string(data)
+	}
+
+	DescribeTable("rejects paths outside the storage folder",
+		func(path string) {
+			_, err := svc.Open(ctx, path)
+			Expect(err).To(MatchError(ContainSubstring("invalid storage path")))
+			_, err = svc.Create(ctx, path)
+			Expect(err).To(MatchError(ContainSubstring("invalid storage path")))
+		},
+		Entry("empty", ""),
+		Entry("parent", "../x"),
+		Entry("parent after a folder", "a/../../x"),
+		Entry("absolute", "/etc/passwd"),
+	)
+
+	It("refuses a symlink that leads outside the storage folder", func() {
+		outside := filepath.Join(filepath.Dir(root), "secret")
+		Expect(os.WriteFile(outside, []byte("secret"), 0600)).To(Succeed())
+		Expect(os.Symlink(outside, filepath.Join(root, "link"))).To(Succeed())
+
+		_, err := svc.Open(ctx, "link")
+		Expect(err).To(HaveOccurred())
+		_, err = svc.Create(ctx, "link")
+		Expect(err).To(HaveOccurred())
+		Expect(os.ReadFile(outside)).To(Equal([]byte("secret")))
+	})
+
+	It("opens a file for reading as a seekable *os.File", func() {
+		Expect(os.WriteFile(filepath.Join(root, "f.txt"), []byte("hello"), 0600)).To(Succeed())
+		rc, err := svc.Open(ctx, "f.txt")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(rc).To(BeAssignableToTypeOf(&os.File{}))
+		Expect(readFile(rc)).To(Equal("hello"))
+	})
+
+	Describe("Create", func() {
+		var scope *callScope
+
+		BeforeEach(func() {
+			var err error
+			scope, err = newStreamTable().newScope(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(scope.close)
+		})
+
+		It("creates missing parent folders and truncates an existing file", func() {
+			for _, text := range []string{"a longer first version", "second"} {
+				wc, err := svc.Create(ctx, "a/b/c.txt")
+				Expect(err).ToNot(HaveOccurred())
+				h, err := scope.RegisterWriter(wc)
+				Expect(err).ToNot(HaveOccurred())
+				w, err := scope.lookup(h, streamWrite)
+				Expect(err).ToNot(HaveOccurred())
+				_, err = io.WriteString(w, text)
+				Expect(err).ToNot(HaveOccurred())
+				scope.Release(h)
+			}
+			Expect(os.ReadFile(filepath.Join(root, "a", "b", "c.txt"))).To(Equal([]byte("second")))
+		})
+
+		It("keeps the old contents when the stream is refused", func() {
+			Expect(os.WriteFile(filepath.Join(root, "f.txt"), []byte("keep me"), 0600)).To(Succeed())
+			for range maxOpenStreams {
+				_, err := scope.RegisterReader(io.NopCloser(strings.NewReader("")))
+				Expect(err).ToNot(HaveOccurred())
+			}
+			wc, err := svc.Create(ctx, "f.txt")
+			Expect(err).ToNot(HaveOccurred())
+			_, err = scope.RegisterWriter(wc)
+			Expect(err).To(MatchError(errTooManyStreams))
+			Expect(os.ReadFile(filepath.Join(root, "f.txt"))).To(Equal([]byte("keep me")))
+		})
+	})
+
+	It("keeps files opened before Close usable and opens nothing after", func() {
+		Expect(os.WriteFile(filepath.Join(root, "f.txt"), []byte("still here"), 0600)).To(Succeed())
+		rc, err := svc.Open(ctx, "f.txt")
+		Expect(err).ToNot(HaveOccurred())
+
+		Expect(svc.Close()).To(Succeed())
+		_, err = svc.Open(ctx, "f.txt")
+		Expect(err).To(MatchError(os.ErrClosed))
+		Expect(readFile(rc)).To(Equal("still here"))
+	})
+})
+
 var _ = Describe("Storage Host Function", Ordered, func() {
+	var ctx context.Context
+
 	const ID = "test-storage-plugin"
 
 	var (
@@ -73,27 +186,14 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "storage-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Setup mock router and data store
-		router := &fakeSubsonicRouter{}
-		userRepo := tests.CreateMockUserRepo()
-		dataStore := &tests.MockDataStore{MockedUser: userRepo}
-
-		// Create and configure manager
-		manager = &Manager{
-			plugins: make(map[string]*plugin),
-			ds:      dataStore,
-		}
-		manager.SetSubsonicRouter(router)
-
-		mockPluginRepo := dataStore.Plugin().(*tests.MockPluginRepo)
-		mockPluginRepo.Permitted = true
-
 		// Setup config
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.DataFolder = conf.NewDir(tmpDir)
-		conf.Server.Plugins.Enabled = true
-		conf.Server.Plugins.Folder = conf.NewDir(tmpDir)
-		conf.Server.Plugins.AutoReload = false
+		DeferCleanup(conf.SnapshotConfig())
+		conf.Update(func(c *conf.Options) {
+			c.DataFolder = conf.NewDir(tmpDir)
+			c.Plugins.Enabled = true
+			c.Plugins.Folder = conf.NewDir(tmpDir)
+			c.Plugins.AutoReload = false
+		})
 
 		pluginPaths := []string{ID, ID + "-2"}
 		plugins := []model.Plugin{}
@@ -108,7 +208,7 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 			err = os.WriteFile(destPath, data, 0600)
 			Expect(err).ToNot(HaveOccurred())
 
-			// Pre-enable the plugin in the mock repo so it loads on startup
+			// Pre-enable the plugin in the DB so it loads on startup
 			// Compute SHA256 of the plugin file to match what syncPlugins will compute
 			pluginPath := filepath.Join(tmpDir, path)
 			wasmData, err := os.ReadFile(pluginPath)
@@ -125,20 +225,26 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 			})
 		}
 
-		mockPluginRepo.SetData(plugins)
+		// Create and configure manager
+		manager = &Manager{
+			plugins: make(map[string]*plugin),
+			ds:      newTestDataStore(plugins...),
+		}
+		manager.SetSubsonicRouter(&fakeSubsonicRouter{})
 
 		// Start the manager
 		err = manager.Start(GinkgoT().Context())
 		Expect(err).ToNot(HaveOccurred())
 
-		DeferCleanup(func() {
-			_ = manager.Stop()
+		DeferCleanup(func(ctx SpecContext) {
+			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
 		})
 	})
 
 	var instance *extism.Plugin
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		var err error
 		manager.mu.RLock()
 		plugin := manager.plugins[ID]
@@ -166,13 +272,13 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 		})
 
 		It("should fail to read missing file", func() {
-			exit, _, err := instance.Call("call_read", []byte("missing"))
+			exit, _, err := instance.CallWithContext(ctx, "call_read", []byte("missing"))
 			Expect(exit).To(Equal(uint32(1)))
 			Expect(err).To(HaveOccurred())
 		})
 
 		It("should read an existing file", func() {
-			exit, output, err := instance.Call("call_read", []byte("real"))
+			exit, output, err := instance.CallWithContext(ctx, "call_read", []byte("real"))
 			Expect(exit).To(Equal(uint32(0)))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(output).To(Equal([]byte("1234")))
@@ -183,7 +289,7 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 			err := os.WriteFile(path, []byte("outside"), 0600)
 			Expect(err).ToNot(HaveOccurred())
 
-			exit, _, err := instance.Call("call_read", []byte("../outside"))
+			exit, _, err := instance.CallWithContext(ctx, "call_read", []byte("../outside"))
 			Expect(exit).To(Equal(uint32(1)))
 			Expect(err).To(HaveOccurred())
 		})
@@ -201,13 +307,13 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 		})
 
 		It("should fail to write to nested file", func() {
-			exit, _, err := instance.Call("call_write", []byte(`{"path":"nested/file","contents":"1234"}`))
+			exit, _, err := instance.CallWithContext(ctx, "call_write", []byte(`{"path":"nested/file","contents":"1234"}`))
 			Expect(exit).To(Equal(uint32(1)))
 			Expect(err).To(HaveOccurred())
 		})
 
 		It("should write to a file", func() {
-			exit, _, err := instance.Call("call_write", []byte(`{"path":"new","contents":"contents"}`))
+			exit, _, err := instance.CallWithContext(ctx, "call_write", []byte(`{"path":"new","contents":"contents"}`))
 			Expect(exit).To(Equal(uint32(0)))
 			Expect(err).ToNot(HaveOccurred())
 
@@ -215,7 +321,7 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(data).To(Equal([]byte("contents")))
 
-			exit, output, err := instance.Call("call_read", []byte("new"))
+			exit, output, err := instance.CallWithContext(ctx, "call_read", []byte("new"))
 			Expect(exit).To(Equal(uint32(0)))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(output).To(Equal([]byte("contents")))
@@ -226,7 +332,7 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 			err := os.WriteFile(path, []byte("outside"), 0600)
 			Expect(err).ToNot(HaveOccurred())
 
-			exit, _, err := instance.Call("call_write", []byte(`{"path":"../new","contents":"contents"}`))
+			exit, _, err := instance.CallWithContext(ctx, "call_write", []byte(`{"path":"../new","contents":"contents"}`))
 			Expect(exit).To(Equal(uint32(1)))
 			Expect(err).To(HaveOccurred())
 		})
@@ -246,7 +352,7 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 			names := []string{ID, ID + "-2"}
 
 			for idx := range instances {
-				exit, _, err := instances[idx].Call("call_write", fmt.Appendf(nil, `{"path":"new","contents":"%s"}`, names[idx]))
+				exit, _, err := instances[idx].CallWithContext(ctx, "call_write", fmt.Appendf(nil, `{"path":"new","contents":"%s"}`, names[idx]))
 				Expect(exit).To(Equal(uint32(0)))
 				Expect(err).ToNot(HaveOccurred())
 			}
@@ -258,7 +364,7 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 			}
 
 			for idx := range instances {
-				exit, output, err := instances[idx].Call("call_read", []byte("new"))
+				exit, output, err := instances[idx].CallWithContext(ctx, "call_read", []byte("new"))
 				Expect(exit).To(Equal(uint32(0)))
 				Expect(err).ToNot(HaveOccurred())
 				Expect(output).To(Equal([]byte(names[idx])))

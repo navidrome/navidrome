@@ -9,8 +9,9 @@ import (
 	"slices"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -32,10 +33,10 @@ import (
 // BY") is fine, as it only sorts rows with equal leading columns.
 //
 // A new sort mapping therefore fails this test until a matching index is created.
-// The only escape hatch is exceptions, for sorts that genuinely cannot be
-// served by a table index (random, annotation-join columns, JSON expressions):
-// declaring one requires writing down the reason, making the trade-off visible in
-// review. The checks run with the default config: PreferSortTags=true rewrites
+// The only escape hatch is exceptions, for sorts that cannot be served by a table index
+// (random, annotation-join columns, JSON expressions) or are not worth one: declaring
+// one requires writing down the reason, making the trade-off visible in review. The
+// checks run with the default config: PreferSortTags=true rewrites
 // mappings to coalesce expressions with no matching indexes (used by ~0.1% of
 // installations, per insights), and is out of scope here.
 var _ = Describe("Sort index coverage", func() {
@@ -52,7 +53,7 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "media_file",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewMediaFileRepository(GetDBXBuilder()).(*mediaFileRepository).sqlRepository
+				return &newSQLStore(testDB()).MediaFile().(*mediaFileRepository).sqlRepository
 			},
 			exceptions: map[string]string{
 				"random":     "not a column sort",
@@ -67,19 +68,20 @@ var _ = Describe("Sort index coverage", func() {
 		{
 			table: "album",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewAlbumRepository(GetDBXBuilder()).(*albumRepository).sqlRepository
+				return &newSQLStore(testDB()).Album().(*albumRepository).sqlRepository
 			},
 			exceptions: map[string]string{
-				"random":     "not a column sort",
-				"starred_at": "sorts on annotation join columns",
-				"rated_at":   "sorts on annotation join columns",
-				"max_year":   "coalesce expression over original_date/max_year, no expression index",
+				"random":       "not a column sort",
+				"starred_at":   "sorts on annotation join columns",
+				"rated_at":     "sorts on annotation join columns",
+				"max_year":     "coalesce expression over original_date/max_year, no expression index",
+				"release_date": "coalesce expression over release_date/date/max_year, no expression index",
 			},
 		},
 		{
 			table: "artist",
 			newRepo: func(ctx context.Context) *sqlRepository {
-				return &NewArtistRepository(GetDBXBuilder()).(*artistRepository).sqlRepository
+				return &newSQLStore(testDB()).Artist().(*artistRepository).sqlRepository
 			},
 			exceptions: map[string]string{ //nolint:gosec // G101 false positive, same as the artist sortMappings
 				"starred_at":             "sorts on annotation join columns",
@@ -100,7 +102,7 @@ var _ = Describe("Sort index coverage", func() {
 	}
 
 	for _, c := range cases {
-		It(fmt.Sprintf("uses an index for every sort mapping on %s", c.table), func() {
+		It("uses an index for every sort mapping on "+c.table, func() {
 			r := c.newRepo(newCtx())
 			for _, sort := range slices.Sorted(maps.Keys(r.sortMappings)) {
 				if _, ok := c.exceptions[sort]; ok {
@@ -115,7 +117,7 @@ var _ = Describe("Sort index coverage", func() {
 			}
 		})
 
-		It(fmt.Sprintf("has no stale exceptions entries for %s", c.table), func() {
+		It("has no stale exceptions entries for "+c.table, func() {
 			r := c.newRepo(newCtx())
 			for _, sort := range slices.Sorted(maps.Keys(c.exceptions)) {
 				Expect(r.sortMappings).To(HaveKey(sort),
@@ -124,42 +126,52 @@ var _ = Describe("Sort index coverage", func() {
 		})
 	}
 
-	It("uses an index for recently_added when RecentlyAddedByModTime is enabled", func() {
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.RecentlyAddedByModTime = true
-		for _, c := range cases[:2] { // media_file and album
-			r := c.newRepo(newCtx())
-			for _, dir := range []string{"asc", "desc"} {
-				orderBy := r.buildSortOrder("recently_added", dir)
-				Expect(checkSortUsesIndex(conn, c.table, orderBy)).To(Succeed(),
-					"sort recently_added (%s) on table %q", dir, c.table)
+	DescribeTable("uses an index for recently_added in every RecentlyAddedBy mode",
+		func(mode string) {
+			conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = mode })
+			for _, c := range cases[:2] { // media_file and album
+				r := c.newRepo(newCtx())
+				for _, dir := range []string{"asc", "desc"} {
+					orderBy := r.buildSortOrder("recently_added", dir)
+					Expect(checkSortUsesIndex(conn, c.table, orderBy)).To(Succeed(),
+						"sort recently_added (%s) on table %q", dir, c.table)
+				}
 			}
-		}
-	})
+		},
+		Entry("scan", consts.RecentlyAddedByScan),
+		Entry("modtime", consts.RecentlyAddedByModTime),
+		Entry("birth", consts.RecentlyAddedByBirth),
+	)
 })
 
 // Matches the full-sort step only: incremental tie-group sorts are reported as
 // "USE TEMP B-TREE FOR LAST TERM OF ORDER BY" (or "LAST N TERMS") and are allowed.
 var fullTempBTreeSort = regexp.MustCompile(`USE TEMP B-TREE FOR ORDER BY`)
 
-func checkSortUsesIndex(conn *sql.DB, table, orderBy string) error {
-	rows, err := conn.Query(fmt.Sprintf("explain query plan select * from %s order by %s limit 15", table, orderBy))
+func queryPlan(conn interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, query string, args ...any) ([]string, error) {
+	rows, err := conn.Query("explain query plan "+query, args...)
 	if err != nil {
-		return fmt.Errorf("explain query plan failed for order by %q: %w", orderBy, err)
+		return nil, err
 	}
 	defer rows.Close()
 
 	var details []string
 	for rows.Next() {
-		var id, parent, notUsed int
 		var detail string
-		if err := rows.Scan(&id, &parent, &notUsed, &detail); err != nil {
-			return err
+		if err := rows.Scan(new(int), new(int), new(int), &detail); err != nil {
+			return nil, err
 		}
 		details = append(details, detail)
 	}
-	if err := rows.Err(); err != nil {
-		return err
+	return details, rows.Err()
+}
+
+func checkSortUsesIndex(conn *sql.DB, table string, orderBy sqlb.SQL) error {
+	details, err := queryPlan(conn, fmt.Sprintf("select * from %s order by %s limit 15", table, orderBy))
+	if err != nil {
+		return fmt.Errorf("explain query plan failed for order by %q: %w", orderBy, err)
 	}
 	if slices.ContainsFunc(details, fullTempBTreeSort.MatchString) {
 		return fmt.Errorf("no index satisfies ORDER BY %s - plan: %v", orderBy, details)

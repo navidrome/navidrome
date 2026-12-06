@@ -23,6 +23,8 @@ func TestConfiguration(t *testing.T) {
 	RunSpecs(t, "Configuration Suite")
 }
 
+var _ = configtest.RestoreAfterEachSpec()
+
 var _ = Describe("Configuration", func() {
 	BeforeEach(func() {
 		// Reset viper configuration
@@ -32,10 +34,7 @@ var _ = Describe("Configuration", func() {
 		viper.SetDefault("loglevel", "error")
 		conf.ResetConf()
 
-		// Panic instead of exiting on fatal errors to allow testing error conditions
-		DeferCleanup(conf.SetLogFatal(func(args ...any) {
-			panic(fmt.Sprint(args...))
-		}))
+		DeferCleanup(conf.PanicOnLogFatal())
 	})
 
 	Describe("ParseLanguages", func() {
@@ -67,13 +66,13 @@ var _ = Describe("Configuration", func() {
 	Describe("scheduled DB analysis", func() {
 		It("is enabled by default", func() {
 			conf.Load(true)
-			Expect(conf.Server.EnableScheduledDBAnalyze).To(BeTrue())
+			Expect(conf.Server().EnableScheduledDBAnalyze).To(BeTrue())
 		})
 
 		It("can be disabled", func() {
 			viper.Set("enablescheduleddbanalyze", false)
 			conf.Load(true)
-			Expect(conf.Server.EnableScheduledDBAnalyze).To(BeFalse())
+			Expect(conf.Server().EnableScheduledDBAnalyze).To(BeFalse())
 		})
 	})
 
@@ -110,7 +109,7 @@ var _ = Describe("Configuration", func() {
 
 		It("rejects a URL that cannot be parsed", func() {
 			fn := conf.ValidateURL("TestOption", "://invalid")
-			Expect(fn()).To(HaveOccurred())
+			Expect(fn()).ToNot(Succeed())
 		})
 
 		It("rejects a URL without a host", func() {
@@ -158,9 +157,9 @@ var _ = Describe("Configuration", func() {
 			conf.InitConfig(filename, false)
 			conf.Load(true)
 
-			Expect(conf.Server.Address).To(Equal("127.0.0.1"))
-			Expect(conf.Server.Port).To(Equal(4531))
-			Expect(conf.Server.Scanner.Schedule).To(Equal("@every 1h"))
+			Expect(conf.Server().Address).To(Equal("127.0.0.1"))
+			Expect(conf.Server().Port).To(Equal(4531))
+			Expect(conf.Server().Scanner.Schedule).To(Equal("@every 1h"))
 		})
 
 		It("exits with fatal error when both ND_ and canonical key exist", func() {
@@ -180,7 +179,7 @@ var _ = Describe("Configuration", func() {
 			conf.Load(true)
 
 			// Verify normal config loading still works
-			Expect(conf.Server.MusicFolder).To(Equal("/toml/music"))
+			Expect(conf.Server().MusicFolder).To(Equal("/toml/music"))
 		})
 	})
 
@@ -254,14 +253,14 @@ var _ = Describe("Configuration", func() {
 			conf.Load(true)
 
 			Expect(conf.UnknownConfigKeys()).To(ConsistOf("ND_TOTALLY_BOGUS_OPTION"))
-			Expect(conf.Server.Scanner.Schedule).To(Equal("@every 1h"))
+			Expect(conf.Server().Scanner.Schedule).To(Equal("@every 1h"))
 		})
 
 		It("migrates every deprecated option that has a replacement", func() {
 			conf.InitConfig(filepath.Join("testdata", "cfg_deprecated_search.toml"), false)
 			conf.Load(true)
 
-			Expect(conf.Server.Search.FullString).To(BeTrue())
+			Expect(conf.Server().Search.FullString).To(BeTrue())
 			Expect(conf.UnknownConfigKeys()).To(BeEmpty())
 		})
 
@@ -296,8 +295,41 @@ var _ = Describe("Configuration", func() {
 			})
 
 			It("keeps an explicit replacement over the deprecated value", func() {
-				Expect(conf.Server.Search.FullString).To(BeFalse())
+				Expect(conf.Server().Search.FullString).To(BeFalse())
 			})
+		})
+	})
+
+	Describe("RecentlyAddedBy", func() {
+		loadTOML := func(content string, loadEnvVars ...bool) {
+			GinkgoHelper()
+			filename := filepath.Join(GinkgoT().TempDir(), "navidrome.toml")
+			Expect(os.WriteFile(filename, []byte(content), 0600)).To(Succeed())
+			conf.InitConfig(filename, len(loadEnvVars) > 0 && loadEnvVars[0])
+			conf.Load(true)
+		}
+
+		DescribeTable("resolves the sort mode",
+			func(content, expected string) {
+				loadTOML(content)
+				Expect(conf.Server().RecentlyAddedBy).To(Equal(expected))
+			},
+			Entry("defaults to scan", ``, consts.RecentlyAddedByScan),
+			Entry("accepts an explicit value", `RecentlyAddedBy = "birth"`, consts.RecentlyAddedByBirth),
+			Entry("maps the deprecated option set to true", `RecentlyAddedByModTime = true`, consts.RecentlyAddedByModTime),
+			Entry("maps the deprecated option set to false", `RecentlyAddedByModTime = false`, consts.RecentlyAddedByScan),
+			Entry("keeps an explicit value over the deprecated option",
+				"RecentlyAddedBy = \"birth\"\nRecentlyAddedByModTime = true", consts.RecentlyAddedByBirth),
+		)
+
+		It("maps the deprecated environment variable", func() {
+			GinkgoT().Setenv("ND_RECENTLYADDEDBYMODTIME", "true")
+			loadTOML(``, true)
+			Expect(conf.Server().RecentlyAddedBy).To(Equal(consts.RecentlyAddedByModTime))
+		})
+
+		It("exits with a fatal error for an unknown value", func() {
+			Expect(func() { loadTOML(`RecentlyAddedBy = "creation"`) }).To(PanicWith(ContainSubstring("invalid RecentlyAddedBy value")))
 		})
 	})
 
@@ -355,6 +387,62 @@ var _ = Describe("Configuration", func() {
 
 	})
 
+	DescribeTable("NormalizePlaylistsPattern on Windows",
+		func(input, expected string) {
+			DeferCleanup(conf.SetRuntimeInfoForTest("windows", -1))
+			Expect(conf.NormalizePlaylistsPattern(input)).To(Equal(expected))
+		},
+		Entry("forward slashes unchanged", "Playlists/navidrome", "Playlists/navidrome"),
+		Entry("backslash separators", `Playlists\navidrome`, "Playlists/navidrome"),
+		Entry("trailing backslash", `Playlists\navidrome\`, "Playlists/navidrome"),
+		Entry("doubled backslash separators", `Playlists\\navidrome\\`, "Playlists/navidrome"),
+		Entry("doubled backslash before escaped brackets", `Playlists\\[Mix\]`, `Playlists/\[Mix\]`),
+		Entry("doubled backslash before a bracket class", `Playlists\\[0-9]*`, "Playlists/[0-9]*"),
+		Entry("escaped brackets kept", `\[Mix\]`, `\[Mix\]`),
+		Entry("escaped glob then separator", `\[Mix\]\**`, `\[Mix\]/**`),
+		Entry("backslash before a wildcard", `Playlists\**`, "Playlists/**"),
+		Entry("separator before a bracket class", `Playlists\[0-9]*`, "Playlists/[0-9]*"),
+		Entry("escaped hyphen inside a class kept", `Playlists/[a\-z]`, `Playlists/[a\-z]`),
+		Entry("escaped bracket inside a class kept", `Playlists/[\]x]`, `Playlists/[\]x]`),
+		Entry("separator after a class", `Playlists\[QR]ock\navidrome`, "Playlists/[QR]ock/navidrome"),
+		Entry("separator before a brace alternation", `Playlists\{Rock,Jazz}`, "Playlists/{Rock,Jazz}"),
+		Entry("escaped braces kept", `\{Live\}`, `\{Live\}`),
+		Entry("unclosed escaped bracket kept", `\[Mix`, `\[Mix`),
+		Entry("escaped opening bracket at the start kept", `\[Mix]\sub`, `\[Mix]/sub`),
+		Entry("escaped opening bracket after a slash kept", `**/\[Mix]`, `**/\[Mix]`),
+		Entry("root pattern kept", "/", "/"),
+		Entry("current dir", ".", "."),
+	)
+
+	DescribeTable("NormalizePlaylistsPattern on other systems",
+		func(input, expected string) {
+			DeferCleanup(conf.SetRuntimeInfoForTest("linux", -1))
+			Expect(conf.NormalizePlaylistsPattern(input)).To(Equal(expected))
+		},
+		Entry("escaped wildcards", `Playlists/\*Star\*`, `Playlists/\*Star\*`),
+		Entry("escaped space", `My\ Playlists`, `My\ Playlists`),
+		Entry("escaped comma in an alternation", `{a\,b,c}`, `{a\,b,c}`),
+		Entry("escaped opening bracket only", `\[Mix]`, `\[Mix]`),
+		Entry("escaped backslash", `AC\\DC`, `AC\\DC`),
+		Entry("trailing slash dropped", "Playlists/navidrome/", "Playlists/navidrome"),
+		Entry("root pattern kept", "/", "/"),
+	)
+
+	Describe("validatePlaylistsPath", func() {
+		It("accepts a Windows path with a trailing backslash", func() {
+			DeferCleanup(conf.SetRuntimeInfoForTest("windows", -1))
+			Expect(conf.ValidatePlaylistsPath(&conf.Options{PlaylistsPath: `Playlists\navidrome\`})).To(Succeed())
+		})
+
+		It("accepts escaped glob characters", func() {
+			Expect(conf.ValidatePlaylistsPath(&conf.Options{PlaylistsPath: `\[Mix\]`})).To(Succeed())
+		})
+
+		It("rejects an invalid pattern", func() {
+			Expect(conf.ValidatePlaylistsPath(&conf.Options{PlaylistsPath: "Playlists/[navidrome"})).To(MatchError(ContainSubstring("invalid PlaylistsPath")))
+		})
+	})
+
 	Describe("ValidateByteSize", func() {
 		DescribeTable("accepts valid size values",
 			func(input string) {
@@ -392,13 +480,38 @@ var _ = Describe("Configuration", func() {
 			viper.SetDefault("maximagesize", "5MB")
 			viper.SetDefault("maximageuploadsize", "50MB")
 			conf.Load(true)
-			Expect(conf.Server.MaxImageSize).To(Equal("50MB"))
+			Expect(conf.Server().MaxImageSize).To(Equal("50MB"))
 		})
 
 		It("keeps a larger MaxImageSize unchanged", func() {
 			viper.SetDefault("maximagesize", "30MB")
 			conf.Load(true)
-			Expect(conf.Server.MaxImageSize).To(Equal("30MB"))
+			Expect(conf.Server().MaxImageSize).To(Equal("30MB"))
+		})
+	})
+
+	Describe("MinScrobbleDuration", func() {
+		It("defaults to 30 seconds", func() {
+			conf.Load(true)
+			Expect(conf.Server().LastFM.MinScrobbleDuration).To(Equal(consts.DefaultMinScrobbleDuration))
+		})
+
+		It("sets negative values to default", func() {
+			viper.SetDefault("lastfm.minscrobbleduration", "-10s")
+			conf.Load(true)
+			Expect(conf.Server().LastFM.MinScrobbleDuration).To(Equal(consts.DefaultMinScrobbleDuration))
+		})
+
+		It("disables with zero value", func() {
+			viper.SetDefault("lastfm.minscrobbleduration", "0s")
+			conf.Load(true)
+			Expect(conf.Server().LastFM.MinScrobbleDuration).To(Equal(time.Duration(0)))
+		})
+
+		It("preserves positive values", func() {
+			viper.SetDefault("lastfm.minscrobbleduration", "45s")
+			conf.Load(true)
+			Expect(conf.Server().LastFM.MinScrobbleDuration).To(Equal(45 * time.Second))
 		})
 	})
 
@@ -414,12 +527,12 @@ var _ = Describe("Configuration", func() {
 		It("falls back to taglib for an unknown extractor", func() {
 			viper.SetDefault("scanner.extractor", "ffmpeg")
 			conf.Load(true)
-			Expect(conf.Server.Scanner.Extractor).To(Equal("taglib"))
+			Expect(conf.Server().Scanner.Extractor).To(Equal("taglib"))
 		})
 
 		It("keeps taglib", func() {
 			conf.Load(true)
-			Expect(conf.Server.Scanner.Extractor).To(Equal("taglib"))
+			Expect(conf.Server().Scanner.Extractor).To(Equal("taglib"))
 		})
 	})
 
@@ -427,7 +540,7 @@ var _ = Describe("Configuration", func() {
 		It("defaults to false", func() {
 			conf.Load(true)
 
-			Expect(conf.Server.EnforceNonRootUser).To(BeFalse())
+			Expect(conf.Server().EnforceNonRootUser).To(BeFalse())
 		})
 
 		It("allows startup for non-root users when enabled", func() {
@@ -436,7 +549,7 @@ var _ = Describe("Configuration", func() {
 
 			conf.Load(true)
 
-			Expect(conf.Server.EnforceNonRootUser).To(BeTrue())
+			Expect(conf.Server().EnforceNonRootUser).To(BeTrue())
 		})
 
 		It("exits when enabled and running as root without having created a data folder", func() {
@@ -462,7 +575,7 @@ var _ = Describe("Configuration", func() {
 
 			conf.Load(true)
 
-			Expect(conf.Server.EnforceNonRootUser).To(BeTrue())
+			Expect(conf.Server().EnforceNonRootUser).To(BeTrue())
 		})
 	})
 
@@ -476,16 +589,16 @@ var _ = Describe("Configuration", func() {
 			conf.Load(true)
 
 			// Execute the format-specific assertions
-			Expect(conf.Server.MusicFolder).To(Equal(fmt.Sprintf("/%s/music", format)))
-			Expect(conf.Server.UIWelcomeMessage).To(Equal("Welcome " + format))
-			Expect(conf.Server.Tags["custom"].Aliases).To(Equal([]string{format, "test"}))
-			Expect(conf.Server.Tags["artist"].Split).To(Equal([]string{";"}))
+			Expect(conf.Server().MusicFolder).To(Equal(fmt.Sprintf("/%s/music", format)))
+			Expect(conf.Server().UIWelcomeMessage).To(Equal("Welcome " + format))
+			Expect(conf.Server().Tags["custom"].Aliases).To(Equal([]string{format, "test"}))
+			Expect(conf.Server().Tags["artist"].Split).To(Equal([]string{";"}))
 
 			// Check deprecated option mapping
-			Expect(conf.Server.ExtAuth.UserHeader).To(Equal("X-Auth-User"))
+			Expect(conf.Server().ExtAuth.UserHeader).To(Equal("X-Auth-User"))
 
 			// The config file used should be the one we created
-			Expect(conf.Server.ConfigFile).To(Equal(filename))
+			Expect(conf.Server().ConfigFile).To(Equal(filename))
 		},
 		Entry("TOML format", "toml"),
 		Entry("YAML format", "yaml"),
@@ -498,7 +611,7 @@ var _ = Describe("Configuration", func() {
 		conf.InitConfig(filename, false)
 		conf.Load(true)
 
-		server := conf.Server
+		server := conf.Server()
 		Expect(server.SessionTimeout).To(Equal(consts.DefaultSessionTimeout))
 		Expect(server.SmartPlaylistRefreshDelay).To(Equal(consts.DefaultSmartRefresh))
 		Expect(server.DefaultShareExpiration).To(Equal(consts.DefaultShareExpiration))
@@ -520,7 +633,7 @@ var _ = Describe("Configuration", func() {
 
 		configured := 1 * time.Second
 
-		server := conf.Server
+		server := conf.Server()
 		Expect(server.SessionTimeout).To(Equal(configured))
 		Expect(server.SmartPlaylistRefreshDelay).To(Equal(configured))
 		Expect(server.DefaultShareExpiration).To(Equal(configured))
@@ -538,27 +651,26 @@ var _ = Describe("Configuration", func() {
 })
 
 var _ = Describe("TLSEnabled", func() {
-	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
-	})
 
 	It("is false when neither the certificate nor the key is set", func() {
-		Expect(conf.Server.TLSEnabled()).To(BeFalse())
+		Expect(conf.Server().TLSEnabled()).To(BeFalse())
 	})
 
 	It("is true when both the certificate and the key are set", func() {
-		conf.Server.TLSCert = "cert.pem"
-		conf.Server.TLSKey = "key.pem"
-		Expect(conf.Server.TLSEnabled()).To(BeTrue())
+		conf.Update(func(c *conf.Options) {
+			c.TLSCert = "cert.pem"
+			c.TLSKey = "key.pem"
+		})
+		Expect(conf.Server().TLSEnabled()).To(BeTrue())
 	})
 
 	It("is false when only the certificate is set", func() {
-		conf.Server.TLSCert = "cert.pem"
-		Expect(conf.Server.TLSEnabled()).To(BeFalse())
+		conf.Update(func(c *conf.Options) { c.TLSCert = "cert.pem" })
+		Expect(conf.Server().TLSEnabled()).To(BeFalse())
 	})
 
 	It("is false when only the key is set", func() {
-		conf.Server.TLSKey = "key.pem"
-		Expect(conf.Server.TLSEnabled()).To(BeFalse())
+		conf.Update(func(c *conf.Options) { c.TLSKey = "key.pem" })
+		Expect(conf.Server().TLSEnabled()).To(BeFalse())
 	})
 })

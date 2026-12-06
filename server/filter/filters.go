@@ -3,8 +3,8 @@ package filter
 import (
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 )
@@ -46,26 +46,25 @@ func AlbumsByArtist() Options {
 	return addDefaultFilters(Options{Sort: "artist"})
 }
 
-func AlbumsByArtistID(artistId string) Options {
+func AlbumsByArtistIDs(artistIds ...string) Options {
 	roles := []model.Role{model.RoleAlbumArtist}
-	if conf.Server.Subsonic.ArtistParticipations {
+	if conf.Server().Subsonic.ArtistParticipations {
 		roles = append(roles, model.RoleArtist)
 	}
 	return addDefaultFilters(Options{
 		Sort:    "max_year",
-		Filters: persistence.ParticipantIDFilter("album", artistId, roles...),
+		Filters: persistence.AlbumFilters.ByArtistIDs(artistIds, roles...),
 	})
 }
 
-// AlbumsByContributingArtistID matches albums where the artist performs on a track but is not the
-// album artist — Jellyfin's "Featured On". The disjoint complement of AlbumsByArtistID, so an
-// artist's own discography never leaks into it.
-func AlbumsByContributingArtistID(artistId string) Options {
+// AlbumsByContributingArtistIDs matches albums where any of the artists performs on a track but none is the
+// album artist: Jellyfin's "Featured On". It overlaps AlbumsByArtistIDs when Subsonic.ArtistParticipations is on.
+func AlbumsByContributingArtistIDs(artistIds ...string) Options {
 	return addDefaultFilters(Options{
 		Sort: "max_year",
 		Filters: And{
-			persistence.ParticipantIDFilter("album", artistId, model.RoleArtist),
-			persistence.NotParticipantIDFilter("album", artistId, model.RoleAlbumArtist),
+			persistence.AlbumFilters.ByArtistIDs(artistIds, model.RoleArtist),
+			persistence.AlbumFilters.NotByArtistIDs(artistIds, model.RoleAlbumArtist),
 		},
 	})
 }
@@ -99,12 +98,12 @@ func SongsByAlbum(albumId string) Options {
 	})
 }
 
-// SongsByArtistID matches media files where the artist participates as album or track artist, in
+// SongsByArtistIDs matches media files where any of the artists participates as album or track artist, in
 // album order.
-func SongsByArtistID(artistId string) Options {
+func SongsByArtistIDs(artistIds ...string) Options {
 	return addDefaultFilters(Options{
 		Sort:    "album",
-		Filters: persistence.ParticipantIDFilter("media_file", artistId, model.RoleArtist, model.RoleAlbumArtist),
+		Filters: persistence.SongFilters.ByArtistIDs(artistIds, model.RoleArtist, model.RoleAlbumArtist),
 	})
 }
 
@@ -112,7 +111,7 @@ func SongsByGenreAndYearRange(genre string, fromYear, toYear int) Options {
 	options := Options{}
 	ff := And{}
 	if genre != "" {
-		ff = append(ff, persistence.SongGenres.ByName(genre))
+		ff = append(ff, persistence.SongFilters.ByGenreName(genre))
 	}
 	if fromYear != 0 {
 		ff = append(ff, GtOrEq{"year": fromYear})
@@ -128,15 +127,7 @@ func ApplyLibraryFilter(opts Options, musicFolderIds []int) Options {
 	if len(musicFolderIds) == 0 {
 		return opts
 	}
-
-	libraryFilter := Eq{"library_id": musicFolderIds}
-	if opts.Filters == nil {
-		opts.Filters = libraryFilter
-	} else {
-		opts.Filters = And{opts.Filters, libraryFilter}
-	}
-
-	return opts
+	return opts.Where(Eq{"library_id": musicFolderIds})
 }
 
 // ApplyArtistLibraryFilter applies a filter to the given Options to ensure that only artists
@@ -145,15 +136,7 @@ func ApplyArtistLibraryFilter(opts Options, musicFolderIds []int) Options {
 	if len(musicFolderIds) == 0 {
 		return opts
 	}
-
-	artistLibraryFilter := Eq{"library_artist.library_id": musicFolderIds}
-	if opts.Filters == nil {
-		opts.Filters = artistLibraryFilter
-	} else {
-		opts.Filters = And{opts.Filters, artistLibraryFilter}
-	}
-
-	return opts
+	return opts.Where(Eq{"library_artist.library_id": musicFolderIds})
 }
 
 // ArtistsByRole restricts an artist query to artists appearing in the given role (album artist,
@@ -162,26 +145,28 @@ func ArtistsByRole(opts Options, role model.Role) Options {
 	if _, ok := model.AllRoles[role.String()]; !ok {
 		return opts
 	}
-	roleFilter := Expr("JSON_EXTRACT(library_artist.stats, '$." + role.String() + ".m') IS NOT NULL")
-	if opts.Filters == nil {
-		opts.Filters = roleFilter
-	} else {
-		opts.Filters = And{opts.Filters, roleFilter}
+	path, err := JSONPath(role.String(), "m")
+	if err != nil {
+		return opts
 	}
-	return opts
+	return opts.Where(Expr("JSON_EXTRACT(library_artist.stats, " + path + ") IS NOT NULL"))
 }
 
 // SongsByGenreID / AlbumsByGenreID (by tag id) and AlbumsByGenre / SongsByGenre (by name, wrapped
 // as Options for Subsonic) delegate to the persistence genre filters, which own the join schema.
-func SongsByGenreID(genreIds []string) Sqlizer  { return persistence.SongGenres.ByID(genreIds) }
-func AlbumsByGenreID(genreIds []string) Sqlizer { return persistence.AlbumGenres.ByID(genreIds) }
+func SongsByGenreID(genreIds []string) Sqlizer {
+	return persistence.SongFilters.ByGenreIDs(genreIds...)
+}
+func AlbumsByGenreID(genreIds []string) Sqlizer {
+	return persistence.AlbumFilters.ByGenreIDs(genreIds...)
+}
 
 func AlbumsByGenre(genre string) Options {
-	return addDefaultFilters(Options{Sort: "name", Filters: persistence.AlbumGenres.ByName(genre)})
+	return addDefaultFilters(Options{Sort: "name", Filters: persistence.AlbumFilters.ByGenreName(genre)})
 }
 
 func SongsByGenre(genre string) Options {
-	return addDefaultFilters(Options{Sort: "name", Filters: persistence.SongGenres.ByName(genre)})
+	return addDefaultFilters(Options{Sort: "name", Filters: persistence.SongFilters.ByGenreName(genre)})
 }
 
 // ByAlbumID matches media files belonging to any of the given albums.
@@ -205,13 +190,13 @@ func ArtistsByGenreID(genreIds []string) Sqlizer {
 
 // tagIDFilter builds an EXISTS over the given tag role's entries in the tags JSON, matching each
 // entry against cond (its name via Like, or its tag id via Eq/IN).
-func tagIDFilter(tagName string, cond Sqlizer) Sqlizer {
-	return persistence.Exists(`json_tree(tags, "$.`+tagName+`")`, And{NotEq{"atom": nil}, cond})
+func tagIDFilter(tagPath SQL, cond Sqlizer) Sqlizer {
+	return persistence.Exists("json_tree(tags, "+tagPath+")", And{NotEq{"atom": nil}, cond})
 }
 
 // ByStudioID matches items (albums or songs) whose record-label tag id is in ids.
 func ByStudioID(ids []string) Sqlizer {
-	return tagIDFilter("recordlabel", Eq{"value": ids})
+	return tagIDFilter("'$.recordlabel'", Eq{"value": ids})
 }
 
 func ByRating() Options {

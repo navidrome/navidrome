@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 
 /**
  * Manages image loading/error state and lightbox open/close.
- * Resets when recordId changes.
+ * Loading and error reset when recordId changes; the lightbox does not.
  */
 export const useImageLoadingState = (recordId) => {
   const [imageLoading, setImageLoading] = useState(true)

@@ -2,6 +2,8 @@ package jellyfin
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"math"
 	"mime"
@@ -12,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -22,38 +25,73 @@ import (
 
 // mediaFileForRequest resolves {itemId} to a MediaFile and verifies the user has access to its
 // library, writing 404 (never 403, to avoid an existence oracle) and returning ok=false otherwise.
-// Shared by getPlaybackInfo and streamAudio so a guessed id can't probe or stream another library.
+// Shared by the audio and lyrics handlers so a guessed id can't probe or stream another library.
 func (api *Router) mediaFileForRequest(w http.ResponseWriter, r *http.Request) (*model.MediaFile, bool) {
-	ctx := r.Context()
 	id, ok := itemIDParam(w, r, "itemId")
 	if !ok {
 		return nil, false
 	}
+	if mf, err := api.accessibleMediaFile(r.Context(), id); err == nil {
+		return mf, true
+	}
+	http.Error(w, "Not Found", http.StatusNotFound)
+	return nil, false
+}
+
+// playableForRequest is mediaFileForRequest that also accepts an internet radio station, probed
+// only when no media file matches so song requests pay nothing extra.
+func (api *Router) playableForRequest(w http.ResponseWriter, r *http.Request) (*model.MediaFile, *model.Radio, bool) {
+	id, ok := itemIDParam(w, r, "itemId")
+	if !ok {
+		return nil, nil, false
+	}
+	mf, err := api.accessibleMediaFile(r.Context(), id)
+	if err == nil {
+		return mf, nil, true
+	}
+	if errors.Is(err, model.ErrNotFound) {
+		var rd *model.Radio
+		if rd, err = api.ds.Radio().Get(r.Context(), id); err == nil {
+			return nil, rd, true
+		}
+	}
+	if errors.Is(err, model.ErrNotFound) {
+		http.Error(w, "Not Found", http.StatusNotFound)
+	} else {
+		api.internalError(w, r, err)
+	}
+	return nil, nil, false
+}
+
+// accessibleMediaFile reports a file in a library the user can't access as model.ErrNotFound.
+func (api *Router) accessibleMediaFile(ctx context.Context, id string) (*model.MediaFile, error) {
 	mf, err := api.ds.MediaFile().Get(ctx, id)
 	if err != nil {
-		http.Error(w, "Not Found", http.StatusNotFound)
-		return nil, false
+		return nil, err
 	}
-	u, _ := request.UserFrom(ctx)
-	if !u.HasLibraryAccess(mf.LibraryID) {
-		http.Error(w, "Not Found", http.StatusNotFound)
-		return nil, false
+	if u, _ := request.UserFrom(ctx); !u.HasLibraryAccess(mf.LibraryID) {
+		return nil, model.ErrNotFound
 	}
-	return mf, true
+	return mf, nil
 }
 
 // getPlaybackInfo answers /Items/{itemId}/PlaybackInfo with a single MediaSource for direct
-// playback. Format negotiation happens later in streamAudio (like Subsonic defers it to /stream).
+// playback. Format negotiation happens later, in the stream handlers (like Subsonic defers it to /stream).
 func (api *Router) getPlaybackInfo(w http.ResponseWriter, r *http.Request) {
-	mf, ok := api.mediaFileForRequest(w, r)
+	mf, rd, ok := api.playableForRequest(w, r)
 	if !ok {
 		return
 	}
+	if rd != nil {
+		src := dto.MediaSourceFromRadio(*rd)
+		api.ok(w, r, dto.PlaybackInfoResponse{MediaSources: []dto.MediaSourceInfo{src}, PlaySessionId: src.Id})
+		return
+	}
 	src := dto.MediaSourceFromMediaFile(*mf)
-	// The mapper only sees embedded lyrics; per-track we can afford the full pipeline
-	// (sidecars, plugins) so Finamp's Lyric-stream gate reflects every source.
+	// The mapper only sees embedded lyrics; also check external sources (sidecars, plugins)
+	// within playbackInfoLyricsTimeout so Finamp's Lyric-stream gate reflects them when ready.
 	if !slices.ContainsFunc(src.MediaStreams, func(s dto.MediaStream) bool { return s.Type == "Lyric" }) {
-		if _, found := servableLyric(api.cachedLyrics(r.Context(), mf)); found {
+		if _, found := servableLyric(api.playbackLyrics(r.Context(), mf)); found {
 			src.MediaStreams = append(src.MediaStreams, dto.MediaStream{
 				Type: "Lyric", Index: len(src.MediaStreams), IsExternal: true,
 			})
@@ -107,7 +145,7 @@ func (api *Router) streamUniversal(w http.ResponseWriter, r *http.Request) {
 
 func universalClientInfo(p *req.Values) *stream.ClientInfo {
 	ci := &stream.ClientInfo{Name: "jellyfin-universal", MaxAudioBitrate: bitRateParam(p)}
-	for entry := range strings.SplitSeq(p.StringOr("container", ""), ",") {
+	for entry := range strings.SplitSeq(joinedStrings(p, "container"), ",") {
 		container, codec, _ := strings.Cut(strings.TrimSpace(entry), "|")
 		if container == "" {
 			continue
@@ -149,6 +187,11 @@ func (api *Router) serveStream(w http.ResponseWriter, r *http.Request, mf *model
 		return
 	}
 	s, err := api.streamer.NewStream(ctx, mf, streamReq)
+	if errors.Is(err, stream.ErrTooManyTranscodes) {
+		w.Header().Set("Retry-After", strconv.Itoa(stream.RetryAfterSeconds))
+		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		api.internalError(w, r, err)
 		return
@@ -169,8 +212,8 @@ func (api *Router) streamHls(w http.ResponseWriter, r *http.Request) {
 	}
 	p := req.Params(r)
 
-	// HLS packed audio can only carry ADTS/AAC or MP3; other codecs fall back to aac. A forced
-	// transcoding wins verbatim — its override rewrites the segment anyway, and the playlist must match.
+	// HLS packed audio can't carry codecs like opus or flac, so anything but mp3 becomes aac. A forced
+	// transcoding wins verbatim: its override rewrites the segment anyway, and the playlist must match.
 	codec := strings.ToLower(p.StringOr("audiocodec", ""))
 	if codec != "mp3" {
 		codec = "aac"
@@ -205,13 +248,21 @@ func (api *Router) streamHls(w http.ResponseWriter, r *http.Request) {
 		int(math.Ceil(float64(mf.Duration))), mf.Duration, segment)
 }
 
-// streamFile serves /Items/{itemId}/File and /Download, Jellyfin's direct-file endpoints. Some
-// clients (Finamp's just_audio engine) fetch playback audio here instead of /Audio/{id}/stream, so
-// it must always resolve to direct play ("raw"), never a forced transcode.
+// streamFile serves /Items/{itemId}/File. Some clients (Finamp) play from it, so it must always
+// resolve to direct play ("raw") and must not depend on EnableDownloads.
 func (api *Router) streamFile(w http.ResponseWriter, r *http.Request) {
 	mf, ok := api.mediaFileForRequest(w, r)
 	if !ok {
 		return
 	}
 	api.serveStream(w, r, mf, api.transcodeDecider.ResolveRequest(r.Context(), mf, "raw", 0, 0))
+}
+
+func (api *Router) downloadFile(w http.ResponseWriter, r *http.Request) {
+	if !conf.Server().EnableDownloads {
+		log.Warn(r.Context(), "Jellyfin API: downloads are disabled", "path", r.URL.Path)
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	api.streamFile(w, r)
 }

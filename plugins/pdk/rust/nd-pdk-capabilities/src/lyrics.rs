@@ -36,7 +36,7 @@ pub struct GetLyricsResponse {
     pub lyrics: Vec<LyricsText>,
 }
 /// LyricsText represents a single set of lyrics in raw text format.
-/// Text can be plain text or LRC format — Navidrome will parse it.
+/// Text can be plain text, LRC, TTML, SRT or Lyricsfile (YAML). Navidrome detects the format.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LyricsText {

@@ -1,16 +1,14 @@
 package plugins
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/tests"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -34,25 +32,24 @@ func startSandboxManager(tmpDir, libraryDir string, grant func(*model.Plugin)) *
 	installed := installTestPlugins(tmpDir, "test-library"+PackageExtension)
 	grant(&installed[0])
 
-	DeferCleanup(configtest.SetupConfig())
-	conf.Server.Plugins.Enabled = true
-	conf.Server.Plugins.Folder = conf.NewDir(tmpDir)
-	conf.Server.Plugins.AutoReload = false
+	DeferCleanup(conf.SnapshotConfig())
+	conf.Update(func(c *conf.Options) {
+		c.Plugins.Enabled = true
+		c.Plugins.Folder = conf.NewDir(tmpDir)
+		c.Plugins.AutoReload = false
+	})
 
-	mockPluginRepo := tests.CreateMockPluginRepo()
-	mockPluginRepo.Permitted = true
-	mockPluginRepo.SetData(installed)
-
-	mockLibraryRepo := &tests.MockLibraryRepo{}
-	mockLibraryRepo.SetData(model.Libraries{{ID: 1, Name: "Test Library", Path: libraryDir}})
+	persistencetest.Reset()
+	ds := newTestDataStore(installed...)
+	putLibraries(ds, model.Library{ID: 1, Name: "Test Library", Path: libraryDir})
 
 	manager := &Manager{
 		plugins:        make(map[string]*plugin),
-		ds:             &tests.MockDataStore{MockedPlugin: mockPluginRepo, MockedLibrary: mockLibraryRepo},
+		ds:             ds,
 		subsonicRouter: http.NotFoundHandler(),
 	}
 	Expect(manager.Start(GinkgoT().Context())).To(Succeed())
-	DeferCleanup(func() { _ = manager.Stop() })
+	DeferCleanup(func(ctx SpecContext) { _ = manager.Stop(ctx) })
 	return manager
 }
 
@@ -64,13 +61,14 @@ func callSandbox(manager *Manager, input sandboxInput) sandboxOutput {
 	manager.mu.RUnlock()
 	Expect(p).ToNot(BeNil())
 
-	instance, err := p.instance(context.Background())
+	ctx := GinkgoT().Context()
+	instance, err := p.instance(ctx)
 	Expect(err).ToNot(HaveOccurred())
-	defer instance.Close(context.Background())
+	defer instance.Close(ctx)
 
 	inputBytes, err := json.Marshal(input)
 	Expect(err).ToNot(HaveOccurred())
-	_, outputBytes, err := instance.Call("nd_test_library", inputBytes)
+	_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_library", inputBytes)
 	Expect(err).ToNot(HaveOccurred())
 
 	var output sandboxOutput
@@ -154,6 +152,47 @@ var _ = Describe("Plugin filesystem sandbox", Ordered, ContinueOnFailure, func()
 
 		Expect(out.Error).ToNot(BeNil())
 		Expect(filepath.Join(outsideDir, "via-dotdot.txt")).ToNot(BeAnExistingFile())
+	})
+})
+
+var _ = Describe("Plugin filesystem sandbox with read-only access", Ordered, ContinueOnFailure, func() {
+	var manager *Manager
+	var libraryDir string
+
+	BeforeAll(func() {
+		tmpDir := GinkgoT().TempDir()
+		libraryDir = filepath.Join(tmpDir, "music-library")
+		Expect(os.MkdirAll(libraryDir, 0755)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(libraryDir, "track.mp3"), []byte("audio"), 0600)).To(Succeed())
+
+		manager = startSandboxManager(tmpDir, libraryDir, func(p *model.Plugin) { p.AllLibraries = true })
+	})
+
+	call := func(op, file string) sandboxOutput {
+		GinkgoHelper()
+		return callSandbox(manager, sandboxInput{Operation: op, MountPoint: toPluginMountPoint(1), FilePath: file})
+	}
+
+	It("can read library files", func() {
+		out := call("read_file", "track.mp3")
+
+		Expect(out.Error).To(BeNil())
+		Expect(out.FileContent).To(Equal("audio"))
+	})
+
+	It("cannot write library files", func() {
+		Expect(call("write_file", "new.txt").Error).ToNot(BeNil())
+		Expect(filepath.Join(libraryDir, "new.txt")).ToNot(BeAnExistingFile())
+	})
+
+	It("cannot truncate a library file by opening it for reading", func() {
+		Expect(call("truncate_file", "track.mp3").Error).ToNot(BeNil())
+		Expect(os.ReadFile(filepath.Join(libraryDir, "track.mp3"))).To(BeEquivalentTo("audio"))
+	})
+
+	It("cannot create a library file by opening it for reading", func() {
+		Expect(call("create_file", "planted.txt").Error).ToNot(BeNil())
+		Expect(filepath.Join(libraryDir, "planted.txt")).ToNot(BeAnExistingFile())
 	})
 })
 

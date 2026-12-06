@@ -11,11 +11,9 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -44,28 +42,21 @@ var _ = Describe("ArtworkService", Ordered, func() {
 		hashHex := hex.EncodeToString(hash[:])
 
 		// Setup config
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.Plugins.Enabled = true
-		conf.Server.Plugins.Folder = conf.NewDir(tmpDir)
-		conf.Server.Plugins.AutoReload = false
+		DeferCleanup(conf.SnapshotConfig())
+		conf.Update(func(c *conf.Options) {
+			c.Plugins.Enabled = true
+			c.Plugins.Folder = conf.NewDir(tmpDir)
+			c.Plugins.AutoReload = false
+		})
 
-		// Initialize auth (required for token generation)
-		ds := &tests.MockDataStore{MockedProperty: &tests.MockedPropertyRepo{}}
-		auth.Init(ds)
-
-		// Setup mock DataStore with pre-enabled plugin
-		mockPluginRepo := tests.CreateMockPluginRepo()
-		mockPluginRepo.Permitted = true
-		mockPluginRepo.SetData(model.Plugins{{
+		dataStore := newTestDataStore(model.Plugin{
 			ID:      "test-artwork",
 			Path:    destPath,
 			SHA256:  hashHex,
 			Enabled: true,
-		}})
-		dataStore := &tests.MockDataStore{
-			MockedProperty: &tests.MockedPropertyRepo{},
-			MockedPlugin:   mockPluginRepo,
-		}
+		})
+		// Initialize auth (required for token generation)
+		auth.Init(GinkgoT().Context(), dataStore)
 
 		// Create and start manager
 		manager = &Manager{
@@ -76,8 +67,8 @@ var _ = Describe("ArtworkService", Ordered, func() {
 		err = manager.Start(GinkgoT().Context())
 		Expect(err).ToNot(HaveOccurred())
 
-		DeferCleanup(func() {
-			_ = manager.Stop()
+		DeferCleanup(func(ctx SpecContext) {
+			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
 		})
 	})
@@ -204,7 +195,7 @@ var _ = Describe("ArtworkService", Ordered, func() {
 	})
 })
 
-// Errorf creates an error from a format string (helper for tests)
+// Errorf returns an error with format as its text. It ignores args.
 func Errorf(format string, args ...any) error {
 	return &errorString{s: format}
 }
@@ -220,7 +211,7 @@ func (e *errorString) Error() string {
 // decodeArtworkURL extracts and decodes the JWT token from an artwork URL,
 // returning the parsed ArtworkID. Panics on error (test helper).
 func decodeArtworkURL(artworkURL string) model.ArtworkID {
-	// URL format: http://localhost/img/<token>?size=...
+	// URL format: http://localhost/share/img/<token>?size=...
 	// Extract token from path after /img/
 	idx := strings.Index(artworkURL, "/img/")
 	Expect(idx).To(BeNumerically(">=", 0), "URL should contain /img/")

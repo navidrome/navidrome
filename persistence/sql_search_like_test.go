@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -16,7 +15,7 @@ var _ = Describe("newLegacySearch", func() {
 	It("returns non-nil for single-character query", func() {
 		strategy := newLegacySearch("media_file", "a")
 		Expect(strategy).ToNot(BeNil(), "single-char queries must not be rejected; min-length is enforced in doSearch, not here")
-		sql, _, err := strategy.ToSql()
+		sql, _, err := strategy.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("LIKE"))
 	})
@@ -29,7 +28,7 @@ var _ = Describe("legacySearchExpr", func() {
 
 	It("generates LIKE filter for single word", func() {
 		expr := legacySearchExpr("media_file", "beatles")
-		sql, args, err := expr.ToSql()
+		sql, args, err := expr.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("media_file.full_text LIKE"))
 		Expect(args).To(ContainElement("% beatles%"))
@@ -37,7 +36,7 @@ var _ = Describe("legacySearchExpr", func() {
 
 	It("generates AND of LIKE filters for multiple words", func() {
 		expr := legacySearchExpr("media_file", "abbey road")
-		sql, args, err := expr.ToSql()
+		sql, args, err := expr.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("AND"))
 		Expect(args).To(HaveLen(2))
@@ -55,7 +54,7 @@ var _ = Describe("likeSearchExpr", func() {
 
 	It("generates LIKE filters against core columns for single CJK word", func() {
 		expr := likeSearchExpr("media_file", "周杰伦")
-		sql, args, err := expr.ToSql()
+		sql, args, err := expr.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		// Should have OR between columns for the single word
 		Expect(sql).To(ContainSubstring("OR"))
@@ -71,7 +70,7 @@ var _ = Describe("likeSearchExpr", func() {
 
 	It("generates AND of OR groups for multi-word query", func() {
 		expr := likeSearchExpr("media_file", "周杰伦 greatest")
-		sql, args, err := expr.ToSql()
+		sql, args, err := expr.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		// Two groups AND'd together, each with 4 columns OR'd
 		Expect(sql).To(ContainSubstring("AND"))
@@ -80,7 +79,7 @@ var _ = Describe("likeSearchExpr", func() {
 
 	It("uses correct columns for album table", func() {
 		expr := likeSearchExpr("album", "周杰伦")
-		sql, args, err := expr.ToSql()
+		sql, args, err := expr.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("album.name LIKE"))
 		Expect(sql).To(ContainSubstring("album.album_artist LIKE"))
@@ -89,7 +88,7 @@ var _ = Describe("likeSearchExpr", func() {
 
 	It("uses correct columns for artist table", func() {
 		expr := likeSearchExpr("artist", "周杰伦")
-		sql, args, err := expr.ToSql()
+		sql, args, err := expr.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("artist.name LIKE"))
 		Expect(args).To(HaveLen(1))
@@ -106,11 +105,10 @@ var _ = Describe("Legacy Integration Search", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.Search.Backend = "legacy"
+		conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
 
-		conn := GetDBXBuilder()
-		mr = NewMediaFileRepository(conn)
+		conn := testDB()
+		mr = newSQLStore(conn).MediaFile()
 	})
 
 	It("returns results using legacy LIKE-based search", func() {

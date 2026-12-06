@@ -18,7 +18,7 @@ var _ = Describe("TranscodingRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), regularUser)
 		adminCtx = request.WithUser(ctx, adminUser)
-		repo = NewTranscodingRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).Transcoding()
 	})
 
 	AfterEach(func() {
@@ -52,6 +52,28 @@ var _ = Describe("TranscodingRepository", func() {
 			res, err := repo.FindByFormat(adminCtx, "test_format")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(res.Name).To(Equal("updated"))
+		})
+
+		It("creates a transcoding without the client's id", func() {
+			adminRepo := repo.(*transcodingRepository)
+			id, err := adminRepo.Save(adminCtx, &model.Transcoding{ID: "client-picked", Name: "saved", TargetFormat: "test_format", DefaultBitRate: 128, Command: "ffmpeg"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(id).ToNot(Equal("client-picked"))
+
+			_, err = repo.Get(adminCtx, "client-picked")
+			Expect(err).To(MatchError(model.ErrNotFound))
+			saved, err := repo.Get(adminCtx, id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.Name).To(Equal("saved"))
+		})
+
+		It("does not create a transcoding when updating an unknown id", func() {
+			adminRepo := repo.(*transcodingRepository)
+			err := adminRepo.Update(adminCtx, "unknown-id", model.Transcoding{Name: "upd", TargetFormat: "test_format", DefaultBitRate: 128, Command: "ffmpeg"})
+			Expect(err).To(MatchError(model.ErrNotFound))
+
+			_, err = repo.Get(adminCtx, "unknown-id")
+			Expect(err).To(MatchError(model.ErrNotFound))
 		})
 
 		It("deletes a transcoding", func() {

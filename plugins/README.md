@@ -31,6 +31,7 @@ The plugin system is built on **[Extism](https://extism.org/)**, a cross-languag
   - [Cache](#cache)
   - [KVStore](#kvstore)
   - [Storage](#storage)
+  - [Streams](#streams)
   - [Task](#task)
   - [WebSocket](#websocket)
   - [Library](#library)
@@ -195,6 +196,8 @@ Provides artist and album metadata. All methods are **optional** — implement o
 | `nd_get_similar_songs_by_track`   | `{id, name, artist, ...}`  | `{songs: [{name, artist}]}`      | Similar songs by track   |
 | `nd_get_similar_songs_by_album`   | `{id, name, artist, ...}`  | `{songs: [{name, artist}]}`      | Similar songs by album   |
 | `nd_get_similar_songs_by_artist`  | `{id, name, mbid?, count}` | `{songs: [{name, artist}]}`      | Similar songs by artist  |
+
+Similar-songs requests also carry optional `username` field. It is set only when the plugin has the [`users`](#users) permission and has been granted access to that user, otherwise it is empty. Declaring `users` means an administrator must select users (or enable "Allow all users") before the plugin can be enabled.
 
 To use the plugin as a metadata agent, add it to your config:
 
@@ -420,11 +423,20 @@ Make HTTP requests to external services, with timeouts, redirect control, and pr
 
 **Host functions:**
 
-| Function    | Parameters                                               | Returns                          |
-|-------------|----------------------------------------------------------|----------------------------------|
-| `http_send` | `method, url, headers, body, timeoutMs, noFollowRedirects` | `statusCode, headers, body`    |
+| Function       | Parameters                                                                     | Returns                                                   |
+|----------------|--------------------------------------------------------------------------------|-----------------------------------------------------------|
+| `http_send`    | `method, url, headers, body, timeoutMs, noFollowRedirects`                     | `statusCode, headers, body`                               |
+| `http_execute` | same, with multi-value `headers` and `body` as a [stream](#streams) (optional) | `statusCode, headers` (multi-value), `body` (as a stream) |
 
 **Limits:** Requests time out after 10 seconds by default (override per request with `timeoutMs`). Redirects are followed up to 5 times, re-checking the allowed hosts on every hop. Response bodies are capped at 10MB.
+
+**Streaming:** `http_execute` makes the same checks as `http_send`, but its bodies are [streams](#streams), so large downloads and uploads keep memory flat:
+
+- The response body has no size cap. `timeoutMs` covers only the wait for the response headers, including sending the request body; reading the body has no time limit of its own.
+- Closing the response body ends the request. If the plugin does not close or return it, it is closed when the call ends.
+- The request body is handed over: the plugin cannot use its handle again, and Navidrome closes it, also when the request fails or is cancelled. Pass a `Content-Length` header if the server needs one; otherwise the body is sent chunked.
+- A request with a body does not follow `307`/`308` redirects, since the body cannot be sent twice. The plugin gets the redirect response. A body declared with `Content-Length: 0` counts as no body.
+- Headers map to a list of values, as in Go's `http.Header`, so repeated headers such as `Set-Cookie` keep every value. `http_send` keeps only the first.
 
 **Usage:**
 
@@ -437,6 +449,25 @@ resp, err := host.HTTPSend(host.HTTPRequest{
 if resp.StatusCode == 200 {
     // Process resp.Body
 }
+```
+
+Download a large file to [storage](#storage) without loading it into plugin memory:
+
+```go
+resp, err := host.HTTPExecute(host.HTTPStreamRequest{Method: "GET", URL: episodeURL})
+if err != nil {
+    return err
+}
+defer resp.Body.Close()
+file, err := host.StorageCreate("episodes/42.mp3")
+if err != nil {
+    return err
+}
+if _, err := stream.Copy(file.(*stream.Stream), resp.Body.(*stream.Stream)); err != nil {
+    file.Close()
+    return err
+}
+return file.Close()
 ```
 
 ### Scheduler
@@ -539,7 +570,7 @@ Persistent key-value storage backed by SQLite. Survives server restarts. Each pl
 }
 ```
 
-- `maxSize`: Maximum storage size (e.g., `"1MB"`, `"500KB"`). Default: 1MB
+- `maxSize`: Maximum storage size (e.g., `"1MB"`, `"500KB"`), counting the bytes of both keys and values. Default: 1MB
 
 **Key constraints:** Maximum 256 bytes, must be valid UTF-8.
 
@@ -604,9 +635,11 @@ A private read-write directory, mounted into the sandbox at `/storage` and backe
 
 **Host functions:**
 
-| Function                 | Parameters | Description                        |
-|--------------------------|------------|------------------------------------|
-| `storage_getstoragepath` | –          | Get the guest path of the mount    |
+| Function                 | Parameters | Description                                                     |
+|--------------------------|------------|-----------------------------------------------------------------|
+| `storage_getstoragepath` | –          | Get the guest path of the mount                                 |
+| `storage_open`           | `path`     | Open a file for reading, as a [stream](#streams)                |
+| `storage_create`         | `path`     | Create or truncate a file for writing, as a [stream](#streams)  |
 
 **Usage:**
 
@@ -630,7 +663,63 @@ entries, err := os.ReadDir(storageDir)
 
 > **Security:** Plugins cannot create symlinks inside the mount, and `..` or absolute paths are rejected. Symlinks that already exist in the directory are still followed, so anything linked in from elsewhere remains reachable.
 
+`StorageOpen` and `StorageCreate` give the file as a stream instead, to pass to another host function (for example as an `HTTPExecute` body) or to return to Navidrome. Their path is relative to the storage folder (`"episodes/42.mp3"`, not `"/storage/episodes/42.mp3"`) and must stay inside it; unlike the mount, they also refuse symlinks that lead outside it. `StorageCreate` creates missing parent folders, and its stream is write-only.
+
 > **Note:** There is no size limit, unlike [KVStore](#kvstore). The directory is not deleted when a plugin is uninstalled.
+
+### Streams
+
+Some host functions return a **stream**: a handle to bytes that stay in Navidrome, like a file or an HTTP body. Plugins read and write streams in small pieces, so memory stays flat even for very large or endless data. No permission is needed; a plugin only gets a stream from a service it already has permission for.
+
+**Rules:**
+
+- A stream belongs to the plugin call that received it. When the call ends, Navidrome closes every stream the plugin did not close or return.
+- A plugin can have at most 64 open streams at a time, across all its running calls.
+- A stream handle from one call does not work in another call.
+
+**Host functions and streams:**
+
+- A host function can return a stream (`io.ReadCloser`/`io.WriteCloser` in Go, `Option<Stream>` in Rust). It belongs to the current call like any other stream. It can be `nil` in Go or `None` in Rust when there is no stream.
+- Passing a stream *to* a host function hands it over: Navidrome closes it when done, and the plugin can no longer use it.
+- Only streams that came from Navidrome can be passed. A reader the plugin made itself (for example `io.NopCloser(strings.NewReader(...))`) is rejected.
+
+**Go:**
+
+```go
+import "github.com/navidrome/navidrome/plugins/pdk/go/stream"
+
+s := stream.New(handle) // implements io.ReadCloser and io.WriteCloser
+data, err := io.ReadAll(s)
+n, err := stream.Copy(dst, src) // bytes never enter plugin memory
+```
+
+Use one `Stream` per handle; `Close` frees its buffer.
+
+**Rust:**
+
+```rust
+use nd_pdk::types::stream::{self, Stream};
+use std::io::Read;
+
+let mut s = Stream::from_handle(handle); // std::io::Read + Write
+let mut data = Vec::new();
+s.read_to_end(&mut data)?;
+let n = stream::copy(&dst, &src)?; // bytes never enter plugin memory
+```
+
+**Raw functions** (for Python, JavaScript, and other languages). Namespace `extism:host/user`; all params and results are `i64`. `buf` is an Extism memory block the plugin allocated; `len` must be between 1 and the block length.
+
+| Function | Params | Result |
+|---|---|---|
+| `stream_read` | handle, buf, len | bytes placed at the start of `buf`; `0` = end of stream; `-1` = error |
+| `stream_write` | handle, buf, len | bytes written; `-1` = error; less than `len` = error, see `stream_error` |
+| `stream_copy` | dst, src | bytes copied; then call `stream_error` to check for an error |
+| `stream_close` | handle | `0` = OK; `-1` = error |
+| `stream_error` | (none) | pointer to the error message of the most recent stream call (free it after reading); `0` = that call succeeded; `-1` = it failed, but no message could be allocated |
+
+Call `stream_error` right after the call you are checking.
+
+`stream_read` returns at most 1 MiB per call.
 
 ### Task
 
@@ -643,11 +732,14 @@ Background task queue with retry support. Plugins enqueue tasks and process them
   "permissions": {
     "taskqueue": {
       "reason": "Process audio analysis in the background",
-      "maxConcurrency": 2
+      "maxConcurrency": 2,
+      "maxTaskDuration": 1800
     }
   }
 }
 ```
+
+Each plugin call is limited to 30 seconds. A task execution (`nd_task_execute`) can run up to `maxTaskDuration` seconds (default 30), capped by the server option `Plugins.MaxTaskDuration`.
 
 **Host functions:**
 
@@ -1073,6 +1165,7 @@ Folder = "/path/to/plugins"   # Default: DataFolder/plugins
 AutoReload = true             # Auto-reload on file changes (dev mode)
 LogLevel = "debug"            # Plugin-specific log level
 CacheSize = "200MB"           # Compilation cache size limit
+MaxTaskDuration = "1h"        # Upper limit for a plugin task's maxTaskDuration
 ```
 
 ### Plugin Configuration

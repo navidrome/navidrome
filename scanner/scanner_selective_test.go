@@ -6,52 +6,35 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/metrics"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/scanner"
 	"github.com/navidrome/navidrome/server/events"
-	"github.com/navidrome/navidrome/tests"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("ScanFolders", Ordered, func() {
+var _ = Describe("ScanFolders", func() {
 	var ctx context.Context
 	var lib model.Library
 	var ds model.DataStore
 	var s model.Scanner
 	var fsys storagetest.FakeFS
 
-	BeforeAll(func() {
-		tests.SkipOnWindows("SQLite file lock blocks TempDir cleanup (#TBD-path-sep-scanner)")
-		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "123", IsAdmin: true})
-		tmpDir := GinkgoT().TempDir()
-		conf.Server.DbPath = filepath.Join(tmpDir, "test-selective-scan.db?_journal_mode=WAL")
-		log.Warn("Using DB at " + conf.Server.DbPath)
-		db.Db().SetMaxOpenConns(1)
-	})
-
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.MusicFolder = "fake:///music"
-		conf.Server.DevExternalScanner = false
-
-		db.Init(ctx)
-		DeferCleanup(func() {
-			Expect(tests.ClearDB()).To(Succeed())
-		})
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "123", IsAdmin: true})
+		conf.Update(func(c *conf.Options) { c.DevExternalScanner = false })
 
 		ds = persistence.New(db.Db())
 
@@ -64,6 +47,7 @@ var _ = Describe("ScanFolders", Ordered, func() {
 			NewPassword: "password",
 		}
 		Expect(ds.User().Put(ctx, &adminUser)).To(Succeed())
+		persistencetest.SetLibraries(ctx, ds, "fake:///music")
 
 		s = scanner.New(ctx, ds, events.NoopBroker(),
 			playlists.NewPlaylists(ds, artwork.NewUploader(ds)), metrics.NewNoopInstance())
@@ -187,7 +171,7 @@ var _ = Describe("ScanFolders", Ordered, func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				// Verify initial state - all folders exist
-				folders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"library_id": lib.ID}})
+				folders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": lib.ID}})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(folders).To(HaveLen(4)) // root, Artist, Album1, Album2
 
@@ -208,11 +192,13 @@ var _ = Describe("ScanFolders", Ordered, func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(allTracks).To(HaveLen(4))
 
+				album1TrackIDs, album2TrackIDs = nil, nil
 				// Store track IDs for later verification
 				for _, t := range allTracks {
-					if t.Album == "Revolver" {
+					switch t.Album {
+					case "Revolver":
 						album1TrackIDs = append(album1TrackIDs, t.ID)
-					} else if t.Album == "Help!" {
+					case "Help!":
 						album2TrackIDs = append(album2TrackIDs, t.ID)
 					}
 				}
@@ -283,7 +269,7 @@ var _ = Describe("ScanFolders", Ordered, func() {
 				Expect(err).ToNot(HaveOccurred())
 
 				// Verify nested folders were created
-				allFolders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"library_id": lib.ID}})
+				allFolders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": lib.ID}})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(len(allFolders)).To(BeNumerically(">", 4), "Should have more folders with nested structure")
 
@@ -302,13 +288,13 @@ var _ = Describe("ScanFolders", Ordered, func() {
 
 				// Verify all Help! folders (including nested ones) are marked as missing
 				missingFolders, err := ds.Folder().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.And{
-						squirrel.Eq{"library_id": lib.ID},
-						squirrel.Eq{"missing": true},
+					Filters: sqlb.And{
+						sqlb.Eq{"library_id": lib.ID},
+						sqlb.Eq{"missing": true},
 					},
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(len(missingFolders)).To(BeNumerically(">", 0), "At least one folder should be marked as missing")
+				Expect(missingFolders).ToNot(BeEmpty(), "At least one folder should be marked as missing")
 
 				// Verify all tracks in deleted folders are marked as missing
 				allTracks, err := ds.MediaFile().GetAll(ctx)
@@ -316,9 +302,10 @@ var _ = Describe("ScanFolders", Ordered, func() {
 				Expect(allTracks).To(HaveLen(6))
 
 				for _, track := range allTracks {
-					if track.Album == "Help!" {
+					switch track.Album {
+					case "Help!":
 						Expect(track.Missing).To(BeTrue(), "All tracks in deleted Help! folder should be marked as missing")
-					} else if track.Album == "Revolver" {
+					case "Revolver":
 						Expect(track.Missing).To(BeFalse(), "Tracks in Revolver folder should not be marked as missing")
 					}
 				}

@@ -18,10 +18,15 @@ import (
 )
 
 var _ = Describe("AudioMuse info", func() {
+	var ctx context.Context
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
 	It("lists the sonic endpoints (excluding info) when a provider is present", func() {
 		api := &Router{sonic: &fakeSonicEngine{provider: true}}
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest("GET", "/AudioMuseAI/info", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/AudioMuseAI/info", nil)
 
 		api.audioMuseInfo(w, r)
 
@@ -39,7 +44,7 @@ var _ = Describe("AudioMuse info", func() {
 	It("returns an empty endpoint list when no provider is loaded", func() {
 		api := &Router{}
 		w := httptest.NewRecorder()
-		r := httptest.NewRequest("GET", "/AudioMuseAI/info", nil)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/AudioMuseAI/info", nil)
 
 		api.audioMuseInfo(w, r)
 
@@ -97,7 +102,7 @@ var _ = Describe("AudioMuse health", func() {
 // audioMuseGet drives a GET through normalizeQueryKeys as the given user, mirroring a real request.
 func audioMuseGet(handler http.HandlerFunc, path, query string, user model.User) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("GET", path+"?"+query, nil)
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, path+"?"+query, nil)
 	r = r.WithContext(request.WithUser(r.Context(), user))
 	invoke(handler, w, r)
 	return w
@@ -169,8 +174,7 @@ var _ = Describe("AudioMuse similar_tracks", func() {
 		Expect(fake.gotID).To(Equal(""))
 	})
 
-	// A malformed item_id degrades the same way as a missing one (200, empty array) rather than
-	// 404ing: every other failure on this endpoint already degrades gracefully.
+	// A malformed item_id gets 200 and an empty array, like a missing one or a provider error.
 	It("returns an empty array without calling the engine when item_id is malformed", func() {
 		w := call("item_id=not-a-valid-id", model.User{IsAdmin: true})
 		Expect(w.Code).To(Equal(200))

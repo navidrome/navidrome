@@ -154,7 +154,7 @@ type tokenEpochHolder struct {
 }
 
 // WithTokenEpochHolder installs a slot a handler can use to report a bumped token epoch
-// back to middleware that has already returned from the handler's perspective.
+// to the middleware that wraps it.
 func WithTokenEpochHolder(ctx context.Context) context.Context {
 	h := &tokenEpochHolder{}
 	h.value.Store(-1)

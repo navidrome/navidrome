@@ -5,14 +5,13 @@ import (
 	"time"
 
 	"github.com/deluan/rest"
-	"github.com/navidrome/navidrome/conf/configtest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 const (
@@ -30,6 +29,7 @@ const (
 
 var _ = Describe("Tag Library Filtering", func() {
 	var (
+		ctx       context.Context
 		tagRockID = id.NewTagID(tagNameGenre, tagValueRock)
 		tagPopID  = id.NewTagID(tagNameGenre, tagValuePop)
 		tagJazzID = id.NewTagID(tagNameGenre, tagValueJazz)
@@ -44,41 +44,37 @@ var _ = Describe("Tag Library Filtering", func() {
 	}
 
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
+		ctx = GinkgoT().Context()
 
 		// Generate unique path suffix to avoid conflicts with other tests
 		uniqueSuffix := time.Now().Format("20060102150405.000")
 
 		// Clean up database
-		db := GetDBXBuilder()
-		_, err := db.NewQuery("DELETE FROM library_tag").Execute()
+		db := testDB()
+		_, err := sqlb.Expr("DELETE FROM library_tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = db.NewQuery("DELETE FROM tag").Execute()
+		_, err = sqlb.Expr("DELETE FROM tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = db.NewQuery("DELETE FROM user_library WHERE user_id != {:admin} AND user_id != {:regular}").
-			Bind(dbx.Params{"admin": adminUserID, "regular": regularUserID}).Execute()
+		_, err = sqlb.Expr("DELETE FROM user_library WHERE user_id != ? AND user_id != ?", adminUserID, regularUserID).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = db.NewQuery("DELETE FROM library WHERE id > 1").Execute()
+		_, err = sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Create test libraries with unique names and paths to avoid conflicts with other tests
-		_, err = db.NewQuery("INSERT INTO library (id, name, path) VALUES ({:id}, {:name}, {:path})").
-			Bind(dbx.Params{"id": libraryID2, "name": "Library 2-" + uniqueSuffix, "path": "/music/lib2-" + uniqueSuffix}).Execute()
+		_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (?, ?, ?)", libraryID2, "Library 2-"+uniqueSuffix, "/music/lib2-"+uniqueSuffix).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = db.NewQuery("INSERT INTO library (id, name, path) VALUES ({:id}, {:name}, {:path})").
-			Bind(dbx.Params{"id": libraryID3, "name": "Library 3-" + uniqueSuffix, "path": "/music/lib3-" + uniqueSuffix}).Execute()
+		_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (?, ?, ?)", libraryID3, "Library 3-"+uniqueSuffix, "/music/lib3-"+uniqueSuffix).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Give admin access to all libraries
 		for _, libID := range []int{libraryID1, libraryID2, libraryID3} {
-			_, err = db.NewQuery("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ({:user}, {:lib})").
-				Bind(dbx.Params{"user": adminUserID, "lib": libID}).Execute()
+			_, err = sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES (?, ?)", adminUserID, libID).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 		}
 
 		// Create test tags
-		adminCtx := request.WithUser(log.NewContext(context.TODO()), adminUser)
-		tagRepo := NewTagRepository(GetDBXBuilder())
+		adminCtx := request.WithUser(log.NewContext(ctx), adminUser)
+		tagRepo := newSQLStore(testDB()).Tag()
 
 		createTag := func(libraryID int, name, value string) {
 			tag := model.Tag{ID: id.NewTagID(name, value), TagName: model.TagName(name), TagValue: value}
@@ -93,8 +89,7 @@ var _ = Describe("Tag Library Filtering", func() {
 
 		// Set tag counts (manually for testing)
 		setCounts := func(tagID string, libID, albums, songs int) {
-			_, err := db.NewQuery("UPDATE library_tag SET album_count = {:albums}, media_file_count = {:songs} WHERE tag_id = {:tag} AND library_id = {:lib}").
-				Bind(dbx.Params{"albums": albums, "songs": songs, "tag": tagID, "lib": libID}).Execute()
+			_, err := sqlb.Expr("UPDATE library_tag SET album_count = ?, media_file_count = ? WHERE tag_id = ? AND library_id = ?", albums, songs, tagID, libID).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
 		}
 
@@ -103,54 +98,50 @@ var _ = Describe("Tag Library Filtering", func() {
 		setCounts(tagJazzID, libraryID3, 2, 8)
 		setCounts(tagRockID, libraryID2, 1, 4)
 
-		// Give regular user access to library 2 only
-		_, err = db.NewQuery("INSERT INTO user_library (user_id, library_id) VALUES ({:user}, {:lib})").
-			Bind(dbx.Params{"user": regularUserID, "lib": libraryID2}).Execute()
+		// Give regular user access to library 2, on top of the default library 1
+		_, err = sqlb.Expr("INSERT INTO user_library (user_id, library_id) VALUES (?, ?)", regularUserID, libraryID2).Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 	})
 
 	Describe("TagRepository Library Filtering", func() {
 		// Helper to create repository and read all tags
 		readAllTags := func(user *model.User, filters ...rest.QueryOptions) model.TagList {
-			var ctx context.Context
+			userCtx := ctx
 			if user != nil {
-				ctx = request.WithUser(log.NewContext(context.TODO()), *user)
-			} else {
-				ctx = context.Background() // Headless context
+				userCtx = request.WithUser(log.NewContext(ctx), *user)
 			}
 
-			repo := NewTagRepository(GetDBXBuilder())
+			repo := newSQLStore(testDB()).Tag()
 
 			var opts rest.QueryOptions
 			if len(filters) > 0 {
 				opts = filters[0]
 			}
 
-			tags, err := repo.ReadAll(ctx, opts)
+			tags, err := repo.ReadAll(userCtx, opts)
 			Expect(err).ToNot(HaveOccurred())
 			return tags
 		}
 
 		// Helper to count tags
 		countTags := func(user *model.User) int64 {
-			var ctx context.Context
+			userCtx := ctx
 			if user != nil {
-				ctx = request.WithUser(log.NewContext(context.TODO()), *user)
-			} else {
-				ctx = context.Background()
+				userCtx = request.WithUser(log.NewContext(ctx), *user)
 			}
 
-			repo := NewTagRepository(GetDBXBuilder())
+			repo := newSQLStore(testDB()).Tag()
 
-			count, err := repo.Count(ctx)
+			count, err := repo.Count(userCtx)
 			Expect(err).ToNot(HaveOccurred())
 			return count
 		}
 
 		Context("Admin User", func() {
-			It("should see all tags regardless of library", func() {
-				tags := readAllTags(&adminUser)
-				Expect(tags).To(HaveLen(3))
+			It("should see all tags even without user_library assignments", func() {
+				unassignedAdmin := model.User{ID: "admin-without-libraries", IsAdmin: true}
+				Expect(readAllTags(&unassignedAdmin)).To(HaveLen(3))
+				Expect(countTags(&unassignedAdmin)).To(Equal(int64(3)))
 			})
 		})
 
@@ -175,7 +166,7 @@ var _ = Describe("Tag Library Filtering", func() {
 					Filters: map[string]any{"library_id": libraryID3},
 				})
 				// Should return no tags since user can't access library 3
-				Expect(tags).To(HaveLen(0))
+				Expect(tags).To(BeEmpty())
 			})
 
 			It("should filter by library 1 correctly", func() {

@@ -3,19 +3,42 @@ package playlists
 import (
 	"context"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 )
+
+// MaxTracksPerRequest is how many tracks one API request may add or set; 0 means no limit.
+// Native album, artist and disc ids are not counted: their expansion is bounded by the library size.
+func MaxTracksPerRequest() int {
+	return max(conf.Server().DevMaxPlaylistTracksPerRequest, 0)
+}
+
+// TooManyTracks reports whether n tracks exceed MaxTracksPerRequest.
+func TooManyTracks(n int) bool {
+	limit := MaxTracksPerRequest()
+	return limit > 0 && n > limit
+}
+
+// MaxRequestBytes is a body limit that grows with MaxTracksPerRequest, so raising the track limit is not undone by a 413.
+// It never goes below floor, and there is no limit when the track limit is 0.
+func MaxRequestBytes(floor, perTrack int64) int64 {
+	tracks := MaxTracksPerRequest()
+	if tracks == 0 {
+		return math.MaxInt64
+	}
+	return max(floor, int64(tracks)*perTrack)
+}
 
 type Playlists interface {
 	// Reads
@@ -54,7 +77,7 @@ type Playlists interface {
 }
 
 // ImageUploadService is a local interface satisfied by artwork.Uploader.
-// Defined here to avoid an import cycle between core/artwork and core/playlists.
+// It keeps core/playlists from depending on core/artwork.
 type ImageUploadService interface {
 	SetImage(ctx context.Context, entityType string, entityID string, name string, oldPath string, reader io.Reader, ext string) (filename string, err error)
 	RemoveImage(ctx context.Context, path string) error
@@ -74,12 +97,14 @@ func NewPlaylists(ds model.DataStore, imgUpload ImageUploadService) Playlists {
 }
 
 func InPath(folder model.Folder) bool {
-	if conf.Server.PlaylistsPath == "" {
+	if conf.Server().PlaylistsPath == "" {
 		return true
 	}
 	rel, _ := filepath.Rel(folder.LibraryPath, folder.AbsolutePath())
-	for path := range strings.SplitSeq(conf.Server.PlaylistsPath, string(filepath.ListSeparator)) {
-		if match, _ := doublestar.Match(path, rel); match {
+	// doublestar splits only on / and treats \ as an escape, so normalize OS separators first.
+	rel = filepath.ToSlash(rel)
+	for path := range strings.SplitSeq(conf.Server().PlaylistsPath, string(filepath.ListSeparator)) {
+		if match, _ := doublestar.Match(conf.NormalizePlaylistsPattern(path), rel); match {
 			return true
 		}
 	}
@@ -135,7 +160,7 @@ func (s *playlists) Create(ctx context.Context, playlistId string, name string, 
 				return err
 			}
 			// Ownership first: a non-owner must get ErrNotAuthorized, not a read-only conflict.
-			if !usr.IsAdmin && pls.OwnerID != usr.ID {
+			if !pls.WritableBy(usr) {
 				return model.ErrNotAuthorized
 			}
 			if !pls.TracksEditable() {
@@ -190,14 +215,21 @@ func (s *playlists) Update(ctx context.Context, playlistID string,
 
 		if len(idxToRemove) > 0 {
 			tracksRepo := repo.Tracks(ctx, playlistID, false)
-			// Convert 0-based indices to 1-based position IDs and delete them directly,
-			// avoiding the need to load all tracks into memory.
-			positions := make([]string, len(idxToRemove))
-			for i, idx := range idxToRemove {
-				positions[i] = strconv.Itoa(idx + 1)
-			}
-			if err := tracksRepo.Delete(ctx, positions...); err != nil {
+			// Indexes refer to GetWithTracks' list, which hides missing and inaccessible-library tracks.
+			visible, err := tracksRepo.GetPositionIDs(ctx, model.QueryOptions{Sort: "id", Filters: sqlb.Eq{"missing": false}})
+			if err != nil {
 				return err
+			}
+			positions := make([]string, 0, len(idxToRemove))
+			for _, idx := range idxToRemove {
+				if idx >= 0 && idx < len(visible) {
+					positions = append(positions, visible[idx])
+				}
+			}
+			if len(positions) > 0 {
+				if err := tracksRepo.Delete(ctx, positions...); err != nil {
+					return err
+				}
 			}
 			if len(idsToAdd) > 0 {
 				if _, err := tracksRepo.Add(ctx, idsToAdd); err != nil {
@@ -229,13 +261,13 @@ func (s *playlists) checkWritable(ctx context.Context, id string) (*model.Playli
 		return nil, err
 	}
 	usr, _ := request.UserFrom(ctx)
-	if !usr.IsAdmin && pls.OwnerID != usr.ID {
+	if !pls.WritableBy(usr) {
 		return nil, model.ErrNotAuthorized
 	}
 	return pls, nil
 }
 
-// checkTracksEditable verifies the user owns the playlist and its tracks are editable.
+// checkTracksEditable verifies the current user can modify the playlist and its tracks are editable.
 func (s *playlists) checkTracksEditable(ctx context.Context, playlistID string) (*model.Playlist, error) {
 	pls, err := s.checkWritable(ctx, playlistID)
 	if err != nil {

@@ -90,7 +90,6 @@ const useStyles = makeStyles(
           theme.palette.type === 'dark'
             ? theme.palette.grey[800]
             : theme.palette.grey[100],
-        // Hide expand icon - items are always expanded
         '& .MuiAccordionSummary-expandIcon': {
           display: 'none',
         },
@@ -127,9 +126,8 @@ const useStyles = makeStyles(
   { name: 'NDSchemaConfigEditor' },
 )
 
-// Custom renderers with outlined text inputs and always-expanded array layout
 const customRenderers = [
-  // Put our custom renderers first (higher priority)
+  // Put our custom renderers first: on equal rank, the first one wins
   OutlinedTextRenderer,
   OutlinedNumberRenderer,
   OutlinedEnumRenderer,
@@ -168,7 +166,6 @@ export const SchemaConfigEditor = ({
     return () => observer.disconnect()
   }, [data])
 
-  // Memoize the change handler to extract just the data
   const handleChange = useCallback(
     ({ data: newData, errors }) => {
       if (onChange) {
@@ -178,7 +175,6 @@ export const SchemaConfigEditor = ({
     [onChange],
   )
 
-  // Use custom renderers with always-expanded array layout
   const renderers = useMemo(() => customRenderers, [])
   const cells = useMemo(() => materialCells, [])
 

@@ -3,6 +3,7 @@ package internal
 import (
 	"go/format"
 	"os"
+	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -183,7 +184,7 @@ var _ = Describe("Generator", func() {
 		})
 
 		It("should use single PTR for mixed simple and complex params", func() {
-			// When any param needs JSON, all are bundled into one request struct
+			// All params are bundled into one JSON request struct, whatever their types
 			svc := Service{
 				Name:       "Test",
 				Permission: "test",
@@ -193,10 +194,10 @@ var _ = Describe("Generator", func() {
 						Name:     "MixedParam",
 						HasError: true,
 						Params: []Param{
-							NewParam("id", "string"),     // simple (PTR for string)
-							NewParam("tags", "[]string"), // complex - needs JSON
+							NewParam("id", "string"),
+							NewParam("tags", "[]string"),
 						},
-						Returns: []Param{NewParam("count", "int32")}, // simple
+						Returns: []Param{NewParam("count", "int32")},
 					},
 				},
 			}
@@ -208,7 +209,6 @@ var _ = Describe("Generator", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			codeStr := string(code)
-			// Request type IS needed because of complex param
 			Expect(codeStr).To(ContainSubstring("type TestMixedParamRequest struct"))
 			// When using request type, only ONE PTR for input (the JSON request)
 			Expect(codeStr).To(MatchRegexp(`\[\]extism\.ValueType\{extism\.ValueTypePTR\},\s*\[\]extism\.ValueType\{extism\.ValueTypePTR\}`))
@@ -322,6 +322,31 @@ var _ = Describe("Generator", func() {
 			code, err := GenerateHost(svc, "host")
 			Expect(err).NotTo(HaveOccurred())
 			Expect(string(code)).NotTo(ContainSubstring(`"github.com/navidrome/navidrome/plugins/types"`))
+		})
+
+		It("converts stream params, results, and struct fields to handles", func() {
+			svc := parseTestdataService("stream_service.go.txt")
+
+			code, err := GenerateHost(svc, "testpkg")
+			Expect(err).NotTo(HaveOccurred())
+			actual, err := format.Source(code)
+			Expect(err).NotTo(HaveOccurred(), "generated code is not valid Go:\n%s", code)
+
+			expectedSrc, err := os.ReadFile(filepath.Join("..", "testdata", "stream_host_expected.go.txt"))
+			Expect(err).NotTo(HaveOccurred())
+			expected, err := format.Source(expectedSrc)
+			Expect(err).NotTo(HaveOccurred())
+
+			Expect(string(actual)).To(Equal(string(expected)))
+		})
+
+		It("does not reference streams for services without them", func() {
+			svc := parseTestdataService("users_service.go.txt")
+
+			code, err := GenerateHost(svc, "testpkg")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(code)).NotTo(ContainSubstring("plugins/streams"))
+			Expect(string(code)).NotTo(ContainSubstring("conv"))
 		})
 	})
 
@@ -467,6 +492,19 @@ var _ = Describe("Generator", func() {
 			Expect(ToSnakeCase("NewScheduleID")).To(Equal("new_schedule_id"))
 			Expect(ToSnakeCase("XMLParser")).To(Equal("xml_parser"))
 			Expect(ToSnakeCase("GetHTTPResponse")).To(Equal("get_http_response"))
+		})
+	})
+
+	Describe("Rust names", func() {
+		It("escapes Rust keywords as raw identifiers", func() {
+			Expect(Param{Name: "in"}.RustName()).To(Equal("r#in"))
+			Expect(FieldDef{Name: "Type"}.RustName()).To(Equal("r#type"))
+			Expect(Param{Name: "input"}.RustName()).To(Equal("input"))
+		})
+
+		It("escapes keyword capability packages in macro paths but not in macro names", func() {
+			Expect(rustMethodType("Input", "Type", nil)).To(Equal("$crate::r#type::Input"))
+			Expect(registerMacroName("Type", "GetInfo")).To(Equal("register_type_info"))
 		})
 	})
 
@@ -625,6 +663,14 @@ var _ = Describe("Generator", func() {
 			Expect(codeStr).To(ContainSubstring("github.com/navidrome/navidrome/plugins/pdk/go/pdk"))
 		})
 
+		It("does not import io or the stream package for services without streams", func() {
+			svc := parseTestdataService("users_service.go.txt")
+
+			code, err := GenerateClientGo(svc, "ndhost")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(code)).NotTo(ContainSubstring("plugins/pdk/go/stream"))
+			Expect(string(code)).NotTo(ContainSubstring(`"io"`))
+		})
 	})
 
 	Describe("GenerateClientGoStub", func() {
@@ -754,6 +800,25 @@ var _ = Describe("Generator", func() {
 
 			// Check error returns use args.Error(N)
 			Expect(codeStr).To(ContainSubstring("args.Error("))
+		})
+
+		It("keeps author-facing stream types and guards nil stream returns", func() {
+			svc := parseTestdataService("stream_service.go.txt")
+
+			code, err := GenerateClientGoStub(svc, "ndhost")
+			Expect(err).NotTo(HaveOccurred())
+			_, err = format.Source(code)
+			Expect(err).NotTo(HaveOccurred(), "generated code is not valid Go:\n%s", code)
+
+			codeStr := string(code)
+			Expect(codeStr).To(MatchRegexp(`import \([^)]*"io"`))
+			Expect(codeStr).NotTo(ContainSubstring("plugins/pdk/go/stream"))
+			Expect(codeStr).NotTo(ContainSubstring("wireUpload"))
+			Expect(codeStr).To(ContainSubstring("Body io.ReadCloser"))
+			Expect(codeStr).To(ContainSubstring("func (m *mockBlobService) Open(name string) (io.ReadCloser, error) {\n" +
+				"\targs := m.Called(name)\n" +
+				"\tvar r0 io.ReadCloser\n" +
+				"\tif v := args.Get(0); v != nil {"))
 		})
 	})
 
@@ -1191,6 +1256,18 @@ var _ = Describe("Shared Types Generation", func() {
 		Expect(out).To(ContainSubstring("use base64::Engine as _"))
 		Expect(out).To(ContainSubstring(`#[serde(with = "base64_bytes")]`))
 	})
+
+	It("exposes the stream module in the Rust types crate", func() {
+		code, err := GenerateSharedTypesRust(nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(code)).To(ContainSubstring("pub mod stream;"))
+	})
+
+	It("exposes the hostcall module in the Rust types crate", func() {
+		code, err := GenerateSharedTypesRust(nil)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(code)).To(ContainSubstring("pub mod hostcall;"))
+	})
 })
 
 var _ = Describe("Rust Generation", func() {
@@ -1320,7 +1397,6 @@ var _ = Describe("Rust Generation", func() {
 			codeStr := string(code)
 
 			// Check that primitive output types are not prefixed with $crate::
-			// The template should use isPrimitiveRust to determine this
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<bool>>"))
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<String>>"))
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<i32>>"))
@@ -1564,6 +1640,21 @@ var _ = Describe("Rust Generation", func() {
 			Expect(codeStr).To(ContainSubstring("Ok(None)"))
 		})
 
+		It("escapes a method name that is a Rust keyword", func() {
+			svc := Service{
+				Name:       "Matcher",
+				Permission: "matcher",
+				Interface:  "MatcherService",
+				Methods: []Method{
+					{Name: "Match", HasError: true, Params: []Param{{Name: "name", Type: "string", JSONName: "name"}}},
+				},
+			}
+
+			code, err := GenerateClientRust(svc)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(code)).To(ContainSubstring("pub fn r#match(name: &str)"))
+		})
+
 		It("should generate tuple for non-option multi-return", func() {
 			svc := Service{
 				Name:       "Test",
@@ -1701,6 +1792,23 @@ var _ = Describe("Rust Generation", func() {
 		})
 	})
 
+	Describe("stream types", func() {
+		It("uses nil as the zero value of stream types", func() {
+			Expect(zeroValue("io.ReadCloser")).To(Equal("nil"))
+			Expect(zeroValue("io.WriteCloser")).To(Equal("nil"))
+		})
+
+		It("treats stream types as nilable", func() {
+			Expect(isNilableType("io.ReadCloser")).To(BeTrue())
+			Expect(isNilableType("io.WriteCloser")).To(BeTrue())
+		})
+
+		It("maps stream types to an optional Rust Stream", func() {
+			Expect(toRustType("io.ReadCloser", nil, nil)).To(Equal("Option<nd_pdk_types::stream::Stream>"))
+			Expect(toRustType("io.WriteCloser", nil, nil)).To(Equal("Option<nd_pdk_types::stream::Stream>"))
+		})
+	})
+
 	Describe("nil-safe mock accessors", func() {
 		Describe("GenerateClientGoStub", func() {
 			It("guards pointer, slice and map returns so Return(nil, ...) does not panic", func() {
@@ -1822,4 +1930,16 @@ var _ = Describe("Rust Generation", func() {
 
 func writeFile(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0600)
+}
+
+func parseTestdataService(name string) Service {
+	GinkgoHelper()
+	src, err := os.ReadFile(filepath.Join("..", "testdata", name))
+	Expect(err).NotTo(HaveOccurred())
+	dir := GinkgoT().TempDir()
+	Expect(writeFile(filepath.Join(dir, "service.go"), string(src))).To(Succeed())
+	services, err := ParseDirectory(dir)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(services).To(HaveLen(1))
+	return services[0]
 }

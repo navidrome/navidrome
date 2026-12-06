@@ -29,13 +29,14 @@ type LibraryService interface {
 	// Parameters:
 	//   - id: The library's unique identifier
 	//
-	// Returns the library metadata, or an error if the library is not found.
+	// Returns the library metadata, or an error if the library is not found
+	// or the plugin has no access to it.
 	//nd:hostfunc
 	GetLibrary(ctx context.Context, id int32) (*Library, error)
 
-	// GetAllLibraries retrieves metadata for all configured libraries.
+	// GetAllLibraries retrieves metadata for all libraries the plugin has access to.
 	//
-	// Returns a slice of all libraries with their metadata.
+	// Returns a slice of those libraries with their metadata.
 	//nd:hostfunc
 	GetAllLibraries(ctx context.Context) ([]Library, error)
 }

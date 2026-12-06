@@ -1,4 +1,3 @@
-// ui/src/album/__tests__/AlbumDetails.test.jsx
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { render } from '@testing-library/react'
 import { RecordContextProvider } from 'react-admin'
