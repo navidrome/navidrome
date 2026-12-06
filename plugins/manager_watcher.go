@@ -24,6 +24,10 @@ func (m *Manager) startWatcher() error {
 	if folder == "" {
 		return nil
 	}
+	// notify mangles absolute symlink targets on Windows (D:\x becomes /D:\x); events only need the file name
+	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = resolved
+	}
 
 	m.watcherEvents = make(chan notify.EventInfo, 10)
 	m.watcherDone = make(chan struct{})
