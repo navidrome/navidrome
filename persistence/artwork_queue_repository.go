@@ -171,7 +171,7 @@ func (r *artworkQueueRepository) DequeueBatch(ctx context.Context, n int, kinds 
 		// One arm per kind reads ix_artwork_queue_drain in order and SQLite merges them. With item_kind IN (...),
 		// it sorts every queued row of those kinds on each call instead.
 		arms = arms[:0]
-		for _, kind := range kinds {
+		for _, kind := range slices.Compact(slices.Sorted(slices.Values(kinds))) {
 			arms = append(arms, base.Where(Eq{"item_kind": kind}))
 		}
 	}

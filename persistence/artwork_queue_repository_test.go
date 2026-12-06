@@ -66,6 +66,15 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		Expect(got).To(HaveExactElements(HaveField("ItemID", "high"), HaveField("ItemID", "mid")))
 	})
 
+	It("dequeues each item once when a kind is repeated", func() {
+		Expect(repo.Enqueue(ctx, item("al", "album", model.ArtworkPriorityBump))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("mf", "track", model.ArtworkPriorityBackfill))).To(Succeed())
+
+		got, err := repo.DequeueBatch(ctx, 2, "al", "al", "mf")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(got).To(HaveExactElements(HaveField("ItemID", "album"), HaveField("ItemID", "track")))
+	})
+
 	DescribeTable("dequeues in index order, without sorting the queue",
 		func(kinds ...string) {
 			spy := &querySpy{DBTX: testDB()}
