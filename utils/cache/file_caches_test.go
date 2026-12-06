@@ -307,6 +307,91 @@ var _ = Describe("File Caches", func() {
 				Expect(err).To(MatchError(ContainSubstring("transcoder died")))
 			})
 
+			It("fails a reader that joined before the producer failed to open", func() {
+				started := make(chan struct{})
+				release := make(chan struct{})
+				fc := callNewFileCache("test", "10MB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
+					close(started)
+					<-release
+					return nil, errors.New("no image")
+				})
+
+				missErr := make(chan error, 1)
+				go func() {
+					_, err := fc.Get(ctx, &testArg{"unavailable"})
+					missErr <- err
+				}()
+				<-started
+
+				type result struct {
+					stream *CachedStream
+					err    error
+				}
+				joined := make(chan result, 1)
+				go func() {
+					s, err := fc.Get(ctx, &testArg{"unavailable"})
+					if s != nil {
+						_ = s.Close()
+					}
+					joined <- result{stream: s, err: err}
+				}()
+
+				waitForWaiter(fc, "unavailable")
+				close(release)
+
+				Expect(<-missErr).To(MatchError("no image"))
+				var r result
+				Eventually(joined).Should(Receive(&r))
+				Expect(r.stream).To(BeNil())
+				Expect(r.err).To(MatchError("no image"))
+			})
+
+			It("retries for a waiting reader when the leader's context is canceled", func() {
+				started := make(chan struct{})
+				var calls atomic.Int32
+				fc := callNewFileCache("test", "10MB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
+					if calls.Add(1) == 1 {
+						close(started)
+						<-ctx.Done()
+						return nil, ctx.Err()
+					}
+					return strings.NewReader("recovered"), nil
+				})
+
+				leaderCtx, cancelLeader := context.WithCancel(ctx)
+				leaderErr := make(chan error, 1)
+				go func() {
+					_, err := fc.Get(leaderCtx, &testArg{"cancel-leader"})
+					leaderErr <- err
+				}()
+				<-started
+
+				type result struct {
+					data []byte
+					err  error
+				}
+				waiter := make(chan result, 1)
+				go func() {
+					s, err := fc.Get(ctx, &testArg{"cancel-leader"})
+					if err != nil {
+						waiter <- result{err: err}
+						return
+					}
+					defer s.Close()
+					data, err := io.ReadAll(s)
+					waiter <- result{data: data, err: err}
+				}()
+
+				waitForWaiter(fc, "cancel-leader")
+				cancelLeader()
+
+				Expect(<-leaderErr).To(MatchError(context.Canceled))
+				var r result
+				Eventually(waiter).Should(Receive(&r))
+				Expect(r.err).ToNot(HaveOccurred())
+				Expect(string(r.data)).To(Equal("recovered"))
+			})
+
 			It("does not write a completion marker when the write fails after partial bytes", func() {
 				// Mimics a transcode that produces real output and then dies:
 				// the bytes land on disk, but the entry must NOT be marked complete.
@@ -438,6 +523,17 @@ func (r *partialThenErrReader) Read(p []byte) (int, error) {
 	}
 	r.done = true
 	return copy(p, r.data), nil
+}
+
+func waitForWaiter(fc *fileCache, key string) {
+	Eventually(func() int {
+		fc.openMu.Lock()
+		defer fc.openMu.Unlock()
+		if call := fc.opening[key]; call != nil {
+			return call.waiters
+		}
+		return 0
+	}).Should(Equal(1))
 }
 
 func fcSpreadFS(fc *fileCache) *spreadFS {
