@@ -58,15 +58,16 @@ var _ = Describe("similarityRatio", func() {
 })
 
 var _ = Describe("matcher internals", func() {
-	It("computeSpecificityLevel uses sanitizedTrack.artistMBIDs for artist-MBID levels", func() {
+	It("computeSpecificityLevel uses the credited artists' MBIDs for artist-MBID levels", func() {
 		q := songQuery{
 			title:     "song",
 			artists:   []queryArtist{{mbid: "artist-mbid-1"}},
 			albumMBID: "album-mbid-1",
 		}
-		mf := model.MediaFile{Title: "Song", MbzAlbumID: "album-mbid-1"} // note: mf.MbzArtistID intentionally empty
-		t := newSanitizedTrack(&mf, nil, map[string]struct{}{"artist-mbid-1": {}})
-		Expect(computeSpecificityLevel(q, t, 0.85)).To(Equal(5))
+		mf := model.MediaFile{Title: "Song", MbzAlbumID: "album-mbid-1", // note: mf.MbzArtistID intentionally empty
+			Participants: artistParticipants(model.Artist{ID: "ar-1"})}
+		owned := ownedArtists{ids: map[string]struct{}{"ar-1": {}}, mbids: map[string]string{"ar-1": "artist-mbid-1"}}
+		Expect(computeSpecificityLevel(q, newSanitizedTrack(&mf), owned, 0.85)).To(Equal(5))
 	})
 
 	It("computeSpecificityLevel maximizes the level over all query artists", func() {
@@ -80,8 +81,7 @@ var _ = Describe("matcher internals", func() {
 			},
 		}
 		mf := model.MediaFile{Title: "Song", Artist: "Depeche Mode", Album: "Violator"}
-		t := newSanitizedTrack(&mf, nil, nil)
-		Expect(computeSpecificityLevel(q, t, 0.85)).To(Equal(3))
+		Expect(computeSpecificityLevel(q, newSanitizedTrack(&mf), ownedArtists{}, 0.85)).To(Equal(3))
 	})
 
 	It("scores MBID specificity for any credited artist, not just the last", func() {
@@ -93,17 +93,21 @@ var _ = Describe("matcher internals", func() {
 			},
 			album: "wrong album", // force album mismatch so only MBID-level (2) is reachable, not 3+
 		}
-		// Track credits BOTH MBIDs; with the old last-wins string this would only match one.
+		// Track credits BOTH artists; with the old last-wins string this would only match one.
 		t := sanitizedTrack{
-			mf:          &model.MediaFile{},
-			title:       "song",
-			artist:      "drake",
-			album:       "some other album",
-			artistMBIDs: map[string]struct{}{"mbz-drake": {}, "mbz-future": {}},
+			mf:       &model.MediaFile{},
+			title:    "song",
+			artist:   "drake",
+			album:    "some other album",
+			credited: []string{"ar-drake", "ar-future"},
+		}
+		owned := ownedArtists{
+			ids:   map[string]struct{}{"ar-drake": {}, "ar-future": {}},
+			mbids: map[string]string{"ar-drake": "mbz-drake", "ar-future": "mbz-future"},
 		}
 		// Either artist's MBID matching yields level 2 (MBID, no album match). The point: it is
 		// reached via mbz-future too, which the old code would have dropped.
-		Expect(computeSpecificityLevel(q, t, 0.85)).To(Equal(2))
+		Expect(computeSpecificityLevel(q, t, owned, 0.85)).To(Equal(2))
 	})
 
 	It("treats an ID-only artist (no name/MBID) as an identity match, unlocking album tiers", func() {
@@ -116,16 +120,16 @@ var _ = Describe("matcher internals", func() {
 			albumMBID: "album-mbid-1",
 		}
 		// Track credits the owned artist ID; no MBID anywhere (untagged library / ID-only plugin).
-		mf := model.MediaFile{Title: "Song", Album: "Violator", MbzAlbumID: "album-mbid-1"}
-		t := newSanitizedTrack(&mf, map[string]struct{}{"artist-1": {}}, nil)
+		credits := artistParticipants(model.Artist{ID: "artist-1"})
+		owned := ownedArtists{ids: map[string]struct{}{"artist-1": {}}}
+		mf := model.MediaFile{Title: "Song", Album: "Violator", MbzAlbumID: "album-mbid-1", Participants: credits}
 		// Album MBID matches → level 5 via the ID identity, where the old code scored 0.
-		Expect(computeSpecificityLevel(q, t, 0.85)).To(Equal(5))
+		Expect(computeSpecificityLevel(q, newSanitizedTrack(&mf), owned, 0.85)).To(Equal(5))
 
 		// Same artist, album name matches but no album MBID → level 4 via the ID identity.
 		q.albumMBID = ""
-		mf2 := model.MediaFile{Title: "Song", Album: "Violator"}
-		t2 := newSanitizedTrack(&mf2, map[string]struct{}{"artist-1": {}}, nil)
-		Expect(computeSpecificityLevel(q, t2, 0.85)).To(Equal(4))
+		mf2 := model.MediaFile{Title: "Song", Album: "Violator", Participants: credits}
+		Expect(computeSpecificityLevel(q, newSanitizedTrack(&mf2), owned, 0.85)).To(Equal(4))
 	})
 })
 
@@ -201,31 +205,43 @@ var _ = Describe("groupQueries", func() {
 	})
 })
 
-var _ = Describe("bucketTracks", func() {
-	It("scores tracks by how many of the query's artists they credit (overlap)", func() {
-		r := resolvedArtists{
-			byQuery: map[int]map[string]struct{}{
-				0: {"ar-1": {}, "ar-2": {}},
-			},
-			mbid: map[string]string{},
-		}
+var _ = Describe("ownedArtists", func() {
+	owned := ownedArtists{
+		ids:   map[string]struct{}{"ar-1": {}, "ar-2": {}},
+		mbids: map[string]string{"ar-1": "mbz-1", "ar-3": "mbz-3"},
+	}
+
+	It("counts how many of the query's artists a track credits (overlap)", func() {
 		trackA := model.MediaFile{ID: "a", Title: "A",
 			Participants: artistParticipants(
 				model.Artist{ID: "ar-1", OrderArtistName: "one"},
 				model.Artist{ID: "ar-2", OrderArtistName: "two"},
+				model.Artist{ID: "ar-1", OrderArtistName: "one"},
 			),
 		}
 		trackB := model.MediaFile{ID: "b", Title: "B",
 			Participants: artistParticipants(model.Artist{ID: "ar-1", OrderArtistName: "one"}),
 		}
-		byQuery := r.bucketTracks(model.MediaFiles{trackA, trackB})
-		Expect(byQuery[0]).To(HaveLen(2))
-		overlaps := map[string]int{}
-		for _, st := range byQuery[0] {
-			overlaps[st.mf.ID] = st.overlap
+		trackC := model.MediaFile{ID: "c", Title: "C",
+			Participants: artistParticipants(model.Artist{ID: "ar-3", OrderArtistName: "three"}),
 		}
-		Expect(overlaps["a"]).To(Equal(2))
-		Expect(overlaps["b"]).To(Equal(1))
+		Expect(owned.overlap(newSanitizedTrack(&trackA))).To(Equal(2))
+		Expect(owned.overlap(newSanitizedTrack(&trackB))).To(Equal(1))
+		Expect(owned.overlap(newSanitizedTrack(&trackC))).To(Equal(0))
+	})
+
+	It("identifies a query artist only through the query's own credited artists", func() {
+		track := model.MediaFile{ID: "a", Title: "A",
+			Participants: artistParticipants(
+				model.Artist{ID: "ar-1", OrderArtistName: "one"},
+				model.Artist{ID: "ar-3", OrderArtistName: "three"},
+			),
+		}
+		t := newSanitizedTrack(&track)
+		Expect(owned.identifies(queryArtist{id: "ar-1"}, t)).To(BeTrue())
+		Expect(owned.identifies(queryArtist{mbid: "mbz-1"}, t)).To(BeTrue())
+		Expect(owned.identifies(queryArtist{id: "ar-2"}, t)).To(BeFalse())    // owned, not credited
+		Expect(owned.identifies(queryArtist{mbid: "mbz-3"}, t)).To(BeFalse()) // credited, not owned
 	})
 })
 
