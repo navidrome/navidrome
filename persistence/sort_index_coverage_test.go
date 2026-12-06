@@ -142,6 +142,32 @@ var _ = Describe("Sort index coverage", func() {
 		Entry("modtime", consts.RecentlyAddedByModTime),
 		Entry("birth", consts.RecentlyAddedByBirth),
 	)
+
+	// Clients can sort by any column, not just the sort mappings. Most columns have no index; these do, and
+	// no other query uses them, so this keeps them from being dropped as unused.
+	DescribeTable("uses an index for client column sorts that have one",
+		func(table, column string) {
+			repos := map[string]*sqlRepository{
+				"album":      &newSQLStore(testDB()).Album().(*albumRepository).sqlRepository,
+				"media_file": &newSQLStore(testDB()).MediaFile().(*mediaFileRepository).sqlRepository,
+				"playlist":   &newSQLStore(testDB()).Playlist().(*playlistRepository).sqlRepository,
+			}
+			r := repos[table]
+			Expect(r.isField(column)).To(BeTrue(), "%s.%s is no longer a client sort", table, column)
+			for _, dir := range []string{"asc", "desc"} {
+				Expect(checkSortUsesIndex(conn, table, r.buildSortOrder(column, dir))).To(Succeed())
+			}
+		},
+		Entry(nil, "album", "genre"),
+		Entry(nil, "album", "mbz_album_type"),
+		Entry(nil, "album", "order_album_artist_name"),
+		Entry(nil, "media_file", "codec"),
+		Entry(nil, "media_file", "sample_rate"),
+		Entry(nil, "playlist", "created_at"),
+		Entry(nil, "playlist", "updated_at"),
+		Entry(nil, "playlist", "evaluated_at"),
+		Entry(nil, "playlist", "size"),
+	)
 })
 
 // Matches the full-sort step only: incremental tie-group sorts are reported as

@@ -44,6 +44,7 @@ var _ = Describe("Collation", func() {
 		},
 		Entry("artist.order_artist_name", "artist", "order_artist_name collate nocase"),
 		Entry("album.order_album_name", "album", "order_album_name collate nocase"),
+		Entry("album.order_album_artist_name", "album", "order_album_artist_name collate nocase"),
 		Entry("media_file.order_title", "media_file", "order_title collate nocase"),
 		Entry("media_file.order_album_name", "media_file", "order_album_name collate nocase"),
 		Entry("media_file.order_artist_name", "media_file", "order_artist_name collate nocase"),
