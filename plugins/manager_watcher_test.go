@@ -146,6 +146,21 @@ var _ = Describe("Plugin Watcher", func() {
 		})
 	})
 
+	Describe("startWatcher", func() {
+		It("watches a symlinked plugins folder", func() {
+			tmp := GinkgoT().TempDir()
+			target := filepath.Join(tmp, "plugins")
+			Expect(os.Mkdir(target, 0755)).To(Succeed())
+			link := filepath.Join(tmp, "link")
+			Expect(os.Symlink(target, link)).To(Succeed())
+			conf.Update(func(c *conf.Options) { c.Plugins.Folder = conf.NewDir(link) })
+
+			m := &Manager{}
+			Expect(m.startWatcher()).To(Succeed())
+			m.stopWatcher()
+		})
+	})
+
 	Describe("determinePluginAction", func() {
 		var tmpDir string
 
