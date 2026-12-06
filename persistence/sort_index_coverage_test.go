@@ -168,6 +168,34 @@ func queryPlan(conn interface {
 	return details, rows.Err()
 }
 
+// querySpy records every statement run through it, so a test can check the plan of the SQL a repository
+// method really builds.
+type querySpy struct {
+	sqlb.DBTX
+	statements []spiedStatement
+}
+
+type spiedStatement struct {
+	query string
+	args  []any
+}
+
+func (s *querySpy) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	s.statements = append(s.statements, spiedStatement{query, args})
+	return s.DBTX.QueryContext(ctx, query, args...)
+}
+
+func (s *querySpy) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	s.statements = append(s.statements, spiedStatement{query, args})
+	return s.DBTX.ExecContext(ctx, query, args...)
+}
+
+func (s *querySpy) last() spiedStatement {
+	GinkgoHelper()
+	Expect(s.statements).ToNot(BeEmpty())
+	return s.statements[len(s.statements)-1]
+}
+
 func checkSortUsesIndex(conn *sql.DB, table string, orderBy sqlb.SQL) error {
 	details, err := queryPlan(conn, fmt.Sprintf("select * from %s order by %s limit 15", table, orderBy))
 	if err != nil {
