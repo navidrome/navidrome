@@ -541,7 +541,7 @@ func addToSet(m map[int]map[string]struct{}, k int, v string) {
 // the main artist (role='artist', not albumartist: that avoids tribute/compilation false
 // positives). The non-correlated id IN (subquery) materializes the matching ids once from the
 // media_file_artists(artist_id) covering index, far cheaper than a correlated EXISTS that re-runs
-// per row. Tracks arrive hydrated in id chunks, so a prolific artist is never held in memory whole.
+// per row.
 func (m *Matcher) streamTracksCreditedTo(ctx context.Context, artistIDs []string) (model.MediaFileCursor, error) {
 	return m.ds.MediaFile().GetCursorWithArtwork(ctx, model.QueryOptions{
 		Filters: sqlb.And{

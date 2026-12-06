@@ -172,9 +172,7 @@ var _ = Describe("Matcher", func() {
 				Expect(allocated(75)).To(BeNumerically("<", 2*one))
 			})
 
-			// The title phase streams an artist's tracks in chunks instead of loading them all at
-			// once, so a match must still be found in a later chunk, and ties must still go to the
-			// first track fetched.
+			// Streaming must still find a match in a later chunk and give ties to the first track fetched.
 			It("matches across chunks of a prolific artist's tracks", func() {
 				conf.Update(func(c *conf.Options) { c.Matcher.FuzzyThreshold = 100 })
 				artist := model.Artist{ID: "prolific", Name: "Prolific", OrderArtistName: "prolific"}
