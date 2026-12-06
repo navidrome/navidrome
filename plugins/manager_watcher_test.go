@@ -2,9 +2,11 @@ package plugins
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/onsi/ginkgo/v2"
@@ -156,8 +158,16 @@ var _ = Describe("Plugin Watcher", func() {
 			conf.Update(func(c *conf.Options) { c.Plugins.Folder = conf.NewDir(link) })
 
 			m := &Manager{}
+			m.stopped.Store(true) // debounced processing would need a DataStore
 			Expect(m.startWatcher()).To(Succeed())
-			m.stopWatcher()
+			DeferCleanup(m.stopWatcher)
+
+			Expect(os.WriteFile(filepath.Join(link, "demo"+PackageExtension), []byte("x"), 0600)).To(Succeed())
+			Eventually(func() map[string]*time.Timer {
+				m.debounceMu.Lock()
+				defer m.debounceMu.Unlock()
+				return maps.Clone(m.debounceTimers)
+			}).WithTimeout(2 * time.Second).Should(HaveKey("demo"))
 		})
 	})
 
