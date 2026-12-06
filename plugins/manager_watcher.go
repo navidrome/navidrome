@@ -104,6 +104,11 @@ func (m *Manager) handleWatcherEvent(event notify.EventInfo) {
 
 	// Debounce: cancel any pending timer for this plugin and start a new one
 	m.debounceMu.Lock()
+	// watcherLoop can still pick a buffered event after stopWatcher cleared the map
+	if m.debounceTimers == nil {
+		m.debounceMu.Unlock()
+		return
+	}
 	if timer, exists := m.debounceTimers[pluginName]; exists {
 		timer.Stop()
 	}

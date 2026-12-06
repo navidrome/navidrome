@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/rjeczalik/notify"
 )
 
 var _ = Describe("Plugin Watcher", func() {
@@ -169,6 +170,16 @@ var _ = Describe("Plugin Watcher", func() {
 				return maps.Clone(m.debounceTimers)
 			}).WithTimeout(2 * time.Second).Should(HaveKey("demo"))
 		})
+
+		It("drops events still queued after the watcher stops", func() {
+			conf.Update(func(c *conf.Options) { c.Plugins.Folder = conf.NewDir(GinkgoT().TempDir()) })
+			m := &Manager{}
+			m.stopped.Store(true)
+			Expect(m.startWatcher()).To(Succeed())
+			m.stopWatcher()
+
+			Expect(func() { m.handleWatcherEvent(fakeEvent{path: "late" + PackageExtension}) }).NotTo(Panic())
+		})
 	})
 
 	Describe("determinePluginAction", func() {
@@ -198,3 +209,9 @@ var _ = Describe("Plugin Watcher", func() {
 		})
 	})
 })
+
+type fakeEvent struct{ path string }
+
+func (e fakeEvent) Event() notify.Event { return notify.Write }
+func (e fakeEvent) Path() string        { return e.path }
+func (e fakeEvent) Sys() any            { return nil }
