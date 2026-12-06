@@ -367,31 +367,50 @@ func (m *Matcher) matchByTitle(ctx context.Context, songs []agents.Song, result 
 		return err
 	}
 
-	tracks, err := m.fetchTracksCreditedTo(ctx, resolved.allIDs)
+	tracks, err := m.streamTracksCreditedTo(ctx, resolved.allIDs)
 	if err != nil {
 		return err
 	}
 
-	candidates := make([]sanitizedTrack, len(tracks))
-	byArtist := map[string][]int{}
-	for i := range tracks {
-		candidates[i] = newSanitizedTrack(&tracks[i])
-		for _, id := range candidates[i].credited {
-			byArtist[id] = append(byArtist[id], i)
+	// Score each track as it streams in and keep only the best per query, so memory grows with the
+	// number of queries, not with the artists' track counts.
+	queriesByArtist := map[string][]int{}
+	for qi, iq := range queries {
+		for id := range resolved.byQuery[iq.index] {
+			queriesByArtist[id] = append(queriesByArtist[id], qi)
 		}
 	}
+	type bestMatch struct {
+		score matchScore
+		mf    model.MediaFile
+		found bool
+	}
+	best := make([]bestMatch, len(queries))
 	threshold := float64(conf.Server().Matcher.FuzzyThreshold) / 100.0
-	var idxs []int
-	for _, iq := range queries {
-		idxs = idxs[:0]
-		for id := range resolved.byQuery[iq.index] {
-			idxs = append(idxs, byArtist[id]...)
+	preferStarred := conf.Server().Matcher.PreferStarred
+	var qis []int
+	for mf, err := range tracks {
+		if err != nil {
+			return err
 		}
-		// A track may credit several of the query's artists, and score ties go to the first fetched.
-		slices.Sort(idxs)
-		idxs = slices.Compact(idxs)
-		if mf, found := resolved.findBestMatch(iq, candidates, idxs, threshold); found {
-			result[iq.index] = mf
+		t := newSanitizedTrack(&mf)
+		qis = qis[:0]
+		for _, id := range t.credited {
+			qis = append(qis, queriesByArtist[id]...)
+		}
+		// A track may credit several of the query's artists; score it once per query.
+		slices.Sort(qis)
+		qis = slices.Compact(qis)
+		for _, qi := range qis {
+			// Strictly better only, so score ties go to the first fetched.
+			if score, ok := resolved.score(queries[qi], t, threshold, preferStarred); ok && (!best[qi].found || score.betterThan(best[qi].score)) {
+				best[qi] = bestMatch{score: score, mf: mf, found: true}
+			}
+		}
+	}
+	for qi, b := range best {
+		if b.found {
+			result[queries[qi].index] = b.mf
 		}
 	}
 	return nil
@@ -518,16 +537,13 @@ func addToSet(m map[int]map[string]struct{}, k int, v string) {
 	m[k][v] = struct{}{}
 }
 
-// fetchTracksCreditedTo fetches every non-missing track credited to any of the given artists as
+// streamTracksCreditedTo streams every non-missing track credited to any of the given artists as
 // the main artist (role='artist', not albumartist: that avoids tribute/compilation false
 // positives). The non-correlated id IN (subquery) materializes the matching ids once from the
 // media_file_artists(artist_id) covering index, far cheaper than a correlated EXISTS that re-runs
-// per row.
-func (m *Matcher) fetchTracksCreditedTo(ctx context.Context, artistIDs []string) (model.MediaFiles, error) {
-	if len(artistIDs) == 0 {
-		return nil, nil
-	}
-	return m.ds.MediaFile().GetAll(ctx, model.QueryOptions{
+// per row. Tracks arrive hydrated in id chunks, so a prolific artist is never held in memory whole.
+func (m *Matcher) streamTracksCreditedTo(ctx context.Context, artistIDs []string) (model.MediaFileCursor, error) {
+	return m.ds.MediaFile().GetCursorWithArtwork(ctx, model.QueryOptions{
 		Filters: sqlb.And{
 			sqlb.Expr("media_file.id IN (SELECT media_file_id FROM media_file_artists "+
 				"WHERE role = 'artist' AND artist_id IN (?))", sqlb.List(artistIDs)),
@@ -548,41 +564,27 @@ func durationProximity(durationMs uint32, mediaFileDurationSec float32) float64 
 	return 1.0 / (1.0 + diff)
 }
 
-// findBestMatch finds the best matching track among candidates[idxs], the tracks crediting one of
-// the query's artists, using combined title/album similarity and specificity scoring.
-func (r resolvedArtists) findBestMatch(iq indexedQuery, candidates []sanitizedTrack, idxs []int, threshold float64) (model.MediaFile, bool) {
-	var bestMatch model.MediaFile
-	bestScore := matchScore{titleSimilarity: -1}
-	found := false
-
+// score rates candidate c, a track crediting one of the query's artists, using combined
+// title/album similarity and specificity scoring. It reports false when the title is below threshold.
+func (r resolvedArtists) score(iq indexedQuery, c sanitizedTrack, threshold float64, preferStarred bool) (matchScore, bool) {
 	q := iq.query
-	owned := ownedArtists{ids: r.byQuery[iq.index], mbids: r.mbid}
-	preferStarred := conf.Server().Matcher.PreferStarred
-	for _, i := range idxs {
-		c := candidates[i]
-		titleSim := similarityRatio(q.title, c.title)
-		if titleSim < threshold {
-			continue
-		}
-		var albumSim float64
-		if q.album != "" {
-			albumSim = similarityRatio(q.album, c.album)
-		}
-		score := matchScore{
-			titleSimilarity:   titleSim,
-			durationProximity: durationProximity(q.durationMs, c.mf.Duration),
-			preferredMatch:    preferStarred && isPreferredTrack(c.mf),
-			albumSimilarity:   albumSim,
-			specificityLevel:  computeSpecificityLevel(q, c, owned, threshold),
-			artistOverlap:     owned.overlap(c),
-		}
-		if score.betterThan(bestScore) {
-			bestScore = score
-			bestMatch = *c.mf
-			found = true
-		}
+	titleSim := similarityRatio(q.title, c.title)
+	if titleSim < threshold {
+		return matchScore{}, false
 	}
-	return bestMatch, found
+	var albumSim float64
+	if q.album != "" {
+		albumSim = similarityRatio(q.album, c.album)
+	}
+	owned := ownedArtists{ids: r.byQuery[iq.index], mbids: r.mbid}
+	return matchScore{
+		titleSimilarity:   titleSim,
+		durationProximity: durationProximity(q.durationMs, c.mf.Duration),
+		preferredMatch:    preferStarred && isPreferredTrack(c.mf),
+		albumSimilarity:   albumSim,
+		specificityLevel:  computeSpecificityLevel(q, c, owned, threshold),
+		artistOverlap:     owned.overlap(c),
+	}, true
 }
 
 func isPreferredTrack(mf *model.MediaFile) bool {
