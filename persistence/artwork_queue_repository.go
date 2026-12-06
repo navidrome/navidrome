@@ -165,21 +165,18 @@ func (r *artworkQueueRepository) enqueue(ctx context.Context, conflict SQL, item
 }
 
 func (r *artworkQueueRepository) DequeueBatch(ctx context.Context, n int, kinds ...string) ([]model.ArtworkQueueItem, error) {
-	now := time.Now()
-	if len(kinds) == 0 {
-		sel := Select(enqueueColumns...).From(r.tableName).Where(LtOrEq{"retry_at": now}).
-			OrderBy("priority DESC", "enqueued_at ASC").Limit(uint64(n))
-		return r.queryAll[[]model.ArtworkQueueItem](ctx, sel)
+	base := Select(enqueueColumns...).From(r.tableName).Where(LtOrEq{"retry_at": time.Now()})
+	arms := []any{base}
+	if len(kinds) > 0 {
+		// One arm per kind reads ix_artwork_queue_drain in order and SQLite merges them. With item_kind IN (...),
+		// it sorts every queued row of those kinds on each call instead.
+		arms = arms[:0]
+		for _, kind := range kinds {
+			arms = append(arms, base.Where(Eq{"item_kind": kind}))
+		}
 	}
-	// One arm per kind reads ix_artwork_queue_drain in order and SQLite merges them. With item_kind IN (...),
-	// it sorts every queued row of those kinds on each call instead.
-	arms := make([]SQL, 0, len(kinds))
-	args := make([]any, 0, 2*len(kinds)+1)
-	for _, kind := range kinds {
-		arms = append(arms, "SELECT "+Join(enqueueColumns, ", ")+" FROM "+r.tableName+" WHERE retry_at <= ? AND item_kind = ?")
-		args = append(args, now, kind)
-	}
-	q := Expr(Join(arms, " UNION ALL ")+" ORDER BY priority DESC, enqueued_at ASC LIMIT ?", append(args, n)...)
+	q := Expr(Join(slices.Repeat([]SQL{"?"}, len(arms)), " UNION ALL ")+" ORDER BY priority DESC, enqueued_at ASC LIMIT ?",
+		append(arms, n)...)
 	return q.All[[]model.ArtworkQueueItem](ctx, r.db)
 }
 
