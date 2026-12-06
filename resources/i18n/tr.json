@@ -158,6 +158,7 @@
         "newPassword": "Yeni Şifre",
         "token": "Token",
         "libraries": "Kütüphaneler",
+        "librariesEdit": "Bu kullanıcının erişebileceği kütüphaneleri seçin",
         "scrobbleFilter": "Scrobble filtresi"
       },
       "helperTexts": {
