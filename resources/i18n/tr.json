@@ -163,6 +163,7 @@
       "helperTexts": {
         "name": "Adınızda yaptığımız değişikliğin geçerli olması için tekrar giriş yapmanız gerekmektedir",
         "libraries": "Bu kullanıcı için belirli kütüphaneleri seçin veya varsayılan kütüphaneleri kullanmak için boş bırakın",
+        "librariesEdit": "Bu kullanıcının erişebileceği kütüphaneleri seçin",
         "scrobbleFilter": "Bu akıllı çalma listesi kurallarıyla eşleşen şarkılar Last.fm'e, ListenBrainz'e veya scrobbler eklentilerine gönderilmez. Akıllı çalma listeleriyle aynı JSON sözdizimini ve davranışını kullanır. Örnek: {\"all\":[{\"lt\":{\"rating\":4}}]}. Tüm şarkıları scrobble etmek için boş bırakın. Yerel çalma sayıları etkilenmez."
       },
       "notifications": {
