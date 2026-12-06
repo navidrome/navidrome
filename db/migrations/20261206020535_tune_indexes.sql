@@ -11,7 +11,8 @@ drop index if exists album_sort_name;
 drop index if exists album_sort_album_artist_name;
 drop index if exists artist_sort_name;
 
--- Annotation rows are reached by their unique key. Only an exact-timestamp smart playlist rule used these.
+-- Only smart playlist date rules used these. They span every user, so wide date windows ran slower
+-- with them than through the per-user unique key.
 drop index if exists annotation_play_date;
 drop index if exists annotation_starred_at;
 -- +goose StatementEnd
