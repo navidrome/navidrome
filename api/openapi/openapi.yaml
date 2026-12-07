@@ -52,6 +52,8 @@ paths:
     $ref: ./paths/auth.yaml#/setup
   /auth/password:
     $ref: ./paths/auth.yaml#/password
+  /tracks:
+    $ref: ./paths/tracks.yaml#/tracks
   /tracks/{id}:
     $ref: ./paths/tracks.yaml#/track
 components:

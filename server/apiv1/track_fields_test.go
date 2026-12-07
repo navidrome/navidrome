@@ -1,8 +1,12 @@
 package apiv1
 
 import (
+	"maps"
+
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/navidrome/navidrome/api"
+	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -66,5 +70,62 @@ var _ = Describe("trackFields", func() {
 			_, err := f.parseIncludes([]string{"audio.codec"})
 			Expect(err).To(HaveOccurred())
 		})
+	})
+
+	Describe("sort", func() {
+		var f trackFields
+
+		BeforeEach(func() {
+			var err error
+			f, err = newTrackFields(loadSpec())
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("accepts the shipped sort map", func() {
+			Expect(f.checkSortMap(trackSortFields)).To(Succeed())
+		})
+
+		It("rejects a sortable key missing from the map", func() {
+			m := maps.Clone(trackSortFields)
+			delete(m, "year")
+			Expect(f.checkSortMap(m)).To(MatchError(ContainSubstring("year")))
+		})
+
+		It("rejects a map key the spec does not mark sortable", func() {
+			m := maps.Clone(trackSortFields)
+			m["genres"] = "genre"
+			Expect(f.checkSortMap(m)).To(MatchError(ContainSubstring("genres")))
+		})
+
+		DescribeTable("parseSort",
+			func(raw string, want []criteria.SortField, random bool) {
+				fields, isRandom, err := f.parseSort(raw)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(fields).To(Equal(want))
+				Expect(isRandom).To(Equal(random))
+			},
+			Entry("default", "", []criteria.SortField{{Field: "title"}}, false),
+			Entry("nested and desc", "album.name,-year", []criteria.SortField{{Field: "album"}, {Field: "year", Desc: true}}, false),
+			Entry("renamed keys", "displayAlbumArtist,-addedAt,format",
+				[]criteria.SortField{{Field: "albumartist"}, {Field: "dateadded", Desc: true}, {Field: "filetype"}}, false),
+			Entry("tag", "tags.mood", []criteria.SortField{{Field: "mood"}}, false),
+			Entry("random", "random", nil, true),
+		)
+
+		DescribeTable("parseSort rejects",
+			func(raw string) {
+				_, _, err := f.parseSort(raw)
+				Expect(err).To(MatchError(model.ErrValidation))
+			},
+			Entry("unknown", "nosuch"),
+			Entry("list field", "genres"),
+			Entry("random mixed", "random,title"),
+			Entry("descending random", "-random"),
+			Entry("duplicate", "year,-year"),
+			Entry("bad tag", "tags.comment"),
+			Entry("empty tag", "tags."),
+			Entry("empty key", "title,,year"),
+			Entry("internal name", "albumartist"),
+		)
 	})
 })

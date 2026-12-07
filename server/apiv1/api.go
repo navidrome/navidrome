@@ -51,6 +51,9 @@ func (rt *Router) routes() http.Handler {
 	if rt.tracks, err = newTrackFields(doc); err != nil {
 		log.Fatal("API v1: the embedded OpenAPI spec has no usable Track schema", err)
 	}
+	if err := rt.tracks.checkSortMap(trackSortFields); err != nil {
+		log.Fatal("API v1: the Track sort keys and the embedded OpenAPI spec disagree", err)
+	}
 	r.Use(referenceIDMiddleware, problemRecoverer, headAsGet(r), middleware.RequestSize(maxBodyBytes), g.handler)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		writeProblemStatus(w, req, http.StatusNotFound, ProblemCodeNotFound, "no such endpoint")

@@ -119,40 +119,36 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
-  /tracks/{id}:
+  /tracks:
     get:
-      operationId: getTrack
+      operationId: listTracks
       x-module: core
       x-scope: read
       x-stability-level: alpha
       tags: [tracks]
-      summary: Get a track
-      description: "One track, with the extras named in `include`. A track in a library the caller cannot access, or whose file is missing, answers 404."
+      summary: List tracks
+      description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are not listed."
       security: [{bearerAuth: []}]
       parameters:
-        - name: id
-          in: path
-          required: true
-          description: Track id.
-          schema:
-            type: string
-            maxLength: 64
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/seed'
+        - $ref: '#/components/parameters/ids'
         - $ref: '#/components/parameters/include'
       responses:
         '200':
-          description: The track.
+          description: A page of tracks.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Track'
+                $ref: '#/components/schemas/TrackList'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
   /openapi.yaml:
@@ -198,6 +194,42 @@ paths:
       responses:
         '204':
           description: Revoked.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tracks/{id}:
+    get:
+      operationId: getTrack
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tracks]
+      summary: Get a track
+      description: "One track, with the extras named in `include`. A track in a library the caller cannot access, or whose file is missing, answers 404."
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Track id.
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/include'
+      responses:
+        '200':
+          description: The track.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -683,6 +715,32 @@ components:
         passwordChangeable:
           type: boolean
           description: "Whether `POST /auth/password` can change this user's password. Clients hide \"change password\" when false."
+    TrackList:
+      type: object
+      description: A page of tracks.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Tracks on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/Track'
+        total:
+          type: integer
+          description: Total number of tracks matching the request, ignoring pagination.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned item.
+        limit:
+          type: integer
+          description: Maximum number of items in this page.
+        seed:
+          type: string
+          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
     Track:
       type: object
       description: |
@@ -1072,6 +1130,45 @@ components:
         minimum: 1
         maximum: 2000
         default: 100
+    sort:
+      name: sort
+      in: query
+      description: |
+        Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,
+        `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,
+        `format`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps).
+        Text keys sort by the server's sort names, which honor sort tags and ignore case and accents. `id` is always
+        the implicit final key, so every order is total. The default is `title`. `random` gives a random order and
+        must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+    seed:
+      name: seed
+      in: query
+      description: |
+        Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
+        Without one, the server picks a seed and returns it in the list's `seed`. Ignored for other sorts.
+      required: false
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+    ids:
+      name: ids
+      in: query
+      description: |
+        Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+        absent from the result. It composes with `sort` and paging like any filter.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 500
+        items:
+          type: string
+          maxLength: 64
     include:
       name: include
       in: query

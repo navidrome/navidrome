@@ -2,8 +2,10 @@ package apiv1
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
@@ -137,5 +139,175 @@ var _ = Describe("GET /tracks/{id}", func() {
 	It("answers 404 for an unknown id", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/nosuch", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
+	})
+})
+
+var _ = Describe("GET /tracks", func() {
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	list := func(query string) TrackList {
+		GinkgoHelper()
+		w := api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		return tl
+	}
+	trackIDs := func(items []Track) []string {
+		ids := make([]string, len(items))
+		for i, t := range items {
+			ids[i] = t.Id
+		}
+		return ids
+	}
+	expectInvalid := func(query, field string) {
+		GinkgoHelper()
+		w := api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil)
+		Expect(w.Code).To(Equal(http.StatusBadRequest), w.Body.String())
+		p := decodeProblem(w)
+		Expect(p.Code).To(Equal(ProblemCodeValidation))
+		Expect((*p.Errors)[0].Field).To(Equal(field))
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
+		albums := []string{"Alpha", "beta", "Gamma"}
+		var mfs []model.MediaFile
+		for i := 25; i >= 1; i-- {
+			id := fmt.Sprintf("t%02d", i)
+			title := "Song " + id
+			if i == 5 || i == 12 || i == 20 {
+				title = "Same"
+			}
+			album := albums[i%3]
+			mf := model.MediaFile{
+				ID: id, Title: title, OrderTitle: strings.ToLower(title),
+				Album: album, AlbumID: "al-" + album, OrderAlbumName: strings.ToLower(album),
+			}
+			if i%2 == 0 {
+				mf.Tags = model.Tags{"mood": {"calm"}}
+			}
+			mfs = append(mfs, mf)
+		}
+		persistencetest.PutMediaFiles(ctx, realDS, mfs...)
+	})
+
+	It("pages with total and an id tie-breaker", func() {
+		first := list("sort=title&limit=2")
+		Expect(first.Total).To(Equal(25))
+		Expect(first.Offset).To(Equal(0))
+		Expect(first.Limit).To(Equal(2))
+		Expect(trackIDs(first.Items)).To(Equal([]string{"t05", "t12"}))
+		next := list("sort=title&limit=2&offset=2")
+		Expect(next.Total).To(Equal(25))
+		Expect(trackIDs(next.Items)).To(Equal([]string{"t20", "t01"}))
+	})
+
+	It("defaults to title order and a page of 100", func() {
+		tl := list("")
+		Expect(tl.Limit).To(Equal(100))
+		Expect(tl.Items).To(HaveLen(25))
+		Expect(trackIDs(tl.Items)[:4]).To(Equal([]string{"t05", "t12", "t20", "t01"}))
+	})
+
+	It("sorts descending by album name", func() {
+		tl := list("sort=-album.name,title&limit=25")
+		Expect(tl.Items).To(HaveLen(25))
+		names := make([]string, len(tl.Items))
+		for i, t := range tl.Items {
+			names[i] = t.Album.Name
+		}
+		Expect(names[:8]).To(HaveEach("Gamma"))
+		Expect(names[8:17]).To(HaveEach("beta"))
+		Expect(names[17:]).To(HaveEach("Alpha"))
+	})
+
+	It("returns a seed for random and the same order when it is sent back", func() {
+		first := list("sort=random&limit=10")
+		Expect(first.Seed).ToNot(BeNil())
+		Expect(*first.Seed).To(MatchRegexp(`^[A-Za-z0-9_-]{1,64}$`))
+
+		again := list("sort=random&limit=10&seed=" + *first.Seed)
+		Expect(trackIDs(again.Items)).To(Equal(trackIDs(first.Items)))
+		Expect(again.Seed).To(Equal(first.Seed))
+
+		rest := list("sort=random&limit=20&offset=10&seed=" + *first.Seed)
+		Expect(rest.Items).To(HaveLen(15))
+		Expect(append(trackIDs(first.Items), trackIDs(rest.Items)...)).To(HaveLen(25))
+		Expect(trackIDs(rest.Items)).ToNot(ContainElements(trackIDs(first.Items)))
+
+		other := list("sort=random&limit=10&seed=other")
+		Expect(trackIDs(other.Items)).ToNot(Equal(trackIDs(first.Items)))
+	})
+
+	It("omits seed for non-random sorts, even when one is sent", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks?sort=year&seed=abc", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		Expect(bodyMap(w)).ToNot(HaveKey("seed"))
+	})
+
+	It("restricts to ids, once each", func() {
+		tl := list("ids=t01,t01,t03,nosuch")
+		Expect(trackIDs(tl.Items)).To(ConsistOf("t01", "t03"))
+		Expect(tl.Total).To(Equal(2))
+	})
+
+	It("rejects more than 500 ids", func() {
+		ids := make([]string, 501)
+		for i := range ids {
+			ids[i] = fmt.Sprintf("x%d", i)
+		}
+		expectInvalid("ids="+strings.Join(ids, ","), "ids")
+	})
+
+	It("rejects an invalid seed", func() {
+		expectInvalid("sort=random&seed=a%20b", "seed")
+	})
+
+	DescribeTable("rejects a bad sort with a 400 on field sort",
+		func(sort string) { expectInvalid("sort="+sort, "sort") },
+		Entry("unknown key", "nosuch"),
+		Entry("random mixed", "random,title"),
+		Entry("duplicate", "year,-year"),
+		Entry("column under tags", "tags.comment"),
+	)
+
+	It("rejects a bad include with a 400 on field include", func() {
+		expectInvalid("include=lyrics", "include")
+	})
+
+	It("excludes missing files and inaccessible libraries", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "gone", Title: "Gone", Missing: true},
+			model.MediaFile{ID: "other", Title: "Elsewhere", LibraryID: 2},
+		)
+		admin := list("limit=100")
+		Expect(admin.Total).To(Equal(26))
+		Expect(trackIDs(admin.Items)).To(ContainElement("other"))
+		Expect(trackIDs(admin.Items)).ToNot(ContainElement("gone"))
+
+		u := model.User{UserName: "user", Name: "user", NewPassword: "pw"}
+		Expect(realDS.User().Put(ctx, &u)).To(Succeed())
+		Expect(realDS.User().SetUserLibraries(ctx, u.ID, []int{model.DefaultLibraryID})).To(Succeed())
+		grant = api.loginAs("user", "pw").Secret
+		user := list("limit=100&ids=t01,other,gone")
+		Expect(trackIDs(user.Items)).To(Equal([]string{"t01"}))
+		Expect(user.Total).To(Equal(1))
+		Expect(list("limit=100").Total).To(Equal(25))
+	})
+
+	It("adds requested extras to every item", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks?include=tags.mood&limit=4", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		items := bodyMap(w)["items"].([]any)
+		Expect(items).To(HaveLen(4))
+		Expect(items).To(HaveEach(HaveKey("tags")))
+		Expect(items[0]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{}}))       // t05
+		Expect(items[2]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"calm"}})) // t20
 	})
 })
