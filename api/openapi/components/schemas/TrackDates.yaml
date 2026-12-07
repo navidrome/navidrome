@@ -1,11 +1,15 @@
 type: object
-description: "Dates as found in the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none."
+description: "Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none."
 required: [recordingDate, originalDate, releaseDate]
 properties:
   recordingDate:
     type: string
     nullable: true
-    description: Recording date. When the file has none, the original date, else the release date.
+    description: >-
+      Recording date. When the file has none, the original date, else the release date. When the file has an
+      original date but no release date, and a recording date not before the original date, the server reads that
+      recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original
+      date here.
   originalDate:
     type: string
     nullable: true

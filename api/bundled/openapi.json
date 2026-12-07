@@ -1275,7 +1275,7 @@
             ]
           },
           "dates": {
-            "description": "Dates as found in the file's tags.",
+            "description": "Dates from the file's tags.",
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackDates"
@@ -1368,7 +1368,7 @@
       },
       "TrackMusicBrainz": {
         "type": "object",
-        "description": "MusicBrainz identifiers read from the file's tags. Each is null when the file has none.",
+        "description": "MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.",
         "required": [
           "recordingId",
           "releaseTrackId",
@@ -1440,7 +1440,7 @@
       },
       "TrackDates": {
         "type": "object",
-        "description": "Dates as found in the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.",
+        "description": "Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.",
         "required": [
           "recordingDate",
           "originalDate",
@@ -1450,7 +1450,7 @@
           "recordingDate": {
             "type": "string",
             "nullable": true,
-            "description": "Recording date. When the file has none, the original date, else the release date."
+            "description": "Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here."
           },
           "originalDate": {
             "type": "string",
@@ -1600,7 +1600,7 @@
       "sort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,\n`format`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps).\n`title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and\naccents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. `id` is always the implicit final key, so every order is total. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,\n`format`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps).\n`title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and\naccents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and\n`displayAlbumArtist` by album, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",

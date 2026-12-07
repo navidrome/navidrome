@@ -354,7 +354,7 @@ type Track struct {
 	// Compilation Whether the track is part of a compilation.
 	Compilation bool `json:"compilation"`
 
-	// Dates Dates as found in the file's tags.
+	// Dates Dates from the file's tags.
 	Dates *TrackDates `json:"dates,omitempty"`
 
 	// DiscNumber Disc number within the album. Null when the file has none.
@@ -437,12 +437,12 @@ type TrackAudio struct {
 	SampleRate *int `json:"sampleRate"`
 }
 
-// TrackDates Dates as found in the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.
+// TrackDates Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.
 type TrackDates struct {
 	// OriginalDate Original release date.
 	OriginalDate *string `json:"originalDate"`
 
-	// RecordingDate Recording date. When the file has none, the original date, else the release date.
+	// RecordingDate Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here.
 	RecordingDate *string `json:"recordingDate"`
 
 	// ReleaseDate Release date of this edition.
@@ -467,7 +467,7 @@ type TrackList struct {
 	Total int `json:"total"`
 }
 
-// TrackMusicBrainz MusicBrainz identifiers read from the file's tags. Each is null when the file has none.
+// TrackMusicBrainz MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.
 type TrackMusicBrainz struct {
 	// AlbumId MusicBrainz release id.
 	AlbumId *string `json:"albumId"`
@@ -585,7 +585,9 @@ type ListTracksParams struct {
 	// `format`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps).
 	// `title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and
 	// accents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort
-	// tags. `id` is always the implicit final key, so every order is total. The default is `title`. `random` gives a
+	// tags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and
+	// `displayAlbumArtist` by album, disc and track number. The server adds a hidden final key, so every order is total
+	// and stable. The default is `title`. `random` gives a
 	// random order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
 	Sort *Sort `form:"sort,omitempty" json:"sort,omitempty"`
 

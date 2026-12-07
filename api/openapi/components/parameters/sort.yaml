@@ -6,7 +6,9 @@ description: |
   `format`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps).
   `title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and
   accents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort
-  tags. `id` is always the implicit final key, so every order is total. The default is `title`. `random` gives a
+  tags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and
+  `displayAlbumArtist` by album, disc and track number. The server adds a hidden final key, so every order is total
+  and stable. The default is `title`. `random` gives a
   random order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
 required: false
 schema:
