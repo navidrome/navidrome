@@ -164,25 +164,31 @@ type artistLibrary struct {
 }
 
 // loadArtistLibraries returns one artistLibrary per library holding albums, sorted by library ID.
-func loadArtistLibraries(ctx context.Context, ds model.DataStore, albums model.Albums) ([]artistLibrary, error) {
+// A library that cannot be opened is skipped and reported as unreadable, unless none can be opened.
+func loadArtistLibraries(ctx context.Context, ds model.DataStore, albums model.Albums) (libs []artistLibrary, unreadable bool, err error) {
 	byLib := slice.Group(albums, func(al model.Album) int { return al.LibraryID })
-	var libs []artistLibrary
+	var viewErr error
 	for _, libID := range slices.Sorted(maps.Keys(byLib)) {
+		lib, err := loadLibraryView(ctx, ds, libID)
+		if err != nil {
+			log.Warn(ctx, "Artwork: Could not open library for artist image lookup", "libID", libID, err)
+			viewErr = err
+			continue
+		}
 		roots, imgFiles, _, err := loadArtistAlbumRoots(ctx, ds, byLib[libID])
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		folder, _, err := loadArtistFolder(ctx, ds, libID, roots)
 		if err != nil {
-			return nil, err
-		}
-		lib, err := loadLibraryView(ctx, ds, libID)
-		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		libs = append(libs, artistLibrary{lib: lib, folder: folder, imgFiles: imgFiles})
 	}
-	return libs, nil
+	if len(libs) == 0 && viewErr != nil {
+		return nil, false, viewErr
+	}
+	return libs, viewErr != nil, nil
 }
 
 func loadArtistFolder(ctx context.Context, ds model.DataStore, libID int, paths []string) (string, time.Time, error) {

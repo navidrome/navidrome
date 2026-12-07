@@ -265,10 +265,12 @@ func (r *resolver) resolveArtist(ctx context.Context, artistID string) (resoluti
 	if err != nil {
 		return resolution{}, err
 	}
-	libs, err := loadArtistLibraries(ctx, r.ds, als)
+	libs, unreadable, err := loadArtistLibraries(ctx, r.ds, als)
 	if err != nil {
 		return resolution{}, err
 	}
+	// A skipped library may hold the image, so a miss must not settle the artist as absent.
+	chain.localErr = unreadable
 	folderLibs := slices.DeleteFunc(slices.Clone(libs), func(l artistLibrary) bool { return l.folder == "" })
 
 	for pattern := range strings.SplitSeq(strings.ToLower(conf.Server().ArtistArtPriority), ",") {

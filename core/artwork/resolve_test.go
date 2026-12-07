@@ -321,6 +321,33 @@ var _ = Describe("resolveItem", func() {
 				Expect(filepath.ToSlash(res.sourcePath)).To(HaveSuffix("music/Artist/artist.jpg"))
 			})
 
+			It("still searches the other libraries when one cannot be opened", func() {
+				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "album/artist.*" })
+				putArtistAlbums(ctx, ds, model.Artist{ID: "ar8", Name: "Artist"},
+					putLibraryAlbum(1, "a-custom", "Custom"),
+					putLibraryAlbum(2, "b-album1", "Artist/Album1", "artist.jpg"))
+				Expect(os.RemoveAll(libDirs[1])).To(Succeed())
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar8"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res.reader).ToNot(BeNil())
+				defer res.reader.Close()
+				Expect(filepath.ToSlash(res.sourcePath)).To(HaveSuffix("music/Artist/Album1/artist.jpg"))
+			})
+
+			It("does not settle as absent when a library that could hold the image cannot be opened", func() {
+				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "album/artist.*" })
+				putArtistAlbums(ctx, ds, model.Artist{ID: "ar9", Name: "Artist"},
+					putLibraryAlbum(1, "a-custom", "Custom", "artist.jpg"),
+					putLibraryAlbum(2, "b-album1", "Artist/Album1"))
+				Expect(os.RemoveAll(libDirs[1])).To(Succeed())
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar9"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res.reader).To(BeNil())
+				Expect(res.localError).To(BeTrue())
+			})
+
 			It("finds album/artist.* in an album folder of any library", func() {
 				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "album/artist.*" })
 				putArtistAlbums(ctx, ds, model.Artist{ID: "ar7", Name: "Artist"},
