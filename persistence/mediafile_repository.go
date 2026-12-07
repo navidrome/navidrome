@@ -220,12 +220,27 @@ func (r *mediaFileRepository) GetWithParticipants(ctx context.Context, id string
 
 func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.MediaFiles, error) {
 	sq := r.selectMediaFile(ctx, options...)
+	if len(options) > 0 && len(options[0].SortFields) > 0 {
+		sq = orderBySortFields(sq, options[0])
+	}
 	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
 	if err != nil {
 		return nil, err
 	}
 	r.hydrateArtwork(ctx, mfs)
 	return mfs, nil
+}
+
+// orderBySortFields ends with id so every order is total. A seeded random uses SEEDHASH, which
+// unlike criteria's random() gives the same order on every page.
+func orderBySortFields(sq SelectBuilder, opts model.QueryOptions) SelectBuilder {
+	fields := opts.SortFields
+	if len(fields) == 1 && fields[0].Field == "random" && opts.Seed != "" {
+		sq = sq.OrderByClause("SEEDHASH(?, media_file.id)", opts.Seed)
+	} else if order := criteriaOrderBy(fields); order != "" {
+		sq = sq.OrderBy(order)
+	}
+	return sq.OrderBy("media_file.id asc")
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {

@@ -1,6 +1,7 @@
 package hasher
 
 import (
+	"hash/fnv"
 	"hash/maphash"
 	"strconv"
 	"sync"
@@ -71,4 +72,11 @@ func (h *Hasher) HashFunc() func(id, str string) uint64 {
 
 		return maphash.Bytes(h.hashSeed, []byte(seed+str))
 	}
+}
+
+// SeedHash hashes seed+id with FNV-1a 64, so a seed gives the same order on every instance and after a restart.
+func SeedHash(seed, id string) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(seed + id))
+	return h.Sum64()
 }

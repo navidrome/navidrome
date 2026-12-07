@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -202,6 +204,77 @@ var _ = Describe("MediaRepository", func() {
 			Expect(item.Title).To(Equal("Antenna"))
 			Expect(item.Participants[model.RoleArtist][0].Name).To(Equal("Kraftwerk"))
 		}
+	})
+
+	Describe("GetAll with SortFields", func() {
+		var allIDs []string
+
+		ids := func(mfs model.MediaFiles) []string {
+			return slice.Map(mfs, func(mf model.MediaFile) string { return mf.ID })
+		}
+		page := func(opts model.QueryOptions) []string {
+			GinkgoHelper()
+			opts = opts.Where(sqlb.Eq{"media_file.id": allIDs})
+			res, err := mr.GetAll(ctx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			return ids(res)
+		}
+
+		BeforeEach(func() {
+			// Inserted out of id order, with titles that sort apart from both insertion and id order.
+			allIDs = []string{"s3", "s1", "s2"}
+			for i := 4; i <= 30; i++ {
+				allIDs = append(allIDs, fmt.Sprintf("s%d", i))
+			}
+			for i, id := range allIDs {
+				title := fmt.Sprintf("T%02d", (i*7)%31)
+				if i < 3 {
+					title = "Same"
+				}
+				mf := model.MediaFile{ID: id, LibraryID: 1, Title: title, OrderTitle: strings.ToLower(title), Path: "sortfields/" + id + ".mp3"}
+				Expect(mr.Put(ctx, &mf)).To(Succeed())
+			}
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": allIDs}).Exec(ctx, testDB())
+			})
+		})
+
+		It("orders by criteria fields with an id tie-breaker", func() {
+			res, err := mr.GetAll(ctx, model.QueryOptions{SortFields: []criteria.SortField{{Field: "title"}}, Filters: sqlb.Eq{"media_file.title": "Same"}})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(res)).To(Equal([]string{"s1", "s2", "s3"}))
+		})
+
+		randomPage := func(seed string, off int) model.QueryOptions {
+			return model.QueryOptions{SortFields: []criteria.SortField{{Field: "random"}}, Seed: seed, Offset: off, Max: 10}
+		}
+
+		It("gives the same seeded order on every page and on a fresh connection", func() {
+			all := append(append(page(randomPage("abc", 0)), page(randomPage("abc", 10))...), page(randomPage("abc", 20))...)
+			Expect(all).To(HaveLen(30))
+			Expect(all).To(ConsistOf(allIDs))
+			Expect(all).ToNot(Equal(allIDs), "seeded order must not be the insertion order")
+			Expect(slices.IsSorted(all)).To(BeFalse(), "seeded order must not be the id order")
+
+			fresh, err := sql.Open(db.Driver, db.Path)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(fresh.Close)
+			again, err := newSQLStore(fresh).MediaFile().GetAll(ctx, randomPage("abc", 0).Where(sqlb.Eq{"media_file.id": allIDs}))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(again)).To(Equal(all[:10]))
+		})
+
+		It("gives a different order for a different seed", func() {
+			Expect(page(randomPage("abc", 0))).ToNot(Equal(page(randomPage("xyz", 0))))
+		})
+
+		It("keeps the order when the offset optimization kicks in", func() {
+			opts := model.QueryOptions{SortFields: []criteria.SortField{{Field: "title"}}, Offset: 20, Max: 10}
+			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 1_000_000 })
+			plain := page(opts)
+			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 5 })
+			Expect(page(opts)).To(Equal(plain))
+		})
 	})
 
 	Describe("GetRandom", func() {

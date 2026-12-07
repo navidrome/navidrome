@@ -66,3 +66,12 @@ var _ = Describe("HashFunc", func() {
 		}
 	})
 })
+
+var _ = Describe("SeedHash", func() {
+	It("hashes with FNV-1a 64", func() {
+		Expect(hasher.SeedHash("", "")).To(Equal(uint64(0xcbf29ce484222325)))
+		Expect(hasher.SeedHash("a", "")).To(Equal(uint64(0xaf63dc4c8601ec8c)))
+		Expect(hasher.SeedHash("", "a")).To(Equal(uint64(0xaf63dc4c8601ec8c)))
+		Expect(hasher.SeedHash("foo", "bar")).To(Equal(uint64(0x85944171f73967e8)))
+	})
+})
