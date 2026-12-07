@@ -745,6 +745,14 @@ var _ = Describe("Smart playlist sort order", func() {
 		Expect(albumTrackOf(refresh("-album"))).To(Equal([]string{"B/2", "B/1", "A/2", "A/1"}))
 	})
 
+	It("lets a later key break the ties of a multi-column key", func() {
+		now := time.Now()
+		put(model.MediaFile{ID: "sort-z", Title: "a", OrderTitle: "a", Album: "A", OrderAlbumName: "a", AlbumID: "sort-al", TrackNumber: 1, CreatedAt: now},
+			model.MediaFile{ID: "sort-b", Title: "b", OrderTitle: "b", Album: "A", OrderAlbumName: "a", AlbumID: "sort-al", TrackNumber: 2, CreatedAt: now})
+		Expect(titlesOf(refresh("album,-title"))).To(Equal([]string{"b", "a"}))
+		Expect(titlesOf(refresh("dateadded,title"))).To(Equal([]string{"a", "b"}))
+	})
+
 	It("sorts dateadded by RecentlyAddedBy", func() {
 		conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
 		now := time.Now()

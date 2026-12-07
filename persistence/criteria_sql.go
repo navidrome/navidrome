@@ -910,8 +910,8 @@ func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
 // criteriaOrderBy applies each field's direction to every column its sort expression expands into.
 func criteriaOrderBy(fields []criteria.SortField) sqlb.SQL {
 	var parts []sqlb.SQL
-	for _, sf := range fields {
-		mapped, ok := sortExpr(sf.Field)
+	for i, sf := range fields {
+		mapped, ok := sortExpr(sf.Field, i == len(fields)-1)
 		if !ok {
 			continue
 		}
@@ -920,7 +920,9 @@ func criteriaOrderBy(fields []criteria.SortField) sqlb.SQL {
 	return sqlb.Join(parts, ", ")
 }
 
-func sortExpr(sortField string) (sqlb.SQL, bool) {
+// sortExpr expands a track list sort into all its columns only for the last key: the extra columns
+// of an earlier key would decide every tie before the next key could.
+func sortExpr(sortField string, last bool) (sqlb.SQL, bool) {
 	info, ok := criteria.LookupField(sortField)
 	if !ok {
 		return "", false
@@ -929,7 +931,11 @@ func sortExpr(sortField string) (sqlb.SQL, bool) {
 	if field, ok := smartPlaylistFieldFor(info.Name()); ok {
 		switch {
 		case field.sortKey != "":
-			return mapSortOrder("media_file", mediaFileSorts()[field.sortKey]), true
+			order := mediaFileSorts()[field.sortKey]
+			if !last {
+				order = sqlb.Split(order, ',')[0]
+			}
+			return mapSortOrder("media_file", order), true
 		case field.order != "":
 			return field.order, true
 		}
