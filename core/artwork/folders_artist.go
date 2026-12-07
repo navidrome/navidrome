@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -154,11 +155,46 @@ func commonDir(paths []string) string {
 	return filepath.Clean(common)
 }
 
+// artistLibrary holds where one library keeps an artist's albums. Each library is searched on its
+// own: a folder shared by albums of two libraries is outside both of them.
+type artistLibrary struct {
+	lib      libraryView
+	folder   string // "" when the artist folder is not a known folder of this library
+	imgFiles []string
+}
+
+// loadArtistLibraries returns one artistLibrary per library holding albums, sorted by library ID.
+func loadArtistLibraries(ctx context.Context, ds model.DataStore, albums model.Albums) ([]artistLibrary, error) {
+	byLib := map[int]model.Albums{}
+	for _, al := range albums {
+		byLib[al.LibraryID] = append(byLib[al.LibraryID], al)
+	}
+	var libs []artistLibrary
+	for _, libID := range slices.Sorted(maps.Keys(byLib)) {
+		group := byLib[libID]
+		roots, imgFiles, _, err := loadArtistAlbumRoots(ctx, ds, group)
+		if err != nil {
+			return nil, err
+		}
+		folder, _, err := loadArtistFolder(ctx, ds, group, roots)
+		if err != nil {
+			return nil, err
+		}
+		lib, err := loadLibraryView(ctx, ds, libID)
+		if err != nil {
+			return nil, err
+		}
+		libs = append(libs, artistLibrary{lib: lib, folder: folder, imgFiles: imgFiles})
+	}
+	return libs, nil
+}
+
+// loadArtistFolder expects albums from a single library.
 func loadArtistFolder(ctx context.Context, ds model.DataStore, albums model.Albums, paths []string) (string, time.Time, error) {
 	if len(albums) == 0 {
 		return "", time.Time{}, nil
 	}
-	libID := albums[0].LibraryID // TODO: Support albums spanning multiple libraries
+	libID := albums[0].LibraryID
 
 	// paths holds one root per album: two or more distinct roots already meet at
 	// the artist folder, while a single root is an album folder needing a climb.
