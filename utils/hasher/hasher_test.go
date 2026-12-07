@@ -1,6 +1,7 @@
 package hasher_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -68,10 +69,26 @@ var _ = Describe("HashFunc", func() {
 })
 
 var _ = Describe("SeedHash", func() {
-	It("hashes with FNV-1a 64", func() {
-		Expect(hasher.SeedHash("", "")).To(Equal(uint64(0xcbf29ce484222325)))
-		Expect(hasher.SeedHash("a", "")).To(Equal(uint64(0xaf63dc4c8601ec8c)))
-		Expect(hasher.SeedHash("", "a")).To(Equal(uint64(0xaf63dc4c8601ec8c)))
-		Expect(hasher.SeedHash("foo", "bar")).To(Equal(uint64(0x85944171f73967e8)))
+	It("hashes with FNV-1a 64 and the MurmurHash3 finalizer", func() {
+		Expect(hasher.SeedHash("", "")).To(Equal(uint64(0xefd01f60ba992926)))
+		Expect(hasher.SeedHash("a", "")).To(Equal(uint64(0x82a2a958a9bece5b)))
+		Expect(hasher.SeedHash("", "a")).To(Equal(uint64(0x82a2a958a9bece5b)))
+		Expect(hasher.SeedHash("foo", "bar")).To(Equal(uint64(0x2c22194922d1672b)))
+	})
+
+	It("lets the seed reorder ids that differ only in their last bytes", func() {
+		firsts := map[string]bool{}
+		for s := range 200 {
+			seed := "s" + strconv.Itoa(s)
+			first := ""
+			for i := 1; i <= 25; i++ {
+				id := fmt.Sprintf("t%02d", i)
+				if first == "" || int64(hasher.SeedHash(seed, id)) < int64(hasher.SeedHash(seed, first)) {
+					first = id
+				}
+			}
+			firsts[first] = true
+		}
+		Expect(firsts).To(HaveLen(25))
 	})
 })
