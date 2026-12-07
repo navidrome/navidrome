@@ -29,9 +29,7 @@ var _ = Describe("toTrack", func() {
 		}
 		t := toTrack(mf, includeSet{})
 		Expect(t.Album).To(BeNil())
-		Expect(t.Artists).ToNot(BeNil())
 		Expect(t.Artists).To(BeEmpty())
-		Expect(t.AlbumArtists).ToNot(BeNil())
 		Expect(t.AlbumArtists).To(BeEmpty())
 		Expect(t.DisplayArtist).To(BeNil())
 		Expect(t.DisplayAlbumArtist).To(BeNil())

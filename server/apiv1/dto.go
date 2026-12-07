@@ -148,9 +148,9 @@ func knownArtist(name string) *string {
 	return nullable(name)
 }
 
-// knownParticipants drops the [Unknown Artist] placeholder and returns [] rather than nil, so the API never sends null.
+// knownParticipants converts the participants, dropping the scanner's [Unknown Artist] placeholder.
 func knownParticipants[T any](list model.ParticipantList, to func(model.Participant) T) []T {
-	out := []T{}
+	var out []T
 	for _, p := range list {
 		if p.Name != consts.UnknownArtist {
 			out = append(out, to(p))
@@ -186,9 +186,6 @@ func toTags(tags model.Tags, inc includeSet) map[string][]string {
 	}
 	for _, name := range inc.tagNames {
 		out[name] = tags.Values(model.TagName(name))
-		if out[name] == nil {
-			out[name] = []string{}
-		}
 	}
 	return out
 }

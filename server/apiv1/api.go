@@ -27,6 +27,7 @@ type Router struct {
 }
 
 func New(ds model.DataStore) *Router {
+	useAPIJSONCodec()
 	rt := &Router{ds: ds, auth: apiauth.New(ds)}
 	rt.Handler = rt.routes()
 	return rt
