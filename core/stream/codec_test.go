@@ -79,6 +79,8 @@ var _ = Describe("Codec", func() {
 		Entry("aac moves 32728 up to 44100", "aac", 32728, 44100),
 		Entry("aac moves 50000 up to 64000", "aac", 50000, 64000),
 		Entry("aac caps 352800 at 96000", "aac", 352800, 96000),
+		Entry("opus moves 44100 up to 48000", "opus", 44100, 48000),
+		Entry("opus moves 22050 up to 24000", "opus", 22050, 24000),
 		Entry("unknown rate stays 0", "mp3", 0, 0),
 		Entry("codec with no fixed set keeps the rate", "flac", 32728, 32728),
 	)

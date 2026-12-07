@@ -88,11 +88,12 @@ func codecFixedOutputSampleRate(codec string) int {
 }
 
 // codecSampleRates lists, in ascending order, the only sample rates some
-// encoders accept. ffmpeg's libmp3lame and aac encoders exit with an error for
-// any other rate (e.g. 32728Hz from Nintendo 3DS rips).
+// encoders accept. ffmpeg's libmp3lame, aac and libopus encoders exit with an
+// error for any other rate (e.g. 32728Hz from Nintendo 3DS rips).
 var codecSampleRates = map[string][]int{
-	"mp3": {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000},
-	"aac": {7350, 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000},
+	"mp3":  {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000},
+	"aac":  {7350, 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000},
+	"opus": {8000, 12000, 16000, 24000, 48000},
 }
 
 // codecSampleRate returns a sample rate the codec's encoder accepts: the
