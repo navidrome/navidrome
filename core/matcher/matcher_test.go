@@ -171,6 +171,35 @@ var _ = Describe("Matcher", func() {
 				one := allocated(1)
 				Expect(allocated(75)).To(BeNumerically("<", 2*one))
 			})
+
+			// Streaming must still find a match in a later chunk and give ties to the first track fetched.
+			It("matches across chunks of a prolific artist's tracks", func() {
+				conf.Update(func(c *conf.Options) { c.Matcher.FuzzyThreshold = 100 })
+				artist := model.Artist{ID: "prolific", Name: "Prolific", OrderArtistName: "prolific"}
+				persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist)
+				// More tracks than two of the cursor's chunks, sorted by year: the first tie
+				// candidate comes first, the late song and the second tie candidate come last.
+				tracks := make(model.MediaFiles, 1250)
+				for i := range tracks {
+					tracks[i] = model.MediaFile{ID: fmt.Sprintf("filler-%d", i), Title: fmt.Sprintf("Filler %d", i),
+						Year: 2000, Artist: artist.Name, Participants: artistParticipants(artist)}
+				}
+				tracks[0] = model.MediaFile{ID: "tie-first", Title: "Tied Song", Year: 1990,
+					Artist: artist.Name, Participants: artistParticipants(artist)}
+				tracks[1] = model.MediaFile{ID: "tie-last", Title: "Tied Song", Year: 2020,
+					Artist: artist.Name, Participants: artistParticipants(artist)}
+				tracks[2] = model.MediaFile{ID: "late", Title: "Late Song", Year: 2020,
+					Artist: artist.Name, Participants: artistParticipants(artist)}
+				persistencetest.PutMediaFiles(ctx, ds, tracks...)
+
+				songs := []agents.Song{
+					{Name: "Late Song", Artists: []agents.Artist{{Name: artist.Name}}},
+					{Name: "Tied Song", Artists: []agents.Artist{{Name: artist.Name}}},
+				}
+				result, err := m.MatchSongs(ctx, songs, 5)
+				Expect(err).ToNot(HaveOccurred())
+				Expect([]string{result[0].ID, result[1].ID}).To(Equal([]string{"late", "tie-first"}))
+			})
 		})
 
 		Context("deduplication", func() {
@@ -1221,11 +1250,12 @@ var errTitleFetch = errors.New("db down")
 
 type failingTitleFetchRepo struct{ model.MediaFileRepository }
 
-func (r failingTitleFetchRepo) GetAll(ctx context.Context, options ...model.QueryOptions) (model.MediaFiles, error) {
+// GetCursorWithArtwork fails the title fetch while it streams, the way a chunk query would fail.
+func (r failingTitleFetchRepo) GetCursorWithArtwork(ctx context.Context, options ...model.QueryOptions) (model.MediaFileCursor, error) {
 	if len(options) > 0 && isTitleFetch(options[0]) {
-		return nil, errTitleFetch
+		return func(yield func(model.MediaFile, error) bool) { yield(model.MediaFile{}, errTitleFetch) }, nil
 	}
-	return r.MediaFileRepository.GetAll(ctx, options...)
+	return r.MediaFileRepository.GetCursorWithArtwork(ctx, options...)
 }
 
 // isTitleFetch reports whether opt is the title phase's track fetch, the only query that reads media_file_artists.
