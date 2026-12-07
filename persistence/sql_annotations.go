@@ -105,7 +105,7 @@ func annotationBoolFilter(field SQL) filterFunc {
 			return nil
 		}
 		if strings.ToLower(v) == "true" {
-			return Expr("COALESCE(" + field + ", 0) > 0")
+			return Expr(field + " > 0")
 		}
 		return Expr("COALESCE(" + field + ", 0) = 0")
 	}

@@ -2,6 +2,8 @@ package persistence
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
@@ -88,11 +90,11 @@ var _ = Describe("Annotation Filters", func() {
 				Expect(sql).To(BeEquivalentTo(expectedSQL))
 				Expect(args).To(Equal(expectedArgs))
 			},
-			Entry("starred=true", "starred", "true", "COALESCE(starred, 0) > 0", []any(nil)),
+			Entry("starred=true", "starred", "true", "starred > 0", []any(nil)),
 			Entry("starred=false", "starred", "false", "COALESCE(starred, 0) = 0", []any(nil)),
-			Entry("starred=True (case insensitive)", "starred", "True", "COALESCE(starred, 0) > 0", []any(nil)),
-			Entry("rating=true", "rating", "true", "COALESCE(rating, 0) > 0", []any(nil)),
-			Entry("play_count=true", "play_count", "true", "COALESCE(play_count, 0) > 0", []any(nil)),
+			Entry("starred=True (case insensitive)", "starred", "True", "starred > 0", []any(nil)),
+			Entry("rating=true", "rating", "true", "rating > 0", []any(nil)),
+			Entry("play_count=true", "play_count", "true", "play_count > 0", []any(nil)),
 			Entry("play_count=false", "play_count", "false", "COALESCE(play_count, 0) = 0", []any(nil)),
 		)
 
@@ -100,6 +102,71 @@ var _ = Describe("Annotation Filters", func() {
 			sqlizer := annotationBoolFilter("starred")("starred", 123)
 			Expect(sqlizer).To(BeNil())
 		})
+
+		DescribeTable("drives positive filter queries from the annotation index",
+			func(table, filter string, run func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error) {
+				spy := &querySpy{DBTX: testDB()}
+				ds := newSQLStore(spy)
+				opts := rest.QueryOptions{Filters: map[string]any{filter: "true"}}
+				Expect(run(ctx, ds, opts)).To(Succeed())
+
+				idx := slices.IndexFunc(spy.statements, func(s spiedStatement) bool {
+					return strings.Contains(s.query, "FROM "+table+" ") && strings.Contains(s.query, "JOIN annotation")
+				})
+				Expect(idx).ToNot(Equal(-1), "no annotation-joined query on %s", table)
+				stmt := spy.statements[idx]
+				plan, err := queryPlan(testDB(), stmt.query, stmt.args...)
+				Expect(err).ToNot(HaveOccurred())
+
+				// Dropping COALESCE allows SQLite to convert the LEFT JOIN into an inner join and
+				// drive the query from annotation instead of scanning the media table.
+				Expect(plan).To(ContainElement(SatisfyAll(
+					HavePrefix("SEARCH annotation USING "),
+					Not(HaveSuffix("LEFT-JOIN")),
+				)), "plan: %v\nquery: %s", plan, stmt.query)
+				Expect(plan).ToNot(ContainElement(HavePrefix("SCAN "+table)), "plan: %v\nquery: %s", plan, stmt.query)
+			},
+			Entry("album ReadAll starred=true", "album", "starred", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.Album().(*albumRepository).ReadAll(ctx, opts)
+				return err
+			}),
+			Entry("album ReadAll has_rating=true", "album", "has_rating", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.Album().(*albumRepository).ReadAll(ctx, opts)
+				return err
+			}),
+			Entry("album ReadAll played=true", "album", "played", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.Album().(*albumRepository).ReadAll(ctx, opts)
+				return err
+			}),
+			Entry("album Count starred=true", "album", "starred", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.Album().(*albumRepository).Count(ctx, opts)
+				return err
+			}),
+			Entry("media_file ReadAll starred=true", "media_file", "starred", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.MediaFile().(*mediaFileRepository).ReadAll(ctx, opts)
+				return err
+			}),
+			Entry("media_file ReadAll has_rating=true", "media_file", "has_rating", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.MediaFile().(*mediaFileRepository).ReadAll(ctx, opts)
+				return err
+			}),
+			Entry("media_file Count starred=true", "media_file", "starred", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.MediaFile().(*mediaFileRepository).Count(ctx, opts)
+				return err
+			}),
+			Entry("artist ReadAll starred=true", "artist", "starred", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.Artist().(*artistRepository).ReadAll(ctx, opts)
+				return err
+			}),
+			Entry("artist ReadAll has_rating=true", "artist", "has_rating", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.Artist().(*artistRepository).ReadAll(ctx, opts)
+				return err
+			}),
+			Entry("playlist ReadAll starred=true", "playlist", "starred", func(ctx context.Context, ds model.DataStore, opts rest.QueryOptions) error {
+				_, err := ds.Playlist().(*playlistRepository).ReadAll(ctx, opts)
+				return err
+			}),
+		)
 	})
 
 	Describe("starredFilter", func() {
