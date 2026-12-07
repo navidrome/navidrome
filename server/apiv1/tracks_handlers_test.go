@@ -105,7 +105,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 			"codec": "flac", "sampleRate": 44100.0, "bitDepth": nil, "channels": nil,
 		}))
 		Expect(b).To(HaveKeyWithValue("dates", map[string]any{
-			"date": "2001-02", "originalDate": nil, "releaseDate": "2003",
+			"recordingDate": "2001-02", "originalDate": nil, "releaseDate": "2003",
 		}))
 	})
 

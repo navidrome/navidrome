@@ -1,11 +1,11 @@
 type: object
 description: "Dates as found in the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none."
-required: [date, originalDate, releaseDate]
+required: [recordingDate, originalDate, releaseDate]
 properties:
-  date:
+  recordingDate:
     type: string
     nullable: true
-    description: The track's main date. The recording date when the file has one, else the original date, else the release date.
+    description: Recording date. When the file has none, the original date, else the release date.
   originalDate:
     type: string
     nullable: true

@@ -130,9 +130,9 @@ func toTrack(mf model.MediaFile, inc includeSet) Track {
 	}
 	if inc.extras["dates"] {
 		t.Dates = &TrackDates{
-			Date:         nullable(mf.Date),
-			OriginalDate: nullable(mf.OriginalDate),
-			ReleaseDate:  nullable(mf.ReleaseDate),
+			RecordingDate: nullable(mf.Date),
+			OriginalDate:  nullable(mf.OriginalDate),
+			ReleaseDate:   nullable(mf.ReleaseDate),
 		}
 	}
 	if inc.extras["path"] {

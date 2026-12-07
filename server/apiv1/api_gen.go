@@ -439,11 +439,11 @@ type TrackAudio struct {
 
 // TrackDates Dates as found in the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.
 type TrackDates struct {
-	// Date The track's main date. The recording date when the file has one, else the original date, else the release date.
-	Date *string `json:"date"`
-
 	// OriginalDate Original release date.
 	OriginalDate *string `json:"originalDate"`
+
+	// RecordingDate Recording date. When the file has none, the original date, else the release date.
+	RecordingDate *string `json:"recordingDate"`
 
 	// ReleaseDate Release date of this edition.
 	ReleaseDate *string `json:"releaseDate"`
