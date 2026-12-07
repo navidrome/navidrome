@@ -13,10 +13,10 @@ import (
 	"github.com/navidrome/navidrome/utils/gg"
 )
 
-// trackFields is what the spec's Track schema declares: extras are its optional properties, and sortable
-// holds the dotted paths its x-sortable marks allow, with "<map>.*" for any key of a map property.
+// trackFields is what the spec's Track schema declares: each optional property with its object members, and the
+// dotted paths x-sortable allows, with "<map>.*" for any key of a map property.
 type trackFields struct {
-	extras   map[string]bool
+	extras   map[string]map[string]bool
 	sortable map[string]bool
 }
 
@@ -26,10 +26,10 @@ func newTrackFields(doc *openapi3.T) (trackFields, error) {
 		return trackFields{}, errors.New("the spec has no Track schema")
 	}
 	track := ref.Value
-	f := trackFields{extras: map[string]bool{}, sortable: map[string]bool{}}
+	f := trackFields{extras: map[string]map[string]bool{}, sortable: map[string]bool{}}
 	for name, prop := range track.Properties {
 		if !slices.Contains(track.Required, name) {
-			f.extras[name] = true
+			f.extras[name] = objectMembers(prop.Value)
 		}
 		switch mark := prop.Value.Extensions["x-sortable"].(type) {
 		case nil:
@@ -52,25 +52,49 @@ func newTrackFields(doc *openapi3.T) (trackFields, error) {
 	return f, f.checkSortMap(trackSortFields)
 }
 
-type includeSet struct {
-	extras   map[string]bool
-	allTags  bool
-	tagNames []string
+// objectMembers returns the property names of an object schema, also when it is wrapped in allOf.
+func objectMembers(s *openapi3.Schema) map[string]bool {
+	for _, sub := range s.AllOf {
+		s = sub.Value
+	}
+	if len(s.Properties) == 0 {
+		return nil
+	}
+	members := make(map[string]bool, len(s.Properties))
+	for name := range s.Properties {
+		members[name] = true
+	}
+	return members
+}
+
+// includeSet maps each requested extra to the members asked, or to nil when the whole extra was asked.
+type includeSet map[string]map[string]bool
+
+func (inc includeSet) has(extra string) bool {
+	_, ok := inc[extra]
+	return ok
+}
+
+// asked reports, for each member of extra, whether it was asked by name or with the whole extra.
+func (inc includeSet) asked(extra string) func(member string) bool {
+	members, ok := inc[extra]
+	return func(member string) bool { return ok && (members == nil || members[member]) }
 }
 
 func (f trackFields) parseIncludes(raw []string) (includeSet, error) {
-	inc := includeSet{extras: map[string]bool{}}
+	inc := includeSet{}
 	for _, v := range raw {
-		name, tag, single := strings.Cut(v, ".")
+		name, member, single := strings.Cut(v, ".")
+		members, known := f.extras[name]
 		switch {
-		case !f.extras[name] || (single && (name != "tags" || !validTagName(tag))):
-			return includeSet{}, validationFailed(ValidationError{Field: "include", Message: "unknown field"})
-		case single:
-			inc.tagNames = append(inc.tagNames, tag)
-		case name == "tags":
-			inc.allTags = true
-		default:
-			inc.extras[name] = true
+		case !known || (single && !gg.If(name == "tags", validTagName(member), members[member])):
+			return nil, validationFailed(ValidationError{Field: "include", Message: "unknown field"})
+		case !single:
+			inc[name] = nil
+		case !inc.has(name):
+			inc[name] = map[string]bool{member: true}
+		case inc[name] != nil:
+			inc[name][member] = true
 		}
 	}
 	return inc, nil
@@ -93,9 +117,9 @@ var trackSortFields = map[string]string{
 	"discNumber":         "discnumber",
 	"year":               "year",
 	"duration":           "duration",
-	"bitRate":            "bitrate",
-	"size":               "size",
-	"format":             "filetype",
+	"audio.bitRate":      "bitrate",
+	"file.size":          "size",
+	"file.suffix":        "filetype",
 	"addedAt":            "dateadded",
 	"updatedAt":          "datemodified",
 	"tags.*":             "",

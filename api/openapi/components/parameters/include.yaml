@@ -1,15 +1,18 @@
 name: include
 in: query
 description: |
-  Extras to add to each track, comma-separated: `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`,
-  `dates`, `path`, and `tags.<name>` for a single tag (a lowercase tag name the server maps). Base fields are
-  always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
+  Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
+  `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
+  An object extra followed by `.` and a member name sends only that member, for example
+  `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps), for
+  example `include=genres,tags.mood`. Base fields are always sent and are not valid here. An unknown value is a
+  `validation` problem on field `include`.
 required: false
 style: form
 explode: false
 schema:
   type: array
-  maxItems: 20
+  maxItems: 32
   items:
     type: string
     maxLength: 64

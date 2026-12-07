@@ -2,8 +2,9 @@ name: sort
 in: query
 description: |
   Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,
-  `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,
-  `format`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps).
+  `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,
+  `file.suffix`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps),
+  for example `sort=tags.mood,-year`. A key does not need to be in `include`.
   `title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and
   accents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort
   tags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and

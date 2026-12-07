@@ -1,6 +1,5 @@
 type: object
 description: MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.
-required: [recordingId, releaseTrackId, albumId, releaseGroupId, artistIds]
 properties:
   recordingId:
     type: string

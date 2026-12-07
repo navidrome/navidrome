@@ -1074,26 +1074,17 @@
       },
       "Track": {
         "type": "object",
-        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. `x-sortable` marks the properties a track list can sort by.\n",
+        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by.\n",
         "required": [
           "id",
           "title",
           "album",
           "displayArtist",
           "artists",
-          "displayAlbumArtist",
-          "albumArtists",
           "trackNumber",
           "discNumber",
-          "discSubtitle",
           "year",
-          "genres",
           "duration",
-          "format",
-          "bitRate",
-          "size",
-          "compilation",
-          "explicitStatus",
           "libraryId",
           "addedAt",
           "updatedAt"
@@ -1167,7 +1158,7 @@
             "type": "integer",
             "nullable": true,
             "x-sortable": true,
-            "description": "Year from the file's date tags. Null when the file has none."
+            "description": "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
           },
           "genres": {
             "type": "array",
@@ -1181,23 +1172,6 @@
             "format": "float",
             "x-sortable": true,
             "description": "Duration in seconds."
-          },
-          "format": {
-            "type": "string",
-            "x-sortable": true,
-            "description": "File suffix, lowercase, for example `flac` or `mp3`."
-          },
-          "bitRate": {
-            "type": "integer",
-            "nullable": true,
-            "x-sortable": true,
-            "description": "Bit rate in kbps. Null when unknown."
-          },
-          "size": {
-            "type": "integer",
-            "format": "int64",
-            "x-sortable": true,
-            "description": "File size in bytes."
           },
           "compilation": {
             "type": "boolean",
@@ -1232,7 +1206,7 @@
             "type": "object",
             "x-module": "custom-tags",
             "x-sortable": true,
-            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have.\n",
+            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\n",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -1268,6 +1242,9 @@
           },
           "audio": {
             "description": "Properties of the audio stream.",
+            "x-sortable": [
+              "bitRate"
+            ],
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackAudio"
@@ -1282,9 +1259,17 @@
               }
             ]
           },
-          "path": {
-            "type": "string",
-            "description": "Path of the file, relative to its library's root."
+          "file": {
+            "description": "The file holding the track.",
+            "x-sortable": [
+              "suffix",
+              "size"
+            ],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackFile"
+              }
+            ]
           }
         }
       },
@@ -1333,12 +1318,6 @@
       "TrackReplayGain": {
         "type": "object",
         "description": "ReplayGain values read from the file's tags.",
-        "required": [
-          "trackGain",
-          "trackPeak",
-          "albumGain",
-          "albumPeak"
-        ],
         "properties": {
           "trackGain": {
             "type": "number",
@@ -1369,13 +1348,6 @@
       "TrackMusicBrainz": {
         "type": "object",
         "description": "MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.",
-        "required": [
-          "recordingId",
-          "releaseTrackId",
-          "albumId",
-          "releaseGroupId",
-          "artistIds"
-        ],
         "properties": {
           "recordingId": {
             "type": "string",
@@ -1409,17 +1381,16 @@
       "TrackAudio": {
         "type": "object",
         "description": "Properties of the audio stream in the file. Each is null when unknown.",
-        "required": [
-          "codec",
-          "sampleRate",
-          "bitDepth",
-          "channels"
-        ],
         "properties": {
           "codec": {
             "type": "string",
             "nullable": true,
-            "description": "Codec name, for example `flac` or `aac`."
+            "description": "Codec name, for example `alac` or `aac`, both found in `m4a` files."
+          },
+          "bitRate": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Bit rate in kbps."
           },
           "sampleRate": {
             "type": "integer",
@@ -1441,11 +1412,6 @@
       "TrackDates": {
         "type": "object",
         "description": "Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.",
-        "required": [
-          "recordingDate",
-          "originalDate",
-          "releaseDate"
-        ],
         "properties": {
           "recordingDate": {
             "type": "string",
@@ -1461,6 +1427,25 @@
             "type": "string",
             "nullable": true,
             "description": "Release date of this edition."
+          }
+        }
+      },
+      "TrackFile": {
+        "type": "object",
+        "description": "The file holding the track. Each member is sent only when asked.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path of the file, relative to its library's root."
+          },
+          "suffix": {
+            "type": "string",
+            "description": "File name suffix, lowercase, for example `flac` or `m4a`. One container can have several suffixes."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "File size in bytes."
           }
         }
       }
@@ -1600,7 +1585,7 @@
       "sort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,\n`format`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps).\n`title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and\naccents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and\n`displayAlbumArtist` by album, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,\n`file.suffix`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps),\nfor example `sort=tags.mood,-year`. A key does not need to be in `include`.\n`title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and\naccents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and\n`displayAlbumArtist` by album, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -1626,7 +1611,7 @@
         "explode": false,
         "schema": {
           "type": "array",
-          "maxItems": 500,
+          "maxItems": 200,
           "items": {
             "type": "string",
             "maxLength": 64
@@ -1636,13 +1621,13 @@
       "include": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each track, comma-separated: `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`,\n`dates`, `path`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps). Base fields are\nalways sent and are not valid here. An unknown value is a `validation` problem on field `include`.\n",
+        "description": "Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps), for\nexample `include=genres,tags.mood`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
         "required": false,
         "style": "form",
         "explode": false,
         "schema": {
           "type": "array",
-          "maxItems": 20,
+          "maxItems": 32,
           "items": {
             "type": "string",
             "maxLength": 64

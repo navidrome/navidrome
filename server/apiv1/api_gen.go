@@ -87,24 +87,6 @@ func (e Scope) Valid() bool {
 	}
 }
 
-// Defines values for TrackExplicitStatus.
-const (
-	TrackExplicitStatusClean    TrackExplicitStatus = "clean"
-	TrackExplicitStatusExplicit TrackExplicitStatus = "explicit"
-)
-
-// Valid indicates whether the value is a known member of the TrackExplicitStatus enum.
-func (e TrackExplicitStatus) Valid() bool {
-	switch e {
-	case TrackExplicitStatusClean:
-		return true
-	case TrackExplicitStatusExplicit:
-		return true
-	default:
-		return false
-	}
-}
-
 // AuthUser The user a grant belongs to.
 type AuthUser struct {
 	// Id User id.
@@ -331,7 +313,9 @@ type ServerInfo struct {
 }
 
 // Track A track: one audio file in a library. The required properties are always sent. The optional ones are
-// extras, sent only when named in `include`. `x-sortable` marks the properties a track list can sort by.
+// extras, sent only when named in `include`. An object extra sends only the members named, as in
+// `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+// sort by.
 type Track struct {
 	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
 	AddedAt time.Time `json:"addedAt"`
@@ -340,7 +324,7 @@ type Track struct {
 	Album *EntityRef `json:"album"`
 
 	// AlbumArtists Album artists, in tag order. Empty when the track has no album artist.
-	AlbumArtists []EntityRef `json:"albumArtists"`
+	AlbumArtists *[]EntityRef `json:"albumArtists,omitempty"`
 
 	// Artists Track artists, in tag order. Empty when the file has no artist tag.
 	Artists []EntityRef `json:"artists"`
@@ -348,11 +332,8 @@ type Track struct {
 	// Audio Properties of the audio stream.
 	Audio *TrackAudio `json:"audio,omitempty"`
 
-	// BitRate Bit rate in kbps. Null when unknown.
-	BitRate *int `json:"bitRate"`
-
 	// Compilation Whether the track is part of a compilation.
-	Compilation bool `json:"compilation"`
+	Compilation *bool `json:"compilation,omitempty"`
 
 	// Dates Dates from the file's tags.
 	Dates *TrackDates `json:"dates,omitempty"`
@@ -361,10 +342,10 @@ type Track struct {
 	DiscNumber *int `json:"discNumber"`
 
 	// DiscSubtitle Subtitle of the track's disc. Null when the file has none.
-	DiscSubtitle *string `json:"discSubtitle"`
+	DiscSubtitle **string `json:"discSubtitle,omitempty"`
 
 	// DisplayAlbumArtist Album artists as one display string. Null when the track has no album artist.
-	DisplayAlbumArtist *string `json:"displayAlbumArtist"`
+	DisplayAlbumArtist **string `json:"displayAlbumArtist,omitempty"`
 
 	// DisplayArtist Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag.
 	DisplayArtist *string `json:"displayArtist"`
@@ -373,13 +354,13 @@ type Track struct {
 	Duration float32 `json:"duration"`
 
 	// ExplicitStatus Explicit-content advisory from the file's tags. Null when the file has none. Open enum.
-	ExplicitStatus *TrackExplicitStatus `json:"explicitStatus"`
+	ExplicitStatus **string `json:"explicitStatus,omitempty"`
 
-	// Format File suffix, lowercase, for example `flac` or `mp3`.
-	Format string `json:"format"`
+	// File The file holding the track.
+	File *TrackFile `json:"file,omitempty"`
 
 	// Genres Genres from the file's tags. Empty when it has none.
-	Genres []EntityRef `json:"genres"`
+	Genres *[]EntityRef `json:"genres,omitempty"`
 
 	// Id Track id.
 	Id string `json:"id"`
@@ -393,17 +374,13 @@ type Track struct {
 	// Participants Every artist credited on the track, by role (`artist`, `albumartist`, `composer`, ...). New roles may appear.
 	Participants *map[string][]TrackParticipant `json:"participants,omitempty"`
 
-	// Path Path of the file, relative to its library's root.
-	Path *string `json:"path,omitempty"`
-
 	// ReplayGain ReplayGain values.
 	ReplayGain *TrackReplayGain `json:"replayGain,omitempty"`
 
-	// Size File size in bytes.
-	Size int64 `json:"size"`
-
 	// Tags Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
-	// only the named tags, with an empty array for a tag the track does not have.
+	// only the named tags, with an empty array for a tag the track does not have, for example
+	// `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
+	// repeated here, but `genre` is: `genres` sends the same genres with their ids.
 	Tags *map[string][]string `json:"tags,omitempty"`
 
 	// Title Track title. Falls back to the file name when the file has no title tag.
@@ -415,38 +392,50 @@ type Track struct {
 	// UpdatedAt When the file was last modified.
 	UpdatedAt time.Time `json:"updatedAt"`
 
-	// Year Year from the file's date tags. Null when the file has none.
+	// Year Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags.
 	Year *int `json:"year"`
 }
-
-// TrackExplicitStatus Explicit-content advisory from the file's tags. Null when the file has none. Open enum.
-type TrackExplicitStatus string
 
 // TrackAudio Properties of the audio stream in the file. Each is null when unknown.
 type TrackAudio struct {
 	// BitDepth Bits per sample. Null for lossy formats.
-	BitDepth *int `json:"bitDepth"`
+	BitDepth **int `json:"bitDepth,omitempty"`
+
+	// BitRate Bit rate in kbps.
+	BitRate **int `json:"bitRate,omitempty"`
 
 	// Channels Number of audio channels.
-	Channels *int `json:"channels"`
+	Channels **int `json:"channels,omitempty"`
 
-	// Codec Codec name, for example `flac` or `aac`.
-	Codec *string `json:"codec"`
+	// Codec Codec name, for example `alac` or `aac`, both found in `m4a` files.
+	Codec **string `json:"codec,omitempty"`
 
 	// SampleRate Sample rate in Hz.
-	SampleRate *int `json:"sampleRate"`
+	SampleRate **int `json:"sampleRate,omitempty"`
 }
 
 // TrackDates Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.
 type TrackDates struct {
 	// OriginalDate Original release date.
-	OriginalDate *string `json:"originalDate"`
+	OriginalDate **string `json:"originalDate,omitempty"`
 
 	// RecordingDate Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here.
-	RecordingDate *string `json:"recordingDate"`
+	RecordingDate **string `json:"recordingDate,omitempty"`
 
 	// ReleaseDate Release date of this edition.
-	ReleaseDate *string `json:"releaseDate"`
+	ReleaseDate **string `json:"releaseDate,omitempty"`
+}
+
+// TrackFile The file holding the track. Each member is sent only when asked.
+type TrackFile struct {
+	// Path Path of the file, relative to its library's root.
+	Path *string `json:"path,omitempty"`
+
+	// Size File size in bytes.
+	Size *int64 `json:"size,omitempty"`
+
+	// Suffix File name suffix, lowercase, for example `flac` or `m4a`. One container can have several suffixes.
+	Suffix *string `json:"suffix,omitempty"`
 }
 
 // TrackList A page of tracks.
@@ -470,19 +459,19 @@ type TrackList struct {
 // TrackMusicBrainz MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.
 type TrackMusicBrainz struct {
 	// AlbumId MusicBrainz release id.
-	AlbumId *string `json:"albumId"`
+	AlbumId **string `json:"albumId,omitempty"`
 
 	// ArtistIds MusicBrainz artist id of each of the track's artists, album artists and other participants that has one, keyed by its `id` in `artists`, `albumArtists` and `participants`.
-	ArtistIds map[string]string `json:"artistIds"`
+	ArtistIds *map[string]string `json:"artistIds,omitempty"`
 
 	// RecordingId MusicBrainz recording id.
-	RecordingId *string `json:"recordingId"`
+	RecordingId **string `json:"recordingId,omitempty"`
 
 	// ReleaseGroupId MusicBrainz release group id.
-	ReleaseGroupId *string `json:"releaseGroupId"`
+	ReleaseGroupId **string `json:"releaseGroupId,omitempty"`
 
 	// ReleaseTrackId MusicBrainz release track id.
-	ReleaseTrackId *string `json:"releaseTrackId"`
+	ReleaseTrackId **string `json:"releaseTrackId,omitempty"`
 }
 
 // TrackParticipant An artist credited on a track in a given role.
@@ -500,16 +489,16 @@ type TrackParticipant struct {
 // TrackReplayGain ReplayGain values read from the file's tags.
 type TrackReplayGain struct {
 	// AlbumGain Album gain in dB. Null when the file has none.
-	AlbumGain *float64 `json:"albumGain"`
+	AlbumGain **float64 `json:"albumGain,omitempty"`
 
 	// AlbumPeak Album peak, as a linear amplitude. Null when the file has none.
-	AlbumPeak *float64 `json:"albumPeak"`
+	AlbumPeak **float64 `json:"albumPeak,omitempty"`
 
 	// TrackGain Track gain in dB. Null when the file has none.
-	TrackGain *float64 `json:"trackGain"`
+	TrackGain **float64 `json:"trackGain,omitempty"`
 
 	// TrackPeak Track peak, as a linear amplitude. Null when the file has none.
-	TrackPeak *float64 `json:"trackPeak"`
+	TrackPeak **float64 `json:"trackPeak,omitempty"`
 }
 
 // ValidationError One field-level validation failure.
@@ -581,8 +570,9 @@ type ListTracksParams struct {
 	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,
-	// `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,
-	// `format`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps).
+	// `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,
+	// `file.suffix`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps),
+	// for example `sort=tags.mood,-year`. A key does not need to be in `include`.
 	// `title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and
 	// accents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort
 	// tags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and
@@ -599,17 +589,23 @@ type ListTracksParams struct {
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
 
-	// Include Extras to add to each track, comma-separated: `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`,
-	// `dates`, `path`, and `tags.<name>` for a single tag (a lowercase tag name the server maps). Base fields are
-	// always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
+	// Include Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
+	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
+	// An object extra followed by `.` and a member name sends only that member, for example
+	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps), for
+	// example `include=genres,tags.mood`. Base fields are always sent and are not valid here. An unknown value is a
+	// `validation` problem on field `include`.
 	Include *Include `form:"include,omitempty" json:"include,omitempty"`
 }
 
 // GetTrackParams defines parameters for GetTrack.
 type GetTrackParams struct {
-	// Include Extras to add to each track, comma-separated: `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`,
-	// `dates`, `path`, and `tags.<name>` for a single tag (a lowercase tag name the server maps). Base fields are
-	// always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
+	// Include Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
+	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
+	// An object extra followed by `.` and a member name sends only that member, for example
+	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps), for
+	// example `include=genres,tags.mood`. Base fields are always sent and are not valid here. An unknown value is a
+	// `validation` problem on field `include`.
 	Include *Include `form:"include,omitempty" json:"include,omitempty"`
 }
 

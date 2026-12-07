@@ -8,7 +8,7 @@ style: form
 explode: false
 schema:
   type: array
-  maxItems: 500
+  maxItems: 200
   items:
     type: string
     maxLength: 64

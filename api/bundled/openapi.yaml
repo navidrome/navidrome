@@ -747,26 +747,19 @@ components:
       type: object
       description: |
         A track: one audio file in a library. The required properties are always sent. The optional ones are
-        extras, sent only when named in `include`. `x-sortable` marks the properties a track list can sort by.
+        extras, sent only when named in `include`. An object extra sends only the members named, as in
+        `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+        sort by.
       required:
         - id
         - title
         - album
         - displayArtist
         - artists
-        - displayAlbumArtist
-        - albumArtists
         - trackNumber
         - discNumber
-        - discSubtitle
         - year
-        - genres
         - duration
-        - format
-        - bitRate
-        - size
-        - compilation
-        - explicitStatus
         - libraryId
         - addedAt
         - updatedAt
@@ -822,7 +815,7 @@ components:
           type: integer
           nullable: true
           x-sortable: true
-          description: Year from the file's date tags. Null when the file has none.
+          description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
         genres:
           type: array
           description: Genres from the file's tags. Empty when it has none.
@@ -833,20 +826,6 @@ components:
           format: float
           x-sortable: true
           description: Duration in seconds.
-        format:
-          type: string
-          x-sortable: true
-          description: "File suffix, lowercase, for example `flac` or `mp3`."
-        bitRate:
-          type: integer
-          nullable: true
-          x-sortable: true
-          description: Bit rate in kbps. Null when unknown.
-        size:
-          type: integer
-          format: int64
-          x-sortable: true
-          description: File size in bytes.
         compilation:
           type: boolean
           description: Whether the track is part of a compilation.
@@ -876,7 +855,9 @@ components:
           x-sortable: true
           description: |
             Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
-            only the named tags, with an empty array for a tag the track does not have.
+            only the named tags, with an empty array for a tag the track does not have, for example
+            `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
+            repeated here, but `genre` is: `genres` sends the same genres with their ids.
           additionalProperties:
             type: array
             items:
@@ -898,15 +879,18 @@ components:
             - $ref: '#/components/schemas/TrackMusicBrainz'
         audio:
           description: Properties of the audio stream.
+          x-sortable: [bitRate]
           allOf:
             - $ref: '#/components/schemas/TrackAudio'
         dates:
           description: Dates from the file's tags.
           allOf:
             - $ref: '#/components/schemas/TrackDates'
-        path:
-          type: string
-          description: Path of the file, relative to its library's root.
+        file:
+          description: The file holding the track.
+          x-sortable: [suffix, size]
+          allOf:
+            - $ref: '#/components/schemas/TrackFile'
     EntityRef:
       type: object
       description: A reference to another resource by id, with its display name.
@@ -941,11 +925,6 @@ components:
     TrackReplayGain:
       type: object
       description: ReplayGain values read from the file's tags.
-      required:
-        - trackGain
-        - trackPeak
-        - albumGain
-        - albumPeak
       properties:
         trackGain:
           type: number
@@ -970,12 +949,6 @@ components:
     TrackMusicBrainz:
       type: object
       description: MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.
-      required:
-        - recordingId
-        - releaseTrackId
-        - albumId
-        - releaseGroupId
-        - artistIds
       properties:
         recordingId:
           type: string
@@ -1002,16 +975,15 @@ components:
     TrackAudio:
       type: object
       description: Properties of the audio stream in the file. Each is null when unknown.
-      required:
-        - codec
-        - sampleRate
-        - bitDepth
-        - channels
       properties:
         codec:
           type: string
           nullable: true
-          description: "Codec name, for example `flac` or `aac`."
+          description: "Codec name, for example `alac` or `aac`, both found in `m4a` files."
+        bitRate:
+          type: integer
+          nullable: true
+          description: Bit rate in kbps.
         sampleRate:
           type: integer
           nullable: true
@@ -1027,10 +999,6 @@ components:
     TrackDates:
       type: object
       description: "Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none."
-      required:
-        - recordingDate
-        - originalDate
-        - releaseDate
       properties:
         recordingDate:
           type: string
@@ -1045,6 +1013,20 @@ components:
           type: string
           nullable: true
           description: Release date of this edition.
+    TrackFile:
+      type: object
+      description: The file holding the track. Each member is sent only when asked.
+      properties:
+        path:
+          type: string
+          description: Path of the file, relative to its library's root.
+        suffix:
+          type: string
+          description: "File name suffix, lowercase, for example `flac` or `m4a`. One container can have several suffixes."
+        size:
+          type: integer
+          format: int64
+          description: File size in bytes.
   responses:
     InternalError:
       description: Unexpected server failure. Details are in the server log.
@@ -1135,8 +1117,9 @@ components:
       in: query
       description: |
         Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,
-        `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,
-        `format`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps).
+        `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,
+        `file.suffix`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps),
+        for example `sort=tags.mood,-year`. A key does not need to be in `include`.
         `title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and
         accents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort
         tags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and
@@ -1168,7 +1151,7 @@ components:
       explode: false
       schema:
         type: array
-        maxItems: 500
+        maxItems: 200
         items:
           type: string
           maxLength: 64
@@ -1176,15 +1159,18 @@ components:
       name: include
       in: query
       description: |
-        Extras to add to each track, comma-separated: `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`,
-        `dates`, `path`, and `tags.<name>` for a single tag (a lowercase tag name the server maps). Base fields are
-        always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
+        Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
+        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
+        An object extra followed by `.` and a member name sends only that member, for example
+        `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps), for
+        example `include=genres,tags.mood`. Base fields are always sent and are not valid here. An unknown value is a
+        `validation` problem on field `include`.
       required: false
       style: form
       explode: false
       schema:
         type: array
-        maxItems: 20
+        maxItems: 32
         items:
           type: string
           maxLength: 64

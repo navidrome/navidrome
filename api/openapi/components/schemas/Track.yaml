@@ -1,26 +1,19 @@
 type: object
 description: |
   A track: one audio file in a library. The required properties are always sent. The optional ones are
-  extras, sent only when named in `include`. `x-sortable` marks the properties a track list can sort by.
+  extras, sent only when named in `include`. An object extra sends only the members named, as in
+  `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+  sort by.
 required:
   - id
   - title
   - album
   - displayArtist
   - artists
-  - displayAlbumArtist
-  - albumArtists
   - trackNumber
   - discNumber
-  - discSubtitle
   - year
-  - genres
   - duration
-  - format
-  - bitRate
-  - size
-  - compilation
-  - explicitStatus
   - libraryId
   - addedAt
   - updatedAt
@@ -76,7 +69,7 @@ properties:
     type: integer
     nullable: true
     x-sortable: true
-    description: Year from the file's date tags. Null when the file has none.
+    description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
   genres:
     type: array
     description: Genres from the file's tags. Empty when it has none.
@@ -87,20 +80,6 @@ properties:
     format: float
     x-sortable: true
     description: Duration in seconds.
-  format:
-    type: string
-    x-sortable: true
-    description: "File suffix, lowercase, for example `flac` or `mp3`."
-  bitRate:
-    type: integer
-    nullable: true
-    x-sortable: true
-    description: Bit rate in kbps. Null when unknown.
-  size:
-    type: integer
-    format: int64
-    x-sortable: true
-    description: File size in bytes.
   compilation:
     type: boolean
     description: Whether the track is part of a compilation.
@@ -128,7 +107,9 @@ properties:
     x-sortable: true
     description: |
       Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
-      only the named tags, with an empty array for a tag the track does not have.
+      only the named tags, with an empty array for a tag the track does not have, for example
+      `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
+      repeated here, but `genre` is: `genres` sends the same genres with their ids.
     additionalProperties:
       type: array
       items:
@@ -150,12 +131,15 @@ properties:
       - $ref: ./TrackMusicBrainz.yaml
   audio:
     description: Properties of the audio stream.
+    x-sortable: [bitRate]
     allOf:
       - $ref: ./TrackAudio.yaml
   dates:
     description: Dates from the file's tags.
     allOf:
       - $ref: ./TrackDates.yaml
-  path:
-    type: string
-    description: Path of the file, relative to its library's root.
+  file:
+    description: The file holding the track.
+    x-sortable: [suffix, size]
+    allOf:
+      - $ref: ./TrackFile.yaml

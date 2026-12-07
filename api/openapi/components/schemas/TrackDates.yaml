@@ -1,6 +1,5 @@
 type: object
 description: "Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none."
-required: [recordingDate, originalDate, releaseDate]
 properties:
   recordingDate:
     type: string

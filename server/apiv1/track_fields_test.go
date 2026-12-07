@@ -26,9 +26,11 @@ var _ = Describe("trackFields", func() {
 		Expect(err).ToNot(HaveOccurred())
 	})
 
-	It("reads the extras from the embedded spec", func() {
+	It("reads the extras and their members from the embedded spec", func() {
 		Expect(f.extras).To(HaveKey("participants"))
 		Expect(f.extras).ToNot(HaveKey("title"))
+		Expect(f.extras["file"]).To(Equal(map[string]bool{"path": true, "suffix": true, "size": true}))
+		Expect(f.extras["genres"]).To(BeNil())
 	})
 
 	It("fails when the spec has no Track schema", func() {
@@ -50,18 +52,26 @@ var _ = Describe("trackFields", func() {
 	)
 
 	Describe("parseIncludes", func() {
-		It("splits extras, the whole tag map and single tags", func() {
-			inc, err := f.parseIncludes([]string{"audio", "tags", "tags.mood"})
+		It("keeps named members, unless the whole extra is also named", func() {
+			inc, err := f.parseIncludes([]string{"audio.codec", "audio", "tags", "tags.mood", "file.size", "file.path", "genres"})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(inc.extras).To(Equal(map[string]bool{"audio": true}))
-			Expect(inc.allTags).To(BeTrue())
-			Expect(inc.tagNames).To(ConsistOf("mood"))
+			Expect(inc).To(Equal(includeSet{
+				"audio": nil, "tags": nil, "genres": nil,
+				"file": {"size": true, "path": true},
+			}))
 		})
 
-		It("rejects a single tag of a non-extra", func() {
-			_, err := f.parseIncludes([]string{"audio.codec"})
-			Expect(err).To(HaveOccurred())
-		})
+		DescribeTable("rejects a member the extra does not have",
+			func(value string) {
+				_, err := f.parseIncludes([]string{value})
+				Expect(err).To(HaveOccurred())
+			},
+			Entry("unknown member", "audio.nosuch"),
+			Entry("empty member", "file."),
+			Entry("member of a scalar", "genres.id"),
+			Entry("key of participants", "participants.composer"),
+			Entry("column under tags", "tags.comment"),
+		)
 	})
 
 	Describe("sort", func() {

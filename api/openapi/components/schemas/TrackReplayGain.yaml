@@ -1,6 +1,5 @@
 type: object
 description: ReplayGain values read from the file's tags.
-required: [trackGain, trackPeak, albumGain, albumPeak]
 properties:
   trackGain:
     type: number

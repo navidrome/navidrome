@@ -66,21 +66,33 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(b).To(HaveKeyWithValue("title", "Song One"))
 		Expect(b).To(HaveKeyWithValue("album", BeNil()))
 		Expect(b).To(HaveKeyWithValue("artists", []any{map[string]any{"id": "ar1", "name": "Artist One"}}))
-		Expect(b).ToNot(HaveKey("tags"))
-		Expect(b).ToNot(HaveKey("participants"))
-		Expect(b).ToNot(HaveKey("path"))
+		for _, extra := range []string{"tags", "participants", "file", "genres", "displayAlbumArtist", "explicitStatus"} {
+			Expect(b).ToNot(HaveKey(extra))
+		}
 	})
 
 	It("adds requested extras", func() {
-		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=participants,tags.mood,path", grant, nil)
+		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=participants,tags.mood,file.path", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		b := bodyMap(w)
 		Expect(b).To(HaveKeyWithValue("participants", map[string]any{
 			"artist": []any{map[string]any{"id": "ar1", "name": "Artist One", "subRole": nil}},
 		}))
 		Expect(b).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"happy"}}))
-		Expect(b).To(HaveKeyWithValue("path", "t1.mp3"))
+		Expect(b).To(HaveKeyWithValue("file", map[string]any{"path": "t1.mp3"}))
 		Expect(b).ToNot(HaveKey("audio"))
+	})
+
+	It("sends null for an asked extra the file lacks, and leaves out members not asked", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=displayAlbumArtist,discSubtitle,explicitStatus,albumArtists,audio.bitRate,file.size", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		b := bodyMap(w)
+		Expect(b).To(HaveKeyWithValue("displayAlbumArtist", BeNil()))
+		Expect(b).To(HaveKeyWithValue("discSubtitle", BeNil()))
+		Expect(b).To(HaveKeyWithValue("explicitStatus", BeNil()))
+		Expect(b).To(HaveKeyWithValue("albumArtists", []any{}))
+		Expect(b).To(HaveKeyWithValue("audio", map[string]any{"bitRate": nil}))
+		Expect(b).To(HaveKeyWithValue("file", map[string]any{"size": 0.0}))
 	})
 
 	It("adds the replayGain, musicBrainz, audio and dates extras, with null for values the file lacks", func() {
@@ -111,7 +123,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 			"releaseGroupId": nil, "artistIds": map[string]any{"ar1": "mb-1", "ar3": "mb-3"},
 		}))
 		Expect(b).To(HaveKeyWithValue("audio", map[string]any{
-			"codec": "flac", "sampleRate": 44100.0, "bitDepth": nil, "channels": nil,
+			"codec": "flac", "bitRate": nil, "sampleRate": 44100.0, "bitDepth": nil, "channels": nil,
 		}))
 		Expect(b).To(HaveKeyWithValue("dates", map[string]any{
 			"recordingDate": "2001-02", "originalDate": nil, "releaseDate": "2003",
@@ -255,8 +267,8 @@ var _ = Describe("GET /tracks", func() {
 		Expect(tl.Total).To(Equal(2))
 	})
 
-	It("rejects more than 500 ids", func() {
-		ids := make([]string, 501)
+	It("rejects more than 200 ids", func() {
+		ids := make([]string, 201)
 		for i := range ids {
 			ids[i] = fmt.Sprintf("x%d", i)
 		}
@@ -302,9 +314,9 @@ var _ = Describe("GET /tracks", func() {
 		Entry("discNumber", "discNumber", func(mf *model.MediaFile, r int) { mf.DiscNumber = r + 1 }),
 		Entry("year", "year", func(mf *model.MediaFile, r int) { mf.Year = 2000 + r }),
 		Entry("duration", "duration", func(mf *model.MediaFile, r int) { mf.Duration = float32(100 + r) }),
-		Entry("bitRate", "bitRate", func(mf *model.MediaFile, r int) { mf.BitRate = 128 + r }),
-		Entry("size", "size", func(mf *model.MediaFile, r int) { mf.Size = int64(1000 + r) }),
-		Entry("format", "format", func(mf *model.MediaFile, r int) { mf.Suffix = []string{"aac", "flac", "mp3"}[r] }),
+		Entry("audio.bitRate", "audio.bitRate", func(mf *model.MediaFile, r int) { mf.BitRate = 128 + r }),
+		Entry("file.size", "file.size", func(mf *model.MediaFile, r int) { mf.Size = int64(1000 + r) }),
+		Entry("file.suffix", "file.suffix", func(mf *model.MediaFile, r int) { mf.Suffix = []string{"aac", "flac", "mp3"}[r] }),
 		Entry("addedAt", "addedAt", func(mf *model.MediaFile, r int) {
 			mf.CreatedAt = time.Date(2020, 1, 1+r, 0, 0, 0, 0, time.UTC)
 		}),

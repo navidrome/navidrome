@@ -75,7 +75,7 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 // mbzArtistIDs reads the MusicBrainz ids of every participant in mfs with one query, since the track rows don't store them.
 // TODO Add mbids to media_file.participants
 func (rt *Router) mbzArtistIDs(ctx context.Context, mfs model.MediaFiles, inc includeSet) (map[string]string, error) {
-	if !inc.extras["musicBrainz"] {
+	if !inc.asked("musicBrainz")("artistIds") {
 		return nil, nil
 	}
 	ids := map[string]bool{}

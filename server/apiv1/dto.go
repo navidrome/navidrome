@@ -75,76 +75,114 @@ func principalFrom(ctx context.Context) (*apiauth.Principal, error) {
 // toTrack hides the scanner's [Unknown Album] and [Unknown Artist] placeholders: API v1 sends null or [] instead.
 func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string) Track {
 	t := Track{
-		Id:                 mf.ID,
-		Title:              mf.Title,
-		DisplayArtist:      knownArtist(mf.Artist),
-		Artists:            toArtistRefs(mf.Participants[model.RoleArtist]),
-		DisplayAlbumArtist: knownArtist(mf.AlbumArtist),
-		AlbumArtists:       toArtistRefs(mf.Participants[model.RoleAlbumArtist]),
-		TrackNumber:        nullable(mf.TrackNumber),
-		DiscNumber:         nullable(mf.DiscNumber),
-		DiscSubtitle:       nullable(mf.DiscSubtitle),
-		Year:               nullable(mf.Year),
-		Genres:             slice.Map(mf.Genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} }),
-		Duration:           mf.Duration,
-		Format:             mf.Suffix,
-		BitRate:            nullable(mf.BitRate),
-		Size:               mf.Size,
-		Compilation:        mf.Compilation,
-		ExplicitStatus:     toExplicitStatus(mf.ExplicitStatus),
-		LibraryId:          mf.LibraryID,
-		AddedAt:            mf.AddedAt,
-		UpdatedAt:          mf.UpdatedAt,
+		Id:            mf.ID,
+		Title:         mf.Title,
+		DisplayArtist: knownArtist(mf.Artist),
+		Artists:       toArtistRefs(mf.Participants[model.RoleArtist]),
+		TrackNumber:   nullable(mf.TrackNumber),
+		DiscNumber:    nullable(mf.DiscNumber),
+		Year:          nullable(mf.Year),
+		Duration:      mf.Duration,
+		LibraryId:     mf.LibraryID,
+		AddedAt:       mf.AddedAt,
+		UpdatedAt:     mf.UpdatedAt,
 	}
 	if mf.Album != consts.UnknownAlbum {
 		t.Album = &EntityRef{Id: mf.AlbumID, Name: mf.Album}
 	}
-	if inc.allTags || len(inc.tagNames) > 0 {
-		t.Tags = new(toTags(mf.Tags, inc))
+	if inc.has("displayAlbumArtist") {
+		t.DisplayAlbumArtist = new(knownArtist(mf.AlbumArtist))
 	}
-	if inc.extras["participants"] {
+	if inc.has("albumArtists") {
+		t.AlbumArtists = new(toArtistRefs(mf.Participants[model.RoleAlbumArtist]))
+	}
+	if inc.has("discSubtitle") {
+		t.DiscSubtitle = new(nullable(mf.DiscSubtitle))
+	}
+	if inc.has("genres") {
+		t.Genres = new(slice.Map(mf.Genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} }))
+	}
+	if inc.has("compilation") {
+		t.Compilation = new(mf.Compilation)
+	}
+	if inc.has("explicitStatus") {
+		t.ExplicitStatus = new(toExplicitStatus(mf.ExplicitStatus))
+	}
+	if inc.has("tags") {
+		t.Tags = new(toTags(mf.Tags, inc["tags"]))
+	}
+	if inc.has("participants") {
 		t.Participants = new(toParticipants(mf.Participants))
 	}
-	if inc.extras["replayGain"] {
+	if inc.has("replayGain") {
+		want := inc.asked("replayGain")
 		t.ReplayGain = &TrackReplayGain{
-			TrackGain: mf.RGTrackGain, TrackPeak: mf.RGTrackPeak, AlbumGain: mf.RGAlbumGain, AlbumPeak: mf.RGAlbumPeak,
+			TrackGain: when(want("trackGain"), mf.RGTrackGain),
+			TrackPeak: when(want("trackPeak"), mf.RGTrackPeak),
+			AlbumGain: when(want("albumGain"), mf.RGAlbumGain),
+			AlbumPeak: when(want("albumPeak"), mf.RGAlbumPeak),
 		}
 	}
-	if inc.extras["musicBrainz"] {
+	if inc.has("musicBrainz") {
+		want := inc.asked("musicBrainz")
 		t.MusicBrainz = &TrackMusicBrainz{
-			RecordingId:    nullable(mf.MbzRecordingID),
-			ReleaseTrackId: nullable(mf.MbzReleaseTrackID),
-			AlbumId:        nullable(mf.MbzAlbumID),
-			ReleaseGroupId: nullable(mf.MbzReleaseGroupID),
-			ArtistIds:      map[string]string{},
+			RecordingId:    when(want("recordingId"), nullable(mf.MbzRecordingID)),
+			ReleaseTrackId: when(want("releaseTrackId"), nullable(mf.MbzReleaseTrackID)),
+			AlbumId:        when(want("albumId"), nullable(mf.MbzAlbumID)),
+			ReleaseGroupId: when(want("releaseGroupId"), nullable(mf.MbzReleaseGroupID)),
 		}
-		for _, list := range mf.Participants {
-			for _, p := range list {
-				if id, ok := mbzArtistIDs[p.ID]; ok {
-					t.MusicBrainz.ArtistIds[p.ID] = id
-				}
+		if want("artistIds") {
+			t.MusicBrainz.ArtistIds = new(trackMbzArtistIDs(mf.Participants, mbzArtistIDs))
+		}
+	}
+	if inc.has("audio") {
+		want := inc.asked("audio")
+		t.Audio = &TrackAudio{
+			Codec:      when(want("codec"), nullable(mf.Codec)),
+			BitRate:    when(want("bitRate"), nullable(mf.BitRate)),
+			SampleRate: when(want("sampleRate"), nullable(mf.SampleRate)),
+			BitDepth:   when(want("bitDepth"), nullable(gg.V(mf.BitDepth))),
+			Channels:   when(want("channels"), nullable(mf.Channels)),
+		}
+	}
+	if inc.has("dates") {
+		want := inc.asked("dates")
+		t.Dates = &TrackDates{
+			RecordingDate: when(want("recordingDate"), nullable(mf.Date)),
+			OriginalDate:  when(want("originalDate"), nullable(mf.OriginalDate)),
+			ReleaseDate:   when(want("releaseDate"), nullable(mf.ReleaseDate)),
+		}
+	}
+	if inc.has("file") {
+		want := inc.asked("file")
+		t.File = &TrackFile{
+			Path:   when(want("path"), mf.Path),
+			Suffix: when(want("suffix"), mf.Suffix),
+			Size:   when(want("size"), mf.Size),
+		}
+	}
+	return t
+}
+
+// when returns a pointer to v when its member was asked, and nil, which leaves the member out, when it was not.
+func when[T any](asked bool, v T) *T {
+	if !asked {
+		return nil
+	}
+	return &v
+}
+
+// trackMbzArtistIDs is never nil: a nil map would encode as null, which the spec forbids.
+func trackMbzArtistIDs(participants model.Participants, mbzArtistIDs map[string]string) map[string]string {
+	ids := map[string]string{}
+	for _, list := range participants {
+		for _, p := range list {
+			if id, ok := mbzArtistIDs[p.ID]; ok {
+				ids[p.ID] = id
 			}
 		}
 	}
-	if inc.extras["audio"] {
-		t.Audio = &TrackAudio{
-			Codec:      nullable(mf.Codec),
-			SampleRate: nullable(mf.SampleRate),
-			BitDepth:   nullable(gg.V(mf.BitDepth)),
-			Channels:   nullable(mf.Channels),
-		}
-	}
-	if inc.extras["dates"] {
-		t.Dates = &TrackDates{
-			RecordingDate: nullable(mf.Date),
-			OriginalDate:  nullable(mf.OriginalDate),
-			ReleaseDate:   nullable(mf.ReleaseDate),
-		}
-	}
-	if inc.extras["path"] {
-		t.Path = new(mf.Path)
-	}
-	return t
+	return ids
 }
 
 func knownArtist(name string) *string {
@@ -182,26 +220,27 @@ func toParticipants(participants model.Participants) map[string][]TrackParticipa
 	return out
 }
 
-// toTags sends [] for a requested tag the track lacks, so clients can tell "asked, none" from "not asked".
-func toTags(tags model.Tags, inc includeSet) map[string][]string {
+// toTags sends every tag when names is nil, and [] for a named tag the track lacks, so clients can tell
+// "asked, none" from "not asked".
+func toTags(tags model.Tags, names map[string]bool) map[string][]string {
 	out := map[string][]string{}
-	if inc.allTags {
+	if names == nil {
 		for name, values := range tags {
 			out[string(name)] = values
 		}
 	}
-	for _, name := range inc.tagNames {
+	for name := range names {
 		out[name] = tags.Values(model.TagName(name))
 	}
 	return out
 }
 
-func toExplicitStatus(s string) *TrackExplicitStatus {
+func toExplicitStatus(s string) *string {
 	switch s {
 	case "e":
-		return new(TrackExplicitStatusExplicit)
+		return new("explicit")
 	case "c":
-		return new(TrackExplicitStatusClean)
+		return new("clean")
 	}
 	return nil
 }
