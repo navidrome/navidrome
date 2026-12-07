@@ -51,9 +51,8 @@ func (e Encoder) Channels(channels int) int {
 	return channels
 }
 
-// SampleRate returns the rate the encoder will write for an input at sampleRate:
-// its fixed output rate, else the lowest accepted rate at or above sampleRate,
-// else its highest rate. A zero (unknown) rate stays zero unless the output rate is fixed.
+// SampleRate returns the rate the encoder writes for an input at sampleRate.
+// A zero (unknown) rate stays zero unless the output rate is fixed.
 func (e Encoder) SampleRate(sampleRate int) int {
 	if e.outputRate > 0 {
 		sampleRate = e.outputRate

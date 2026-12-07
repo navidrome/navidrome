@@ -281,7 +281,6 @@ func (s *deciderService) computeTranscodedStream(ctx context.Context, src *Detai
 		IsLossless: targetIsLossless,
 	}
 
-	// Apply encoder limits before codec profile limitations
 	enc := ffmpeg.EncoderFor(ts.Codec)
 	ts.SampleRate = enc.SampleRate(ts.SampleRate)
 	ts.Channels = enc.Channels(ts.Channels)

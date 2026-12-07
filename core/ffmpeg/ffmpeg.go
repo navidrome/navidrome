@@ -473,8 +473,8 @@ func buildDynamicArgs(opts TranscodeOptions) []string {
 
 // buildTemplateArgs handles user-customized command templates, with dynamic injection
 // of sample rate, channels, and bit depth when requested by the transcode decision.
-// Values in opts have already been clamped to encoder limits upstream (see
-// encoders.go), so injecting them unconditionally is safe —
+// Values in opts have already been clamped to encoder limits by the transcode
+// decision, so injecting them unconditionally is safe —
 // ffmpeg honors the last occurrence of a duplicate flag.
 func buildTemplateArgs(opts TranscodeOptions) []string {
 	args := createFFmpegCommand(opts.Command, opts.FilePath, opts.BitRate, opts.Offset)
