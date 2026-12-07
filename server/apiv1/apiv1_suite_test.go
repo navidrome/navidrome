@@ -108,10 +108,6 @@ func (c testClient) login(scopes []string) GrantCreated {
 	return c.loginWith(body)
 }
 
-func (c testClient) loginAs(user, pw string) GrantCreated {
-	return c.loginWith(creds(user, pw))
-}
-
 func (c testClient) loginWith(body map[string]any) GrantCreated {
 	w := c.call(http.MethodPost, "/api/v1/auth/login", "", body)
 	ExpectWithOffset(2, w.Code).To(Equal(http.StatusOK), w.Body.String())

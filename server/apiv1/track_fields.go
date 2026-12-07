@@ -3,11 +3,13 @@ package apiv1
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/utils/gg"
 )
 
 // trackFields is what the spec's Track schema declares: extras are its optional properties, and sortable
@@ -31,12 +33,8 @@ func newTrackFields(doc *openapi3.T) (trackFields, error) {
 		switch mark := prop.Value.Extensions["x-sortable"].(type) {
 		case nil:
 		case bool:
-			switch {
-			case !mark:
-			case prop.Value.AdditionalProperties.Schema != nil:
-				f.sortable[name+".*"] = true
-			default:
-				f.sortable[name] = true
+			if mark {
+				f.sortable[name+gg.If(prop.Value.AdditionalProperties.Schema != nil, ".*", "")] = true
 			}
 		case []any:
 			for _, sub := range mark {
@@ -104,22 +102,11 @@ var trackSortFields = map[string]string{
 
 // checkSortMap fails unless m has exactly the spec's sortable paths, naming every path only one side has.
 func (f trackFields) checkSortMap(m map[string]string) error {
-	var notInMap, notInSpec []string
-	for key := range f.sortable {
-		if _, ok := m[key]; !ok {
-			notInMap = append(notInMap, key)
-		}
-	}
-	for key := range m {
-		if !f.sortable[key] {
-			notInSpec = append(notInSpec, key)
-		}
-	}
+	notInMap := slices.DeleteFunc(slices.Sorted(maps.Keys(f.sortable)), func(k string) bool { _, ok := m[k]; return ok })
+	notInSpec := slices.DeleteFunc(slices.Sorted(maps.Keys(m)), func(k string) bool { return f.sortable[k] })
 	if len(notInMap) == 0 && len(notInSpec) == 0 {
 		return nil
 	}
-	slices.Sort(notInMap)
-	slices.Sort(notInSpec)
 	return fmt.Errorf("sortable in the spec but not mapped: %v; mapped but not sortable in the spec: %v", notInMap, notInSpec)
 }
 

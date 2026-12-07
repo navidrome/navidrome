@@ -235,7 +235,7 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 // unlike criteria's random() gives the same order on every page.
 func orderBySortFields(sq SelectBuilder, opts model.QueryOptions) SelectBuilder {
 	fields := opts.SortFields
-	if len(fields) == 1 && fields[0].Field == "random" && opts.Seed != "" {
+	if len(fields) == 1 && fields[0].Field == "random" {
 		sq = sq.OrderByClause("SEEDHASH(?, media_file.id)", opts.Seed)
 	} else if order := criteriaOrderBy(fields); order != "" {
 		sq = sq.OrderBy(order)

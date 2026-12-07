@@ -136,7 +136,7 @@ func toTrack(mf model.MediaFile, inc includeSet) Track {
 		}
 	}
 	if inc.extras["path"] {
-		t.Path = &mf.Path
+		t.Path = new(mf.Path)
 	}
 	return t
 }
@@ -148,23 +148,29 @@ func knownArtist(name string) *string {
 	return nullable(name)
 }
 
-func toArtistRefs(list model.ParticipantList) []EntityRef {
-	refs := []EntityRef{}
+// knownParticipants drops the [Unknown Artist] placeholder and returns [] rather than nil, so the API never sends null.
+func knownParticipants[T any](list model.ParticipantList, to func(model.Participant) T) []T {
+	out := []T{}
 	for _, p := range list {
 		if p.Name != consts.UnknownArtist {
-			refs = append(refs, EntityRef{Id: p.ID, Name: p.Name})
+			out = append(out, to(p))
 		}
 	}
-	return refs
+	return out
+}
+
+func toArtistRefs(list model.ParticipantList) []EntityRef {
+	return knownParticipants(list, func(p model.Participant) EntityRef { return EntityRef{Id: p.ID, Name: p.Name} })
 }
 
 func toParticipants(participants model.Participants) map[string][]TrackParticipant {
 	out := make(map[string][]TrackParticipant, len(participants))
 	for role, list := range participants {
-		for _, p := range list {
-			if p.Name != consts.UnknownArtist {
-				out[role.String()] = append(out[role.String()], TrackParticipant{Id: p.ID, Name: p.Name, SubRole: nullable(p.SubRole)})
-			}
+		known := knownParticipants(list, func(p model.Participant) TrackParticipant {
+			return TrackParticipant{Id: p.ID, Name: p.Name, SubRole: nullable(p.SubRole)}
+		})
+		if len(known) > 0 {
+			out[role.String()] = known
 		}
 	}
 	return out
@@ -179,7 +185,10 @@ func toTags(tags model.Tags, inc includeSet) map[string][]string {
 		}
 	}
 	for _, name := range inc.tagNames {
-		out[name] = append([]string{}, tags.Values(model.TagName(name))...)
+		out[name] = tags.Values(model.TagName(name))
+		if out[name] == nil {
+			out[name] = []string{}
+		}
 	}
 	return out
 }

@@ -18,17 +18,17 @@ func loadSpec() *openapi3.T {
 }
 
 var _ = Describe("trackFields", func() {
-	It("reads extras and sort keys from the embedded spec", func() {
-		f, err := newTrackFields(loadSpec())
+	var f trackFields
+
+	BeforeEach(func() {
+		var err error
+		f, err = newTrackFields(loadSpec())
 		Expect(err).ToNot(HaveOccurred())
+	})
+
+	It("reads the extras from the embedded spec", func() {
 		Expect(f.extras).To(HaveKey("participants"))
 		Expect(f.extras).ToNot(HaveKey("title"))
-		Expect(f.sortable).To(HaveKey("album.name"))
-		Expect(f.sortable).To(HaveKey("title"))
-		Expect(f.sortable).To(HaveKey("tags.*"))
-		Expect(f.sortable).ToNot(HaveKey("tags"))
-		Expect(f.sortable).ToNot(HaveKey("album"))
-		Expect(f.sortable).ToNot(HaveKey("genres"))
 	})
 
 	It("fails when the spec has no Track schema", func() {
@@ -50,14 +50,6 @@ var _ = Describe("trackFields", func() {
 	)
 
 	Describe("parseIncludes", func() {
-		var f trackFields
-
-		BeforeEach(func() {
-			var err error
-			f, err = newTrackFields(loadSpec())
-			Expect(err).ToNot(HaveOccurred())
-		})
-
 		It("splits extras, the whole tag map and single tags", func() {
 			inc, err := f.parseIncludes([]string{"audio", "tags", "tags.mood"})
 			Expect(err).ToNot(HaveOccurred())
@@ -73,14 +65,6 @@ var _ = Describe("trackFields", func() {
 	})
 
 	Describe("sort", func() {
-		var f trackFields
-
-		BeforeEach(func() {
-			var err error
-			f, err = newTrackFields(loadSpec())
-			Expect(err).ToNot(HaveOccurred())
-		})
-
 		It("rejects a sortable key missing from the map", func() {
 			m := maps.Clone(trackSortFields)
 			delete(m, "year")

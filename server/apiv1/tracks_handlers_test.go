@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
+	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -25,7 +26,15 @@ func defaultLibraryUserGrant(ctx context.Context, api testClient) string {
 	u := model.User{UserName: "user", Name: "user", NewPassword: "pw"}
 	ExpectWithOffset(1, realDS.User().Put(ctx, &u)).To(Succeed())
 	ExpectWithOffset(1, realDS.User().SetUserLibraries(ctx, u.ID, []int{model.DefaultLibraryID})).To(Succeed())
-	return api.loginAs("user", "pw").Secret
+	return api.loginWith(creds("user", "pw")).Secret
+}
+
+func expectValidationError(w *httptest.ResponseRecorder, field string) {
+	GinkgoHelper()
+	Expect(w.Code).To(Equal(http.StatusBadRequest), w.Body.String())
+	p := decodeProblem(w)
+	Expect(p.Code).To(Equal(ProblemCodeValidation))
+	Expect((*p.Errors)[0].Field).To(Equal(field))
 }
 
 var _ = Describe("GET /tracks/{id}", func() {
@@ -114,11 +123,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 
 	DescribeTable("rejects bad include values with a 400 on field include",
 		func(q string) {
-			w := api.call(http.MethodGet, "/api/v1/tracks/t1?include="+q, grant, nil)
-			Expect(w.Code).To(Equal(http.StatusBadRequest), w.Body.String())
-			p := decodeProblem(w)
-			Expect(p.Code).To(Equal(ProblemCodeValidation))
-			Expect((*p.Errors)[0].Field).To(Equal("include"))
+			expectValidationError(api.call(http.MethodGet, "/api/v1/tracks/t1?include="+q, grant, nil), "include")
 		},
 		Entry("unknown extra", "lyrics"),
 		Entry("base field", "title"),
@@ -161,19 +166,11 @@ var _ = Describe("GET /tracks", func() {
 		return tl
 	}
 	trackIDs := func(items []Track) []string {
-		ids := make([]string, len(items))
-		for i, t := range items {
-			ids[i] = t.Id
-		}
-		return ids
+		return slice.Map(items, func(t Track) string { return t.Id })
 	}
 	expectInvalid := func(query, field string) {
 		GinkgoHelper()
-		w := api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil)
-		Expect(w.Code).To(Equal(http.StatusBadRequest), w.Body.String())
-		p := decodeProblem(w)
-		Expect(p.Code).To(Equal(ProblemCodeValidation))
-		Expect((*p.Errors)[0].Field).To(Equal(field))
+		expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), field)
 	}
 
 	BeforeEach(func() {
