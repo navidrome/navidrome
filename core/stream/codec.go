@@ -76,9 +76,8 @@ func targetBitDepth(src *Details, targetIsLossless bool) int {
 	return src.BitDepth
 }
 
-// codecFixedOutputSampleRate returns the mandatory output sample rate for codecs
-// that always resample regardless of input (e.g., Opus always outputs 48000Hz).
-// Returns 0 if the codec has no fixed output rate.
+// codecFixedOutputSampleRate returns the rate a codec resamples every input to
+// (Opus: 48000Hz) before client limits apply, or 0 if it keeps the source rate.
 func codecFixedOutputSampleRate(codec string) int {
 	switch strings.ToLower(codec) {
 	case "opus":
