@@ -142,8 +142,11 @@ func codecMaxChannels(codec string) int {
 	switch strings.ToLower(codec) {
 	case "mp3":
 		return 2
-	case "opus":
+	case "opus", "flac":
 		return 8
+	case "aac":
+		// ffmpeg 9 cannot write 7.1 AAC as ADTS, and 7 channels has no standard AAC layout
+		return 6
 	}
 	return 0
 }

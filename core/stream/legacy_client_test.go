@@ -184,6 +184,16 @@ var _ = Describe("ResolveRequest", func() {
 		Expect(req.Format).To(Equal("opus"))
 	})
 
+	It("clamps channels to what the requested encoder accepts (#6675)", func() {
+		mf := withProbe(&model.MediaFile{ID: "1", Suffix: "wav", Codec: "pcm", BitRate: 9216, Channels: 12, SampleRate: 48000, BitDepth: new(16)})
+
+		decider := svc.(*deciderService)
+		req := decider.ResolveRequest(ctx, mf, "aac", 192, 0)
+
+		Expect(req.Format).To(Equal("aac"))
+		Expect(req.Channels).To(Equal(6))
+	})
+
 	It("transcodes to requested format with bitrate limit", func() {
 		mf := withProbe(&model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 2, SampleRate: 44100, BitDepth: new(16)})
 
