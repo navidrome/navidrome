@@ -1454,7 +1454,7 @@
           "date": {
             "type": "string",
             "nullable": true,
-            "description": "Recording date."
+            "description": "The track's main date. The recording date when the file has one, else the original date, else the release date."
           },
           "originalDate": {
             "type": "string",
