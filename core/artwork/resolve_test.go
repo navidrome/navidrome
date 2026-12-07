@@ -306,6 +306,7 @@ var _ = Describe("resolveItem", func() {
 
 			It("finds artist.* in the artist folder of the library that has it", func() {
 				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "artist.*" })
+				putLibraryFolder(ctx, ds, 1, ".")
 				putLibraryFolder(ctx, ds, 2, "Artist")
 				putArtistAlbums(ctx, ds, model.Artist{ID: "ar6", Name: "Artist"},
 					putLibraryAlbum(1, "a-custom", "Custom"),
