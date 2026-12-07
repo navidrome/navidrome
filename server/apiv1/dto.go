@@ -112,7 +112,7 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 		t.Tags = new(toTags(mf.Tags, inc["tags"]))
 	}
 	if inc.has("participants") {
-		t.Participants = new(toParticipants(mf.Participants))
+		t.Participants = new(toParticipants(mf.Participants, inc["participants"]))
 	}
 	if inc.has("replayGain") {
 		want := inc.asked("replayGain")
@@ -207,13 +207,17 @@ func toArtistRefs(list model.ParticipantList) []EntityRef {
 	return knownParticipants(list, func(p model.Participant) EntityRef { return EntityRef{Id: p.ID, Name: p.Name} })
 }
 
-func toParticipants(participants model.Participants) map[string][]TrackParticipant {
+// toParticipants sends every role the track has when roles is nil, and [] for a named role it lacks.
+func toParticipants(participants model.Participants, roles map[string]bool) map[string][]TrackParticipant {
 	out := make(map[string][]TrackParticipant, len(participants))
+	for role := range roles {
+		out[role] = nil
+	}
 	for role, list := range participants {
 		known := knownParticipants(list, func(p model.Participant) TrackParticipant {
 			return TrackParticipant{Id: p.ID, Name: p.Name, SubRole: nullable(p.SubRole)}
 		})
-		if len(known) > 0 {
+		if (roles == nil && len(known) > 0) || roles[role.String()] {
 			out[role.String()] = known
 		}
 	}

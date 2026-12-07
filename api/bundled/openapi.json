@@ -1216,7 +1216,7 @@
           },
           "participants": {
             "type": "object",
-            "description": "Every artist credited on the track, by role (`artist`, `albumartist`, `composer`, ...). New roles may appear.",
+            "description": "Every artist credited on the track, by role (`artist`, `albumartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`.\n",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -1621,7 +1621,7 @@
       "include": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps), for\nexample `include=genres,tags.mood`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
+        "description": "Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
         "required": false,
         "style": "form",
         "explode": false,

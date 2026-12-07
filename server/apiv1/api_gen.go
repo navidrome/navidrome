@@ -372,6 +372,8 @@ type Track struct {
 	MusicBrainz *TrackMusicBrainz `json:"musicBrainz,omitempty"`
 
 	// Participants Every artist credited on the track, by role (`artist`, `albumartist`, `composer`, ...). New roles may appear.
+	// `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
+	// have, for example `include=participants.composer`.
 	Participants *map[string][]TrackParticipant `json:"participants,omitempty"`
 
 	// ReplayGain ReplayGain values.
@@ -592,8 +594,8 @@ type ListTracksParams struct {
 	// Include Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
 	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
 	// An object extra followed by `.` and a member name sends only that member, for example
-	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps), for
-	// example `include=genres,tags.mood`. Base fields are always sent and are not valid here. An unknown value is a
+	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
+	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
 	// `validation` problem on field `include`.
 	Include *Include `form:"include,omitempty" json:"include,omitempty"`
 }
@@ -603,8 +605,8 @@ type GetTrackParams struct {
 	// Include Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
 	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
 	// An object extra followed by `.` and a member name sends only that member, for example
-	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps), for
-	// example `include=genres,tags.mood`. Base fields are always sent and are not valid here. An unknown value is a
+	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
+	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
 	// `validation` problem on field `include`.
 	Include *Include `form:"include,omitempty" json:"include,omitempty"`
 }

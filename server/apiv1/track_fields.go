@@ -9,6 +9,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
 )
@@ -85,9 +86,9 @@ func (f trackFields) parseIncludes(raw []string) (includeSet, error) {
 	inc := includeSet{}
 	for _, v := range raw {
 		name, member, single := strings.Cut(v, ".")
-		members, known := f.extras[name]
+		_, known := f.extras[name]
 		switch {
-		case !known || (single && !gg.If(name == "tags", validTagName(member), members[member])):
+		case !known || (single && !f.validMember(name, member)):
 			return nil, validationFailed(ValidationError{Field: "include", Message: "unknown field"})
 		case !single:
 			inc[name] = nil
@@ -98,6 +99,17 @@ func (f trackFields) parseIncludes(raw []string) (includeSet, error) {
 		}
 	}
 	return inc, nil
+}
+
+// validMember reports whether member names a part of the extra: a tag, a role, or a property of an object.
+func (f trackFields) validMember(extra, member string) bool {
+	switch extra {
+	case "tags":
+		return validTagName(member)
+	case "participants":
+		return model.RoleFromString(member) != model.RoleInvalid
+	}
+	return f.extras[extra][member]
 }
 
 // validTagName accepts only names the scanner can store as tags: columns, roles and aliases resolve elsewhere.

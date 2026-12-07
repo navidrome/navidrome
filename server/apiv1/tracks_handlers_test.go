@@ -84,7 +84,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 	})
 
 	It("sends null for an asked extra the file lacks, and leaves out members not asked", func() {
-		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=displayAlbumArtist,discSubtitle,explicitStatus,albumArtists,audio.bitRate,file.size", grant, nil)
+		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=displayAlbumArtist,discSubtitle,explicitStatus,albumArtists,audio.bitRate,file.size,participants.composer", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		b := bodyMap(w)
 		Expect(b).To(HaveKeyWithValue("displayAlbumArtist", BeNil()))
@@ -93,6 +93,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(b).To(HaveKeyWithValue("albumArtists", []any{}))
 		Expect(b).To(HaveKeyWithValue("audio", map[string]any{"bitRate": nil}))
 		Expect(b).To(HaveKeyWithValue("file", map[string]any{"size": 0.0}))
+		Expect(b).To(HaveKeyWithValue("participants", map[string]any{"composer": []any{}}))
 	})
 
 	It("adds the replayGain, musicBrainz, audio and dates extras, with null for values the file lacks", func() {

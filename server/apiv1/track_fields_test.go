@@ -53,11 +53,11 @@ var _ = Describe("trackFields", func() {
 
 	Describe("parseIncludes", func() {
 		It("keeps named members, unless the whole extra is also named", func() {
-			inc, err := f.parseIncludes([]string{"audio.codec", "audio", "tags", "tags.mood", "file.size", "file.path", "genres"})
+			inc, err := f.parseIncludes([]string{"audio.codec", "audio", "tags", "tags.mood", "file.size", "file.path", "genres", "participants.composer"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(inc).To(Equal(includeSet{
 				"audio": nil, "tags": nil, "genres": nil,
-				"file": {"size": true, "path": true},
+				"file": {"size": true, "path": true}, "participants": {"composer": true},
 			}))
 		})
 
@@ -69,7 +69,7 @@ var _ = Describe("trackFields", func() {
 			Entry("unknown member", "audio.nosuch"),
 			Entry("empty member", "file."),
 			Entry("member of a scalar", "genres.id"),
-			Entry("key of participants", "participants.composer"),
+			Entry("unknown role", "participants.nosuch"),
 			Entry("column under tags", "tags.comment"),
 		)
 	})

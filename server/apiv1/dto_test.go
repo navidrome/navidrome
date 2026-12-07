@@ -95,6 +95,17 @@ var _ = Describe("toTrack", func() {
 		Expect(*t.Participants).To(Equal(map[string][]TrackParticipant{"composer": {{Id: "c", Name: "C"}}}))
 	})
 
+	It("sends only the named roles, with [] for a role the track lacks", func() {
+		mf := model.MediaFile{Participants: model.Participants{
+			model.RoleArtist:   {{ID: "a", Name: "A"}},
+			model.RoleComposer: {{ID: "c", Name: "C"}},
+		}}
+		t := toTrack(mf, includeSet{"participants": {"composer": true, "lyricist": true}}, nil)
+		Expect(*t.Participants).To(HaveLen(2))
+		Expect(*t.Participants).To(HaveKeyWithValue("composer", []TrackParticipant{{Id: "c", Name: "C"}}))
+		Expect(*t.Participants).To(HaveKeyWithValue("lyricist", BeEmpty()))
+	})
+
 	It("maps only this track's participants to their MusicBrainz ids", func() {
 		mf := model.MediaFile{Participants: model.Participants{
 			model.RoleArtist:   {{ID: "a", Name: "A"}, {ID: "b", Name: "B"}},
