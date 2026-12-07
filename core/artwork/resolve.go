@@ -269,6 +269,7 @@ func (r *resolver) resolveArtist(ctx context.Context, artistID string) (resoluti
 	if err != nil {
 		return resolution{}, err
 	}
+	folderLibs := slices.DeleteFunc(slices.Clone(libs), func(l artistLibrary) bool { return l.folder == "" })
 
 	for pattern := range strings.SplitSeq(strings.ToLower(conf.Server().ArtistArtPriority), ",") {
 		pattern = strings.TrimSpace(pattern)
@@ -292,8 +293,9 @@ func (r *resolver) resolveArtist(ctx context.Context, artistID string) (resoluti
 				chain.record(pattern, OutcomeSkipped, "artist has no albums")
 				continue
 			}
+			albumPattern := strings.TrimPrefix(pattern, "album/")
 			res, ok := firstLibraryHit(libs, func(l artistLibrary) (resolution, bool) {
-				return resolveFolderFile(ctx, l.lib, l.imgFiles, strings.TrimPrefix(pattern, "album/"))
+				return resolveFolderFile(ctx, l.lib, l.imgFiles, albumPattern)
 			})
 			if res, ok = chain.try(pattern, res, ok); ok {
 				return res, nil
@@ -303,14 +305,11 @@ func (r *resolver) resolveArtist(ctx context.Context, artistID string) (resoluti
 				chain.record(pattern, OutcomeSkipped, "artist has no albums")
 				continue
 			}
-			if !slices.ContainsFunc(libs, func(l artistLibrary) bool { return l.folder != "" }) {
+			if len(folderLibs) == 0 {
 				chain.record(pattern, OutcomeSkipped, "no artist folder")
 				continue
 			}
-			res, ok := firstLibraryHit(libs, func(l artistLibrary) (resolution, bool) {
-				if l.folder == "" {
-					return resolution{}, false
-				}
+			res, ok := firstLibraryHit(folderLibs, func(l artistLibrary) (resolution, bool) {
 				return resolveArtistFolderPattern(ctx, l.lib, l.folder, pattern)
 			})
 			if res, ok = chain.try(pattern, res, ok); ok {

@@ -165,18 +165,14 @@ type artistLibrary struct {
 
 // loadArtistLibraries returns one artistLibrary per library holding albums, sorted by library ID.
 func loadArtistLibraries(ctx context.Context, ds model.DataStore, albums model.Albums) ([]artistLibrary, error) {
-	byLib := map[int]model.Albums{}
-	for _, al := range albums {
-		byLib[al.LibraryID] = append(byLib[al.LibraryID], al)
-	}
+	byLib := slice.Group(albums, func(al model.Album) int { return al.LibraryID })
 	var libs []artistLibrary
 	for _, libID := range slices.Sorted(maps.Keys(byLib)) {
-		group := byLib[libID]
-		roots, imgFiles, _, err := loadArtistAlbumRoots(ctx, ds, group)
+		roots, imgFiles, _, err := loadArtistAlbumRoots(ctx, ds, byLib[libID])
 		if err != nil {
 			return nil, err
 		}
-		folder, _, err := loadArtistFolder(ctx, ds, group, roots)
+		folder, _, err := loadArtistFolder(ctx, ds, libID, roots)
 		if err != nil {
 			return nil, err
 		}
@@ -189,12 +185,10 @@ func loadArtistLibraries(ctx context.Context, ds model.DataStore, albums model.A
 	return libs, nil
 }
 
-// loadArtistFolder expects albums from a single library.
-func loadArtistFolder(ctx context.Context, ds model.DataStore, albums model.Albums, paths []string) (string, time.Time, error) {
-	if len(albums) == 0 {
+func loadArtistFolder(ctx context.Context, ds model.DataStore, libID int, paths []string) (string, time.Time, error) {
+	if len(paths) == 0 {
 		return "", time.Time{}, nil
 	}
-	libID := albums[0].LibraryID
 
 	// paths holds one root per album: two or more distinct roots already meet at
 	// the artist folder, while a single root is an album folder needing a climb.

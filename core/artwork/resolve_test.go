@@ -289,17 +289,13 @@ var _ = Describe("resolveItem", func() {
 
 			// putLibraryAlbum stores an album in libID's folder rel, creating rel and images on disk.
 			putLibraryAlbum := func(libID int, albumID, rel string, images ...string) model.Album {
-				lib, err := ds.Library().Get(ctx, libID)
-				Expect(err).ToNot(HaveOccurred())
 				dir := filepath.Join(libDirs[libID], rel)
 				Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
 				for _, img := range images {
 					Expect(os.WriteFile(filepath.Join(dir, img), []byte(img), 0o600)).To(Succeed())
 				}
-				f := model.NewFolder(*lib, rel)
-				f.ImageFiles = images
-				Expect(ds.Folder().Put(ctx, f)).To(Succeed())
-				return model.Album{ID: albumID, Name: albumID, LibraryID: libID, FolderIDs: []string{f.ID}}
+				fid := putLibraryFolder(ctx, ds, libID, rel, images...)
+				return model.Album{ID: albumID, Name: albumID, LibraryID: libID, FolderIDs: []string{fid}}
 			}
 
 			BeforeEach(func() {
@@ -310,9 +306,7 @@ var _ = Describe("resolveItem", func() {
 
 			It("finds artist.* in the artist folder of the library that has it", func() {
 				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "artist.*" })
-				lib2, err := ds.Library().Get(ctx, 2)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(ds.Folder().Put(ctx, model.NewFolder(*lib2, "Artist"))).To(Succeed())
+				putLibraryFolder(ctx, ds, 2, "Artist")
 				putArtistAlbums(ctx, ds, model.Artist{ID: "ar6", Name: "Artist"},
 					putLibraryAlbum(1, "a-custom", "Custom"),
 					putLibraryAlbum(2, "b-album1", "Artist/Album1"),
