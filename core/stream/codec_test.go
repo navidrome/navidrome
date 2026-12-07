@@ -96,13 +96,16 @@ var _ = Describe("Codec", func() {
 			Expect(codecMaxChannels("flac")).To(Equal(8))
 		})
 
+		It("returns 6 for aac", func() {
+			Expect(codecMaxChannels("aac")).To(Equal(6))
+		})
+
 		It("is case-insensitive", func() {
 			Expect(codecMaxChannels("MP3")).To(Equal(2))
 			Expect(codecMaxChannels("Opus")).To(Equal(8))
 		})
 
 		It("returns 0 for codecs with no hard limit", func() {
-			Expect(codecMaxChannels("aac")).To(Equal(0))
 			Expect(codecMaxChannels("vorbis")).To(Equal(0))
 			Expect(codecMaxChannels("")).To(Equal(0))
 		})

@@ -909,9 +909,10 @@ var _ = Describe("Decider", func() {
 					Expect(decision.TargetChannels).To(Equal(expected))
 				},
 				Entry("flac to 8 (#6674)", "flac", 8),
+				Entry("aac to 6 (#6675)", "aac", 6),
 			)
 
-			It("passes channels through unchanged for codecs with no hard limit", func() {
+			It("passes channels through unchanged up to the codec limit", func() {
 				mf := withProbe(&model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 6, SampleRate: 44100, BitDepth: new(16)})
 				ci := &ClientInfo{
 					MaxTranscodingAudioBitrate: 320,
