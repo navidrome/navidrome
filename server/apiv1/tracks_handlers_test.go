@@ -237,8 +237,7 @@ var _ = Describe("GET /tracks", func() {
 
 		rest := list("sort=random&limit=20&offset=10&seed=" + *first.Seed)
 		Expect(rest.Items).To(HaveLen(15))
-		Expect(append(trackIDs(first.Items), trackIDs(rest.Items)...)).To(HaveLen(25))
-		Expect(trackIDs(rest.Items)).ToNot(ContainElements(trackIDs(first.Items)))
+		Expect(append(trackIDs(first.Items), trackIDs(rest.Items)...)).To(ConsistOf(trackIDs(list("limit=25").Items)))
 
 		other := list("sort=random&limit=10&seed=other")
 		Expect(trackIDs(other.Items)).ToNot(Equal(trackIDs(first.Items)))
