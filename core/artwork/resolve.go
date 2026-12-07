@@ -269,8 +269,11 @@ func (r *resolver) resolveArtist(ctx context.Context, artistID string) (resoluti
 	if err != nil {
 		return resolution{}, err
 	}
-	// A skipped library may hold the image, so a miss must not settle the artist as absent.
-	chain.localErr = unreadable
+	if unreadable {
+		// A skipped library may hold the image, so a miss must not settle the artist as absent.
+		chain.localErr = true
+		chain.record("library", OutcomeUnreadable, "a library holding the artist's albums could not be opened")
+	}
 	folderLibs := slices.DeleteFunc(slices.Clone(libs), func(l artistLibrary) bool { return l.folder == "" })
 
 	for pattern := range strings.SplitSeq(strings.ToLower(conf.Server().ArtistArtPriority), ",") {

@@ -341,11 +341,14 @@ var _ = Describe("resolveItem", func() {
 					putLibraryAlbum(1, "a-custom", "Custom", "artist.jpg"),
 					putLibraryAlbum(2, "b-album1", "Artist/Album1"))
 				Expect(os.RemoveAll(libDirs[1])).To(Succeed())
+				t := &ChainTrace{}
 
-				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar9"})
+				res, err := newResolver(ds, ag, ffm, nil).resolve(withTrace(ctx, t), model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar9"})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(res.reader).To(BeNil())
 				Expect(res.localError).To(BeTrue())
+				Expect(t.Steps()).To(ContainElement(HaveField("Outcome", OutcomeUnreadable)),
+					"explain must report the skipped library as indeterminate, not as a plain miss")
 			})
 
 			It("finds album/artist.* in an album folder of any library", func() {
