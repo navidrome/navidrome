@@ -9,6 +9,8 @@ info:
     Enums are open: new values may be added to any enum within v1. Clients must
     accept values they do not recognise instead of failing.
 
+    Timestamps are RFC 3339 in UTC, in whole seconds, for example `2026-12-07T03:29:33Z`.
+
     Every operation declares `x-stability-level`: `alpha` operations may change or
     disappear without notice, `beta` and `stable` operations only change additively.
     A level is only ever raised, never lowered.
