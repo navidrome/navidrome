@@ -16,6 +16,7 @@ import (
 const artworkChunkSize = artworkBatchSize * 3
 
 // cursorByIDs streams what getAll returns, in chunks of the ids getIDs finds for the same options.
+// Chunks skip the caller's filters; a getAll whose filters also shape row values must re-apply them.
 func (r sqlRepository) cursorByIDs[S ~[]T, T any](ctx context.Context, options []model.QueryOptions,
 	getIDs func(context.Context, ...model.QueryOptions) ([]string, error),
 	getAll func(context.Context, ...model.QueryOptions) (S, error),

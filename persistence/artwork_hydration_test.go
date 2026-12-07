@@ -455,6 +455,28 @@ var _ = Describe("Artwork hydration", func() {
 				To(ContainElement("curhash11111111"))
 		})
 
+		It("keeps an artist's stats scoped to the filtered library, like GetAll", func() {
+			_, otherLib, _ := restrictedFixture("cursorstats")
+			raw := artistRepo.(*artistRepository)
+			_, err := raw.executeSQL(ctx, sqlb.Insert("library_artist").Columns("library_id", "artist_id", "stats").
+				Values(otherLib.ID, artistBeatles.ID, `{"total": {"m": 50, "a": 5, "s": 5000}}`))
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() {
+				_, _ = raw.executeSQL(ctx, sqlb.Delete("library_artist").
+					Where(sqlb.Eq{"library_id": otherLib.ID, "artist_id": artistBeatles.ID}))
+			})
+			opts := model.QueryOptions{Sort: "name", Filters: sqlb.And{onlyArtists,
+				sqlb.Eq{"library_artist.library_id": []int{1}}}}
+			want, err := artistRepo.GetAll(ctx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(want).To(ContainElement(HaveField("ID", artistBeatles.ID)))
+
+			got := collectCursor(artistRepo.GetCursor(ctx, opts))
+
+			counts := func(a model.Artist) string { return fmt.Sprintf("%s:%d/%d", a.ID, a.SongCount, a.AlbumCount) }
+			Expect(slice.Map(got, counts)).To(Equal(slice.Map(want, counts)))
+		})
+
 		It("hydrates every streamed playlist, like GetAll", func() {
 			opts := model.QueryOptions{Sort: "name", Filters: onlyPlaylists}
 			want, err := playlistRepo.GetAll(ctx, opts)
