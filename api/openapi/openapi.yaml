@@ -29,6 +29,8 @@ tags:
     description: Server discovery and the published OpenAPI document.
   - name: auth
     description: Grants and login methods.
+  - name: tracks
+    description: Tracks, one per audio file.
 paths:
   /server:
     $ref: ./paths/server.yaml
@@ -50,6 +52,8 @@ paths:
     $ref: ./paths/auth.yaml#/setup
   /auth/password:
     $ref: ./paths/auth.yaml#/password
+  /tracks/{id}:
+    $ref: ./paths/tracks.yaml#/track
 components:
   securitySchemes:
     bearerAuth:

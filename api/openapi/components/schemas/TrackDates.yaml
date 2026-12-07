@@ -1,0 +1,16 @@
+type: object
+description: "Dates as found in the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none."
+required: [date, originalDate, releaseDate]
+properties:
+  date:
+    type: string
+    nullable: true
+    description: Recording date.
+  originalDate:
+    type: string
+    nullable: true
+    description: Original release date.
+  releaseDate:
+    type: string
+    nullable: true
+    description: Release date of this edition.

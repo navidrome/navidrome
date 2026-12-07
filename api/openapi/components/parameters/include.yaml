@@ -1,0 +1,15 @@
+name: include
+in: query
+description: |
+  Extras to add to each track, comma-separated: `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`,
+  `dates`, `path`, and `tags.<name>` for a single tag (a lowercase tag name the server maps). Base fields are
+  always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 20
+  items:
+    type: string
+    maxLength: 64

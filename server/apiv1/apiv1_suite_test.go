@@ -105,8 +105,16 @@ func (c testClient) login(scopes []string) GrantCreated {
 	if scopes != nil {
 		body["scopes"] = scopes
 	}
+	return c.loginWith(body)
+}
+
+func (c testClient) loginAs(user, pw string) GrantCreated {
+	return c.loginWith(creds(user, pw))
+}
+
+func (c testClient) loginWith(body map[string]any) GrantCreated {
 	w := c.call(http.MethodPost, "/api/v1/auth/login", "", body)
-	ExpectWithOffset(1, w.Code).To(Equal(http.StatusOK), w.Body.String())
+	ExpectWithOffset(2, w.Code).To(Equal(http.StatusOK), w.Body.String())
 	var gc GrantCreated
 	decodeJSON(w, &gc)
 	return gc

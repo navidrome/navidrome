@@ -1,7 +1,9 @@
 package apiv1
 
 import (
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/apiauth"
+	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -11,5 +13,76 @@ var _ = Describe("toScopes", func() {
 		for _, s := range toScopes(append([]string{apiauth.ScopeAll}, apiauth.KnownScopes...)) {
 			Expect(s.Valid()).To(BeTrue(), "scope %q is missing from the spec's Scope enum", s)
 		}
+	})
+})
+
+var _ = Describe("toTrack", func() {
+	It("hides the scanner's placeholders for a missing album and artist", func() {
+		unknown := model.Participant{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
+		mf := model.MediaFile{
+			ID: "t1", Title: "Song", Album: consts.UnknownAlbum, AlbumID: "al1",
+			Artist: consts.UnknownArtist, AlbumArtist: consts.UnknownArtist,
+			Participants: model.Participants{
+				model.RoleArtist:      {unknown},
+				model.RoleAlbumArtist: {unknown},
+			},
+		}
+		t := toTrack(mf, includeSet{})
+		Expect(t.Album).To(BeNil())
+		Expect(t.Artists).ToNot(BeNil())
+		Expect(t.Artists).To(BeEmpty())
+		Expect(t.AlbumArtists).ToNot(BeNil())
+		Expect(t.AlbumArtists).To(BeEmpty())
+		Expect(t.DisplayArtist).To(BeNil())
+		Expect(t.DisplayAlbumArtist).To(BeNil())
+	})
+
+	It("keeps a real album and artists", func() {
+		mf := model.MediaFile{
+			ID: "t1", Album: "Album", AlbumID: "al1", Artist: "A feat. B",
+			Participants: model.Participants{model.RoleArtist: {
+				{ID: "a", Name: "A"}, {ID: "b", Name: "B"},
+			}},
+		}
+		t := toTrack(mf, includeSet{})
+		Expect(t.Album).To(Equal(&EntityRef{Id: "al1", Name: "Album"}))
+		Expect(t.Artists).To(Equal([]EntityRef{{Id: "a", Name: "A"}, {Id: "b", Name: "B"}}))
+		Expect(t.DisplayArtist).To(HaveValue(Equal("A feat. B")))
+	})
+
+	It("sends zero numbers as null", func() {
+		t := toTrack(model.MediaFile{ID: "t1", TrackNumber: 0, DiscNumber: 0, Year: 0, BitRate: 0}, includeSet{})
+		Expect(t.TrackNumber).To(BeNil())
+		Expect(t.DiscNumber).To(BeNil())
+		Expect(t.Year).To(BeNil())
+		Expect(t.BitRate).To(BeNil())
+	})
+
+	DescribeTable("maps the stored explicit status",
+		func(stored string, expected *TrackExplicitStatus) {
+			Expect(toTrack(model.MediaFile{ExplicitStatus: stored}, includeSet{}).ExplicitStatus).To(Equal(expected))
+		},
+		Entry("explicit", "e", new(TrackExplicitStatusExplicit)),
+		Entry("clean", "c", new(TrackExplicitStatusClean)),
+		Entry("none", "", nil),
+	)
+
+	It("sends no extras unless asked", func() {
+		mf := model.MediaFile{ID: "t1", Path: "a/b.mp3", Tags: model.Tags{"mood": {"happy"}}}
+		t := toTrack(mf, includeSet{})
+		Expect(t.Tags).To(BeNil())
+		Expect(t.Path).To(BeNil())
+		Expect(t.Participants).To(BeNil())
+		Expect(t.Audio).To(BeNil())
+	})
+
+	It("drops the placeholder artist from participants", func() {
+		unknown := model.Participant{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
+		mf := model.MediaFile{Participants: model.Participants{
+			model.RoleArtist:   {unknown},
+			model.RoleComposer: {{ID: "c", Name: "C"}},
+		}}
+		t := toTrack(mf, includeSet{extras: map[string]bool{"participants": true}})
+		Expect(*t.Participants).To(Equal(map[string][]TrackParticipant{"composer": {{Id: "c", Name: "C"}}}))
 	})
 })

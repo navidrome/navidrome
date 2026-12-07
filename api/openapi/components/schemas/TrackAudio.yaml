@@ -1,0 +1,20 @@
+type: object
+description: Properties of the audio stream in the file. Each is null when unknown.
+required: [codec, sampleRate, bitDepth, channels]
+properties:
+  codec:
+    type: string
+    nullable: true
+    description: "Codec name, for example `flac` or `aac`."
+  sampleRate:
+    type: integer
+    nullable: true
+    description: Sample rate in Hz.
+  bitDepth:
+    type: integer
+    nullable: true
+    description: Bits per sample. Null for lossy formats.
+  channels:
+    type: integer
+    nullable: true
+    description: Number of audio channels.

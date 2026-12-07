@@ -1,0 +1,28 @@
+type: object
+description: MusicBrainz identifiers read from the file's tags. Each is null when the file has none.
+required: [recordingId, releaseTrackId, albumId, releaseGroupId, artistId, albumArtistId]
+properties:
+  recordingId:
+    type: string
+    nullable: true
+    description: MusicBrainz recording id.
+  releaseTrackId:
+    type: string
+    nullable: true
+    description: MusicBrainz release track id.
+  albumId:
+    type: string
+    nullable: true
+    description: MusicBrainz release id.
+  releaseGroupId:
+    type: string
+    nullable: true
+    description: MusicBrainz release group id.
+  artistId:
+    type: string
+    nullable: true
+    description: MusicBrainz artist id of the first track artist.
+  albumArtistId:
+    type: string
+    nullable: true
+    description: MusicBrainz artist id of the first album artist.

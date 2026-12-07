@@ -1,0 +1,161 @@
+type: object
+description: |
+  A track: one audio file in a library. The required properties are always sent. The optional ones are
+  extras, sent only when named in `include`. `x-sortable` marks the properties a track list can sort by.
+required:
+  - id
+  - title
+  - album
+  - displayArtist
+  - artists
+  - displayAlbumArtist
+  - albumArtists
+  - trackNumber
+  - discNumber
+  - discSubtitle
+  - year
+  - genres
+  - duration
+  - format
+  - bitRate
+  - size
+  - compilation
+  - explicitStatus
+  - libraryId
+  - addedAt
+  - updatedAt
+properties:
+  id:
+    type: string
+    description: Track id.
+  title:
+    type: string
+    x-sortable: true
+    description: Track title. Falls back to the file name when the file has no title tag.
+  album:
+    description: The album the track belongs to. Null when the file has no album tag.
+    nullable: true
+    x-sortable: [name]
+    allOf:
+      - $ref: ./EntityRef.yaml
+  displayArtist:
+    type: string
+    nullable: true
+    x-sortable: true
+    description: "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
+  artists:
+    type: array
+    description: Track artists, in tag order. Empty when the file has no artist tag.
+    items:
+      $ref: ./EntityRef.yaml
+  displayAlbumArtist:
+    type: string
+    nullable: true
+    x-sortable: true
+    description: Album artists as one display string. Null when the track has no album artist.
+  albumArtists:
+    type: array
+    description: Album artists, in tag order. Empty when the track has no album artist.
+    items:
+      $ref: ./EntityRef.yaml
+  trackNumber:
+    type: integer
+    nullable: true
+    x-sortable: true
+    description: Track number within its disc. Null when the file has none.
+  discNumber:
+    type: integer
+    nullable: true
+    x-sortable: true
+    description: Disc number within the album. Null when the file has none.
+  discSubtitle:
+    type: string
+    nullable: true
+    description: Subtitle of the track's disc. Null when the file has none.
+  year:
+    type: integer
+    nullable: true
+    x-sortable: true
+    description: Year from the file's date tags. Null when the file has none.
+  genres:
+    type: array
+    description: Genres from the file's tags. Empty when it has none.
+    items:
+      $ref: ./EntityRef.yaml
+  duration:
+    type: number
+    format: float
+    x-sortable: true
+    description: Duration in seconds.
+  format:
+    type: string
+    x-sortable: true
+    description: "File suffix, lowercase, for example `flac` or `mp3`."
+  bitRate:
+    type: integer
+    nullable: true
+    x-sortable: true
+    description: Bit rate in kbps. Null when unknown.
+  size:
+    type: integer
+    format: int64
+    x-sortable: true
+    description: File size in bytes.
+  compilation:
+    type: boolean
+    description: Whether the track is part of a compilation.
+  explicitStatus:
+    type: string
+    nullable: true
+    description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
+    enum: [explicit, clean]
+  libraryId:
+    type: integer
+    description: Id of the library holding the file.
+  addedAt:
+    type: string
+    format: date-time
+    x-sortable: true
+    description: "When the track was added to the library. Follows the server's `RecentlyAddedBy` setting: the file's import time or its modification time."
+  updatedAt:
+    type: string
+    format: date-time
+    x-sortable: true
+    description: When the file was last modified.
+  tags:
+    type: object
+    x-module: custom-tags
+    x-sortable: true
+    description: |
+      Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
+      only the named tags, with an empty array for a tag the track does not have.
+    additionalProperties:
+      type: array
+      items:
+        type: string
+  participants:
+    type: object
+    description: "Every artist credited on the track, by role (`artist`, `albumartist`, `composer`, ...). New roles may appear."
+    additionalProperties:
+      type: array
+      items:
+        $ref: ./TrackParticipant.yaml
+  replayGain:
+    description: ReplayGain values.
+    allOf:
+      - $ref: ./TrackReplayGain.yaml
+  musicBrainz:
+    description: MusicBrainz identifiers.
+    allOf:
+      - $ref: ./TrackMusicBrainz.yaml
+  audio:
+    description: Properties of the audio stream.
+    allOf:
+      - $ref: ./TrackAudio.yaml
+  dates:
+    description: Dates as found in the file's tags.
+    allOf:
+      - $ref: ./TrackDates.yaml
+  path:
+    type: string
+    description: Path of the file, relative to its library's root.
