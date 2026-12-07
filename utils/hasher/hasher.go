@@ -1,12 +1,12 @@
 package hasher
 
 import (
-	"hash/fnv"
 	"hash/maphash"
 	"strconv"
 	"sync"
 
 	"github.com/navidrome/navidrome/utils/random"
+	"github.com/zeebo/xxh3"
 )
 
 var instance = NewHasher()
@@ -74,16 +74,7 @@ func (h *Hasher) HashFunc() func(id, str string) uint64 {
 	}
 }
 
-// SeedHash hashes seed+id with FNV-1a 64, so a seed gives the same order on every instance and after a restart.
-// The MurmurHash3 finalizer mixes the last bytes into the high bits, or ids sharing a prefix keep one order for most seeds.
+// SeedHash depends only on its arguments, so a seed gives the same order on every instance and after a restart.
 func SeedHash(seed, id string) uint64 {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(seed + id))
-	k := h.Sum64()
-	k ^= k >> 33
-	k *= 0xff51afd7ed558ccd
-	k ^= k >> 33
-	k *= 0xc4ceb9fe1a85ec53
-	k ^= k >> 33
-	return k
+	return xxh3.HashStringSeed(id, xxh3.HashString(seed))
 }

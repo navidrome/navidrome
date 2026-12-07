@@ -69,11 +69,12 @@ var _ = Describe("HashFunc", func() {
 })
 
 var _ = Describe("SeedHash", func() {
-	It("hashes with FNV-1a 64 and the MurmurHash3 finalizer", func() {
-		Expect(hasher.SeedHash("", "")).To(Equal(uint64(0xefd01f60ba992926)))
-		Expect(hasher.SeedHash("a", "")).To(Equal(uint64(0x82a2a958a9bece5b)))
-		Expect(hasher.SeedHash("", "a")).To(Equal(uint64(0x82a2a958a9bece5b)))
-		Expect(hasher.SeedHash("foo", "bar")).To(Equal(uint64(0x2c22194922d1672b)))
+	It("hashes the id with xxh3 64, seeded by the xxh3 64 of the seed", func() {
+		// Expected values come from the reference Python xxhash package.
+		Expect(hasher.SeedHash("", "")).To(Equal(uint64(0x412f1275e10017f3)))
+		Expect(hasher.SeedHash("a", "")).To(Equal(uint64(0x578964e524385cb8)))
+		Expect(hasher.SeedHash("", "a")).To(Equal(uint64(0x795c83728c2a36e1)))
+		Expect(hasher.SeedHash("foo", "bar")).To(Equal(uint64(0x0e5b040352e6e467)))
 	})
 
 	It("lets the seed reorder ids that differ only in their last bytes", func() {
