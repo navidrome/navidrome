@@ -116,7 +116,7 @@ properties:
     type: string
     format: date-time
     x-sortable: true
-    description: "When the track was added to the library. Follows the server's `RecentlyAddedBy` setting: the file's import time or its modification time."
+    description: "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
   updatedAt:
     type: string
     format: date-time

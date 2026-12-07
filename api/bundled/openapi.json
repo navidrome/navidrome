@@ -1220,7 +1220,7 @@
             "type": "string",
             "format": "date-time",
             "x-sortable": true,
-            "description": "When the track was added to the library. Follows the server's `RecentlyAddedBy` setting: the file's import time or its modification time."
+            "description": "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
           },
           "updatedAt": {
             "type": "string",
@@ -1604,7 +1604,7 @@
       "sort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,\n`format`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps).\nText keys sort by the server's sort names, which honor sort tags and ignore case and accents. `id` is always\nthe implicit final key, so every order is total. The default is `title`. `random` gives a random order and\nmust be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `bitRate`, `size`,\n`format`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps).\n`title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and\naccents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. `id` is always the implicit final key, so every order is total. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",
