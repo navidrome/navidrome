@@ -35,6 +35,7 @@ func (j smartPlaylistJoinType) has(other smartPlaylistJoinType) bool {
 type smartPlaylistField struct {
 	expr            sqlb.SQL
 	order           sqlb.SQL
+	sortKey         string // a mediaFileSorts key, so the field sorts like the track list
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
@@ -60,8 +61,10 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 }
 
 var smartPlaylistFields = map[string]smartPlaylistField{
-	"title":                {expr: "media_file.title"},
-	"album":                {expr: "media_file.album"},
+	"title":                {expr: "media_file.title", sortKey: "title"},
+	"album":                {expr: "media_file.album", sortKey: "album"},
+	"artist":               {sortKey: "artist"},
+	"albumartist":          {sortKey: "album_artist"},
 	"hascoverart":          {expr: "media_file.has_cover_art"},
 	"tracknumber":          {expr: "media_file.track_number"},
 	"discnumber":           {expr: "media_file.disc_number"},
@@ -75,7 +78,7 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"compilation":          {expr: "media_file.compilation"},
 	"missing":              {expr: "media_file.missing"},
 	"explicitstatus":       {expr: "media_file.explicit_status"},
-	"dateadded":            {expr: "media_file.created_at"},
+	"dateadded":            {expr: "media_file.created_at", sortKey: "recently_added"},
 	"datemodified":         {expr: "media_file.updated_at"},
 	"discsubtitle":         {expr: "media_file.disc_subtitle"},
 	"comment":              {expr: "media_file.comment"},
@@ -896,9 +899,17 @@ func (c smartPlaylistCriteria) applyJoins(sq sqlb.SelectBuilder, joins smartPlay
 }
 
 func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
-	sortFields := c.OrderByFields()
-	parts := make([]sqlb.SQL, 0, len(sortFields))
-	for _, sf := range sortFields {
+	if order := criteriaOrderBy(c.OrderByFields()); order != "" {
+		return order
+	}
+	// An empty ORDER BY breaks the playlist query; this matches OrderByFields' own fallback.
+	return "media_file.title asc"
+}
+
+// criteriaOrderBy applies each field's direction to every column its sort expression expands into.
+func criteriaOrderBy(fields []criteria.SortField) sqlb.SQL {
+	var parts []sqlb.SQL
+	for _, sf := range fields {
 		mapped, ok := sortExpr(sf.Field)
 		if !ok {
 			continue
@@ -907,11 +918,9 @@ func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
 		if sf.Desc {
 			dir = "desc"
 		}
-		parts = append(parts, mapped+" "+dir)
-	}
-	if len(parts) == 0 {
-		// An empty ORDER BY breaks the playlist query; this matches OrderByFields' own fallback.
-		return "media_file.title asc"
+		for _, col := range sqlb.Split(mapped, ',') {
+			parts = append(parts, col+" "+dir)
+		}
 	}
 	return sqlb.Join(parts, ", ")
 }
@@ -921,8 +930,14 @@ func sortExpr(sortField string) (sqlb.SQL, bool) {
 	if !ok {
 		return "", false
 	}
-	if field, ok := smartPlaylistFieldFor(info.Name()); ok && field.order != "" {
-		return field.order, true
+	// Checked before the role branch: artist and albumartist are roles with a track list sort.
+	if field, ok := smartPlaylistFieldFor(info.Name()); ok {
+		switch {
+		case field.sortKey != "":
+			return mapSortOrder("media_file", mediaFileSorts()[field.sortKey]), true
+		case field.order != "":
+			return field.order, true
+		}
 	}
 	var mapped sqlb.SQL
 	switch {

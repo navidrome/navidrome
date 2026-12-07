@@ -81,29 +81,35 @@ func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork model.ArtworkRepository) model.MediaFileRepository {
 	r := newRepository[model.MediaFile](db, "media_file", tableConfig{
 		filters: mediaFileRestFilters(),
-		sorts: map[string]SQL{
-			"title":          "order_title",
-			"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
-			"album_artist":   "order_album_artist_name, order_album_name, release_date, disc_number, track_number",
-			"album":          "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("media_file.title"),
-			"random":         "random",
-			"created_at":     "media_file.created_at",
-			"recently_added": recentlyAddedSort("media_file"),
-			"starred_at":     "starred, starred_at",
-			"rated_at":       "rating, rated_at",
-			"year":           "year",
-			"genre":          "genre",
-			"duration":       "duration",
-			"channels":       "channels",
-			"bpm":            "bpm",
-			"path":           "path",
-			"comment":        "comment",
-			"play_count":     "play_count",
-			"play_date":      "play_date",
-			"rating":         "rating",
-		},
+		sorts:   mediaFileSorts(),
 	})
 	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
+}
+
+// mediaFileSorts is shared by the track list and smart playlist sorts. It is built per call because
+// recentlyAddedSort and naturalSort read the config. Columns are qualified so joins can't make them ambiguous.
+func mediaFileSorts() map[string]SQL {
+	return map[string]SQL{
+		"title":          "order_title",
+		"artist":         "order_artist_name, order_album_name, media_file.release_date, media_file.disc_number, media_file.track_number",
+		"album_artist":   "order_album_artist_name, order_album_name, media_file.release_date, media_file.disc_number, media_file.track_number",
+		"album":          "order_album_name, media_file.album_id, media_file.disc_number, media_file.track_number, order_artist_name, " + naturalSort("media_file.title"),
+		"random":         "random",
+		"created_at":     "media_file.created_at",
+		"recently_added": recentlyAddedSort("media_file"),
+		"starred_at":     "starred, starred_at",
+		"rated_at":       "rating, rated_at",
+		"year":           "year",
+		"genre":          "genre",
+		"duration":       "duration",
+		"channels":       "channels",
+		"bpm":            "bpm",
+		"path":           "path",
+		"comment":        "comment",
+		"play_count":     "play_count",
+		"play_date":      "play_date",
+		"rating":         "rating",
+	}
 }
 
 var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
