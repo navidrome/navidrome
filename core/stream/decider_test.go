@@ -892,6 +892,25 @@ var _ = Describe("Decider", func() {
 				Expect(decision.TargetChannels).To(Equal(2))
 			})
 
+			DescribeTable("clamps a 12-channel source to what the encoder accepts",
+				func(codec string, expected int) {
+					mf := withProbe(&model.MediaFile{ID: "1", Suffix: "wav", Codec: "pcm", BitRate: 9216, Channels: 12, SampleRate: 48000, BitDepth: new(16)})
+					ci := &ClientInfo{
+						MaxTranscodingAudioBitrate: 320,
+						TranscodingProfiles: []Profile{
+							{Container: codec, AudioCodec: codec, Protocol: ProtocolHTTP},
+						},
+					}
+					decision, err := svc.MakeDecision(ctx, mf, ci, TranscodeOptions{})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(decision.CanTranscode).To(BeTrue())
+					Expect(decision.SourceStream.Channels).To(Equal(12))
+					Expect(decision.TranscodeStream.Channels).To(Equal(expected))
+					Expect(decision.TargetChannels).To(Equal(expected))
+				},
+				Entry("flac to 8 (#6674)", "flac", 8),
+			)
+
 			It("passes channels through unchanged for codecs with no hard limit", func() {
 				mf := withProbe(&model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 6, SampleRate: 44100, BitDepth: new(16)})
 				ci := &ClientInfo{

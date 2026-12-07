@@ -142,7 +142,7 @@ func codecMaxChannels(codec string) int {
 	switch strings.ToLower(codec) {
 	case "mp3":
 		return 2
-	case "opus":
+	case "opus", "flac":
 		return 8
 	}
 	return 0

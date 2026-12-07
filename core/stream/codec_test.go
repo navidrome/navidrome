@@ -92,6 +92,10 @@ var _ = Describe("Codec", func() {
 			Expect(codecMaxChannels("opus")).To(Equal(8))
 		})
 
+		It("returns 8 for flac", func() {
+			Expect(codecMaxChannels("flac")).To(Equal(8))
+		})
+
 		It("is case-insensitive", func() {
 			Expect(codecMaxChannels("MP3")).To(Equal(2))
 			Expect(codecMaxChannels("Opus")).To(Equal(8))
@@ -99,7 +103,6 @@ var _ = Describe("Codec", func() {
 
 		It("returns 0 for codecs with no hard limit", func() {
 			Expect(codecMaxChannels("aac")).To(Equal(0))
-			Expect(codecMaxChannels("flac")).To(Equal(0))
 			Expect(codecMaxChannels("vorbis")).To(Equal(0))
 			Expect(codecMaxChannels("")).To(Equal(0))
 		})
