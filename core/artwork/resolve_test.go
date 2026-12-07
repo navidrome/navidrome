@@ -283,6 +283,62 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.extErr).To(HaveOccurred())
 			Expect(gatedNames).To(Equal([]string{"failAgent"}))
 		})
+
+		Describe("with albums in two libraries", func() {
+			var libDirs map[int]string
+
+			// putLibraryAlbum stores an album in libID's folder rel, creating rel and images on disk.
+			putLibraryAlbum := func(libID int, albumID, rel string, images ...string) model.Album {
+				lib, err := ds.Library().Get(ctx, libID)
+				Expect(err).ToNot(HaveOccurred())
+				dir := filepath.Join(libDirs[libID], rel)
+				Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
+				for _, img := range images {
+					Expect(os.WriteFile(filepath.Join(dir, img), []byte(img), 0o600)).To(Succeed())
+				}
+				f := model.NewFolder(*lib, rel)
+				f.ImageFiles = images
+				Expect(ds.Folder().Put(ctx, f)).To(Succeed())
+				return model.Album{ID: albumID, Name: albumID, LibraryID: libID, FolderIDs: []string{f.ID}}
+			}
+
+			BeforeEach(func() {
+				root := GinkgoT().TempDir()
+				libDirs = map[int]string{1: filepath.Join(root, "explo"), 2: filepath.Join(root, "music")}
+				persistencetest.SetLibraries(ctx, ds, testFileLibPath(libDirs[1]), testFileLibPath(libDirs[2]))
+			})
+
+			It("finds artist.* in the artist folder of the library that has it", func() {
+				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "artist.*" })
+				lib2, err := ds.Library().Get(ctx, 2)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(ds.Folder().Put(ctx, model.NewFolder(*lib2, "Artist"))).To(Succeed())
+				putArtistAlbums(ctx, ds, model.Artist{ID: "ar6", Name: "Artist"},
+					putLibraryAlbum(1, "a-custom", "Custom"),
+					putLibraryAlbum(2, "b-album1", "Artist/Album1"),
+					putLibraryAlbum(2, "c-album2", "Artist/Album2"))
+				Expect(os.WriteFile(filepath.Join(libDirs[2], "Artist", "artist.jpg"), []byte("img"), 0o600)).To(Succeed())
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar6"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res.reader).ToNot(BeNil())
+				defer res.reader.Close()
+				Expect(filepath.ToSlash(res.sourcePath)).To(HaveSuffix("music/Artist/artist.jpg"))
+			})
+
+			It("finds album/artist.* in an album folder of any library", func() {
+				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "album/artist.*" })
+				putArtistAlbums(ctx, ds, model.Artist{ID: "ar7", Name: "Artist"},
+					putLibraryAlbum(1, "a-custom", "Custom"),
+					putLibraryAlbum(2, "b-album1", "Artist/Album1", "artist.jpg"))
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar7"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res.reader).ToNot(BeNil())
+				defer res.reader.Close()
+				Expect(filepath.ToSlash(res.sourcePath)).To(HaveSuffix("music/Artist/Album1/artist.jpg"))
+			})
+		})
 	})
 
 	Describe("radio", func() {
