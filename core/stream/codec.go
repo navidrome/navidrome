@@ -76,9 +76,8 @@ func targetBitDepth(src *Details, targetIsLossless bool) int {
 	return src.BitDepth
 }
 
-// codecFixedOutputSampleRate returns the mandatory output sample rate for codecs
-// that always resample regardless of input (e.g., Opus always outputs 48000Hz).
-// Returns 0 if the codec has no fixed output rate.
+// codecFixedOutputSampleRate returns the rate a codec resamples every input to
+// (Opus: 48000Hz) before client limits apply, or 0 if it keeps the source rate.
 func codecFixedOutputSampleRate(codec string) int {
 	switch strings.ToLower(codec) {
 	case "opus":
@@ -88,11 +87,12 @@ func codecFixedOutputSampleRate(codec string) int {
 }
 
 // codecSampleRates lists, in ascending order, the only sample rates some
-// encoders accept. ffmpeg's libmp3lame and aac encoders exit with an error for
-// any other rate (e.g. 32728Hz from Nintendo 3DS rips).
+// encoders accept. ffmpeg's libmp3lame, aac and libopus encoders exit with an
+// error for any other rate (e.g. 32728Hz from Nintendo 3DS rips).
 var codecSampleRates = map[string][]int{
-	"mp3": {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000},
-	"aac": {7350, 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000},
+	"mp3":  {8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000},
+	"aac":  {7350, 8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000, 64000, 88200, 96000},
+	"opus": {8000, 12000, 16000, 24000, 48000},
 }
 
 // codecSampleRate returns a sample rate the codec's encoder accepts: the
