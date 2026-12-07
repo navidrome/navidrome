@@ -86,8 +86,8 @@ func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork mode
 	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
 }
 
-// mediaFileSorts is shared by the track list and smart playlist sorts. It is built per call because
-// recentlyAddedSort and naturalSort read the config. Columns are qualified so joins can't make them ambiguous.
+// mediaFileSorts is shared by the track list and smart playlist sorts, and built per call since some entries
+// read the config. The keys smart playlists sort by qualify their columns, since playlist queries join album.
 func mediaFileSorts() map[string]SQL {
 	return map[string]SQL{
 		"title":          "order_title",

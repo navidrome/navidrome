@@ -914,13 +914,11 @@ func criteriaOrderBy(fields []criteria.SortField) sqlb.SQL {
 		if !ok {
 			continue
 		}
-		var dir sqlb.SQL = "asc"
+		order := "asc"
 		if sf.Desc {
-			dir = "desc"
+			order = "desc"
 		}
-		for _, col := range sqlb.Split(mapped, ',') {
-			parts = append(parts, col+" "+dir)
-		}
+		parts = append(parts, applySortDirection(mapped, order))
 	}
 	return sqlb.Join(parts, ", ")
 }

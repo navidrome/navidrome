@@ -17,7 +17,8 @@ type QueryOptions struct {
 	// SortOrders is one "asc"/"desc" per Sort key, kept on every column its mapping expands into.
 	// Empty means Order applies to every key; a key past the end reuses the first entry.
 	SortOrders []string
-	// SortFields sorts by smart-playlist fields and replaces Sort/Order. Only the track repository honors it.
+	// SortFields sorts by smart-playlist fields. Set it instead of Sort/Order, not with them. Only the track
+	// repository honors it.
 	SortFields []criteria.SortField
 }
 
