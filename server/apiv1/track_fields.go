@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
 )
@@ -128,7 +129,7 @@ func parseSort(raw string) ([]criteria.SortField, error) {
 		switch {
 		case name == "random":
 			return nil, invalidSort("random must be the only key, without -")
-		case isTag && validTagName(tag):
+		case isTag && validTagName(tag) && sortableTagName(tag):
 			field = tag
 		case isTag || field == "":
 			return nil, invalidSort("unknown sort key")
@@ -140,6 +141,12 @@ func parseSort(raw string) ([]criteria.SortField, error) {
 		fields = append(fields, criteria.SortField{Field: field, Desc: desc})
 	}
 	return fields, nil
+}
+
+// sortableTagName reports whether the database can sort by the tag, which needs its name in a JSON path.
+func sortableTagName(name string) bool {
+	_, err := sqlb.JSONPath(name)
+	return err == nil
 }
 
 func invalidSort(msg string) error {

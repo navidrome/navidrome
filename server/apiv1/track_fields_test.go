@@ -104,5 +104,11 @@ var _ = Describe("trackFields", func() {
 			Entry("empty key", "title,,year"),
 			Entry("internal name", "albumartist"),
 		)
+
+		It("rejects a tag the database cannot sort by", func() {
+			criteria.AddTagNames([]string{"odd]tag"})
+			_, err := parseSort("tags.odd]tag")
+			Expect(err).To(MatchError(model.ErrValidation))
+		})
 	})
 })
