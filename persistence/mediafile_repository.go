@@ -195,6 +195,9 @@ func (r *mediaFileRepository) selectMediaFile(ctx context.Context, options ...mo
 		LeftJoin("library on media_file.library_id = library.id")
 	sql = r.withAnnotation(ctx, sql, "media_file.id")
 	sql = r.withBookmark(ctx, sql, "media_file.id")
+	if len(options) > 0 && len(options[0].SortFields) > 0 {
+		sql = orderBySortFields(sql, options[0])
+	}
 	return r.applyLibraryFilter(ctx, sql)
 }
 
@@ -220,9 +223,6 @@ func (r *mediaFileRepository) GetWithParticipants(ctx context.Context, id string
 
 func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.MediaFiles, error) {
 	sq := r.selectMediaFile(ctx, options...)
-	if len(options) > 0 && len(options[0].SortFields) > 0 {
-		sq = orderBySortFields(sq, options[0])
-	}
 	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
 	if err != nil {
 		return nil, err

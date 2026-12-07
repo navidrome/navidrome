@@ -50,7 +50,7 @@ func newTrackFields(doc *openapi3.T) (trackFields, error) {
 			return trackFields{}, fmt.Errorf("track property %s: x-sortable must be true or a list of keys", name)
 		}
 	}
-	return f, nil
+	return f, f.checkSortMap(trackSortFields)
 }
 
 type includeSet struct {
@@ -123,38 +123,36 @@ func (f trackFields) checkSortMap(m map[string]string) error {
 	return fmt.Errorf("sortable in the spec but not mapped: %v; mapped but not sortable in the spec: %v", notInMap, notInSpec)
 }
 
-// parseSort returns no fields for random: the caller builds the random sort itself.
-func (f trackFields) parseSort(raw string) ([]criteria.SortField, bool, error) {
+// parseSort reads only trackSortFields, since newTrackFields proved it holds exactly the spec's sortable paths.
+func parseSort(raw string) ([]criteria.SortField, error) {
 	switch raw {
 	case "":
-		return []criteria.SortField{{Field: "title"}}, false, nil
+		return []criteria.SortField{{Field: "title"}}, nil
 	case "random":
-		return nil, true, nil
+		return []criteria.SortField{{Field: "random"}}, nil
 	}
 	keys := strings.Split(raw, ",")
 	fields := make([]criteria.SortField, 0, len(keys))
 	seen := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		name, desc := strings.CutPrefix(key, "-")
-		var field string
+		field := trackSortFields[name]
 		tag, isTag := strings.CutPrefix(name, "tags.")
 		switch {
 		case name == "random":
-			return nil, false, invalidSort("random must be the only key, without -")
-		case isTag && f.sortable["tags.*"] && validTagName(tag):
+			return nil, invalidSort("random must be the only key, without -")
+		case isTag && validTagName(tag):
 			field = tag
-		case !isTag && f.sortable[name]:
-			field = trackSortFields[name]
-		default:
-			return nil, false, invalidSort("unknown sort key")
+		case isTag || field == "":
+			return nil, invalidSort("unknown sort key")
 		}
 		if seen[name] {
-			return nil, false, invalidSort("repeated sort key")
+			return nil, invalidSort("repeated sort key")
 		}
 		seen[name] = true
 		fields = append(fields, criteria.SortField{Field: field, Desc: desc})
 	}
-	return fields, false, nil
+	return fields, nil
 }
 
 func invalidSort(msg string) error {

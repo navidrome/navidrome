@@ -16,6 +16,7 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/utils/gg"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -914,11 +915,7 @@ func criteriaOrderBy(fields []criteria.SortField) sqlb.SQL {
 		if !ok {
 			continue
 		}
-		order := "asc"
-		if sf.Desc {
-			order = "desc"
-		}
-		parts = append(parts, applySortDirection(mapped, order))
+		parts = append(parts, applySortDirection(mapped, gg.If(sf.Desc, "desc", "asc")))
 	}
 	return sqlb.Join(parts, ", ")
 }

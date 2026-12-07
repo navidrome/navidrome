@@ -22,18 +22,12 @@ func fromScopeRequests(in *[]ScopeRequest) []string {
 	return append([]string{}, *in...)
 }
 
-func nullable(s string) *string {
-	if s == "" {
+func nullable[T comparable](v T) *T {
+	var zero T
+	if v == zero {
 		return nil
 	}
-	return &s
-}
-
-func nullableInt(n int) *int {
-	if n == 0 {
-		return nil
-	}
-	return &n
+	return &v
 }
 
 func toGrant(g model.Grant, currentID string) Grant {
@@ -87,14 +81,14 @@ func toTrack(mf model.MediaFile, inc includeSet) Track {
 		Artists:            toArtistRefs(mf.Participants[model.RoleArtist]),
 		DisplayAlbumArtist: knownArtist(mf.AlbumArtist),
 		AlbumArtists:       toArtistRefs(mf.Participants[model.RoleAlbumArtist]),
-		TrackNumber:        nullableInt(mf.TrackNumber),
-		DiscNumber:         nullableInt(mf.DiscNumber),
+		TrackNumber:        nullable(mf.TrackNumber),
+		DiscNumber:         nullable(mf.DiscNumber),
 		DiscSubtitle:       nullable(mf.DiscSubtitle),
-		Year:               nullableInt(mf.Year),
+		Year:               nullable(mf.Year),
 		Genres:             slice.Map(mf.Genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} }),
 		Duration:           mf.Duration,
 		Format:             mf.Suffix,
-		BitRate:            nullableInt(mf.BitRate),
+		BitRate:            nullable(mf.BitRate),
 		Size:               mf.Size,
 		Compilation:        mf.Compilation,
 		ExplicitStatus:     toExplicitStatus(mf.ExplicitStatus),
@@ -129,9 +123,9 @@ func toTrack(mf model.MediaFile, inc includeSet) Track {
 	if inc.extras["audio"] {
 		t.Audio = &TrackAudio{
 			Codec:      nullable(mf.Codec),
-			SampleRate: nullableInt(mf.SampleRate),
-			BitDepth:   nullableInt(gg.V(mf.BitDepth)),
-			Channels:   nullableInt(mf.Channels),
+			SampleRate: nullable(mf.SampleRate),
+			BitDepth:   nullable(gg.V(mf.BitDepth)),
+			Channels:   nullable(mf.Channels),
 		}
 	}
 	if inc.extras["dates"] {

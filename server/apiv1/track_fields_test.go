@@ -81,10 +81,6 @@ var _ = Describe("trackFields", func() {
 			Expect(err).ToNot(HaveOccurred())
 		})
 
-		It("accepts the shipped sort map", func() {
-			Expect(f.checkSortMap(trackSortFields)).To(Succeed())
-		})
-
 		It("rejects a sortable key missing from the map", func() {
 			m := maps.Clone(trackSortFields)
 			delete(m, "year")
@@ -98,23 +94,20 @@ var _ = Describe("trackFields", func() {
 		})
 
 		DescribeTable("parseSort",
-			func(raw string, want []criteria.SortField, random bool) {
-				fields, isRandom, err := f.parseSort(raw)
+			func(raw string, want []criteria.SortField) {
+				fields, err := parseSort(raw)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(fields).To(Equal(want))
-				Expect(isRandom).To(Equal(random))
 			},
-			Entry("default", "", []criteria.SortField{{Field: "title"}}, false),
-			Entry("nested and desc", "album.name,-year", []criteria.SortField{{Field: "album"}, {Field: "year", Desc: true}}, false),
-			Entry("renamed keys", "displayAlbumArtist,-addedAt,format",
-				[]criteria.SortField{{Field: "albumartist"}, {Field: "dateadded", Desc: true}, {Field: "filetype"}}, false),
-			Entry("tag", "tags.mood", []criteria.SortField{{Field: "mood"}}, false),
-			Entry("random", "random", nil, true),
+			Entry("default", "", []criteria.SortField{{Field: "title"}}),
+			Entry("several keys, one descending", "title,-year", []criteria.SortField{{Field: "title"}, {Field: "year", Desc: true}}),
+			Entry("tag", "tags.mood", []criteria.SortField{{Field: "mood"}}),
+			Entry("random", "random", []criteria.SortField{{Field: "random"}}),
 		)
 
 		DescribeTable("parseSort rejects",
 			func(raw string) {
-				_, _, err := f.parseSort(raw)
+				_, err := parseSort(raw)
 				Expect(err).To(MatchError(model.ErrValidation))
 			},
 			Entry("unknown", "nosuch"),

@@ -49,10 +49,7 @@ func (rt *Router) routes() http.Handler {
 		log.Fatal("API v1: the embedded OpenAPI spec breaks the security rules", err)
 	}
 	if rt.tracks, err = newTrackFields(doc); err != nil {
-		log.Fatal("API v1: the embedded OpenAPI spec has no usable Track schema", err)
-	}
-	if err := rt.tracks.checkSortMap(trackSortFields); err != nil {
-		log.Fatal("API v1: the Track sort keys and the embedded OpenAPI spec disagree", err)
+		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", err)
 	}
 	r.Use(referenceIDMiddleware, problemRecoverer, headAsGet(r), middleware.RequestSize(maxBodyBytes), g.handler)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
