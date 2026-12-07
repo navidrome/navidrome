@@ -469,14 +469,11 @@ type TrackList struct {
 
 // TrackMusicBrainz MusicBrainz identifiers read from the file's tags. Each is null when the file has none.
 type TrackMusicBrainz struct {
-	// AlbumArtistId MusicBrainz artist id of the first album artist.
-	AlbumArtistId *string `json:"albumArtistId"`
-
 	// AlbumId MusicBrainz release id.
 	AlbumId *string `json:"albumId"`
 
-	// ArtistId MusicBrainz artist id of the first track artist.
-	ArtistId *string `json:"artistId"`
+	// ArtistIds MusicBrainz artist id of each of the track's artists, album artists and other participants that has one, keyed by its `id` in `artists`, `albumArtists` and `participants`.
+	ArtistIds map[string]string `json:"artistIds"`
 
 	// RecordingId MusicBrainz recording id.
 	RecordingId *string `json:"recordingId"`

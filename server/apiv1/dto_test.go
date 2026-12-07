@@ -27,7 +27,7 @@ var _ = Describe("toTrack", func() {
 				model.RoleAlbumArtist: {unknown},
 			},
 		}
-		t := toTrack(mf, includeSet{})
+		t := toTrack(mf, includeSet{}, nil)
 		Expect(t.Album).To(BeNil())
 		Expect(t.Artists).To(BeEmpty())
 		Expect(t.AlbumArtists).To(BeEmpty())
@@ -42,14 +42,14 @@ var _ = Describe("toTrack", func() {
 				{ID: "a", Name: "A"}, {ID: "b", Name: "B"},
 			}},
 		}
-		t := toTrack(mf, includeSet{})
+		t := toTrack(mf, includeSet{}, nil)
 		Expect(t.Album).To(Equal(&EntityRef{Id: "al1", Name: "Album"}))
 		Expect(t.Artists).To(Equal([]EntityRef{{Id: "a", Name: "A"}, {Id: "b", Name: "B"}}))
 		Expect(t.DisplayArtist).To(HaveValue(Equal("A feat. B")))
 	})
 
 	It("sends zero numbers as null", func() {
-		t := toTrack(model.MediaFile{ID: "t1", TrackNumber: 0, DiscNumber: 0, Year: 0, BitRate: 0}, includeSet{})
+		t := toTrack(model.MediaFile{ID: "t1", TrackNumber: 0, DiscNumber: 0, Year: 0, BitRate: 0}, includeSet{}, nil)
 		Expect(t.TrackNumber).To(BeNil())
 		Expect(t.DiscNumber).To(BeNil())
 		Expect(t.Year).To(BeNil())
@@ -58,7 +58,7 @@ var _ = Describe("toTrack", func() {
 
 	DescribeTable("maps the stored explicit status",
 		func(stored string, expected *TrackExplicitStatus) {
-			Expect(toTrack(model.MediaFile{ExplicitStatus: stored}, includeSet{}).ExplicitStatus).To(Equal(expected))
+			Expect(toTrack(model.MediaFile{ExplicitStatus: stored}, includeSet{}, nil).ExplicitStatus).To(Equal(expected))
 		},
 		Entry("explicit", "e", new(TrackExplicitStatusExplicit)),
 		Entry("clean", "c", new(TrackExplicitStatusClean)),
@@ -67,7 +67,7 @@ var _ = Describe("toTrack", func() {
 
 	It("sends no extras unless asked", func() {
 		mf := model.MediaFile{ID: "t1", Path: "a/b.mp3", Tags: model.Tags{"mood": {"happy"}}}
-		t := toTrack(mf, includeSet{})
+		t := toTrack(mf, includeSet{}, nil)
 		Expect(t.Tags).To(BeNil())
 		Expect(t.Path).To(BeNil())
 		Expect(t.Participants).To(BeNil())
@@ -80,7 +80,19 @@ var _ = Describe("toTrack", func() {
 			model.RoleArtist:   {unknown},
 			model.RoleComposer: {{ID: "c", Name: "C"}},
 		}}
-		t := toTrack(mf, includeSet{extras: map[string]bool{"participants": true}})
+		t := toTrack(mf, includeSet{extras: map[string]bool{"participants": true}}, nil)
 		Expect(*t.Participants).To(Equal(map[string][]TrackParticipant{"composer": {{Id: "c", Name: "C"}}}))
+	})
+
+	It("maps only this track's participants to their MusicBrainz ids", func() {
+		mf := model.MediaFile{Participants: model.Participants{
+			model.RoleArtist:   {{ID: "a", Name: "A"}, {ID: "b", Name: "B"}},
+			model.RoleComposer: {{ID: "a", Name: "A"}},
+		}}
+		mbids := map[string]string{"a": "mb-a", "other": "mb-other"}
+		t := toTrack(mf, includeSet{extras: map[string]bool{"musicBrainz": true}}, mbids)
+		Expect(t.MusicBrainz.ArtistIds).To(Equal(map[string]string{"a": "mb-a"}))
+		// A nil map would encode as null, which the spec forbids.
+		Expect(toTrack(model.MediaFile{}, includeSet{extras: map[string]bool{"musicBrainz": true}}, nil).MusicBrainz.ArtistIds).ToNot(BeNil())
 	})
 })

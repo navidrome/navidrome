@@ -973,8 +973,7 @@ components:
         - releaseTrackId
         - albumId
         - releaseGroupId
-        - artistId
-        - albumArtistId
+        - artistIds
       properties:
         recordingId:
           type: string
@@ -992,14 +991,12 @@ components:
           type: string
           nullable: true
           description: MusicBrainz release group id.
-        artistId:
-          type: string
-          nullable: true
-          description: MusicBrainz artist id of the first track artist.
-        albumArtistId:
-          type: string
-          nullable: true
-          description: MusicBrainz artist id of the first album artist.
+        artistIds:
+          type: object
+          additionalProperties:
+            type: string
+          description: >-
+            MusicBrainz artist id of each of the track's artists, album artists and other participants that has one, keyed by its `id` in `artists`, `albumArtists` and `participants`.
     TrackAudio:
       type: object
       description: Properties of the audio stream in the file. Each is null when unknown.

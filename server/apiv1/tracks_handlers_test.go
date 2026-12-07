@@ -84,10 +84,19 @@ var _ = Describe("GET /tracks/{id}", func() {
 	})
 
 	It("adds the replayGain, musicBrainz, audio and dates extras, with null for values the file lacks", func() {
+		for _, a := range []model.Artist{{ID: "ar1", Name: "Artist One", MbzArtistID: "mb-1"}, {ID: "ar2", Name: "No Mbid"}, {ID: "ar3", Name: "Composer", MbzArtistID: "mb-3"}} {
+			Expect(realDS.Artist().Put(ctx, &a)).To(Succeed())
+			Expect(realDS.Library().AddArtist(ctx, model.DefaultLibraryID, a.ID)).To(Succeed())
+		}
 		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{
 			ID: "t4", Title: "Detailed",
 			RGTrackGain: new(-6.5), RGAlbumPeak: new(0.9),
-			MbzRecordingID: "rec-1", MbzAlbumArtistID: "aa-1",
+			MbzRecordingID: "rec-1",
+			Participants: model.Participants{
+				model.RoleArtist:      {{ID: "ar1", Name: "Artist One"}},
+				model.RoleAlbumArtist: {{ID: "ar2", Name: "No Mbid"}},
+				model.RoleComposer:    {{ID: "ar3", Name: "Composer"}},
+			},
 			Codec: "flac", SampleRate: 44100, BitDepth: new(0),
 			Date: "2001-02", ReleaseDate: "2003",
 		})
@@ -99,7 +108,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 		}))
 		Expect(b).To(HaveKeyWithValue("musicBrainz", map[string]any{
 			"recordingId": "rec-1", "releaseTrackId": nil, "albumId": nil,
-			"releaseGroupId": nil, "artistId": nil, "albumArtistId": "aa-1",
+			"releaseGroupId": nil, "artistIds": map[string]any{"ar1": "mb-1", "ar3": "mb-3"},
 		}))
 		Expect(b).To(HaveKeyWithValue("audio", map[string]any{
 			"codec": "flac", "sampleRate": 44100.0, "bitDepth": nil, "channels": nil,

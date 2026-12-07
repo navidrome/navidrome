@@ -73,7 +73,7 @@ func principalFrom(ctx context.Context) (*apiauth.Principal, error) {
 }
 
 // toTrack hides the scanner's [Unknown Album] and [Unknown Artist] placeholders: API v1 sends null or [] instead.
-func toTrack(mf model.MediaFile, inc includeSet) Track {
+func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string) Track {
 	t := Track{
 		Id:                 mf.ID,
 		Title:              mf.Title,
@@ -116,8 +116,14 @@ func toTrack(mf model.MediaFile, inc includeSet) Track {
 			ReleaseTrackId: nullable(mf.MbzReleaseTrackID),
 			AlbumId:        nullable(mf.MbzAlbumID),
 			ReleaseGroupId: nullable(mf.MbzReleaseGroupID),
-			ArtistId:       nullable(mf.MbzArtistID),
-			AlbumArtistId:  nullable(mf.MbzAlbumArtistID),
+			ArtistIds:      map[string]string{},
+		}
+		for _, list := range mf.Participants {
+			for _, p := range list {
+				if id, ok := mbzArtistIDs[p.ID]; ok {
+					t.MusicBrainz.ArtistIds[p.ID] = id
+				}
+			}
 		}
 	}
 	if inc.extras["audio"] {
