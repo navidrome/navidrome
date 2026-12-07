@@ -46,7 +46,8 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	if sortFields[0].Field == "random" {
 		seed = cmp.Or(gg.V(req.Params.Seed), strconv.FormatUint(random.Uint64(), 36))
 	}
-	filters := sqlb.Eq{"media_file.missing": false}
+	// The unary + stops SQLite from picking the (missing, library_id, ...) index, which can't return the sort order.
+	filters := sqlb.Eq{"+media_file.missing": false}
 	if req.Params.Ids != nil {
 		filters["media_file.id"] = *req.Params.Ids
 	}

@@ -239,10 +239,10 @@ var _ = Describe("MediaRepository", func() {
 			})
 		})
 
-		It("orders by criteria fields with an id tie-breaker", func() {
+		It("orders by criteria fields with a rowid tie-breaker", func() {
 			res, err := mr.GetAll(ctx, model.QueryOptions{SortFields: []criteria.SortField{{Field: "title"}}, Filters: sqlb.Eq{"media_file.title": "Same"}})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(ids(res)).To(Equal([]string{"s1", "s2", "s3"}))
+			Expect(ids(res)).To(Equal([]string{"s3", "s1", "s2"}))
 		})
 
 		randomPage := func(seed string, off int) model.QueryOptions {

@@ -208,22 +208,22 @@ var _ = Describe("GET /tracks", func() {
 		persistencetest.PutMediaFiles(ctx, realDS, mfs...)
 	})
 
-	It("pages with total and an id tie-breaker", func() {
+	It("pages with total, breaking ties in insertion order", func() {
 		first := list("sort=title&limit=2")
 		Expect(first.Total).To(Equal(25))
 		Expect(first.Offset).To(Equal(0))
 		Expect(first.Limit).To(Equal(2))
-		Expect(trackIDs(first.Items)).To(Equal([]string{"t05", "t12"}))
+		Expect(trackIDs(first.Items)).To(Equal([]string{"t20", "t12"}))
 		next := list("sort=title&limit=2&offset=2")
 		Expect(next.Total).To(Equal(25))
-		Expect(trackIDs(next.Items)).To(Equal([]string{"t20", "t01"}))
+		Expect(trackIDs(next.Items)).To(Equal([]string{"t05", "t01"}))
 	})
 
 	It("defaults to title order and a page of 100", func() {
 		tl := list("")
 		Expect(tl.Limit).To(Equal(100))
 		Expect(tl.Items).To(HaveLen(25))
-		Expect(trackIDs(tl.Items)[:4]).To(Equal([]string{"t05", "t12", "t20", "t01"}))
+		Expect(trackIDs(tl.Items)[:4]).To(Equal([]string{"t20", "t12", "t05", "t01"}))
 	})
 
 	It("returns a seed for random and the same order when it is sent back", func() {
@@ -348,7 +348,7 @@ var _ = Describe("GET /tracks", func() {
 		items := bodyMap(w)["items"].([]any)
 		Expect(items).To(HaveLen(4))
 		Expect(items).To(HaveEach(HaveKey("tags")))
-		Expect(items[0]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{}}))       // t05
-		Expect(items[2]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"calm"}})) // t20
+		Expect(items[0]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"calm"}})) // t20
+		Expect(items[2]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{}}))       // t05
 	})
 })

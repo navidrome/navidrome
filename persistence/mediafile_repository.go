@@ -231,8 +231,8 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 	return mfs, nil
 }
 
-// orderBySortFields ends with id so every order is total. A seeded random uses SEEDHASH, which
-// unlike criteria's random() gives the same order on every page.
+// orderBySortFields ends with rowid so every order is total: every index ends with rowid, so ties need no
+// second sort. A seeded random uses SEEDHASH, which unlike criteria's random() gives the same order on every page.
 func orderBySortFields(sq SelectBuilder, opts model.QueryOptions) SelectBuilder {
 	fields := opts.SortFields
 	if len(fields) == 1 && fields[0].Field == "random" {
@@ -240,7 +240,7 @@ func orderBySortFields(sq SelectBuilder, opts model.QueryOptions) SelectBuilder 
 	} else if order := criteriaOrderBy(fields); order != "" {
 		sq = sq.OrderBy(order)
 	}
-	return sq.OrderBy("media_file.id asc")
+	return sq.OrderBy("media_file.rowid asc")
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {
