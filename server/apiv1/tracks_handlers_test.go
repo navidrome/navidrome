@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"time"
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
@@ -268,6 +269,55 @@ var _ = Describe("GET /tracks", func() {
 	It("rejects an invalid seed", func() {
 		expectInvalid("sort=random&seed=a%20b", "seed")
 	})
+
+	// Ranks 0..2 go to s2, s3, s1: an order unlike id and insertion (s1, s2, s3) and title (s3, s1, s2),
+	// and every other column ties, so a key that maps to the wrong column or to none fails.
+	DescribeTable("sorts by each sortable key",
+		func(key string, set func(mf *model.MediaFile, rank int)) {
+			titles := map[string]string{"s1": "b", "s2": "c", "s3": "a"}
+			ranks := map[string]int{"s2": 0, "s3": 1, "s1": 2}
+			stamp := time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC)
+			for _, id := range []string{"s1", "s2", "s3"} {
+				mf := model.MediaFile{ID: id, Title: titles[id], OrderTitle: titles[id], CreatedAt: stamp, UpdatedAt: stamp}
+				set(&mf, ranks[id])
+				persistencetest.PutMediaFiles(ctx, realDS, mf)
+			}
+			Expect(trackIDs(list("ids=s1,s2,s3&sort=" + key).Items)).To(Equal([]string{"s2", "s3", "s1"}))
+			Expect(trackIDs(list("ids=s1,s2,s3&sort=-" + key).Items)).To(Equal([]string{"s1", "s3", "s2"}))
+		},
+		Entry("title", "title", func(mf *model.MediaFile, r int) {
+			mf.Title = []string{"x", "y", "z"}[r]
+			mf.OrderTitle = mf.Title
+		}),
+		Entry("album.name", "album.name", func(mf *model.MediaFile, r int) {
+			mf.Album = []string{"x", "y", "z"}[r]
+			mf.OrderAlbumName = mf.Album
+		}),
+		Entry("displayArtist", "displayArtist", func(mf *model.MediaFile, r int) {
+			mf.Artist = []string{"x", "y", "z"}[r]
+			mf.OrderArtistName = mf.Artist
+		}),
+		Entry("displayAlbumArtist", "displayAlbumArtist", func(mf *model.MediaFile, r int) {
+			mf.AlbumArtist = []string{"x", "y", "z"}[r]
+			mf.OrderAlbumArtistName = mf.AlbumArtist
+		}),
+		Entry("trackNumber", "trackNumber", func(mf *model.MediaFile, r int) { mf.TrackNumber = r + 1 }),
+		Entry("discNumber", "discNumber", func(mf *model.MediaFile, r int) { mf.DiscNumber = r + 1 }),
+		Entry("year", "year", func(mf *model.MediaFile, r int) { mf.Year = 2000 + r }),
+		Entry("duration", "duration", func(mf *model.MediaFile, r int) { mf.Duration = float32(100 + r) }),
+		Entry("bitRate", "bitRate", func(mf *model.MediaFile, r int) { mf.BitRate = 128 + r }),
+		Entry("size", "size", func(mf *model.MediaFile, r int) { mf.Size = int64(1000 + r) }),
+		Entry("format", "format", func(mf *model.MediaFile, r int) { mf.Suffix = []string{"aac", "flac", "mp3"}[r] }),
+		Entry("addedAt", "addedAt", func(mf *model.MediaFile, r int) {
+			mf.CreatedAt = time.Date(2020, 1, 1+r, 0, 0, 0, 0, time.UTC)
+		}),
+		Entry("updatedAt", "updatedAt", func(mf *model.MediaFile, r int) {
+			mf.UpdatedAt = time.Date(2020, 1, 1+r, 0, 0, 0, 0, time.UTC)
+		}),
+		Entry("tags.mood", "tags.mood", func(mf *model.MediaFile, r int) {
+			mf.Tags = model.Tags{"mood": {[]string{"x", "y", "z"}[r]}}
+		}),
+	)
 
 	DescribeTable("rejects a bad sort with a 400 on field sort",
 		func(sort string) { expectInvalid("sort="+sort, "sort") },
