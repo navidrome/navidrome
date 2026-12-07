@@ -64,6 +64,32 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(b).ToNot(HaveKey("audio"))
 	})
 
+	It("adds the replayGain, musicBrainz, audio and dates extras, with null for values the file lacks", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{
+			ID: "t4", Title: "Detailed",
+			RGTrackGain: new(-6.5), RGAlbumPeak: new(0.9),
+			MbzRecordingID: "rec-1", MbzAlbumArtistID: "aa-1",
+			Codec: "flac", SampleRate: 44100, BitDepth: new(0),
+			Date: "2001-02", ReleaseDate: "2003",
+		})
+		w := api.call(http.MethodGet, "/api/v1/tracks/t4?include=replayGain,musicBrainz,audio,dates", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		b := bodyMap(w)
+		Expect(b).To(HaveKeyWithValue("replayGain", map[string]any{
+			"trackGain": -6.5, "trackPeak": nil, "albumGain": nil, "albumPeak": 0.9,
+		}))
+		Expect(b).To(HaveKeyWithValue("musicBrainz", map[string]any{
+			"recordingId": "rec-1", "releaseTrackId": nil, "albumId": nil,
+			"releaseGroupId": nil, "artistId": nil, "albumArtistId": "aa-1",
+		}))
+		Expect(b).To(HaveKeyWithValue("audio", map[string]any{
+			"codec": "flac", "sampleRate": 44100.0, "bitDepth": nil, "channels": nil,
+		}))
+		Expect(b).To(HaveKeyWithValue("dates", map[string]any{
+			"date": "2001-02", "originalDate": nil, "releaseDate": "2003",
+		}))
+	})
+
 	It("returns the whole tag map when tags and tags.mood are both asked", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=tags,tags.mood", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
