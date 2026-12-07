@@ -684,7 +684,7 @@ var _ = Describe("Artwork hydration", func() {
 	})
 
 	Describe("chunkOptions", func() {
-		It("carries Sort, Order, Seed and the caller's filters, but never Max/Offset", func() {
+		It("carries Sort, Order and Seed, but never the filters, Max or Offset the id pre-pass applied", func() {
 			base := model.QueryOptions{Sort: "name", Order: "desc", Seed: "s", Max: 10, Offset: 20,
 				Filters: sqlb.Eq{"missing": false}}
 
@@ -695,7 +695,7 @@ var _ = Describe("Artwork hydration", func() {
 			Expect(got.Sort).To(Equal("name"))
 			Expect(got.Order).To(Equal("desc"))
 			Expect(got.Seed).To(Equal("s"))
-			Expect(got.Filters).To(Equal(base.Filters))
+			Expect(got.Filters).To(BeNil())
 		})
 	})
 

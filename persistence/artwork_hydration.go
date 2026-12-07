@@ -50,14 +50,14 @@ func streamByIDs[S ~[]T, T any](ids []string, fetch func(chunk []string) (S, err
 	}
 }
 
-// chunkOptions returns options for fetching a chunk of ids: without Max/Offset (the id pre-pass
-// already consumed them), but with the Sort and the random Seed the pre-pass settled on.
+// chunkOptions returns options for fetching a chunk of ids: without Filters, Max or Offset (the id
+// pre-pass already applied them), but with the Sort and the random Seed the pre-pass settled on.
 func chunkOptions(options []model.QueryOptions) model.QueryOptions {
 	if len(options) == 0 {
 		return model.QueryOptions{}
 	}
 	opts := options[0]
-	opts.Max, opts.Offset = 0, 0
+	opts.Filters, opts.Max, opts.Offset = nil, 0, 0
 	return opts
 }
 
