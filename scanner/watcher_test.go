@@ -314,6 +314,15 @@ var _ = Describe("Watcher", func() {
 			eventChan <- path
 		}
 
+		// Events are processed in order, so the sentinel arrives first only if every earlier event was dropped.
+		nextNotifiedFolder := func(sentinel string) string {
+			GinkgoHelper()
+			sendEvent(sentinel)
+			var n scanNotification
+			Eventually(w.watcherNotify).Should(Receive(&n))
+			return n.FolderPath
+		}
+
 		// Helper to start the real event processing loop
 		startEventProcessing := func() {
 			go func() {
@@ -340,14 +349,9 @@ var _ = Describe("Watcher", func() {
 			It("should NOT send scan notification when deleted folder matches .ndignore", func() {
 				startEventProcessing()
 
-				// Simulate deletion event for rock/_TEMP
 				sendEvent("rock/_TEMP")
 
-				// Wait a bit to ensure event is processed
-				time.Sleep(50 * time.Millisecond)
-
-				// No notification should have been sent
-				Consistently(eventChan, 100*time.Millisecond).Should(BeEmpty())
+				Expect(nextNotifiedFolder("rock/valid_album")).To(Equal("rock/valid_album"))
 			})
 
 			It("should send scan notification for valid folder deletion", func() {
@@ -378,21 +382,14 @@ var _ = Describe("Watcher", func() {
 			})
 
 			It("should NOT send notification when nested ignored folder is deleted", func() {
-				tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 				startEventProcessing()
 
-				// Simulate deletion of music/rock/artist/temp (matches **/temp)
 				sendEvent("music/rock/artist/temp")
 
-				// Wait to ensure event is processed
-				time.Sleep(50 * time.Millisecond)
-
-				// No notification should be sent
-				Expect(w.watcherNotify).To(BeEmpty(), "Expected no scan notification for nested ignored folder")
+				Expect(nextNotifiedFolder("music/rock")).To(Equal("music/rock"))
 			})
 
 			It("should send notification for non-ignored nested folder", func() {
-				tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 				startEventProcessing()
 
 				// Simulate change in music/rock/artist (doesn't match any pattern)
@@ -412,22 +409,17 @@ var _ = Describe("Watcher", func() {
 					FS: fstest.MapFS{
 						"rock":           &fstest.MapFile{Mode: fs.ModeDir},
 						"rock/.ndignore": &fstest.MapFile{Data: []byte("_TEMP\n")},
+						"jazz":           &fstest.MapFile{Mode: fs.ModeDir},
 					},
 				}
 			})
 
 			It("should NOT send notification for file changes in ignored folders", func() {
-				tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 				startEventProcessing()
 
-				// Simulate file change in rock/_TEMP/file.mp3
 				sendEvent("rock/_TEMP/file.mp3")
 
-				// Wait to ensure event is processed
-				time.Sleep(50 * time.Millisecond)
-
-				// No notification should be sent
-				Expect(w.watcherNotify).To(BeEmpty(), "Expected no scan notification for file in ignored folder")
+				Expect(nextNotifiedFolder("jazz")).To(Equal("jazz"))
 			})
 		})
 
@@ -514,13 +506,11 @@ var _ = Describe("resolveFolderPath", func() {
 	})
 
 	It("walks up to parent directory when given a file path", func() {
-		tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 		result := resolveFolderPath(mockFS, "artist1/album1/track1.mp3")
 		Expect(result).To(Equal("artist1/album1"))
 	})
 
 	It("walks up multiple levels if needed", func() {
-		tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 		result := resolveFolderPath(mockFS, "artist1/album1/nonexistent/file.mp3")
 		Expect(result).To(Equal("artist1/album1"))
 	})
@@ -541,7 +531,6 @@ var _ = Describe("resolveFolderPath", func() {
 	})
 
 	It("handles nested file paths correctly", func() {
-		tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 		result := resolveFolderPath(mockFS, "artist1/album2/song.flac")
 		Expect(result).To(Equal("artist1/album2"))
 	})
