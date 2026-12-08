@@ -74,7 +74,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 		b := trackItem(w)
 		Expect(b).To(HaveKeyWithValue("id", "t1"))
 		Expect(b).To(HaveKeyWithValue("title", "Song One"))
-		Expect(b).To(HaveKeyWithValue("album", BeNil()))
+		Expect(b).To(HaveKeyWithValue("release", BeNil()))
 		Expect(b).To(HaveKeyWithValue("artists", []any{map[string]any{"id": "ar1", "name": "Artist One"}}))
 		for _, extra := range []string{"tags", "participants", "file", "library", "genres", "displayAlbumArtist", "explicitStatus"} {
 			Expect(b).ToNot(HaveKey(extra))
@@ -318,7 +318,7 @@ var _ = Describe("GET /tracks", func() {
 			mf.Title = []string{"x", "y", "z"}[r]
 			mf.OrderTitle = mf.Title
 		}),
-		Entry("album.name", "album.name", func(mf *model.MediaFile, r int) {
+		Entry("release.name", "release.name", func(mf *model.MediaFile, r int) {
 			mf.Album = []string{"x", "y", "z"}[r]
 			mf.OrderAlbumName = mf.Album
 		}),

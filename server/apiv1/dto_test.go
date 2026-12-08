@@ -28,7 +28,7 @@ var _ = Describe("toTrack", func() {
 			},
 		}
 		t := toTrack(mf, includeSet{"albumArtists": nil, "displayAlbumArtist": nil}, nil)
-		Expect(t.Album).To(BeNil())
+		Expect(t.Release).To(BeNil())
 		Expect(t.Artists).To(BeEmpty())
 		Expect(*t.AlbumArtists).To(BeEmpty())
 		Expect(t.DisplayArtist).To(BeNil())
@@ -43,7 +43,7 @@ var _ = Describe("toTrack", func() {
 			}},
 		}
 		t := toTrack(mf, includeSet{}, nil)
-		Expect(t.Album).To(Equal(&EntityRef{Id: "al1", Name: "Album"}))
+		Expect(t.Release).To(Equal(&EntityRef{Id: "al1", Name: "Album"}))
 		Expect(t.Artists).To(Equal([]EntityRef{{Id: "a", Name: "A"}, {Id: "b", Name: "B"}}))
 		Expect(t.DisplayArtist).To(HaveValue(Equal("A feat. B")))
 	})

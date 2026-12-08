@@ -1090,7 +1090,7 @@
         "required": [
           "id",
           "title",
-          "album",
+          "release",
           "displayArtist",
           "artists",
           "trackNumber",
@@ -1110,8 +1110,8 @@
             "x-sortable": true,
             "description": "Track title. Falls back to the file name when the file has no title tag."
           },
-          "album": {
-            "description": "The album the track belongs to. Null when the file has no album tag.",
+          "release": {
+            "description": "The release (album) the track belongs to. Null when the file has no album tag.",
             "nullable": true,
             "x-sortable": [
               "name"
@@ -1158,7 +1158,7 @@
             "type": "integer",
             "nullable": true,
             "x-sortable": true,
-            "description": "Disc number within the album. Null when the file has none."
+            "description": "Disc number within the release. Null when the file has none."
           },
           "discSubtitle": {
             "type": "string",
@@ -1618,7 +1618,7 @@
       "sort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,\n`file.suffix`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps),\nfor example `sort=tags.mood,-year`. A key does not need to be in `include`.\n`title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and\naccents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and\n`displayAlbumArtist` by album, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,\n`file.suffix`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps),\nfor example `sort=tags.mood,-year`. A key does not need to be in `include`.\n`title`, `release.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayAlbumArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",

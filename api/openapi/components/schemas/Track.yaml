@@ -7,7 +7,7 @@ description: |
 required:
   - id
   - title
-  - album
+  - release
   - displayArtist
   - artists
   - trackNumber
@@ -24,8 +24,8 @@ properties:
     type: string
     x-sortable: true
     description: Track title. Falls back to the file name when the file has no title tag.
-  album:
-    description: The album the track belongs to. Null when the file has no album tag.
+  release:
+    description: The release (album) the track belongs to. Null when the file has no album tag.
     nullable: true
     x-sortable: [name]
     allOf:
@@ -59,7 +59,7 @@ properties:
     type: integer
     nullable: true
     x-sortable: true
-    description: Disc number within the album. Null when the file has none.
+    description: Disc number within the release. Null when the file has none.
   discSubtitle:
     type: string
     nullable: true

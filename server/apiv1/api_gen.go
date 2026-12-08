@@ -320,9 +320,6 @@ type Track struct {
 	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
 	AddedAt time.Time `json:"addedAt"`
 
-	// Album The album the track belongs to. Null when the file has no album tag.
-	Album *EntityRef `json:"album"`
-
 	// AlbumArtists Album artists, in tag order. Empty when the track has no album artist.
 	AlbumArtists *[]EntityRef `json:"albumArtists,omitempty"`
 
@@ -338,7 +335,7 @@ type Track struct {
 	// Dates Dates from the file's tags.
 	Dates *TrackDates `json:"dates,omitempty"`
 
-	// DiscNumber Disc number within the album. Null when the file has none.
+	// DiscNumber Disc number within the release. Null when the file has none.
 	DiscNumber *int `json:"discNumber"`
 
 	// DiscSubtitle Subtitle of the track's disc. Null when the file has none.
@@ -375,6 +372,9 @@ type Track struct {
 	// `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
 	// have, for example `include=participants.composer`.
 	Participants *map[string][]TrackParticipant `json:"participants,omitempty"`
+
+	// Release The release (album) the track belongs to. Null when the file has no album tag.
+	Release *EntityRef `json:"release"`
 
 	// ReplayGain ReplayGain values.
 	ReplayGain *TrackReplayGain `json:"replayGain,omitempty"`
@@ -592,14 +592,14 @@ type ListTracksParams struct {
 	// LimitParam Maximum number of items to return.
 	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `album.name`,
+	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
 	// `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,
 	// `file.suffix`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps),
 	// for example `sort=tags.mood,-year`. A key does not need to be in `include`.
-	// `title`, `album.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and
-	// accents (album and artist names also ignore leading articles); when the server prefers sort tags, by the sort
-	// tags. As the last key, `album.name` also orders each album by disc and track number, and `displayArtist` and
-	// `displayAlbumArtist` by album, disc and track number. The server adds a hidden final key, so every order is total
+	// `title`, `release.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and
+	// accents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort
+	// tags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and
+	// `displayAlbumArtist` by release, disc and track number. The server adds a hidden final key, so every order is total
 	// and stable. The default is `title`. `random` gives a
 	// random order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
 	Sort *Sort `form:"sort,omitempty" json:"sort,omitempty"`

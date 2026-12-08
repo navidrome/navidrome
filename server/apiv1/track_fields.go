@@ -122,7 +122,7 @@ func validTagName(name string) bool {
 // which sorts by the tag <name>.
 var trackSortFields = map[string]string{
 	"title":              "title",
-	"album.name":         "album",
+	"release.name":       "album",
 	"displayArtist":      "artist",
 	"displayAlbumArtist": "albumartist",
 	"trackNumber":        "tracknumber",

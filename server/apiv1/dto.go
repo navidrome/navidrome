@@ -88,7 +88,7 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 		UpdatedAt:     mf.UpdatedAt,
 	}
 	if mf.Album != consts.UnknownAlbum {
-		t.Album = &EntityRef{Id: mf.AlbumID, Name: mf.Album}
+		t.Release = &EntityRef{Id: mf.AlbumID, Name: mf.Album}
 	}
 	if inc.has("displayAlbumArtist") {
 		t.DisplayAlbumArtist = new(knownArtist(mf.AlbumArtist))
