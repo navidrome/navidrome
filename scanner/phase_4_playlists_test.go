@@ -6,12 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
+	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
@@ -183,6 +186,193 @@ var _ = Describe("phasePlaylists", func() {
 		})
 	})
 
+	Describe("purgeMissingPlaylists", func() {
+		var (
+			lib       model.Library
+			folderDir string
+			adminCtx  context.Context
+		)
+
+		putFolder := func(missing bool) {
+			GinkgoHelper()
+			f := model.NewFolder(lib, "playlists")
+			Expect(ds.Folder().Put(ctx, f)).To(Succeed())
+			if missing {
+				Expect(ds.Folder().MarkMissing(ctx, true, f.ID)).To(Succeed())
+			}
+		}
+		putPlaylist := func(p model.Playlist) {
+			GinkgoHelper()
+			p.OwnerID = "123"
+			Expect(ds.Playlist().Put(adminCtx, &p)).To(Succeed())
+		}
+		remaining := func() []string {
+			GinkgoHelper()
+			all, err := ds.Playlist().GetAll(adminCtx)
+			Expect(err).ToNot(HaveOccurred())
+			names := make([]string, len(all))
+			for i, p := range all {
+				names[i] = p.Name
+			}
+			return names
+		}
+
+		BeforeEach(func() {
+			conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = consts.PurgeMissingAlways })
+			lib = model.Library{ID: model.DefaultLibraryID, Path: GinkgoT().TempDir(), LastScanAt: time.Now().Add(-time.Hour)}
+			state.libraries = model.Libraries{lib}
+			folderDir = filepath.Join(lib.Path, "playlists")
+			Expect(os.MkdirAll(folderDir, 0755)).To(Succeed())
+			adminCtx = request.WithUser(ctx, model.User{ID: "123", IsAdmin: true})
+		})
+
+		It("removes synced playlists whose file is gone, smart playlists included", func() {
+			putFolder(false)
+			kept := filepath.Join(folderDir, "kept.m3u")
+			Expect(os.WriteFile(kept, []byte{}, 0600)).To(Succeed())
+			putPlaylist(model.Playlist{Name: "kept", Path: kept, Sync: true})
+			putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+			putPlaylist(model.Playlist{Name: "smart", Path: filepath.Join(folderDir, "smart.nsp"), Sync: true,
+				Rules: &criteria.Criteria{Expression: criteria.All{criteria.Is{"loved": true}}}})
+			putPlaylist(model.Playlist{Name: "manual"})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("kept", "manual"))
+			Expect(state.changesDetected.Load()).To(BeTrue())
+		})
+
+		It("removes the uploaded cover of a removed playlist", func() {
+			dataDir := GinkgoT().TempDir()
+			conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(dataDir) })
+			putFolder(false)
+			cover := filepath.Join(dataDir, consts.ArtworkFolder, consts.EntityPlaylist, "gone.jpg")
+			Expect(os.MkdirAll(filepath.Dir(cover), 0755)).To(Succeed())
+			Expect(os.WriteFile(cover, []byte("jpg"), 0600)).To(Succeed())
+			putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true, UploadedImage: "gone.jpg"})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(BeEmpty())
+			Expect(cover).ToNot(BeAnExistingFile())
+		})
+
+		It("finds the folder when the library path is not clean", func() {
+			lib.Path += string(filepath.Separator) + "."
+			state.libraries = model.Libraries{lib}
+			putFolder(false)
+			putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(BeEmpty())
+		})
+
+		It("keeps playlists with sync turned off", func() {
+			putFolder(false)
+			putPlaylist(model.Playlist{Name: "taken over", Path: filepath.Join(folderDir, "gone.m3u"), Sync: false})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("taken over"))
+		})
+
+		It("keeps playlists in a folder marked missing, such as an unmounted share", func() {
+			putFolder(true)
+			Expect(os.RemoveAll(folderDir)).To(Succeed())
+			putPlaylist(model.Playlist{Name: "on share", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("on share"))
+		})
+
+		It("keeps playlists of a library that could not be scanned in this run", func() {
+			putFolder(false)
+			Expect(os.RemoveAll(lib.Path)).To(Succeed())
+			state.markFailed(lib.ID)
+			putPlaylist(model.Playlist{Name: "offline", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("offline"))
+		})
+
+		It("keeps playlists whose folder was not scanned in this run", func() {
+			putFolder(false)
+			lib.LastScanAt = time.Now().Add(time.Hour)
+			state.libraries = model.Libraries{lib}
+			putPlaylist(model.Playlist{Name: "untouched", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("untouched"))
+		})
+
+		DescribeTable("in a selective scan, removes only playlists under a target",
+			func(target string, expected []string) {
+				state.targets = map[int][]string{lib.ID: {target}}
+				putFolder(false)
+				putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+				Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+				Expect(remaining()).To(ConsistOf(expected))
+			},
+			Entry("the library root", ".", []string{}),
+			Entry("the playlist's folder", "playlists", []string{}),
+			Entry("another folder", "other", []string{"gone"}),
+			Entry("a folder whose name is a prefix of the playlist's folder", "play", []string{"gone"}),
+		)
+
+		It("keeps a playlist whose sync was turned off after the candidates were loaded", func() {
+			putFolder(false)
+			putPlaylist(model.Playlist{Name: "taken over", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+			all, err := ds.Playlist().GetAll(adminCtx)
+			Expect(err).ToNot(HaveOccurred())
+			taken := all[0]
+			var once sync.Once
+			withStub(persistencetest.Repos{Playlist: func(r model.PlaylistRepository) model.PlaylistRepository {
+				return &hookedPlaylistRepo{PlaylistRepository: r, afterGetAll: func() {
+					once.Do(func() {
+						taken.Sync = false
+						Expect(ds.Playlist().Put(adminCtx, &taken, "sync")).To(Succeed())
+					})
+				}}
+			}})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+			Expect(remaining()).To(ConsistOf("taken over"))
+		})
+
+		It("fails the phase when the synced playlists cannot be loaded, so the next scan retries", func() {
+			putFolder(false)
+			withStub(persistencetest.Repos{Playlist: func(r model.PlaylistRepository) model.PlaylistRepository {
+				return &failingPlaylistRepo{PlaylistRepository: r, err: errors.New("db is locked")}
+			}})
+
+			Expect(phase.produce(func(*model.Folder) {})).To(MatchError(ContainSubstring("db is locked")))
+		})
+
+		DescribeTable("follows Scanner.PurgeMissing",
+			func(purgeMissing string, fullScan bool, expected []string) {
+				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = purgeMissing })
+				state.fullScan = fullScan
+				putFolder(false)
+				putPlaylist(model.Playlist{Name: "gone", Path: filepath.Join(folderDir, "gone.m3u"), Sync: true})
+
+				Expect(phase.produce(func(*model.Folder) {})).To(Succeed())
+
+				Expect(remaining()).To(ConsistOf(expected))
+			},
+			Entry("never", consts.PurgeMissingNever, true, []string{"gone"}),
+			Entry("full, in a quick scan", consts.PurgeMissingFull, false, []string{"gone"}),
+			Entry("full, in a full scan", consts.PurgeMissingFull, true, []string{}),
+			Entry("always", consts.PurgeMissingAlways, false, []string{}),
+		)
+	})
+
 	Describe("processPlaylistsInFolder", func() {
 		It("processes playlists in a folder", func() {
 			libPath := GinkgoT().TempDir()
@@ -285,4 +475,24 @@ type failingPropertyRepo struct {
 
 func (r *failingPropertyRepo) Put(context.Context, string, string) error {
 	return r.err
+}
+
+type failingPlaylistRepo struct {
+	model.PlaylistRepository
+	err error
+}
+
+func (r *failingPlaylistRepo) GetAll(context.Context, ...model.QueryOptions) (model.Playlists, error) {
+	return nil, r.err
+}
+
+type hookedPlaylistRepo struct {
+	model.PlaylistRepository
+	afterGetAll func()
+}
+
+func (r *hookedPlaylistRepo) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Playlists, error) {
+	all, err := r.PlaylistRepository.GetAll(ctx, options...)
+	r.afterGetAll()
+	return all, err
 }

@@ -16,6 +16,7 @@ import (
 const artworkChunkSize = artworkBatchSize * 3
 
 // cursorByIDs streams what getAll returns, in chunks of the ids getIDs finds for the same options.
+// Chunks skip the caller's filters; a getAll whose filters also shape row values must re-apply them.
 func (r sqlRepository) cursorByIDs[S ~[]T, T any](ctx context.Context, options []model.QueryOptions,
 	getIDs func(context.Context, ...model.QueryOptions) ([]string, error),
 	getAll func(context.Context, ...model.QueryOptions) (S, error),
@@ -50,14 +51,14 @@ func streamByIDs[S ~[]T, T any](ids []string, fetch func(chunk []string) (S, err
 	}
 }
 
-// chunkOptions returns options for fetching a chunk of ids: without Max/Offset (the id pre-pass
-// already consumed them), but with the Sort and the random Seed the pre-pass settled on.
+// chunkOptions returns options for fetching a chunk of ids: without Filters, Max or Offset (the id
+// pre-pass already applied them), but with the Sort and the random Seed the pre-pass settled on.
 func chunkOptions(options []model.QueryOptions) model.QueryOptions {
 	if len(options) == 0 {
 		return model.QueryOptions{}
 	}
 	opts := options[0]
-	opts.Max, opts.Offset = 0, 0
+	opts.Filters, opts.Max, opts.Offset = nil, 0, 0
 	return opts
 }
 

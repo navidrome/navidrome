@@ -2,9 +2,10 @@ package persistence
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/deluan/rest"
@@ -989,6 +990,23 @@ var _ = Describe("MediaRepository", func() {
 			Expect(withTracks.Tracks[0].MediaFileID).To(Equal(next.ID))
 		})
 
+		DescribeTable("finds the rows to move by index",
+			func(table string) {
+				spy := &querySpy{DBTX: testDB()}
+				Expect(newSQLStore(spy).MediaFile().ReassignReferences(ctx, prev.ID, next.ID)).To(Succeed())
+
+				idx := slices.IndexFunc(spy.statements, func(s spiedStatement) bool {
+					return strings.HasPrefix(s.query, "UPDATE "+table+" ")
+				})
+				Expect(idx).ToNot(Equal(-1), "no UPDATE on %s", table)
+				plan, err := queryPlan(testDB(), spy.statements[idx].query, spy.statements[idx].args...)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(plan).To(HaveExactElements(MatchRegexp(`^SEARCH ` + table + ` USING (COVERING )?INDEX`)))
+			},
+			Entry("playlist tracks", "playlist_tracks"),
+			Entry("scrobbles", "scrobbles"),
+		)
+
 		It("moves scrobbles and buffered scrobbles onto the new id", func() {
 			scrobbles := newSQLStore(testDB()).Scrobble()
 			buffer := newSQLStore(testDB()).ScrobbleBuffer()
@@ -1157,7 +1175,7 @@ var _ = Describe("MediaRepository", func() {
 				_, err := newSQLStore(spy).MediaFile().FindByPaths(request.WithUser(ctx, adminUser), paths)
 				Expect(err).ToNot(HaveOccurred())
 
-				plan, err := queryPlan(testDB(), spy.query, spy.args...)
+				plan, err := queryPlan(testDB(), spy.last().query, spy.last().args...)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(plan).To(HaveExactElements(ContainSubstring("SEARCH media_file USING INDEX media_file_path_nocase")))
 			},
@@ -1424,14 +1442,3 @@ var _ = Describe("MediaRepository", func() {
 		})
 	})
 })
-
-type querySpy struct {
-	sqlb.DBTX
-	query string
-	args  []any
-}
-
-func (s *querySpy) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	s.query, s.args = query, args
-	return s.DBTX.QueryContext(ctx, query, args...)
-}

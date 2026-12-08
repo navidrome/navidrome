@@ -55,6 +55,41 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		Expect(got[0].ItemID).To(Equal("high"))
 	})
 
+	It("dequeues the given kinds by priority across kinds, up to the batch size", func() {
+		Expect(repo.Enqueue(ctx, item("al", "low", model.ArtworkPriorityBackfill))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("mf", "high", model.ArtworkPriorityBump))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("pl", "mid", model.ArtworkPriorityScan))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("ar", "other kind", model.ArtworkPriorityBump))).To(Succeed())
+
+		got, err := repo.DequeueBatch(ctx, 2, "al", "mf", "pl")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(got).To(HaveExactElements(HaveField("ItemID", "high"), HaveField("ItemID", "mid")))
+	})
+
+	It("dequeues each item once when a kind is repeated", func() {
+		Expect(repo.Enqueue(ctx, item("al", "album", model.ArtworkPriorityBump))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("mf", "track", model.ArtworkPriorityBackfill))).To(Succeed())
+
+		got, err := repo.DequeueBatch(ctx, 2, "al", "al", "mf")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(got).To(HaveExactElements(HaveField("ItemID", "album"), HaveField("ItemID", "track")))
+	})
+
+	DescribeTable("dequeues in index order, without sorting the queue",
+		func(kinds ...string) {
+			spy := &querySpy{DBTX: testDB()}
+			_, err := newSQLStore(spy).ArtworkQueue().DequeueBatch(ctx, 16, kinds...)
+			Expect(err).ToNot(HaveOccurred())
+
+			plan, err := queryPlan(testDB(), spy.last().query, spy.last().args...)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(plan).To(ContainElement(ContainSubstring("USING INDEX ix_artwork_queue_drain")))
+			Expect(plan).ToNot(ContainElement(ContainSubstring("TEMP B-TREE")))
+		},
+		Entry("one kind", "ar"),
+		Entry("several kinds", "al", "pl", "ra", "mf"),
+	)
+
 	It("Get returns a queued row, including one still backing off", func() {
 		Expect(repo.Enqueue(ctx, item("ar", "g1", model.ArtworkPriorityScan))).To(Succeed())
 		backOff("ar", "g1", time.Now().Add(time.Hour))

@@ -136,4 +136,23 @@ var _ = Describe("Watcher.Start", func() {
 		_, err = lsw.Start(ctx)
 		Expect(err).To(HaveOccurred())
 	})
+
+	It("watches a symlinked library and reports changes under the library path", func() {
+		local.RegisterExtractor("noop", func(fs fs.FS, path string) local.Extractor { return noopExtractor{} })
+		conf.Update(func(c *conf.Options) { c.Scanner.Extractor = "noop" })
+		tmp := GinkgoT().TempDir()
+		target := filepath.Join(tmp, "music")
+		Expect(os.Mkdir(target, 0755)).To(Succeed())
+		link := filepath.Join(tmp, "link")
+		Expect(os.Symlink(target, link)).To(Succeed())
+
+		ls, err := storage.For(link)
+		Expect(err).ToNot(HaveOccurred())
+		changes, err := ls.(storage.Watcher).Start(GinkgoT().Context())
+		Expect(err).ToNot(HaveOccurred())
+
+		subfolder := filepath.Join(link, "album")
+		Expect(os.Mkdir(subfolder, 0755)).To(Succeed())
+		Eventually(changes).WithTimeout(2 * time.Second).Should(Receive(Equal(subfolder)))
+	})
 })

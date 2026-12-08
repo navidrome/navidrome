@@ -892,7 +892,27 @@ var _ = Describe("Decider", func() {
 				Expect(decision.TargetChannels).To(Equal(2))
 			})
 
-			It("passes channels through unchanged for codecs with no hard limit", func() {
+			DescribeTable("clamps a 12-channel source to what the encoder accepts",
+				func(codec string, expected int) {
+					mf := withProbe(&model.MediaFile{ID: "1", Suffix: "wav", Codec: "pcm", BitRate: 9216, Channels: 12, SampleRate: 48000, BitDepth: new(16)})
+					ci := &ClientInfo{
+						MaxTranscodingAudioBitrate: 320,
+						TranscodingProfiles: []Profile{
+							{Container: codec, AudioCodec: codec, Protocol: ProtocolHTTP},
+						},
+					}
+					decision, err := svc.MakeDecision(ctx, mf, ci, TranscodeOptions{})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(decision.CanTranscode).To(BeTrue())
+					Expect(decision.SourceStream.Channels).To(Equal(12))
+					Expect(decision.TranscodeStream.Channels).To(Equal(expected))
+					Expect(decision.TargetChannels).To(Equal(expected))
+				},
+				Entry("flac to 8 (#6674)", "flac", 8),
+				Entry("aac to 6 (#6675)", "aac", 6),
+			)
+
+			It("passes channels through unchanged up to the codec limit", func() {
 				mf := withProbe(&model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 6, SampleRate: 44100, BitDepth: new(16)})
 				ci := &ClientInfo{
 					MaxTranscodingAudioBitrate: 320,
@@ -1067,17 +1087,17 @@ var _ = Describe("Decider", func() {
 				Expect(decision.TargetSampleRate).To(Equal(44100))
 			})
 
-			DescribeTable("keeps client sample rate limits within the rates LAME accepts",
-				func(comparison string, values []string, expectedRate int) {
-					mf := withProbe(&model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 800, Channels: 2, SampleRate: 32728, BitDepth: new(16)})
+			DescribeTable("keeps client sample rate limits within the rates the encoder accepts",
+				func(codec string, srcRate int, comparison string, values []string, expectedRate int) {
+					mf := withProbe(&model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 800, Channels: 2, SampleRate: srcRate, BitDepth: new(16)})
 					ci := &ClientInfo{
 						MaxTranscodingAudioBitrate: 192,
 						TranscodingProfiles: []Profile{
-							{Container: "mp3", AudioCodec: "mp3", Protocol: ProtocolHTTP},
+							{Container: codec, AudioCodec: codec, Protocol: ProtocolHTTP},
 						},
 						CodecProfiles: []CodecProfile{{
 							Type: CodecProfileTypeAudio,
-							Name: "mp3",
+							Name: codec,
 							Limitations: []Limitation{
 								{Name: LimitationAudioSamplerate, Comparison: comparison, Values: values},
 							},
@@ -1092,11 +1112,15 @@ var _ = Describe("Decider", func() {
 					Expect(decision.CanTranscode).To(BeTrue())
 					Expect(decision.TargetSampleRate).To(Equal(expectedRate))
 				},
-				Entry("Equals skips a value LAME rejects", ComparisonEquals, []string{"32000", "40000"}, 32000),
-				Entry("LessThanEqual moves a bound LAME rejects down", ComparisonLessThanEqual, []string{"40000"}, 32000),
-				Entry("Equals with only rejected values drops the profile", ComparisonEquals, []string{"40000"}, 0),
-				Entry("LessThanEqual below every LAME rate drops the profile", ComparisonLessThanEqual, []string{"7000"}, 0),
-				Entry("a supported bound is kept", ComparisonLessThanEqual, []string{"32000"}, 32000),
+				Entry("Equals skips a value LAME rejects", "mp3", 32728, ComparisonEquals, []string{"32000", "40000"}, 32000),
+				Entry("LessThanEqual moves a bound LAME rejects down", "mp3", 32728, ComparisonLessThanEqual, []string{"40000"}, 32000),
+				Entry("Equals with only rejected values drops the profile", "mp3", 32728, ComparisonEquals, []string{"40000"}, 0),
+				Entry("LessThanEqual below every LAME rate drops the profile", "mp3", 32728, ComparisonLessThanEqual, []string{"7000"}, 0),
+				Entry("a supported bound is kept", "mp3", 32728, ComparisonLessThanEqual, []string{"32000"}, 32000),
+				Entry("LessThanEqual moves a bound libopus rejects down", "opus", 44100, ComparisonLessThanEqual, []string{"44100"}, 24000),
+				Entry("Equals skips a value libopus rejects", "opus", 44100, ComparisonEquals, []string{"44100", "24000"}, 24000),
+				Entry("Equals with only values libopus rejects drops the profile", "opus", 44100, ComparisonEquals, []string{"44100"}, 0),
+				Entry("a bound libopus supports is kept", "opus", 44100, ComparisonLessThanEqual, []string{"48000"}, 48000),
 			)
 
 			It("drops the profile when a later limit lowers the rate below an earlier one", func() {

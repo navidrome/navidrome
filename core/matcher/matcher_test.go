@@ -3,6 +3,8 @@ package matcher_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
@@ -133,6 +135,70 @@ var _ = Describe("Matcher", func() {
 				result, err := m.MatchSongs(ctx, songs, 5)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(result).To(BeEmpty())
+			})
+		})
+
+		Context("memory use", func() {
+			// Agents like Deezer send many songs credited to one artist. Matching them must not
+			// cost memory per song for every track of that artist (#6660).
+			It("allocates about as much for many songs of one artist as for one song", func() {
+				artist := model.Artist{ID: "prolific", Name: "Prolific", OrderArtistName: "prolific"}
+				persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist)
+				tracks := make(model.MediaFiles, 300)
+				for i := range tracks {
+					tracks[i] = model.MediaFile{
+						ID: fmt.Sprintf("prolific-%d", i), Title: fmt.Sprintf("Library song %d", i),
+						Album: "Library album", Artist: artist.Name, Participants: artistParticipants(artist),
+					}
+				}
+				persistencetest.PutMediaFiles(ctx, ds, tracks...)
+
+				allocated := func(n int) uint64 {
+					songs := make([]agents.Song, n)
+					for i := range songs {
+						songs[i] = agents.Song{Name: fmt.Sprintf("Unknown hit %d", i), Album: "Other album",
+							Artists: []agents.Artist{{Name: artist.Name}}}
+					}
+					var before, after runtime.MemStats
+					runtime.GC()
+					runtime.ReadMemStats(&before)
+					_, err := m.MatchSongs(ctx, songs, n)
+					runtime.ReadMemStats(&after)
+					Expect(err).ToNot(HaveOccurred())
+					return after.TotalAlloc - before.TotalAlloc
+				}
+
+				one := allocated(1)
+				Expect(allocated(75)).To(BeNumerically("<", 2*one))
+			})
+
+			// Streaming must still find a match in a later chunk and give ties to the first track fetched.
+			It("matches across chunks of a prolific artist's tracks", func() {
+				conf.Update(func(c *conf.Options) { c.Matcher.FuzzyThreshold = 100 })
+				artist := model.Artist{ID: "prolific", Name: "Prolific", OrderArtistName: "prolific"}
+				persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist)
+				// More tracks than two of the cursor's chunks, sorted by year: the first tie
+				// candidate comes first, the late song and the second tie candidate come last.
+				tracks := make(model.MediaFiles, 1250)
+				for i := range tracks {
+					tracks[i] = model.MediaFile{ID: fmt.Sprintf("filler-%d", i), Title: fmt.Sprintf("Filler %d", i),
+						Year: 2000, Artist: artist.Name, Participants: artistParticipants(artist)}
+				}
+				tracks[0] = model.MediaFile{ID: "tie-first", Title: "Tied Song", Year: 1990,
+					Artist: artist.Name, Participants: artistParticipants(artist)}
+				tracks[1] = model.MediaFile{ID: "tie-last", Title: "Tied Song", Year: 2020,
+					Artist: artist.Name, Participants: artistParticipants(artist)}
+				tracks[2] = model.MediaFile{ID: "late", Title: "Late Song", Year: 2020,
+					Artist: artist.Name, Participants: artistParticipants(artist)}
+				persistencetest.PutMediaFiles(ctx, ds, tracks...)
+
+				songs := []agents.Song{
+					{Name: "Late Song", Artists: []agents.Artist{{Name: artist.Name}}},
+					{Name: "Tied Song", Artists: []agents.Artist{{Name: artist.Name}}},
+				}
+				result, err := m.MatchSongs(ctx, songs, 5)
+				Expect(err).ToNot(HaveOccurred())
+				Expect([]string{result[0].ID, result[1].ID}).To(Equal([]string{"late", "tie-first"}))
 			})
 		})
 
@@ -396,6 +462,26 @@ var _ = Describe("Matcher", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(result).To(HaveLen(1))
 				Expect(result[0].ID).To(Equal("both"))
+			})
+
+			It("breaks a tie between tracks of different song artists by fetch order", func() {
+				conf.Update(func(c *conf.Options) { c.Matcher.FuzzyThreshold = 85 })
+				songs := []agents.Song{
+					{Name: "Same Song", Artists: []agents.Artist{{Name: "Alpha"}, {Name: "Beta"}}},
+				}
+				// Equal scores; the fetch sorts by year ascending, so the 1990 track comes first.
+				byBeta := model.MediaFile{ID: "beta-1990", Title: "Same Song", Artist: "Beta", Year: 1990,
+					Participants: artistParticipants(model.Artist{ID: "beta", Name: "Beta", OrderArtistName: "beta"})}
+				byAlpha := model.MediaFile{ID: "alpha-2000", Title: "Same Song", Artist: "Alpha", Year: 2000,
+					Participants: artistParticipants(model.Artist{ID: "alpha", Name: "Alpha", OrderArtistName: "alpha"})}
+				putTracks(ctx, ds, model.MediaFiles{byAlpha, byBeta})
+
+				for range 10 { // the artist index is a map, so a wrong order shows up only on some runs
+					result, err := m.MatchSongs(ctx, songs, 5)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(result).To(HaveLen(1))
+					Expect(result[0].ID).To(Equal("beta-1990"))
+				}
 			})
 
 			It("matches a single-artist song against a track crediting several artists", func() {
@@ -1164,11 +1250,12 @@ var errTitleFetch = errors.New("db down")
 
 type failingTitleFetchRepo struct{ model.MediaFileRepository }
 
-func (r failingTitleFetchRepo) GetAll(ctx context.Context, options ...model.QueryOptions) (model.MediaFiles, error) {
+// GetCursorWithArtwork fails the title fetch while it streams, the way a chunk query would fail.
+func (r failingTitleFetchRepo) GetCursorWithArtwork(ctx context.Context, options ...model.QueryOptions) (model.MediaFileCursor, error) {
 	if len(options) > 0 && isTitleFetch(options[0]) {
-		return nil, errTitleFetch
+		return func(yield func(model.MediaFile, error) bool) { yield(model.MediaFile{}, errTitleFetch) }, nil
 	}
-	return r.MediaFileRepository.GetAll(ctx, options...)
+	return r.MediaFileRepository.GetCursorWithArtwork(ctx, options...)
 }
 
 // isTitleFetch reports whether opt is the title phase's track fetch, the only query that reads media_file_artists.

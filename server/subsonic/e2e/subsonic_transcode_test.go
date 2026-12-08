@@ -358,7 +358,7 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 
 			It("clamps multichannel FLAC to 2 channels when transcoding to MP3 (#5336)", func() {
 				// mp3OnlyClient has no MaxAudioChannels set, so this exercises the
-				// codec-intrinsic clamp in core/stream/codec.go (codecMaxChannels).
+				// encoder channel limit in core/ffmpeg/encoders.go.
 				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaId", flacMultichTrackID, "mediaType", "song")
 				Expect(resp.Status).To(Equal(responses.StatusOK))
 				Expect(resp.TranscodeDecision).ToNot(BeNil())

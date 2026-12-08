@@ -277,7 +277,15 @@ func (r *artistRepository) hydrateArtwork(ctx context.Context, artists model.Art
 }
 
 func (r *artistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.ArtistCursor, error) {
-	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
+	getAll := r.GetAll
+	if len(options) > 0 && options[0].Filters != nil {
+		// Filters on library_artist also scope the stats aggregated over its rows, so chunks keep them.
+		filters := options[0].Filters
+		getAll = func(ctx context.Context, opts ...model.QueryOptions) (model.Artists, error) {
+			return r.GetAll(ctx, opts[0].Where(filters))
+		}
+	}
+	return r.cursorByIDs(ctx, options, r.getAllIDs, getAll)
 }
 
 func (r *artistRepository) getIndexKey(a model.Artist) string {
