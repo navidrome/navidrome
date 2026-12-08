@@ -365,8 +365,8 @@ type Track struct {
 	// Id Track id.
 	Id string `json:"id"`
 
-	// LibraryId Id of the library holding the file.
-	LibraryId int `json:"libraryId"`
+	// Library The library holding the track.
+	Library *TrackLibrary `json:"library,omitempty"`
 
 	// MusicBrainz MusicBrainz identifiers.
 	MusicBrainz *TrackMusicBrainz `json:"musicBrainz,omitempty"`
@@ -438,6 +438,18 @@ type TrackFile struct {
 
 	// Suffix File name suffix, lowercase, for example `flac` or `m4a`. One container can have several suffixes.
 	Suffix *string `json:"suffix,omitempty"`
+}
+
+// TrackLibrary The library holding the track. Each member is sent only when asked.
+type TrackLibrary struct {
+	// Id Library id.
+	Id *string `json:"id,omitempty"`
+
+	// Name Library name.
+	Name *string `json:"name,omitempty"`
+
+	// Path Absolute path of the library's root on the server. Join it with `file.path` to get the file's location.
+	Path *string `json:"path,omitempty"`
 }
 
 // TrackList A page of tracks.
@@ -592,7 +604,7 @@ type ListTracksParams struct {
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
-	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
+	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
 	// An object extra followed by `.` and a member name sends only that member, for example
 	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
 	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
@@ -603,7 +615,7 @@ type ListTracksParams struct {
 // GetTrackParams defines parameters for GetTrack.
 type GetTrackParams struct {
 	// Include Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
-	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
+	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
 	// An object extra followed by `.` and a member name sends only that member, for example
 	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
 	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a

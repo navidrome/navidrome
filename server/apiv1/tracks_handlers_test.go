@@ -40,13 +40,14 @@ func expectValidationError(w *httptest.ResponseRecorder, field string) {
 var _ = Describe("GET /tracks/{id}", func() {
 	var ctx context.Context
 	var api testClient
-	var grant string
+	var grant, lib2Path string
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		api = testClient{ctx: ctx, router: New(realDS)}
 		grant = api.setup().Secret
-		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
+		lib2Path = GinkgoT().TempDir()
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), lib2Path)
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{
 				ID: "t1", Title: "Song One", Album: consts.UnknownAlbum, AlbumID: "al0", Artist: "Artist One",
@@ -66,7 +67,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(b).To(HaveKeyWithValue("title", "Song One"))
 		Expect(b).To(HaveKeyWithValue("album", BeNil()))
 		Expect(b).To(HaveKeyWithValue("artists", []any{map[string]any{"id": "ar1", "name": "Artist One"}}))
-		for _, extra := range []string{"tags", "participants", "file", "genres", "displayAlbumArtist", "explicitStatus"} {
+		for _, extra := range []string{"tags", "participants", "file", "library", "genres", "displayAlbumArtist", "explicitStatus"} {
 			Expect(b).ToNot(HaveKey(extra))
 		}
 	})
@@ -81,6 +82,15 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(b).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"happy"}}))
 		Expect(b).To(HaveKeyWithValue("file", map[string]any{"path": "t1.mp3"}))
 		Expect(b).ToNot(HaveKey("audio"))
+	})
+
+	It("adds the library extra, with its id as a string", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks/t3?include=library", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		Expect(bodyMap(w)).To(HaveKeyWithValue("library", map[string]any{"id": "2", "name": "Library 2", "path": lib2Path}))
+
+		w = api.call(http.MethodGet, "/api/v1/tracks/t3?include=library.name", grant, nil)
+		Expect(bodyMap(w)).To(HaveKeyWithValue("library", map[string]any{"name": "Library 2"}))
 	})
 
 	It("sends null for an asked extra the file lacks, and leaves out members not asked", func() {

@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/apiauth"
@@ -83,7 +84,6 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 		DiscNumber:    nullable(mf.DiscNumber),
 		Year:          nullable(mf.Year),
 		Duration:      mf.Duration,
-		LibraryId:     mf.LibraryID,
 		AddedAt:       mf.AddedAt,
 		UpdatedAt:     mf.UpdatedAt,
 	}
@@ -159,6 +159,14 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 			Path:   when(want("path"), mf.Path),
 			Suffix: when(want("suffix"), mf.Suffix),
 			Size:   when(want("size"), mf.Size),
+		}
+	}
+	if inc.has("library") {
+		want := inc.asked("library")
+		t.Library = &TrackLibrary{
+			Id:   when(want("id"), strconv.Itoa(mf.LibraryID)),
+			Name: when(want("name"), mf.LibraryName),
+			Path: when(want("path"), mf.LibraryPath),
 		}
 	}
 	return t

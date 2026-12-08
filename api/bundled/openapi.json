@@ -1085,7 +1085,6 @@
           "discNumber",
           "year",
           "duration",
-          "libraryId",
           "addedAt",
           "updatedAt"
         ],
@@ -1186,10 +1185,6 @@
               "clean"
             ]
           },
-          "libraryId": {
-            "type": "integer",
-            "description": "Id of the library holding the file."
-          },
           "addedAt": {
             "type": "string",
             "format": "date-time",
@@ -1256,6 +1251,14 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackDates"
+              }
+            ]
+          },
+          "library": {
+            "description": "The library holding the track.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackLibrary"
               }
             ]
           },
@@ -1427,6 +1430,24 @@
             "type": "string",
             "nullable": true,
             "description": "Release date of this edition."
+          }
+        }
+      },
+      "TrackLibrary": {
+        "type": "object",
+        "description": "The library holding the track. Each member is sent only when asked.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Library id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Library name."
+          },
+          "path": {
+            "type": "string",
+            "description": "Absolute path of the library's root on the server. Join it with `file.path` to get the file's location."
           }
         }
       },
@@ -1621,7 +1642,7 @@
       "include": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
+        "description": "Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
         "required": false,
         "style": "form",
         "explode": false,

@@ -760,7 +760,6 @@ components:
         - discNumber
         - year
         - duration
-        - libraryId
         - addedAt
         - updatedAt
       properties:
@@ -836,9 +835,6 @@ components:
           enum:
             - explicit
             - clean
-        libraryId:
-          type: integer
-          description: Id of the library holding the file.
         addedAt:
           type: string
           format: date-time
@@ -889,6 +885,10 @@ components:
           description: Dates from the file's tags.
           allOf:
             - $ref: '#/components/schemas/TrackDates'
+        library:
+          description: The library holding the track.
+          allOf:
+            - $ref: '#/components/schemas/TrackLibrary'
         file:
           description: The file holding the track.
           x-sortable: [suffix, size]
@@ -1016,6 +1016,19 @@ components:
           type: string
           nullable: true
           description: Release date of this edition.
+    TrackLibrary:
+      type: object
+      description: The library holding the track. Each member is sent only when asked.
+      properties:
+        id:
+          type: string
+          description: Library id.
+        name:
+          type: string
+          description: Library name.
+        path:
+          type: string
+          description: Absolute path of the library's root on the server. Join it with `file.path` to get the file's location.
     TrackFile:
       type: object
       description: The file holding the track. Each member is sent only when asked.
@@ -1163,7 +1176,7 @@ components:
       in: query
       description: |
         Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
-        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates` and `file`.
+        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
         An object extra followed by `.` and a member name sends only that member, for example
         `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
         `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a

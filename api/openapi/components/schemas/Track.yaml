@@ -14,7 +14,6 @@ required:
   - discNumber
   - year
   - duration
-  - libraryId
   - addedAt
   - updatedAt
 properties:
@@ -88,9 +87,6 @@ properties:
     nullable: true
     description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
     enum: [explicit, clean]
-  libraryId:
-    type: integer
-    description: Id of the library holding the file.
   addedAt:
     type: string
     format: date-time
@@ -141,6 +137,10 @@ properties:
     description: Dates from the file's tags.
     allOf:
       - $ref: ./TrackDates.yaml
+  library:
+    description: The library holding the track.
+    allOf:
+      - $ref: ./TrackLibrary.yaml
   file:
     description: The file holding the track.
     x-sortable: [suffix, size]
