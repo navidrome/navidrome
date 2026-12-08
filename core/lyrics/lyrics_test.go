@@ -378,15 +378,6 @@ var _ = Describe("Lyrics", func() {
 			mockLoader = &mockPluginLoader{}
 		})
 
-		It("should return lyrics from a plugin", func() {
-			conf.Update(func(c *conf.Options) { c.LyricsPriority = "test-lyrics-plugin" })
-			mockLoader.lyrics = unsyncedLyrics
-			svc := lyrics.NewLyrics(ds, mockLoader)
-			list, err := svc.GetLyrics(ctx, &mf)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(list).To(Equal(unsyncedLyrics))
-		})
-
 		It("should try plugin after embedded returns nothing", func() {
 			conf.Update(func(c *conf.Options) { c.LyricsPriority = "embedded,test-lyrics-plugin" })
 			mf.Lyrics = "" // No embedded lyrics

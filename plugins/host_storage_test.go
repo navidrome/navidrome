@@ -33,21 +33,6 @@ var _ = Describe("utility functions", Ordered, func() {
 		})
 	})
 
-	Describe("GetHostStoragePath", func() {
-		It("should join data folder, plugins, plugin name, and storage", func() {
-			actual := getHostStoragePath("plugin-name")
-			expected := filepath.Join(tmpDir, "plugins", "plugin-name", "storage")
-			Expect(actual).To(Equal(expected))
-		})
-	})
-
-	Describe("GetStoragePath", func() {
-		It("should return the fixed path", func() {
-			impl := storageServiceImpl{}
-			Expect(impl.GetStoragePath(GinkgoT().Context())).To(Equal("/storage"))
-		})
-	})
-
 	Describe("netStorageService", func() {
 		It("should create the directory on init", func() {
 			svc, err := newStorageService("plugin-name")

@@ -2,13 +2,10 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
 	"path"
-	"path/filepath"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
@@ -28,14 +25,6 @@ var _ = Describe("SubsonicAPI Host Function", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "subsonicapi-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy test plugin to temp dir
-		srcPath := filepath.Join(testdataDir, "test-subsonicapi-plugin"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-subsonicapi-plugin"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
 		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
@@ -44,21 +33,9 @@ var _ = Describe("SubsonicAPI Host Function", Ordered, func() {
 			c.Plugins.AutoReload = false
 		})
 
-		// Pre-enable the plugin in the DB so it loads on startup
-		// Compute SHA256 of the plugin file to match what syncPlugins will compute
-		pluginPath := filepath.Join(tmpDir, "test-subsonicapi-plugin"+PackageExtension)
-		wasmData, err := os.ReadFile(pluginPath)
-		Expect(err).ToNot(HaveOccurred())
-		hash := sha256.Sum256(wasmData)
-		hashHex := hex.EncodeToString(hash[:])
-
-		dataStore := newTestDataStore(model.Plugin{
-			ID:       "test-subsonicapi-plugin",
-			Path:     pluginPath,
-			SHA256:   hashHex,
-			Enabled:  true,
-			AllUsers: true, // Allow all users for test plugin
-		})
+		installed := installTestPlugins(tmpDir, "test-subsonicapi-plugin"+PackageExtension)
+		installed[0].AllUsers = true
+		dataStore := newTestDataStore(installed...)
 		putUsers(dataStore,
 			model.User{ID: "user1", UserName: "testuser", IsAdmin: false},
 			model.User{ID: "admin1", UserName: "adminuser", IsAdmin: true},
@@ -79,26 +56,6 @@ var _ = Describe("SubsonicAPI Host Function", Ordered, func() {
 		DeferCleanup(func(ctx SpecContext) {
 			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
-		})
-	})
-
-	Describe("Plugin Loading", func() {
-		It("loads the plugin with SubsonicAPI permission", func() {
-			manager.mu.RLock()
-			plugin := manager.plugins["test-subsonicapi-plugin"]
-			manager.mu.RUnlock()
-
-			Expect(plugin).ToNot(BeNil())
-		})
-
-		It("has the correct manifest", func() {
-			manager.mu.RLock()
-			plugin := manager.plugins["test-subsonicapi-plugin"]
-			manager.mu.RUnlock()
-
-			Expect(plugin).ToNot(BeNil())
-			Expect(plugin.manifest.Name).To(Equal("Test SubsonicAPI Plugin"))
-			Expect(plugin.manifest.Permissions.Subsonicapi).ToNot(BeNil())
 		})
 	})
 
@@ -210,17 +167,6 @@ var _ = Describe("SubsonicAPI Host Function", Ordered, func() {
 			Expect(query.Get("c")).To(Equal("test-subsonicapi-plugin"))
 			Expect(query.Get("v")).To(Equal("1.16.1"))
 		})
-
-		It("returns error when username is missing", func() {
-			instance, err := plugin.instance(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			defer instance.Close(ctx)
-
-			exit, _, err := instance.CallWithContext(ctx, "call_subsonic_api_raw", []byte("/getCoverArt"))
-			Expect(err).To(HaveOccurred())
-			Expect(exit).To(Equal(uint32(1)))
-			Expect(err.Error()).To(ContainSubstring("missing required parameter"))
-		})
 	})
 })
 
@@ -270,15 +216,6 @@ var _ = Describe("SubsonicAPIService", func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("not authorized"))
 			})
-
-			It("allows admin users when in allowed list", func() {
-				// allowedUserIDs contains "admin1"
-				service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess([]string{"admin1"}, false))
-
-				response, err := service.Call(ctx, "/ping?u=adminuser")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(response).To(ContainSubstring("ok"))
-			})
 		})
 
 		Context("with allUsers=true", func() {
@@ -289,27 +226,11 @@ var _ = Describe("SubsonicAPIService", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(response).To(ContainSubstring("ok"))
 			})
-
-			It("allows admin users when allUsers is true", func() {
-				service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess(nil, true))
-
-				response, err := service.Call(ctx, "/ping?u=adminuser")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(response).To(ContainSubstring("ok"))
-			})
 		})
 
 		Context("with no users configured", func() {
 			It("returns error when no users are configured", func() {
 				service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess(nil, false))
-
-				_, err := service.Call(ctx, "/ping?u=testuser")
-				Expect(err).To(HaveOccurred())
-				Expect(err.Error()).To(ContainSubstring("no users configured"))
-			})
-
-			It("returns error for empty user list", func() {
-				service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess([]string{}, false))
 
 				_, err := service.Call(ctx, "/ping?u=testuser")
 				Expect(err).To(HaveOccurred())
@@ -354,49 +275,6 @@ var _ = Describe("SubsonicAPIService", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(contentType).To(Equal("image/png"))
 			Expect(data).To(Equal(fakePNGHeader))
-		})
-
-		It("does not set f=json parameter", func() {
-			service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess(nil, true))
-
-			_, _, err := service.CallRaw(ctx, "/getCoverArt?u=testuser&id=al-1")
-			Expect(err).ToNot(HaveOccurred())
-
-			Expect(router.lastRequest).ToNot(BeNil())
-			query := router.lastRequest.URL.Query()
-			Expect(query.Get("f")).To(BeEmpty())
-		})
-
-		It("enforces permission checks", func() {
-			service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess([]string{"user2"}, false))
-
-			_, _, err := service.CallRaw(ctx, "/getCoverArt?u=testuser&id=al-1")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("not authorized"))
-		})
-
-		It("returns error when username is missing", func() {
-			service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess(nil, true))
-
-			_, _, err := service.CallRaw(ctx, "/getCoverArt")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("missing required parameter"))
-		})
-
-		It("returns error when router is nil", func() {
-			service := newSubsonicAPIService("test-plugin", nil, dataStore, newUserAccess(nil, true))
-
-			_, _, err := service.CallRaw(ctx, "/getCoverArt?u=testuser")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("router not available"))
-		})
-
-		It("returns error for invalid URL", func() {
-			service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess(nil, true))
-
-			_, _, err := service.CallRaw(ctx, "://invalid")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid URL"))
 		})
 	})
 

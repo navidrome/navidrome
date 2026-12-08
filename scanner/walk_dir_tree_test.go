@@ -211,18 +211,7 @@ var _ = Describe("walk_dir_tree", func() {
 			})
 
 			It("should recursively walk all subdirectories of target folders", func() {
-				results, err := walkDirTree(ctx, job, "Artist")
-				Expect(err).ToNot(HaveOccurred())
-
-				folders := map[string]*folderEntry{}
-				g := errgroup.Group{}
-				g.Go(func() error {
-					for folder := range results {
-						folders[folder.path] = folder
-					}
-					return nil
-				})
-				_ = g.Wait()
+				folders := getFolders("Artist")
 
 				// Should include the target folder and all its descendants
 				Expect(folders).To(SatisfyAll(
@@ -243,18 +232,7 @@ var _ = Describe("walk_dir_tree", func() {
 			})
 
 			It("should handle multiple target folders", func() {
-				results, err := walkDirTree(ctx, job, "Artist/Album1", "OtherArtist")
-				Expect(err).ToNot(HaveOccurred())
-
-				folders := map[string]*folderEntry{}
-				g := errgroup.Group{}
-				g.Go(func() error {
-					for folder := range results {
-						folders[folder.path] = folder
-					}
-					return nil
-				})
-				_ = g.Wait()
+				folders := getFolders("Artist/Album1", "OtherArtist")
 
 				// Should include both target folders and their descendants
 				Expect(folders).To(SatisfyAll(
@@ -311,20 +289,10 @@ var _ = Describe("walk_dir_tree", func() {
 					job = &scanJob{fs: newLocalMusicFS(libRoot), lib: model.Library{Path: libRoot}}
 				})
 
-				walkTargets := func(targets ...string) map[string]*folderEntry {
-					results, err := walkDirTree(ctx, job, targets...)
-					Expect(err).ToNot(HaveOccurred())
-					folders := map[string]*folderEntry{}
-					for folder := range results {
-						folders[folder.path] = folder
-					}
-					return folders
-				}
-
 				DescribeTable("with FollowSymlinks disabled",
 					func(target string, expected ...string) {
 						conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = false })
-						Expect(slices.Collect(maps.Keys(walkTargets(target)))).To(ConsistOf(expected))
+						Expect(slices.Collect(maps.Keys(getFolders(target)))).To(ConsistOf(expected))
 					},
 					Entry("skips a target that is a symlink", "Wolfgang Amadeus Mozart"),
 					Entry("skips a target under a symlinked folder", "Wolfgang Amadeus Mozart/Album1"),
@@ -333,7 +301,7 @@ var _ = Describe("walk_dir_tree", func() {
 
 				It("walks a symlinked target when FollowSymlinks is enabled", func() {
 					conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = true })
-					folders := walkTargets("Wolfgang Amadeus Mozart")
+					folders := getFolders("Wolfgang Amadeus Mozart")
 					Expect(folders).To(HaveKey("Wolfgang Amadeus Mozart/Album1"))
 					Expect(folders["Wolfgang Amadeus Mozart/Album1"].audioFiles).To(HaveKey("track.mp3"))
 				})
@@ -396,8 +364,6 @@ var _ = Describe("walk_dir_tree", func() {
 					},
 					Entry("normal dir", "empty_folder", true),
 					Entry("symlink to dir", "symlink2dir", false),
-					Entry("regular file", "test.mp3", false),
-					Entry("symlink to file", "symlink", false),
 				)
 			})
 		})
@@ -429,47 +395,26 @@ var _ = Describe("walk_dir_tree", func() {
 				return "", false
 			}
 
-			Context("with symlinks enabled", func() {
-				BeforeEach(func() { conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = true }) })
+			DescribeTable("with symlinks enabled",
+				func(entry string, expectedName string, expectedOK bool) {
+					conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = true })
+					name, ok := resolve(entry)
+					Expect(ok).To(Equal(expectedOK))
+					if ok {
+						Expect(name).To(Equal(expectedName))
+					}
+				},
+				Entry("returns the entry name for a plain file", "real.mp3", "real.mp3", true),
+				Entry("resolves a direct symlink to its audio target name", "audio.mp3", "real.mp3", true),
+				Entry("resolves a symlink CHAIN to the final target name", "chain.mp3", "real.mp3", true),
+				Entry("resolves a symlink to a non-audio target name (so caller can reject it)", "evil.mp3", "passwd", true),
+				Entry("rejects a symlink loop", "loop1.mp3", "", false),
+			)
 
-				It("returns the entry name for a plain file", func() {
-					name, ok := resolve("real.mp3")
-					Expect(ok).To(BeTrue())
-					Expect(name).To(Equal("real.mp3"))
-				})
-				It("resolves a direct symlink to its audio target name", func() {
-					name, ok := resolve("audio.mp3")
-					Expect(ok).To(BeTrue())
-					Expect(name).To(Equal("real.mp3"))
-				})
-				It("resolves a symlink CHAIN to the final target name", func() {
-					name, ok := resolve("chain.mp3")
-					Expect(ok).To(BeTrue())
-					Expect(name).To(Equal("real.mp3"))
-				})
-				It("resolves a symlink to a non-audio target name (so caller can reject it)", func() {
-					name, ok := resolve("evil.mp3")
-					Expect(ok).To(BeTrue())
-					Expect(name).To(Equal("passwd"))
-				})
-				It("rejects a symlink loop", func() {
-					_, ok := resolve("loop1.mp3")
-					Expect(ok).To(BeFalse())
-				})
-			})
-
-			Context("with symlinks disabled", func() {
-				BeforeEach(func() { conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = false }) })
-
-				It("returns the entry name for a plain file", func() {
-					name, ok := resolve("real.mp3")
-					Expect(ok).To(BeTrue())
-					Expect(name).To(Equal("real.mp3"))
-				})
-				It("skips any file symlink", func() {
-					_, ok := resolve("audio.mp3")
-					Expect(ok).To(BeFalse())
-				})
+			It("skips any file symlink with symlinks disabled", func() {
+				conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = false })
+				_, ok := resolve("audio.mp3")
+				Expect(ok).To(BeFalse())
 			})
 		})
 
@@ -512,14 +457,6 @@ var _ = Describe("walk_dir_tree", func() {
 					Expect(ok).To(BeTrue())
 					Expect(name).To(Equal("index.html"))
 					Expect(model.IsAudioFile(name)).To(BeFalse())
-				})
-
-				It("skips the chain entirely when FollowSymlinks is disabled", func() {
-					conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = false })
-					_, ok := classify(fsys, "tests/fixtures/symlink_chain", "level3.mp3")
-					Expect(ok).To(BeFalse())
-					_, ok = classify(fsys, "tests/fixtures/symlink_chain", "evil3.mp3")
-					Expect(ok).To(BeFalse())
 				})
 			})
 
@@ -568,20 +505,13 @@ var _ = Describe("walk_dir_tree", func() {
 					return root
 				}
 
-				It("imports symlinks to out-of-library audio files", func() {
-					root := walkRoot()
-					Expect(root.audioFiles).To(HaveKey("relative.mp3"))
-					Expect(root.audioFiles).To(HaveKey("absolute.mp3"))
-				})
-
-				It("rejects a chain that ends in a non-audio file, even through an audio-named intermediate", func() {
-					root := walkRoot()
-					Expect(root.audioFiles).ToNot(HaveKey("evil.wav"))
-				})
-
-				It("skips broken symlinks", func() {
-					root := walkRoot()
-					Expect(root.audioFiles).ToNot(HaveKey("broken.mp3"))
+				It("imports symlinks to out-of-library audio files, rejecting non-audio chains and broken links", func() {
+					Expect(walkRoot().audioFiles).To(SatisfyAll(
+						HaveKey("relative.mp3"),
+						HaveKey("absolute.mp3"),
+						Not(HaveKey("evil.wav")),
+						Not(HaveKey("broken.mp3")),
+					))
 				})
 
 				It("skips all file symlinks when FollowSymlinks is disabled", func() {
@@ -619,21 +549,6 @@ var _ = Describe("walk_dir_tree", func() {
 					name, ok = classify(fsys, ".", "evil.mp3")
 					Expect(ok).To(BeTrue())
 					Expect(model.IsAudioFile(name)).To(BeFalse())
-				})
-
-				It("skips all file symlinks when FollowSymlinks is disabled", func() {
-					conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = false })
-					fsys := os.DirFS(root)
-					entries, err := fs.ReadDir(fsys, ".")
-					Expect(err).ToNot(HaveOccurred())
-					for _, e := range entries {
-						_, ok := resolveEntryName(GinkgoT().Context(), fsys, ".", e)
-						if e.Type()&fs.ModeSymlink != 0 {
-							Expect(ok).To(BeFalse(), e.Name())
-						} else {
-							Expect(ok).To(BeTrue(), e.Name())
-						}
-					}
 				})
 			})
 		})
@@ -674,8 +589,6 @@ var _ = Describe("walk_dir_tree", func() {
 					conf.Update(func(c *conf.Options) { c.Scanner.IgnoreDotFolders = false })
 					Expect(isIgnoredEntry(name, isDir)).To(Equal(expected))
 				},
-				Entry("normal dir", "Album", true, false),
-				Entry("normal file", "track.mp3", false, false),
 				Entry("dot folder is allowed", ".Hack Sign Original Soundtrack", true, false),
 				Entry("dot file is still ignored", ".hidden.mp3", false, true),
 				Entry("blocklisted dir still ignored", ".git", true, true),

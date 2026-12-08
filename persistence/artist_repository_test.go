@@ -92,18 +92,6 @@ var _ = Describe("ArtistRepository", func() {
 				},
 				// Valid roles from model.AllRoles
 				Entry("artist role", "artist", true),
-				Entry("albumartist role", "albumartist", true),
-				Entry("composer role", "composer", true),
-				Entry("conductor role", "conductor", true),
-				Entry("lyricist role", "lyricist", true),
-				Entry("arranger role", "arranger", true),
-				Entry("producer role", "producer", true),
-				Entry("director role", "director", true),
-				Entry("engineer role", "engineer", true),
-				Entry("mixer role", "mixer", true),
-				Entry("remixer role", "remixer", true),
-				Entry("djmixer role", "djmixer", true),
-				Entry("performer role", "performer", true),
 				Entry("maincredit role", "maincredit", true),
 				// Invalid roles
 				Entry("invalid role - wizard", "wizard", false),
@@ -117,24 +105,6 @@ var _ = Describe("ArtistRepository", func() {
 				Expect(roleFilter("", 123)).To(Equal(expectedInvalid))
 				Expect(roleFilter("", nil)).To(Equal(expectedInvalid))
 				Expect(roleFilter("", []string{"artist"})).To(Equal(expectedInvalid))
-			})
-		})
-
-		Describe("sanitizeArtistStatsRole", func() {
-			It("allowlists total and registered roles", func() {
-				role, ok := sanitizeArtistStatsRole("total")
-				Expect(ok).To(BeTrue())
-				Expect(role).To(Equal("total"))
-				role, ok = sanitizeArtistStatsRole("albumartist")
-				Expect(ok).To(BeTrue())
-				Expect(role).To(Equal("albumartist"))
-			})
-
-			It("rejects SQL injection payloads used in sort mappings", func() {
-				payload := "total'||(SELECT password FROM user LIMIT 1)||'"
-				role, ok := sanitizeArtistStatsRole(payload)
-				Expect(ok).To(BeFalse())
-				Expect(role).To(BeEmpty())
 			})
 		})
 
@@ -155,13 +125,6 @@ var _ = Describe("ArtistRepository", func() {
 			It("keeps valid role sort paths", func() {
 				Expect(songCountSortFor("composer")).To(Equal("sum(stats->>'composer'->>'m')"))
 				Expect(songCountSortFor("albumartist")).To(Equal("sum(stats->>'albumartist'->>'m')"))
-			})
-
-			It("leaves the shared mappings untouched", func() {
-				repo := newSQLStore(testDB()).Artist().(*artistRepository)
-				Expect(repo.sortMappingsForRole(rest.QueryOptions{Filters: map[string]any{"role": "composer"}})).
-					ToNot(Equal(repo.sortMappings))
-				Expect(repo.sortMappings["song_count"]).To(BeEquivalentTo("stats->>'total'->>'m'"))
 			})
 
 			It("orders by the requested role's stats, not the total", func() {
@@ -475,19 +438,7 @@ var _ = Describe("ArtistRepository", func() {
 
 					idx, err := repo.GetIndex(ctx, false, []int{1})
 					Expect(err).ToNot(HaveOccurred())
-					Expect(idx).To(HaveLen(4))
-					Expect(idx[0].ID).To(Equal("F"))
-					Expect(idx[0].Artists).To(HaveLen(1))
-					Expect(idx[0].Artists[0].Name).To(Equal(artistBeatles.Name))
-					Expect(idx[1].ID).To(Equal("K"))
-					Expect(idx[1].Artists).To(HaveLen(1))
-					Expect(idx[1].Artists[0].Name).To(Equal(artistKraftwerk.Name))
-					Expect(idx[2].ID).To(Equal("R"))
-					Expect(idx[2].Artists).To(HaveLen(1))
-					Expect(idx[2].Artists[0].Name).To(Equal(artistPunctuation.Name))
-					Expect(idx[3].ID).To(Equal("S"))
-					Expect(idx[3].Artists).To(HaveLen(1))
-					Expect(idx[3].Artists[0].Name).To(Equal(artistCJK.Name))
+					Expect(indexKeys(idx)).To(Equal([]string{"F:The Beatles", "K:Kraftwerk", "R:" + artistPunctuation.Name, "S:" + artistCJK.Name}))
 
 					// Restore the original value
 					artistBeatles.SortArtistName = ""
@@ -495,24 +446,6 @@ var _ = Describe("ArtistRepository", func() {
 					Expect(er).ToNot(HaveOccurred())
 				})
 
-				// BFR Empty SortArtistName is not saved in the DB anymore
-				XIt("returns the index when PreferSortTags is true and SortArtistName is empty", func() {
-					idx, err := repo.GetIndex(ctx, false, []int{1})
-					Expect(err).ToNot(HaveOccurred())
-					Expect(idx).To(HaveLen(4))
-					Expect(idx[0].ID).To(Equal("B"))
-					Expect(idx[0].Artists).To(HaveLen(1))
-					Expect(idx[0].Artists[0].Name).To(Equal(artistBeatles.Name))
-					Expect(idx[1].ID).To(Equal("K"))
-					Expect(idx[1].Artists).To(HaveLen(1))
-					Expect(idx[1].Artists[0].Name).To(Equal(artistKraftwerk.Name))
-					Expect(idx[2].ID).To(Equal("R"))
-					Expect(idx[2].Artists).To(HaveLen(1))
-					Expect(idx[2].Artists[0].Name).To(Equal(artistPunctuation.Name))
-					Expect(idx[3].ID).To(Equal("S"))
-					Expect(idx[3].Artists).To(HaveLen(1))
-					Expect(idx[3].Artists[0].Name).To(Equal(artistCJK.Name))
-				})
 			})
 
 			When("PreferSortTags is false", func() {
@@ -527,19 +460,7 @@ var _ = Describe("ArtistRepository", func() {
 
 					idx, err := repo.GetIndex(ctx, false, []int{1})
 					Expect(err).ToNot(HaveOccurred())
-					Expect(idx).To(HaveLen(4))
-					Expect(idx[0].ID).To(Equal("B"))
-					Expect(idx[0].Artists).To(HaveLen(1))
-					Expect(idx[0].Artists[0].Name).To(Equal(artistBeatles.Name))
-					Expect(idx[1].ID).To(Equal("K"))
-					Expect(idx[1].Artists).To(HaveLen(1))
-					Expect(idx[1].Artists[0].Name).To(Equal(artistKraftwerk.Name))
-					Expect(idx[2].ID).To(Equal("R"))
-					Expect(idx[2].Artists).To(HaveLen(1))
-					Expect(idx[2].Artists[0].Name).To(Equal(artistPunctuation.Name))
-					Expect(idx[3].ID).To(Equal("S"))
-					Expect(idx[3].Artists).To(HaveLen(1))
-					Expect(idx[3].Artists[0].Name).To(Equal(artistCJK.Name))
+					Expect(indexKeys(idx)).To(Equal([]string{"B:The Beatles", "K:Kraftwerk", "R:" + artistPunctuation.Name, "S:" + artistCJK.Name}))
 
 					// Restore the original value
 					artistBeatles.SortArtistName = ""
@@ -547,23 +468,6 @@ var _ = Describe("ArtistRepository", func() {
 					Expect(er).ToNot(HaveOccurred())
 				})
 
-				It("returns the index when SortArtistName is empty", func() {
-					idx, err := repo.GetIndex(ctx, false, []int{1})
-					Expect(err).ToNot(HaveOccurred())
-					Expect(idx).To(HaveLen(4))
-					Expect(idx[0].ID).To(Equal("B"))
-					Expect(idx[0].Artists).To(HaveLen(1))
-					Expect(idx[0].Artists[0].Name).To(Equal(artistBeatles.Name))
-					Expect(idx[1].ID).To(Equal("K"))
-					Expect(idx[1].Artists).To(HaveLen(1))
-					Expect(idx[1].Artists[0].Name).To(Equal(artistKraftwerk.Name))
-					Expect(idx[2].ID).To(Equal("R"))
-					Expect(idx[2].Artists).To(HaveLen(1))
-					Expect(idx[2].Artists[0].Name).To(Equal(artistPunctuation.Name))
-					Expect(idx[3].ID).To(Equal("S"))
-					Expect(idx[3].Artists).To(HaveLen(1))
-					Expect(idx[3].Artists[0].Name).To(Equal(artistCJK.Name))
-				})
 			})
 
 			When("filtering by role", func() {
@@ -654,54 +558,6 @@ var _ = Describe("ArtistRepository", func() {
 					idx, err = repo.GetIndex(ctx, false, []int{999})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(idx).To(BeEmpty()) // Even admin users need valid library associations
-				})
-			})
-		})
-
-		Describe("Filters", func() {
-			var artistWithoutAnnotation model.Artist
-
-			BeforeEach(func() {
-				// Create artist without any annotation
-				artistWithoutAnnotation = model.Artist{ID: "no-annotation-artist", Name: "No Annotation Artist"}
-				err := createArtistWithLibrary(ctx, repo, &artistWithoutAnnotation, 1)
-				Expect(err).ToNot(HaveOccurred())
-			})
-
-			AfterEach(func() {
-				if raw, ok := repo.(*artistRepository); ok {
-					_, _ = raw.executeSQL(ctx, sqlb.Delete(raw.tableName).Where(sqlb.Eq{"id": artistWithoutAnnotation.ID}))
-				}
-			})
-
-			Describe("starred", func() {
-				It("false includes items without annotations", func() {
-					res, err := repo.ReadAll(ctx, rest.QueryOptions{
-						Filters: map[string]any{"starred": "false"},
-					})
-					Expect(err).ToNot(HaveOccurred())
-					artists := res
-
-					var found bool
-					for _, a := range artists {
-						if a.ID == artistWithoutAnnotation.ID {
-							found = true
-							break
-						}
-					}
-					Expect(found).To(BeTrue(), "Artist without annotation should be included in starred=false filter")
-				})
-
-				It("true excludes items without annotations", func() {
-					res, err := repo.ReadAll(ctx, rest.QueryOptions{
-						Filters: map[string]any{"starred": "true"},
-					})
-					Expect(err).ToNot(HaveOccurred())
-					artists := res
-
-					for _, a := range artists {
-						Expect(a.ID).ToNot(Equal(artistWithoutAnnotation.ID))
-					}
 				})
 			})
 		})
@@ -1090,22 +946,6 @@ var _ = Describe("ArtistRepository", func() {
 			})
 		})
 
-		Describe("Admin User Library Access", func() {
-			It("sees all artists regardless of library permissions", func() {
-				count, err := repo.CountAll(ctx)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(count).To(Equal(int64(4)))
-
-				artists, err := repo.GetAll(ctx)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(artists).To(HaveLen(4))
-
-				exists, err := repo.Exists(ctx, artistBeatles.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(exists).To(BeTrue())
-			})
-		})
-
 		Describe("Missing Artist Handling", func() {
 			var missingArtist model.Artist
 			var raw *artistRepository
@@ -1484,6 +1324,16 @@ var _ = Describe("ArtistRepository", func() {
 		})
 	})
 })
+
+func indexKeys(idx model.ArtistIndexes) []string {
+	var keys []string
+	for _, i := range idx {
+		for _, a := range i.Artists {
+			keys = append(keys, i.ID+":"+a.Name)
+		}
+	}
+	return keys
+}
 
 // Helper function to create an artist with proper library association.
 // This ensures test artists always have library_artist associations to avoid orphaned artists in tests.

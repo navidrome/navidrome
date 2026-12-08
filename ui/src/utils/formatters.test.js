@@ -126,28 +126,13 @@ describe('formatDuration2', () => {
 })
 
 describe('formatNumber', () => {
-  it('handles null and undefined values', () => {
+  it('returns 0 for null and undefined values', () => {
     expect(formatNumber(null, 'en-CA')).toEqual('0')
     expect(formatNumber(undefined, 'en-CA')).toEqual('0')
   })
 
-  it('formats integers', () => {
-    expect(formatNumber(0, 'en-CA')).toEqual('0')
-    expect(formatNumber(1, 'en-CA')).toEqual('1')
-    expect(formatNumber(123, 'en-CA')).toEqual('123')
-    expect(formatNumber(1000, 'en-CA')).toEqual('1,000')
-    expect(formatNumber(1234567, 'en-CA')).toEqual('1,234,567')
-  })
-
-  it('formats decimal numbers', () => {
-    expect(formatNumber(123.45, 'en-CA')).toEqual('123.45')
-    expect(formatNumber(1234.567, 'en-CA')).toEqual('1,234.567')
-  })
-
-  it('formats negative numbers', () => {
-    expect(formatNumber(-123, 'en-CA')).toEqual('-123')
-    expect(formatNumber(-1234, 'en-CA')).toEqual('-1,234')
-    expect(formatNumber(-123.45, 'en-CA')).toEqual('-123.45')
+  it('formats using the given locale', () => {
+    expect(formatNumber(-1234.567, 'en-CA')).toEqual('-1,234.567')
   })
 })
 

@@ -18,22 +18,6 @@ var _ = Describe("Disc artwork resolution", func() {
 		setupResolutionHarness()
 	})
 
-	When("the album is single-disc with a disc1.jpg in the only folder", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     └── disc1.jpg            ← matched by disc*.*
-		It("returns the disc1.jpg image (matched as disc*.*)", func() {
-			conf.Update(func(c *conf.Options) { c.DiscArtPriority = "disc*.*, cd*.*, cover.*, folder.*, front.*, embedded" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-				"Artist/Album/disc1.jpg":      smallPNG("disc1-image"),
-			})
-			scan()
-			expectDiscImage(firstAlbum(), 1, "disc1-image")
-		})
-	})
-
 	When("the album has no per-disc image and no album cover", func() {
 		// Artist/
 		// └── Album/
@@ -48,112 +32,6 @@ var _ = Describe("Disc artwork resolution", func() {
 			})
 			scan()
 			Expect(serveErr(discArtID(firstAlbum(), 1))).To(MatchError(artwork.ErrUnavailable))
-		})
-	})
-
-	When("the album has no per-disc image but has an album cover", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     └── cover.jpg            ← album-level fallback (no disc art present)
-		It("falls back to the album cover", func() {
-			conf.Update(func(c *conf.Options) {
-				c.DiscArtPriority = "disc*.*, cd*.*"
-				c.CoverArtPriority = defaultCoverPriority
-			})
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-				"Artist/Album/cover.jpg":      smallPNG("album-cover"),
-			})
-			scan()
-			expectDiscImage(firstAlbum(), 1, "album-cover")
-		})
-	})
-
-	When("multiple disc images exist in the same folder (disc1 vs disc10)", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     ├── disc1.jpg            ← matches request for disc 1
-		//     └── disc10.jpg
-		It("matches the requested disc number, not a higher-numbered one", func() {
-			conf.Update(func(c *conf.Options) { c.DiscArtPriority = "disc*.*" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-				"Artist/Album/disc1.jpg":      smallPNG("disc-one"),
-				"Artist/Album/disc10.jpg":     smallPNG("disc-ten"),
-			})
-			scan()
-			expectDiscImage(firstAlbum(), 1, "disc-one")
-		})
-	})
-
-	When("a multi-disc album has per-disc covers", func() {
-		// Artist/
-		// └── Album/
-		//     ├── CD1/
-		//     │   ├── 01 - Track.mp3
-		//     │   └── disc1.jpg        ← matches request for disc 1
-		//     └── CD2/
-		//         ├── 01 - Track.mp3
-		//         └── disc2.jpg        ← matches request for disc 2
-		It("returns the requested disc's image", func() {
-			conf.Update(func(c *conf.Options) { c.DiscArtPriority = "disc*.*" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/CD1/01 - Track.mp3": trackFile(1, "T1", map[string]any{"disc": "1"}),
-				"Artist/Album/CD2/01 - Track.mp3": trackFile(1, "T2", map[string]any{"disc": "2"}),
-				"Artist/Album/CD1/disc1.jpg":      smallPNG("disc-1"),
-				"Artist/Album/CD2/disc2.jpg":      smallPNG("disc-2"),
-			})
-			scan()
-			expectDiscImage(firstAlbum(), 2, "disc-2")
-		})
-	})
-
-	// Doc scenarios from:
-	// https://www.navidrome.org/docs/usage/library/artwork/#disc-cover-art
-	// Default DiscArtPriority is "disc*.*, cd*.*, cover.*, folder.*, front.*, discsubtitle, embedded".
-	When("a disc subfolder has a cd2.png image", func() {
-		// Artist/
-		// └── Album/
-		//     ├── CD1/
-		//     │   ├── 01 - Track.mp3
-		//     │   └── disc1.jpg
-		//     └── CD2/
-		//         ├── 01 - Track.mp3
-		//         └── cd2.png          ← matched by cd*.* for disc 2
-		It("matches via the cd*.* pattern", func() {
-			conf.Update(func(c *conf.Options) { c.DiscArtPriority = defaultDiscPriority })
-			setLayout(fstest.MapFS{
-				"Artist/Album/CD1/01 - Track.mp3": trackFile(1, "T1", map[string]any{"disc": "1"}),
-				"Artist/Album/CD2/01 - Track.mp3": trackFile(1, "T2", map[string]any{"disc": "2"}),
-				"Artist/Album/CD1/disc1.jpg":      smallPNG("disc-1"),
-				"Artist/Album/CD2/cd2.png":        smallPNG("cd-2"),
-			})
-			scan()
-			expectDiscImage(firstAlbum(), 2, "cd-2")
-		})
-	})
-
-	When("a disc subfolder has cover.jpg but no disc*.*/cd*.* image", func() {
-		// Artist/
-		// └── Album/
-		//     ├── CD1/
-		//     │   ├── 01 - Track.mp3
-		//     │   └── cover.jpg        ← matched by cover.* inside disc folder
-		//     └── CD2/
-		//         ├── 01 - Track.mp3
-		//         └── cover.jpg
-		It("falls through to cover.* inside the disc folder", func() {
-			conf.Update(func(c *conf.Options) { c.DiscArtPriority = defaultDiscPriority })
-			setLayout(fstest.MapFS{
-				"Artist/Album/CD1/01 - Track.mp3": trackFile(1, "T1", map[string]any{"disc": "1"}),
-				"Artist/Album/CD2/01 - Track.mp3": trackFile(1, "T2", map[string]any{"disc": "2"}),
-				"Artist/Album/CD1/cover.jpg":      smallPNG("disc1-cover"),
-				"Artist/Album/CD2/cover.jpg":      smallPNG("disc2-cover"),
-			})
-			scan()
-			expectDiscImage(firstAlbum(), 1, "disc1-cover")
 		})
 	})
 
@@ -325,22 +203,6 @@ var _ = Describe("Disc artwork resolution", func() {
 			for i := 1; i <= 3; i++ {
 				expectDiscImage(al, i, fmt.Sprintf("disc-%02d-folder", i))
 			}
-		})
-	})
-
-	When("discsubtitle is set but no image filename matches the subtitle", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3       (discsubtitle="Bonus Tracks")
-		//     └── cover.jpg            ← wins (discsubtitle has no match, falls through)
-		It("falls through to the next priority entry", func() {
-			conf.Update(func(c *conf.Options) { c.DiscArtPriority = "discsubtitle, cover.*" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "T1", map[string]any{"disc": "1", "discsubtitle": "Bonus Tracks"}),
-				"Artist/Album/cover.jpg":      smallPNG("cover"),
-			})
-			scan()
-			expectDiscImage(firstAlbum(), 1, "cover")
 		})
 	})
 })

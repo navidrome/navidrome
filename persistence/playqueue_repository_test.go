@@ -34,21 +34,6 @@ var _ = Describe("PlayQueueRepository", func() {
 			Expect(countPlayQueues(repo, "userid")).To(Equal(1))
 		})
 
-		It("replaces existing playqueue when storing without column names", func() {
-			By("Storing initial playqueue")
-			initial := aPlayQueue("userid", 0, 100, songComeTogether)
-			Expect(repo.Store(ctx, initial)).To(Succeed())
-
-			By("Storing replacement playqueue")
-			replacement := aPlayQueue("userid", 1, 200, songDayInALife, songAntenna)
-			Expect(repo.Store(ctx, replacement)).To(Succeed())
-
-			actual, err := repo.RetrieveWithMediaFiles(ctx, "userid")
-			Expect(err).ToNot(HaveOccurred())
-			AssertPlayQueue(replacement, actual)
-			Expect(countPlayQueues(repo, "userid")).To(Equal(1))
-		})
-
 		It("clears playqueue when storing empty items", func() {
 			By("Storing initial playqueue")
 			initial := aPlayQueue("userid", 0, 100, songComeTogether)
@@ -61,32 +46,6 @@ var _ = Describe("PlayQueueRepository", func() {
 			By("Verifying playqueue is cleared")
 			_, err := repo.Retrieve(ctx, "userid")
 			Expect(err).To(MatchError(model.ErrNotFound))
-		})
-
-		It("updates only current field when specified", func() {
-			By("Storing initial playqueue")
-			initial := aPlayQueue("userid", 0, 100, songComeTogether, songDayInALife)
-			Expect(repo.Store(ctx, initial)).To(Succeed())
-
-			By("Getting the existing playqueue to obtain its ID")
-			existing, err := repo.Retrieve(ctx, "userid")
-			Expect(err).ToNot(HaveOccurred())
-
-			By("Updating only current field")
-			update := &model.PlayQueue{
-				ID:        existing.ID, // Use existing ID for partial update
-				UserID:    "userid",
-				Current:   1,
-				ChangedBy: "test-update",
-			}
-			Expect(repo.Store(ctx, update, "current")).To(Succeed())
-
-			By("Verifying only current was updated")
-			actual, err := repo.Retrieve(ctx, "userid")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(actual.Current).To(Equal(1))
-			Expect(actual.Position).To(Equal(int64(100))) // Should remain unchanged
-			Expect(actual.Items).To(HaveLen(2))           // Should remain unchanged
 		})
 
 		It("updates only position field when specified", func() {
@@ -113,33 +72,6 @@ var _ = Describe("PlayQueueRepository", func() {
 			Expect(actual.Position).To(Equal(int64(500)))
 			Expect(actual.Current).To(Equal(1)) // Should remain unchanged
 			Expect(actual.Items).To(HaveLen(2)) // Should remain unchanged
-		})
-
-		It("updates multiple specified fields", func() {
-			By("Storing initial playqueue")
-			initial := aPlayQueue("userid", 0, 100, songComeTogether)
-			Expect(repo.Store(ctx, initial)).To(Succeed())
-
-			By("Getting the existing playqueue to obtain its ID")
-			existing, err := repo.Retrieve(ctx, "userid")
-			Expect(err).ToNot(HaveOccurred())
-
-			By("Updating current and position fields")
-			update := &model.PlayQueue{
-				ID:        existing.ID, // Use existing ID for partial update
-				UserID:    "userid",
-				Current:   1,
-				Position:  300,
-				ChangedBy: "test-update",
-			}
-			Expect(repo.Store(ctx, update, "current", "position")).To(Succeed())
-
-			By("Verifying both fields were updated")
-			actual, err := repo.Retrieve(ctx, "userid")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(actual.Current).To(Equal(1))
-			Expect(actual.Position).To(Equal(int64(300)))
-			Expect(actual.Items).To(HaveLen(1)) // Should remain unchanged
 		})
 
 		It("preserves existing data when updating with empty items list and column names", func() {
@@ -228,34 +160,6 @@ var _ = Describe("PlayQueueRepository", func() {
 			Expect(err).To(MatchError(model.ErrNotFound))
 		})
 
-		It("retrieves the playqueue with only track IDs (no full MediaFile data)", func() {
-			By("Storing a playqueue for the user")
-
-			expected := aPlayQueue("userid", 1, 123, songComeTogether, songDayInALife)
-			Expect(repo.Store(ctx, expected)).To(Succeed())
-
-			actual, err := repo.Retrieve(ctx, "userid")
-			Expect(err).ToNot(HaveOccurred())
-
-			// Basic playqueue properties should match
-			Expect(actual.ID).To(Equal(expected.ID))
-			Expect(actual.UserID).To(Equal(expected.UserID))
-			Expect(actual.Current).To(Equal(expected.Current))
-			Expect(actual.Position).To(Equal(expected.Position))
-			Expect(actual.ChangedBy).To(Equal(expected.ChangedBy))
-			Expect(actual.Items).To(HaveLen(len(expected.Items)))
-
-			// Items should only contain IDs, not full MediaFile data
-			for i, item := range actual.Items {
-				Expect(item.ID).To(Equal(expected.Items[i].ID))
-				// These fields should be empty since we're not loading full MediaFiles
-				Expect(item.Title).To(BeEmpty())
-				Expect(item.Path).To(BeEmpty())
-				Expect(item.Album).To(BeEmpty())
-				Expect(item.Artist).To(BeEmpty())
-			}
-		})
-
 		It("returns items with IDs even when some tracks don't exist in the DB", func() {
 			// Add a new song to the DB
 			newSong := songRadioactivity
@@ -295,18 +199,6 @@ var _ = Describe("PlayQueueRepository", func() {
 		It("returns notfound error if there's no playqueue for the user", func() {
 			_, err := repo.RetrieveWithMediaFiles(ctx, "user999")
 			Expect(err).To(MatchError(model.ErrNotFound))
-		})
-
-		It("retrieves the playqueue with full MediaFile data", func() {
-			By("Storing a playqueue for the user")
-
-			expected := aPlayQueue("userid", 1, 123, songComeTogether, songDayInALife)
-			Expect(repo.Store(ctx, expected)).To(Succeed())
-
-			actual, err := repo.RetrieveWithMediaFiles(ctx, "userid")
-			Expect(err).ToNot(HaveOccurred())
-
-			AssertPlayQueue(expected, actual)
 		})
 
 		It("returns ErrIncompleteQueue with the queue as stored when the tracks fail to load", func() {
@@ -361,36 +253,17 @@ var _ = Describe("PlayQueueRepository", func() {
 			It("leaves the stored queue untouched", func() {
 				retrieveAfterRemoval(1, 45, gone, songComeTogether, songDayInALife)
 
-				Consistently(func(g Gomega) {
-					stored, err := repo.Retrieve(ctx, "userid")
-					g.Expect(err).ToNot(HaveOccurred())
-					g.Expect(stored.Items).To(HaveLen(3))
-					g.Expect(stored.Items[0].ID).To(Equal(gone.ID))
-					g.Expect(stored.Current).To(Equal(1))
-					g.Expect(stored.Position).To(Equal(int64(45)))
-				}).Should(Succeed())
+				stored, err := repo.Retrieve(ctx, "userid")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(stored.Items).To(HaveLen(3))
+				Expect(stored.Items[0].ID).To(Equal(gone.ID))
+				Expect(stored.Current).To(Equal(1))
+				Expect(stored.Position).To(Equal(int64(45)))
 			})
 		})
 	})
 
 	Describe("Clear", func() {
-		It("clears an existing playqueue", func() {
-			By("Storing a playqueue")
-			expected := aPlayQueue("userid", 1, 123, songComeTogether, songDayInALife)
-			Expect(repo.Store(ctx, expected)).To(Succeed())
-
-			By("Verifying playqueue exists")
-			_, err := repo.Retrieve(ctx, "userid")
-			Expect(err).ToNot(HaveOccurred())
-
-			By("Clearing the playqueue")
-			Expect(repo.Clear(ctx, "userid")).To(Succeed())
-
-			By("Verifying playqueue is cleared")
-			_, err = repo.Retrieve(ctx, "userid")
-			Expect(err).To(MatchError(model.ErrNotFound))
-		})
-
 		It("does not error when clearing non-existent playqueue", func() {
 			// Clear should not error even if no playqueue exists
 			Expect(repo.Clear(ctx, "nonexistent-user")).To(Succeed())

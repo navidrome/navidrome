@@ -1,9 +1,4 @@
-import {
-  isWritable,
-  isReadOnly,
-  isSmartPlaylist,
-  canChangeTracks,
-} from './playlistUtils'
+import { isWritable, isSmartPlaylist, canChangeTracks } from './playlistUtils'
 
 describe('playlistUtils', () => {
   beforeEach(() => {
@@ -24,23 +19,6 @@ describe('playlistUtils', () => {
     it('returns false if user is not the owner and not an admin', () => {
       localStorage.setItem('userId', 'user2')
       expect(isWritable('user1')).toBe(false)
-    })
-  })
-
-  describe('isReadOnly', () => {
-    it('returns true if user is not the owner and not an admin', () => {
-      localStorage.setItem('userId', 'user2')
-      expect(isReadOnly('user1')).toBe(true)
-    })
-
-    it('returns false if user is the owner', () => {
-      localStorage.setItem('userId', 'user1')
-      expect(isReadOnly('user1')).toBe(false)
-    })
-
-    it('returns false if user is an admin', () => {
-      localStorage.setItem('role', 'admin')
-      expect(isReadOnly('user1')).toBe(false)
     })
   })
 

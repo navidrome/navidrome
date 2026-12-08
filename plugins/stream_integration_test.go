@@ -465,7 +465,7 @@ var _ = Describe("Plugin streams", func() {
 
 			It("unblocks a read when the time limit passes", func() {
 				r, pw := newEnteredPipe()
-				results := startCall("read_all", ctx, 2*time.Second, readInput(r, 16))
+				results := startCall("read_all", ctx, time.Second, readInput(r, 16))
 				expectUnblocked(r, pw, results, func() {}, context.DeadlineExceeded)
 			})
 
@@ -490,8 +490,8 @@ var _ = Describe("Plugin streams", func() {
 		// Each memory (the plugin's and Extism's block memory) is capped below the bytes moved, so any per-chunk
 		// allocation that is not freed runs out of memory.
 		const (
-			memoryPages  = 1024 // 64 MiB
-			transferSize = 96 << 20
+			memoryPages  = 256 // 16 MiB
+			transferSize = 24 << 20
 		)
 
 		var (

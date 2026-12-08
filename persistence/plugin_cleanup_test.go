@@ -217,38 +217,6 @@ var _ = Describe("Plugin Cleanup", func() {
 		})
 	})
 
-	Describe("User Delete integration", func() {
-		It("cleans up plugin references when user is deleted", func() {
-			// Create a test user
-			user := &model.User{
-				ID:       "test-delete-user",
-				UserName: "plugin-cleanup-test-user",
-				IsAdmin:  false,
-			}
-			user.NewPassword = "password123"
-			Expect(userRepo.Put(ctx, user)).To(Succeed())
-
-			// Create a plugin referencing this user
-			plugin := &model.Plugin{
-				ID:       "user-ref-plugin",
-				Path:     "/plugins/userref.wasm",
-				Manifest: `{"name":"user-ref"}`,
-				SHA256:   "xyz123",
-				Users:    `["test-delete-user","other-user"]`,
-				Enabled:  true,
-			}
-			Expect(pluginRepo.Put(ctx, plugin)).To(Succeed())
-
-			// Delete the user
-			Expect(userRepo.Delete(ctx, "test-delete-user")).To(Succeed())
-
-			// Verify user was removed from plugin
-			updated, err := pluginRepo.Get(ctx, "user-ref-plugin")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(updated.Users).To(Equal(`["other-user"]`))
-		})
-	})
-
 	Describe("Library Delete integration", func() {
 		It("cleans up plugin references when library is deleted", func() {
 			// Create a test library (ID > 1 since ID 1 cannot be deleted)

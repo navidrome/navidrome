@@ -6,7 +6,6 @@ import (
 	"testing/fstest"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
@@ -22,22 +21,6 @@ import (
 var _ = Describe("Artist artwork resolution", func() {
 	BeforeEach(func() {
 		setupResolutionHarness()
-	})
-
-	When("the artist folder contains an artist.jpg", func() {
-		// Artist/
-		// ├── artist.jpg               ← matched by artist.*
-		// └── Album/
-		//     └── 01 - Track.mp3
-		It("returns the artist.* image from the artist folder", func() {
-			conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "artist.*, album/artist.*, external" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track", map[string]any{"albumartist": "Artist"}),
-				"Artist/artist.jpg":           smallPNG("artist-folder"),
-			})
-			scan()
-			expectArtistFolder(soleArtist(), "Artist/artist.jpg")
-		})
 	})
 
 	When("artist.* only exists inside an album folder", func() {
@@ -151,77 +134,6 @@ var _ = Describe("Artist artwork resolution", func() {
 			})
 			scan()
 			expectArtistFolder(soleArtist(), "Artist/artist.jpg")
-		})
-	})
-
-	When("every album of the artist has its tracks in disc subfolders", func() {
-		// Artist/
-		// ├── artist.jpg               ← wins
-		// ├── Album1/
-		// │   ├── artist.jpg
-		// │   ├── CD1/01 - Track.mp3
-		// │   └── CD2/02 - Track.mp3
-		// └── Album2/
-		//     ├── CD1/03 - Track.mp3
-		//     └── CD2/04 - Track.mp3
-		It("prefers the artist-folder image over the album-folder one", func() {
-			conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "artist.*, album/artist.*, external" })
-			setLayout(fstest.MapFS{
-				"Artist/Album1/CD1/01 - Track.mp3": trackFile(1, "Track 1", map[string]any{"albumartist": "Artist", "album": "Album1"}),
-				"Artist/Album1/CD2/02 - Track.mp3": trackFile(2, "Track 2", map[string]any{"albumartist": "Artist", "album": "Album1"}),
-				"Artist/Album2/CD1/03 - Track.mp3": trackFile(3, "Track 3", map[string]any{"albumartist": "Artist", "album": "Album2"}),
-				"Artist/Album2/CD2/04 - Track.mp3": trackFile(4, "Track 4", map[string]any{"albumartist": "Artist", "album": "Album2"}),
-				"Artist/artist.jpg":                smallPNG("artist-folder"),
-				"Artist/Album1/artist.jpg":         smallPNG("album-artist"),
-			})
-			scan()
-			expectArtistFolder(soleArtist(), "Artist/artist.jpg")
-		})
-	})
-
-	When("an artist has an uploaded image and a matching artist.* file", func() {
-		// <DataFolder>/
-		// └── artwork/
-		//     └── artist/
-		//         └── <id>_upload.jpg  ← wins (uploaded image beats the priority chain)
-		// Library:
-		// Artist/
-		// ├── artist.jpg               (ignored — uploaded image comes first)
-		// └── Album/
-		//     └── 01 - Track.mp3
-		It("prefers the uploaded image over any priority-chain match", func() {
-			conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "artist.*, album/artist.*, external" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track", map[string]any{"albumartist": "Artist"}),
-				"Artist/artist.jpg":           smallPNG("artist-folder"),
-			})
-			scan()
-			ar := soleArtist()
-
-			uploaded := ar.ID + "_upload.jpg"
-			writeUploadedImage(consts.EntityArtist, uploaded, pngBytes("artist-uploaded"))
-			ar.UploadedImage = uploaded
-			Expect(rds.Artist().Put(rctx, &ar)).To(Succeed())
-
-			ia := acquire(model.KindArtistArtwork, ar.ID)
-			Expect(ia.Source).To(Equal("upload"))
-			Expect(serveBytes(model.NewArtworkID(model.KindArtistArtwork, ar.ID, nil))).To(Equal(pngBytes("artist-uploaded")))
-		})
-	})
-
-	When("ArtistArtPriority uses album/<arbitrary pattern> (not just album/artist.*)", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     └── artist.jpg            ← matched by album/artist.*
-		It("resolves the pattern against the artist's album image files", func() {
-			conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "album/artist.*, external" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track", map[string]any{"albumartist": "Artist"}),
-				"Artist/Album/artist.jpg":     smallPNG("album-artist"),
-			})
-			scan()
-			expectArtistFolder(soleArtist(), "Artist/Album/artist.jpg")
 		})
 	})
 

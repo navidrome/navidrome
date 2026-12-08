@@ -1,21 +1,16 @@
 package plugins
 
 import (
-	"crypto/sha256"
-
-	"encoding/hex"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/gorilla/websocket"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -32,18 +27,6 @@ var _ = Describe("WebSocketService", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "websocket-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-websocket plugin
-		srcPath := filepath.Join(testdataDir, "test-websocket"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-websocket"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
@@ -52,12 +35,7 @@ var _ = Describe("WebSocketService", Ordered, func() {
 			c.Plugins.AutoReload = false
 		})
 
-		dataStore := newTestDataStore(model.Plugin{
-			ID:      "test-websocket",
-			Path:    destPath,
-			SHA256:  hashHex,
-			Enabled: true,
-		})
+		dataStore := newTestDataStore(installTestPlugins(tmpDir, "test-websocket"+PackageExtension)...)
 
 		// Create and start manager
 		manager = &Manager{
@@ -85,15 +63,16 @@ var _ = Describe("WebSocketService", Ordered, func() {
 		testService.closeAllConnections()
 	})
 
+	allowServer := func(ts *httptest.Server) {
+		u, err := url.Parse(ts.URL)
+		Expect(err).ToNot(HaveOccurred())
+		testService.requiredHosts = append(testService.requiredHosts, u.Hostname())
+	}
+
 	Describe("Plugin Loading", func() {
 		It("should detect WebSocket capability", func() {
 			names := manager.PluginNames(string(CapabilityWebSocket))
 			Expect(names).To(ContainElement("test-websocket"))
-		})
-
-		It("should register WebSocket service for plugin", func() {
-			service := findWebSocketService(manager, "test-websocket")
-			Expect(service).ToNot(BeNil())
 		})
 	})
 
@@ -124,15 +103,6 @@ var _ = Describe("WebSocketService", Ordered, func() {
 
 			// But exact match without subdomain doesn't match *.example.com
 			allowed = testService.isHostAllowed("example.com")
-			Expect(allowed).To(BeFalse())
-		})
-
-		It("should allow exact host matches", func() {
-			// test-websocket manifest allows echo.websocket.org
-			allowed := testService.isHostAllowed("echo.websocket.org")
-			Expect(allowed).To(BeTrue())
-
-			allowed = testService.isHostAllowed("other.org")
 			Expect(allowed).To(BeFalse())
 		})
 
@@ -179,15 +149,7 @@ var _ = Describe("WebSocketService", Ordered, func() {
 				}
 			}))
 
-			// Add the server's host to allowed hosts for testing
-			// Since the implementation strips port before matching, we need to add
-			// the host without port
-			serverURL := strings.TrimPrefix(wsServer.URL, "http://")
-			hostOnly := serverURL
-			if before, _, ok := strings.CutLast(serverURL, ":"); ok {
-				hostOnly = before
-			}
-			testService.requiredHosts = append(testService.requiredHosts, hostOnly)
+			allowServer(wsServer)
 		})
 
 		AfterEach(func() {
@@ -320,12 +282,7 @@ var _ = Describe("WebSocketService", Ordered, func() {
 				}
 			}))
 
-			serverURL := strings.TrimPrefix(wsServer.URL, "http://")
-			hostOnly := serverURL
-			if before, _, ok := strings.CutLast(serverURL, ":"); ok {
-				hostOnly = before
-			}
-			testService.requiredHosts = append(testService.requiredHosts, hostOnly)
+			allowServer(wsServer)
 		})
 
 		AfterEach(func() {
@@ -424,12 +381,7 @@ var _ = Describe("WebSocketService", Ordered, func() {
 				}
 			}))
 
-			serverURL := strings.TrimPrefix(wsServer.URL, "http://")
-			hostOnly := serverURL
-			if before, _, ok := strings.CutLast(serverURL, ":"); ok {
-				hostOnly = before
-			}
-			testService.requiredHosts = append(testService.requiredHosts, hostOnly)
+			allowServer(wsServer)
 		})
 
 		AfterEach(func() {
@@ -559,15 +511,10 @@ var _ = Describe("WebSocketService", Ordered, func() {
 			}))
 			defer wsServer.Close()
 
-			serverURL := strings.TrimPrefix(wsServer.URL, "http://")
-			hostOnly := serverURL
-			if before, _, ok := strings.CutLast(serverURL, ":"); ok {
-				hostOnly = before
-			}
-			testService.requiredHosts = append(testService.requiredHosts, hostOnly)
+			allowServer(wsServer)
 
 			ctx := GinkgoT().Context()
-			wsURL := "ws://" + serverURL
+			wsURL := "ws://" + strings.TrimPrefix(wsServer.URL, "http://")
 
 			// Create multiple connections
 			_, err := testService.Connect(ctx, wsURL, nil, "unload-conn-1")

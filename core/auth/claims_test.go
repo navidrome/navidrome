@@ -29,35 +29,8 @@ var _ = Describe("Claims", func() {
 			Expect(m).NotTo(HaveKey("f"))
 			Expect(m).NotTo(HaveKey("b"))
 			Expect(m).NotTo(HaveKey("sid"))
-		})
-
-		It("includes expiration and issued-at when set", func() {
-			now := time.Now()
-			c := auth.Claims{
-				IssuedAt:  now,
-				ExpiresAt: now.Add(time.Hour),
-			}
-			m := c.ToMap()
-			Expect(m).To(HaveKey("iat"))
-			Expect(m).To(HaveKey("exp"))
-		})
-
-		It("includes custom claims for public tokens", func() {
-			c := auth.Claims{
-				ID:      "al-123",
-				Format:  "mp3",
-				BitRate: 192,
-			}
-			m := c.ToMap()
-			Expect(m).To(HaveKeyWithValue("id", "al-123"))
-			Expect(m).To(HaveKeyWithValue("f", "mp3"))
-			Expect(m).To(HaveKeyWithValue("b", 192))
-		})
-
-		It("includes share ID claim when set", func() {
-			c := auth.Claims{ShareID: "abc1234567"}
-			m := c.ToMap()
-			Expect(m).To(HaveKeyWithValue("sid", "abc1234567"))
+			Expect(m).NotTo(HaveKey("aud"))
+			Expect(m).NotTo(HaveKey("ep"))
 		})
 	})
 
@@ -106,18 +79,6 @@ var _ = Describe("Claims", func() {
 	})
 
 	Describe("Audience and Epoch claims", func() {
-		It("omits both when zero", func() {
-			m := auth.Claims{ID: "artwork-id"}.ToMap()
-			Expect(m).ToNot(HaveKey("aud"))
-			Expect(m).ToNot(HaveKey("ep"))
-		})
-
-		It("includes them when set", func() {
-			m := auth.Claims{Subject: "u", Epoch: 3, Audience: []string{"jellyfin"}}.ToMap()
-			Expect(m).To(HaveKeyWithValue("ep", 3))
-			Expect(m).To(HaveKeyWithValue("aud", []string{"jellyfin"}))
-		})
-
 		It("round-trips through a signed token", func() {
 			tokenAuth := jwtauth.New("HS256", []byte("test-secret"), nil)
 			_, tokenStr, err := tokenAuth.Encode(auth.Claims{

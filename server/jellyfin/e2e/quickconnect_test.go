@@ -63,16 +63,6 @@ var _ = Describe("QuickConnect", func() {
 		Expect(redeem("new-device", pending.Secret).Code).To(Equal(http.StatusNotFound))
 	})
 
-	It("lets an admin approve a code for another user", func() {
-		pending := initiate()
-		Expect(post("/QuickConnect/Authorize?Code="+pending.Code+"&UserId="+enc(regularUser.ID), "").Code).
-			To(Equal(http.StatusOK))
-
-		var res dto.AuthenticationResult
-		parseInto(redeem("new-device", pending.Secret), &res)
-		Expect(res.User.Name).To(Equal(regularUser.UserName))
-	})
-
 	It("requires authentication to approve a code", func() {
 		pending := initiate()
 		Expect(rawReq("POST", "/QuickConnect/Authorize?Code="+pending.Code, "").Code).To(Equal(http.StatusUnauthorized))

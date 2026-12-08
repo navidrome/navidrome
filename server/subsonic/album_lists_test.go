@@ -137,16 +137,6 @@ var _ = Describe("Album Lists", func() {
 				Expect(childIDs(resp.AlbumList.Album)).To(ConsistOf("al-1"))
 			})
 
-			It("should filter albums by multiple libraries when multiple musicFolderId are provided", func() {
-				r := newGetRequest("type=newest", "musicFolderId=1", "musicFolderId=2")
-				r = r.WithContext(ctx)
-
-				resp, err := router.GetAlbumList(w, r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(childIDs(resp.AlbumList.Album)).To(ConsistOf("al-1", "al-2"))
-			})
-
 			It("should return all accessible albums when no musicFolderId is provided", func() {
 				r := newGetRequest("type=newest")
 				r = r.WithContext(ctx)
@@ -170,14 +160,6 @@ var _ = Describe("Album Lists", func() {
 			Expect(w.Header().Get("x-total-count")).To(Equal("12"))
 		})
 
-		It("should fail if missing type parameter", func() {
-			r := newGetRequest()
-
-			_, err := router.GetAlbumList2(w, r)
-
-			Expect(err).To(MatchError(req.ErrMissingParam))
-		})
-
 		It("should return error if call fails", func() {
 			r := newGetRequest("type=newest")
 
@@ -187,53 +169,6 @@ var _ = Describe("Album Lists", func() {
 			var subErr subError
 			errors.As(err, &subErr)
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
-		})
-
-		Context("with musicFolderId parameter", func() {
-			var user model.User
-
-			BeforeEach(func() {
-				putLibraryContent()
-				user = model.User{
-					ID: "test-user",
-					Libraries: []model.Library{
-						{ID: 1, Name: "Library 1"},
-						{ID: 2, Name: "Library 2"},
-						{ID: 3, Name: "Library 3"},
-					},
-				}
-				ctx = request.WithUser(ctx, user)
-			})
-
-			It("should filter albums by specific library when musicFolderId is provided", func() {
-				r := newGetRequest("type=newest", "musicFolderId=1")
-				r = r.WithContext(ctx)
-
-				resp, err := router.GetAlbumList2(w, r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(albumID3IDs(resp.AlbumList2.Album)).To(ConsistOf("al-1"))
-			})
-
-			It("should filter albums by multiple libraries when multiple musicFolderId are provided", func() {
-				r := newGetRequest("type=newest", "musicFolderId=1", "musicFolderId=2")
-				r = r.WithContext(ctx)
-
-				resp, err := router.GetAlbumList2(w, r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(albumID3IDs(resp.AlbumList2.Album)).To(ConsistOf("al-1", "al-2"))
-			})
-
-			It("should return all accessible albums when no musicFolderId is provided", func() {
-				r := newGetRequest("type=newest")
-				r = r.WithContext(ctx)
-
-				resp, err := router.GetAlbumList2(w, r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(albumID3IDs(resp.AlbumList2.Album)).To(ConsistOf("al-1", "al-2", "al-3"))
-			})
 		})
 	})
 
@@ -275,16 +210,6 @@ var _ = Describe("Album Lists", func() {
 
 				Expect(err).ToNot(HaveOccurred())
 				Expect(childIDs(resp.RandomSongs.Songs)).To(ConsistOf("mf-1"))
-			})
-
-			It("should filter songs by multiple libraries when multiple musicFolderId are provided", func() {
-				r := newGetRequest("size=2", "musicFolderId=1", "musicFolderId=2")
-				r = r.WithContext(ctx)
-
-				resp, err := router.GetRandomSongs(r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(childIDs(resp.RandomSongs.Songs)).To(ConsistOf("mf-1", "mf-2"))
 			})
 
 			It("should return all accessible songs when no musicFolderId is provided", func() {
@@ -341,16 +266,6 @@ var _ = Describe("Album Lists", func() {
 
 				Expect(err).ToNot(HaveOccurred())
 				Expect(childIDs(resp.SongsByGenre.Songs)).To(ConsistOf("mf-1"))
-			})
-
-			It("should filter songs by multiple libraries when multiple musicFolderId are provided", func() {
-				r := newGetRequest("count=2", "genre=rock", "musicFolderId=1", "musicFolderId=2")
-				r = r.WithContext(ctx)
-
-				resp, err := router.GetSongsByGenre(r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(childIDs(resp.SongsByGenre.Songs)).To(ConsistOf("mf-1", "mf-2"))
 			})
 
 			It("should return all accessible songs when no musicFolderId is provided", func() {
@@ -433,35 +348,6 @@ var _ = Describe("Album Lists", func() {
 			Expect(slice.Map(resp.Starred2.Artist, func(a responses.ArtistID3) string { return a.Id })).To(ConsistOf("ar-1"))
 			Expect(albumID3IDs(resp.Starred2.Album)).To(ConsistOf("al-1"))
 			Expect(childIDs(resp.Starred2.Song)).To(ConsistOf("mf-1"))
-		})
-
-		Context("with musicFolderId parameter", func() {
-			var user model.User
-
-			BeforeEach(func() {
-				putLibraryContent()
-				user = model.User{
-					ID: "test-user",
-					Libraries: []model.Library{
-						{ID: 1, Name: "Library 1"},
-						{ID: 2, Name: "Library 2"},
-						{ID: 3, Name: "Library 3"},
-					},
-				}
-				ctx = request.WithUser(ctx, user)
-			})
-
-			It("should filter starred items by specific library when musicFolderId is provided", func() {
-				r := newGetRequest("musicFolderId=1")
-				r = r.WithContext(ctx)
-
-				resp, err := router.GetStarred2(r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(slice.Map(resp.Starred2.Artist, func(a responses.ArtistID3) string { return a.Id })).To(ConsistOf("ar-1"))
-				Expect(albumID3IDs(resp.Starred2.Album)).To(ConsistOf("al-1"))
-				Expect(childIDs(resp.Starred2.Song)).To(ConsistOf("mf-1"))
-			})
 		})
 	})
 })

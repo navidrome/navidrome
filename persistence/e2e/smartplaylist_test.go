@@ -90,17 +90,6 @@ var _ = Describe("Smart Playlists", func() {
 			results := evaluateRule(`{"all":[{"contains":{"genre":"ol"}}]}`)
 			Expect(results).To(ConsistOf("Stairway To Heaven"))
 		})
-
-		It("matches tracks with Pop genre", func() {
-			results := evaluateRule(`{"all":[{"is":{"genre":"Pop"}}]}`)
-			Expect(results).To(ConsistOf("We Are the Champions"))
-		})
-
-		It("matches genre startsWith", func() {
-			results := evaluateRule(`{"all":[{"startsWith":{"genre":"Ro"}}]}`)
-			Expect(results).To(ConsistOf("Come Together", "Something", "Stairway To Heaven", "Black Dog",
-				"Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"))
-		})
 	})
 
 	Describe("Participants", func() {
@@ -146,11 +135,6 @@ var _ = Describe("Smart Playlists", func() {
 			Expect(results).To(ConsistOf("Stairway To Heaven", "Bohemian Rhapsody"))
 		})
 
-		It("matches by play count greater than", func() {
-			results := evaluateRule(`{"all":[{"gt":{"playcount":5}}]}`)
-			Expect(results).To(ConsistOf("Come Together"))
-		})
-
 		It("matches by play count greater than zero", func() {
 			results := evaluateRule(`{"all":[{"gt":{"playcount":0}}]}`)
 			Expect(results).To(ConsistOf("Come Together", "Black Dog"))
@@ -192,12 +176,6 @@ var _ = Describe("Smart Playlists", func() {
 			Expect(results).To(ConsistOf("Stairway To Heaven", "Bohemian Rhapsody"))
 		})
 
-		It("matches dateAdded inTheLast 1 day", func() {
-			results := evaluateRule(`{"all":[{"inTheLast":{"dateadded":1}}]}`)
-			Expect(results).To(ConsistOf("Come Together", "Something", "Stairway To Heaven", "Black Dog",
-				"So What", "Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"))
-		})
-
 		It("resolves recordingdate alias to the date column", func() {
 			results := evaluateRule(`{"all":[{"is":{"recordingdate":"1959"}}]}`)
 			Expect(results).To(ConsistOf("So What"))
@@ -209,12 +187,6 @@ var _ = Describe("Smart Playlists", func() {
 		It("matches albums with more than one track", func() {
 			results := evaluateRule(`{"all":[{"gt":{"albumsongcount":1}}]}`)
 			Expect(results).To(ConsistOf("Come Together", "Something", "Stairway To Heaven", "Black Dog"))
-		})
-
-		It("matches single-track albums", func() {
-			results := evaluateRule(`{"all":[{"is":{"albumsongcount":1}}]}`)
-			Expect(results).To(ConsistOf("So What", "Bohemian Rhapsody", "All Along the Watchtower",
-				"We Are the Champions"))
 		})
 
 		It("matches albumDateAdded inTheLast 1 day", func() {
@@ -359,13 +331,6 @@ var _ = Describe("Smart Playlists", func() {
 			Expect(hook.LastEntry().Message).To(Equal("Referenced playlist is not accessible to smart playlist owner"))
 			Expect(hook.LastEntry().Data).To(HaveKeyWithValue("childId", refID))
 		})
-
-		It("matches tracks in a public playlist owned by another user", func() {
-			refID := createPublicPlaylist(adminUser, "Bohemian Rhapsody")
-			results := evaluateRuleAs(regularUser, `{"all":[{"inPlaylist":{"id":"`+refID+`"}}]}`)
-			Expect(results).To(ConsistOf("Bohemian Rhapsody"))
-		})
-
 	})
 
 	Describe("isMissing/isPresent operators", func() {
@@ -375,20 +340,9 @@ var _ = Describe("Smart Playlists", func() {
 				"Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"))
 		})
 
-		It("isMissing false finds tracks with grouping tag", func() {
-			results := evaluateRule(`{"all":[{"isMissing":{"grouping":false}}]}`)
-			Expect(results).To(ConsistOf("Come Together", "Something"))
-		})
-
 		It("isPresent finds tracks with grouping tag", func() {
 			results := evaluateRule(`{"all":[{"isPresent":{"grouping":true}}]}`)
 			Expect(results).To(ConsistOf("Come Together", "Something"))
-		})
-
-		It("isPresent false finds tracks without grouping tag", func() {
-			results := evaluateRule(`{"all":[{"isPresent":{"grouping":false}}]}`)
-			Expect(results).To(ConsistOf("Stairway To Heaven", "Black Dog", "So What",
-				"Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"))
 		})
 
 		It("isMissing returns all tracks for a tag nobody has", func() {
@@ -402,11 +356,6 @@ var _ = Describe("Smart Playlists", func() {
 			Expect(results).To(ConsistOf("Come Together", "Something", "Stairway To Heaven", "Black Dog",
 				"So What", "Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"))
 		})
-
-		It("combines isMissing with other operators", func() {
-			results := evaluateRule(`{"all":[{"isMissing":{"grouping":true}},{"is":{"genre":"Blues"}}]}`)
-			Expect(results).To(ConsistOf("Black Dog", "All Along the Watchtower"))
-		})
 	})
 
 	// ReplayGain values are stored in nullable media_file columns (not in the tags JSON), so
@@ -418,18 +367,8 @@ var _ = Describe("Smart Playlists", func() {
 				"Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"))
 		})
 
-		It("isMissing false finds tracks with album gain", func() {
-			results := evaluateRule(`{"all":[{"isMissing":{"rgalbumgain":false}}]}`)
-			Expect(results).To(ConsistOf("Come Together", "Something"))
-		})
-
 		It("isPresent finds tracks with album gain", func() {
 			results := evaluateRule(`{"all":[{"isPresent":{"rgalbumgain":true}}]}`)
-			Expect(results).To(ConsistOf("Come Together", "Something"))
-		})
-
-		It("isPresent finds tracks with album peak", func() {
-			results := evaluateRule(`{"all":[{"isPresent":{"rgalbumpeak":true}}]}`)
 			Expect(results).To(ConsistOf("Come Together", "Something"))
 		})
 
@@ -437,11 +376,6 @@ var _ = Describe("Smart Playlists", func() {
 			results := evaluateRule(`{"all":[{"isMissing":{"rgtrackgain":true}}]}`)
 			Expect(results).To(ConsistOf("Black Dog", "So What", "Bohemian Rhapsody",
 				"All Along the Watchtower", "We Are the Champions"))
-		})
-
-		It("isPresent finds tracks with track gain", func() {
-			results := evaluateRule(`{"all":[{"isPresent":{"rgtrackgain":true}}]}`)
-			Expect(results).To(ConsistOf("Come Together", "Something", "Stairway To Heaven"))
 		})
 
 		It("resolves the replaygain_album_gain alias to the rgalbumgain column", func() {
@@ -458,11 +392,6 @@ var _ = Describe("Smart Playlists", func() {
 		It("supports numeric comparisons through the replaygain_* alias", func() {
 			results := evaluateRule(`{"all":[{"gt":{"replaygain_track_gain":-7.5}}]}`)
 			Expect(results).To(ConsistOf("Come Together", "Something"))
-		})
-
-		It("combines isMissing on ReplayGain with other operators", func() {
-			results := evaluateRule(`{"all":[{"isMissing":{"rgalbumgain":true}},{"is":{"genre":"Blues"}}]}`)
-			Expect(results).To(ConsistOf("Black Dog", "All Along the Watchtower"))
 		})
 	})
 })

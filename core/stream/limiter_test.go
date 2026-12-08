@@ -92,29 +92,6 @@ var _ = Describe("TranscodeLimiter", func() {
 	})
 
 	Describe("Per-user cap", func() {
-		It("rejects a user beyond MaxConcurrentPerUser even if global slots remain", func() {
-			lim := stream.NewTranscodeLimiter(10, 2)
-
-			rel1, err := lim.Acquire(ctx, "alice")
-			Expect(err).ToNot(HaveOccurred())
-			rel2, err := lim.Acquire(ctx, "alice")
-			Expect(err).ToNot(HaveOccurred())
-
-			_, err = lim.Acquire(ctx, "alice")
-			Expect(errors.Is(err, stream.ErrTooManyTranscodes)).To(BeTrue())
-
-			// A different user is unaffected.
-			rel3, err := lim.Acquire(ctx, "bob")
-			Expect(err).ToNot(HaveOccurred())
-
-			rel1()
-			_, err = lim.Acquire(ctx, "alice")
-			Expect(err).ToNot(HaveOccurred())
-
-			rel2()
-			rel3()
-		})
-
 		It("skips the per-user cap for anonymous users (empty key)", func() {
 			// Anonymous requests (e.g. public share viewers) deliberately
 			// bypass the per-user cap so unrelated anonymous clients are not

@@ -21,18 +21,15 @@ var _ = Describe("Internet Radio Endpoints", Ordered, func() {
 		Expect(resp.InternetRadioStations.Radios).To(BeEmpty())
 	})
 
-	It("createInternetRadioStation adds a station", func() {
+	It("createInternetRadioStation adds a station that getInternetRadioStations returns", func() {
 		resp := doReq("createInternetRadioStation",
 			"streamUrl", "https://stream.example.com/radio",
 			"name", "Test Radio",
 			"homepageUrl", "https://example.com",
 		)
-
 		Expect(resp.Status).To(Equal(responses.StatusOK))
-	})
 
-	It("getInternetRadioStations returns the created station", func() {
-		resp := doReq("getInternetRadioStations")
+		resp = doReq("getInternetRadioStations")
 
 		Expect(resp.Status).To(Equal(responses.StatusOK))
 		Expect(resp.InternetRadioStations).ToNot(BeNil())
@@ -119,14 +116,9 @@ var _ = Describe("Internet Radio Endpoints", Ordered, func() {
 
 	It("deleteInternetRadioStation removes it", func() {
 		resp := doReq("deleteInternetRadioStation", "id", radioID)
-
 		Expect(resp.Status).To(Equal(responses.StatusOK))
-	})
 
-	It("getInternetRadioStations returns empty after deletion", func() {
-		resp := doReq("getInternetRadioStations")
-
-		Expect(resp.Status).To(Equal(responses.StatusOK))
+		resp = doReq("getInternetRadioStations")
 		Expect(resp.InternetRadioStations).ToNot(BeNil())
 		Expect(resp.InternetRadioStations.Radios).To(BeEmpty())
 	})

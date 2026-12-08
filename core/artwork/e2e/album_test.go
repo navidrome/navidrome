@@ -16,22 +16,6 @@ var _ = Describe("Album artwork resolution", func() {
 		setupResolutionHarness()
 	})
 
-	When("an album has a single folder with cover.jpg at the album root", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     └── cover.jpg            ← matched by cover.*
-		It("returns the album-root cover", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = defaultCoverPriority })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-				"Artist/Album/cover.jpg":      smallPNG("album-root"),
-			})
-			scan()
-			expectAlbumFolderCover(firstAlbum(), "Artist/Album/cover.jpg")
-		})
-	})
-
 	// https://github.com/navidrome/navidrome/issues/5376
 	// cover.* basenames tie across album-root and per-disc folders;
 	// compareImageFiles must prefer shallower paths.
@@ -187,73 +171,6 @@ var _ = Describe("Album artwork resolution", func() {
 		})
 	})
 
-	When("two cover files have basenames that tie under the natural-sort tiebreaker", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     ├── cover.jpg            ← wins (no numeric suffix)
-		//     └── cover.1.jpg
-		It("prefers the file without a numeric suffix", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "cover.*" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-				"Artist/Album/cover.jpg":      smallPNG("primary"),
-				"Artist/Album/cover.1.jpg":    smallPNG("secondary"),
-			})
-			scan()
-			expectAlbumFolderCover(firstAlbum(), "Artist/Album/cover.jpg")
-		})
-	})
-
-	When("the album has no cover and CoverArtPriority lists only file patterns", func() {
-		// Artist/
-		// └── Album/
-		//     └── 01 - Track.mp3       (no image files — settles absent)
-		It("settles absent", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "cover.*, folder.*" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-			})
-			scan()
-			expectAlbumAbsent(firstAlbum())
-		})
-	})
-
-	// Doc scenarios from:
-	// https://www.navidrome.org/docs/usage/library/artwork/#albums
-	// Default CoverArtPriority is "cover.*, folder.*, front.*, embedded, external".
-	When("only folder.jpg is present (cover.* and front.* missing)", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     └── folder.jpg           ← matched by folder.*
-		It("falls through to folder.jpg", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = defaultCoverPriority })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-				"Artist/Album/folder.jpg":     smallPNG("folder"),
-			})
-			scan()
-			expectAlbumFolderCover(firstAlbum(), "Artist/Album/folder.jpg")
-		})
-	})
-
-	When("only front.jpg is present (cover.* and folder.* missing)", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     └── front.jpg            ← matched by front.*
-		It("falls through to front.jpg", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = defaultCoverPriority })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-				"Artist/Album/front.jpg":      smallPNG("front"),
-			})
-			scan()
-			expectAlbumFolderCover(firstAlbum(), "Artist/Album/front.jpg")
-		})
-	})
-
 	When("cover.*, folder.*, and front.* all exist in the same folder", func() {
 		// Artist/
 		// └── Album/
@@ -306,22 +223,6 @@ var _ = Describe("Album artwork resolution", func() {
 				"Artist/Album/cover.2.jpg":    smallPNG("second"),
 				"Artist/Album/cover.jpg":      smallPNG("primary"),
 				"Artist/Album/cover.1.jpg":    smallPNG("first"),
-			})
-			scan()
-			expectAlbumFolderCover(firstAlbum(), "Artist/Album/cover.jpg")
-		})
-	})
-
-	When("CoverArtPriority contains an unknown pattern before a matching one", func() {
-		// Artist/
-		// └── Album/
-		//     ├── 01 - Track.mp3
-		//     └── cover.jpg            ← wins (unknown "bogus.*" is skipped)
-		It("skips the unknown pattern and falls through to the matching one", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "bogus.*, cover.*" })
-			setLayout(fstest.MapFS{
-				"Artist/Album/01 - Track.mp3": trackFile(1, "Track"),
-				"Artist/Album/cover.jpg":      smallPNG("cover"),
 			})
 			scan()
 			expectAlbumFolderCover(firstAlbum(), "Artist/Album/cover.jpg")

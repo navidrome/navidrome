@@ -64,27 +64,6 @@ var _ = Describe("formatPluginList", func() {
 	})
 })
 
-var _ = Describe("enable/disable plugin", func() {
-	var ctx context.Context
-	BeforeEach(func() {
-		ctx = GinkgoT().Context()
-	})
-
-	It("calls EnablePlugin on the manager", func() {
-		mgr := &tests.MockPluginManager{}
-		err := enablePlugin(ctx, mgr, "alpha")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(mgr.EnablePluginCalls).To(Equal([]string{"alpha"}))
-	})
-
-	It("calls DisablePlugin on the manager", func() {
-		mgr := &tests.MockPluginManager{}
-		err := disablePlugin(ctx, mgr, "beta")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(mgr.DisablePluginCalls).To(Equal([]string{"beta"}))
-	})
-})
-
 var _ = Describe("applyPluginEdit", func() {
 	var cur *model.Plugin
 	var ctx context.Context
@@ -102,16 +81,6 @@ var _ = Describe("applyPluginEdit", func() {
 		Expect(mgr.ValidatePluginConfigCalls[0].ConfigJSON).To(Equal(cfg))
 		Expect(mgr.UpdatePluginConfigCalls).To(HaveLen(1))
 		Expect(mgr.UpdatePluginConfigCalls[0].ConfigJSON).To(Equal(cfg))
-	})
-
-	It("updates users with allUsers flag", func() {
-		mgr := &tests.MockPluginManager{}
-		all := true
-		err := applyPluginEdit(ctx, mgr, cur,
-			pluginEditOptions{allUsers: &all})
-		Expect(err).ToNot(HaveOccurred())
-		Expect(mgr.UpdatePluginUsersCalls).To(HaveLen(1))
-		Expect(mgr.UpdatePluginUsersCalls[0].AllUsers).To(BeTrue())
 	})
 
 	It("updates libraries with allLibraries and write access", func() {
@@ -136,11 +105,13 @@ var _ = Describe("applyPluginEdit", func() {
 		Expect(mgr.UpdatePluginLibrariesCalls[0].AllowWriteAccess).To(BeFalse())
 	})
 
-	It("preserves existing users when only the all-users flag changes", func() {
+	It("sets allUsers, preserving existing users, when only the all-users flag changes", func() {
 		mgr := &tests.MockPluginManager{}
 		all := true
 		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{allUsers: &all})
 		Expect(err).ToNot(HaveOccurred())
+		Expect(mgr.UpdatePluginUsersCalls).To(HaveLen(1))
+		Expect(mgr.UpdatePluginUsersCalls[0].AllUsers).To(BeTrue())
 		Expect(mgr.UpdatePluginUsersCalls[0].UsersJSON).To(Equal(`["bob"]`)) // not wiped
 	})
 
@@ -224,22 +195,12 @@ var _ = Describe("isPackagePath", func() {
 	It("is true for any .ndp path", func() {
 		Expect(isPackagePath("/some/dir/x.ndp")).To(BeTrue())
 	})
-	It("is true for a non-existent .ndp path (so ReadManifest reports the error)", func() {
-		Expect(isPackagePath("/nope/x.ndp")).To(BeTrue())
-	})
 	It("is false for a bare plugin id", func() {
 		Expect(isPackagePath("my-plugin")).To(BeFalse())
 	})
 })
 
 var _ = Describe("formatPluginInfo", func() {
-	It("renders installed plugin details as text", func() {
-		p := &model.Plugin{ID: "alpha", Manifest: `{"name":"Alpha","version":"1.0.0","author":"me"}`, Enabled: true}
-		out, err := formatPluginInfo(p, "text")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(out).To(ContainSubstring("alpha"))
-		Expect(out).To(ContainSubstring("Alpha"))
-	})
 	It("renders json", func() {
 		p := &model.Plugin{ID: "alpha", Manifest: `{}`}
 		out, err := formatPluginInfo(p, "json")
@@ -322,13 +283,6 @@ var _ = Describe("formatPluginInfo enriched text", func() {
 		Expect(out).ToNot(ContainSubstring("Users:"))
 		Expect(out).ToNot(ContainSubstring("Libraries:"))
 	})
-
-	It("does not alter json output", func() {
-		p := &model.Plugin{ID: "x", Manifest: `{}`, Users: "alice"}
-		out, err := formatPluginInfo(p, "json")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(out).To(ContainSubstring(`"x"`))
-	})
 })
 
 var _ = Describe("formatManifestInfo enriched text", func() {
@@ -346,22 +300,5 @@ var _ = Describe("formatManifestInfo enriched text", func() {
 		out, err := formatManifestInfo(m, "abc123", "text")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(out).ToNot(ContainSubstring("Permissions:"))
-	})
-
-	It("does not alter json output", func() {
-		p := &plugins.Permissions{Http: &plugins.HTTPPermission{}}
-		m := &plugins.Manifest{Name: "P", Version: "1.0.0", Author: "a", Permissions: p}
-		out, err := formatManifestInfo(m, "abc123", "json")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(out).To(ContainSubstring(`"name"`))
-	})
-})
-
-var _ = Describe("rescanPlugins", func() {
-	It("calls RescanPlugins on the manager", func() {
-		mgr := &tests.MockPluginManager{}
-		err := rescanPlugins(GinkgoT().Context(), mgr)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(mgr.RescanPluginsCalls).To(Equal(1))
 	})
 })

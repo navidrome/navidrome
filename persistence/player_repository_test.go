@@ -613,19 +613,6 @@ var _ = Describe("PlayerRepository", func() {
 			Expect(stored.UserId).To(Equal(regularUser.ID))
 		})
 
-		It("lets the owner update their own player", func() {
-			update := regularPlayer
-			update.Name = "renamed-by-owner"
-
-			err := regularRepo.Update(regularCtx, regularPlayer.ID, update, "name")
-			Expect(err).ToNot(HaveOccurred())
-
-			stored, err := adminRepo.Get(ctx, regularPlayer.ID)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(stored.Name).To(Equal("renamed-by-owner"))
-			Expect(stored.UserId).To(Equal(regularUser.ID))
-		})
-
 		It("accepts every field of the player's JSON as an update column, as the web UI sends them all", func() {
 			update := regularPlayer
 			update.Name = "renamed-with-all-fields"

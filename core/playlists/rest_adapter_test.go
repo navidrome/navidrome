@@ -38,31 +38,21 @@ var _ = Describe("REST Adapter", func() {
 		BeforeEach(func() {
 			putPlaylists(ctx, ds, &model.Playlist{ID: "pls-1", Name: "My Playlist", OwnerID: "user-1", Public: true})
 			ps = playlists.NewPlaylists(ds, artwork.NewUploader(ds))
+			repo = ps.Repository().(rest.Persistable[model.Playlist])
 		})
 
 		Describe("Save", func() {
-			It("sets the owner from the context user", func() {
+			It("creates a new playlist owned by the context user, ignoring any ID sent", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
-				pls := &model.Playlist{Name: "New Playlist"}
+				pls := &model.Playlist{ID: "should-be-cleared", Name: "New Playlist"}
 				id, err := repo.Save(ctx, pls)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(id).ToNot(BeEmpty())
-				Expect(pls.OwnerID).To(Equal("user-1"))
-			})
-
-			It("forces a new creation by clearing ID", func() {
-				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
-				pls := &model.Playlist{ID: "should-be-cleared", Name: "New"}
-				_, err := repo.Save(ctx, pls)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(pls.ID).ToNot(Equal("should-be-cleared"))
+				Expect(id).ToNot(Equal("should-be-cleared"))
+				Expect(stored(id).OwnerID).To(Equal("user-1"))
 			})
 
 			It("clears server-managed fields to prevent injection via REST API", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{
 					Name:             "Legit Playlist",
 					Comment:          "A comment",
@@ -95,7 +85,6 @@ var _ = Describe("REST Adapter", func() {
 		Describe("Update", func() {
 			It("allows owner to update their playlist", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{Name: "Updated"}
 				err := repo.Update(ctx, "pls-1", *pls)
 				Expect(err).ToNot(HaveOccurred())
@@ -104,7 +93,6 @@ var _ = Describe("REST Adapter", func() {
 
 			It("allows admin to update any playlist", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "admin-1", IsAdmin: true})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{Name: "Updated"}
 				err := repo.Update(ctx, "pls-1", *pls)
 				Expect(err).ToNot(HaveOccurred())
@@ -113,7 +101,6 @@ var _ = Describe("REST Adapter", func() {
 
 			It("denies non-owner, non-admin", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "other-user", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{Name: "Updated"}
 				err := repo.Update(ctx, "pls-1", *pls)
 				Expect(err).To(Equal(rest.ErrPermissionDenied))
@@ -122,7 +109,6 @@ var _ = Describe("REST Adapter", func() {
 
 			It("denies regular user from changing ownership", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{Name: "Updated", OwnerID: "other-user"}
 				err := repo.Update(ctx, "pls-1", *pls)
 				Expect(err).To(Equal(rest.ErrPermissionDenied))
@@ -137,7 +123,6 @@ var _ = Describe("REST Adapter", func() {
 					// entity.OwnerID. sentFields normalizes both sides so the
 					// permission gate fires regardless of casing.
 					ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					pls := &model.Playlist{OwnerID: "other-user"}
 					err := repo.Update(ctx, "pls-1", *pls, colName)
 					Expect(err).To(Equal(rest.ErrPermissionDenied))
@@ -156,7 +141,6 @@ var _ = Describe("REST Adapter", func() {
 					Rules:   &criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "old"}}},
 				})
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				newRules := &criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "new"}}}
 				pls := &model.Playlist{Name: "Smart Playlist", Rules: newRules}
 				err := repo.Update(ctx, "smart-1", *pls)
@@ -175,7 +159,6 @@ var _ = Describe("REST Adapter", func() {
 					Rules:        &criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "old"}}},
 				})
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				newRules := &criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "new"}}}
 				pls := &model.Playlist{Rules: newRules}
 				err := repo.Update(ctx, "smart-1", *pls, "rules")
@@ -194,7 +177,6 @@ var _ = Describe("REST Adapter", func() {
 				})
 				backdate("file-pls", originalTime)
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{Name: "File Playlist", Sync: false}
 				err := repo.Update(ctx, "file-pls", *pls)
 				Expect(err).ToNot(HaveOccurred())
@@ -213,7 +195,6 @@ var _ = Describe("REST Adapter", func() {
 				originalTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 				backdate("manual-pls", originalTime)
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{Name: "Manual Playlist", Sync: true}
 				err := repo.Update(ctx, "manual-pls", *pls)
 				Expect(err).ToNot(HaveOccurred())
@@ -231,7 +212,6 @@ var _ = Describe("REST Adapter", func() {
 				})
 				backdate("pls-pub", originalTime)
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{Name: "My Playlist", Public: true}
 				err := repo.Update(ctx, "pls-pub", *pls)
 				Expect(err).ToNot(HaveOccurred())
@@ -239,26 +219,8 @@ var _ = Describe("REST Adapter", func() {
 				Expect(stored("pls-pub").UpdatedAt).To(BeTemporally("==", originalTime))
 			})
 
-			It("bumps updatedAt when name changes along with sync", func() {
-				putPlaylists(ctx, ds, &model.Playlist{
-					ID:      "file-pls2",
-					Name:    "Old Name",
-					OwnerID: "user-1",
-					Path:    "/music/playlist.m3u",
-					Sync:    true,
-				})
-				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
-				pls := &model.Playlist{Name: "New Name", Sync: false}
-				err := repo.Update(ctx, "file-pls2", *pls)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(stored("file-pls2").Name).To(Equal("New Name"))
-				Expect(stored("file-pls2").Sync).To(BeFalse())
-			})
-
 			It("returns rest.ErrNotFound when playlist doesn't exist", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				pls := &model.Playlist{Name: "Updated"}
 				err := repo.Update(ctx, "nonexistent", *pls)
 				Expect(err).To(Equal(rest.ErrNotFound))
@@ -281,7 +243,6 @@ var _ = Describe("REST Adapter", func() {
 				})
 
 				It("preserves name and comment when only public is sent (bulk Make Public)", func() {
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					err := repo.Update(ctx, "partial", model.Playlist{Public: true}, "public")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(stored("partial").Name).To(Equal("Original Name"))
@@ -297,7 +258,6 @@ var _ = Describe("REST Adapter", func() {
 						Path:    "/music/p.m3u",
 						Sync:    true,
 					})
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					err := repo.Update(ctx, "file-partial", model.Playlist{Sync: false}, "sync")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(stored("file-partial").Name).To(Equal("Keep Me"))
@@ -305,7 +265,6 @@ var _ = Describe("REST Adapter", func() {
 				})
 
 				It("renames the playlist when only name is sent", func() {
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					err := repo.Update(ctx, "partial", model.Playlist{Name: "Renamed"}, "name")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(stored("partial").Name).To(Equal("Renamed"))
@@ -314,7 +273,6 @@ var _ = Describe("REST Adapter", func() {
 				})
 
 				It("clears the comment when an empty comment is sent explicitly", func() {
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					err := repo.Update(ctx, "partial", model.Playlist{Comment: ""}, "comment")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(stored("partial").Comment).To(BeEmpty())
@@ -330,7 +288,6 @@ var _ = Describe("REST Adapter", func() {
 						Public:  true,
 						Rules:   &criteria.Criteria{Expression: criteria.All{criteria.Is{"genre": "Rock"}}},
 					})
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					newRules := &criteria.Criteria{Expression: criteria.All{criteria.Is{"genre": "Jazz"}}, Sort: "year DESC"}
 					err := repo.Update(ctx, "smart-partial", model.Playlist{Rules: newRules}, "rules")
 					Expect(err).ToNot(HaveOccurred())
@@ -349,7 +306,6 @@ var _ = Describe("REST Adapter", func() {
 						Rules:       &criteria.Criteria{Expression: criteria.All{criteria.Is{"genre": "Rock"}}},
 						EvaluatedAt: &evaluatedAt,
 					})
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					newRules := &criteria.Criteria{Expression: criteria.All{criteria.Is{"genre": "Jazz"}}}
 					err := repo.Update(ctx, "smart-reset", model.Playlist{Rules: newRules}, "rules")
 					Expect(err).ToNot(HaveOccurred())
@@ -365,7 +321,6 @@ var _ = Describe("REST Adapter", func() {
 						Rules:       &criteria.Criteria{Expression: criteria.All{criteria.Is{"genre": "Rock"}}},
 						EvaluatedAt: &evaluatedAt,
 					})
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					err := repo.Update(ctx, "smart-keep", model.Playlist{Name: "Renamed Smart"}, "name")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(stored("smart-keep").EvaluatedAt).ToNot(BeNil())
@@ -380,7 +335,6 @@ var _ = Describe("REST Adapter", func() {
 						OwnerID: "user-1",
 						Rules:   &criteria.Criteria{Expression: criteria.All{criteria.Is{"genre": "Rock"}}},
 					})
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					newRules := &criteria.Criteria{Expression: criteria.All{criteria.Is{"artist": "Miles Davis"}}, Sort: "album"}
 					err := repo.Update(ctx, "smart-edit",
 						model.Playlist{Name: "Smart Renamed", Rules: newRules},
@@ -401,7 +355,6 @@ var _ = Describe("REST Adapter", func() {
 					})
 					originalTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
 					backdate("smart-idempotent", originalTime)
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					// Same rules sent back — rulesEqual should report no change and
 					// the request should no-op (no Put call).
 					sameRules := &criteria.Criteria{Expression: criteria.All{criteria.Is{"genre": "Rock"}}}
@@ -419,7 +372,6 @@ var _ = Describe("REST Adapter", func() {
 						Public:  false,
 						Rules:   rules,
 					})
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					err := repo.Update(ctx, "smart-public", model.Playlist{Public: true}, "public")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(stored("smart-public").Public).To(BeTrue())
@@ -427,20 +379,11 @@ var _ = Describe("REST Adapter", func() {
 					Expect(stored("smart-public").Name).To(Equal("Smart Public"))
 				})
 
-				It("does not treat a missing ownerId as an ownership transfer attempt", func() {
-					// A non-admin user sending only {public:true} should not be blocked
-					// just because OwnerID is the zero value in the deserialized entity.
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
-					err := repo.Update(ctx, "partial", model.Playlist{Public: true}, "public")
-					Expect(err).ToNot(HaveOccurred())
-				})
-
 				It("matches cols case-insensitively (mirrors json decoder behavior)", func() {
 					// Go's json decoder populates struct fields from case-variant keys
 					// like {"Name":"x"}, but rest.Put's field-name extraction is
 					// case-sensitive. sentFields normalizes both sides so a request
 					// with {"Name":"Renamed"} is honored, not silently ignored.
-					repo = ps.Repository().(rest.Persistable[model.Playlist])
 					err := repo.Update(ctx, "partial", model.Playlist{Name: "Renamed"}, "Name")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(stored("partial").Name).To(Equal("Renamed"))
@@ -452,7 +395,6 @@ var _ = Describe("REST Adapter", func() {
 		Describe("Delete", func() {
 			It("delegates to service Delete with permission checks", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				err := repo.Delete(ctx, "pls-1")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(ds.Playlist().Exists(asAdmin(ctx), "pls-1")).To(BeFalse())
@@ -460,7 +402,6 @@ var _ = Describe("REST Adapter", func() {
 
 			It("denies non-owner", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "other-user", IsAdmin: false})
-				repo = ps.Repository().(rest.Persistable[model.Playlist])
 				err := repo.Delete(ctx, "pls-1")
 				Expect(err).To(Equal(rest.ErrPermissionDenied))
 				Expect(ds.Playlist().Exists(asAdmin(ctx), "pls-1")).To(BeTrue())

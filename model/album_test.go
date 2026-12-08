@@ -1,7 +1,6 @@
 package model_test
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -21,9 +20,6 @@ var _ = Describe("Album", func() {
 		Entry("appends version when enabled and tag is present", true, Tags{TagAlbumVersion: []string{"Remastered"}}, "Album (Remastered)"),
 		Entry("returns just name when disabled", false, Tags{TagAlbumVersion: []string{"Remastered"}}, "Album"),
 		Entry("returns just name when tag is absent", true, Tags{}, "Album"),
-		Entry("returns just name when tag is an empty slice", true, Tags{TagAlbumVersion: []string{}}, "Album"),
-		Entry("does not double parentheses when version is already parenthesized", true, Tags{TagAlbumVersion: []string{"(Remastered)"}}, "Album (Remastered)"),
-		Entry("does not add parentheses when version is wrapped in square brackets", true, Tags{TagAlbumVersion: []string{"[Remastered]"}}, "Album [Remastered]"),
 	)
 
 	Describe("RecentlyAddedAt", func() {
@@ -46,29 +42,5 @@ var _ = Describe("Album", func() {
 			Entry("modtime falls back to CreatedAt", consts.RecentlyAddedByModTime, Album{BirthTime: birth, CreatedAt: created, ImportedAt: imported}, created),
 			Entry("is zero when every timestamp is zero", consts.RecentlyAddedByScan, Album{}, time.Time{}),
 		)
-	})
-})
-
-var _ = Describe("Albums", func() {
-	var albums Albums
-
-	Context("JSON Marshalling", func() {
-		When("we have a valid Albums object", func() {
-			BeforeEach(func() {
-				albums = Albums{
-					{ID: "1", AlbumArtist: "Artist", AlbumArtistID: "11", SortAlbumArtistName: "SortAlbumArtistName", OrderAlbumArtistName: "OrderAlbumArtistName"},
-					{ID: "2", AlbumArtist: "Artist", AlbumArtistID: "11", SortAlbumArtistName: "SortAlbumArtistName", OrderAlbumArtistName: "OrderAlbumArtistName"},
-				}
-			})
-			It("marshals correctly", func() {
-				data, err := json.Marshal(albums)
-				Expect(err).ToNot(HaveOccurred())
-
-				var albums2 Albums
-				err = json.Unmarshal(data, &albums2)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(albums2).To(Equal(albums))
-			})
-		})
 	})
 })

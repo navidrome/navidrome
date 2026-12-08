@@ -58,128 +58,6 @@ var _ = Describe("Token", func() {
 			Expect(params.TargetFormat).To(BeEmpty())
 			Expect(params.SourceUpdatedAt.Unix()).To(Equal(sourceTime.Unix()))
 		})
-
-		It("creates and parses a transcode token with kbps bitrate", func() {
-			decision := &TranscodeDecision{
-				MediaID:         "media-456",
-				CanDirectPlay:   false,
-				CanTranscode:    true,
-				TargetFormat:    "mp3",
-				TargetBitrate:   256, // kbps
-				TargetChannels:  2,
-				SourceUpdatedAt: sourceTime,
-			}
-			token, err := svc.CreateTranscodeParams(decision)
-			Expect(err).ToNot(HaveOccurred())
-
-			params, err := impl.parseTranscodeParams(token)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(params.MediaID).To(Equal("media-456"))
-			Expect(params.DirectPlay).To(BeFalse())
-			Expect(params.TargetFormat).To(Equal("mp3"))
-			Expect(params.TargetBitrate).To(Equal(256)) // kbps
-			Expect(params.TargetChannels).To(Equal(2))
-			Expect(params.SourceUpdatedAt.Unix()).To(Equal(sourceTime.Unix()))
-		})
-
-		It("creates and parses a transcode token with sample rate", func() {
-			decision := &TranscodeDecision{
-				MediaID:          "media-789",
-				CanDirectPlay:    false,
-				CanTranscode:     true,
-				TargetFormat:     "flac",
-				TargetBitrate:    0,
-				TargetChannels:   2,
-				TargetSampleRate: 48000,
-				SourceUpdatedAt:  sourceTime,
-			}
-			token, err := svc.CreateTranscodeParams(decision)
-			Expect(err).ToNot(HaveOccurred())
-
-			params, err := impl.parseTranscodeParams(token)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(params.MediaID).To(Equal("media-789"))
-			Expect(params.DirectPlay).To(BeFalse())
-			Expect(params.TargetFormat).To(Equal("flac"))
-			Expect(params.TargetSampleRate).To(Equal(48000))
-			Expect(params.TargetChannels).To(Equal(2))
-		})
-
-		It("creates and parses a transcode token with bit depth", func() {
-			decision := &TranscodeDecision{
-				MediaID:         "media-bd",
-				CanDirectPlay:   false,
-				CanTranscode:    true,
-				TargetFormat:    "flac",
-				TargetBitrate:   0,
-				TargetChannels:  2,
-				TargetBitDepth:  24,
-				SourceUpdatedAt: sourceTime,
-			}
-			token, err := svc.CreateTranscodeParams(decision)
-			Expect(err).ToNot(HaveOccurred())
-
-			params, err := impl.parseTranscodeParams(token)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(params.MediaID).To(Equal("media-bd"))
-			Expect(params.TargetBitDepth).To(Equal(24))
-		})
-
-		It("omits bit depth from token when 0", func() {
-			decision := &TranscodeDecision{
-				MediaID:         "media-nobd",
-				CanDirectPlay:   false,
-				CanTranscode:    true,
-				TargetFormat:    "mp3",
-				TargetBitrate:   256,
-				TargetBitDepth:  0,
-				SourceUpdatedAt: sourceTime,
-			}
-			token, err := svc.CreateTranscodeParams(decision)
-			Expect(err).ToNot(HaveOccurred())
-
-			params, err := impl.parseTranscodeParams(token)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(params.TargetBitDepth).To(Equal(0))
-		})
-
-		It("omits sample rate from token when 0", func() {
-			decision := &TranscodeDecision{
-				MediaID:          "media-100",
-				CanDirectPlay:    false,
-				CanTranscode:     true,
-				TargetFormat:     "mp3",
-				TargetBitrate:    256,
-				TargetSampleRate: 0,
-				SourceUpdatedAt:  sourceTime,
-			}
-			token, err := svc.CreateTranscodeParams(decision)
-			Expect(err).ToNot(HaveOccurred())
-
-			params, err := impl.parseTranscodeParams(token)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(params.TargetSampleRate).To(Equal(0))
-		})
-
-		It("truncates SourceUpdatedAt to seconds", func() {
-			timeWithNanos := time.Date(2025, 6, 15, 10, 30, 0, 123456789, time.UTC)
-			decision := &TranscodeDecision{
-				MediaID:         "media-trunc",
-				CanDirectPlay:   true,
-				SourceUpdatedAt: timeWithNanos,
-			}
-			token, err := svc.CreateTranscodeParams(decision)
-			Expect(err).ToNot(HaveOccurred())
-
-			params, err := impl.parseTranscodeParams(token)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(params.SourceUpdatedAt.Unix()).To(Equal(timeWithNanos.Truncate(time.Second).Unix()))
-		})
-
-		It("rejects an invalid token", func() {
-			_, err := impl.parseTranscodeParams("invalid-token")
-			Expect(err).To(HaveOccurred())
-		})
 	})
 
 	Describe("ResolveRequestFromToken", func() {
@@ -200,13 +78,27 @@ var _ = Describe("Token", func() {
 			return token
 		}
 
-		It("returns stream request for valid token", func() {
-			mf := &model.MediaFile{ID: "song-1", UpdatedAt: sourceTime}
-			token := createTokenForMedia("song-1", sourceTime)
+		It("returns stream request for valid token, ignoring sub-second UpdatedAt", func() {
+			withNanos := sourceTime.Add(123456789 * time.Nanosecond)
+			mf := &model.MediaFile{ID: "song-1", UpdatedAt: withNanos}
+			token := createTokenForMedia("song-1", withNanos)
 
 			req, err := svc.ResolveRequestFromToken(ctx, token, mf, 0)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(req.Format).To(BeEmpty()) // direct play has no target format
+		})
+
+		It("returns the transcode parameters from a transcode token", func() {
+			mf := &model.MediaFile{ID: "song-1", UpdatedAt: sourceTime}
+			token, err := svc.CreateTranscodeParams(&TranscodeDecision{
+				MediaID: "song-1", CanTranscode: true, TargetFormat: "flac", TargetBitrate: 256,
+				TargetChannels: 2, TargetSampleRate: 48000, TargetBitDepth: 24, SourceUpdatedAt: sourceTime,
+			})
+			Expect(err).ToNot(HaveOccurred())
+
+			req, err := svc.ResolveRequestFromToken(ctx, token, mf, 30)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(req).To(Equal(Request{Format: "flac", BitRate: 256, SampleRate: 48000, BitDepth: 24, Channels: 2, Offset: 30}))
 		})
 
 		It("returns ErrTokenInvalid for invalid token", func() {

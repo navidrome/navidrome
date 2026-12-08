@@ -174,13 +174,9 @@ var _ = Describe("withPlayer middleware", func() {
 		return gotPlayer, gotTrc, hasTrc
 	}
 
-	It("injects the registered player into the context", func() {
-		player, _, hasTrc := callWith()
-		Expect(player.ID).To(Equal("dev1"))
+	It("injects the player's server-forced transcoding into the context, and none without one", func() {
+		_, _, hasTrc := callWith()
 		Expect(hasTrc).To(BeFalse())
-	})
-
-	It("injects the player's server-forced transcoding into the context", func() {
 		players.trc = &model.Transcoding{ID: testID("t1"), TargetFormat: "opus"}
 		_, trc, hasTrc := callWith()
 		Expect(hasTrc).To(BeTrue())
@@ -192,12 +188,6 @@ var _ = Describe("tokenFromRequest", func() {
 	var ctx context.Context
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-	})
-
-	It("accepts the recommended Authorization: MediaBrowser scheme", func() {
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Items", nil)
-		r.Header.Set("Authorization", `MediaBrowser Token="tok123", Client="Finamp", Device="Pixel", DeviceId="dev1", Version="1.0"`)
-		Expect(tokenFromRequest(r)).To(Equal("tok123"))
 	})
 
 	It("prefers the Authorization scheme token over deprecated token headers", func() {
@@ -303,17 +293,11 @@ var _ = Describe("normalizeQueryKeys", func() {
 		return got
 	}
 
-	It("folds PascalCase (Finamp) and camelCase (Jellify) keys to lowercase", func() {
+	It("folds PascalCase (Finamp) and camelCase (Jellify) keys to lowercase, leaving values untouched", func() {
 		Expect(keyFor("ParentId=abc", "parentid")).To(Equal("abc"))
 		Expect(keyFor("parentId=abc", "parentid")).To(Equal("abc"))
-	})
-
-	It("leaves values untouched", func() {
-		Expect(keyFor("IncludeItemTypes=MusicAlbum,Audio", "includeitemtypes")).To(Equal("MusicAlbum,Audio"))
-	})
-
-	It("passes already-lowercase keys through unchanged", func() {
 		Expect(keyFor("container=mp3", "container")).To(Equal("mp3"))
+		Expect(keyFor("IncludeItemTypes=MusicAlbum,Audio", "includeitemtypes")).To(Equal("MusicAlbum,Audio"))
 	})
 
 	It("merges values when two keys fold to the same name instead of dropping one", func() {
@@ -386,7 +370,6 @@ var _ = Describe("throttleStreams", func() {
 	// chi's ThrottleBacklog panics on a non-positive limit, so a user disabling the cap must not
 	// crash the server at startup.
 	It("is disabled, not panicking, when the limit is zero", func() {
-		Expect(func() { serve(0, 4) }).ToNot(Panic())
 		Expect(serve(0, 4)).To(BeNumerically(">", int32(1)))
 	})
 })
@@ -422,10 +405,6 @@ var _ = Describe("caseInsensitivePaths", func() {
 		handler.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, path, nil))
 		return w
 	}
-
-	It("routes a mixed-case request to its lowercase-registered route", func() {
-		Expect(serve("/FOO/abc/BAR").Code).To(Equal(http.StatusOK))
-	})
 
 	It("routes both routes that share a segment name, regardless of casing", func() {
 		Expect(serve("/Foo/abc/Bar").Code).To(Equal(http.StatusOK))

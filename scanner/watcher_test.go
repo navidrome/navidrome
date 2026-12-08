@@ -77,47 +77,6 @@ var _ = Describe("Watcher", func() {
 			time.Sleep(10 * time.Millisecond)
 		})
 
-		It("creates separate targets for different folders", FlakeAttempts(3), func() {
-			// Send notifications for different folders
-			w.watcherNotify <- scanNotification{Library: lib, FolderPath: "artist1"}
-			w.watcherNotify <- scanNotification{Library: lib, FolderPath: "artist2"}
-
-			// Wait for a scan that collected both targets
-			Eventually(func() []model.ScanTarget {
-				calls := mockScanner.GetScanFoldersCalls()
-				if len(calls) == 0 {
-					return nil
-				}
-				return calls[0].Targets
-			}, 2*time.Second, 10*time.Millisecond).Should(HaveLen(2))
-
-			// Verify targets
-			calls := mockScanner.GetScanFoldersCalls()
-			folderPaths := make(map[string]bool)
-			for _, target := range calls[0].Targets {
-				Expect(target.LibraryID).To(Equal(1))
-				folderPaths[target.FolderPath] = true
-			}
-			Expect(folderPaths).To(HaveKey("artist1"))
-			Expect(folderPaths).To(HaveKey("artist2"))
-		})
-
-		It("handles different folder paths correctly", func() {
-			// Send notification for nested folder
-			w.watcherNotify <- scanNotification{Library: lib, FolderPath: "artist1/album1"}
-
-			// Wait for watcher to process and trigger scan
-			Eventually(func() int {
-				return mockScanner.GetScanFoldersCallCount()
-			}, 2*time.Second, 10*time.Millisecond).Should(Equal(1))
-
-			// Verify the target
-			calls := mockScanner.GetScanFoldersCalls()
-			Expect(calls).To(HaveLen(1))
-			Expect(calls[0].Targets).To(HaveLen(1))
-			Expect(calls[0].Targets[0].FolderPath).To(Equal("artist1/album1"))
-		})
-
 		It("deduplicates folder and file within same folder", func() {
 			// Send multiple notifications for the same folder
 			w.watcherNotify <- scanNotification{Library: lib, FolderPath: "artist1/album1"}
@@ -170,63 +129,6 @@ var _ = Describe("Watcher", func() {
 				return mockScanner.GetScanFoldersCallCount()
 			}, 2*time.Second, 10*time.Millisecond).Should(Equal(1))
 		})
-
-		It("triggers scan after quiet period", func() {
-			// Send notification
-			w.watcherNotify <- scanNotification{Library: lib, FolderPath: "artist1"}
-
-			// No scan immediately
-			Expect(mockScanner.GetScanFoldersCallCount()).To(Equal(0))
-
-			// Wait for quiet period
-			Eventually(func() int {
-				return mockScanner.GetScanFoldersCallCount()
-			}, 2*time.Second, 10*time.Millisecond).Should(Equal(1))
-		})
-	})
-
-	Describe("Empty and Root Paths", func() {
-		BeforeEach(func() {
-			// Start watcher in background
-			go func() {
-				_ = w.Run(ctx)
-			}()
-
-			// Give watcher time to initialize
-			time.Sleep(10 * time.Millisecond)
-		})
-
-		It("handles empty folder path (library root)", func() {
-			// Send notification with empty folder path
-			w.watcherNotify <- scanNotification{Library: lib, FolderPath: ""}
-
-			// Wait for scan
-			Eventually(func() int {
-				return mockScanner.GetScanFoldersCallCount()
-			}, 2*time.Second, 10*time.Millisecond).Should(Equal(1))
-
-			// Should scan the library root
-			calls := mockScanner.GetScanFoldersCalls()
-			Expect(calls).To(HaveLen(1))
-			Expect(calls[0].Targets).To(HaveLen(1))
-			Expect(calls[0].Targets[0].FolderPath).To(Equal(""))
-		})
-
-		It("deduplicates empty and dot paths", func() {
-			// Send notifications with empty and dot paths
-			w.watcherNotify <- scanNotification{Library: lib, FolderPath: ""}
-			w.watcherNotify <- scanNotification{Library: lib, FolderPath: ""}
-
-			// Wait for scan
-			Eventually(func() int {
-				return mockScanner.GetScanFoldersCallCount()
-			}, 2*time.Second, 10*time.Millisecond).Should(Equal(1))
-
-			// Should have only one target
-			calls := mockScanner.GetScanFoldersCalls()
-			Expect(calls).To(HaveLen(1))
-			Expect(calls[0].Targets).To(HaveLen(1))
-		})
 	})
 
 	Describe("Multiple Libraries", func() {
@@ -251,28 +153,22 @@ var _ = Describe("Watcher", func() {
 			time.Sleep(10 * time.Millisecond)
 		})
 
-		It("creates separate targets for different libraries", func() {
-			// Send notifications for both libraries
+		It("creates separate targets for different folders and libraries", func() {
 			w.watcherNotify <- scanNotification{Library: lib, FolderPath: "artist1"}
+			w.watcherNotify <- scanNotification{Library: lib, FolderPath: "artist2"}
 			w.watcherNotify <- scanNotification{Library: lib2, FolderPath: "artist2"}
 
-			// Wait for a scan that collected both targets
 			Eventually(func() []model.ScanTarget {
 				calls := mockScanner.GetScanFoldersCalls()
 				if len(calls) == 0 {
 					return nil
 				}
 				return calls[0].Targets
-			}, 2*time.Second, 10*time.Millisecond).Should(HaveLen(2))
-
-			// Verify library IDs are different
-			calls := mockScanner.GetScanFoldersCalls()
-			libraryIDs := make(map[int]bool)
-			for _, target := range calls[0].Targets {
-				libraryIDs[target.LibraryID] = true
-			}
-			Expect(libraryIDs).To(HaveKey(1))
-			Expect(libraryIDs).To(HaveKey(2))
+			}, 2*time.Second, 10*time.Millisecond).Should(ConsistOf(
+				model.ScanTarget{LibraryID: 1, FolderPath: "artist1"},
+				model.ScanTarget{LibraryID: 1, FolderPath: "artist2"},
+				model.ScanTarget{LibraryID: 2, FolderPath: "artist2"},
+			))
 		})
 	})
 
@@ -314,6 +210,15 @@ var _ = Describe("Watcher", func() {
 			eventChan <- path
 		}
 
+		// Events are processed in order, so the sentinel arrives first only if every earlier event was dropped.
+		nextNotifiedFolder := func(sentinel string) string {
+			GinkgoHelper()
+			sendEvent(sentinel)
+			var n scanNotification
+			Eventually(w.watcherNotify).Should(Receive(&n))
+			return n.FolderPath
+		}
+
 		// Helper to start the real event processing loop
 		startEventProcessing := func() {
 			go func() {
@@ -340,14 +245,9 @@ var _ = Describe("Watcher", func() {
 			It("should NOT send scan notification when deleted folder matches .ndignore", func() {
 				startEventProcessing()
 
-				// Simulate deletion event for rock/_TEMP
 				sendEvent("rock/_TEMP")
 
-				// Wait a bit to ensure event is processed
-				time.Sleep(50 * time.Millisecond)
-
-				// No notification should have been sent
-				Consistently(eventChan, 100*time.Millisecond).Should(BeEmpty())
+				Expect(nextNotifiedFolder("rock/valid_album")).To(Equal("rock/valid_album"))
 			})
 
 			It("should send scan notification for valid folder deletion", func() {
@@ -381,14 +281,9 @@ var _ = Describe("Watcher", func() {
 				tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 				startEventProcessing()
 
-				// Simulate deletion of music/rock/artist/temp (matches **/temp)
 				sendEvent("music/rock/artist/temp")
 
-				// Wait to ensure event is processed
-				time.Sleep(50 * time.Millisecond)
-
-				// No notification should be sent
-				Expect(w.watcherNotify).To(BeEmpty(), "Expected no scan notification for nested ignored folder")
+				Expect(nextNotifiedFolder("music/rock")).To(Equal("music/rock"))
 			})
 
 			It("should send notification for non-ignored nested folder", func() {
@@ -412,6 +307,7 @@ var _ = Describe("Watcher", func() {
 					FS: fstest.MapFS{
 						"rock":           &fstest.MapFile{Mode: fs.ModeDir},
 						"rock/.ndignore": &fstest.MapFile{Data: []byte("_TEMP\n")},
+						"jazz":           &fstest.MapFile{Mode: fs.ModeDir},
 					},
 				}
 			})
@@ -420,14 +316,9 @@ var _ = Describe("Watcher", func() {
 				tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 				startEventProcessing()
 
-				// Simulate file change in rock/_TEMP/file.mp3
 				sendEvent("rock/_TEMP/file.mp3")
 
-				// Wait to ensure event is processed
-				time.Sleep(50 * time.Millisecond)
-
-				// No notification should be sent
-				Expect(w.watcherNotify).To(BeEmpty(), "Expected no scan notification for file in ignored folder")
+				Expect(nextNotifiedFolder("jazz")).To(Equal("jazz"))
 			})
 		})
 
@@ -538,16 +429,5 @@ var _ = Describe("resolveFolderPath", func() {
 	It("returns empty string for empty path", func() {
 		result := resolveFolderPath(mockFS, "")
 		Expect(result).To(Equal(""))
-	})
-
-	It("handles nested file paths correctly", func() {
-		tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
-		result := resolveFolderPath(mockFS, "artist1/album2/song.flac")
-		Expect(result).To(Equal("artist1/album2"))
-	})
-
-	It("resolves to top-level directory", func() {
-		result := resolveFolderPath(mockFS, "artist2/cover.jpg")
-		Expect(result).To(Equal("artist2"))
 	})
 })

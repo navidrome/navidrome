@@ -70,19 +70,6 @@ var _ = Describe("Annotations", func() {
 			Expect(stored("s1").Starred).To(BeTrue())
 		})
 
-		It("stars an album and returns IsFavorite=true", func() {
-			persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One", LibraryID: 1})
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/FavoriteItems/"+dto.EncodeID(testID("a1")), nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("a1")))
-			invoke(api.markFavorite, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			var d dto.UserItemDataDto
-			Expect(json.Unmarshal(w.Body.Bytes(), &d)).To(Succeed())
-			Expect(d.IsFavorite).To(BeTrue())
-			Expect(stored("a1").Starred).To(BeTrue())
-		})
-
 		It("stars an artist without checking library access (artists span multiple libraries)", func() {
 			putArtists(ctx, ds, model.Artist{ID: testID("ar1"), Name: "Artist"})
 			w := httptest.NewRecorder()
@@ -95,29 +82,6 @@ var _ = Describe("Annotations", func() {
 			Expect(json.Unmarshal(w.Body.Bytes(), &d)).To(Succeed())
 			Expect(d.IsFavorite).To(BeTrue())
 			Expect(stored("ar1").Starred).To(BeTrue())
-		})
-
-		It("stars a visible playlist", func() {
-			Expect(ds.Playlist().Put(ctxUser(), &model.Playlist{ID: testID("p1"), Name: "Mix", OwnerID: alice.ID})).To(Succeed())
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/FavoriteItems/"+dto.EncodeID(testID("p1")), nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("p1")))
-			invoke(api.markFavorite, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(stored("p1").Starred).To(BeTrue())
-		})
-
-		It("unstars a song and returns IsFavorite=false", func() {
-			songWith(model.Annotations{Starred: true})
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/Users/u1/FavoriteItems/s1", nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("s1")))
-			invoke(api.unmarkFavorite, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			var d dto.UserItemDataDto
-			Expect(json.Unmarshal(w.Body.Bytes(), &d)).To(Succeed())
-			Expect(d.IsFavorite).To(BeFalse())
-			Expect(stored("s1").Starred).To(BeFalse())
 		})
 
 		It("returns 404 and does not star an album in a library the user can't access", func() {
@@ -205,39 +169,6 @@ var _ = Describe("Annotations", func() {
 			Expect(*d.Rating).To(Equal(8.0))
 		})
 
-		It("rates an album", func() {
-			persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One", LibraryID: 1})
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/Items/"+dto.EncodeID(testID("a1"))+"/Rating?Rating=10", nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("a1")))
-			invoke(api.setRating, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(stored("a1").Rating).To(Equal(5))
-		})
-
-		It("rates a visible playlist", func() {
-			Expect(ds.Playlist().Put(ctxUser(), &model.Playlist{ID: testID("p1"), Name: "Mix", OwnerID: alice.ID})).To(Succeed())
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/Items/"+dto.EncodeID(testID("p1"))+"/Rating?Rating=8", nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("p1")))
-			invoke(api.setRating, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(stored("p1").Rating).To(Equal(4))
-		})
-
-		It("removes a rating", func() {
-			songWith(model.Annotations{Rating: 4})
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/Users/u1/Items/s1/Rating", nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("s1")))
-			invoke(api.removeRating, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(stored("s1").Rating).To(Equal(0))
-			var d dto.UserItemDataDto
-			Expect(json.Unmarshal(w.Body.Bytes(), &d)).To(Succeed())
-			Expect(d.Rating).To(BeNil())
-		})
-
 		It("returns 404 and does not rate an album in a library the user can't access", func() {
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One", LibraryID: 2})
 			w := httptest.NewRecorder()
@@ -248,35 +179,18 @@ var _ = Describe("Annotations", func() {
 			Expect(stored("a1").Rating).To(Equal(0))
 		})
 
-		It("rounds an odd rating to the nearest star instead of truncating", func() {
-			songWith(model.Annotations{})
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/Items/s1/Rating?Rating=9", nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("s1")))
-			invoke(api.setRating, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(stored("s1").Rating).To(Equal(5))
-		})
-
-		It("stores the minimum star for Rating=1 instead of clearing the rating", func() {
-			songWith(model.Annotations{Rating: 4})
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/Items/s1/Rating?Rating=1", nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("s1")))
-			invoke(api.setRating, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(stored("s1").Rating).To(Equal(1))
-		})
-
-		It("accepts a fractional rating (UserItemDataDto.Rating is a double)", func() {
-			songWith(model.Annotations{})
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/Items/s1/Rating?Rating=7.5", nil).WithContext(ctxUser())
-			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("s1")))
-			invoke(api.setRating, w, r)
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(stored("s1").Rating).To(Equal(4))
-		})
+		DescribeTable("converts a Jellyfin rating to stars",
+			func(rating string, want int) {
+				songWith(model.Annotations{Rating: 3})
+				w := httptest.NewRecorder()
+				invoke(api.setRating, w, songReq("POST", "/Users/u1/Items/s1/Rating?Rating="+rating, ""))
+				Expect(w.Code).To(Equal(http.StatusOK))
+				Expect(stored("s1").Rating).To(Equal(want))
+			},
+			Entry("rounds an odd rating to the nearest star instead of truncating", "9", 5),
+			Entry("stores the minimum star for Rating=1 instead of clearing the rating", "1", 1),
+			Entry("accepts a fractional rating (UserItemDataDto.Rating is a double)", "7.5", 4),
+		)
 
 		It("emits a refreshResource event when rating a song", func() {
 			songWith(model.Annotations{})

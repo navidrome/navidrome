@@ -65,27 +65,20 @@ var _ = Describe("purgeCacheBySize", func() {
 		return total
 	}
 
-	Context("when maxSize is invalid or zero", func() {
-		It("should not remove any files with invalid size", func() {
+	DescribeTable("keeps every file",
+		func(maxSize string) {
 			cacheDir := filepath.Join(tmpDir, "cache")
 			createFileWithSize(filepath.Join(cacheDir, "file1.bin"), 1000, time.Now())
 			createFileWithSize(filepath.Join(cacheDir, "file2.bin"), 1000, time.Now())
 
-			purgeCacheBySize(ctx, cacheDir, "invalid")
+			purgeCacheBySize(ctx, cacheDir, maxSize)
 
 			Expect(getDirSize(cacheDir)).To(Equal(uint64(2000)))
-		})
-
-		It("should not remove any files when maxSize is 0", func() {
-			cacheDir := filepath.Join(tmpDir, "cache")
-			createFileWithSize(filepath.Join(cacheDir, "file1.bin"), 1000, time.Now())
-			createFileWithSize(filepath.Join(cacheDir, "file2.bin"), 1000, time.Now())
-
-			purgeCacheBySize(ctx, cacheDir, "0")
-
-			Expect(getDirSize(cacheDir)).To(Equal(uint64(2000)))
-		})
-	})
+		},
+		Entry("when maxSize is invalid", "invalid"),
+		Entry("when maxSize is 0", "0"),
+		Entry("when total size is under limit", "10KB"),
+	)
 
 	Context("when cache directory doesn't exist", func() {
 		It("should not error", func() {
@@ -93,18 +86,6 @@ var _ = Describe("purgeCacheBySize", func() {
 			Expect(func() {
 				purgeCacheBySize(ctx, nonExistentDir, "100MB")
 			}).ToNot(Panic())
-		})
-	})
-
-	Context("when total size is under limit", func() {
-		It("should not remove any files", func() {
-			cacheDir := filepath.Join(tmpDir, "cache")
-			createFileWithSize(filepath.Join(cacheDir, "file1.bin"), 1000, time.Now())
-			createFileWithSize(filepath.Join(cacheDir, "file2.bin"), 1000, time.Now())
-
-			purgeCacheBySize(ctx, cacheDir, "10KB")
-
-			Expect(getDirSize(cacheDir)).To(Equal(uint64(2000)))
 		})
 	})
 

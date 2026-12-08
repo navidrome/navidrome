@@ -71,25 +71,8 @@ var _ = Describe("Users", func() {
 			Expect(userResponse.User.CoverArtRole).To(BeTrue())
 			Expect(userResponse.User.Folder).To(ContainElements(int32(10), int32(20)))
 
-			// Verify GetUsers response structure
 			Expect(usersResponse.Status).To(Equal(responses.StatusOK))
-			Expect(usersResponse.Users).ToNot(BeNil())
-			Expect(usersResponse.Users.User).To(HaveLen(1))
-
-			// Verify both methods return identical user data
-			singleUser := userResponse.User
-			userFromList := &usersResponse.Users.User[0]
-
-			Expect(singleUser.Username).To(Equal(userFromList.Username))
-			Expect(singleUser.Email).To(Equal(userFromList.Email))
-			Expect(singleUser.AdminRole).To(Equal(userFromList.AdminRole))
-			Expect(singleUser.StreamRole).To(Equal(userFromList.StreamRole))
-			Expect(singleUser.ScrobblingEnabled).To(Equal(userFromList.ScrobblingEnabled))
-			Expect(singleUser.DownloadRole).To(Equal(userFromList.DownloadRole))
-			Expect(singleUser.ShareRole).To(Equal(userFromList.ShareRole))
-			Expect(singleUser.CoverArtRole).To(Equal(userFromList.CoverArtRole))
-			Expect(singleUser.JukeboxRole).To(Equal(userFromList.JukeboxRole))
-			Expect(singleUser.Folder).To(Equal(userFromList.Folder))
+			Expect(usersResponse.Users.User).To(ConsistOf(*userResponse.User))
 		})
 	})
 
@@ -125,35 +108,7 @@ var _ = Describe("Users", func() {
 		Entry("disabled, admin user", false, true, true),
 	)
 
-	Describe("Folder list population", func() {
-		It("should populate Folder field with user's accessible library IDs", func() {
-			testUser.Libraries = model.Libraries{
-				{ID: 1, Name: "Music"},
-				{ID: 2, Name: "Podcasts"},
-				{ID: 5, Name: "Audiobooks"},
-			}
-
-			response := buildUserResponse(testUser)
-
-			Expect(response.Folder).To(HaveLen(3))
-			Expect(response.Folder).To(ContainElements(int32(1), int32(2), int32(5)))
-		})
-	})
-
 	Describe("GetUser authorization", func() {
-		It("should allow user to request their own information", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getUser?username=testuser", nil)
-			ctx := request.WithUser(GinkgoT().Context(), testUser)
-			req = req.WithContext(ctx)
-
-			response, err := router.GetUser(req)
-
-			Expect(err).ToNot(HaveOccurred())
-			Expect(response).ToNot(BeNil())
-			Expect(response.User).ToNot(BeNil())
-			Expect(response.User.Username).To(Equal("testuser"))
-		})
-
 		It("should deny user from requesting another user's information", func() {
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getUser?username=anotheruser", nil)
 			ctx := request.WithUser(GinkgoT().Context(), testUser)

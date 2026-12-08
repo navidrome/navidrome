@@ -73,7 +73,7 @@ var _ = Describe("Provider - RefreshInfo", func() {
 		p = external.NewProvider(ctx, ds, ag, matcher.New(ds), broker)
 	})
 
-	It("repopulates an artist even when its info is fresh", func() {
+	It("repopulates an artist even when its info is fresh, and broadcasts a RefreshResource naming it", func() {
 		fresh := time.Now()
 		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{
 			ID: "ar-1", Name: "Test Artist", Biography: "stale", ExternalInfoUpdatedAt: &fresh,
@@ -85,9 +85,15 @@ var _ = Describe("Provider - RefreshInfo", func() {
 		saved, err := ds.Artist().Get(ctx, "ar-1")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(saved.Biography).To(Equal("Fresh Bio"))
+		sent := broker.sent()
+		Expect(sent).To(HaveLen(1))
+		rr, ok := sent[0].(*events.RefreshResource)
+		Expect(ok).To(BeTrue())
+		Expect(rr.Data(rr)).To(ContainSubstring("ar-1"))
+		Expect(rr.Data(rr)).To(ContainSubstring("artist"))
 	})
 
-	It("repopulates an album even when its info is fresh", func() {
+	It("repopulates an album even when its info is fresh, and broadcasts a RefreshResource naming it", func() {
 		fresh := time.Now()
 		persistencetest.PutAlbums(ctx, ds, model.Album{
 			ID: "al-1", Name: "Test Album", AlbumArtist: "Test Artist",
@@ -100,6 +106,10 @@ var _ = Describe("Provider - RefreshInfo", func() {
 		saved, err := ds.Album().Get(ctx, "al-1")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(saved.Description).To(Equal("Fresh Notes"))
+		sent := broker.sent()
+		Expect(sent).To(HaveLen(1))
+		Expect(sent[0].Data(sent[0])).To(ContainSubstring("album"))
+		Expect(sent[0].Data(sent[0])).To(ContainSubstring("al-1"))
 	})
 
 	It("returns ErrNotFound for an unknown id", func() {
@@ -108,32 +118,6 @@ var _ = Describe("Provider - RefreshInfo", func() {
 
 	It("returns ErrNotFound for a kind with no external info", func() {
 		Expect(p.RefreshInfo(ctx, model.KindPlaylistArtwork, "pl-1")).To(MatchError(model.ErrNotFound))
-	})
-
-	It("broadcasts a RefreshResource naming the artist", func() {
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{ID: "ar-1", Name: "Test Artist"})
-		expectArtistAgents()
-
-		Expect(p.RefreshInfo(ctx, model.KindArtistArtwork, "ar-1")).To(Succeed())
-
-		sent := broker.sent()
-		Expect(sent).To(HaveLen(1))
-		rr, ok := sent[0].(*events.RefreshResource)
-		Expect(ok).To(BeTrue())
-		Expect(rr.Data(rr)).To(ContainSubstring("ar-1"))
-		Expect(rr.Data(rr)).To(ContainSubstring("artist"))
-	})
-
-	It("broadcasts a RefreshResource naming the album", func() {
-		persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al-1", Name: "Test Album", AlbumArtist: "Test Artist"})
-		expectAlbumAgents()
-
-		Expect(p.RefreshInfo(ctx, model.KindAlbumArtwork, "al-1")).To(Succeed())
-
-		sent := broker.sent()
-		Expect(sent).To(HaveLen(1))
-		Expect(sent[0].Data(sent[0])).To(ContainSubstring("album"))
-		Expect(sent[0].Data(sent[0])).To(ContainSubstring("al-1"))
 	})
 
 	It("does not broadcast when the artist cannot be loaded", func() {

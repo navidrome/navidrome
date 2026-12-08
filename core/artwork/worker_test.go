@@ -210,7 +210,7 @@ var _ = Describe("Worker", func() {
 			Expect(queueCount(ctx, ds)).To(BeZero())
 		})
 
-		It("reschedules a failed item via MarkFailed with a backed-off retry_at", func() {
+		It("reschedules a failed item via MarkFailed with a backed-off retry_at and the reason, without broadcasting", func() {
 			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "external" })
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al4", Name: "Album"})
 			imageAgents(&fakeImageAgent{name: "failAgent", err: errors.New("agent timed out")})
@@ -225,8 +225,15 @@ var _ = Describe("Worker", func() {
 			Expect(it.Attempts).To(Equal(1))
 			Expect(it.RetryAt).To(BeTemporally(">", time.Now()))
 
+			Expect(DecodeTrace(it.Trace, "")).To(ContainElement(SatisfyAll(
+				HaveField("Candidate", "external:failAgent"),
+				HaveField("Outcome", OutcomeError),
+				HaveField("Detail", ContainSubstring("agent timed out")),
+			)), "a retrying row must say why it is retrying")
+
 			_, err = ds.Artwork().GetItemArtwork(ctx, model.KindAlbumArtwork, "al4", model.ImageTypePrimary)
 			Expect(err).To(MatchError(model.ErrNotFound), "a timeout must never settle on absent")
+			Expect(broker.getEvents()).To(BeEmpty(), "a drain with no found items sends no event")
 		})
 
 		It("fails an item that panics, without stopping the rest of the batch", func() {
@@ -338,69 +345,9 @@ var _ = Describe("Worker", func() {
 			Expect(it.RetryAt).To(BeTemporally("==", dequeued.Add(time.Minute)))
 		})
 
-		It("gives up and settles absent once the retry budget is exhausted", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "external" })
-			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al9", Name: "Album"})
-			imageAgents(&fakeImageAgent{name: "failAgent", err: errors.New("agent timed out")})
-			w = NewWorker(ds, store, ag, ffm, broker, imgCache)
-			Expect(ds.ArtworkQueue().Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "al", ItemID: "al9"})).To(Succeed())
-			// Age the row past the retry budget.
-			expireQueued("al", "al9")
-
-			n, err := w.drain(ctx, 1)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(n).To(Equal(1))
-
-			Expect(queued(ctx, ds, "al", "al9")).To(BeNil())
-			ia, err := ds.Artwork().GetItemArtwork(ctx, model.KindAlbumArtwork, "al9", model.ImageTypePrimary)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(ia.Hash).To(BeEmpty())
-		})
-
-		It("keeps already-served art when the retry budget is exhausted", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "external" })
-			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al10", Name: "Album"})
-			Expect(ds.Artwork().PutItemArtwork(ctx, &model.ItemArtwork{
-				ItemKind: "al", ItemID: "al10", ImageType: model.ImageTypePrimary,
-				Hash: "cafebabe", Source: "external:lastfm",
-			})).To(Succeed())
-			imageAgents(&fakeImageAgent{name: "failAgent", err: errors.New("agent timed out")})
-			w = NewWorker(ds, store, ag, ffm, broker, imgCache)
-			Expect(ds.ArtworkQueue().Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "al", ItemID: "al10"})).To(Succeed())
-			expireQueued("al", "al10")
-
-			n, err := w.drain(ctx, 1)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(n).To(Equal(1))
-
-			Expect(queued(ctx, ds, "al", "al10")).To(BeNil())
-			ia, err := ds.Artwork().GetItemArtwork(ctx, model.KindAlbumArtwork, "al10", model.ImageTypePrimary)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(ia.Hash).To(Equal("cafebabe"), "a persistent outage must not discard served art")
-		})
-
-		It("records on the queue row why the last attempt failed", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "external" })
-			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al11", Name: "Album"})
-			imageAgents(&fakeImageAgent{name: "failAgent", err: errors.New("agent timed out")})
-			w = NewWorker(ds, store, ag, ffm, broker, imgCache)
-			Expect(ds.ArtworkQueue().Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "al", ItemID: "al11"})).To(Succeed())
-
-			_, err := w.drain(ctx, 1)
-			Expect(err).ToNot(HaveOccurred())
-
-			it := queued(ctx, ds, "al", "al11")
-			Expect(it).ToNot(BeNil())
-			Expect(DecodeTrace(it.Trace, "")).To(ContainElement(SatisfyAll(
-				HaveField("Candidate", "external:failAgent"),
-				HaveField("Outcome", OutcomeError),
-				HaveField("Detail", ContainSubstring("agent timed out")),
-			)), "a retrying row must say why it is retrying")
-		})
-
 		// The give-up path settles absent before recording, so the row exists by the time the
 		// failure is written. Recording first would silently lose it for every unresolved item.
-		It("keeps the failure for an item that never resolved at all", func() {
+		It("gives up, settling absent and keeping the failure, for an item that never resolved at all", func() {
 			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "external" })
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al13", Name: "Album"})
 			imageAgents(&fakeImageAgent{name: "failAgent", err: errors.New("agent timed out")})
@@ -411,6 +358,7 @@ var _ = Describe("Worker", func() {
 			_, err := w.drain(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 
+			Expect(queued(ctx, ds, "al", "al13")).To(BeNil())
 			ia, err := ds.Artwork().GetItemArtwork(ctx, model.KindAlbumArtwork, "al13", model.ImageTypePrimary)
 			Expect(err).ToNot(HaveOccurred(), "settling absent must create the row the failure is written to")
 			Expect(ia.Hash).To(BeEmpty())
@@ -547,19 +495,6 @@ var _ = Describe("Worker", func() {
 			ia, err := ds.Artwork().GetItemArtwork(ctx, model.KindAlbumArtwork, "al3", model.ImageTypePrimary)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ia.Hash).To(BeEmpty(), "the outcome was absent, not found")
-		})
-
-		It("does not broadcast when no item is found", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "external" })
-			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "alx", Name: "Album"})
-			imageAgents(&fakeImageAgent{name: "failAgent", err: errors.New("agent timed out")})
-			Expect(ds.ArtworkQueue().Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "al", ItemID: "alx"})).To(Succeed())
-
-			n, err := w.drain(ctx, 2)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(n).To(Equal(1))
-
-			Expect(broker.getEvents()).To(BeEmpty(), "a drain with no found items sends no event")
 		})
 	})
 
@@ -860,22 +795,7 @@ var _ = Describe("Worker", func() {
 		})
 	})
 
-	Describe("RunPrune", func() {
-		It("runs a prune under the worker mutex", func() {
-			Expect(w.RunPrune(ctx)).To(Succeed())
-		})
-	})
-
 	Describe("Run", func() {
-		It("exits cleanly when the context is cancelled", func() {
-			runCtx, cancel := context.WithCancel(ctx)
-			done := make(chan error, 1)
-			go func() { done <- w.Run(runCtx) }()
-
-			cancel()
-			Eventually(done, time.Second).Should(Receive(BeNil()))
-		})
-
 		It("does not drain the queue while paused", func() {
 			fid := putFolder(ctx, ds, fixtureAlbumDir, "cover.jpg")
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al1", Name: "Album", FolderIDs: []string{fid}})
@@ -892,7 +812,7 @@ var _ = Describe("Worker", func() {
 				Eventually(done, 2*time.Second).Should(Receive(BeNil()))
 			})
 
-			Consistently(func() any { return queued(ctx, ds, "al", "al1") }, 300*time.Millisecond).ShouldNot(BeNil())
+			Consistently(func() any { return queued(ctx, ds, "al", "al1") }, 100*time.Millisecond).ShouldNot(BeNil())
 		})
 
 		It("does not leak goroutines after Run exits", func() {

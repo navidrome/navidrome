@@ -90,12 +90,6 @@ var _ = Describe("MetadataAgent", Ordered, func() {
 		Expect(ok).To(BeTrue())
 	})
 
-	Describe("AgentName", func() {
-		It("returns the plugin name", func() {
-			Expect(agent.AgentName()).To(Equal("test-metadata-agent"))
-		})
-	})
-
 	Describe("GetArtistMBID", func() {
 		It("returns the MBID from the plugin", func() {
 			retriever := agent.(agents.ArtistMBIDRetriever)

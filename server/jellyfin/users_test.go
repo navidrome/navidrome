@@ -74,17 +74,6 @@ var _ = Describe("Users", func() {
 			Expect(item.UserData.ItemId).To(Equal(dto.EncodeLibraryID(1)))
 		})
 
-		It("returns a single view for a user with one library", func() {
-			libs := model.Libraries{{ID: 1, Name: "Music"}}
-			w := httptest.NewRecorder()
-			api.getUserViews(w, authedWithLibraries(httptest.NewRequestWithContext(ctx, http.MethodGet, "/UserViews", nil), libs))
-			Expect(w.Code).To(Equal(http.StatusOK))
-			var res dto.QueryResult
-			Expect(json.Unmarshal(w.Body.Bytes(), &res)).To(Succeed())
-			Expect(res.Items).To(HaveLen(1))
-			Expect(res.Items[0].Id).To(Equal(dto.EncodeLibraryID(1)))
-		})
-
 		It("returns no views for a user with no library access", func() {
 			w := httptest.NewRecorder()
 			api.getUserViews(w, authedWithLibraries(httptest.NewRequestWithContext(ctx, http.MethodGet, "/UserViews", nil), nil))

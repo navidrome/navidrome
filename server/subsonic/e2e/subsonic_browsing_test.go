@@ -35,14 +35,6 @@ var _ = Describe("Browsing Endpoints", func() {
 	})
 
 	Describe("getIndexes", func() {
-		It("returns artist indexes", func() {
-			resp := doReq("getIndexes")
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-			Expect(resp.Indexes).ToNot(BeNil())
-			Expect(resp.Indexes.Index).ToNot(BeEmpty())
-		})
-
 		It("includes all artists across indexes", func() {
 			resp := doReq("getIndexes")
 
@@ -57,14 +49,6 @@ var _ = Describe("Browsing Endpoints", func() {
 	})
 
 	Describe("getArtists", func() {
-		It("returns artist indexes in ID3 format", func() {
-			resp := doReq("getArtists")
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-			Expect(resp.Artist).ToNot(BeNil())
-			Expect(resp.Artist.Index).ToNot(BeEmpty())
-		})
-
 		It("includes all artists across ID3 indexes", func() {
 			resp := doReq("getArtists")
 
@@ -136,19 +120,11 @@ var _ = Describe("Browsing Endpoints", func() {
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.ArtistWithAlbumsID3).ToNot(BeNil())
 			Expect(resp.ArtistWithAlbumsID3.Name).To(Equal("The Beatles"))
-			Expect(resp.ArtistWithAlbumsID3.Album).To(HaveLen(2))
-		})
-
-		It("returns album names for the artist", func() {
-			beatlesID := getBeatlesId()
-
-			resp := doReq("getArtist", "id", beatlesID)
-
 			var albumNames []string
 			for _, a := range resp.ArtistWithAlbumsID3.Album {
 				albumNames = append(albumNames, a.Name)
 			}
-			Expect(albumNames).To(ContainElements("Abbey Road", "Help!"))
+			Expect(albumNames).To(ConsistOf("Abbey Road", "Help!"))
 		})
 
 		It("returns an error for a non-existent artist", func() {
@@ -156,22 +132,6 @@ var _ = Describe("Browsing Endpoints", func() {
 
 			Expect(resp.Status).To(Equal(responses.StatusFailed))
 			Expect(resp.Error).ToNot(BeNil())
-		})
-
-		It("returns artist with a single album", func() {
-			artists, err := ds.Artist().GetAll(ctx, model.QueryOptions{
-				Filters: sqlb.Eq{"name": "Led Zeppelin"},
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(artists).ToNot(BeEmpty())
-			ledZepID := artists[0].ID
-
-			resp := doReq("getArtist", "id", ledZepID)
-
-			Expect(resp.ArtistWithAlbumsID3).ToNot(BeNil())
-			Expect(resp.ArtistWithAlbumsID3.Name).To(Equal("Led Zeppelin"))
-			Expect(resp.ArtistWithAlbumsID3.Album).To(HaveLen(1))
-			Expect(resp.ArtistWithAlbumsID3.Album[0].Name).To(Equal("IV"))
 		})
 	})
 
@@ -189,24 +149,11 @@ var _ = Describe("Browsing Endpoints", func() {
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.AlbumWithSongsID3).ToNot(BeNil())
 			Expect(resp.AlbumWithSongsID3.Name).To(Equal("Abbey Road"))
-			Expect(resp.AlbumWithSongsID3.Song).To(HaveLen(2))
-		})
-
-		It("includes correct track metadata", func() {
-			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-				Filters: sqlb.Eq{"album.name": "Abbey Road"},
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(albums).ToNot(BeEmpty())
-			abbeyRoadID := albums[0].ID
-
-			resp := doReq("getAlbum", "id", abbeyRoadID)
-
 			var trackTitles []string
 			for _, s := range resp.AlbumWithSongsID3.Song {
 				trackTitles = append(trackTitles, s.Title)
 			}
-			Expect(trackTitles).To(ContainElements("Come Together", "Something"))
+			Expect(trackTitles).To(ConsistOf("Come Together", "Something"))
 		})
 
 		It("returns album with correct artist and year", func() {
@@ -258,86 +205,21 @@ var _ = Describe("Browsing Endpoints", func() {
 			Expect(resp.Status).To(Equal(responses.StatusFailed))
 			Expect(resp.Error).ToNot(BeNil())
 		})
-
-		It("returns correct metadata for a jazz track", func() {
-			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: sqlb.Eq{"title": "So What"},
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(songs).ToNot(BeEmpty())
-			songID := songs[0].ID
-
-			resp := doReq("getSong", "id", songID)
-
-			Expect(resp.Song).ToNot(BeNil())
-			Expect(resp.Song.Title).To(Equal("So What"))
-			Expect(resp.Song.Album).To(Equal("Kind of Blue"))
-			Expect(resp.Song.Artist).To(Equal("Miles Davis"))
-		})
 	})
 
 	Describe("getGenres", func() {
-		It("returns all genres", func() {
+		It("returns all genres with their song and album counts", func() {
 			resp := doReq("getGenres")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
-			Expect(resp.Genres).ToNot(BeNil())
 			Expect(resp.Genres.Genre).To(HaveLen(4))
-		})
-
-		It("includes correct genre names", func() {
-			resp := doReq("getGenres")
-
-			var genreNames []string
+			counts := map[string][2]int32{}
 			for _, g := range resp.Genres.Genre {
-				genreNames = append(genreNames, g.Name)
+				counts[g.Name] = [2]int32{g.SongCount, g.AlbumCount}
 			}
-			Expect(genreNames).To(ContainElements("Rock", "Jazz", "Pop"))
-		})
-
-		It("reports correct song and album counts for Rock", func() {
-			resp := doReq("getGenres")
-
-			var rockGenre *responses.Genre
-			for i, g := range resp.Genres.Genre {
-				if g.Name == "Rock" {
-					rockGenre = &resp.Genres.Genre[i]
-					break
-				}
-			}
-			Expect(rockGenre).ToNot(BeNil())
-			Expect(rockGenre.SongCount).To(Equal(int32(4)))
-			Expect(rockGenre.AlbumCount).To(Equal(int32(3)))
-		})
-
-		It("reports correct song and album counts for Jazz", func() {
-			resp := doReq("getGenres")
-
-			var jazzGenre *responses.Genre
-			for i, g := range resp.Genres.Genre {
-				if g.Name == "Jazz" {
-					jazzGenre = &resp.Genres.Genre[i]
-					break
-				}
-			}
-			Expect(jazzGenre).ToNot(BeNil())
-			Expect(jazzGenre.SongCount).To(Equal(int32(2)))
-			Expect(jazzGenre.AlbumCount).To(Equal(int32(2)))
-		})
-
-		It("reports correct song and album counts for Pop", func() {
-			resp := doReq("getGenres")
-
-			var popGenre *responses.Genre
-			for i, g := range resp.Genres.Genre {
-				if g.Name == "Pop" {
-					popGenre = &resp.Genres.Genre[i]
-					break
-				}
-			}
-			Expect(popGenre).ToNot(BeNil())
-			Expect(popGenre.SongCount).To(Equal(int32(1)))
-			Expect(popGenre.AlbumCount).To(Equal(int32(1)))
+			Expect(counts).To(HaveKeyWithValue("Rock", [2]int32{4, 3}))
+			Expect(counts).To(HaveKeyWithValue("Jazz", [2]int32{2, 2}))
+			Expect(counts).To(HaveKeyWithValue("Pop", [2]int32{1, 1}))
 		})
 	})
 
@@ -402,13 +284,6 @@ var _ = Describe("Browsing Endpoints", func() {
 			// noopProvider returns empty list, so Songs may be empty
 		})
 
-		It("returns an empty list for an unknown artist", func() {
-			resp := doReq("getTopSongs", "artist", "Unknown Artist")
-
-			Expect(resp.TopSongs).ToNot(BeNil())
-			Expect(resp.TopSongs.Song).To(BeEmpty())
-		})
-
 		It("returns an error if no arguments are specified", func() {
 			resp := doReq("getTopSongs")
 			Expect(resp.Status).To(Equal(responses.StatusFailed))
@@ -418,14 +293,6 @@ var _ = Describe("Browsing Endpoints", func() {
 		It("returns a response only by id", func() {
 			beatlesID := getBeatlesId()
 			resp := doReq("getTopSongs", "id", beatlesID)
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-			Expect(resp.TopSongs).ToNot(BeNil())
-		})
-
-		It("returns a response when both id and name are included", func() {
-			beatlesID := getBeatlesId()
-			resp := doReq("getTopSongs", "id", beatlesID, "artist", "The Beatles")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.TopSongs).ToNot(BeNil())

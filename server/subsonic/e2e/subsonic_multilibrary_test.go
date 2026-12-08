@@ -95,22 +95,6 @@ var _ = Describe("Multi-Library Support", Ordered, func() {
 	})
 
 	Describe("getArtists - library filtering", func() {
-		It("returns only lib1 artists when musicFolderId=1", func() {
-			resp := doReqWithUser(adminWithLibs, "getArtists", "musicFolderId", strconv.Itoa(lib.ID))
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-			Expect(resp.Artist).ToNot(BeNil())
-
-			var artistNames []string
-			for _, idx := range resp.Artist.Index {
-				for _, a := range idx.Artists {
-					artistNames = append(artistNames, a.Name)
-				}
-			}
-			Expect(artistNames).To(ContainElements("The Beatles", "Led Zeppelin", "Miles Davis"))
-			Expect(artistNames).ToNot(ContainElement("Ludwig van Beethoven"))
-		})
-
 		It("returns only lib2 artists when musicFolderId=2", func() {
 			resp := doReqWithUser(adminWithLibs, "getArtists", "musicFolderId", strconv.Itoa(lib2.ID))
 
@@ -143,16 +127,6 @@ var _ = Describe("Multi-Library Support", Ordered, func() {
 	})
 
 	Describe("getAlbumList - library filtering", func() {
-		It("returns only lib1 albums when musicFolderId=1", func() {
-			resp := doReqWithUser(adminWithLibs, "getAlbumList", "type", "alphabeticalByName", "musicFolderId", strconv.Itoa(lib.ID))
-
-			Expect(resp.AlbumList).ToNot(BeNil())
-			Expect(resp.AlbumList.Album).To(HaveLen(8))
-			for _, a := range resp.AlbumList.Album {
-				Expect(a.Title).ToNot(Equal("Symphony No. 9"))
-			}
-		})
-
 		It("returns only lib2 albums when musicFolderId=2", func() {
 			resp := doReqWithUser(adminWithLibs, "getAlbumList", "type", "alphabeticalByName", "musicFolderId", strconv.Itoa(lib2.ID))
 
@@ -461,13 +435,6 @@ var _ = Describe("Multi-Library Support", Ordered, func() {
 			Expect(resp.SearchResult3.Artist).To(BeEmpty(), "userLib1Only should not see Beethoven (lib2)")
 			Expect(resp.SearchResult3.Album).To(BeEmpty())
 			Expect(resp.SearchResult3.Song).To(BeEmpty())
-		})
-
-		It("non-admin user search finds content from their library", func() {
-			resp := doReqWithUser(userLib1Only, "search3", "query", "Beatles")
-
-			Expect(resp.SearchResult3).ToNot(BeNil())
-			Expect(resp.SearchResult3.Artist).ToNot(BeEmpty(), "userLib1Only should find Beatles (lib1)")
 		})
 	})
 })

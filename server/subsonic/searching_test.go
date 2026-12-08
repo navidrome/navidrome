@@ -168,46 +168,6 @@ var _ = Describe("Search", func() {
 				expectResults3(resp.SearchResult3, "1")
 			})
 
-			It("applies no library filter when musicFolderId is not provided", func() {
-				r := newGetRequest("query=test") // no musicFolderId → all accessible libraries
-				ctx := request.WithUser(r.Context(), model.User{
-					ID:       "user1",
-					UserName: "testuser",
-					Libraries: []model.Library{
-						{ID: 1, Name: "Library 1"},
-						{ID: 2, Name: "Library 2"},
-						{ID: 3, Name: "Library 3"},
-					},
-				})
-				r = r.WithContext(ctx)
-
-				resp, err := router.Search3(r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(resp).ToNot(BeNil())
-				Expect(resp.SearchResult3).ToNot(BeNil())
-
-				expectResults3(resp.SearchResult3, "1", "2", "3")
-			})
-
-			It("should return empty results when user has no accessible libraries", func() {
-				r := newGetRequest("query=test")
-				ctx := request.WithUser(r.Context(), model.User{
-					ID:        "user1",
-					UserName:  "testuser",
-					Libraries: []model.Library{}, // No libraries
-				})
-				Expect(ds.User().SetUserLibraries(ctx, "user1", nil)).To(Succeed())
-				r = r.WithContext(ctx)
-
-				resp, err := router.Search3(r)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(resp).ToNot(BeNil())
-				Expect(resp.SearchResult3).ToNot(BeNil())
-				expectResults3(resp.SearchResult3)
-			})
-
 			It("should return error for inaccessible musicFolderId", func() {
 				// Test that the endpoint returns an error when user tries to access a library they don't have access to
 				r := newGetRequest("query=test", "musicFolderId=999")

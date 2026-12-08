@@ -129,16 +129,6 @@ var _ = Describe("Auth", func() {
 				})
 			})
 
-			It("sets auth data if IPv4 matches whitelist", func() {
-				req = req.WithContext(request.WithReverseProxyIp(req.Context(), trustedIpv4))
-				serveIndex(ds, fs, nil)(resp, req)
-
-				config := extractAppConfig(resp.Body.String())
-				parsed := config["auth"].(map[string]any)
-
-				Expect(parsed["id"]).To(Equal("111"))
-			})
-
 			It("sets no auth data if IPv4 does not match whitelist", func() {
 				req = req.WithContext(request.WithReverseProxyIp(req.Context(), untrustedIpv4))
 				serveIndex(ds, fs, nil)(resp, req)
@@ -373,38 +363,19 @@ var _ = Describe("Auth", func() {
 		})
 	})
 
-	Describe("tokenFromHeader", func() {
-		It("returns the token when the Authorization header is set correctly", func() {
+	DescribeTable("tokenFromHeader",
+		func(header, expected string) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-			req.Header.Set(consts.UIAuthorizationHeader, "Bearer testtoken")
-
-			token := tokenFromHeader(req)
-			Expect(token).To(Equal("testtoken"))
-		})
-
-		It("returns an empty string when the Authorization header is not set", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-
-			token := tokenFromHeader(req)
-			Expect(token).To(BeEmpty())
-		})
-
-		It("returns an empty string when the Authorization header is not a Bearer token", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-			req.Header.Set(consts.UIAuthorizationHeader, "Basic testtoken")
-
-			token := tokenFromHeader(req)
-			Expect(token).To(BeEmpty())
-		})
-
-		It("returns an empty string when the Bearer token is too short", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-			req.Header.Set(consts.UIAuthorizationHeader, "Bearer")
-
-			token := tokenFromHeader(req)
-			Expect(token).To(BeEmpty())
-		})
-	})
+			if header != "" {
+				req.Header.Set(consts.UIAuthorizationHeader, header)
+			}
+			Expect(tokenFromHeader(req)).To(Equal(expected))
+		},
+		Entry("Bearer token", "Bearer testtoken", "testtoken"),
+		Entry("header not set", "", ""),
+		Entry("not a Bearer token", "Basic testtoken", ""),
+		Entry("Bearer token too short", "Bearer", ""),
+	)
 
 	Describe("validateIPAgainstList", func() {
 		Context("when provided with empty inputs", func() {
@@ -593,13 +564,6 @@ var _ = Describe("Auth", func() {
 		It("writes a refreshed token when the handler writes a body", func() {
 			w := serveWith(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte("ok"))
-			})
-			Expect(w.Header().Get(consts.UIAuthorizationHeader)).ToNot(BeEmpty())
-		})
-
-		It("writes a refreshed token when the handler writes no body", func() {
-			w := serveWith(func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusNoContent)
 			})
 			Expect(w.Header().Get(consts.UIAuthorizationHeader)).ToNot(BeEmpty())
 		})

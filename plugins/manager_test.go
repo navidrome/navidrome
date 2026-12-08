@@ -20,14 +20,6 @@ var _ = Describe("Manager", Ordered, func() {
 		newTestDataStore(testManagerPlugins...)
 	})
 
-	Describe("Plugin Loading", func() {
-		It("loads enabled plugins from DB on Start", func() {
-			// Plugin is already loaded by testManager.Start() via loadEnabledPlugins
-			names := testManager.PluginNames(string(CapabilityMetadataAgent))
-			Expect(names).To(ContainElement("test-metadata-agent"))
-		})
-	})
-
 	Describe("unloadPlugin", func() {
 		It("removes a loaded plugin", func() {
 			// Plugin is already loaded from Start
@@ -58,19 +50,6 @@ var _ = Describe("Manager", Ordered, func() {
 
 			names := testManager.PluginNames(string(CapabilityMetadataAgent))
 			Expect(names).To(ContainElement("test-metadata-agent"))
-		})
-	})
-
-	Describe("DisablePlugin", func() {
-		It("disables and unloads an enabled plugin", func() {
-			// Ensure the plugin is loaded first
-			_ = testManager.EnablePlugin(ctx, "test-metadata-agent")
-
-			err := testManager.DisablePlugin(ctx, "test-metadata-agent")
-			Expect(err).ToNot(HaveOccurred())
-
-			names := testManager.PluginNames(string(CapabilityMetadataAgent))
-			Expect(names).ToNot(ContainElement("test-metadata-agent"))
 		})
 	})
 
@@ -136,34 +115,14 @@ var _ = Describe("Manager", Ordered, func() {
 			}
 		})
 
-		It("sends refresh event with single plugin ID", func() {
-			manager.sendPluginRefreshEvent(ctx, "test-plugin")
-
-			Expect(broker.broadcastCalled).To(BeTrue())
-			Expect(broker.lastEvent).ToNot(BeNil())
-			Expect(broker.lastEventCtx).To(Equal(ctx))
-
-			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
-			Expect(ok).To(BeTrue(), "event should be a RefreshResource")
-			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["test-plugin"]}`))
-		})
-
 		It("sends refresh event with multiple plugin IDs", func() {
 			manager.sendPluginRefreshEvent(ctx, "plugin-1", "plugin-2", "plugin-3")
 
 			Expect(broker.broadcastCalled).To(BeTrue())
+			Expect(broker.lastEventCtx).To(Equal(ctx))
 			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
 			Expect(ok).To(BeTrue())
 			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["plugin-1","plugin-2","plugin-3"]}`))
-		})
-
-		It("sends refresh event with wildcard when using events.Any", func() {
-			manager.sendPluginRefreshEvent(ctx, events.Any)
-
-			Expect(broker.broadcastCalled).To(BeTrue())
-			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
-			Expect(ok).To(BeTrue())
-			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["*"]}`))
 		})
 
 		It("does not panic when broker is nil", func() {

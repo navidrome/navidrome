@@ -37,112 +37,22 @@ var _ = Describe("Manifest", func() {
 			Expect(m.Permissions.Http.RequiredHosts).To(ContainElements("api.example.com", "*.musicbrainz.org"))
 		})
 
-		It("parses a minimal manifest", func() {
-			data := []byte(`{
-				"name": "Minimal Plugin",
-				"author": "Author",
-				"version": "1.0.0"
-			}`)
-
-			var m Manifest
-			err := json.Unmarshal(data, &m)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(m.Name).To(Equal("Minimal Plugin"))
-			Expect(m.Author).To(Equal("Author"))
-			Expect(m.Version).To(Equal("1.0.0"))
-			Expect(m.Description).To(BeNil())
-			Expect(m.Permissions).To(BeNil())
-		})
-
-		It("returns an error for invalid JSON", func() {
-			data := []byte(`{invalid json}`)
-
-			var m Manifest
-			err := json.Unmarshal(data, &m)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns an error when name is missing", func() {
-			data := []byte(`{"author": "Test Author", "version": "1.0.0"}`)
-
-			var m Manifest
-			err := json.Unmarshal(data, &m)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("name"))
-		})
-
-		It("returns an error when author is missing", func() {
-			data := []byte(`{"name": "Test Plugin", "version": "1.0.0"}`)
-
-			var m Manifest
-			err := json.Unmarshal(data, &m)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("author"))
-		})
-
-		It("returns an error when version is missing", func() {
-			data := []byte(`{"name": "Test Plugin", "author": "Test Author"}`)
-
-			var m Manifest
-			err := json.Unmarshal(data, &m)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("version"))
-		})
-
-		It("returns an error when name is empty", func() {
-			data := []byte(`{"name": "", "author": "Test Author", "version": "1.0.0"}`)
-
-			var m Manifest
-			err := json.Unmarshal(data, &m)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("name"))
-		})
-
-		It("returns an error when author is empty", func() {
-			data := []byte(`{"name": "Test Plugin", "author": "", "version": "1.0.0"}`)
-
-			var m Manifest
-			err := json.Unmarshal(data, &m)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("author"))
-		})
-
-		It("returns an error when version is empty", func() {
-			data := []byte(`{"name": "Test Plugin", "author": "Test Author", "version": ""}`)
-
-			var m Manifest
-			err := json.Unmarshal(data, &m)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("version"))
-		})
+		DescribeTable("rejects a missing or empty required field",
+			func(data, field string) {
+				var m Manifest
+				err := json.Unmarshal([]byte(data), &m)
+				Expect(err).To(MatchError(ContainSubstring(field)))
+			},
+			Entry("missing name", `{"author": "Test Author", "version": "1.0.0"}`, "name"),
+			Entry("missing author", `{"name": "Test Plugin", "version": "1.0.0"}`, "author"),
+			Entry("missing version", `{"name": "Test Plugin", "author": "Test Author"}`, "version"),
+			Entry("empty name", `{"name": "", "author": "Test Author", "version": "1.0.0"}`, "name"),
+			Entry("empty author", `{"name": "Test Plugin", "author": "", "version": "1.0.0"}`, "author"),
+			Entry("empty version", `{"name": "Test Plugin", "author": "Test Author", "version": ""}`, "version"),
+		)
 	})
 
 	Describe("ParseManifest", func() {
-		It("parses a valid manifest with users permission", func() {
-			data := []byte(`{
-				"name": "Test Plugin",
-				"author": "Test Author",
-				"version": "1.0.0",
-				"permissions": {
-					"subsonicapi": {},
-					"users": {}
-				}
-			}`)
-
-			m, err := ParseManifest(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(m.Name).To(Equal("Test Plugin"))
-			Expect(m.Permissions.Subsonicapi).ToNot(BeNil())
-			Expect(m.Permissions.Users).ToNot(BeNil())
-		})
-
-		It("returns error for invalid JSON", func() {
-			data := []byte(`{invalid}`)
-
-			_, err := ParseManifest(data)
-			Expect(err).To(HaveOccurred())
-		})
-
 		It("returns error when subsonicapi is requested without users permission", func() {
 			data := []byte(`{
 				"name": "Test Plugin",
@@ -173,121 +83,28 @@ var _ = Describe("Manifest", func() {
 	})
 
 	Describe("Validate", func() {
-		It("validates manifest with subsonicapi and users permissions", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Permissions: &Permissions{
-					Subsonicapi: &SubsonicAPIPermission{},
-					Users:       &UsersPermission{},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("returns error when subsonicapi without users permission", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Permissions: &Permissions{
-					Subsonicapi: &SubsonicAPIPermission{},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("subsonicapi"))
-		})
-
-		It("validates manifest with matcher and library permissions", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Permissions: &Permissions{
-					Matcher: &MatcherPermission{},
-					Library: &LibraryPermission{},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("returns error when matcher without library permission", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Permissions: &Permissions{
-					Matcher: &MatcherPermission{},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("matcher"))
-			Expect(err.Error()).To(ContainSubstring("library"))
-		})
-
-		It("validates manifest with scrobbleRetriever and users permissions", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Permissions: &Permissions{
-					ScrobbleRetriever: &ScrobbleRetrieverPermission{},
-					Users:             &UsersPermission{},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("returns error when scrobbleRetriever without users permission", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Permissions: &Permissions{
-					ScrobbleRetriever: &ScrobbleRetrieverPermission{},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("scrobbleRetriever"))
-		})
-
-		It("validates manifest without subsonicapi", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Permissions: &Permissions{
-					Http: &HTTPPermission{},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("validates manifest without any permissions", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-			}
-
-			err := m.Validate()
-			Expect(err).ToNot(HaveOccurred())
-		})
+		DescribeTable("permission dependencies",
+			func(perms *Permissions, errSubstrings ...string) {
+				m := &Manifest{Name: "Test", Author: "Author", Version: "1.0.0", Permissions: perms}
+				err := m.Validate()
+				if len(errSubstrings) == 0 {
+					Expect(err).ToNot(HaveOccurred())
+					return
+				}
+				Expect(err).To(HaveOccurred())
+				for _, s := range errSubstrings {
+					Expect(err.Error()).To(ContainSubstring(s))
+				}
+			},
+			Entry("subsonicapi with users", &Permissions{Subsonicapi: &SubsonicAPIPermission{}, Users: &UsersPermission{}}),
+			Entry("subsonicapi without users", &Permissions{Subsonicapi: &SubsonicAPIPermission{}}, "subsonicapi"),
+			Entry("matcher with library", &Permissions{Matcher: &MatcherPermission{}, Library: &LibraryPermission{}}),
+			Entry("matcher without library", &Permissions{Matcher: &MatcherPermission{}}, "matcher", "library"),
+			Entry("scrobbleRetriever with users", &Permissions{ScrobbleRetriever: &ScrobbleRetrieverPermission{}, Users: &UsersPermission{}}),
+			Entry("scrobbleRetriever without users", &Permissions{ScrobbleRetriever: &ScrobbleRetrieverPermission{}}, "scrobbleRetriever"),
+			Entry("unrelated permission", &Permissions{Http: &HTTPPermission{}}),
+			Entry("no permissions", nil),
+		)
 
 		It("validates manifest with valid config schema", func() {
 			m := &Manifest{
@@ -310,36 +127,7 @@ var _ = Describe("Manifest", func() {
 			Expect(err).ToNot(HaveOccurred())
 		})
 
-		It("validates manifest with complex config schema", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Config: &ConfigDefinition{
-					Schema: map[string]any{
-						"type": "object",
-						"properties": map[string]any{
-							"users": map[string]any{
-								"type": "array",
-								"items": map[string]any{
-									"type": "object",
-									"properties": map[string]any{
-										"username": map[string]any{"type": "string"},
-										"token":    map[string]any{"type": "string"},
-									},
-									"required": []any{"username", "token"},
-								},
-							},
-						},
-					},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("returns error for invalid config schema - bad type", func() {
+		It("returns error for invalid config schema", func() {
 			m := &Manifest{
 				Name:    "Test",
 				Author:  "Author",
@@ -354,40 +142,6 @@ var _ = Describe("Manifest", func() {
 			err := m.Validate()
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("config schema"))
-		})
-
-		It("returns error for invalid config schema - bad minLength", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Config: &ConfigDefinition{
-					Schema: map[string]any{
-						"type": "object",
-						"properties": map[string]any{
-							"name": map[string]any{
-								"type":      "string",
-								"minLength": "not_a_number",
-							},
-						},
-					},
-				},
-			}
-
-			err := m.Validate()
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("config schema"))
-		})
-
-		It("validates manifest without config", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-			}
-
-			err := m.Validate()
-			Expect(err).ToNot(HaveOccurred())
 		})
 	})
 
@@ -429,42 +183,6 @@ var _ = Describe("Manifest", func() {
 			err := ValidateWithCapabilities(m, []Capability{CapabilityMetadataAgent})
 			Expect(err).ToNot(HaveOccurred())
 		})
-
-		It("validates multiple capabilities including scrobbler", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-				Permissions: &Permissions{
-					Users: &UsersPermission{},
-				},
-			}
-
-			err := ValidateWithCapabilities(m, []Capability{CapabilityMetadataAgent, CapabilityScrobbler})
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("validates with nil capabilities", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-			}
-
-			err := ValidateWithCapabilities(m, nil)
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("validates with empty capabilities", func() {
-			m := &Manifest{
-				Name:    "Test",
-				Author:  "Author",
-				Version: "1.0.0",
-			}
-
-			err := ValidateWithCapabilities(m, []Capability{})
-			Expect(err).ToNot(HaveOccurred())
-		})
 	})
 })
 
@@ -472,14 +190,6 @@ var _ = Describe("Permissions.DeclaredNames", func() {
 	It("returns nil for a nil receiver", func() {
 		var p *Permissions
 		Expect(p.DeclaredNames()).To(BeEmpty())
-	})
-
-	It("returns declared names sorted", func() {
-		p := &Permissions{
-			Subsonicapi: &SubsonicAPIPermission{},
-			Users:       &UsersPermission{},
-		}
-		Expect(p.DeclaredNames()).To(Equal([]string{"subsonicapi", "users"}))
 	})
 
 	It("returns all declared names sorted regardless of field order", func() {

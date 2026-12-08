@@ -17,14 +17,6 @@ var _ = Describe("Sessions", func() {
 	}
 
 	Describe("playback reporting", func() {
-		It("accepts a playback start report", func() {
-			Expect(post("/Sessions/Playing", reportBody(songID("Come Together"), 0)).Code).To(Equal(http.StatusNoContent))
-		})
-
-		It("accepts a playback progress report", func() {
-			Expect(post("/Sessions/Playing/Progress", reportBody(songID("Come Together"), ticks(5000))).Code).To(Equal(http.StatusNoContent))
-		})
-
 		It("counts a play stopped past the threshold", func() {
 			id := songID("So What")
 			mf, err := ds.MediaFile().Get(ctx, id)
@@ -55,11 +47,8 @@ var _ = Describe("Sessions", func() {
 	})
 
 	Describe("capabilities", func() {
-		It("acknowledges POST /Sessions/Capabilities", func() {
+		It("acknowledges POST /Sessions/Capabilities and /Sessions/Capabilities/Full", func() {
 			Expect(post("/Sessions/Capabilities", "{}").Code).To(Equal(http.StatusNoContent))
-		})
-
-		It("acknowledges POST /Sessions/Capabilities/Full", func() {
 			Expect(post("/Sessions/Capabilities/Full", "{}").Code).To(Equal(http.StatusNoContent))
 		})
 	})

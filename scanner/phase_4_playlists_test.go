@@ -62,12 +62,6 @@ var _ = Describe("phasePlaylists", func() {
 		phase = createPhasePlaylists(ctx, state, ds, pls)
 	})
 
-	Describe("description", func() {
-		It("returns the correct description", func() {
-			Expect(phase.description()).To(Equal("Import/update playlists"))
-		})
-	})
-
 	Describe("producer", func() {
 		It("produces folders with playlists", func() {
 			putPlaylistFolders("path/to/folder1", "path/to/folder2")

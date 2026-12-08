@@ -27,14 +27,6 @@ var _ = Describe("Router", func() {
 		ds = persistence.New(db.Db())
 	})
 
-	It("serves the public handshake through the mounted handler", func() {
-		api := New(ds, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
-		w := httptest.NewRecorder()
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/System/Info/Public", nil)
-		api.ServeHTTP(w, r)
-		Expect(w.Code).To(Equal(http.StatusOK))
-	})
-
 	It("returns 404 JSON for unknown routes", func() {
 		api := New(ds, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 		w := httptest.NewRecorder()

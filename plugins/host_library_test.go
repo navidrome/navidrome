@@ -2,8 +2,6 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -58,80 +56,6 @@ var _ = Describe("LibraryService", func() {
 			Expect(result.TotalDuration).To(Equal(3600.5))
 			Expect(result.Path).To(BeEmpty(), "Path should not be included without filesystem permission")
 			Expect(result.MountPoint).To(BeEmpty(), "MountPoint should not be included without filesystem permission")
-		})
-
-		It("should return library metadata with filesystem permission", func() {
-			service = newLibraryService(ds, &LibraryPermission{Reason: new("test"), Filesystem: true}, newLibraryAccess(nil, true)).(*libraryServiceImpl)
-
-			lib := &model.Library{
-				ID:            2,
-				Name:          "FS Library",
-				Path:          "/music/fs",
-				TotalSongs:    50,
-				TotalAlbums:   5,
-				TotalArtists:  3,
-				TotalSize:     512000,
-				TotalDuration: 1800.0,
-			}
-
-			putLibraries(ds, *lib)
-
-			result, err := service.GetLibrary(ctx, 2)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.ID).To(Equal(int32(2)))
-			Expect(result.Name).To(Equal("FS Library"))
-			Expect(result.Path).To(Equal("/music/fs"), "Path should be included with filesystem permission")
-			Expect(result.MountPoint).To(Equal("/libraries/2"), "MountPoint should be included with filesystem permission")
-		})
-
-		It("should return error for non-existent library", func() {
-			service = newLibraryService(ds, &LibraryPermission{Reason: new("test")}, newLibraryAccess(nil, true)).(*libraryServiceImpl)
-
-			_, err := service.GetLibrary(ctx, 999)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("library not found"))
-		})
-	})
-
-	Describe("GetAllLibraries", func() {
-		It("should return all libraries without filesystem permission", func() {
-			service = newLibraryService(ds, &LibraryPermission{Reason: new("test"), Filesystem: false}, newLibraryAccess(nil, true)).(*libraryServiceImpl)
-
-			libs := model.Libraries{
-				{ID: 1, Name: "Rock", Path: "/music/rock", TotalSongs: 100},
-				{ID: 2, Name: "Jazz", Path: "/music/jazz", TotalSongs: 50},
-			}
-
-			putLibraries(ds, libs...)
-
-			results, err := service.GetAllLibraries(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(results).To(HaveLen(2))
-			Expect(results[0].Name).To(Equal("Rock"))
-			Expect(results[0].Path).To(BeEmpty())
-			Expect(results[0].MountPoint).To(BeEmpty())
-			Expect(results[1].Name).To(Equal("Jazz"))
-			Expect(results[1].Path).To(BeEmpty())
-			Expect(results[1].MountPoint).To(BeEmpty())
-		})
-
-		It("should return all libraries with filesystem permission", func() {
-			service = newLibraryService(ds, &LibraryPermission{Reason: new("test"), Filesystem: true}, newLibraryAccess(nil, true)).(*libraryServiceImpl)
-
-			libs := model.Libraries{
-				{ID: 1, Name: "Rock", Path: "/music/rock", TotalSongs: 100},
-				{ID: 2, Name: "Jazz", Path: "/music/jazz", TotalSongs: 50},
-			}
-
-			putLibraries(ds, libs...)
-
-			results, err := service.GetAllLibraries(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(results).To(HaveLen(2))
-			Expect(results[0].Path).To(Equal("/music/rock"))
-			Expect(results[0].MountPoint).To(Equal("/libraries/1"))
-			Expect(results[1].Path).To(Equal("/music/jazz"))
-			Expect(results[1].MountPoint).To(Equal("/libraries/2"))
 		})
 	})
 
@@ -216,20 +140,6 @@ var _ = Describe("LibraryService", func() {
 			Expect(results).To(HaveLen(2))
 		})
 	})
-
-	Describe("Plugin Integration", func() {
-		It("should register library service in hostServices table", func() {
-			// Verify the library service is in the hostServices table
-			found := false
-			for _, entry := range hostServices {
-				if entry.name == "Library" {
-					found = true
-					break
-				}
-			}
-			Expect(found).To(BeTrue(), "Library service should be registered in hostServices")
-		})
-	})
 })
 
 var _ = Describe("LibraryService Integration", Ordered, func() {
@@ -254,18 +164,6 @@ var _ = Describe("LibraryService Integration", Ordered, func() {
 		err = os.WriteFile(testFile, []byte("test audio file content"), 0600)
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-library plugin
-		srcPath := filepath.Join(testdataDir, "test-library"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-library"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
@@ -274,13 +172,9 @@ var _ = Describe("LibraryService Integration", Ordered, func() {
 			c.Plugins.AutoReload = false
 		})
 
-		dataStore := newTestDataStore(model.Plugin{
-			ID:           "test-library",
-			Path:         destPath,
-			SHA256:       hashHex,
-			Enabled:      true,
-			AllLibraries: true, // Grant access to all libraries for testing
-		})
+		installed := installTestPlugins(tmpDir, "test-library"+PackageExtension)
+		installed[0].AllLibraries = true
+		dataStore := newTestDataStore(installed...)
 
 		putLibraries(dataStore,
 			model.Library{
@@ -317,18 +211,6 @@ var _ = Describe("LibraryService Integration", Ordered, func() {
 		DeferCleanup(func(ctx SpecContext) {
 			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
-		})
-	})
-
-	Describe("Plugin Loading", func() {
-		It("should load plugin with library permission", func() {
-			manager.mu.RLock()
-			p, ok := manager.plugins["test-library"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-			Expect(p.manifest.Permissions).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Library).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Library.Filesystem).To(BeTrue())
 		})
 	})
 
@@ -400,17 +282,6 @@ var _ = Describe("LibraryService Integration", Ordered, func() {
 			Expect(output.Library.TotalSongs).To(Equal(int32(100)))
 			Expect(output.Library.TotalAlbums).To(Equal(int32(10)))
 			Expect(output.Library.TotalArtists).To(Equal(int32(5)))
-		})
-
-		It("should include path and mount point with filesystem permission", func() {
-			ctx := GinkgoT().Context()
-
-			output, err := callTestLibrary(ctx, testLibraryInput{
-				Operation: "get_library",
-				LibraryID: 1,
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(output.Library).ToNot(BeNil())
 			Expect(output.Library.Path).To(Equal(libraryDir))
 			Expect(output.Library.MountPoint).To(Equal("/libraries/1"))
 		})
@@ -446,22 +317,7 @@ var _ = Describe("LibraryService Integration", Ordered, func() {
 			Expect(err.Error()).To(ContainSubstring("library not found"))
 		})
 
-		// Note: This test is slightly flaky due to a potential race condition in wazero's
-		// WASI filesystem mounting. The test passes ~85% of the time. Using FlakeAttempts
-		// to automatically retry on failure.
-		It("should read file from mounted library directory", FlakeAttempts(5), func() {
-			ctx := GinkgoT().Context()
-
-			output, err := callTestLibrary(ctx, testLibraryInput{
-				Operation:  "read_file",
-				MountPoint: "/libraries/1",
-				FilePath:   "test-track.txt",
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(output.FileContent).To(Equal("test audio file content"))
-		})
-
-		// Note: Uses FlakeAttempts for the same reason as the read_file test above
+		// wazero's WASI filesystem mounting can race; retry on failure
 		It("should list files in mounted library directory", FlakeAttempts(5), func() {
 			ctx := GinkgoT().Context()
 

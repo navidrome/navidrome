@@ -14,14 +14,6 @@ var _ = Describe("Album List Endpoints", func() {
 	})
 
 	Describe("GetAlbumList", func() {
-		It("type=newest returns albums sorted by creation date", func() {
-			resp := doReq("getAlbumList", "type", "newest")
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-			Expect(resp.AlbumList).ToNot(BeNil())
-			Expect(resp.AlbumList.Album).To(HaveLen(8))
-		})
-
 		It("type=alphabeticalByName sorts albums by name", func() {
 			resp := doReq("getAlbumList", "type", "alphabeticalByName")
 
@@ -85,13 +77,6 @@ var _ = Describe("Album List Endpoints", func() {
 				years[i] = a.Year
 			}
 			Expect(years).To(ConsistOf(int32(1965), int32(1969)))
-		})
-
-		It("respects size parameter", func() {
-			resp := doReq("getAlbumList", "type", "newest", "size", "2")
-
-			Expect(resp.AlbumList).ToNot(BeNil())
-			Expect(resp.AlbumList.Album).To(HaveLen(2))
 		})
 
 		It("supports offset for pagination", func() {
@@ -198,13 +183,6 @@ var _ = Describe("Album List Endpoints", func() {
 			Expect(albums[0].Id).ToNot(BeEmpty())
 			Expect(albums[0].Artist).ToNot(BeEmpty())
 		})
-
-		It("type=newest works correctly", func() {
-			resp := doReq("getAlbumList2", "type", "newest")
-
-			Expect(resp.AlbumList2).ToNot(BeNil())
-			Expect(resp.AlbumList2.Album).To(HaveLen(8))
-		})
 	})
 
 	Describe("GetStarred", func() {
@@ -216,18 +194,6 @@ var _ = Describe("Album List Endpoints", func() {
 			Expect(resp.Starred.Artist).To(BeEmpty())
 			Expect(resp.Starred.Album).To(BeEmpty())
 			Expect(resp.Starred.Song).To(BeEmpty())
-		})
-	})
-
-	Describe("GetStarred2", func() {
-		It("returns empty lists when nothing is starred", func() {
-			resp := doReq("getStarred2")
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-			Expect(resp.Starred2).ToNot(BeNil())
-			Expect(resp.Starred2.Artist).To(BeEmpty())
-			Expect(resp.Starred2.Album).To(BeEmpty())
-			Expect(resp.Starred2.Song).To(BeEmpty())
 		})
 	})
 
@@ -247,7 +213,6 @@ var _ = Describe("Album List Endpoints", func() {
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.RandomSongs).ToNot(BeNil())
-			Expect(resp.RandomSongs.Songs).ToNot(BeEmpty())
 			Expect(resp.RandomSongs.Songs).To(HaveLen(10))
 		})
 

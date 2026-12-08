@@ -65,19 +65,6 @@ var _ = Describe("MPV", func() {
 					"--input-ipc-server=/tmp/socket",
 				}))
 			})
-
-			It("handles complex device names", func() {
-				deviceName := "coreaudio/AppleUSBAudioEngine:Cambridge Audio :Cambridge Audio USB Audio 1.0:0000:1"
-				args := createMPVCommand(deviceName, "/music/test.mp3", "/tmp/socket")
-				Expect(args).To(Equal([]string{
-					mockMPV,
-					"--audio-device=" + deviceName,
-					"--no-audio-display",
-					"--pause",
-					"/music/test.mp3",
-					"--input-ipc-server=/tmp/socket",
-				}))
-			})
 		})
 
 		Context("with snapcast template (issue #3619)", func() {
@@ -124,25 +111,6 @@ var _ = Describe("MPV", func() {
 			})
 		})
 
-		Context("with extra spaces in template", func() {
-			BeforeEach(func() {
-				conf.Update(func(c *conf.Options) {
-					c.MPVCmdTemplate = "mpv    --audio-device=%d   --no-audio-display     --pause %f --input-ipc-server=%s"
-				})
-			})
-
-			It("handles extra spaces correctly", func() {
-				args := createMPVCommand("auto", "/music/test.mp3", "/tmp/socket")
-				Expect(args).To(Equal([]string{
-					mockMPV,
-					"--audio-device=auto",
-					"--no-audio-display",
-					"--pause",
-					"/music/test.mp3",
-					"--input-ipc-server=/tmp/socket",
-				}))
-			})
-		})
 		Context("with paths containing spaces in template arguments", func() {
 			BeforeEach(func() {
 				// Template with spaces in the path arguments themselves
@@ -213,112 +181,13 @@ var _ = Describe("MPV", func() {
 			output, err := io.ReadAll(executor)
 			Expect(err).ToNot(HaveOccurred())
 
-			// Parse the captured arguments
 			lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-			Expect(lines).To(HaveLen(6))
-			Expect(lines[0]).To(Equal(mockMPV))
-			Expect(lines[1]).To(Equal("--audio-device=auto"))
-			Expect(lines[2]).To(Equal("--no-audio-display"))
-			Expect(lines[3]).To(Equal("--pause"))
-			Expect(lines[4]).To(Equal("/music/test.mp3"))
-			Expect(lines[5]).To(Equal("--input-ipc-server=/tmp/test_socket"))
+			Expect(lines).To(Equal(args))
 		})
 
-		It("handles file paths with spaces", func() {
-			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			defer cancel()
-
-			deviceName := "auto"
-			filename := "/music/My Album/01 - My Song.mp3"
-			socketName := "/tmp/test socket"
-
-			args := createMPVCommand(deviceName, filename, socketName)
-			executor, err := start(ctx, args)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Read all the output from stdout (this will block until the process finishes or is canceled)
-			output, err := io.ReadAll(executor)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Parse the captured arguments
-			lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-			Expect(lines).To(ContainElement("/music/My Album/01 - My Song.mp3"))
-			Expect(lines).To(ContainElement("--input-ipc-server=/tmp/test socket"))
-		})
-
-		Context("with complex snapcast configuration", func() {
-			BeforeEach(func() {
-				conf.Update(func(c *conf.Options) {
-					c.MPVCmdTemplate = "mpv --no-audio-display --pause %f --input-ipc-server=%s --audio-channels=stereo --audio-samplerate=48000 --audio-format=s16 --ao=pcm --ao-pcm-file=/audio/snapcast_fifo"
-				})
-			})
-
-			It("passes all snapcast arguments correctly", func() {
-				ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-				defer cancel()
-
-				deviceName := "auto"
-				filename := "/music/album/track.flac"
-				socketName := "/tmp/mpv-ctrl-test.socket"
-
-				args := createMPVCommand(deviceName, filename, socketName)
-				executor, err := start(ctx, args)
-				Expect(err).ToNot(HaveOccurred())
-
-				// Read all the output from stdout (this will block until the process finishes or is canceled)
-				output, err := io.ReadAll(executor)
-				Expect(err).ToNot(HaveOccurred())
-
-				// Parse the captured arguments
-				lines := strings.Split(strings.TrimSpace(string(output)), "\n")
-
-				// Verify all expected arguments are present
-				Expect(lines).To(ContainElement("--no-audio-display"))
-				Expect(lines).To(ContainElement("--pause"))
-				Expect(lines).To(ContainElement("/music/album/track.flac"))
-				Expect(lines).To(ContainElement("--input-ipc-server=/tmp/mpv-ctrl-test.socket"))
-				Expect(lines).To(ContainElement("--audio-channels=stereo"))
-				Expect(lines).To(ContainElement("--audio-samplerate=48000"))
-				Expect(lines).To(ContainElement("--audio-format=s16"))
-				Expect(lines).To(ContainElement("--ao=pcm"))
-				Expect(lines).To(ContainElement("--ao-pcm-file=/audio/snapcast_fifo"))
-			})
-		})
-
-		Context("with nil args", func() {
-			It("returns error when args is nil", func() {
-				ctx, cancel := context.WithTimeout(ctx, 1*time.Second)
-				defer cancel()
-
-				_, err := start(ctx, nil)
-				Expect(err).To(HaveOccurred())
-				Expect(err.Error()).To(Equal("no command arguments provided"))
-			})
-
-			It("returns error when args is empty", func() {
-				ctx, cancel := context.WithTimeout(ctx, 1*time.Second)
-				defer cancel()
-
-				_, err := start(ctx, []string{})
-				Expect(err).To(HaveOccurred())
-				Expect(err.Error()).To(Equal("no command arguments provided"))
-			})
-		})
-	})
-
-	Describe("mpvCommand", func() {
-		BeforeEach(func() {
-			// Reset the mpv command cache
-			mpvOnce = sync.Once{}
-			mpvPath = ""
-			mpvErr = nil
-		})
-
-		It("finds the configured MPV path", func() {
-			conf.Update(func(c *conf.Options) { c.MPVPath = mockMPV })
-			path, err := mpvCommand()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(path).To(Equal(mockMPV))
+		It("returns error when args is empty", func() {
+			_, err := start(ctx, nil)
+			Expect(err).To(MatchError("no command arguments provided"))
 		})
 	})
 

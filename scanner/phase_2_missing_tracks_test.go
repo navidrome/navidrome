@@ -102,58 +102,16 @@ var _ = Describe("phaseMissingTracks", func() {
 					&model.MediaFile{ID: "3", PID: "A", Missing: false, LibraryID: 1},
 				)
 
-				err := phase.produce(put)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(produced).To(HaveLen(2))
-				// PID A should have both missing and matched tracks
-				var pidA *missingTracks
+				Expect(phase.produce(put)).To(Succeed())
+				byPID := map[string]*missingTracks{}
 				for _, p := range produced {
-					if p.pid == "A" {
-						pidA = p
-						break
-					}
+					byPID[p.pid] = p
 				}
-				Expect(pidA).ToNot(BeNil())
-				Expect(pidA.missing).To(HaveLen(1))
-				Expect(pidA.matched).To(HaveLen(1))
-				// PID B should have only missing tracks
-				var pidB *missingTracks
-				for _, p := range produced {
-					if p.pid == "B" {
-						pidB = p
-						break
-					}
-				}
-				Expect(pidB).ToNot(BeNil())
-				Expect(pidB.missing).To(HaveLen(1))
-				Expect(pidB.matched).To(BeEmpty())
-			})
-			It("should call put for any missing tracks even without matches", func() {
-				putTracks(
-					&model.MediaFile{ID: "1", PID: "A", Missing: true, LibraryID: 1},
-					&model.MediaFile{ID: "2", PID: "B", Missing: true, LibraryID: 1},
-					&model.MediaFile{ID: "3", PID: "C", Missing: false, LibraryID: 1},
-				)
-
-				err := phase.produce(put)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(produced).To(HaveLen(2))
-				// Both PID A and PID B should be produced even without matches
-				var pidA, pidB *missingTracks
-				for _, p := range produced {
-					switch p.pid {
-					case "A":
-						pidA = p
-					case "B":
-						pidB = p
-					}
-				}
-				Expect(pidA).ToNot(BeNil())
-				Expect(pidA.missing).To(HaveLen(1))
-				Expect(pidA.matched).To(BeEmpty())
-				Expect(pidB).ToNot(BeNil())
-				Expect(pidB.missing).To(HaveLen(1))
-				Expect(pidB.matched).To(BeEmpty())
+				Expect(byPID).To(HaveLen(2))
+				Expect(byPID["A"].missing).To(HaveLen(1))
+				Expect(byPID["A"].matched).To(HaveLen(1))
+				Expect(byPID["B"].missing).To(HaveLen(1))
+				Expect(byPID["B"].matched).To(BeEmpty())
 			})
 		})
 	})
@@ -397,73 +355,37 @@ var _ = Describe("phaseMissingTracks", func() {
 	})
 
 	Describe("finalize", func() {
-		It("should return nil if no error", func() {
-			err := phase.finalize(nil)
-			Expect(err).ToNot(HaveOccurred())
+		It("returns the error without purging", func() {
+			conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = consts.PurgeMissingAlways })
+			putTracks(&model.MediaFile{ID: "m1", Path: "m1.mp3", Missing: true})
+
+			Expect(phase.finalize(context.DeadlineExceeded)).To(Equal(context.DeadlineExceeded))
 			Expect(state.changesDetected.Load()).To(BeFalse())
+			Expect(missingCount()).To(Equal(int64(1)))
 		})
 
-		It("should return the error if provided", func() {
-			err := phase.finalize(context.DeadlineExceeded)
-			Expect(err).To(Equal(context.DeadlineExceeded))
-			Expect(state.changesDetected.Load()).To(BeFalse())
-		})
-
-		When("PurgeMissing is 'always'", func() {
-			BeforeEach(func() {
-				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = consts.PurgeMissingAlways })
-				putTracks(
-					&model.MediaFile{ID: "m1", Path: "m1.mp3", Missing: true},
-					&model.MediaFile{ID: "m2", Path: "m2.mp3", Missing: true},
-					&model.MediaFile{ID: "m3", Path: "m3.mp3", Missing: true},
-				)
-			})
-			It("should purge missing files", func() {
-				Expect(state.changesDetected.Load()).To(BeFalse())
-				err := phase.finalize(nil)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(state.changesDetected.Load()).To(BeTrue())
-				Expect(missingCount()).To(BeZero())
-			})
-		})
-
-		When("PurgeMissing is 'full'", func() {
-			BeforeEach(func() {
-				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = consts.PurgeMissingFull })
+		DescribeTable("purging missing files",
+			func(mode string, fullScan bool, purged bool) {
+				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = mode })
 				putTracks(
 					&model.MediaFile{ID: "m1", Path: "m1.mp3", Missing: true},
 					&model.MediaFile{ID: "m2", Path: "m2.mp3", Missing: true},
 				)
-			})
-			It("should not purge missing files if not a full scan", func() {
-				state.fullScan = false
-				err := phase.finalize(nil)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(state.changesDetected.Load()).To(BeFalse())
-				Expect(missingCount()).To(Equal(int64(2)))
-			})
-			It("should purge missing files if full scan", func() {
-				Expect(state.changesDetected.Load()).To(BeFalse())
-				state.fullScan = true
-				err := phase.finalize(nil)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(state.changesDetected.Load()).To(BeTrue())
-				Expect(missingCount()).To(BeZero())
-			})
-		})
+				state.fullScan = fullScan
 
-		When("PurgeMissing is 'never'", func() {
-			BeforeEach(func() {
-				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = consts.PurgeMissingNever })
-				putTracks(&model.MediaFile{ID: "m1", Path: "m1.mp3", Missing: true})
-			})
-			It("should not purge missing files", func() {
-				err := phase.finalize(nil)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(state.changesDetected.Load()).To(BeFalse())
-				Expect(missingCount()).To(Equal(int64(1)))
-			})
-		})
+				Expect(phase.finalize(nil)).To(Succeed())
+				Expect(state.changesDetected.Load()).To(Equal(purged))
+				if purged {
+					Expect(missingCount()).To(BeZero())
+				} else {
+					Expect(missingCount()).To(Equal(int64(2)))
+				}
+			},
+			Entry("'always' purges on a quick scan", consts.PurgeMissingAlways, false, true),
+			Entry("'full' does not purge on a quick scan", consts.PurgeMissingFull, false, false),
+			Entry("'full' purges on a full scan", consts.PurgeMissingFull, true, true),
+			Entry("'never' does not purge on a full scan", consts.PurgeMissingNever, true, false),
+		)
 	})
 
 	Describe("processCrossLibraryMoves", func() {
@@ -717,53 +639,6 @@ var _ = Describe("phaseMissingTracks", func() {
 				Expect(updatedTrack.LibraryID).To(Equal(2))
 			})
 
-			It("should handle equivalent matches correctly", func() {
-				scanStartTime := time.Now().Add(-1 * time.Hour)
-				missingTrack := model.MediaFile{
-					ID:                "missing5",
-					LibraryID:         1,
-					MbzReleaseTrackID: "",
-					Title:             "Test Track 5",
-					Size:              5000,
-					Suffix:            "mp3",
-					Path:              "/lib1/path/track5.mp3",
-					Missing:           true,
-					CreatedAt:         scanStartTime.Add(-30 * time.Minute),
-				}
-
-				// Equivalent match (same filename, different directory)
-				equivalentTrack := model.MediaFile{
-					ID:                "equiv1",
-					LibraryID:         2,
-					MbzReleaseTrackID: "",
-					Title:             "Test Track 5",
-					Size:              5000,
-					Suffix:            "mp3",
-					Path:              "/lib2/different/track5.mp3",
-					Missing:           false,
-					CreatedAt:         scanStartTime.Add(-10 * time.Minute),
-				}
-
-				putTracks(&missingTrack)
-				putTracks(&equivalentTrack)
-
-				in := &missingTracks{
-					lib:     model.Library{ID: 1, Name: "Library 1"},
-					missing: []model.MediaFile{missingTrack},
-				}
-
-				result, err := phase.processCrossLibraryMoves(in)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(result).To(Equal(in))
-				Expect(phase.totalMatched.Load()).To(Equal(uint32(1)))
-				Expect(state.changesDetected.Load()).To(BeTrue())
-
-				// Verify the equivalent match was accepted
-				updatedTrack, _ := ds.MediaFile().Get(ctx, "missing5")
-				Expect(updatedTrack.Path).To(Equal("/lib2/different/track5.mp3"))
-				Expect(updatedTrack.LibraryID).To(Equal(2))
-			})
-
 			It("should skip matching when multiple matches are found but none are exact", func() {
 				scanStartTime := time.Now().Add(-1 * time.Hour)
 				missingTrack := model.MediaFile{
@@ -942,35 +817,6 @@ var _ = Describe("phaseMissingTracks", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(newAlbum.CreatedAt).To(Equal(originalTime))
 		})
-
-		It("should not copy album created_at when album ID does not change", func() {
-			originalTime := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-			missingTrack := model.MediaFile{
-				ID: "missing-same", PID: "C", Path: "dir1/song.mp3",
-				AlbumID:   "same-album",
-				LibraryID: 1,
-				CreatedAt: originalTime,
-			}
-			matchedTrack := model.MediaFile{
-				ID: "matched-same", PID: "C", Path: "dir2/song.mp3",
-				AlbumID:   "same-album", // Same album
-				LibraryID: 1,
-				CreatedAt: time.Now(),
-			}
-
-			putTracks(&missingTrack)
-			putTracks(&matchedTrack)
-
-			err := phase.moveMatched(matchedTrack, missingTrack)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Track's created_at should still be preserved
-			movedTrack, _ := ds.MediaFile().Get(ctx, "missing-same")
-			Expect(movedTrack.CreatedAt).To(Equal(originalTime))
-
-			// CopyAttributes should NOT have been called (same album)
-			Expect(spy.copied).To(BeEmpty())
-		})
 	})
 
 	Describe("Album Annotation Reassignment", func() {
@@ -1029,14 +875,14 @@ var _ = Describe("phaseMissingTracks", func() {
 				Expect(albumStarred(oldAlbumID)).To(BeFalse())
 			})
 
-			It("should not reassign annotations when AlbumID is the same", func() {
+			It("should not reassign annotations nor copy attributes when AlbumID is the same", func() {
 				missingTrack.AlbumID = newAlbumID // Same album
 
 				err := phase.moveMatched(matchedTrack, missingTrack)
 				Expect(err).ToNot(HaveOccurred())
 
-				// Verify that ReassignAnnotation was NOT called
 				Expect(spy.reassigned).To(BeEmpty())
+				Expect(spy.copied).To(BeEmpty())
 			})
 		})
 

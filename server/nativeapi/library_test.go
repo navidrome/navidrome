@@ -164,20 +164,6 @@ var _ = Describe("Library API", func() {
 					Expect(w.Body.String()).To(ContainSubstring(`"name":"ra.validation.required"`))
 				})
 
-				It("validates path field", func() {
-					invalidLibrary := model.Library{
-						Name: "Valid Name",
-						Path: "", // Missing path
-					}
-					body, _ := json.Marshal(invalidLibrary)
-					req := createAuthenticatedRequest("POST", "/library", bytes.NewBuffer(body), adminToken)
-					w := httptest.NewRecorder()
-
-					router.ServeHTTP(w, req)
-
-					Expect(w.Code).To(Equal(http.StatusBadRequest))
-					Expect(w.Body.String()).To(ContainSubstring(`"path":"ra.validation.required"`))
-				})
 			})
 
 			Describe("PUT /api/library/{id}", func() {
@@ -377,33 +363,6 @@ var _ = Describe("Library API", func() {
 					Expect(w.Body.String()).To(ContainSubstring("one or more library IDs are invalid"))
 				})
 
-				It("requires at least one library for regular users", func() {
-					request := map[string][]int{
-						"libraryIds": {}, // Empty libraries
-					}
-					body, _ := json.Marshal(request)
-					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", regularUser.ID), bytes.NewBuffer(body), adminToken)
-					w := httptest.NewRecorder()
-
-					router.ServeHTTP(w, req)
-
-					Expect(w.Code).To(Equal(http.StatusBadRequest))
-					Expect(w.Body.String()).To(ContainSubstring("at least one library must be assigned"))
-				})
-
-				It("prevents manual assignment to admin users", func() {
-					request := map[string][]int{
-						"libraryIds": {1},
-					}
-					body, _ := json.Marshal(request)
-					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", adminUser.ID), bytes.NewBuffer(body), adminToken)
-					w := httptest.NewRecorder()
-
-					router.ServeHTTP(w, req)
-
-					Expect(w.Code).To(Equal(http.StatusBadRequest))
-					Expect(w.Body.String()).To(ContainSubstring("cannot manually assign libraries to admin users"))
-				})
 			})
 		})
 

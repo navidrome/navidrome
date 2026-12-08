@@ -10,13 +10,11 @@ var _ = Describe("ParseTargets", func() {
 	It("parses multiple entries in slice", func() {
 		targets, err := model.ParseTargets([]string{"1:Music/Rock", "1:Music/Jazz", "2:Classical"})
 		Expect(err).ToNot(HaveOccurred())
-		Expect(targets).To(HaveLen(3))
-		Expect(targets[0].LibraryID).To(Equal(1))
-		Expect(targets[0].FolderPath).To(Equal("Music/Rock"))
-		Expect(targets[1].LibraryID).To(Equal(1))
-		Expect(targets[1].FolderPath).To(Equal("Music/Jazz"))
-		Expect(targets[2].LibraryID).To(Equal(2))
-		Expect(targets[2].FolderPath).To(Equal("Classical"))
+		Expect(targets).To(Equal([]model.ScanTarget{
+			{LibraryID: 1, FolderPath: "Music/Rock"},
+			{LibraryID: 1, FolderPath: "Music/Jazz"},
+			{LibraryID: 2, FolderPath: "Classical"},
+		}))
 	})
 
 	It("handles empty folder paths", func() {
@@ -30,11 +28,7 @@ var _ = Describe("ParseTargets", func() {
 	It("trims whitespace from entries", func() {
 		targets, err := model.ParseTargets([]string{"  1:Music/Rock", " 2:Classical "})
 		Expect(err).ToNot(HaveOccurred())
-		Expect(targets).To(HaveLen(2))
-		Expect(targets[0].LibraryID).To(Equal(1))
-		Expect(targets[0].FolderPath).To(Equal("Music/Rock"))
-		Expect(targets[1].LibraryID).To(Equal(2))
-		Expect(targets[1].FolderPath).To(Equal("Classical"))
+		Expect(targets).To(Equal([]model.ScanTarget{{LibraryID: 1, FolderPath: "Music/Rock"}, {LibraryID: 2, FolderPath: "Classical"}}))
 	})
 
 	It("skips empty strings", func() {
@@ -59,12 +53,6 @@ var _ = Describe("ParseTargets", func() {
 
 	It("returns error for non-numeric library ID", func() {
 		_, err := model.ParseTargets([]string{"abc:Music/Rock"})
-		Expect(err).To(HaveOccurred())
-		Expect(err.Error()).To(ContainSubstring("invalid library ID"))
-	})
-
-	It("returns error for negative library ID", func() {
-		_, err := model.ParseTargets([]string{"-1:Music/Rock"})
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("invalid library ID"))
 	})

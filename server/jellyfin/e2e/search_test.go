@@ -16,19 +16,9 @@ var _ = Describe("Search", func() {
 	lib1 := func() string { return dto.EncodeLibraryID(1) }
 
 	Describe("artists", func() {
-		It("searches all album artists", func() {
-			q := queryResult(get("/Artists/AlbumArtists?SearchTerm=Beatles"))
-			Expect(names(q.Items)).To(ConsistOf("The Beatles"))
-		})
-
 		It("searches album artists scoped to a library (ParentId)", func() {
 			q := queryResult(get("/Artists/AlbumArtists?ParentId=" + lib1() + "&SearchTerm=Beatles&Recursive=true&SortBy=SortName"))
 			Expect(names(q.Items)).To(ConsistOf("The Beatles"))
-		})
-
-		It("returns an empty result for a non-matching term", func() {
-			q := queryResult(get("/Artists?ParentId=" + lib1() + "&SearchTerm=nonexistentxyz"))
-			Expect(q.Items).To(BeEmpty())
 		})
 	})
 

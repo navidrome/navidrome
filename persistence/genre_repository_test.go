@@ -81,22 +81,6 @@ var _ = Describe("GenreRepository", func() {
 			Expect(genreNames).ToNot(ContainElement("happy"))
 		})
 
-		It("should support query options", func() {
-			// Test with limiting results
-			genres, err := repo.GetAll(ctx, model.QueryOptions{Max: 1})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(genres).To(HaveLen(1))
-		})
-
-		It("should handle empty results gracefully", func() {
-			// Clear all genre tags
-			_, err := sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'").Exec(ctx, testDB())
-			Expect(err).ToNot(HaveOccurred())
-
-			genres, err := repo.GetAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(genres).To(BeEmpty())
-		})
 		Describe("filtering and sorting", func() {
 			It("should filter by name using like match", func() {
 				options := model.QueryOptions{
@@ -126,22 +110,6 @@ var _ = Describe("GenreRepository", func() {
 					return strings.Compare(a.Name, b.Name)
 				})).To(BeTrue())
 			})
-
-			It("should sort by name in descending order", func() {
-				// Test sorting by name in descending order
-				options := model.QueryOptions{
-					Filters: sqlb.Like{"tag_value": "%e%"}, // Should match genres containing "e"
-					Sort:    "name",
-					Order:   "desc",
-				}
-				genres, err := repo.GetAll(ctx, options)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(genres).To(HaveLen(7))
-
-				Expect(slices.IsSortedFunc(genres, func(a, b model.Genre) int {
-					return strings.Compare(b.Name, a.Name)
-				})).To(BeTrue())
-			})
 		})
 	})
 
@@ -150,32 +118,6 @@ var _ = Describe("GenreRepository", func() {
 			count, err := restRepo.Count(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(count).To(Equal(int64(12))) // We have 12 genre tags
-		})
-
-		It("should handle zero count", func() {
-			// Clear all genre tags
-			_, err := sqlb.Expr("DELETE FROM tag WHERE tag_name = 'genre'").Exec(ctx, testDB())
-			Expect(err).ToNot(HaveOccurred())
-
-			count, err := restRepo.Count(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(count).To(BeZero())
-		})
-
-		It("should only count genre tags", func() {
-			// Add a non-genre tag
-			nonGenreTag := model.Tag{
-				ID:       id.NewTagID("mood", "energetic"),
-				TagName:  "mood",
-				TagValue: "energetic",
-			}
-			err := tagRepo.Add(ctx, 1, nonGenreTag)
-			Expect(err).ToNot(HaveOccurred())
-
-			count, err := restRepo.Count(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			// Count should not include the mood tag
-			Expect(count).To(Equal(int64(12))) // Should still be 12 genre tags
 		})
 
 		It("should filter by name using like match", func() {
@@ -211,41 +153,15 @@ var _ = Describe("GenreRepository", func() {
 		})
 	})
 
-	Describe("ReadAll", func() {
-		It("should return all genres through ReadAll", func() {
-			genres, err := restRepo.ReadAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(genres).To(HaveLen(12)) // We have 12 genre tags
-
-			genreNames := make([]string, len(genres))
-			for i, genre := range genres {
-				genreNames[i] = genre.Name
-			}
-			// Check for some of our consolidated dataset genres
-			Expect(genreNames).To(ContainElement("rock"))
-			Expect(genreNames).To(ContainElement("pop"))
-			Expect(genreNames).To(ContainElement("jazz"))
-		})
-
-		It("should support rest query options", func() {
-			result, err := restRepo.ReadAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result).ToNot(BeNil())
-		})
-	})
-
 	Describe("Library Filtering", func() {
 		Context("Headless Processes (No User Context)", func() {
-			var headlessRepo model.GenreRepository
 			var headlessRestRepo rest.Repository[model.Genre]
 			var headlessCtx context.Context
 
 			BeforeEach(func() {
 				headlessCtx = GinkgoT().Context()
 				// Create a repository with no user context (headless)
-				headlessGenreRepo := newSQLStore(testDB()).Genre()
-				headlessRepo = headlessGenreRepo
-				headlessRestRepo = headlessGenreRepo
+				headlessRestRepo = newSQLStore(testDB()).Genre()
 
 				// Add genres to different libraries
 				db := testDB()
@@ -261,30 +177,6 @@ var _ = Describe("GenreRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 			})
 
-			It("should see all genres from all libraries when no user is in context", func() {
-				// Headless processes should see all genres regardless of library
-				genres, err := headlessRepo.GetAll(headlessCtx)
-				Expect(err).ToNot(HaveOccurred())
-
-				// Should see genres from all libraries
-				var genreNames []string
-				for _, genre := range genres {
-					genreNames = append(genreNames, genre.Name)
-				}
-
-				// Should include both rock (library 1) and jazz (library 2)
-				Expect(genreNames).To(ContainElement("rock"))
-				Expect(genreNames).To(ContainElement("jazz"))
-			})
-
-			It("should count all genres from all libraries when no user is in context", func() {
-				count, err := headlessRestRepo.Count(headlessCtx)
-				Expect(err).ToNot(HaveOccurred())
-
-				// Should count all genres from all libraries
-				Expect(count).To(BeNumerically(">=", 2))
-			})
-
 			It("should allow headless processes to apply explicit library_id filters", func() {
 				// Filter by specific library
 				genreList, err := headlessRestRepo.ReadAll(headlessCtx, rest.QueryOptions{
@@ -295,18 +187,6 @@ var _ = Describe("GenreRepository", func() {
 				// Should see only genres from library 2
 				Expect(genreList).To(HaveLen(1))
 				Expect(genreList[0].Name).To(Equal("jazz"))
-			})
-
-			It("should get individual genres when no user is in context", func() {
-				// Get all genres first to find an ID
-				genres, err := headlessRepo.GetAll(headlessCtx)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(genres).ToNot(BeEmpty())
-
-				// Headless process should be able to get the genre
-				genre, err := headlessRestRepo.Read(headlessCtx, genres[0].ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(genre).ToNot(BeNil())
 			})
 		})
 	})

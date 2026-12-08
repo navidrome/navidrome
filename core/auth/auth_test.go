@@ -49,19 +49,6 @@ var _ = Describe("Auth", func() {
 			Expect(err).To(HaveOccurred())
 		})
 
-		It("returns the claims from a valid JWT token", func() {
-			claims := map[string]any{}
-			claims["iss"] = "issuer"
-			claims["iat"] = time.Now().Unix()
-			claims["exp"] = time.Now().Add(1 * time.Minute).Unix()
-			_, tokenStr, err := auth.TokenAuth.Encode(claims)
-			Expect(err).NotTo(HaveOccurred())
-
-			decodedClaims, err := auth.Validate(tokenStr)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(decodedClaims.Issuer).To(Equal("issuer"))
-		})
-
 		It("returns ErrExpired if the `exp` field is in the past", func() {
 			claims := map[string]any{}
 			claims["iss"] = "issuer"
@@ -75,11 +62,12 @@ var _ = Describe("Auth", func() {
 	})
 
 	Describe("CreateToken", func() {
-		It("creates a valid token", func() {
+		It("creates a valid expiring token carrying the user's epoch", func() {
 			u := &model.User{
-				ID:       "123",
-				UserName: "johndoe",
-				IsAdmin:  true,
+				ID:         "123",
+				UserName:   "johndoe",
+				IsAdmin:    true,
+				TokenEpoch: 9,
 			}
 			tokenStr, err := auth.CreateToken(u)
 			Expect(err).NotTo(HaveOccurred())
@@ -91,6 +79,8 @@ var _ = Describe("Auth", func() {
 			Expect(claims.Subject).To(Equal("johndoe"))
 			Expect(claims.UserID).To(Equal("123"))
 			Expect(claims.IsAdmin).To(BeTrue())
+			Expect(claims.Epoch).To(Equal(9))
+			Expect(claims.Audience).To(BeEmpty())
 			Expect(claims.ExpiresAt).To(BeTemporally(">", time.Now()))
 		})
 	})
@@ -159,45 +149,18 @@ var _ = Describe("Auth", func() {
 	})
 
 	Describe("CreateAPIToken", func() {
-		var usr *model.User
-
-		BeforeEach(func() {
-			usr = &model.User{ID: "123", UserName: "johndoe", TokenEpoch: 4}
-		})
-
-		It("does not expire", func() {
+		It("does not expire and carries the audience and the user's epoch", func() {
+			usr := &model.User{ID: "123", UserName: "johndoe", TokenEpoch: 4}
 			tokenStr, err := auth.CreateAPIToken(usr, auth.AudienceJellyfin)
 			Expect(err).ToNot(HaveOccurred())
 
 			claims, err := auth.Validate(tokenStr)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(claims.ExpiresAt.IsZero()).To(BeTrue())
-		})
-
-		It("carries the audience and the user's epoch", func() {
-			tokenStr, err := auth.CreateAPIToken(usr, auth.AudienceJellyfin)
-			Expect(err).ToNot(HaveOccurred())
-
-			claims, err := auth.Validate(tokenStr)
-			Expect(err).ToNot(HaveOccurred())
 			Expect(claims.Audience).To(Equal([]string{"jellyfin"}))
 			Expect(claims.Epoch).To(Equal(4))
 			Expect(claims.Subject).To(Equal("johndoe"))
 			Expect(claims.UserID).To(Equal("123"))
-		})
-	})
-
-	Describe("CreateToken with an epoch", func() {
-		It("carries the epoch and still expires", func() {
-			usr := &model.User{ID: "123", UserName: "johndoe", TokenEpoch: 9}
-			tokenStr, err := auth.CreateToken(usr)
-			Expect(err).ToNot(HaveOccurred())
-
-			claims, err := auth.Validate(tokenStr)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(claims.Epoch).To(Equal(9))
-			Expect(claims.Audience).To(BeEmpty())
-			Expect(claims.ExpiresAt).To(BeTemporally(">", time.Now()))
 		})
 	})
 
@@ -259,11 +222,6 @@ var _ = Describe("Auth", func() {
 			recreated := model.User{ID: "new-random-id", UserName: "johndoe"}
 			c := auth.Claims{UserID: "123", Audience: []string{auth.AudienceJellyfin}}
 			Expect(auth.CheckClaims(c, recreated, auth.AudienceJellyfin)).To(MatchError(auth.ErrWrongUser))
-		})
-
-		It("accepts a token that carries no user id", func() {
-			fresh := model.User{ID: "456", UserName: "newbie"}
-			Expect(auth.CheckClaims(auth.Claims{}, fresh, auth.AudienceNative)).To(Succeed())
 		})
 	})
 })

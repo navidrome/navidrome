@@ -87,13 +87,6 @@ describe('ContextMenus', () => {
   })
 
   describe('refresh metadata', () => {
-    it('shows the item for admins on the album menu', () => {
-      renderMenu(AlbumContextMenu, { id: 'al1', name: 'Album', songCount: 1 })
-      expect(
-        screen.getByText('resources.album.actions.refresh'),
-      ).toBeInTheDocument()
-    })
-
     // Menu order comes from key insertion order in the options object, so it is easy to
     // change by accident when adding an entry.
     it('places the item directly above Get Info', () => {

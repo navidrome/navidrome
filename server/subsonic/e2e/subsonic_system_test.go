@@ -37,38 +37,5 @@ var _ = Describe("System Endpoints", func() {
 			Expect(resp.OpenSubsonicExtensions).ToNot(BeNil())
 			Expect(*resp.OpenSubsonicExtensions).ToNot(BeEmpty())
 		})
-
-		It("includes the transcodeOffset extension", func() {
-			resp := doReq("getOpenSubsonicExtensions")
-
-			extensions := *resp.OpenSubsonicExtensions
-			var names []string
-			for _, ext := range extensions {
-				names = append(names, ext.Name)
-			}
-			Expect(names).To(ContainElement("transcodeOffset"))
-		})
-
-		It("includes the formPost extension", func() {
-			resp := doReq("getOpenSubsonicExtensions")
-
-			extensions := *resp.OpenSubsonicExtensions
-			var names []string
-			for _, ext := range extensions {
-				names = append(names, ext.Name)
-			}
-			Expect(names).To(ContainElement("formPost"))
-		})
-
-		It("includes the songLyrics extension", func() {
-			resp := doReq("getOpenSubsonicExtensions")
-
-			extensions := *resp.OpenSubsonicExtensions
-			var names []string
-			for _, ext := range extensions {
-				names = append(names, ext.Name)
-			}
-			Expect(names).To(ContainElement("songLyrics"))
-		})
 	})
 })

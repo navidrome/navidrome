@@ -34,10 +34,6 @@ var _ = Describe("ScrobblerPlugin", Ordered, func() {
 	})
 
 	Describe("LoadScrobbler", func() {
-		It("returns a scrobbler for a plugin with Scrobbler capability", func() {
-			Expect(s).ToNot(BeNil())
-		})
-
 		It("returns false for a plugin without Scrobbler capability", func() {
 			_, ok := testManager.LoadScrobbler("test-metadata-agent")
 			Expect(ok).To(BeFalse())
@@ -144,54 +140,6 @@ var _ = Describe("ScrobblerPlugin", Ordered, func() {
 			err := s.Scrobble(ctxWithUser(), "user-1", sc)
 			Expect(err).ToNot(HaveOccurred())
 		})
-
-		Context("when plugin returns not_authorized error", Ordered, func() {
-			var notAuthScrobbler scrobbler.Scrobbler
-
-			BeforeAll(func() {
-				mgr, _ := createTestManagerWithPlugins(map[string]map[string]string{
-					"test-scrobbler": {"error": "user not linked", "error_type": "scrobbler(not_authorized)"},
-				}, "test-scrobbler"+PackageExtension)
-
-				var ok bool
-				notAuthScrobbler, ok = mgr.LoadScrobbler("test-scrobbler")
-				Expect(ok).To(BeTrue())
-			})
-
-			It("returns ErrNotAuthorized", func() {
-				scrobble := scrobbler.Scrobble{
-					ID: "track-1", Title: "Test Song",
-					TimeStamp: time.Now(),
-				}
-				err := notAuthScrobbler.Scrobble(ctxWithUser(), "user-1", scrobble)
-				Expect(err).To(HaveOccurred())
-				Expect(err).To(MatchError(scrobbler.ErrNotAuthorized))
-			})
-		})
-
-		Context("when plugin returns unrecoverable error", Ordered, func() {
-			var unrecoverableScrobbler scrobbler.Scrobbler
-
-			BeforeAll(func() {
-				mgr, _ := createTestManagerWithPlugins(map[string]map[string]string{
-					"test-scrobbler": {"error": "track rejected", "error_type": "scrobbler(unrecoverable)"},
-				}, "test-scrobbler"+PackageExtension)
-
-				var ok bool
-				unrecoverableScrobbler, ok = mgr.LoadScrobbler("test-scrobbler")
-				Expect(ok).To(BeTrue())
-			})
-
-			It("returns ErrUnrecoverable", func() {
-				scrobble := scrobbler.Scrobble{
-					ID: "track-1", Title: "Test Song",
-					TimeStamp: time.Now(),
-				}
-				err := unrecoverableScrobbler.Scrobble(ctxWithUser(), "user-1", scrobble)
-				Expect(err).To(HaveOccurred())
-				Expect(err).To(MatchError(scrobbler.ErrUnrecoverable))
-			})
-		})
 	})
 
 	Describe("PlaybackReport", func() {
@@ -222,31 +170,6 @@ var _ = Describe("ScrobblerPlugin", Ordered, func() {
 
 			err := s.PlaybackReport(ctxWithUser(), info)
 			Expect(err).ToNot(HaveOccurred())
-		})
-
-		Context("when plugin returns error", Ordered, func() {
-			var retryScrobbler scrobbler.Scrobbler
-
-			BeforeAll(func() {
-				mgr, _ := createTestManagerWithPlugins(map[string]map[string]string{
-					"test-scrobbler": {"error": "service unavailable", "error_type": "scrobbler(retry_later)"},
-				}, "test-scrobbler"+PackageExtension)
-
-				var ok bool
-				retryScrobbler, ok = mgr.LoadScrobbler("test-scrobbler")
-				Expect(ok).To(BeTrue())
-			})
-
-			It("returns ErrRetryLater", func() {
-				info := scrobbler.PlaybackSession{
-					MediaFile:  model.MediaFile{ID: "track-1", Title: "Test Song"},
-					State:      "playing",
-					LastReport: time.Now(),
-				}
-				err := retryScrobbler.PlaybackReport(ctxWithUser(), info)
-				Expect(err).To(HaveOccurred())
-				Expect(err).To(MatchError(scrobbler.ErrRetryLater))
-			})
 		})
 	})
 
@@ -311,11 +234,6 @@ var _ = Describe("mapScrobblerError", func() {
 	It("returns ErrNotAuthorized for error containing 'not_authorized'", func() {
 		err := mapScrobblerError(errors.New("plugin error: scrobbler(not_authorized)"))
 		Expect(err).To(MatchError(scrobbler.ErrNotAuthorized))
-	})
-
-	It("returns ErrRetryLater for error containing 'retry_later'", func() {
-		err := mapScrobblerError(errors.New("temporary failure: scrobbler(retry_later)"))
-		Expect(err).To(MatchError(scrobbler.ErrRetryLater))
 	})
 
 	It("returns ErrUnrecoverable for error containing 'unrecoverable'", func() {

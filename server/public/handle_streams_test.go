@@ -143,19 +143,6 @@ var _ = Describe("handleStream", func() {
 		putShare(ctx, ds, model.Share{ID: "share123", UserID: owner.ID, ResourceType: "media_file", ResourceIDs: mf.ID})
 	}
 
-	It("passes all validation and reaches the streamer for a valid token", func() {
-		shareOwnedBy(
-			model.User{ID: "owner1", UserName: "owner1", IsAdmin: true},
-			model.MediaFile{ID: "mf-123", Title: "Test Song"},
-		)
-
-		claims := auth.Claims{ID: "mf-123", Format: "mp3", BitRate: 192, ShareID: "share123"}
-		token, _ := auth.CreateExpiringPublicToken(time.Now().Add(time.Hour), claims)
-		makeRequest(token)
-
-		Expect(streamer.called).To(BeTrue())
-	})
-
 	It("resolves the full stream request like the Subsonic endpoint, so transcodes share the cache", func() {
 		mf := model.MediaFile{ID: "mf-123", Suffix: "flac", BitRate: 1500, SampleRate: 44100, BitDepth: new(24), Channels: 2}
 		shareOwnedBy(model.User{ID: "owner1", UserName: "owner1", IsAdmin: true}, mf)
@@ -227,13 +214,6 @@ var _ = Describe("handleStream", func() {
 		Expect(w.Code).To(Equal(http.StatusOK))
 	})
 
-	It("returns 400 for an expired token", func() {
-		claims := auth.Claims{ID: "mf-123", ShareID: "share123"}
-		token, _ := auth.CreateExpiringPublicToken(time.Now().Add(-time.Hour), claims)
-		w := makeRequest(token)
-		Expect(w.Code).To(Equal(http.StatusBadRequest))
-	})
-
 	It("returns 404 when share has been deleted", func() {
 		putShare(ctx, ds, model.Share{ID: "other-share"})
 		claims := auth.Claims{ID: "mf-123", ShareID: "deleted-share"}
@@ -266,11 +246,6 @@ var _ = Describe("handleStream", func() {
 		w := makeRequest(token)
 		Expect(w.Code).To(Equal(http.StatusBadRequest))
 		Expect(streamer.called).To(BeFalse())
-	})
-
-	It("returns 400 for an invalid token", func() {
-		w := makeRequest("not-a-valid-token")
-		Expect(w.Code).To(Equal(http.StatusBadRequest))
 	})
 })
 

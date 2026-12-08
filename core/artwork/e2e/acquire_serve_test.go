@@ -131,7 +131,7 @@ var _ = Describe("Acquisition → serve loop", func() {
 		Expect(readAll(img)).To(Equal(jxlFixture))
 	})
 
-	It("acquires album folder art and serves the exact bytes under its hash", func() {
+	It("acquires album folder art with its metadata and serves the exact bytes under its hash", func() {
 		seedFolderAlbum("al1")
 		bump("al", "al1")
 		runWorkerUntil(ctx, worker, itemFound(model.KindAlbumArtwork, "al1"))
@@ -145,6 +145,19 @@ var _ = Describe("Acquisition → serve loop", func() {
 		Expect(img.Hash).To(Equal(ia.Hash))
 		Expect(img.Placeholder).To(BeFalse())
 		Expect(readAll(img)).To(Equal(coverBytes))
+
+		art, err := artRepo.GetImage(ctx, ia.Hash)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(art.Mime).To(Equal("image/jpeg"))
+		Expect(art.Width).To(BeNumerically(">", 0))
+		Expect(art.Height).To(BeNumerically(">", 0))
+		Expect(art.SizeBytes).To(BeNumerically("==", len(coverBytes)))
+		// Never a synthesized value: both hashes are encoded from the real pixels.
+		Expect(art.BlurHash).ToNot(BeEmpty())
+		Expect(art.ThumbHash).ToNot(BeEmpty())
+		raw, err := base64.StdEncoding.DecodeString(art.ThumbHash)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(len(raw)).To(BeNumerically(">=", 5))
 	})
 
 	It("acquires an artist's uploaded image and serves it", func() {
@@ -227,27 +240,6 @@ var _ = Describe("Acquisition → serve loop", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(resolved.Hash).To(Equal(ia.Hash))
 		Expect(readAll(resolved)).To(Equal(provisionalBytes))
-	})
-
-	It("stores dimensions, mime and a real blurhash alongside the acquired bytes", func() {
-		seedFolderAlbum("al1")
-		bump("al", "al1")
-		runWorkerUntil(ctx, worker, itemFound(model.KindAlbumArtwork, "al1"))
-
-		ia, err := artRepo.GetItemArtwork(ctx, model.KindAlbumArtwork, "al1", model.ImageTypePrimary)
-		Expect(err).ToNot(HaveOccurred())
-		art, err := artRepo.GetImage(ctx, ia.Hash)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(art.Mime).To(Equal("image/jpeg"))
-		Expect(art.Width).To(BeNumerically(">", 0))
-		Expect(art.Height).To(BeNumerically(">", 0))
-		Expect(art.SizeBytes).To(BeNumerically("==", len(coverBytes)))
-		// Never a synthesized value: both hashes are encoded from the real pixels.
-		Expect(art.BlurHash).ToNot(BeEmpty())
-		Expect(art.ThumbHash).ToNot(BeEmpty())
-		raw, err := base64.StdEncoding.DecodeString(art.ThumbHash)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(len(raw)).To(BeNumerically(">=", 5))
 	})
 
 	It("acquires GIF artwork, whose decoder only core/artwork's blank import registers", func() {

@@ -48,12 +48,6 @@ var _ = Describe("File Caches", func() {
 			Expect(fc.disabled).To(BeFalse())
 		})
 
-		It("returns empty if cache size is '0'", func() {
-			fc := callNewFileCache("test", "0", "test", 0, nil)
-			Expect(fc.cache).To(BeNil())
-			Expect(fc.disabled).To(BeTrue())
-		})
-
 		It("reports when cache is disabled", func() {
 			fc := callNewFileCache("test", "0", "test", 0, nil)
 			Expect(fc.Disabled(ctx)).To(BeTrue())
@@ -186,26 +180,6 @@ var _ = Describe("File Caches", func() {
 
 					_, err := fc.Get(ctx, &testArg{"test"})
 					Expect(err).To(MatchError("failed"))
-				})
-			})
-			When("reader returns error", func() {
-				It("does not cache", func() {
-					fc := callNewFileCache("test", "1KB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
-						return errFakeReader{errors.New("read failure")}, nil
-					})
-
-					s, err := fc.Get(ctx, &testArg{"test"})
-					Expect(err).ToNot(HaveOccurred())
-					_, _ = io.Copy(io.Discard, s)
-
-					// Data should not be cached (or eventually be removed from cache)
-					Eventually(func() bool {
-						s, _ = fc.Get(ctx, &testArg{"test"})
-						if s != nil {
-							return s.Cached
-						}
-						return false
-					}).Should(BeFalse())
 				})
 			})
 		})

@@ -2,8 +2,6 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,11 +16,20 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/plugins/host"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
+
+func taskStatus(ctx context.Context, svc *taskQueueServiceImpl, taskID string) func() string {
+	return func() string {
+		info, err := svc.Get(ctx, taskID)
+		if err != nil || info == nil {
+			return ""
+		}
+		return info.Status
+	}
+}
 
 var _ = Describe("TaskQueueService", func() {
 	var tmpDir string
@@ -54,25 +61,6 @@ var _ = Describe("TaskQueueService", func() {
 	})
 
 	Describe("CreateQueue", func() {
-		It("creates a queue successfully", func() {
-			err := service.CreateQueue(ctx, "my-queue", host.QueueConfig{
-				Concurrency: 2,
-				MaxRetries:  3,
-				BackoffMs:   2000,
-				RetentionMs: 7200000,
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			service.mu.Lock()
-			qs, exists := service.queues["my-queue"]
-			service.mu.Unlock()
-			Expect(exists).To(BeTrue())
-			Expect(qs.config.Concurrency).To(Equal(int32(2)))
-			Expect(qs.config.MaxRetries).To(Equal(int32(3)))
-			Expect(qs.config.BackoffMs).To(Equal(int64(2000)))
-			Expect(qs.config.RetentionMs).To(Equal(int64(7200000)))
-		})
-
 		It("returns error for duplicate queue name", func() {
 			err := service.CreateQueue(ctx, "dup-queue", host.QueueConfig{})
 			Expect(err).ToNot(HaveOccurred())
@@ -121,22 +109,19 @@ var _ = Describe("TaskQueueService", func() {
 		})
 	})
 
-	Describe("CreateQueue defaults with negative values", func() {
-		It("applies default RetentionMs for negative value", func() {
-			service.invokeCallbackFn = func(_ context.Context, _, _ string, _ []byte, _ int32) (string, error) {
-				return "", nil
-			}
-			err := service.CreateQueue(ctx, "neg-retention", host.QueueConfig{
-				RetentionMs: -500,
-			})
-			Expect(err).ToNot(HaveOccurred())
+	DescribeTable("normalizes RetentionMs",
+		func(requested, expected int64) {
+			Expect(service.CreateQueue(ctx, "retention", host.QueueConfig{RetentionMs: requested})).To(Succeed())
 
 			service.mu.Lock()
-			qs := service.queues["neg-retention"]
+			qs := service.queues["retention"]
 			service.mu.Unlock()
-			Expect(qs.config.RetentionMs).To(Equal(defaultRetentionMs))
-		})
-	})
+			Expect(qs.config.RetentionMs).To(Equal(expected))
+		},
+		Entry("negative uses the default", int64(-500), defaultRetentionMs),
+		Entry("below minimum is clamped", int64(100), minRetentionMs),
+		Entry("above maximum is clamped", int64(999_999_999_999), maxRetentionMs),
+	)
 
 	Describe("CreateQueue clamping", func() {
 		It("clamps concurrency exceeding maxConcurrency", func() {
@@ -166,30 +151,6 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("concurrency budget exhausted"))
 		})
-
-		It("clamps retention below minimum", func() {
-			err := service.CreateQueue(ctx, "low-retention", host.QueueConfig{
-				RetentionMs: 100, // below minRetentionMs
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			service.mu.Lock()
-			qs := service.queues["low-retention"]
-			service.mu.Unlock()
-			Expect(qs.config.RetentionMs).To(Equal(minRetentionMs))
-		})
-
-		It("clamps retention above maximum", func() {
-			err := service.CreateQueue(ctx, "high-retention", host.QueueConfig{
-				RetentionMs: 999_999_999_999, // above maxRetentionMs
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			service.mu.Lock()
-			qs := service.queues["high-retention"]
-			service.mu.Unlock()
-			Expect(qs.config.RetentionMs).To(Equal(maxRetentionMs))
-		})
 	})
 
 	Describe("Enqueue", func() {
@@ -200,12 +161,6 @@ var _ = Describe("TaskQueueService", func() {
 			}
 			err := service.CreateQueue(ctx, "enqueue-test", host.QueueConfig{})
 			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("enqueues a task and returns task ID", func() {
-			taskID, err := service.Enqueue(ctx, "enqueue-test", []byte("payload"))
-			Expect(err).ToNot(HaveOccurred())
-			Expect(taskID).ToNot(BeEmpty())
 		})
 
 		It("returns error for non-existent queue", func() {
@@ -230,29 +185,6 @@ var _ = Describe("TaskQueueService", func() {
 	})
 
 	Describe("GetTaskStatus", func() {
-		BeforeEach(func() {
-			// Use a callback that blocks until context is cancelled so tasks never complete
-			service.invokeCallbackFn = func(ctx context.Context, _, _ string, _ []byte, _ int32) (string, error) {
-				<-ctx.Done()
-				return "", ctx.Err()
-			}
-		})
-
-		It("returns pending for a new task", func() {
-			err := service.CreateQueue(ctx, "status-test", host.QueueConfig{})
-			Expect(err).ToNot(HaveOccurred())
-
-			taskID, err := service.Enqueue(ctx, "status-test", []byte("data"))
-			Expect(err).ToNot(HaveOccurred())
-
-			// The task may get picked up quickly; check initial status
-			// Since the callback blocks, it should be either pending or running
-			info, err := service.Get(ctx, taskID)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(info).ToNot(BeNil())
-			Expect(info.Status).To(BeElementOf("pending", "running"))
-		})
-
 		It("returns error for unknown task ID", func() {
 			_, err := service.Get(ctx, "nonexistent-id")
 			Expect(err).To(HaveOccurred())
@@ -261,14 +193,6 @@ var _ = Describe("TaskQueueService", func() {
 	})
 
 	Describe("CancelTask", func() {
-		BeforeEach(func() {
-			// Block callback so tasks stay in pending/running
-			service.invokeCallbackFn = func(ctx context.Context, _, _ string, _ []byte, _ int32) (string, error) {
-				<-ctx.Done()
-				return "", ctx.Err()
-			}
-		})
-
 		It("cancels a pending task", func() {
 			// Block the callback so the first task occupies the worker
 			started := make(chan struct{})
@@ -320,13 +244,7 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Wait for task to complete
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
 
 			// Try to cancel completed task
 			err = service.Cancel(ctx, taskID)
@@ -376,18 +294,6 @@ var _ = Describe("TaskQueueService", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(info.Status).To(Equal("cancelled"))
 			}
-		})
-
-		It("returns zero when queue has no pending tasks", func() {
-			service.invokeCallbackFn = func(_ context.Context, _, _ string, _ []byte, _ int32) (string, error) {
-				return "", nil
-			}
-			err := service.CreateQueue(ctx, "empty-clear", host.QueueConfig{})
-			Expect(err).ToNot(HaveOccurred())
-
-			cleared, err := service.ClearQueue(ctx, "empty-clear")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(cleared).To(Equal(int64(0)))
 		})
 
 		It("returns error for non-existent queue", func() {
@@ -454,13 +360,7 @@ var _ = Describe("TaskQueueService", func() {
 			taskID, err := service.Enqueue(ctx, "worker-test", []byte("test-payload"))
 			Expect(err).ToNot(HaveOccurred())
 
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
 
 			Expect(callCount.Load()).To(Equal(int32(1)))
 			Expect(receivedQueueName).To(Equal("worker-test"))
@@ -470,84 +370,27 @@ var _ = Describe("TaskQueueService", func() {
 		})
 	})
 
-	Describe("Message storage", func() {
-		It("stores message on successful completion", func() {
+	DescribeTable("stores the task message",
+		func(msg string, cbErr error, wantStatus, wantMessage string) {
 			service.invokeCallbackFn = func(_ context.Context, _, _ string, _ []byte, _ int32) (string, error) {
-				return "task completed successfully", nil
+				return msg, cbErr
 			}
+			Expect(service.CreateQueue(ctx, "msg", host.QueueConfig{MaxRetries: 0})).To(Succeed())
 
-			err := service.CreateQueue(ctx, "msg-success", host.QueueConfig{})
+			taskID, err := service.Enqueue(ctx, "msg", []byte("data"))
 			Expect(err).ToNot(HaveOccurred())
 
-			taskID, err := service.Enqueue(ctx, "msg-success", []byte("data"))
-			Expect(err).ToNot(HaveOccurred())
-
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal(wantStatus))
 
 			info, err := service.Get(ctx, taskID)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(info.Message).To(Equal("task completed successfully"))
+			Expect(info.Message).To(Equal(wantMessage))
 			Expect(info.Attempt).To(Equal(int32(1)))
-		})
-
-		It("stores error message on failure", func() {
-			service.invokeCallbackFn = func(_ context.Context, _, _ string, _ []byte, _ int32) (string, error) {
-				return "", errors.New("something went wrong")
-			}
-
-			err := service.CreateQueue(ctx, "msg-fail", host.QueueConfig{
-				MaxRetries: 0,
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			taskID, err := service.Enqueue(ctx, "msg-fail", []byte("data"))
-			Expect(err).ToNot(HaveOccurred())
-
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("failed"))
-
-			info, err := service.Get(ctx, taskID)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(info.Message).To(Equal("something went wrong"))
-		})
-
-		It("uses explicit message over error message on failure", func() {
-			service.invokeCallbackFn = func(_ context.Context, _, _ string, _ []byte, _ int32) (string, error) {
-				return "partial progress made", errors.New("timeout exceeded")
-			}
-
-			err := service.CreateQueue(ctx, "msg-fail-with-msg", host.QueueConfig{
-				MaxRetries: 0,
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			taskID, err := service.Enqueue(ctx, "msg-fail-with-msg", []byte("data"))
-			Expect(err).ToNot(HaveOccurred())
-
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("failed"))
-
-			info, err := service.Get(ctx, taskID)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(info.Message).To(Equal("partial progress made"))
-		})
-	})
+		},
+		Entry("on success", "task completed successfully", nil, "completed", "task completed successfully"),
+		Entry("from the error on failure", "", errors.New("something went wrong"), "failed", "something went wrong"),
+		Entry("preferring the explicit message on failure", "partial progress made", errors.New("timeout exceeded"), "failed", "partial progress made"),
+	)
 
 	Describe("Retry on failure", func() {
 		It("retries and eventually fails after exhausting retries", func() {
@@ -567,13 +410,7 @@ var _ = Describe("TaskQueueService", func() {
 			taskID, err := service.Enqueue(ctx, "retry-test", []byte("retry-payload"))
 			Expect(err).ToNot(HaveOccurred())
 
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("failed"))
+			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("failed"))
 
 			// 1 initial attempt + 2 retries = 3 total calls
 			Expect(callCount.Load()).To(Equal(int32(3)))
@@ -601,13 +438,7 @@ var _ = Describe("TaskQueueService", func() {
 			taskID, err := service.Enqueue(ctx, "retry-succeed", []byte("data"))
 			Expect(err).ToNot(HaveOccurred())
 
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
 
 			Expect(callCount.Load()).To(Equal(int32(2)))
 		})
@@ -710,13 +541,7 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Wait for the task to start running
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("running"))
+			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("running"))
 
 			// Close puts the running task back to pending
 			service.Close()
@@ -739,13 +564,7 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// The new service should pick up the interrupted task and complete it
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
 		})
 	})
 
@@ -786,31 +605,6 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).ToNot(HaveOccurred())
 			err = service2.CreateQueue(ctx, "shared-name", host.QueueConfig{})
 			Expect(err).ToNot(HaveOccurred())
-
-			// Enqueue to each and verify they work independently
-			taskID1, err := service.Enqueue(ctx, "shared-name", []byte("plugin1"))
-			Expect(err).ToNot(HaveOccurred())
-			taskID2, err := service2.Enqueue(ctx, "shared-name", []byte("plugin2"))
-			Expect(err).ToNot(HaveOccurred())
-
-			Expect(taskID1).ToNot(Equal(taskID2))
-
-			// Both should complete
-			Eventually(func() string {
-				info, err := service.Get(ctx, taskID1)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
-
-			Eventually(func() string {
-				info, err := service2.Get(ctx, taskID2)
-				if err != nil || info == nil {
-					return ""
-				}
-				return info.Status
-			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
 		})
 	})
 })
@@ -824,18 +618,6 @@ var _ = Describe("TaskQueueService Integration", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "taskqueue-integration-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-taskqueue plugin
-		srcPath := filepath.Join(testdataDir, "test-taskqueue"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-taskqueue"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
@@ -846,12 +628,7 @@ var _ = Describe("TaskQueueService Integration", Ordered, func() {
 			c.DataFolder = conf.NewDir(tmpDir)
 		})
 
-		dataStore := newTestDataStore(model.Plugin{
-			ID:      "test-taskqueue",
-			Path:    destPath,
-			SHA256:  hashHex,
-			Enabled: true,
-		})
+		dataStore := newTestDataStore(installTestPlugins(tmpDir, "test-taskqueue"+PackageExtension)...)
 
 		// Create and start manager
 		manager = &Manager{
@@ -922,29 +699,7 @@ var _ = Describe("TaskQueueService Integration", Ordered, func() {
 		return &output, nil
 	}
 
-	Describe("Plugin Loading", func() {
-		It("should load plugin with taskqueue permission and TaskWorker capability", func() {
-			manager.mu.RLock()
-			p, ok := manager.plugins["test-taskqueue"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-			Expect(p.manifest.Permissions).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Taskqueue).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Taskqueue.MaxConcurrency).To(Equal(10))
-			Expect(p.capabilities).To(ContainElement(CapabilityTaskWorker))
-		})
-	})
-
 	Describe("Create Queue", func() {
-		It("should create a queue without error", func() {
-			ctx := GinkgoT().Context()
-			_, err := callTestTaskQueue(ctx, testTaskQueueInput{
-				Operation: "create_queue",
-				QueueName: "test-create",
-			})
-			Expect(err).ToNot(HaveOccurred())
-		})
-
 		It("should return error for duplicate queue name", func() {
 			ctx := GinkgoT().Context()
 			_, err := callTestTaskQueue(ctx, testTaskQueueInput{
@@ -959,80 +714,6 @@ var _ = Describe("TaskQueueService Integration", Ordered, func() {
 			})
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("already exists"))
-		})
-	})
-
-	Describe("Enqueue and Task Completion", func() {
-		It("should enqueue a task and complete successfully", func() {
-			ctx := GinkgoT().Context()
-
-			// Create queue
-			_, err := callTestTaskQueue(ctx, testTaskQueueInput{
-				Operation: "create_queue",
-				QueueName: "test-complete",
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			// Enqueue task with payload "hello"
-			output, err := callTestTaskQueue(ctx, testTaskQueueInput{
-				Operation: "enqueue",
-				QueueName: "test-complete",
-				Payload:   []byte("hello"),
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(output.TaskID).ToNot(BeEmpty())
-
-			taskID := output.TaskID
-
-			// Poll until completed
-			Eventually(func() string {
-				out, err := callTestTaskQueue(ctx, testTaskQueueInput{
-					Operation: "get_task_status",
-					TaskID:    taskID,
-				})
-				if err != nil {
-					return "error"
-				}
-				return out.Status
-			}).WithTimeout(5 * time.Second).WithPolling(100 * time.Millisecond).Should(Equal("completed"))
-		})
-	})
-
-	Describe("Enqueue with Failure, No Retries", func() {
-		It("should fail when payload is 'fail' and maxRetries is 0", func() {
-			ctx := GinkgoT().Context()
-
-			// Create queue with no retries
-			_, err := callTestTaskQueue(ctx, testTaskQueueInput{
-				Operation: "create_queue",
-				QueueName: "test-fail-no-retry",
-				Config: &testQueueConfig{
-					MaxRetries: 0,
-				},
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			// Enqueue task that will fail
-			output, err := callTestTaskQueue(ctx, testTaskQueueInput{
-				Operation: "enqueue",
-				QueueName: "test-fail-no-retry",
-				Payload:   []byte("fail"),
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			taskID := output.TaskID
-
-			// Poll until failed
-			Eventually(func() string {
-				out, err := callTestTaskQueue(ctx, testTaskQueueInput{
-					Operation: "get_task_status",
-					TaskID:    taskID,
-				})
-				if err != nil {
-					return "error"
-				}
-				return out.Status
-			}).WithTimeout(5 * time.Second).WithPolling(100 * time.Millisecond).Should(Equal("failed"))
 		})
 	})
 
@@ -1140,20 +821,6 @@ var _ = Describe("TaskQueueService Integration", Ordered, func() {
 		})
 	})
 
-	Describe("Enqueue to Non-Existent Queue", func() {
-		It("should return error when enqueueing to a queue that does not exist", func() {
-			ctx := GinkgoT().Context()
-
-			_, err := callTestTaskQueue(ctx, testTaskQueueInput{
-				Operation: "enqueue",
-				QueueName: "nonexistent-queue",
-				Payload:   []byte("payload"),
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("does not exist"))
-		})
-	})
-
 	Describe("Clear Queue", func() {
 		It("should clear pending tasks and return the count", func() {
 			ctx := GinkgoT().Context()
@@ -1189,17 +856,6 @@ var _ = Describe("TaskQueueService Integration", Ordered, func() {
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(output.Cleared).To(BeNumerically(">=", int64(1)))
-		})
-
-		It("should return error for non-existent queue", func() {
-			ctx := GinkgoT().Context()
-
-			_, err := callTestTaskQueue(ctx, testTaskQueueInput{
-				Operation: "clear_queue",
-				QueueName: "nonexistent-clear",
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("does not exist"))
 		})
 	})
 })

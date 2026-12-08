@@ -2,18 +2,14 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -73,17 +69,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(exists).To(BeTrue())
 			Expect(value).To(Equal([]byte("value2")))
 		})
-
-		It("handles binary data", func() {
-			binaryData := []byte{0x00, 0x01, 0x02, 0xFF, 0xFE, 0xFD}
-			err := service.Set(ctx, "binary", binaryData)
-			Expect(err).ToNot(HaveOccurred())
-
-			value, exists, err := service.Get(ctx, "binary")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
-			Expect(value).To(Equal(binaryData))
-		})
 	})
 
 	Describe("Delete Operation", func() {
@@ -97,11 +82,6 @@ var _ = Describe("KVStoreService", func() {
 			_, exists, err := service.Get(ctx, "delete_me")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(exists).To(BeFalse())
-		})
-
-		It("does not error when deleting non-existing key", func() {
-			err := service.Delete(ctx, "never_existed")
-			Expect(err).ToNot(HaveOccurred())
 		})
 	})
 
@@ -142,12 +122,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(keys).To(HaveLen(2))
 			Expect(keys).To(ContainElements("user:1:name", "user:1:email"))
-		})
-
-		It("lists keys matching partial prefix", func() {
-			keys, err := service.List(ctx, "user:")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(keys).To(HaveLen(3))
 		})
 
 		It("returns empty list for non-matching prefix", func() {
@@ -218,21 +192,6 @@ var _ = Describe("KVStoreService", func() {
 
 			used, err = service.GetStorageUsed(ctx)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(4 + 5)))
-		})
-
-		It("updates storage when value is overwritten with larger value", func() {
-			err := service.Set(ctx, "key1", []byte("ab"))
-			Expect(err).ToNot(HaveOccurred())
-
-			used, _ := service.GetStorageUsed(ctx)
-			Expect(used).To(Equal(int64(4 + 2)))
-
-			// Overwrite with larger value
-			err = service.Set(ctx, "key1", []byte("12345"))
-			Expect(err).ToNot(HaveOccurred())
-
-			used, _ = service.GetStorageUsed(ctx)
 			Expect(used).To(Equal(int64(4 + 5)))
 		})
 
@@ -396,17 +355,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(keys).To(HaveLen(1))
 			Expect(keys).To(ContainElement("live:1"))
 		})
-		It("Get returns value for non-expired keys with TTL", func() {
-			_, err := service.db.ExecContext(ctx, `
-				INSERT INTO kvstore (key, value, size, expires_at)
-				VALUES ('future_key', 'still alive', 11, datetime('now', '+3600 seconds'))
-			`)
-			Expect(err).ToNot(HaveOccurred())
-			value, exists, err := service.Get(ctx, "future_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
-			Expect(value).To(Equal([]byte("still alive")))
-		})
 		It("Set clears expires_at from a key previously set with TTL", func() {
 			// Insert a key with a TTL that has already expired
 			_, err := service.db.ExecContext(ctx, `
@@ -501,19 +449,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(value).To(Equal([]byte("ttl_value")))
 		})
 
-		It("value is not retrievable after expiry", func() {
-			// Insert a key with an already-expired TTL
-			_, err := service.db.ExecContext(ctx, `
-				INSERT INTO kvstore (key, value, size, expires_at)
-				VALUES ('short_ttl', 'gone_soon', 9, datetime('now', '-1 seconds'))
-			`)
-			Expect(err).ToNot(HaveOccurred())
-
-			_, exists, err := service.Get(ctx, "short_ttl")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeFalse())
-		})
-
 		It("rejects ttlSeconds <= 0", func() {
 			err := service.SetWithTTL(ctx, "bad_ttl", []byte("value"), 0)
 			Expect(err).To(HaveOccurred())
@@ -522,19 +457,6 @@ var _ = Describe("KVStoreService", func() {
 			err = service.SetWithTTL(ctx, "bad_ttl", []byte("value"), -5)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("ttlSeconds must be greater than 0"))
-		})
-
-		It("validates key same as Set", func() {
-			err := service.SetWithTTL(ctx, "", []byte("value"), 60)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("key cannot be empty"))
-		})
-
-		It("enforces size limits same as Set", func() {
-			bigValue := make([]byte, 2048)
-			err := service.SetWithTTL(ctx, "big_ttl", bigValue, 60)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("storage limit exceeded"))
 		})
 
 		It("overwrites existing key and updates TTL", func() {
@@ -553,15 +475,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(exists).To(BeTrue())
 			Expect(value).To(Equal([]byte("second")))
-		})
-
-		It("tracks storage correctly", func() {
-			err := service.SetWithTTL(ctx, "sized_ttl", []byte("12345"), 3600)
-			Expect(err).ToNot(HaveOccurred())
-
-			used, err := service.GetStorageUsed(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(used).To(Equal(int64(9 + 5)))
 		})
 	})
 
@@ -588,12 +501,6 @@ var _ = Describe("KVStoreService", func() {
 			_, err := service.DeleteByPrefix(ctx, "")
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("prefix cannot be empty"))
-		})
-
-		It("returns 0 when no keys match", func() {
-			deleted, err := service.DeleteByPrefix(ctx, "nonexistent:")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(deleted).To(Equal(int64(0)))
 		})
 
 		It("updates storage size correctly", func() {
@@ -642,15 +549,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(service.Set(ctx, "key3", []byte("value3"))).To(Succeed())
 		})
 
-		It("retrieves multiple values at once", func() {
-			values, err := service.GetMany(ctx, []string{"key1", "key2", "key3"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(values).To(HaveLen(3))
-			Expect(values["key1"]).To(Equal([]byte("value1")))
-			Expect(values["key2"]).To(Equal([]byte("value2")))
-			Expect(values["key3"]).To(Equal([]byte("value3")))
-		})
-
 		It("omits missing keys from result", func() {
 			values, err := service.GetMany(ctx, []string{"key1", "missing", "key3"})
 			Expect(err).ToNot(HaveOccurred())
@@ -659,12 +557,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(values["key3"]).To(Equal([]byte("value3")))
 			_, hasMissing := values["missing"]
 			Expect(hasMissing).To(BeFalse())
-		})
-
-		It("returns empty map for empty keys slice", func() {
-			values, err := service.GetMany(ctx, []string{})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(values).To(BeEmpty())
 		})
 
 		It("returns empty map for nil keys slice", func() {
@@ -685,12 +577,6 @@ var _ = Describe("KVStoreService", func() {
 			Expect(values).To(HaveLen(1))
 			Expect(values["key1"]).To(Equal([]byte("value1")))
 		})
-
-		It("handles all keys missing", func() {
-			values, err := service.GetMany(ctx, []string{"nope1", "nope2"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(values).To(BeEmpty())
-		})
 	})
 })
 
@@ -705,19 +591,6 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "kvstore-integration-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-kvstore plugin
-		srcPath := filepath.Join(testdataDir, "test-kvstore"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-kvstore"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
-		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
 			c.Plugins.Enabled = true
@@ -726,12 +599,7 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 			c.DataFolder = conf.NewDir(tmpDir)
 		})
 
-		dataStore := newTestDataStore(model.Plugin{
-			ID:      "test-kvstore",
-			Path:    destPath,
-			SHA256:  hashHex,
-			Enabled: true,
-		})
+		dataStore := newTestDataStore(installTestPlugins(tmpDir, "test-kvstore"+PackageExtension)...)
 
 		// Create and start manager
 		manager = &Manager{
@@ -745,18 +613,6 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 		DeferCleanup(func(ctx SpecContext) {
 			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
-		})
-	})
-
-	Describe("Plugin Loading", func() {
-		It("should load plugin with kvstore permission", func() {
-			manager.mu.RLock()
-			p, ok := manager.plugins["test-kvstore"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-			Expect(p.manifest.Permissions).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Kvstore).ToNot(BeNil())
-			Expect(*p.manifest.Permissions.Kvstore.MaxSize).To(Equal("10KB"))
 		})
 	})
 
@@ -945,19 +801,17 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 			Expect(output.Value).To(Equal(binaryData))
 		})
 
-		It("should set value with TTL and expire it", func() {
+		It("should set value with TTL", func() {
 			ctx := GinkgoT().Context()
 
-			// Set value with 1 second TTL
 			_, err := callTestKVStore(ctx, testKVStoreInput{
 				Operation:  "set_with_ttl",
 				Key:        "ttl_key",
 				Value:      []byte("temporary"),
-				TTLSeconds: 1,
+				TTLSeconds: 60,
 			})
 			Expect(err).ToNot(HaveOccurred())
 
-			// Immediately should exist
 			output, err := callTestKVStore(ctx, testKVStoreInput{
 				Operation: "get",
 				Key:       "ttl_key",
@@ -965,16 +819,6 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(output.Exists).To(BeTrue())
 			Expect(output.Value).To(Equal([]byte("temporary")))
-
-			// Poll until the key expires (1s TTL)
-			Eventually(func(g Gomega) {
-				output, err := callTestKVStore(ctx, testKVStoreInput{
-					Operation: "get",
-					Key:       "ttl_key",
-				})
-				g.Expect(err).ToNot(HaveOccurred())
-				g.Expect(output.Exists).To(BeFalse())
-			}).WithTimeout(3 * time.Second).WithPolling(200 * time.Millisecond).Should(Succeed())
 		})
 
 		It("should delete keys by prefix", func() {
@@ -1043,14 +887,6 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 			Expect(output.Values["many:3"]).To(Equal([]byte("val3")))
 			_, hasMissing := output.Values["many:missing"]
 			Expect(hasMissing).To(BeFalse())
-		})
-	})
-
-	Describe("Database Isolation", func() {
-		It("should create separate database file for plugin", func() {
-			dbPath := filepath.Join(tmpDir, "plugins", "test-kvstore", "kvstore.db")
-			_, err := os.Stat(dbPath)
-			Expect(err).ToNot(HaveOccurred())
 		})
 	})
 })

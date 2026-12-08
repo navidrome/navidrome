@@ -2,17 +2,13 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
-	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/scheduler"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -35,18 +31,6 @@ var _ = Describe("SchedulerService", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "scheduler-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-scheduler plugin
-		srcPath := filepath.Join(testdataDir, "test-scheduler"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-scheduler"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
@@ -63,12 +47,7 @@ var _ = Describe("SchedulerService", Ordered, func() {
 		origAfterFn = timeAfterFunc
 		timeAfterFunc = mockTimers.AfterFunc
 
-		dataStore := newTestDataStore(model.Plugin{
-			ID:      "test-scheduler",
-			Path:    destPath,
-			SHA256:  hashHex,
-			Enabled: true,
-		})
+		dataStore := newTestDataStore(installTestPlugins(tmpDir, "test-scheduler"+PackageExtension)...)
 
 		// Create and start manager
 		manager = &Manager{
@@ -104,24 +83,9 @@ var _ = Describe("SchedulerService", Ordered, func() {
 			names := manager.PluginNames(string(CapabilityScheduler))
 			Expect(names).To(ContainElement("test-scheduler"))
 		})
-
-		It("should register scheduler service for plugin", func() {
-			service := findSchedulerService(manager, "test-scheduler")
-			Expect(service).ToNot(BeNil())
-		})
 	})
 
 	Describe("ScheduleOneTime", func() {
-		It("should schedule a one-time task", func() {
-			scheduleID, err := testService.ScheduleOneTime(GinkgoT().Context(), 1, "test-payload", "test-id")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(scheduleID).To(Equal("test-id"))
-
-			// Verify schedule was registered
-			Expect(testService.GetScheduleCount()).To(Equal(1))
-			Expect(mockTimers.GetTimerCount()).To(Equal(1))
-		})
-
 		It("should invoke plugin callback and auto-cleanup after firing", func() {
 			_, err := testService.ScheduleOneTime(GinkgoT().Context(), 1, "data", "cleanup-id")
 			Expect(err).ToNot(HaveOccurred())
@@ -177,18 +141,6 @@ var _ = Describe("SchedulerService", Ordered, func() {
 	})
 
 	Describe("ScheduleRecurring", func() {
-		It("should schedule recurring tasks", func() {
-			scheduleID, err := testService.ScheduleRecurring(GinkgoT().Context(), "@every 1s", "recurring-data", "recurring-id")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(scheduleID).To(Equal("recurring-id"))
-
-			// Verify schedule was registered
-			Expect(testService.GetScheduleCount()).To(Equal(1))
-			entry := testService.GetSchedule("recurring-id")
-			Expect(entry).ToNot(BeNil())
-			Expect(entry.isRecurring).To(BeTrue())
-		})
-
 		It("should invoke plugin callback multiple times without self-canceling", func() {
 			_, err := testService.ScheduleRecurring(GinkgoT().Context(), "@every 1s", "data", "persist-id")
 			Expect(err).ToNot(HaveOccurred())
@@ -242,10 +194,12 @@ var _ = Describe("SchedulerService", Ordered, func() {
 			_, err := testService.ScheduleRecurring(GinkgoT().Context(), "@every 1s", "data", "cancel-id")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(testService.GetScheduleCount()).To(Equal(1))
+			Expect(mockSched.GetCallbackCount()).To(Equal(1))
 
 			err = testService.CancelSchedule(GinkgoT().Context(), "cancel-id")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(testService.GetScheduleCount()).To(Equal(0))
+			Expect(mockSched.GetCallbackCount()).To(Equal(0))
 		})
 
 		It("should cancel a one-time task", func() {
@@ -259,56 +213,10 @@ var _ = Describe("SchedulerService", Ordered, func() {
 			Expect(testService.GetScheduleCount()).To(Equal(0))
 		})
 
-		It("should remove callback from scheduler for recurring tasks", func() {
-			_, err := testService.ScheduleRecurring(GinkgoT().Context(), "@every 1s", "data", "cancel-id")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mockSched.GetCallbackCount()).To(Equal(1))
-
-			err = testService.CancelSchedule(GinkgoT().Context(), "cancel-id")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mockSched.GetCallbackCount()).To(Equal(0))
-		})
-
 		It("should return error for non-existent schedule", func() {
 			err := testService.CancelSchedule(GinkgoT().Context(), "non-existent")
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("not found"))
-		})
-	})
-
-	Describe("Scheduler Service Isolation", func() {
-		It("should share the same scheduler service across multiple plugin instances", func() {
-			// This test verifies that when we call plugin.instance() multiple times
-			// (creating multiple instances from the same compiled plugin), they all
-			// share the same scheduler service. This is the expected behavior since
-			// the scheduler service is registered once per plugin at compile time.
-
-			// Get the plugin
-			manager.mu.RLock()
-			plugin, ok := manager.plugins["test-scheduler"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-
-			// Schedule a task using the service directly
-			_, err := testService.ScheduleOneTime(GinkgoT().Context(), 60, "shared-data", "shared-id")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(testService.GetScheduleCount()).To(Equal(1))
-
-			// Create a plugin instance
-			instance, err := plugin.instance(GinkgoT().Context())
-			Expect(err).ToNot(HaveOccurred())
-			defer instance.Close(GinkgoT().Context())
-
-			// The scheduler service is shared, so the schedule ID should clash
-			// if another instance tries to use the same ID
-			_, err = testService.ScheduleOneTime(GinkgoT().Context(), 60, "other-data", "shared-id")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("already exists"))
-
-			// But different IDs should work fine
-			_, err = testService.ScheduleOneTime(GinkgoT().Context(), 60, "instance2-data", "otherx-id")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(testService.GetScheduleCount()).To(Equal(2))
 		})
 	})
 

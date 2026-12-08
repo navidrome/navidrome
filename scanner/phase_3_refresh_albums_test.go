@@ -33,12 +33,6 @@ var _ = Describe("phaseRefreshAlbums", func() {
 		phase = createPhaseRefreshAlbums(ctx, state, ds)
 	})
 
-	Describe("description", func() {
-		It("returns the correct description", func() {
-			Expect(phase.description()).To(Equal("Refresh all new/changed albums"))
-		})
-	})
-
 	Describe("producer", func() {
 		It("produces albums that need refreshing", func() {
 			Expect(ds.Album().Put(ctx, &model.Album{LibraryID: 2, ID: "album2", Name: "Album 2"})).To(Succeed())

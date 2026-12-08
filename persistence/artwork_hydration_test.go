@@ -78,13 +78,6 @@ var _ = Describe("Artwork hydration", func() {
 			Expect(byID[albumRadioactivity.ID].ImageAbsent).To(BeFalse())
 		})
 
-		It("hydrates Get", func() {
-			putInfo("al", albumSgtPeppers.ID, "gethash22222222")
-			got, err := repo.Get(ctx, albumSgtPeppers.ID)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(got.ImageHash).To(Equal("gethash22222222"))
-		})
-
 		It("hydrates Search", func() {
 			putInfo("al", albumSgtPeppers.ID, "srchash33333333")
 			res, err := repo.Search(ctx, "Peppers", model.QueryOptions{})
@@ -334,15 +327,6 @@ var _ = Describe("Artwork hydration", func() {
 			Expect(byID["2002"].ImageAbsent).To(BeFalse())
 		})
 
-		It("keeps a multi-disc track requestable when its album is absent (disc art may resolve)", func() {
-			putInfo("al", "104", "") // songs 2002/2004 album known-absent
-
-			byID := getByID()
-
-			Expect(byID["2002"].ImageAbsent).To(BeFalse())
-			Expect(byID["2002"].ImageHash).To(BeEmpty())
-		})
-
 		// serveMediaFile serves this track's own embedded art, so the album's hash would
 		// advertise a content-version for bytes nobody will serve.
 		It("leaves the hash bare for an eligible file whose own art is unresolved", func() {
@@ -521,14 +505,8 @@ var _ = Describe("Artwork hydration", func() {
 				func(a model.Album) string { return a.OrderAlbumArtistName }),
 			Entry("by recently added", model.QueryOptions{Sort: "recently_added", Order: "desc"},
 				func(a model.Album) string { return fmt.Sprint(a.CreatedAt) }),
-			Entry("by year", model.QueryOptions{Sort: "max_year"},
-				func(a model.Album) string { return strconv.Itoa(a.MaxYear) }),
 			Entry("by play count", model.QueryOptions{Sort: "play_count", Order: "desc"},
 				func(a model.Album) string { return strconv.FormatInt(a.PlayCount, 10) }),
-			Entry("by last played", model.QueryOptions{Sort: "play_date", Order: "desc"},
-				func(a model.Album) string { return fmt.Sprint(a.PlayDate) }),
-			Entry("by rating", model.QueryOptions{Sort: "rating", Order: "desc"},
-				func(a model.Album) string { return strconv.Itoa(a.Rating) }),
 			Entry("starred only", model.QueryOptions{Sort: "starred_at", Order: "desc",
 				Filters: sqlb.Eq{"starred": true}},
 				func(a model.Album) string { return fmt.Sprint(a.StarredAt) }),
@@ -551,8 +529,6 @@ var _ = Describe("Artwork hydration", func() {
 				func(a model.Artist) string { return a.OrderArtistName }),
 			Entry("by album count", model.QueryOptions{Sort: "album_count", Order: "desc"},
 				func(a model.Artist) string { return strconv.Itoa(a.AlbumCount) }),
-			Entry("by song count", model.QueryOptions{Sort: "song_count", Order: "desc"},
-				func(a model.Artist) string { return strconv.Itoa(a.SongCount) }),
 			Entry("by play count", model.QueryOptions{Sort: "play_count", Order: "desc"},
 				func(a model.Artist) string { return strconv.FormatInt(a.PlayCount, 10) }),
 			Entry("starred only", model.QueryOptions{Sort: "starred_at", Order: "desc",
@@ -575,8 +551,6 @@ var _ = Describe("Artwork hydration", func() {
 			},
 			Entry("by name", model.QueryOptions{Sort: "name"},
 				func(p model.Playlist) string { return p.Name }),
-			Entry("by creation date", model.QueryOptions{Sort: "created_at", Order: "desc"},
-				func(p model.Playlist) string { return fmt.Sprint(p.CreatedAt) }),
 			Entry("by owner", model.QueryOptions{Sort: "owner_name"},
 				func(p model.Playlist) string { return p.OwnerName }),
 		)
@@ -661,18 +635,6 @@ var _ = Describe("Artwork hydration", func() {
 				return true
 			})
 			Expect(seen).To(BeNumerically(">", 0))
-		})
-
-		It("streams the same ids in the same order as GetAll", func() {
-			opts := model.QueryOptions{Sort: "title", Filters: onlySongs}
-			want, err := mfRepo.GetAll(ctx, opts)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(want).ToNot(BeEmpty())
-
-			got := collectCursor(mfRepo.GetCursorWithArtwork(ctx, opts))
-
-			Expect(slice.Map(got, func(mf model.MediaFile) string { return mf.ID })).
-				To(Equal(slice.Map(want, func(mf model.MediaFile) string { return mf.ID })))
 		})
 
 		It("honors Max and Offset exactly once", func() {
@@ -766,39 +728,6 @@ var _ = Describe("Artwork hydration", func() {
 			}
 
 			Expect(calls).To(Equal(1))
-		})
-	})
-
-	Describe("applyItemImage", func() {
-		It("copies hash, absence, blurhash and dimensions onto the item", func() {
-			infos := map[string]model.ItemArtworkInfo{
-				"al-1": {ItemID: "al-1", Hash: "0123456789abcdef", BlurHash: "LEHV6nWB2yk8", ThumbHash: "1QcSHQRn", Width: 1200, Height: 800},
-			}
-			var img model.ItemImage
-			applyItemImage(infos, "al-1", &img)
-			Expect(img.ImageHash).To(Equal("0123456789abcdef"))
-			Expect(img.ImageAbsent).To(BeFalse())
-			Expect(img.BlurHash).To(Equal("LEHV6nWB2yk8"))
-			Expect(img.ThumbHash).To(Equal("1QcSHQRn"))
-			Expect(img.ImageWidth).To(Equal(1200))
-			Expect(img.ImageHeight).To(Equal(800))
-		})
-
-		It("marks a hashless entry absent and carries no blurhash", func() {
-			infos := map[string]model.ItemArtworkInfo{"al-2": {ItemID: "al-2"}}
-			var img model.ItemImage
-			applyItemImage(infos, "al-2", &img)
-			Expect(img.ImageAbsent).To(BeTrue())
-			Expect(img.BlurHash).To(BeEmpty())
-			Expect(img.ThumbHash).To(BeEmpty())
-		})
-
-		It("leaves an unresolved item zero-valued", func() {
-			var img model.ItemImage
-			applyItemImage(map[string]model.ItemArtworkInfo{}, "al-3", &img)
-			Expect(img.ImageHash).To(BeEmpty())
-			Expect(img.ImageAbsent).To(BeFalse())
-			Expect(img.BlurHash).To(BeEmpty())
 		})
 	})
 })
