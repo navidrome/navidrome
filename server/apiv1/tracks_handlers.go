@@ -30,7 +30,7 @@ func (rt *Router) GetTrack(ctx context.Context, req GetTrackRequestObject) (GetT
 	if err != nil {
 		return nil, err
 	}
-	return GetTrack200JSONResponse(toTrack(*mf, inc, mbids)), nil
+	return GetTrack200JSONResponse{Item: toTrack(*mf, inc, mbids)}, nil
 }
 
 func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (ListTracksResponseObject, error) {

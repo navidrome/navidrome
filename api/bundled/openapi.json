@@ -359,7 +359,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Track"
+                  "$ref": "#/components/schemas/TrackResponse"
                 }
               }
             }
@@ -1069,6 +1069,18 @@
           "seed": {
             "type": "string",
             "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+          }
+        }
+      },
+      "TrackResponse": {
+        "type": "object",
+        "description": "One track, under `item`, so the response can gain top-level members later without breaking clients.",
+        "required": [
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Track"
           }
         }
       },

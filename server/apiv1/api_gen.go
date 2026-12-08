@@ -515,6 +515,15 @@ type TrackReplayGain struct {
 	TrackPeak **float64 `json:"trackPeak,omitempty"`
 }
 
+// TrackResponse One track, under `item`, so the response can gain top-level members later without breaking clients.
+type TrackResponse struct {
+	// Item A track: one audio file in a library. The required properties are always sent. The optional ones are
+	// extras, sent only when named in `include`. An object extra sends only the members named, as in
+	// `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+	// sort by.
+	Item Track `json:"item"`
+}
+
 // ValidationError One field-level validation failure.
 type ValidationError struct {
 	// Field Name of the offending query parameter, path parameter, or body field (dotted for nested).
@@ -2154,7 +2163,7 @@ type GetTrackResponseObject interface {
 	VisitGetTrackResponse(w http.ResponseWriter) error
 }
 
-type GetTrack200JSONResponse Track
+type GetTrack200JSONResponse TrackResponse
 
 func (response GetTrack200JSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
 

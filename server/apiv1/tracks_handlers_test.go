@@ -22,6 +22,15 @@ func bodyMap(w *httptest.ResponseRecorder) map[string]any {
 	return m
 }
 
+// trackItem returns the track a single-track response wraps under "item".
+func trackItem(w *httptest.ResponseRecorder) map[string]any {
+	GinkgoHelper()
+	b := bodyMap(w)
+	Expect(b).To(HaveLen(1))
+	Expect(b).To(HaveKey("item"))
+	return b["item"].(map[string]any)
+}
+
 func defaultLibraryUserGrant(ctx context.Context, api testClient) string {
 	u := model.User{UserName: "user", Name: "user", NewPassword: "pw"}
 	ExpectWithOffset(1, realDS.User().Put(ctx, &u)).To(Succeed())
@@ -62,7 +71,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 	It("returns the base fields and no extras", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		b := bodyMap(w)
+		b := trackItem(w)
 		Expect(b).To(HaveKeyWithValue("id", "t1"))
 		Expect(b).To(HaveKeyWithValue("title", "Song One"))
 		Expect(b).To(HaveKeyWithValue("album", BeNil()))
@@ -75,7 +84,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 	It("adds requested extras", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=participants,tags.mood,file.path", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		b := bodyMap(w)
+		b := trackItem(w)
 		Expect(b).To(HaveKeyWithValue("participants", map[string]any{
 			"artist": []any{map[string]any{"id": "ar1", "name": "Artist One", "subRole": nil}},
 		}))
@@ -87,16 +96,16 @@ var _ = Describe("GET /tracks/{id}", func() {
 	It("adds the library extra, with its id as a string", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t3?include=library", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		Expect(bodyMap(w)).To(HaveKeyWithValue("library", map[string]any{"id": "2", "name": "Library 2", "path": lib2Path}))
+		Expect(trackItem(w)).To(HaveKeyWithValue("library", map[string]any{"id": "2", "name": "Library 2", "path": lib2Path}))
 
 		w = api.call(http.MethodGet, "/api/v1/tracks/t3?include=library.name", grant, nil)
-		Expect(bodyMap(w)).To(HaveKeyWithValue("library", map[string]any{"name": "Library 2"}))
+		Expect(trackItem(w)).To(HaveKeyWithValue("library", map[string]any{"name": "Library 2"}))
 	})
 
 	It("sends null for an asked extra the file lacks, and leaves out members not asked", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=displayAlbumArtist,discSubtitle,explicitStatus,albumArtists,audio.bitRate,file.size,participants.composer", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		b := bodyMap(w)
+		b := trackItem(w)
 		Expect(b).To(HaveKeyWithValue("displayAlbumArtist", BeNil()))
 		Expect(b).To(HaveKeyWithValue("discSubtitle", BeNil()))
 		Expect(b).To(HaveKeyWithValue("explicitStatus", BeNil()))
@@ -125,7 +134,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 		})
 		w := api.call(http.MethodGet, "/api/v1/tracks/t4?include=replayGain,musicBrainz,audio,dates", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		b := bodyMap(w)
+		b := trackItem(w)
 		Expect(b).To(HaveKeyWithValue("replayGain", map[string]any{
 			"trackGain": -6.5, "trackPeak": nil, "albumGain": nil, "albumPeak": 0.9,
 		}))
@@ -144,13 +153,13 @@ var _ = Describe("GET /tracks/{id}", func() {
 	It("returns the whole tag map when tags and tags.mood are both asked", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=tags,tags.mood", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		Expect(bodyMap(w)).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"happy"}, "genre": []any{"Rock"}}))
+		Expect(trackItem(w)).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"happy"}, "genre": []any{"Rock"}}))
 	})
 
 	It("returns [] for a configured tag the track does not have", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=tags.grouping", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		Expect(bodyMap(w)).To(HaveKeyWithValue("tags", map[string]any{"grouping": []any{}}))
+		Expect(trackItem(w)).To(HaveKeyWithValue("tags", map[string]any{"grouping": []any{}}))
 	})
 
 	DescribeTable("rejects bad include values with a 400 on field include",

@@ -55,7 +55,7 @@ track:
         content:
           application/json:
             schema:
-              $ref: ../components/schemas/Track.yaml
+              $ref: ../components/schemas/TrackResponse.yaml
       '400':
         $ref: ../components/responses/BadRequest.yaml
       '401':
