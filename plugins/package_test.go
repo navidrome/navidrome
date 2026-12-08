@@ -116,6 +116,26 @@ var _ = Describe("ndpPackage", func() {
 			Expect(err.Error()).To(ContainSubstring("missing plugin.wasm"))
 		})
 
+		It("should return error for invalid manifest JSON", func() {
+			ndpPath := filepath.Join(tmpDir, "invalid-json.ndp")
+
+			f, err := os.Create(ndpPath)
+			Expect(err).ToNot(HaveOccurred())
+			defer f.Close()
+
+			zw := newTestZipWriter(f)
+			err = zw.addFile("manifest.json", []byte(`{invalid json}`))
+			Expect(err).ToNot(HaveOccurred())
+			err = zw.addFile("plugin.wasm", []byte{0x00})
+			Expect(err).ToNot(HaveOccurred())
+			err = zw.close()
+			Expect(err).ToNot(HaveOccurred())
+
+			_, err = openPackage(ndpPath)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("parsing manifest"))
+		})
+
 		It("should return error for manifest missing required fields", func() {
 			ndpPath := filepath.Join(tmpDir, "invalid-manifest.ndp")
 
@@ -181,6 +201,15 @@ var _ = Describe("ndpPackage", func() {
 			_, err = ReadManifest(ndpPath)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("missing manifest.json"))
+		})
+
+		It("fails for a package with a schema-invalid manifest", func() {
+			ndp := filepath.Join(tmpDir, "bad.ndp")
+			// empty required fields violate the manifest JSON schema
+			err := createTestPackage(ndp, &Manifest{}, nil)
+			Expect(err).ToNot(HaveOccurred())
+			_, err = ReadManifest(ndp)
+			Expect(err).To(HaveOccurred())
 		})
 
 		It("enforces cross-field validation", func() {

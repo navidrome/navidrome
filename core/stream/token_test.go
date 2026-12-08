@@ -58,6 +58,11 @@ var _ = Describe("Token", func() {
 			Expect(params.TargetFormat).To(BeEmpty())
 			Expect(params.SourceUpdatedAt.Unix()).To(Equal(sourceTime.Unix()))
 		})
+
+		It("rejects an invalid token", func() {
+			_, err := impl.parseTranscodeParams("invalid-token")
+			Expect(err).To(HaveOccurred())
+		})
 	})
 
 	Describe("ResolveRequestFromToken", func() {

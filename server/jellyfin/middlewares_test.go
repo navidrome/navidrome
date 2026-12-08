@@ -190,6 +190,12 @@ var _ = Describe("tokenFromRequest", func() {
 		ctx = GinkgoT().Context()
 	})
 
+	It("accepts the recommended Authorization: MediaBrowser scheme", func() {
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Items", nil)
+		r.Header.Set("Authorization", `MediaBrowser Token="tok123", Client="Finamp", Device="Pixel", DeviceId="dev1", Version="1.0"`)
+		Expect(tokenFromRequest(r)).To(Equal("tok123"))
+	})
+
 	It("prefers the Authorization scheme token over deprecated token headers", func() {
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Items", nil)
 		r.Header.Set("Authorization", `MediaBrowser Token="scheme-token"`)

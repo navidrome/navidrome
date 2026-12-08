@@ -535,6 +535,14 @@ var _ = Describe("ShareRepository", func() {
 					}
 					Expect(ids).To(ConsistOf("share-owner-1", "share-owner-2", "share-other-1"))
 				})
+
+				It("CountAll counts all shares", func() {
+					adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+					adminRepo := newSQLStore(testDB()).Share()
+					count, err := adminRepo.CountAll(adminCtx)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(count).To(BeNumerically("==", 3))
+				})
 			})
 
 			Context("headless context (public share route)", func() {
@@ -556,6 +564,13 @@ var _ = Describe("ShareRepository", func() {
 					s, err := headlessRepo.Get(headlessCtx, "share-other-1")
 					Expect(err).ToNot(HaveOccurred())
 					Expect(s.ID).To(Equal("share-other-1"))
+				})
+
+				It("Exists returns true for any share", func() {
+					headlessRepo := newSQLStore(testDB()).Share()
+					exists, err := headlessRepo.Exists(headlessCtx, "share-other-1")
+					Expect(err).ToNot(HaveOccurred())
+					Expect(exists).To(BeTrue())
 				})
 			})
 		})

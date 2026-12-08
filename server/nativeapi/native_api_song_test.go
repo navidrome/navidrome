@@ -215,6 +215,15 @@ var _ = Describe("Song Endpoints", func() {
 				Expect(w.Code).To(Equal(http.StatusInternalServerError))
 			})
 		})
+
+		Context("when user is not authenticated", func() {
+			It("returns unauthorized", func() {
+				req := createUnauthenticatedRequest("GET", "/song/song-1", nil)
+				router.ServeHTTP(w, req)
+
+				Expect(w.Code).To(Equal(http.StatusUnauthorized))
+			})
+		})
 	})
 
 	DescribeTable("Song endpoints are read-only",
@@ -298,6 +307,27 @@ var _ = Describe("Song Endpoints", func() {
 				Expect(response).To(BeEmpty())
 			})
 		})
+	})
+
+	It("works with admin users", func() {
+		adminUser := model.User{
+			ID:          "admin-1",
+			UserName:    "admin",
+			Name:        "Admin User",
+			IsAdmin:     true,
+			NewPassword: "adminpass",
+		}
+		putUsers(ctx, ds, &adminUser)
+
+		token, err := auth.CreateToken(&adminUser)
+		Expect(err).ToNot(HaveOccurred())
+
+		req := createUnauthenticatedRequest("GET", "/song", nil)
+		req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
+
+		router.ServeHTTP(w, req)
+
+		Expect(w.Code).To(Equal(http.StatusOK))
 	})
 
 	It("rejects requests with invalid JWT tokens", func() {

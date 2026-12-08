@@ -70,6 +70,19 @@ var _ = Describe("Annotations", func() {
 			Expect(stored("s1").Starred).To(BeTrue())
 		})
 
+		It("stars an album and returns IsFavorite=true", func() {
+			persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One", LibraryID: 1})
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/FavoriteItems/"+dto.EncodeID(testID("a1")), nil).WithContext(ctxUser())
+			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("a1")))
+			invoke(api.markFavorite, w, r)
+			Expect(w.Code).To(Equal(http.StatusOK))
+			var d dto.UserItemDataDto
+			Expect(json.Unmarshal(w.Body.Bytes(), &d)).To(Succeed())
+			Expect(d.IsFavorite).To(BeTrue())
+			Expect(stored("a1").Starred).To(BeTrue())
+		})
+
 		It("stars an artist without checking library access (artists span multiple libraries)", func() {
 			putArtists(ctx, ds, model.Artist{ID: testID("ar1"), Name: "Artist"})
 			w := httptest.NewRecorder()
@@ -82,6 +95,16 @@ var _ = Describe("Annotations", func() {
 			Expect(json.Unmarshal(w.Body.Bytes(), &d)).To(Succeed())
 			Expect(d.IsFavorite).To(BeTrue())
 			Expect(stored("ar1").Starred).To(BeTrue())
+		})
+
+		It("stars a visible playlist", func() {
+			Expect(ds.Playlist().Put(ctxUser(), &model.Playlist{ID: testID("p1"), Name: "Mix", OwnerID: alice.ID})).To(Succeed())
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/FavoriteItems/"+dto.EncodeID(testID("p1")), nil).WithContext(ctxUser())
+			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("p1")))
+			invoke(api.markFavorite, w, r)
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(stored("p1").Starred).To(BeTrue())
 		})
 
 		It("returns 404 and does not star an album in a library the user can't access", func() {
@@ -167,6 +190,26 @@ var _ = Describe("Annotations", func() {
 			Expect(json.Unmarshal(w.Body.Bytes(), &d)).To(Succeed())
 			Expect(d.Rating).NotTo(BeNil())
 			Expect(*d.Rating).To(Equal(8.0))
+		})
+
+		It("rates an album", func() {
+			persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One", LibraryID: 1})
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/Items/"+dto.EncodeID(testID("a1"))+"/Rating?Rating=10", nil).WithContext(ctxUser())
+			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("a1")))
+			invoke(api.setRating, w, r)
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(stored("a1").Rating).To(Equal(5))
+		})
+
+		It("rates a visible playlist", func() {
+			Expect(ds.Playlist().Put(ctxUser(), &model.Playlist{ID: testID("p1"), Name: "Mix", OwnerID: alice.ID})).To(Succeed())
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/u1/Items/"+dto.EncodeID(testID("p1"))+"/Rating?Rating=8", nil).WithContext(ctxUser())
+			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("p1")))
+			invoke(api.setRating, w, r)
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(stored("p1").Rating).To(Equal(4))
 		})
 
 		It("returns 404 and does not rate an album in a library the user can't access", func() {

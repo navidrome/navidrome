@@ -181,6 +181,21 @@ var _ = Describe("KVStoreService", func() {
 			Expect(used).To(Equal(int64(4 + 2)))
 		})
 
+		It("updates storage when value is overwritten with larger value", func() {
+			err := service.Set(ctx, "key1", []byte("ab"))
+			Expect(err).ToNot(HaveOccurred())
+
+			used, _ := service.GetStorageUsed(ctx)
+			Expect(used).To(Equal(int64(4 + 2)))
+
+			// Overwrite with larger value
+			err = service.Set(ctx, "key1", []byte("12345"))
+			Expect(err).ToNot(HaveOccurred())
+
+			used, _ = service.GetStorageUsed(ctx)
+			Expect(used).To(Equal(int64(4 + 5)))
+		})
+
 		It("decreases storage when key is deleted", func() {
 			Expect(service.Set(ctx, "key1", []byte("12345"))).To(Succeed())
 			Expect(service.Set(ctx, "key2", []byte("67890"))).To(Succeed())

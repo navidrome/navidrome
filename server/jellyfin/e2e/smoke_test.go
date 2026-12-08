@@ -13,6 +13,15 @@ import (
 var _ = Describe("Smoke", func() {
 	BeforeEach(func() { setupTestDB() })
 
+	It("serves public system info without auth", func() {
+		w := rawReq("GET", "/System/Info/Public", "")
+		Expect(w.Code).To(Equal(http.StatusOK))
+		var info map[string]any
+		parseInto(w, &info)
+		Expect(info).To(HaveKey("ServerName"))
+		Expect(info).To(HaveKey("Version"))
+	})
+
 	It("rejects an authenticated endpoint without a token", func() {
 		w := rawReq("GET", "/Items?IncludeItemTypes=MusicAlbum&Recursive=true", "")
 		Expect(w.Code).To(Equal(http.StatusUnauthorized))

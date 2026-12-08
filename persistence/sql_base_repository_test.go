@@ -412,6 +412,13 @@ var _ = Describe("sqlRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(BeEquivalentTo("SELECT * FROM test_table"))
 			})
+
+			It("should not apply the filter even with a custom table name", func() {
+				result := r.applyLibraryFilter(ctx, sq, "custom_table")
+				sql, _, err := result.ToSQL()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sql).To(BeEquivalentTo("SELECT * FROM test_table"))
+			})
 		})
 
 		Context("Headless Process (No User Context)", func() {
@@ -421,6 +428,13 @@ var _ = Describe("sqlRepository", func() {
 
 			It("should not apply library filter for headless processes", func() {
 				result := r.applyLibraryFilter(ctx, sq)
+				sql, _, err := result.ToSQL()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sql).To(BeEquivalentTo("SELECT * FROM test_table"))
+			})
+
+			It("should not apply library filter even with custom table name", func() {
+				result := r.applyLibraryFilter(ctx, sq, "custom_table")
 				sql, _, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(BeEquivalentTo("SELECT * FROM test_table"))

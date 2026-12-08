@@ -291,6 +291,25 @@ describe('<SelectLibraryInput />', () => {
       expect(mockOnChange).not.toHaveBeenCalled()
     })
 
+    it('should sync from value prop for existing users even when empty', () => {
+      setupMockLibraries([
+        { id: '1', name: 'Library 1', defaultNewUsers: true },
+      ])
+
+      render(
+        <SelectLibraryInput
+          onChange={mockOnChange}
+          value={[]} // Empty value for existing user
+          isNewUser={false}
+        />,
+      )
+
+      // Check that no libraries are selected (checkboxes should be unchecked)
+      const checkboxes = screen.getAllByRole('checkbox')
+      // Only one checkbox since there's only one library and no master checkbox for single library
+      expect(checkboxes[0].checked).toBe(false)
+    })
+
     it('should handle libraries with missing defaultNewUsers property', () => {
       setupMockLibraries([
         { id: '1', name: 'Library 1', defaultNewUsers: true },

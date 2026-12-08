@@ -233,6 +233,11 @@ var _ = Describe("sqlRestful", func() {
 				Expect(args).To(ContainElement("% dont%"))
 			})
 
+			It("returns nil for single quote (SQL injection protection)", func() {
+				result := filter("search", "'")
+				Expect(result).To(BeNil())
+			})
+
 			It("handles mixed case UUIDs", func() {
 				uuid := "550E8400-E29B-41D4-A716-446655440000"
 				result := filter("search", uuid)

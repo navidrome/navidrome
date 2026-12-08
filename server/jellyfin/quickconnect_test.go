@@ -62,6 +62,23 @@ var _ = Describe("QuickConnect", func() {
 		return req
 	}
 
+	Describe("requireQuickConnect", func() {
+		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+
+		It("rejects requests with 401 when Quick Connect is disabled", func() {
+			conf.Update(func(c *conf.Options) { c.Jellyfin.QuickConnect = false })
+			w := httptest.NewRecorder()
+			requireQuickConnect(next).ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/QuickConnect/Initiate", nil))
+			Expect(w.Code).To(Equal(http.StatusUnauthorized))
+		})
+
+		It("passes requests through when Quick Connect is enabled", func() {
+			w := httptest.NewRecorder()
+			requireQuickConnect(next).ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodPost, "/QuickConnect/Initiate", nil))
+			Expect(w.Code).To(Equal(http.StatusTeapot))
+		})
+	})
+
 	Describe("POST /QuickConnect/Initiate", func() {
 		initiateWith := func(authHeader string) *httptest.ResponseRecorder {
 			w := httptest.NewRecorder()

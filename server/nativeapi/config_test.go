@@ -112,6 +112,29 @@ var _ = Describe("Config API", func() {
 				Expect(prometheus["Password"]).To(Equal("****"))
 			})
 
+			It("handles empty sensitive values", func() {
+				conf.Update(func(c *conf.Options) {
+					c.LastFM.ApiKey = ""
+					c.PasswordEncryptionKey = ""
+				})
+
+				req := createAuthenticatedConfigRequest(adminToken)
+				w := httptest.NewRecorder()
+
+				router.ServeHTTP(w, req)
+
+				Expect(w.Code).To(Equal(http.StatusOK))
+				var resp configResponse
+				Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
+
+				// Check LastFM.ApiKey - should be preserved because it's empty
+				lastfm, ok := resp.Config["LastFM"].(map[string]any)
+				Expect(ok).To(BeTrue())
+				Expect(lastfm["ApiKey"]).To(Equal(""))
+
+				// Empty sensitive values should remain empty
+				Expect(resp.Config["PasswordEncryptionKey"]).To(Equal(""))
+			})
 		})
 
 		Context("as regular user", func() {
@@ -153,13 +176,20 @@ var _ = DescribeTable("redactValue",
 	Entry("partially masks a long sensitive value", "LastFM.ApiKey", "ba46f0e84a", "b********a"),
 	Entry("partially masks at the 7-char boundary", "LastFM.ApiKey", "abcdefg", "a*****g"),
 	Entry("fully masks a short partial-mask value", "LastFM.ApiKey", "ab", "****"),
+	Entry("fully masks a 1-char partial-mask value", "LastFM.ApiKey", "a", "****"),
 	Entry("fully masks LastFM.Secret", "LastFM.Secret", "short", "****"),
 	Entry("fully masks PasswordEncryptionKey", "PasswordEncryptionKey", "1234567890", "****"),
+	Entry("fully masks a short PasswordEncryptionKey", "PasswordEncryptionKey", "12345", "****"),
 	Entry("fully masks DevAutoCreateAdminPassword", "DevAutoCreateAdminPassword", "1234567890", "****"),
+	Entry("fully masks a short DevAutoCreateAdminPassword", "DevAutoCreateAdminPassword", "short", "****"),
 	Entry("fully masks Prometheus.Password", "Prometheus.Password", "short", "****"),
+	Entry("fully masks a long Prometheus.Password", "Prometheus.Password", "1234567890", "****"),
 	Entry("keeps non-sensitive values", "SomeOtherField", "secretvalue", "secretvalue"),
+	Entry("keeps MusicFolder", "MusicFolder", "/path/to/music", "/path/to/music"),
+	Entry("keeps Port", "Port", "4533", "4533"),
 	Entry("keeps empty sensitive values", "LastFM.ApiKey", "", ""),
 	Entry("keeps empty fully-masked values", "PasswordEncryptionKey", "", ""),
+	Entry("keeps empty non-sensitive values", "NonSensitive", "", ""),
 )
 
 // Helper functions

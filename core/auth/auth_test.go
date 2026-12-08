@@ -49,6 +49,19 @@ var _ = Describe("Auth", func() {
 			Expect(err).To(HaveOccurred())
 		})
 
+		It("returns the claims from a valid JWT token", func() {
+			claims := map[string]any{}
+			claims["iss"] = "issuer"
+			claims["iat"] = time.Now().Unix()
+			claims["exp"] = time.Now().Add(1 * time.Minute).Unix()
+			_, tokenStr, err := auth.TokenAuth.Encode(claims)
+			Expect(err).NotTo(HaveOccurred())
+
+			decodedClaims, err := auth.Validate(tokenStr)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(decodedClaims.Issuer).To(Equal("issuer"))
+		})
+
 		It("returns ErrExpired if the `exp` field is in the past", func() {
 			claims := map[string]any{}
 			claims["iss"] = "issuer"
@@ -222,6 +235,11 @@ var _ = Describe("Auth", func() {
 			recreated := model.User{ID: "new-random-id", UserName: "johndoe"}
 			c := auth.Claims{UserID: "123", Audience: []string{auth.AudienceJellyfin}}
 			Expect(auth.CheckClaims(c, recreated, auth.AudienceJellyfin)).To(MatchError(auth.ErrWrongUser))
+		})
+
+		It("accepts a token that carries no user id", func() {
+			fresh := model.User{ID: "456", UserName: "newbie"}
+			Expect(auth.CheckClaims(auth.Claims{}, fresh, auth.AudienceNative)).To(Succeed())
 		})
 	})
 })

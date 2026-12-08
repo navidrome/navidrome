@@ -182,6 +182,15 @@ var _ = Describe("auth_router", func() {
 	})
 
 	Describe("link token helpers", func() {
+		It("round-trips a freshly issued token", func() {
+			token, err := createLinkToken(victimID)
+			Expect(err).ToNot(HaveOccurred())
+
+			uid, err := verifyLinkToken(token)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(uid).To(Equal(victimID))
+		})
+
 		It("rejects garbage", func() {
 			_, err := verifyLinkToken("not-a-jwt")
 			Expect(err).To(HaveOccurred())

@@ -205,6 +205,13 @@ var _ = Describe("MatcherService", func() {
 				Expect(results[0].Rating).To(Equal(int32(5)))
 			})
 
+			It("allows any username when allUsers is set", func() {
+				svc := newMatcherService(ds, false, newUserAccess(nil, true), newLibraryAccess(nil, true))
+				results, err := svc.MatchSongs(ctx, input, host.MatchOptions{Username: "alice"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(results[0].Starred).To(BeTrue())
+			})
+
 			It("returns an error for an unknown username", func() {
 				svc := newMatcherService(ds, false, newUserAccess(nil, true), newLibraryAccess(nil, true))
 				_, err := svc.MatchSongs(ctx, input, host.MatchOptions{Username: "ghost"})

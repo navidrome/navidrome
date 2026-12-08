@@ -129,6 +129,16 @@ var _ = Describe("Auth", func() {
 				})
 			})
 
+			It("sets auth data if IPv4 matches whitelist", func() {
+				req = req.WithContext(request.WithReverseProxyIp(req.Context(), trustedIpv4))
+				serveIndex(ds, fs, nil)(resp, req)
+
+				config := extractAppConfig(resp.Body.String())
+				parsed := config["auth"].(map[string]any)
+
+				Expect(parsed["id"]).To(Equal("111"))
+			})
+
 			It("sets no auth data if IPv4 does not match whitelist", func() {
 				req = req.WithContext(request.WithReverseProxyIp(req.Context(), untrustedIpv4))
 				serveIndex(ds, fs, nil)(resp, req)
@@ -562,6 +572,13 @@ var _ = Describe("Auth", func() {
 		It("writes a refreshed token when the handler writes a body", func() {
 			w := serveWith(func(w http.ResponseWriter, _ *http.Request) {
 				_, _ = w.Write([]byte("ok"))
+			})
+			Expect(w.Header().Get(consts.UIAuthorizationHeader)).ToNot(BeEmpty())
+		})
+
+		It("writes a refreshed token when the handler writes no body", func() {
+			w := serveWith(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
 			})
 			Expect(w.Header().Get(consts.UIAuthorizationHeader)).ToNot(BeEmpty())
 		})

@@ -112,6 +112,21 @@ var _ = Describe("AuthenticateByName", func() {
 		Expect(usr.LastLoginAt).ToNot(BeNil())
 	})
 
+	It("reflects an administrator in the User.Policy", func() {
+		Expect(ds.User().Put(ctx, &model.User{ID: testID("admin1"), UserName: "root", NewPassword: "secret", IsAdmin: true})).To(Succeed())
+
+		w := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/AuthenticateByName",
+			strings.NewReader(`{"Username":"root","Pw":"secret"}`))
+		api.authenticateByName(w, r)
+
+		Expect(w.Code).To(Equal(http.StatusOK))
+		var res dto.AuthenticationResult
+		Expect(json.Unmarshal(w.Body.Bytes(), &res)).To(Succeed())
+		Expect(res.User.Policy).ToNot(BeNil())
+		Expect(res.User.Policy.IsAdministrator).To(BeTrue())
+	})
+
 	It("rejects invalid credentials with 401", func() {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Users/AuthenticateByName",

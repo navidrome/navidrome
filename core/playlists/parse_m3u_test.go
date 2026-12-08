@@ -69,6 +69,12 @@ var _ = Describe("pathResolver", func() {
 				Expect(resolution.libraryPath).To(Equal("/music-classical"))
 			})
 
+			It("returns invalid resolution for path outside libraries", func() {
+				resolution := resolver.resolvePath("/videos/movie.mp4", nil)
+
+				Expect(resolution.valid).To(BeFalse())
+			})
+
 			It("cleans the path before matching", func() {
 				resolution := resolver.resolvePath("/music//artist/../artist/track.mp3", nil)
 

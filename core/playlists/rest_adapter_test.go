@@ -42,6 +42,15 @@ var _ = Describe("REST Adapter", func() {
 		})
 
 		Describe("Save", func() {
+			It("sets the owner from the context user", func() {
+				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
+				pls := &model.Playlist{Name: "New Playlist"}
+				id, err := repo.Save(ctx, pls)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(id).ToNot(BeEmpty())
+				Expect(pls.OwnerID).To(Equal("user-1"))
+			})
+
 			It("creates a new playlist owned by the context user, ignoring any ID sent", func() {
 				ctx = request.WithUser(ctx, model.User{ID: "user-1", IsAdmin: false})
 				pls := &model.Playlist{ID: "should-be-cleared", Name: "New Playlist"}

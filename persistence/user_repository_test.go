@@ -161,7 +161,20 @@ var _ = Describe("UserRepository", func() {
 				loggedUser.IsAdmin = false
 				loggedUser.Password = consts.PasswordAutogenPrefix + id.NewRandom()
 			})
+			It("does nothing if passwords are not specified", func() {
+				user = *loggedUser
+				err := validatePasswordChange(&user, loggedUser)
+				Expect(err).ToNot(HaveOccurred())
+			})
 			It("does not requires currentPassword for regular user", func() {
+				user = *loggedUser
+				user.CurrentPassword = ""
+				user.NewPassword = "new"
+				err := validatePasswordChange(&user, loggedUser)
+				Expect(err).ToNot(HaveOccurred())
+			})
+			It("does not requires currentPassword for admin", func() {
+				loggedUser.IsAdmin = true
 				user = *loggedUser
 				user.CurrentPassword = ""
 				user.NewPassword = "new"
@@ -188,6 +201,35 @@ var _ = Describe("UserRepository", func() {
 				errors.As(err, &verr)
 				Expect(verr.Errors).To(HaveLen(1))
 				Expect(verr.Errors).To(HaveKeyWithValue("currentPassword", "ra.validation.required"))
+			})
+			It("does not allow to change password to empty string", func() {
+				loggedUser.Password = "abc123"
+				user := *loggedUser
+				user.CurrentPassword = "abc123"
+				err := validatePasswordChange(&user, loggedUser)
+				var verr *rest.ValidationError
+				errors.As(err, &verr)
+				Expect(verr.Errors).To(HaveLen(1))
+				Expect(verr.Errors).To(HaveKeyWithValue("password", "ra.validation.required"))
+			})
+			It("fails if currentPassword does not match", func() {
+				loggedUser.Password = "abc123"
+				user := *loggedUser
+				user.CurrentPassword = "current"
+				user.NewPassword = "new"
+				err := validatePasswordChange(&user, loggedUser)
+				var verr *rest.ValidationError
+				errors.As(err, &verr)
+				Expect(verr.Errors).To(HaveLen(1))
+				Expect(verr.Errors).To(HaveKeyWithValue("currentPassword", "ra.validation.passwordDoesNotMatch"))
+			})
+			It("can change own password if requirements are met", func() {
+				loggedUser.Password = "abc123"
+				user := *loggedUser
+				user.CurrentPassword = "abc123"
+				user.NewPassword = "new"
+				err := validatePasswordChange(&user, loggedUser)
+				Expect(err).ToNot(HaveOccurred())
 			})
 		})
 
@@ -410,6 +452,16 @@ var _ = Describe("UserRepository", func() {
 		})
 
 		Describe("SetUserLibraries", func() {
+			It("sets user's library associations", func() {
+				libraryIDs := []int{library1.ID, library2.ID}
+				err := repo.SetUserLibraries(ctx, userID, libraryIDs)
+				Expect(err).ToNot(HaveOccurred())
+
+				libraries, err := repo.GetUserLibraries(ctx, userID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(libraries).To(HaveLen(2))
+			})
+
 			It("replaces existing associations", func() {
 				// Set initial associations
 				err := repo.SetUserLibraries(ctx, userID, []int{library1.ID, library2.ID})
@@ -634,6 +686,36 @@ var _ = Describe("UserRepository", func() {
 			Expect(libIDs).To(ContainElements(library1.ID, library2.ID))
 		})
 
+		It("populates Libraries field when finding user by username", func() {
+			user, err := repo.FindByUsername(ctx, testUser.UserName)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(user.Libraries).To(HaveLen(2))
+
+			libIDs := []int{user.Libraries[0].ID, user.Libraries[1].ID}
+			Expect(libIDs).To(ContainElements(library1.ID, library2.ID))
+		})
+
+		It("returns default Libraries array for new regular users", func() {
+			// Create a user with no explicit library associations - should get default libraries
+			userWithoutLibs := model.User{
+				ID:          "no-libs-user",
+				UserName:    "nolibsuser",
+				Name:        "No Libs User",
+				Email:       "nolibs@example.com",
+				NewPassword: "password",
+				IsAdmin:     false,
+			}
+			Expect(repo.Put(ctx, &userWithoutLibs)).To(Succeed())
+			defer func() { _ = repo.(*userRepository).delete(ctx, sqlb.Eq{"id": userWithoutLibs.ID}) }()
+
+			user, err := repo.Get(ctx, userWithoutLibs.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(user.Libraries).ToNot(BeNil())
+			// Regular users should be assigned to default libraries (library ID 1 from migration)
+			Expect(user.Libraries).To(HaveLen(1))
+			Expect(user.Libraries[0].ID).To(Equal(1))
+		})
+
 		Context("admin without user_library rows", func() {
 			var admin model.User
 			var allLibIDs []int
@@ -817,6 +899,43 @@ var _ = Describe("UserRepository", func() {
 			ctx = request.WithTokenEpochHolder(ctx)
 			return ctx, newSQLStore(testDB()).User()
 		}
+
+		It("does not bump when creating a user", func() {
+			ctx, repo := newRepo("admin")
+			usr := model.User{ID: id.NewRandom(), UserName: "fresh", NewPassword: "pw1"}
+			Expect(repo.Put(ctx, &usr)).To(Succeed())
+
+			got, err := repo.Get(ctx, usr.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(got.TokenEpoch).To(Equal(0))
+		})
+
+		It("bumps when the password changes", func() {
+			ctx, repo := newRepo("admin")
+			usr := model.User{ID: id.NewRandom(), UserName: "changer", NewPassword: "pw1"}
+			Expect(repo.Put(ctx, &usr)).To(Succeed())
+
+			usr.NewPassword = "pw2"
+			Expect(repo.Put(ctx, &usr)).To(Succeed())
+
+			got, err := repo.Get(ctx, usr.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(got.TokenEpoch).To(Equal(1))
+		})
+
+		It("does not bump on an edit that leaves the password alone", func() {
+			ctx, repo := newRepo("admin")
+			usr := model.User{ID: id.NewRandom(), UserName: "renamer", NewPassword: "pw1"}
+			Expect(repo.Put(ctx, &usr)).To(Succeed())
+
+			usr.NewPassword = ""
+			usr.Name = "New Display Name"
+			Expect(repo.Put(ctx, &usr)).To(Succeed())
+
+			got, err := repo.Get(ctx, usr.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(got.TokenEpoch).To(Equal(0))
+		})
 
 		It("signals the new epoch when a user changes their own password", func() {
 			userID := id.NewRandom()

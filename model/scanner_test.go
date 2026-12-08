@@ -57,6 +57,12 @@ var _ = Describe("ParseTargets", func() {
 		Expect(err.Error()).To(ContainSubstring("invalid library ID"))
 	})
 
+	It("returns error for negative library ID", func() {
+		_, err := model.ParseTargets([]string{"-1:Music/Rock"})
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(ContainSubstring("invalid library ID"))
+	})
+
 	It("returns error for zero library ID", func() {
 		_, err := model.ParseTargets([]string{"0:Music/Rock"})
 		Expect(err).To(HaveOccurred())

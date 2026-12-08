@@ -606,6 +606,17 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).ToNot(HaveOccurred())
 			err = service2.CreateQueue(ctx, "shared-name", host.QueueConfig{})
 			Expect(err).ToNot(HaveOccurred())
+
+			// Enqueue to each and verify they work independently
+			taskID1, err := service.Enqueue(ctx, "shared-name", []byte("plugin1"))
+			Expect(err).ToNot(HaveOccurred())
+			taskID2, err := service2.Enqueue(ctx, "shared-name", []byte("plugin2"))
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(taskID1).ToNot(Equal(taskID2))
+
+			waitForStatus(ctx, service, taskID1, "completed", 5*time.Second)
+			waitForStatus(ctx, service2, taskID2, "completed", 5*time.Second)
 		})
 	})
 })

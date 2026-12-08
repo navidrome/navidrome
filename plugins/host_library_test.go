@@ -57,6 +57,30 @@ var _ = Describe("LibraryService", func() {
 			Expect(result.Path).To(BeEmpty(), "Path should not be included without filesystem permission")
 			Expect(result.MountPoint).To(BeEmpty(), "MountPoint should not be included without filesystem permission")
 		})
+
+		It("should return library metadata with filesystem permission", func() {
+			service = newLibraryService(ds, &LibraryPermission{Reason: new("test"), Filesystem: true}, newLibraryAccess(nil, true)).(*libraryServiceImpl)
+
+			lib := &model.Library{
+				ID:            2,
+				Name:          "FS Library",
+				Path:          "/music/fs",
+				TotalSongs:    50,
+				TotalAlbums:   5,
+				TotalArtists:  3,
+				TotalSize:     512000,
+				TotalDuration: 1800.0,
+			}
+
+			putLibraries(ds, *lib)
+
+			result, err := service.GetLibrary(ctx, 2)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(result.ID).To(Equal(int32(2)))
+			Expect(result.Name).To(Equal("FS Library"))
+			Expect(result.Path).To(Equal("/music/fs"), "Path should be included with filesystem permission")
+			Expect(result.MountPoint).To(Equal("/libraries/2"), "MountPoint should be included with filesystem permission")
+		})
 	})
 
 	Describe("GetAllLibraries", func() {
@@ -79,6 +103,25 @@ var _ = Describe("LibraryService", func() {
 			Expect(results[1].Name).To(Equal("Jazz"))
 			Expect(results[1].Path).To(BeEmpty())
 			Expect(results[1].MountPoint).To(BeEmpty())
+		})
+
+		It("should return all libraries with filesystem permission", func() {
+			service = newLibraryService(ds, &LibraryPermission{Reason: new("test"), Filesystem: true}, newLibraryAccess(nil, true)).(*libraryServiceImpl)
+
+			libs := model.Libraries{
+				{ID: 1, Name: "Rock", Path: "/music/rock", TotalSongs: 100},
+				{ID: 2, Name: "Jazz", Path: "/music/jazz", TotalSongs: 50},
+			}
+
+			putLibraries(ds, libs...)
+
+			results, err := service.GetAllLibraries(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(results).To(HaveLen(2))
+			Expect(results[0].Path).To(Equal("/music/rock"))
+			Expect(results[0].MountPoint).To(Equal("/libraries/1"))
+			Expect(results[1].Path).To(Equal("/music/jazz"))
+			Expect(results[1].MountPoint).To(Equal("/libraries/2"))
 		})
 	})
 

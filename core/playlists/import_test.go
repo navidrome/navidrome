@@ -184,6 +184,9 @@ var _ = Describe("Playlists - Import", func() {
 				Entry("absolute path", "/etc/cover.jpg"),
 				Entry("file:// URL", "file:///etc/cover.jpg"),
 				Entry("relative path escaping the library", "../../etc/cover.jpg"),
+				Entry("absolute path to a non-image file", "/etc/passwd"),
+				Entry("file:// URL to a non-image file", "file:///etc/passwd"),
+				Entry("relative path escaping the library to a non-image file", "../../etc/passwd"),
 			)
 
 			It("rejects #EXTALBUMARTURL pointing at a non-image file inside the library", func() {
@@ -296,6 +299,12 @@ var _ = Describe("Playlists - Import", func() {
 				tests.SkipOnWindows("line-ending differences affect JSON error offset")
 				_, err := ps.ImportFromFolder(ctx, folder, "invalid_json.nsp")
 				Expect(err.Error()).To(ContainSubstring("line 19, column 1: invalid character '\\n'"))
+			})
+			It("parses NSP with public: false and creates private playlist", func() {
+				pls, err := ps.ImportFromFolder(ctx, folder, "private_playlist.nsp")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(pls.Name).To(Equal("Private Playlist"))
+				Expect(pls.Public).To(BeFalse())
 			})
 			It("keeps an NSP with public: false private even when the server default is public", func() {
 				conf.Update(func(c *conf.Options) { c.DefaultPlaylistPublicVisibility = true })

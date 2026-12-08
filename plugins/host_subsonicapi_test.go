@@ -227,6 +227,15 @@ var _ = Describe("SubsonicAPIService", func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("not authorized"))
 			})
+
+			It("allows admin users when in allowed list", func() {
+				// allowedUserIDs contains "admin1"
+				service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess([]string{"admin1"}, false))
+
+				response, err := service.Call(ctx, "/ping?u=adminuser")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(response).To(ContainSubstring("ok"))
+			})
 		})
 
 		Context("with allUsers=true", func() {
@@ -237,11 +246,27 @@ var _ = Describe("SubsonicAPIService", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(response).To(ContainSubstring("ok"))
 			})
+
+			It("allows admin users when allUsers is true", func() {
+				service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess(nil, true))
+
+				response, err := service.Call(ctx, "/ping?u=adminuser")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(response).To(ContainSubstring("ok"))
+			})
 		})
 
 		Context("with no users configured", func() {
 			It("returns error when no users are configured", func() {
 				service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess(nil, false))
+
+				_, err := service.Call(ctx, "/ping?u=testuser")
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("no users configured"))
+			})
+
+			It("returns error for empty user list", func() {
+				service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess([]string{}, false))
 
 				_, err := service.Call(ctx, "/ping?u=testuser")
 				Expect(err).To(HaveOccurred())
@@ -295,6 +320,14 @@ var _ = Describe("SubsonicAPIService", func() {
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("not authorized"))
 			Expect(router.lastRequest).To(BeNil())
+		})
+
+		It("returns error when username is missing", func() {
+			service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess(nil, true))
+
+			_, _, err := service.CallRaw(ctx, "/getCoverArt")
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("missing required parameter"))
 		})
 	})
 

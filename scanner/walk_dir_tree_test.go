@@ -364,6 +364,8 @@ var _ = Describe("walk_dir_tree", func() {
 					},
 					Entry("normal dir", "empty_folder", true),
 					Entry("symlink to dir", "symlink2dir", false),
+					Entry("regular file", "test.mp3", false),
+					Entry("symlink to file", "symlink", false),
 				)
 			})
 		})
@@ -456,6 +458,14 @@ var _ = Describe("walk_dir_tree", func() {
 					Expect(name).To(Equal("index.html"))
 					Expect(model.IsAudioFile(name)).To(BeFalse())
 				})
+
+				It("skips the chain entirely when FollowSymlinks is disabled", func() {
+					conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = false })
+					_, ok := classify(fsys, "tests/fixtures/symlink_chain", "level3.mp3")
+					Expect(ok).To(BeFalse())
+					_, ok = classify(fsys, "tests/fixtures/symlink_chain", "evil3.mp3")
+					Expect(ok).To(BeFalse())
+				})
 			})
 
 			// Regression for #5752: the production localFS must resolve file symlinks.
@@ -547,6 +557,21 @@ var _ = Describe("walk_dir_tree", func() {
 					name, ok = classify(fsys, ".", "evil.mp3")
 					Expect(ok).To(BeTrue())
 					Expect(model.IsAudioFile(name)).To(BeFalse())
+				})
+
+				It("skips all file symlinks when FollowSymlinks is disabled", func() {
+					conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = false })
+					fsys := os.DirFS(root)
+					entries, err := fs.ReadDir(fsys, ".")
+					Expect(err).ToNot(HaveOccurred())
+					for _, e := range entries {
+						_, ok := resolveEntryName(GinkgoT().Context(), fsys, ".", e)
+						if e.Type()&fs.ModeSymlink != 0 {
+							Expect(ok).To(BeFalse(), e.Name())
+						} else {
+							Expect(ok).To(BeTrue(), e.Name())
+						}
+					}
 				})
 			})
 		})

@@ -445,6 +445,12 @@ var _ = Describe("ffmpeg", func() {
 			Expect(e.Error()).To(ContainSubstring("Invalid data found when processing input"))
 		})
 
+		It("returns the path-free reason from SafeReason()", func() {
+			e := &ProbeError{Path: "/music/foo.flac", Reason: "the file: Invalid data found when processing input"}
+			Expect(e.SafeReason()).To(Equal("the file: Invalid data found when processing input"))
+			Expect(e.SafeReason()).ToNot(ContainSubstring("/music/foo.flac"))
+		})
+
 		It("unwraps to the underlying cause so errors.Is detects a missing file", func() {
 			e := &ProbeError{Path: "/music/foo.flac", Reason: "file not found", err: os.ErrNotExist}
 			Expect(errors.Is(e, os.ErrNotExist)).To(BeTrue())

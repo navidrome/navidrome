@@ -37,6 +37,14 @@ var _ = Describe("Manifest", func() {
 			Expect(m.Permissions.Http.RequiredHosts).To(ContainElements("api.example.com", "*.musicbrainz.org"))
 		})
 
+		It("returns an error for invalid JSON", func() {
+			data := []byte(`{invalid json}`)
+
+			var m Manifest
+			err := json.Unmarshal(data, &m)
+			Expect(err).To(HaveOccurred())
+		})
+
 		DescribeTable("rejects a missing or empty required field",
 			func(data, field string) {
 				var m Manifest
@@ -53,6 +61,13 @@ var _ = Describe("Manifest", func() {
 	})
 
 	Describe("ParseManifest", func() {
+		It("returns error for invalid JSON", func() {
+			data := []byte(`{invalid}`)
+
+			_, err := ParseManifest(data)
+			Expect(err).To(HaveOccurred())
+		})
+
 		It("returns error when subsonicapi is requested without users permission", func() {
 			data := []byte(`{
 				"name": "Test Plugin",
@@ -134,6 +149,29 @@ var _ = Describe("Manifest", func() {
 				Config: &ConfigDefinition{
 					Schema: map[string]any{
 						"type": "invalid_type",
+					},
+				},
+			}
+
+			err := m.Validate()
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("config schema"))
+		})
+
+		It("returns error for invalid config schema - bad minLength", func() {
+			m := &Manifest{
+				Name:    "Test",
+				Author:  "Author",
+				Version: "1.0.0",
+				Config: &ConfigDefinition{
+					Schema: map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"name": map[string]any{
+								"type":      "string",
+								"minLength": "not_a_number",
+							},
+						},
 					},
 				},
 			}

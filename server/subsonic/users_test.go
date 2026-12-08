@@ -108,7 +108,35 @@ var _ = Describe("Users", func() {
 		Entry("disabled, admin user", false, true, true),
 	)
 
+	Describe("Folder list population", func() {
+		It("should populate Folder field with user's accessible library IDs", func() {
+			testUser.Libraries = model.Libraries{
+				{ID: 1, Name: "Music"},
+				{ID: 2, Name: "Podcasts"},
+				{ID: 5, Name: "Audiobooks"},
+			}
+
+			response := buildUserResponse(testUser)
+
+			Expect(response.Folder).To(HaveLen(3))
+			Expect(response.Folder).To(ContainElements(int32(1), int32(2), int32(5)))
+		})
+	})
+
 	Describe("GetUser authorization", func() {
+		It("should allow user to request their own information", func() {
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getUser?username=testuser", nil)
+			ctx := request.WithUser(GinkgoT().Context(), testUser)
+			req = req.WithContext(ctx)
+
+			response, err := router.GetUser(req)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(response).ToNot(BeNil())
+			Expect(response.User).ToNot(BeNil())
+			Expect(response.User.Username).To(Equal("testuser"))
+		})
+
 		It("should deny user from requesting another user's information", func() {
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getUser?username=anotheruser", nil)
 			ctx := request.WithUser(GinkgoT().Context(), testUser)

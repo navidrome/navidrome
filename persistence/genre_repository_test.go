@@ -155,13 +155,16 @@ var _ = Describe("GenreRepository", func() {
 
 	Describe("Library Filtering", func() {
 		Context("Headless Processes (No User Context)", func() {
+			var headlessRepo model.GenreRepository
 			var headlessRestRepo rest.Repository[model.Genre]
 			var headlessCtx context.Context
 
 			BeforeEach(func() {
 				headlessCtx = GinkgoT().Context()
 				// Create a repository with no user context (headless)
-				headlessRestRepo = newSQLStore(testDB()).Genre()
+				headlessGenreRepo := newSQLStore(testDB()).Genre()
+				headlessRepo = headlessGenreRepo
+				headlessRestRepo = headlessGenreRepo
 
 				// Add genres to different libraries
 				db := testDB()
@@ -177,6 +180,30 @@ var _ = Describe("GenreRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 			})
 
+			It("should see all genres from all libraries when no user is in context", func() {
+				// Headless processes should see all genres regardless of library
+				genres, err := headlessRepo.GetAll(headlessCtx)
+				Expect(err).ToNot(HaveOccurred())
+
+				// Should see genres from all libraries
+				var genreNames []string
+				for _, genre := range genres {
+					genreNames = append(genreNames, genre.Name)
+				}
+
+				// Should include both rock (library 1) and jazz (library 2)
+				Expect(genreNames).To(ContainElement("rock"))
+				Expect(genreNames).To(ContainElement("jazz"))
+			})
+
+			It("should count all genres from all libraries when no user is in context", func() {
+				count, err := headlessRestRepo.Count(headlessCtx)
+				Expect(err).ToNot(HaveOccurred())
+
+				// Should count all genres from all libraries
+				Expect(count).To(BeNumerically(">=", 2))
+			})
+
 			It("should allow headless processes to apply explicit library_id filters", func() {
 				// Filter by specific library
 				genreList, err := headlessRestRepo.ReadAll(headlessCtx, rest.QueryOptions{
@@ -187,6 +214,18 @@ var _ = Describe("GenreRepository", func() {
 				// Should see only genres from library 2
 				Expect(genreList).To(HaveLen(1))
 				Expect(genreList[0].Name).To(Equal("jazz"))
+			})
+
+			It("should get individual genres when no user is in context", func() {
+				// Get all genres first to find an ID
+				genres, err := headlessRepo.GetAll(headlessCtx)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(genres).ToNot(BeEmpty())
+
+				// Headless process should be able to get the genre
+				genre, err := headlessRestRepo.Read(headlessCtx, genres[0].ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(genre).ToNot(BeNil())
 			})
 		})
 	})

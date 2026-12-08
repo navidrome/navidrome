@@ -210,6 +210,15 @@ var _ = Describe("Library Service", func() {
 				Expect(err).To(Equal(model.ErrNotFound))
 			})
 
+			It("fails when library name is empty", func() {
+				library := &model.Library{ID: 2, Path: tempDir}
+
+				err := repo.Update(ctx, "2", *library)
+
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("ra.validation.required"))
+			})
+
 			It("cleans and normalizes the path on update", func() {
 				unnormalizedPath := tempDir + "//../" + filepath.Base(tempDir)
 				library := &model.Library{ID: 2, Name: "Updated Library", Path: unnormalizedPath}
@@ -296,6 +305,17 @@ var _ = Describe("Library Service", func() {
 
 		Describe("Path Validation", func() {
 			Context("Create operation", func() {
+				It("fails when path is not absolute", func() {
+					library := &model.Library{Name: "Test", Path: "relative/path"}
+
+					_, err := repo.Save(ctx, library)
+
+					Expect(err).To(HaveOccurred())
+					var validationErr *rest.ValidationError
+					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(validationErr.Errors["path"]).To(Equal("library path must be absolute"))
+				})
+
 				It("fails when path does not exist", func() {
 					nonExistentPath := filepath.Join(tempDir, "nonexistent")
 					library := &model.Library{Name: "Test", Path: nonExistentPath}
@@ -341,6 +361,17 @@ var _ = Describe("Library Service", func() {
 			Context("Update operation", func() {
 				BeforeEach(func() {
 					putLibrary(model.Library{ID: 2, Name: "Test Library", Path: tempDir})
+				})
+
+				It("fails when updated path is not absolute", func() {
+					library := &model.Library{ID: 2, Name: "Test", Path: "relative/path"}
+
+					err := repo.Update(ctx, "2", *library)
+
+					Expect(err).To(HaveOccurred())
+					var validationErr *rest.ValidationError
+					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(validationErr.Errors["path"]).To(Equal("library path must be absolute"))
 				})
 
 				It("fails when updated path does not exist", func() {
@@ -472,6 +503,13 @@ var _ = Describe("Library Service", func() {
 
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("at least one library must be assigned to non-admin users"))
+			})
+
+			It("fails when library doesn't exist", func() {
+				err := service.SetUserLibraries(ctx, "user1", []int{999})
+
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring("one or more library IDs are invalid"))
 			})
 
 			It("fails when some libraries don't exist", func() {

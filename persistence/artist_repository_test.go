@@ -108,6 +108,24 @@ var _ = Describe("ArtistRepository", func() {
 			})
 		})
 
+		Describe("sanitizeArtistStatsRole", func() {
+			It("allowlists total and registered roles", func() {
+				role, ok := sanitizeArtistStatsRole("total")
+				Expect(ok).To(BeTrue())
+				Expect(role).To(Equal("total"))
+				role, ok = sanitizeArtistStatsRole("albumartist")
+				Expect(ok).To(BeTrue())
+				Expect(role).To(Equal("albumartist"))
+			})
+
+			It("rejects SQL injection payloads used in sort mappings", func() {
+				payload := "total'||(SELECT password FROM user LIMIT 1)||'"
+				role, ok := sanitizeArtistStatsRole(payload)
+				Expect(ok).To(BeFalse())
+				Expect(role).To(BeEmpty())
+			})
+		})
+
 		Describe("ReadAll role sort", func() {
 			payload := "total') OR 1=1--"
 
@@ -943,6 +961,22 @@ var _ = Describe("ArtistRepository", func() {
 					Expect(err).ToNot(HaveOccurred())
 					Expect(artist.ID).To(Equal(artistBeatles.ID))
 				})
+			})
+		})
+
+		Describe("Admin User Library Access", func() {
+			It("sees all artists regardless of library permissions", func() {
+				count, err := repo.CountAll(ctx)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(count).To(Equal(int64(4)))
+
+				artists, err := repo.GetAll(ctx)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(artists).To(HaveLen(4))
+
+				exists, err := repo.Exists(ctx, artistBeatles.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(exists).To(BeTrue())
 			})
 		})
 

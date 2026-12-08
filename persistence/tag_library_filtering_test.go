@@ -168,6 +168,15 @@ var _ = Describe("Tag Library Filtering", func() {
 				// Should return no tags since user can't access library 3
 				Expect(tags).To(BeEmpty())
 			})
+
+			It("should filter by library 1 correctly", func() {
+				tags := readAllTags(&regularUser, rest.QueryOptions{
+					Filters: map[string]any{"library_id": libraryID1},
+				})
+				// Should see only rock from library 1
+				Expect(tags).To(HaveLen(1))
+				Expect(tags[0].TagValue).To(Equal(tagValueRock))
+			})
 		})
 
 		Context("Headless Processes (No User Context)", func() {
@@ -199,9 +208,23 @@ var _ = Describe("Tag Library Filtering", func() {
 				Expect(rockTag.AlbumCount).To(Equal(6))
 				Expect(rockTag.SongCount).To(Equal(24))
 			})
+
+			It("should allow headless processes to apply explicit library_id filters", func() {
+				tags := readAllTags(nil, rest.QueryOptions{
+					Filters: map[string]any{"library_id": libraryID3},
+				})
+				// Should see only jazz from library 3
+				Expect(tags).To(HaveLen(1))
+				Expect(tags[0].TagValue).To(Equal(tagValueJazz))
+			})
 		})
 
 		Context("Admin User with Explicit Library Filtering", func() {
+			It("should see all tags when no filter is applied", func() {
+				tags := readAllTags(&adminUser)
+				Expect(tags).To(HaveLen(3))
+			})
+
 			It("should respect explicit library_id filters", func() {
 				tags := readAllTags(&adminUser, rest.QueryOptions{
 					Filters: map[string]any{"library_id": libraryID3},
@@ -209,6 +232,15 @@ var _ = Describe("Tag Library Filtering", func() {
 				// Should see only jazz from library 3
 				Expect(tags).To(HaveLen(1))
 				Expect(tags[0].TagValue).To(Equal(tagValueJazz))
+			})
+
+			It("should filter by library 2 correctly", func() {
+				tags := readAllTags(&adminUser, rest.QueryOptions{
+					Filters: map[string]any{"library_id": libraryID2},
+				})
+				// Should see pop and rock from library 2
+				Expect(tags).To(HaveLen(2))
+				expectTagValues(tags, []string{tagValuePop, tagValueRock})
 			})
 		})
 	})

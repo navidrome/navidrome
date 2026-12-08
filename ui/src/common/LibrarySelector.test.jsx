@@ -202,6 +202,8 @@ describe('LibrarySelector', () => {
       expect(screen.getByText('Podcasts')).toBeInTheDocument()
       expect(screen.getByText('Audiobooks')).toBeInTheDocument()
       expect(screen.queryByText('/music')).not.toBeInTheDocument()
+      expect(screen.queryByText('/podcasts')).not.toBeInTheDocument()
+      expect(screen.queryByText('/audiobooks')).not.toBeInTheDocument()
     })
 
     describe('master checkbox', () => {
