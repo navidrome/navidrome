@@ -170,6 +170,43 @@ var _ = Describe("Album Lists", func() {
 			errors.As(err, &subErr)
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
+
+		Context("with musicFolderId parameter", func() {
+			var user model.User
+
+			BeforeEach(func() {
+				putLibraryContent()
+				user = model.User{
+					ID: "test-user",
+					Libraries: []model.Library{
+						{ID: 1, Name: "Library 1"},
+						{ID: 2, Name: "Library 2"},
+						{ID: 3, Name: "Library 3"},
+					},
+				}
+				ctx = request.WithUser(ctx, user)
+			})
+
+			It("should filter albums by specific library when musicFolderId is provided", func() {
+				r := newGetRequest("type=newest", "musicFolderId=1")
+				r = r.WithContext(ctx)
+
+				resp, err := router.GetAlbumList2(w, r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(albumID3IDs(resp.AlbumList2.Album)).To(ConsistOf("al-1"))
+			})
+
+			It("should return all accessible albums when no musicFolderId is provided", func() {
+				r := newGetRequest("type=newest")
+				r = r.WithContext(ctx)
+
+				resp, err := router.GetAlbumList2(w, r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(albumID3IDs(resp.AlbumList2.Album)).To(ConsistOf("al-1", "al-2", "al-3"))
+			})
+		})
 	})
 
 	Describe("GetRandomSongs", func() {
@@ -348,6 +385,32 @@ var _ = Describe("Album Lists", func() {
 			Expect(slice.Map(resp.Starred2.Artist, func(a responses.ArtistID3) string { return a.Id })).To(ConsistOf("ar-1"))
 			Expect(albumID3IDs(resp.Starred2.Album)).To(ConsistOf("al-1"))
 			Expect(childIDs(resp.Starred2.Song)).To(ConsistOf("mf-1"))
+		})
+
+		Context("with musicFolderId parameter", func() {
+			BeforeEach(func() {
+				putLibraryContent()
+				ctx = request.WithUser(ctx, model.User{
+					ID: "test-user",
+					Libraries: []model.Library{
+						{ID: 1, Name: "Library 1"},
+						{ID: 2, Name: "Library 2"},
+						{ID: 3, Name: "Library 3"},
+					},
+				})
+			})
+
+			It("should filter starred items by specific library when musicFolderId is provided", func() {
+				r := newGetRequest("musicFolderId=1")
+				r = r.WithContext(ctx)
+
+				resp, err := router.GetStarred2(r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(slice.Map(resp.Starred2.Artist, func(a responses.ArtistID3) string { return a.Id })).To(ConsistOf("ar-1"))
+				Expect(albumID3IDs(resp.Starred2.Album)).To(ConsistOf("al-1"))
+				Expect(childIDs(resp.Starred2.Song)).To(ConsistOf("mf-1"))
+			})
 		})
 	})
 })

@@ -287,6 +287,15 @@ var _ = Describe("SubsonicAPIService", func() {
 			Expect(contentType).To(Equal("image/png"))
 			Expect(data).To(Equal(fakePNGHeader))
 		})
+
+		It("enforces permission checks", func() {
+			service := newSubsonicAPIService("test-plugin", router, dataStore, newUserAccess([]string{"user2"}, false))
+
+			_, _, err := service.CallRaw(ctx, "/getCoverArt?u=testuser&id=al-1")
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("not authorized"))
+			Expect(router.lastRequest).To(BeNil())
+		})
 	})
 
 	Describe("Router Availability", func() {

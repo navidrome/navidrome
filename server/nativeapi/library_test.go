@@ -363,6 +363,37 @@ var _ = Describe("Library API", func() {
 					Expect(w.Body.String()).To(ContainSubstring("one or more library IDs are invalid"))
 				})
 
+				It("requires at least one library for regular users", func() {
+					Expect(ds.User().SetUserLibraries(ctx, regularUser.ID, []int{1})).To(Succeed())
+					request := map[string][]int{
+						"libraryIds": {},
+					}
+					body, _ := json.Marshal(request)
+					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", regularUser.ID), bytes.NewBuffer(body), adminToken)
+					w := httptest.NewRecorder()
+
+					router.ServeHTTP(w, req)
+
+					Expect(w.Code).To(Equal(http.StatusBadRequest))
+					Expect(w.Body.String()).To(ContainSubstring("at least one library must be assigned"))
+					stored, err := ds.User().GetUserLibraries(ctx, regularUser.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(stored).To(HaveLen(1))
+				})
+
+				It("prevents manual assignment to admin users", func() {
+					request := map[string][]int{
+						"libraryIds": {1},
+					}
+					body, _ := json.Marshal(request)
+					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", adminUser.ID), bytes.NewBuffer(body), adminToken)
+					w := httptest.NewRecorder()
+
+					router.ServeHTTP(w, req)
+
+					Expect(w.Code).To(Equal(http.StatusBadRequest))
+					Expect(w.Body.String()).To(ContainSubstring("cannot manually assign libraries to admin users"))
+				})
 			})
 		})
 

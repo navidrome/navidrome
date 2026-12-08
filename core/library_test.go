@@ -343,6 +343,35 @@ var _ = Describe("Library Service", func() {
 					putLibrary(model.Library{ID: 2, Name: "Test Library", Path: tempDir})
 				})
 
+				It("fails when updated path does not exist", func() {
+					nonExistentPath := filepath.Join(tempDir, "nonexistent")
+					library := &model.Library{ID: 2, Name: "Test", Path: nonExistentPath}
+
+					err := repo.Update(ctx, "2", *library)
+
+					Expect(err).To(HaveOccurred())
+					var validationErr *rest.ValidationError
+					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(validationErr.Errors["path"]).To(Equal("resources.library.validation.pathNotFound"))
+					Expect(storedLibrary(2).Path).To(Equal(tempDir))
+				})
+
+				It("fails when updated path is a file instead of directory", func() {
+					testFile := filepath.Join(tempDir, "updatefile.txt")
+					err := os.WriteFile(testFile, []byte("test"), 0600)
+					Expect(err).NotTo(HaveOccurred())
+
+					library := &model.Library{ID: 2, Name: "Test", Path: testFile}
+
+					err = repo.Update(ctx, "2", *library)
+
+					Expect(err).To(HaveOccurred())
+					var validationErr *rest.ValidationError
+					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(validationErr.Errors["path"]).To(Equal("resources.library.validation.pathNotDirectory"))
+					Expect(storedLibrary(2).Path).To(Equal(tempDir))
+				})
+
 				It("handles multiple validation errors on update", func() {
 					// Try to update with empty name and invalid path
 					library := &model.Library{ID: 2, Name: "", Path: "relative/path"}

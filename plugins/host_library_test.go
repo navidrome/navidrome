@@ -59,6 +59,29 @@ var _ = Describe("LibraryService", func() {
 		})
 	})
 
+	Describe("GetAllLibraries", func() {
+		It("should return all libraries without filesystem permission", func() {
+			service = newLibraryService(ds, &LibraryPermission{Reason: new("test"), Filesystem: false}, newLibraryAccess(nil, true)).(*libraryServiceImpl)
+
+			libs := model.Libraries{
+				{ID: 1, Name: "Rock", Path: "/music/rock", TotalSongs: 100},
+				{ID: 2, Name: "Jazz", Path: "/music/jazz", TotalSongs: 50},
+			}
+
+			putLibraries(ds, libs...)
+
+			results, err := service.GetAllLibraries(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(results).To(HaveLen(2))
+			Expect(results[0].Name).To(Equal("Rock"))
+			Expect(results[0].Path).To(BeEmpty())
+			Expect(results[0].MountPoint).To(BeEmpty())
+			Expect(results[1].Name).To(Equal("Jazz"))
+			Expect(results[1].Path).To(BeEmpty())
+			Expect(results[1].MountPoint).To(BeEmpty())
+		})
+	})
+
 	Describe("Library Access Filtering", func() {
 		It("should only return libraries in the allowed list", func() { // Only allow library ID 2
 			service = newLibraryService(ds, &LibraryPermission{Reason: new("test"), Filesystem: false}, newLibraryAccess([]int{2}, false)).(*libraryServiceImpl)

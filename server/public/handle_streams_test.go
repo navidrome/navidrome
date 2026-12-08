@@ -214,6 +214,14 @@ var _ = Describe("handleStream", func() {
 		Expect(w.Code).To(Equal(http.StatusOK))
 	})
 
+	It("returns 400 for an expired token", func() {
+		claims := auth.Claims{ID: "mf-123", ShareID: "share123"}
+		token, _ := auth.CreateExpiringPublicToken(time.Now().Add(-time.Hour), claims)
+		w := makeRequest(token)
+		Expect(w.Code).To(Equal(http.StatusBadRequest))
+		Expect(streamer.called).To(BeFalse())
+	})
+
 	It("returns 404 when share has been deleted", func() {
 		putShare(ctx, ds, model.Share{ID: "other-share"})
 		claims := auth.Claims{ID: "mf-123", ShareID: "deleted-share"}

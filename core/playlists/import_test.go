@@ -297,6 +297,17 @@ var _ = Describe("Playlists - Import", func() {
 				_, err := ps.ImportFromFolder(ctx, folder, "invalid_json.nsp")
 				Expect(err.Error()).To(ContainSubstring("line 19, column 1: invalid character '\\n'"))
 			})
+			It("keeps an NSP with public: false private even when the server default is public", func() {
+				conf.Update(func(c *conf.Options) { c.DefaultPlaylistPublicVisibility = true })
+				tmpDir := GinkgoT().TempDir()
+				useLibrary(tmpDir)
+				nsp := `{"name":"Private Playlist","public":false,"all":[{"is":{"loved":true}}]}`
+				Expect(os.WriteFile(filepath.Join(tmpDir, "private.nsp"), []byte(nsp), 0600)).To(Succeed())
+
+				pls, err := ps.ImportFromFolder(ctx, rootFolder(tmpDir), "private.nsp")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(storedPlaylist(ctx, ds, pls.ID).Public).To(BeFalse())
+			})
 
 			It("preserves counters when re-importing an existing smart playlist", func() {
 				tmpDir := GinkgoT().TempDir()
