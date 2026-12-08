@@ -135,7 +135,13 @@ func useLibrary(ctx context.Context, ds model.DataStore, root string) {
 // putFolder stores library 1's folder at rel holding images, and returns its ID.
 func putFolder(ctx context.Context, ds model.DataStore, rel string, images ...string) string {
 	GinkgoHelper()
-	lib, err := ds.Library().Get(ctx, model.DefaultLibraryID)
+	return putLibraryFolder(ctx, ds, model.DefaultLibraryID, rel, images...)
+}
+
+// putLibraryFolder stores libID's folder at rel holding images, and returns its ID.
+func putLibraryFolder(ctx context.Context, ds model.DataStore, libID int, rel string, images ...string) string {
+	GinkgoHelper()
+	lib, err := ds.Library().Get(ctx, libID)
 	Expect(err).ToNot(HaveOccurred())
 	f := model.NewFolder(*lib, rel)
 	f.ImageFiles = images

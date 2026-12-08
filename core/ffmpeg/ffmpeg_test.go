@@ -323,6 +323,21 @@ var _ = Describe("ffmpeg", func() {
 			}))
 		})
 
+		DescribeTable("injects -sample_fmt for lossless formats that only have custom commands",
+			func(format string) {
+				args := buildTemplateArgs(TranscodeOptions{
+					Command:  "ffmpeg -i %s -v 0 -f " + format + " -",
+					Format:   format,
+					FilePath: "/music/file.flac",
+					BitDepth: 16,
+				})
+				Expect(args).To(ContainElements("-sample_fmt", "s16"))
+			},
+			Entry("alac", "alac"),
+			Entry("wav", "wav"),
+			Entry("aiff", "aiff"),
+		)
+
 		It("does not inject -sample_fmt for lossy output format even with bit depth", func() {
 			args := buildTemplateArgs(TranscodeOptions{
 				Command:  "ffmpeg -i %s -b:a %bk -v 0 -f mp3 -",
