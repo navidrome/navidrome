@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -250,6 +251,8 @@ func (w *watcher) processLibraryEvents(ctx context.Context, lib *model.Library, 
 				log.Error(ctx, "Error getting relative path", "libraryID", lib.ID, "absolutePath", absLibPath, "path", path, err)
 				continue
 			}
+			// From here on, path is an io/fs path, which .ndignore matching and fsys expect
+			path = filepath.ToSlash(path)
 
 			if isIgnoredPath(ctx, fsys, path) {
 				log.Trace(ctx, "Ignoring change", "libraryID", lib.ID, "path", path)
@@ -282,13 +285,13 @@ func (w *watcher) processLibraryEvents(ctx context.Context, lib *model.Library, 
 // resolveFolderPath takes a path (which may be a file or directory) and returns
 // the folder path to scan. If the path is a file, it walks up to find the parent
 // directory. Returns empty string if the path should scan the library root.
-func resolveFolderPath(fsys fs.FS, path string) string {
+func resolveFolderPath(fsys fs.FS, relPath string) string {
 	// Handle root paths immediately
-	if path == "." || path == "" {
+	if relPath == "." || relPath == "" {
 		return ""
 	}
 
-	folderPath := path
+	folderPath := relPath
 	for {
 		info, err := fs.Stat(fsys, folderPath)
 		if err == nil && info.IsDir() {
@@ -300,12 +303,12 @@ func resolveFolderPath(fsys fs.FS, path string) string {
 			return ""
 		}
 		// Walk up the tree
-		dir, _ := filepath.Split(folderPath)
+		dir, _ := path.Split(folderPath)
 		if dir == "" || dir == "." {
 			return ""
 		}
 		// Remove trailing slash
-		folderPath = filepath.Clean(dir)
+		folderPath = path.Clean(dir)
 	}
 }
 
