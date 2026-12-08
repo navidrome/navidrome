@@ -283,6 +283,87 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.extErr).To(HaveOccurred())
 			Expect(gatedNames).To(Equal([]string{"failAgent"}))
 		})
+
+		Describe("with albums in two libraries", func() {
+			var libDirs map[int]string
+
+			// putLibraryAlbum stores an album in libID's folder rel, creating rel and images on disk.
+			putLibraryAlbum := func(libID int, albumID, rel string, images ...string) model.Album {
+				dir := filepath.Join(libDirs[libID], rel)
+				Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
+				for _, img := range images {
+					Expect(os.WriteFile(filepath.Join(dir, img), []byte(img), 0o600)).To(Succeed())
+				}
+				fid := putLibraryFolder(ctx, ds, libID, rel, images...)
+				return model.Album{ID: albumID, Name: albumID, LibraryID: libID, FolderIDs: []string{fid}}
+			}
+
+			BeforeEach(func() {
+				root := GinkgoT().TempDir()
+				libDirs = map[int]string{1: filepath.Join(root, "explo"), 2: filepath.Join(root, "music")}
+				persistencetest.SetLibraries(ctx, ds, testFileLibPath(libDirs[1]), testFileLibPath(libDirs[2]))
+			})
+
+			It("finds artist.* in the artist folder of the library that has it", func() {
+				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "artist.*" })
+				putLibraryFolder(ctx, ds, 1, ".")
+				putLibraryFolder(ctx, ds, 2, "Artist")
+				putArtistAlbums(ctx, ds, model.Artist{ID: "ar6", Name: "Artist"},
+					putLibraryAlbum(1, "a-custom", "Custom"),
+					putLibraryAlbum(2, "b-album1", "Artist/Album1"),
+					putLibraryAlbum(2, "c-album2", "Artist/Album2"))
+				Expect(os.WriteFile(filepath.Join(libDirs[2], "Artist", "artist.jpg"), []byte("img"), 0o600)).To(Succeed())
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar6"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res.reader).ToNot(BeNil())
+				defer res.reader.Close()
+				Expect(filepath.ToSlash(res.sourcePath)).To(HaveSuffix("music/Artist/artist.jpg"))
+			})
+
+			It("still searches the other libraries when one cannot be opened", func() {
+				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "album/artist.*" })
+				putArtistAlbums(ctx, ds, model.Artist{ID: "ar8", Name: "Artist"},
+					putLibraryAlbum(1, "a-custom", "Custom"),
+					putLibraryAlbum(2, "b-album1", "Artist/Album1", "artist.jpg"))
+				Expect(os.RemoveAll(libDirs[1])).To(Succeed())
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar8"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res.reader).ToNot(BeNil())
+				defer res.reader.Close()
+				Expect(filepath.ToSlash(res.sourcePath)).To(HaveSuffix("music/Artist/Album1/artist.jpg"))
+			})
+
+			It("does not settle as absent when a library that could hold the image cannot be opened", func() {
+				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "album/artist.*" })
+				putArtistAlbums(ctx, ds, model.Artist{ID: "ar9", Name: "Artist"},
+					putLibraryAlbum(1, "a-custom", "Custom", "artist.jpg"),
+					putLibraryAlbum(2, "b-album1", "Artist/Album1"))
+				Expect(os.RemoveAll(libDirs[1])).To(Succeed())
+				t := &ChainTrace{}
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(withTrace(ctx, t), model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar9"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res.reader).To(BeNil())
+				Expect(res.localError).To(BeTrue())
+				Expect(t.Steps()).To(ContainElement(HaveField("Outcome", OutcomeUnreadable)),
+					"explain must report the skipped library as indeterminate, not as a plain miss")
+			})
+
+			It("finds album/artist.* in an album folder of any library", func() {
+				conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "album/artist.*" })
+				putArtistAlbums(ctx, ds, model.Artist{ID: "ar7", Name: "Artist"},
+					putLibraryAlbum(1, "a-custom", "Custom"),
+					putLibraryAlbum(2, "b-album1", "Artist/Album1", "artist.jpg"))
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar7"})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res.reader).ToNot(BeNil())
+				defer res.reader.Close()
+				Expect(filepath.ToSlash(res.sourcePath)).To(HaveSuffix("music/Artist/Album1/artist.jpg"))
+			})
+		})
 	})
 
 	Describe("radio", func() {
