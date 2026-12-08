@@ -39,13 +39,16 @@ type httpDoer interface {
 }
 
 type client struct {
-	httpDoer httpDoer
-	jwt      jwtToken
+	httpDoer  httpDoer
+	probeDoer httpDoer
+	jwt       jwtToken
 }
 
-func newClient(hc httpDoer) *client {
+// newClient's probe must not follow redirects: isPlaceholderImage reads the redirect itself.
+func newClient(hc, probe httpDoer) *client {
 	return &client{
-		httpDoer: hc,
+		httpDoer:  hc,
+		probeDoer: probe,
 	}
 }
 
@@ -70,6 +73,30 @@ func (c *client) searchArtists(ctx context.Context, name string, limit int) ([]A
 		return nil, agents.ErrNotFound
 	}
 	return results.Data, nil
+}
+
+// emptyImagePath is the image id (md5 of "") that Deezer's CDN redirects to when an id has no picture.
+const emptyImagePath = "/d41d8cd98f00b204e9800998ecf8427e/"
+
+func (c *client) isPlaceholderImage(ctx context.Context, imageURL string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, imageURL, nil)
+	if err != nil {
+		return false, err
+	}
+	resp, err := c.probeDoer.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	location := resp.Header.Get("Location")
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		return false, nil
+	case resp.StatusCode >= 300 && resp.StatusCode < 400 && strings.Contains(location, emptyImagePath):
+		return true, nil
+	default:
+		return false, fmt.Errorf("deezer image probe: unexpected status %d (location %q)", resp.StatusCode, location)
+	}
 }
 
 func (c *client) makeRequest(req *http.Request, response any) error {
