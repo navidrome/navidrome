@@ -190,6 +190,87 @@ var _ = Describe("deezerAgent", func() {
 		})
 	})
 
+	Describe("GetAlbumImages", func() {
+		var agent *deezerAgent
+		var httpClient *fakeHttpClient
+		const coverID = "2f4a5ea6ffb6f1d6ee8b8c4b9cc0e6a5"
+		cover := func(size string) string {
+			return "https://cdn-images.dzcdn.net/images/cover/" + coverID + "/" + size + "-000000-80-0-0.jpg"
+		}
+		okComputer := `{"id":2,"title":"OK Computer","artist":{"id":399,"name":"Radiohead"},
+			"cover_xl":"` + cover("1000x1000") + `","cover_big":"` + cover("500x500") + `",
+			"cover_medium":"` + cover("250x250") + `","cover_small":"` + cover("56x56") + `"}`
+		mockSearch := func(albums ...string) {
+			httpClient.mock("https://api.deezer.com/search/album", http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(bytes.NewBufferString(`{"data":[` + strings.Join(albums, ",") + `]}`)),
+			})
+		}
+
+		BeforeEach(func() {
+			httpClient = &fakeHttpClient{}
+			agent = &deezerAgent{
+				client: newClient(httpClient, httpClient),
+			}
+		})
+
+		It("returns every cover size of the album whose title and artist match exactly", func() {
+			mockSearch(`{"id":1,"title":"OK Computer OKNOTOK 1997 2017","artist":{"id":399,"name":"Radiohead"},
+				"cover_xl":"https://cdn-images.dzcdn.net/images/cover/oknotok/1000x1000-000000-80-0-0.jpg"}`, okComputer)
+			httpClient.mock(cover("1000x1000"), http.Response{StatusCode: http.StatusOK, Body: http.NoBody})
+
+			images, err := agent.GetAlbumImages(ctx, "ok computer", "RADIOHEAD", "")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(images).To(Equal([]agents.ExternalImage{
+				{URL: cover("1000x1000"), Size: 1000},
+				{URL: cover("500x500"), Size: 500},
+				{URL: cover("250x250"), Size: 250},
+				{URL: cover("56x56"), Size: 56},
+			}))
+		})
+
+		It("returns ErrNotFound when only another artist has an album with that title", func() {
+			mockSearch(`{"id":3,"title":"OK Computer","artist":{"id":5,"name":"Radiohead Tribute Band"},
+				"cover_xl":"https://cdn-images.dzcdn.net/images/cover/tribute/1000x1000-000000-80-0-0.jpg"}`)
+
+			_, err := agent.GetAlbumImages(ctx, "OK Computer", "Radiohead", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+		})
+
+		It("returns ErrNotFound when the search finds nothing", func() {
+			mockSearch()
+
+			_, err := agent.GetAlbumImages(ctx, "OK Computer", "Radiohead", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+		})
+
+		It("returns ErrNotFound when the CDN redirects the cover to its placeholder", func() {
+			mockSearch(okComputer)
+			httpClient.mock(cover("1000x1000"), placeholderRedirect("cover"))
+
+			images, err := agent.GetAlbumImages(ctx, "OK Computer", "Radiohead", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+			Expect(images).To(BeEmpty())
+		})
+
+		It("surfaces an exhausted quota as retryable instead of reporting the album as not found", func() {
+			httpClient.mock("https://api.deezer.com/search/album", http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(
+					`{"error":{"type":"Exception","message":"Quota limit exceeded","code":4}}`)),
+			})
+
+			_, err := agent.GetAlbumImages(ctx, "OK Computer", "Radiohead", "")
+
+			Expect(err).ToNot(MatchError(agents.ErrNotFound))
+			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
+		})
+	})
+
 	Describe("GetArtistBiography - Language Fallback", func() {
 		var agent *deezerAgent
 		var httpClient *langAwareHttpClient

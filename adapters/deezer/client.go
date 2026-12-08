@@ -75,6 +75,28 @@ func (c *client) searchArtists(ctx context.Context, name string, limit int) ([]A
 	return results.Data, nil
 }
 
+func (c *client) searchAlbums(ctx context.Context, artist, album string, limit int) ([]Album, error) {
+	params := url.Values{}
+	params.Add("q", fmt.Sprintf(`artist:"%s" album:"%s"`, artist, album))
+	params.Add("limit", strconv.Itoa(limit))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiBaseURL+"/search/album", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.URL.RawQuery = params.Encode()
+
+	var results SearchAlbumResults
+	err = c.makeRequest(req, &results)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(results.Data) == 0 {
+		return nil, agents.ErrNotFound
+	}
+	return results.Data, nil
+}
+
 // emptyImagePath is the image id (md5 of "") that Deezer's CDN redirects to when an id has no picture.
 const emptyImagePath = "/d41d8cd98f00b204e9800998ecf8427e/"
 

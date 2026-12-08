@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
@@ -74,6 +75,25 @@ var _ = Describe("client", func() {
 			Expect(err).ToNot(MatchError(agents.ErrNotFound))
 			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeFalse(),
 				"only a throttle asks the caller to come back later")
+		})
+	})
+
+	Describe("searchAlbums", func() {
+		It("searches by artist and album with Deezer's field syntax", func() {
+			var query url.Values
+			client = newClient(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+				query = req.URL.Query()
+				return &http.Response{StatusCode: http.StatusOK,
+					Body: io.NopCloser(bytes.NewBufferString(`{"data":[{"id":2,"title":"OK Computer","artist":{"name":"Radiohead"}}]}`))}, nil
+			}), httpClient)
+
+			albums, err := client.searchAlbums(GinkgoT().Context(), "Radiohead", "OK Computer", 25)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(query.Get("q")).To(Equal(`artist:"Radiohead" album:"OK Computer"`))
+			Expect(query.Get("limit")).To(Equal("25"))
+			Expect(albums).To(HaveLen(1))
+			Expect(albums[0].Artist.Name).To(Equal("Radiohead"))
 		})
 	})
 

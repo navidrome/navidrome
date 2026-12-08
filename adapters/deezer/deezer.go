@@ -25,6 +25,9 @@ const deezerApiPictureBigSize = 500
 const deezerApiPictureMediumSize = 250
 const deezerApiPictureSmallSize = 56
 const deezerArtistSearchLimit = 50
+const deezerAlbumSearchLimit = 25
+
+var _ agents.AlbumImageRetriever = (*deezerAgent)(nil)
 
 type deezerAgent struct {
 	dataStore model.DataStore
@@ -64,6 +67,39 @@ func (s *deezerAgent) GetArtistImages(ctx context.Context, _, name, _ string) ([
 		return nil, err
 	}
 	return images, nil
+}
+
+func (s *deezerAgent) GetAlbumImages(ctx context.Context, name, artist, _ string) ([]agents.ExternalImage, error) {
+	album, err := s.searchAlbum(ctx, name, artist)
+	var images []agents.ExternalImage
+	if err == nil {
+		images, err = s.realImages(ctx, album.CoverXl, album.CoverBig, album.CoverMedium, album.CoverSmall)
+	}
+	if err != nil {
+		if errors.Is(err, agents.ErrNotFound) {
+			log.Warn(ctx, "Album image not found in deezer", "album", name, "artist", artist)
+		} else {
+			log.Error(ctx, "Error calling deezer", "album", name, "artist", artist, err)
+		}
+		return nil, err
+	}
+	return images, nil
+}
+
+// searchAlbum takes only an exact title match: Deezer ranks editions like "OK Computer OKNOTOK 1997 2017" alongside the original.
+func (s *deezerAgent) searchAlbum(ctx context.Context, name, artist string) (*Album, error) {
+	albums, err := s.client.searchAlbums(ctx, artist, name, deezerAlbumSearchLimit)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(albums, func(a Album) bool {
+		return strings.EqualFold(a.Title, name) && strings.EqualFold(a.Artist.Name, artist)
+	})
+	if i < 0 {
+		log.Trace(ctx, "No album matched the searched title and artist", "album", name, "artist", artist, "found", len(albums))
+		return nil, agents.ErrNotFound
+	}
+	return &albums[i], nil
 }
 
 // realImages returns ErrNotFound when Deezer has no picture: its URLs then point at a generic placeholder.
