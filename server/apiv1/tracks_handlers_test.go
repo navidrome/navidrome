@@ -76,7 +76,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(b).To(HaveKeyWithValue("title", "Song One"))
 		Expect(b).To(HaveKeyWithValue("release", BeNil()))
 		Expect(b).To(HaveKeyWithValue("artists", []any{map[string]any{"id": "ar1", "name": "Artist One"}}))
-		for _, extra := range []string{"tags", "participants", "file", "library", "genres", "displayAlbumArtist", "explicitStatus"} {
+		for _, extra := range []string{"tags", "participants", "file", "library", "genres", "displayReleaseArtist", "explicitStatus"} {
 			Expect(b).ToNot(HaveKey(extra))
 		}
 	})
@@ -103,13 +103,13 @@ var _ = Describe("GET /tracks/{id}", func() {
 	})
 
 	It("sends null for an asked extra the file lacks, and leaves out members not asked", func() {
-		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=displayAlbumArtist,discSubtitle,explicitStatus,albumArtists,audio.bitRate,file.size,participants.composer", grant, nil)
+		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=displayReleaseArtist,discSubtitle,explicitStatus,releaseArtists,audio.bitRate,file.size,participants.composer", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		b := trackItem(w)
-		Expect(b).To(HaveKeyWithValue("displayAlbumArtist", BeNil()))
+		Expect(b).To(HaveKeyWithValue("displayReleaseArtist", BeNil()))
 		Expect(b).To(HaveKeyWithValue("discSubtitle", BeNil()))
 		Expect(b).To(HaveKeyWithValue("explicitStatus", BeNil()))
-		Expect(b).To(HaveKeyWithValue("albumArtists", []any{}))
+		Expect(b).To(HaveKeyWithValue("releaseArtists", []any{}))
 		Expect(b).To(HaveKeyWithValue("audio", map[string]any{"bitRate": nil}))
 		Expect(b).To(HaveKeyWithValue("file", map[string]any{"size": 0.0}))
 		Expect(b).To(HaveKeyWithValue("participants", map[string]any{"composer": []any{}}))
@@ -326,7 +326,7 @@ var _ = Describe("GET /tracks", func() {
 			mf.Artist = []string{"x", "y", "z"}[r]
 			mf.OrderArtistName = mf.Artist
 		}),
-		Entry("displayAlbumArtist", "displayAlbumArtist", func(mf *model.MediaFile, r int) {
+		Entry("displayReleaseArtist", "displayReleaseArtist", func(mf *model.MediaFile, r int) {
 			mf.AlbumArtist = []string{"x", "y", "z"}[r]
 			mf.OrderAlbumArtistName = mf.AlbumArtist
 		}),

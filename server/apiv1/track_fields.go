@@ -107,7 +107,7 @@ func (f trackFields) validMember(extra, member string) bool {
 	case "tags":
 		return validTagName(member)
 	case "participants":
-		return model.RoleFromString(member) != model.RoleInvalid
+		return slices.ContainsFunc(slices.Collect(maps.Values(model.AllRoles)), func(r model.Role) bool { return apiRole(r) == member })
 	}
 	return f.extras[extra][member]
 }
@@ -121,20 +121,20 @@ func validTagName(name string) bool {
 // trackSortFields maps each sortable spec path to its criteria field. "tags.*" stands for every tags.<name>,
 // which sorts by the tag <name>.
 var trackSortFields = map[string]string{
-	"title":              "title",
-	"release.name":       "album",
-	"displayArtist":      "artist",
-	"displayAlbumArtist": "albumartist",
-	"trackNumber":        "tracknumber",
-	"discNumber":         "discnumber",
-	"year":               "year",
-	"duration":           "duration",
-	"audio.bitRate":      "bitrate",
-	"file.size":          "size",
-	"file.suffix":        "filetype",
-	"addedAt":            "dateadded",
-	"updatedAt":          "datemodified",
-	"tags.*":             "",
+	"title":                "title",
+	"release.name":         "album",
+	"displayArtist":        "artist",
+	"displayReleaseArtist": "albumartist",
+	"trackNumber":          "tracknumber",
+	"discNumber":           "discnumber",
+	"year":                 "year",
+	"duration":             "duration",
+	"audio.bitRate":        "bitrate",
+	"file.size":            "size",
+	"file.suffix":          "filetype",
+	"addedAt":              "dateadded",
+	"updatedAt":            "datemodified",
+	"tags.*":               "",
 }
 
 // checkSortMap fails unless m has exactly the spec's sortable paths, naming every path only one side has.

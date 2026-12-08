@@ -22,5 +22,5 @@ properties:
     additionalProperties:
       type: string
     description: >-
-      MusicBrainz artist id of each of the track's artists, album artists and other participants that has one,
-      keyed by its `id` in `artists`, `albumArtists` and `participants`.
+      MusicBrainz artist id of each of the track's artists, release artists and other participants that has one,
+      keyed by its `id` in `artists`, `releaseArtists` and `participants`.

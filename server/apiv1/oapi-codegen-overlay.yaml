@@ -27,7 +27,7 @@ actions:
     update:
       x-go-type: "*string"
       x-omitempty: true
-  - target: $.components.schemas.Track.properties.displayAlbumArtist
+  - target: $.components.schemas.Track.properties.displayReleaseArtist
     update:
       x-go-type: "*string"
       x-omitempty: true

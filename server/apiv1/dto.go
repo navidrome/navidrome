@@ -90,11 +90,11 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 	if mf.Album != consts.UnknownAlbum {
 		t.Release = &EntityRef{Id: mf.AlbumID, Name: mf.Album}
 	}
-	if inc.has("displayAlbumArtist") {
-		t.DisplayAlbumArtist = new(knownArtist(mf.AlbumArtist))
+	if inc.has("displayReleaseArtist") {
+		t.DisplayReleaseArtist = new(knownArtist(mf.AlbumArtist))
 	}
-	if inc.has("albumArtists") {
-		t.AlbumArtists = new(toArtistRefs(mf.Participants[model.RoleAlbumArtist]))
+	if inc.has("releaseArtists") {
+		t.ReleaseArtists = new(toArtistRefs(mf.Participants[model.RoleAlbumArtist]))
 	}
 	if inc.has("discSubtitle") {
 		t.DiscSubtitle = new(nullable(mf.DiscSubtitle))
@@ -225,11 +225,19 @@ func toParticipants(participants model.Participants, roles map[string]bool) map[
 		known := knownParticipants(list, func(p model.Participant) TrackParticipant {
 			return TrackParticipant{Id: p.ID, Name: p.Name, SubRole: nullable(p.SubRole)}
 		})
-		if (roles == nil && len(known) > 0) || roles[role.String()] {
-			out[role.String()] = known
+		if name := apiRole(role); (roles == nil && len(known) > 0) || roles[name] {
+			out[name] = known
 		}
 	}
 	return out
+}
+
+// apiRole names a role on the wire, where API v1 says "release" for what the model calls "album".
+func apiRole(r model.Role) string {
+	if r == model.RoleAlbumArtist {
+		return "releaseartist"
+	}
+	return r.String()
 }
 
 // toTags sends every tag when names is nil, and [] for a named tag the track lacks, so clients can tell

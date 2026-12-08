@@ -1135,15 +1135,15 @@
               "$ref": "#/components/schemas/EntityRef"
             }
           },
-          "displayAlbumArtist": {
+          "displayReleaseArtist": {
             "type": "string",
             "nullable": true,
             "x-sortable": true,
-            "description": "Album artists as one display string. Null when the track has no album artist."
+            "description": "Release artists as one display string. Null when the track has no release artist."
           },
-          "albumArtists": {
+          "releaseArtists": {
             "type": "array",
-            "description": "Album artists, in tag order. Empty when the track has no album artist.",
+            "description": "Release artists, in tag order. Empty when the track has no release artist.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -1223,7 +1223,7 @@
           },
           "participants": {
             "type": "object",
-            "description": "Every artist credited on the track, by role (`artist`, `albumartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`.\n",
+            "description": "Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`.\n",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -1389,7 +1389,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "MusicBrainz artist id of each of the track's artists, album artists and other participants that has one, keyed by its `id` in `artists`, `albumArtists` and `participants`."
+            "description": "MusicBrainz artist id of each of the track's artists, release artists and other participants that has one, keyed by its `id` in `artists`, `releaseArtists` and `participants`."
           }
         }
       },
@@ -1618,7 +1618,7 @@
       "sort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,\n`file.suffix`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps),\nfor example `sort=tags.mood,-year`. A key does not need to be in `include`.\n`title`, `release.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayAlbumArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayReleaseArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,\n`file.suffix`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps),\nfor example `sort=tags.mood,-year`. A key does not need to be in `include`.\n`title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -1654,7 +1654,7 @@
       "include": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
+        "description": "Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
         "required": false,
         "style": "form",
         "explode": false,

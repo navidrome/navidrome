@@ -320,9 +320,6 @@ type Track struct {
 	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
 	AddedAt time.Time `json:"addedAt"`
 
-	// AlbumArtists Album artists, in tag order. Empty when the track has no album artist.
-	AlbumArtists *[]EntityRef `json:"albumArtists,omitempty"`
-
 	// Artists Track artists, in tag order. Empty when the file has no artist tag.
 	Artists []EntityRef `json:"artists"`
 
@@ -341,11 +338,11 @@ type Track struct {
 	// DiscSubtitle Subtitle of the track's disc. Null when the file has none.
 	DiscSubtitle **string `json:"discSubtitle,omitempty"`
 
-	// DisplayAlbumArtist Album artists as one display string. Null when the track has no album artist.
-	DisplayAlbumArtist **string `json:"displayAlbumArtist,omitempty"`
-
 	// DisplayArtist Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag.
 	DisplayArtist *string `json:"displayArtist"`
+
+	// DisplayReleaseArtist Release artists as one display string. Null when the track has no release artist.
+	DisplayReleaseArtist **string `json:"displayReleaseArtist,omitempty"`
 
 	// Duration Duration in seconds.
 	Duration float32 `json:"duration"`
@@ -368,13 +365,16 @@ type Track struct {
 	// MusicBrainz MusicBrainz identifiers.
 	MusicBrainz *TrackMusicBrainz `json:"musicBrainz,omitempty"`
 
-	// Participants Every artist credited on the track, by role (`artist`, `albumartist`, `composer`, ...). New roles may appear.
+	// Participants Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
 	// `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
 	// have, for example `include=participants.composer`.
 	Participants *map[string][]TrackParticipant `json:"participants,omitempty"`
 
 	// Release The release (album) the track belongs to. Null when the file has no album tag.
 	Release *EntityRef `json:"release"`
+
+	// ReleaseArtists Release artists, in tag order. Empty when the track has no release artist.
+	ReleaseArtists *[]EntityRef `json:"releaseArtists,omitempty"`
 
 	// ReplayGain ReplayGain values.
 	ReplayGain *TrackReplayGain `json:"replayGain,omitempty"`
@@ -475,7 +475,7 @@ type TrackMusicBrainz struct {
 	// AlbumId MusicBrainz release id.
 	AlbumId **string `json:"albumId,omitempty"`
 
-	// ArtistIds MusicBrainz artist id of each of the track's artists, album artists and other participants that has one, keyed by its `id` in `artists`, `albumArtists` and `participants`.
+	// ArtistIds MusicBrainz artist id of each of the track's artists, release artists and other participants that has one, keyed by its `id` in `artists`, `releaseArtists` and `participants`.
 	ArtistIds *map[string]string `json:"artistIds,omitempty"`
 
 	// RecordingId MusicBrainz recording id.
@@ -593,13 +593,13 @@ type ListTracksParams struct {
 	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
-	// `displayArtist`, `displayAlbumArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,
+	// `displayArtist`, `displayReleaseArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,
 	// `file.suffix`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps),
 	// for example `sort=tags.mood,-year`. A key does not need to be in `include`.
-	// `title`, `release.name`, `displayArtist` and `displayAlbumArtist` sort by normalized names that ignore case and
+	// `title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and
 	// accents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort
 	// tags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and
-	// `displayAlbumArtist` by release, disc and track number. The server adds a hidden final key, so every order is total
+	// `displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total
 	// and stable. The default is `title`. `random` gives a
 	// random order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
 	Sort *Sort `form:"sort,omitempty" json:"sort,omitempty"`
@@ -612,7 +612,7 @@ type ListTracksParams struct {
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
 
-	// Include Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
+	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
 	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
 	// An object extra followed by `.` and a member name sends only that member, for example
 	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
@@ -623,7 +623,7 @@ type ListTracksParams struct {
 
 // GetTrackParams defines parameters for GetTrack.
 type GetTrackParams struct {
-	// Include Extras to add to each track, comma-separated: `displayAlbumArtist`, `albumArtists`, `discSubtitle`, `genres`,
+	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
 	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
 	// An object extra followed by `.` and a member name sends only that member, for example
 	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and

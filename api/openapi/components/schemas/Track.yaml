@@ -40,14 +40,14 @@ properties:
     description: Track artists, in tag order. Empty when the file has no artist tag.
     items:
       $ref: ./EntityRef.yaml
-  displayAlbumArtist:
+  displayReleaseArtist:
     type: string
     nullable: true
     x-sortable: true
-    description: Album artists as one display string. Null when the track has no album artist.
-  albumArtists:
+    description: Release artists as one display string. Null when the track has no release artist.
+  releaseArtists:
     type: array
-    description: Album artists, in tag order. Empty when the track has no album artist.
+    description: Release artists, in tag order. Empty when the track has no release artist.
     items:
       $ref: ./EntityRef.yaml
   trackNumber:
@@ -113,7 +113,7 @@ properties:
   participants:
     type: object
     description: |
-      Every artist credited on the track, by role (`artist`, `albumartist`, `composer`, ...). New roles may appear.
+      Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
       `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
       have, for example `include=participants.composer`.
     additionalProperties:
