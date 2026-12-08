@@ -812,7 +812,7 @@ var _ = Describe("Worker", func() {
 				Eventually(done, 2*time.Second).Should(Receive(BeNil()))
 			})
 
-			Consistently(func() any { return queued(ctx, ds, "al", "al1") }, 100*time.Millisecond).ShouldNot(BeNil())
+			Consistently(func() any { return queued(ctx, ds, "al", "al1") }, 300*time.Millisecond).ShouldNot(BeNil())
 		})
 
 		It("does not leak goroutines after Run exits", func() {

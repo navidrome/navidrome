@@ -2,8 +2,6 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +10,6 @@ import (
 
 	extism "github.com/extism/go-sdk"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -180,34 +177,9 @@ var _ = Describe("Storage Host Function", Ordered, func() {
 			c.Plugins.AutoReload = false
 		})
 
-		pluginPaths := []string{ID, ID + "-2"}
-		plugins := []model.Plugin{}
-
-		for idx := range pluginPaths {
-			path := pluginPaths[idx] + PackageExtension
-			// Copy test plugin to temp dir
-			srcPath := filepath.Join(testdataDir, path)
-			destPath := filepath.Join(tmpDir, path)
-			data, err := os.ReadFile(srcPath)
-			Expect(err).ToNot(HaveOccurred())
-			err = os.WriteFile(destPath, data, 0600)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Pre-enable the plugin in the DB so it loads on startup
-			// Compute SHA256 of the plugin file to match what syncPlugins will compute
-			pluginPath := filepath.Join(tmpDir, path)
-			wasmData, err := os.ReadFile(pluginPath)
-			Expect(err).ToNot(HaveOccurred())
-			hash := sha256.Sum256(wasmData)
-			hashHex := hex.EncodeToString(hash[:])
-
-			plugins = append(plugins, model.Plugin{
-				ID:       pluginPaths[idx],
-				Path:     pluginPath,
-				SHA256:   hashHex,
-				Enabled:  true,
-				AllUsers: true, // Allow all users for test plugin
-			})
+		plugins := installTestPlugins(tmpDir, ID+PackageExtension, ID+"-2"+PackageExtension)
+		for i := range plugins {
+			plugins[i].AllUsers = true
 		}
 
 		// Create and configure manager

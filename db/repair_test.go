@@ -20,10 +20,7 @@ var migratedTemplate string
 
 var _ = BeforeSuite(func() {
 	ctx := GinkgoT().Context()
-	dir, err := os.MkdirTemp("", "navidrome_db_template")
-	Expect(err).ToNot(HaveOccurred())
-	DeferCleanup(func() { _ = os.RemoveAll(dir) })
-	migratedTemplate = filepath.Join(dir, "migrated.db")
+	migratedTemplate = filepath.Join(GinkgoT().TempDir(), "migrated.db")
 	d := migrate(ctx, migratedTemplate, 0)
 	Expect(d.Close()).To(Succeed())
 })
@@ -52,20 +49,14 @@ func migrate(ctx context.Context, dsn string, upTo int64) *sql.DB {
 // migrated, copied from the suite's template).
 func newDB(ctx context.Context, upTo int64) *sql.DB {
 	GinkgoHelper()
-	var d *sql.DB
+	dsn := "file::memory:"
 	if upTo == 0 {
 		data, err := os.ReadFile(migratedTemplate)
 		Expect(err).ToNot(HaveOccurred())
-		path := filepath.Join(GinkgoT().TempDir(), "migrated.db")
-		Expect(os.WriteFile(path, data, 0600)).To(Succeed())
-		d, err = sql.Open(db.Dialect, path)
-		Expect(err).ToNot(HaveOccurred())
-		d.SetMaxOpenConns(1)
-		_, err = d.ExecContext(ctx, "PRAGMA foreign_keys=off")
-		Expect(err).ToNot(HaveOccurred())
-	} else {
-		d = migrate(ctx, "file::memory:", upTo)
+		dsn = filepath.Join(GinkgoT().TempDir(), "migrated.db")
+		Expect(os.WriteFile(dsn, data, 0600)).To(Succeed())
 	}
+	d := migrate(ctx, dsn, upTo)
 	DeferCleanup(func() { _ = d.Close() })
 	return d
 }

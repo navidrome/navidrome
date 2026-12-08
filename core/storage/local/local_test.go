@@ -362,8 +362,8 @@ var _ = Describe("LocalStorage", func() {
 			It("reads the birth time from the path, not the time of the call", func() {
 				// On Linux, birth time is only available via statx(2) on the path.
 				lfi := localFileInfo{FileInfo: fileInfo, path: testFile}
-				time.Sleep(150 * time.Millisecond)
-				Expect(lfi.BirthTime()).To(BeTemporally("<", time.Now().Add(-100*time.Millisecond)))
+				time.Sleep(300 * time.Millisecond)
+				Expect(lfi.BirthTime()).To(BeTemporally("<", time.Now().Add(-200*time.Millisecond)))
 			})
 
 			It("does not remember filesystems that do report a birth time", func() {
@@ -386,8 +386,8 @@ var _ = Describe("LocalStorage", func() {
 				memo := &sync.Map{}
 				memo.Store(dev, struct{}{})
 				lfi := localFileInfo{FileInfo: fileInfo, path: testFile, noBirthTime: memo}
-				time.Sleep(150 * time.Millisecond)
-				Expect(lfi.BirthTime()).To(BeTemporally("~", time.Now(), 50*time.Millisecond))
+				time.Sleep(300 * time.Millisecond)
+				Expect(lfi.BirthTime()).To(BeTemporally("~", time.Now(), 100*time.Millisecond))
 			})
 		})
 

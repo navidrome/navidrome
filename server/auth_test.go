@@ -366,9 +366,7 @@ var _ = Describe("Auth", func() {
 	DescribeTable("tokenFromHeader",
 		func(header, expected string) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-			if header != "" {
-				req.Header.Set(consts.UIAuthorizationHeader, header)
-			}
+			req.Header.Set(consts.UIAuthorizationHeader, header)
 			Expect(tokenFromHeader(req)).To(Equal(expected))
 		},
 		Entry("Bearer token", "Bearer testtoken", "testtoken"),

@@ -83,27 +83,26 @@ var _ = Describe("Manifest", func() {
 	})
 
 	Describe("Validate", func() {
-		DescribeTable("permission dependencies",
-			func(perms *Permissions, errSubstrings ...string) {
+		DescribeTable("accepts permission dependencies",
+			func(perms *Permissions) {
 				m := &Manifest{Name: "Test", Author: "Author", Version: "1.0.0", Permissions: perms}
-				err := m.Validate()
-				if len(errSubstrings) == 0 {
-					Expect(err).ToNot(HaveOccurred())
-					return
-				}
-				Expect(err).To(HaveOccurred())
-				for _, s := range errSubstrings {
-					Expect(err.Error()).To(ContainSubstring(s))
-				}
+				Expect(m.Validate()).To(Succeed())
 			},
 			Entry("subsonicapi with users", &Permissions{Subsonicapi: &SubsonicAPIPermission{}, Users: &UsersPermission{}}),
-			Entry("subsonicapi without users", &Permissions{Subsonicapi: &SubsonicAPIPermission{}}, "subsonicapi"),
 			Entry("matcher with library", &Permissions{Matcher: &MatcherPermission{}, Library: &LibraryPermission{}}),
-			Entry("matcher without library", &Permissions{Matcher: &MatcherPermission{}}, "matcher", "library"),
 			Entry("scrobbleRetriever with users", &Permissions{ScrobbleRetriever: &ScrobbleRetrieverPermission{}, Users: &UsersPermission{}}),
-			Entry("scrobbleRetriever without users", &Permissions{ScrobbleRetriever: &ScrobbleRetrieverPermission{}}, "scrobbleRetriever"),
 			Entry("unrelated permission", &Permissions{Http: &HTTPPermission{}}),
 			Entry("no permissions", nil),
+		)
+
+		DescribeTable("rejects missing permission dependencies",
+			func(perms *Permissions, errSubstring string) {
+				m := &Manifest{Name: "Test", Author: "Author", Version: "1.0.0", Permissions: perms}
+				Expect(m.Validate()).To(MatchError(ContainSubstring(errSubstring)))
+			},
+			Entry("subsonicapi without users", &Permissions{Subsonicapi: &SubsonicAPIPermission{}}, "'subsonicapi' permission requires 'users'"),
+			Entry("matcher without library", &Permissions{Matcher: &MatcherPermission{}}, "'matcher' permission requires 'library'"),
+			Entry("scrobbleRetriever without users", &Permissions{ScrobbleRetriever: &ScrobbleRetrieverPermission{}}, "'scrobbleRetriever' permission requires 'users'"),
 		)
 
 		It("validates manifest with valid config schema", func() {

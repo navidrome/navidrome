@@ -21,14 +21,15 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-func taskStatus(ctx context.Context, svc *taskQueueServiceImpl, taskID string) func() string {
-	return func() string {
+func waitForStatus(ctx context.Context, svc *taskQueueServiceImpl, taskID, want string, timeout time.Duration) {
+	GinkgoHelper()
+	Eventually(func() string {
 		info, err := svc.Get(ctx, taskID)
 		if err != nil || info == nil {
 			return ""
 		}
 		return info.Status
-	}
+	}).WithTimeout(timeout).WithPolling(50 * time.Millisecond).Should(Equal(want))
 }
 
 var _ = Describe("TaskQueueService", func() {
@@ -244,7 +245,7 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Wait for task to complete
-			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			waitForStatus(ctx, service, taskID, "completed", 5*time.Second)
 
 			// Try to cancel completed task
 			err = service.Cancel(ctx, taskID)
@@ -360,7 +361,7 @@ var _ = Describe("TaskQueueService", func() {
 			taskID, err := service.Enqueue(ctx, "worker-test", []byte("test-payload"))
 			Expect(err).ToNot(HaveOccurred())
 
-			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			waitForStatus(ctx, service, taskID, "completed", 5*time.Second)
 
 			Expect(callCount.Load()).To(Equal(int32(1)))
 			Expect(receivedQueueName).To(Equal("worker-test"))
@@ -380,7 +381,7 @@ var _ = Describe("TaskQueueService", func() {
 			taskID, err := service.Enqueue(ctx, "msg", []byte("data"))
 			Expect(err).ToNot(HaveOccurred())
 
-			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal(wantStatus))
+			waitForStatus(ctx, service, taskID, wantStatus, 5*time.Second)
 
 			info, err := service.Get(ctx, taskID)
 			Expect(err).ToNot(HaveOccurred())
@@ -410,7 +411,7 @@ var _ = Describe("TaskQueueService", func() {
 			taskID, err := service.Enqueue(ctx, "retry-test", []byte("retry-payload"))
 			Expect(err).ToNot(HaveOccurred())
 
-			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("failed"))
+			waitForStatus(ctx, service, taskID, "failed", 10*time.Second)
 
 			// 1 initial attempt + 2 retries = 3 total calls
 			Expect(callCount.Load()).To(Equal(int32(3)))
@@ -438,7 +439,7 @@ var _ = Describe("TaskQueueService", func() {
 			taskID, err := service.Enqueue(ctx, "retry-succeed", []byte("data"))
 			Expect(err).ToNot(HaveOccurred())
 
-			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			waitForStatus(ctx, service, taskID, "completed", 10*time.Second)
 
 			Expect(callCount.Load()).To(Equal(int32(2)))
 		})
@@ -541,7 +542,7 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Wait for the task to start running
-			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("running"))
+			waitForStatus(ctx, service, taskID, "running", 5*time.Second)
 
 			// Close puts the running task back to pending
 			service.Close()
@@ -564,7 +565,7 @@ var _ = Describe("TaskQueueService", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// The new service should pick up the interrupted task and complete it
-			Eventually(taskStatus(ctx, service, taskID)).WithTimeout(10 * time.Second).WithPolling(50 * time.Millisecond).Should(Equal("completed"))
+			waitForStatus(ctx, service, taskID, "completed", 10*time.Second)
 		})
 	})
 

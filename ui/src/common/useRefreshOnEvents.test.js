@@ -46,9 +46,7 @@ describe('useRefreshOnEvents', () => {
 
   it("does not run again if lastTime didn't change", () => {
     vi.spyOn(React, 'useState').mockImplementation(() => [lastTime, setState])
-    vi.spyOn(Redux, 'useSelector').mockImplementation(() => ({
-      lastReceived: lastTime,
-    }))
+    mockResources({ library: ['lib-1'] })
     mockUseEffect.mockImplementation((callback) => callback())
 
     useRefreshOnEvents({

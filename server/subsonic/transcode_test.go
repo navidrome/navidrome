@@ -123,10 +123,10 @@ var _ = Describe("Transcode endpoints", func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring(errSubstring))
 			},
-			Entry("missing mediaId", "mediaType=song", "{}", ""),
-			Entry("missing mediaType", "mediaId=123", "{}", ""),
-			Entry("empty body", "mediaId=song-1&mediaType=song", "", ""),
-			Entry("invalid JSON", "mediaId=song-1&mediaType=song", "not-json{{{", ""),
+			Entry("missing mediaId", "mediaType=song", "{}", "missing required parameter: mediaId"),
+			Entry("missing mediaType", "mediaId=123", "{}", "missing required parameter: mediaType"),
+			Entry("empty body", "mediaId=song-1&mediaType=song", "", "invalid JSON request body"),
+			Entry("invalid JSON", "mediaId=song-1&mediaType=song", "not-json{{{", "invalid JSON request body"),
 			Entry("invalid protocol", "mediaId=song-1&mediaType=song",
 				`{"directPlayProfiles":[{"containers":["mp3"],"audioCodecs":["mp3"],"protocols":["ftp"]}]}`, "invalid protocol"),
 			Entry("invalid comparison operator", "mediaId=song-1&mediaType=song",

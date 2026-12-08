@@ -365,7 +365,7 @@ var _ = Describe("phaseMissingTracks", func() {
 		})
 
 		DescribeTable("purging missing files",
-			func(mode string, fullScan bool, purged bool) {
+			func(mode string, fullScan bool, remaining int64) {
 				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = mode })
 				putTracks(
 					&model.MediaFile{ID: "m1", Path: "m1.mp3", Missing: true},
@@ -374,17 +374,13 @@ var _ = Describe("phaseMissingTracks", func() {
 				state.fullScan = fullScan
 
 				Expect(phase.finalize(nil)).To(Succeed())
-				Expect(state.changesDetected.Load()).To(Equal(purged))
-				if purged {
-					Expect(missingCount()).To(BeZero())
-				} else {
-					Expect(missingCount()).To(Equal(int64(2)))
-				}
+				Expect(missingCount()).To(Equal(remaining))
+				Expect(state.changesDetected.Load()).To(Equal(remaining == 0))
 			},
-			Entry("'always' purges on a quick scan", consts.PurgeMissingAlways, false, true),
-			Entry("'full' does not purge on a quick scan", consts.PurgeMissingFull, false, false),
-			Entry("'full' purges on a full scan", consts.PurgeMissingFull, true, true),
-			Entry("'never' does not purge on a full scan", consts.PurgeMissingNever, true, false),
+			Entry("'always' purges on a quick scan", consts.PurgeMissingAlways, false, int64(0)),
+			Entry("'full' does not purge on a quick scan", consts.PurgeMissingFull, false, int64(2)),
+			Entry("'full' purges on a full scan", consts.PurgeMissingFull, true, int64(0)),
+			Entry("'never' does not purge on a full scan", consts.PurgeMissingNever, true, int64(2)),
 		)
 	})
 

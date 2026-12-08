@@ -400,9 +400,7 @@ var _ = Describe("walk_dir_tree", func() {
 					conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = true })
 					name, ok := resolve(entry)
 					Expect(ok).To(Equal(expectedOK))
-					if ok {
-						Expect(name).To(Equal(expectedName))
-					}
+					Expect(name).To(Equal(expectedName))
 				},
 				Entry("returns the entry name for a plain file", "real.mp3", "real.mp3", true),
 				Entry("resolves a direct symlink to its audio target name", "audio.mp3", "real.mp3", true),

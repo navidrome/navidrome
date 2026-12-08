@@ -16,7 +16,6 @@ import (
 	"github.com/navidrome/navidrome/utils/gg"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 )
 
 // withProbe pre-populates ProbeData on a MediaFile from its own fields,
@@ -96,29 +95,25 @@ var _ = Describe("Decider", func() {
 			)
 
 			DescribeTable("rejects direct play",
-				func(mf model.MediaFile, profile DirectPlayProfile, reasonParts ...string) {
+				func(mf model.MediaFile, profile DirectPlayProfile, reason string) {
 					ci := &ClientInfo{DirectPlayProfiles: []DirectPlayProfile{profile}}
 					decision, err := svc.MakeDecision(ctx, withProbe(&mf), ci, TranscodeOptions{})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(decision.CanDirectPlay).To(BeFalse())
-					var matchers []types.GomegaMatcher
-					for _, p := range reasonParts {
-						matchers = append(matchers, ContainSubstring(p))
-					}
-					Expect(decision.TranscodeReasons).To(ContainElement(And(matchers...)))
+					Expect(decision.TranscodeReasons).To(ContainElement(ContainSubstring(reason)))
 				},
 				Entry("when container doesn't match",
 					model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 2},
 					DirectPlayProfile{Containers: []string{"mp3"}, Protocols: []string{ProtocolHTTP}},
-					"container 'flac' not supported", "[mp3]"),
+					"container 'flac' not supported by profile [mp3]"),
 				Entry("when codec doesn't match",
 					model.MediaFile{ID: "1", Suffix: "m4a", Codec: "ALAC", BitRate: 1000, Channels: 2},
 					DirectPlayProfile{Containers: []string{"m4a"}, AudioCodecs: []string{"aac"}, Protocols: []string{ProtocolHTTP}},
-					"audio codec 'alac' not supported", "[m4a/aac]"),
+					"audio codec 'alac' not supported by profile [m4a/aac]"),
 				Entry("when channels exceed limit",
 					model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 6},
 					DirectPlayProfile{Containers: []string{"flac"}, Protocols: []string{ProtocolHTTP}, MaxAudioChannels: 2},
-					"audio channels 6 not supported", "[flac]", "(max 2)"),
+					"audio channels 6 not supported by profile [flac] (max 2)"),
 				// AIFF also normalizes to "pcm"; without the container guard it would match a codec-only ["wav"] profile
 				Entry("for AIFF (pcm in non-wav container) against a wav codec profile",
 					model.MediaFile{ID: "1", Suffix: "aiff", Codec: "pcm", BitRate: 1411, Channels: 2},
@@ -266,8 +261,9 @@ var _ = Describe("Decider", func() {
 			})
 		})
 
-		DescribeTable("Codec limitations on direct play",
-			func(mf model.MediaFile, lim Limitation, canDirectPlay bool, reason string) {
+		Context("Codec limitations on direct play", func() {
+			decideWithLimitation := func(mf model.MediaFile, lim Limitation) *TranscodeDecision {
+				GinkgoHelper()
 				codec := withProbe(&mf).AudioCodec()
 				ci := &ClientInfo{
 					DirectPlayProfiles: []DirectPlayProfile{
@@ -279,37 +275,47 @@ var _ = Describe("Decider", func() {
 				}
 				decision, err := svc.MakeDecision(ctx, &mf, ci, TranscodeOptions{})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(decision.CanDirectPlay).To(Equal(canDirectPlay))
-				if reason != "" {
+				return decision
+			}
+
+			DescribeTable("allows direct play",
+				func(mf model.MediaFile, lim Limitation) {
+					Expect(decideWithLimitation(mf, lim).CanDirectPlay).To(BeTrue())
+				},
+				Entry("when an optional limitation fails",
+					model.MediaFile{ID: "1", Suffix: "mp3", Codec: "MP3", BitRate: 512, Channels: 2, SampleRate: 44100},
+					Limitation{Name: LimitationAudioBitrate, Comparison: ComparisonLessThanEqual, Values: []string{"320"}, Required: false}),
+				Entry("when Equals matches one of multiple values",
+					model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 2, SampleRate: 44100},
+					Limitation{Name: LimitationAudioChannels, Comparison: ComparisonEquals, Values: []string{"1", "2"}, Required: true}),
+			)
+
+			DescribeTable("rejects direct play",
+				func(mf model.MediaFile, lim Limitation, reason string) {
+					decision := decideWithLimitation(mf, lim)
+					Expect(decision.CanDirectPlay).To(BeFalse())
 					Expect(decision.TranscodeReasons).To(ContainElement(reason))
-				}
-			},
-			Entry("rejects when a required limitation fails",
-				model.MediaFile{ID: "1", Suffix: "mp3", Codec: "MP3", BitRate: 512, Channels: 2, SampleRate: 44100},
-				Limitation{Name: LimitationAudioBitrate, Comparison: ComparisonLessThanEqual, Values: []string{"320"}, Required: true},
-				false, "audio bitrate not supported"),
-			Entry("allows when an optional limitation fails",
-				model.MediaFile{ID: "1", Suffix: "mp3", Codec: "MP3", BitRate: 512, Channels: 2, SampleRate: 44100},
-				Limitation{Name: LimitationAudioBitrate, Comparison: ComparisonLessThanEqual, Values: []string{"320"}, Required: false},
-				true, ""),
-			Entry("allows when Equals matches one of multiple values",
-				model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 2, SampleRate: 44100},
-				Limitation{Name: LimitationAudioChannels, Comparison: ComparisonEquals, Values: []string{"1", "2"}, Required: true},
-				true, ""),
-			Entry("rejects when Equals doesn't match any value",
-				model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 6, SampleRate: 44100},
-				Limitation{Name: LimitationAudioChannels, Comparison: ComparisonEquals, Values: []string{"1", "2"}, Required: true},
-				false, "audio channels not supported"),
-			// withProbe sets no audio profile, so Equals("LC") fails
-			Entry("rejects when a required audioProfile limitation fails",
-				model.MediaFile{ID: "1", Suffix: "m4a", Codec: "AAC", BitRate: 256, Channels: 2, SampleRate: 44100},
-				Limitation{Name: LimitationAudioProfile, Comparison: ComparisonEquals, Values: []string{"LC"}, Required: true},
-				false, "audio profile not supported"),
-			Entry("rejects when the samplerate limitation fails",
-				model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 2, SampleRate: 96000, BitDepth: new(24)},
-				Limitation{Name: LimitationAudioSamplerate, Comparison: ComparisonLessThanEqual, Values: []string{"48000"}, Required: true},
-				false, "audio samplerate not supported"),
-		)
+				},
+				Entry("when a required limitation fails",
+					model.MediaFile{ID: "1", Suffix: "mp3", Codec: "MP3", BitRate: 512, Channels: 2, SampleRate: 44100},
+					Limitation{Name: LimitationAudioBitrate, Comparison: ComparisonLessThanEqual, Values: []string{"320"}, Required: true},
+					"audio bitrate not supported"),
+				Entry("when Equals doesn't match any value",
+					model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 6, SampleRate: 44100},
+					Limitation{Name: LimitationAudioChannels, Comparison: ComparisonEquals, Values: []string{"1", "2"}, Required: true},
+					"audio channels not supported"),
+				// withProbe sets no audio profile, so Equals("LC") fails
+				Entry("when a required audioProfile limitation fails",
+					model.MediaFile{ID: "1", Suffix: "m4a", Codec: "AAC", BitRate: 256, Channels: 2, SampleRate: 44100},
+					Limitation{Name: LimitationAudioProfile, Comparison: ComparisonEquals, Values: []string{"LC"}, Required: true},
+					"audio profile not supported"),
+				Entry("when the samplerate limitation fails",
+					model.MediaFile{ID: "1", Suffix: "flac", Codec: "FLAC", BitRate: 1000, Channels: 2, SampleRate: 96000, BitDepth: new(24)},
+					Limitation{Name: LimitationAudioSamplerate, Comparison: ComparisonLessThanEqual, Values: []string{"48000"}, Required: true},
+					"audio samplerate not supported"),
+			)
+		})
+
 		Context("Codec limitations on transcoded output", func() {
 			DescribeTable("applies a limitation the encoder alone would not",
 				func(target string, lim Limitation, field func(*Details) int, expected int) {

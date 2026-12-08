@@ -649,9 +649,7 @@ var _ = Describe("Playlists - Import", func() {
 		It("upgrades non-synced playlist to synced on re-import with sync=true", func() {
 			tmpDir := GinkgoT().TempDir()
 			useLibraryWithRoot(tmpDir)
-
-			plsFile := filepath.Join(tmpDir, "test.m3u")
-			Expect(os.WriteFile(plsFile, []byte("test.mp3\n"), 0600)).To(Succeed())
+			plsFile := writeM3U(tmpDir, "test.mp3\n")
 
 			existingPls := &model.Playlist{
 				ID: "existing-id", Name: "Existing", Path: plsFile,

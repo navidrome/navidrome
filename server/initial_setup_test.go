@@ -115,7 +115,7 @@ var _ = Describe("initialSetup with a real database", func() {
 
 	It("does not need the write lock when setup already ran and the music folder is unchanged", func() {
 		Expect(initialSetup(ctx, ds)).To(Succeed())
-		const lockHeld = 800 * time.Millisecond
+		const lockHeld = 1500 * time.Millisecond
 		holdWriteLock(lockHeld)
 
 		start := time.Now()

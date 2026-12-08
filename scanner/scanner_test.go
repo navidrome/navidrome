@@ -976,26 +976,33 @@ var _ = Describe("Scanner", func() {
 			Expect(aa[0].SortArtistName).To(Equal("Beatles, The"))
 		})
 
-		DescribeTable("When PurgeMissing is configured",
-			func(mode string, fullRescan bool, purged bool) {
-				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = mode })
+		Context("When PurgeMissing is 'full'", func() {
+			const removed = "The Beatles/Revolver/02 - Eleanor Rigby.mp3"
+
+			removeAndRescan := func(fullRescan bool) {
+				GinkgoHelper()
+				conf.Update(func(c *conf.Options) { c.Scanner.PurgeMissing = consts.PurgeMissingFull })
 				Expect(runScanner(ctx, true)).To(Succeed())
-
-				fsys.Remove("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+				fsys.Remove(removed)
 				Expect(runScanner(ctx, fullRescan)).To(Succeed())
+			}
 
-				mf, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
-				if purged {
-					Expect(err).To(MatchError(model.ErrNotFound))
-					Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"missing": true}})).To(BeZero())
-				} else {
-					Expect(err).ToNot(HaveOccurred())
-					Expect(mf.Missing).To(BeTrue())
-				}
-			},
-			Entry("'full' does not purge missing files on incremental scans", consts.PurgeMissingFull, false, false),
-			Entry("'full' purges missing files on full scans", consts.PurgeMissingFull, true, true),
-		)
+			It("does not purge missing files on incremental scans", func() {
+				removeAndRescan(false)
+
+				mf, err := findByPath(removed)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(mf.Missing).To(BeTrue())
+			})
+
+			It("purges missing files on full scans", func() {
+				removeAndRescan(true)
+
+				_, err := findByPath(removed)
+				Expect(err).To(MatchError(model.ErrNotFound))
+				Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"missing": true}})).To(BeZero())
+			})
+		})
 	})
 
 	Describe("Interrupted scan resumption", func() {
