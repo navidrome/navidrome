@@ -1,6 +1,8 @@
 package e2e
 
 import (
+	"net/http"
+
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +24,15 @@ var _ = Describe("Lyrics", func() {
 			}
 			Expect(found).To(BeTrue())
 		})
+
+		It("does not advertise a Lyric stream for a track without lyrics", func() {
+			id := songID("So What")
+			var info dto.PlaybackInfoResponse
+			parseInto(get("/Items/"+enc(id)+"/PlaybackInfo"), &info)
+			for _, s := range info.MediaSources[0].MediaStreams {
+				Expect(s.Type).ToNot(Equal("Lyric"))
+			}
+		})
 	})
 
 	Describe("GET /Audio/{id}/Lyrics", func() {
@@ -34,6 +45,15 @@ var _ = Describe("Lyrics", func() {
 			Expect(lyrics.Lyrics[0].Start).ToNot(BeNil())
 			Expect(*lyrics.Lyrics[0].Start).To(Equal(int64(10000000)))
 			Expect(lyrics.Metadata.IsSynced).To(BeTrue())
+		})
+
+		It("returns 404 for a track without lyrics", func() {
+			id := songID("So What")
+			Expect(get("/Audio/" + enc(id) + "/Lyrics").Code).To(Equal(http.StatusNotFound))
+		})
+
+		It("returns 404 for a fabricated id", func() {
+			Expect(get("/Audio/" + enc(testID("nope")) + "/Lyrics").Code).To(Equal(http.StatusNotFound))
 		})
 	})
 

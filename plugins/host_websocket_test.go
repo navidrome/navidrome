@@ -106,6 +106,15 @@ var _ = Describe("WebSocketService", Ordered, func() {
 			Expect(allowed).To(BeFalse())
 		})
 
+		It("should allow exact host matches", func() {
+			// test-websocket manifest allows echo.websocket.org
+			allowed := testService.isHostAllowed("echo.websocket.org")
+			Expect(allowed).To(BeTrue())
+
+			allowed = testService.isHostAllowed("other.org")
+			Expect(allowed).To(BeFalse())
+		})
+
 		DescribeTable("should match against the host with its port stripped",
 			func(allowed []string, host string, expected bool) {
 				svc := &webSocketServiceImpl{requiredHosts: allowed}

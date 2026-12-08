@@ -317,7 +317,22 @@ var _ = Describe("LibraryService Integration", Ordered, func() {
 			Expect(err.Error()).To(ContainSubstring("library not found"))
 		})
 
-		// wazero's WASI filesystem mounting can race; retry on failure
+		// Note: This test is slightly flaky due to a potential race condition in wazero's
+		// WASI filesystem mounting. The test passes ~85% of the time. Using FlakeAttempts
+		// to automatically retry on failure.
+		It("should read file from mounted library directory", FlakeAttempts(5), func() {
+			ctx := GinkgoT().Context()
+
+			output, err := callTestLibrary(ctx, testLibraryInput{
+				Operation:  "read_file",
+				MountPoint: "/libraries/1",
+				FilePath:   "test-track.txt",
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(output.FileContent).To(Equal("test audio file content"))
+		})
+
+		// Note: Uses FlakeAttempts for the same reason as the read_file test above
 		It("should list files in mounted library directory", FlakeAttempts(5), func() {
 			ctx := GinkgoT().Context()
 

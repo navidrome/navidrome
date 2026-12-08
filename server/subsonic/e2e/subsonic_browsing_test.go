@@ -133,6 +133,22 @@ var _ = Describe("Browsing Endpoints", func() {
 			Expect(resp.Status).To(Equal(responses.StatusFailed))
 			Expect(resp.Error).ToNot(BeNil())
 		})
+
+		It("returns artist with a single album", func() {
+			artists, err := ds.Artist().GetAll(ctx, model.QueryOptions{
+				Filters: sqlb.Eq{"name": "Led Zeppelin"},
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(artists).ToNot(BeEmpty())
+			ledZepID := artists[0].ID
+
+			resp := doReq("getArtist", "id", ledZepID)
+
+			Expect(resp.ArtistWithAlbumsID3).ToNot(BeNil())
+			Expect(resp.ArtistWithAlbumsID3.Name).To(Equal("Led Zeppelin"))
+			Expect(resp.ArtistWithAlbumsID3.Album).To(HaveLen(1))
+			Expect(resp.ArtistWithAlbumsID3.Album[0].Name).To(Equal("IV"))
+		})
 	})
 
 	Describe("getAlbum", func() {
@@ -204,6 +220,22 @@ var _ = Describe("Browsing Endpoints", func() {
 
 			Expect(resp.Status).To(Equal(responses.StatusFailed))
 			Expect(resp.Error).ToNot(BeNil())
+		})
+
+		It("returns correct metadata for a jazz track", func() {
+			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
+				Filters: sqlb.Eq{"title": "So What"},
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(songs).ToNot(BeEmpty())
+			songID := songs[0].ID
+
+			resp := doReq("getSong", "id", songID)
+
+			Expect(resp.Song).ToNot(BeNil())
+			Expect(resp.Song.Title).To(Equal("So What"))
+			Expect(resp.Song.Album).To(Equal("Kind of Blue"))
+			Expect(resp.Song.Artist).To(Equal("Miles Davis"))
 		})
 	})
 
@@ -284,6 +316,13 @@ var _ = Describe("Browsing Endpoints", func() {
 			// noopProvider returns empty list, so Songs may be empty
 		})
 
+		It("returns an empty list for an unknown artist", func() {
+			resp := doReq("getTopSongs", "artist", "Unknown Artist")
+
+			Expect(resp.TopSongs).ToNot(BeNil())
+			Expect(resp.TopSongs.Song).To(BeEmpty())
+		})
+
 		It("returns an error if no arguments are specified", func() {
 			resp := doReq("getTopSongs")
 			Expect(resp.Status).To(Equal(responses.StatusFailed))
@@ -293,6 +332,14 @@ var _ = Describe("Browsing Endpoints", func() {
 		It("returns a response only by id", func() {
 			beatlesID := getBeatlesId()
 			resp := doReq("getTopSongs", "id", beatlesID)
+
+			Expect(resp.Status).To(Equal(responses.StatusOK))
+			Expect(resp.TopSongs).ToNot(BeNil())
+		})
+
+		It("returns a response when both id and name are included", func() {
+			beatlesID := getBeatlesId()
+			resp := doReq("getTopSongs", "id", beatlesID, "artist", "The Beatles")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.TopSongs).ToNot(BeNil())

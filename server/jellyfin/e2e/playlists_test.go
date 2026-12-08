@@ -39,8 +39,29 @@ var _ = Describe("Playlists", func() {
 			Expect(info.ItemIds).To(BeEmpty())
 		})
 
+		It("creates a playlist from song ids", func() {
+			plID := createPlaylist("Songs", []string{enc(songID("Come Together")), enc(songID("So What"))})
+			Expect(playlistItems(plID).TotalRecordCount).To(Equal(2))
+		})
+
+		It("expands an album id into its tracks", func() {
+			plID := createPlaylist("From Album", []string{enc(albumID("Abbey Road"))})
+			q := playlistItems(plID)
+			Expect(q.TotalRecordCount).To(Equal(2))
+			Expect(names(q.Items)).To(ConsistOf("Come Together", "Something"))
+		})
+
+		It("expands an artist id into its tracks", func() {
+			plID := createPlaylist("From Artist", []string{enc(artistID("The Beatles"))})
+			Expect(playlistItems(plID).TotalRecordCount).To(Equal(3)) // Abbey Road (2) + Help! (1)
+		})
+
 		It("creates a public playlist when the client sends IsPublic true", func() {
 			Expect(openAccess(createWith(`{"Name":"Public","Ids":[],"IsPublic":true}`))).To(BeTrue())
+		})
+
+		It("creates a private playlist when the client sends IsPublic false", func() {
+			Expect(openAccess(createWith(`{"Name":"Private","Ids":[],"IsPublic":false}`))).To(BeFalse())
 		})
 
 		// dto.DecodeIDs is all-or-nothing: a malformed entry must 404 the whole request, not get
@@ -58,7 +79,23 @@ var _ = Describe("Playlists", func() {
 		})
 	})
 
+	Describe("items", func() {
+		It("tags each entry with a PlaylistItemId", func() {
+			plID := createPlaylist("Tagged", []string{enc(songID("Help!"))})
+			q := playlistItems(plID)
+			Expect(q.Items).To(HaveLen(1))
+			Expect(q.Items[0].Type).To(Equal("Audio"))
+			Expect(q.Items[0].PlaylistItemId).ToNot(BeEmpty())
+		})
+	})
+
 	Describe("add and remove", func() {
+		It("adds a song by id", func() {
+			plID := createPlaylist("Add", nil)
+			Expect(post("/Playlists/"+enc(plID)+"/Items?ids="+enc(songID("So What")), "").Code).To(Equal(http.StatusNoContent))
+			Expect(playlistItems(plID).TotalRecordCount).To(Equal(1))
+		})
+
 		It("adds an album (expanding to its tracks)", func() {
 			plID := createPlaylist("AddAlbum", []string{enc(songID("So What"))})
 			post("/Playlists/"+enc(plID)+"/Items?ids="+enc(albumID("Abbey Road")), "")
@@ -110,6 +147,13 @@ var _ = Describe("Playlists", func() {
 				addAt("1", albumID("Abbey Road"))
 				Expect(order(plID)).To(Equal(append(append([]string{"Come Together"}, albumOrder...), "Something")))
 			})
+		})
+
+		It("removes an entry by its PlaylistItemId", func() {
+			plID := createPlaylist("Remove", []string{enc(songID("Come Together")), enc(songID("Something"))})
+			entryID := playlistItems(plID).Items[0].PlaylistItemId
+			Expect(del("/Playlists/" + enc(plID) + "/Items?entryIds=" + entryID).Code).To(Equal(http.StatusNoContent))
+			Expect(playlistItems(plID).TotalRecordCount).To(Equal(1))
 		})
 
 		It("removes multiple entries sent as repeated entryIds params", func() {
@@ -174,6 +218,15 @@ var _ = Describe("Playlists", func() {
 	})
 
 	Describe("users", func() {
+		It("reports the current user as an editor", func() {
+			plID := createPlaylist("Perms", nil)
+			var perms []dto.PlaylistUserPermissions
+			parseInto(get("/Playlists/"+enc(plID)+"/Users"), &perms)
+			Expect(perms).To(HaveLen(1))
+			Expect(perms[0].UserId).To(Equal(enc(testID("admin-1"))))
+			Expect(perms[0].CanEdit).To(BeTrue())
+		})
+
 		DescribeTable("reports CanEdit as the write path enforces it on a public playlist",
 			func(owner, caller *model.User, canEdit bool, writeStatus int) {
 				plID := createPlaylistBodyAs(*owner, `{"Name":"Shared","IsPublic":true}`)
@@ -260,6 +313,22 @@ var _ = Describe("Playlists", func() {
 			Expect(names(q.Items)).To(ConsistOf("Come Together", "So What"))
 			Expect(q.Items[0].Type).To(Equal("Audio"))
 		})
+
+		It("pages the playlist's tracks", func() {
+			plID := createPlaylist("Browse Paged", []string{enc(songID("Come Together")), enc(songID("So What"))})
+			q := queryResult(get("/Items?parentId=" + enc(plID) + "&startIndex=1&limit=1"))
+			Expect(q.Items).To(HaveLen(1))
+			Expect(q.TotalRecordCount).To(Equal(2))
+		})
+
+		// Jellify opens a playlist with ParentId=<playlist>&IncludeItemTypes=Audio&Recursive=false.
+		// The playlist id must resolve to its tracks, not be treated as an album id (which returns none).
+		It("lists the playlist's tracks even when IncludeItemTypes=Audio is set", func() {
+			plID := createPlaylist("Typed Browse", []string{enc(songID("Come Together")), enc(songID("So What"))})
+			q := queryResult(get("/Items?parentId=" + enc(plID) + "&includeItemTypes=Audio&recursive=false"))
+			Expect(q.TotalRecordCount).To(Equal(2))
+			Expect(names(q.Items)).To(ConsistOf("Come Together", "So What"))
+		})
 	})
 
 	Describe("cover art", func() {
@@ -311,6 +380,11 @@ var _ = Describe("Playlists", func() {
 			Expect(pls.UploadedImage).ToNot(BeEmpty())
 		})
 
+		It("rejects cover upload for a non-playlist item", func() {
+			Expect(upload(adminUser, "/Items/"+enc(albumID("IV"))+"/Images/Primary", "image/jpeg", jpeg).Code).
+				To(Equal(http.StatusNotImplemented))
+		})
+
 		// An upload must clear the resolved artwork state, or clients keep serving the stale cover
 		// from their tag-keyed cache until the next scan.
 		It("clears the resolved image tag after a cover upload", func() {
@@ -352,6 +426,13 @@ var _ = Describe("Playlists", func() {
 			Expect(queryResult(getAs(regularUser, "/Items?IncludeItemTypes=Playlist&Recursive=true")).TotalRecordCount).To(Equal(1))
 		})
 
+		It("renames a playlist", func() {
+			plID := createPlaylist("Old Name", nil)
+			Expect(post("/Playlists/"+enc(plID), `{"Name":"New Name"}`).Code).To(Equal(http.StatusNoContent))
+			pls, _ := ds.Playlist().Get(ctx, plID)
+			Expect(pls.Name).To(Equal("New Name"))
+		})
+
 		It("replaces the track list when Ids are provided", func() {
 			plID := createPlaylist("Reorder", []string{enc(songID("Come Together")), enc(songID("Something"))})
 			// Replace with a single different track.
@@ -367,12 +448,10 @@ var _ = Describe("Playlists", func() {
 			Expect(playlistItems(plID).TotalRecordCount).To(Equal(0))
 		})
 
-		It("renames a playlist, leaving the track list intact when Ids is omitted", func() {
+		It("leaves the track list intact when Ids is omitted (metadata-only update)", func() {
 			plID := createPlaylist("Keep Tracks", []string{enc(songID("Come Together")), enc(songID("Something"))})
 			Expect(post("/Playlists/"+enc(plID), `{"Name":"Renamed"}`).Code).To(Equal(http.StatusNoContent))
 			Expect(playlistItems(plID).TotalRecordCount).To(Equal(2))
-			pls, _ := ds.Playlist().Get(ctx, plID)
-			Expect(pls.Name).To(Equal("Renamed"))
 		})
 
 		It("applies Name and IsPublic sent together with a track replacement", func() {

@@ -167,6 +167,17 @@ var _ = Describe("SubsonicAPI Host Function", Ordered, func() {
 			Expect(query.Get("c")).To(Equal("test-subsonicapi-plugin"))
 			Expect(query.Get("v")).To(Equal("1.16.1"))
 		})
+
+		It("returns error when username is missing", func() {
+			instance, err := plugin.instance(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			defer instance.Close(ctx)
+
+			exit, _, err := instance.CallWithContext(ctx, "call_subsonic_api_raw", []byte("/getCoverArt"))
+			Expect(err).To(HaveOccurred())
+			Expect(exit).To(Equal(uint32(1)))
+			Expect(err.Error()).To(ContainSubstring("missing required parameter"))
+		})
 	})
 })
 

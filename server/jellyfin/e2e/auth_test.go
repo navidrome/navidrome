@@ -39,6 +39,17 @@ var _ = Describe("Authentication", func() {
 			Expect(pw.Code).To(Equal(http.StatusOK))
 		})
 
+		It("marks a non-admin user's policy as non-administrator", func() {
+			w := authenticate("regular", "password")
+			var res dto.AuthenticationResult
+			parseInto(w, &res)
+			Expect(res.User.Policy.IsAdministrator).To(BeFalse())
+		})
+
+		It("rejects a wrong password", func() {
+			Expect(authenticate("admin", "wrong").Code).To(Equal(http.StatusUnauthorized))
+		})
+
 		It("rejects an empty password", func() {
 			Expect(authenticate("admin", "").Code).To(Equal(http.StatusUnauthorized))
 		})
@@ -130,6 +141,14 @@ var _ = Describe("Authentication", func() {
 	Describe("auth enforcement", func() {
 		It("rejects a protected request with no token", func() {
 			Expect(rawReq("GET", "/Users/Me", "").Code).To(Equal(http.StatusUnauthorized))
+		})
+
+		It("rejects a protected request with a bogus token", func() {
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "/Users/Me", nil)
+			r.Header.Set("X-Emby-Token", "not-a-valid-jwt")
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			Expect(w.Code).To(Equal(http.StatusUnauthorized))
 		})
 	})
 })

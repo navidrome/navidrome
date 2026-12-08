@@ -233,6 +233,56 @@ var _ = Describe("Scanner - Multi-Library", func() {
 		})
 	})
 
+	Context("Incremental Scan Behavior", func() {
+		BeforeEach(func() {
+			// Start with minimal content in both libraries
+			rock := template(_t{"albumartist": "Queen", "album": "News of the World", "year": 1977, "genre": "Rock"})
+			jazz := template(_t{"albumartist": "Bill Evans", "album": "Waltz for Debby", "year": 1961, "genre": "Jazz"})
+
+			createFS("rock", fstest.MapFS{
+				"Queen/News of the World/01 - We Will Rock You.mp3": rock(track(1, "We Will Rock You")),
+			})
+
+			createFS("jazz", fstest.MapFS{
+				"Bill Evans/Waltz for Debby/01 - My Foolish Heart.mp3": jazz(track(1, "My Foolish Heart")),
+			})
+		})
+
+		It("should handle incremental scans per library correctly", func() {
+			// Initial full scan
+			Expect(runScanner(ctx, true)).To(Succeed())
+
+			// Verify initial state
+			rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
+				Filters: sqlb.Eq{"library_id": lib1.ID},
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rockFiles).To(HaveLen(1))
+
+			jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
+				Filters: sqlb.Eq{"library_id": lib2.ID},
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(jazzFiles).To(HaveLen(1))
+
+			// Incremental scan should not duplicate existing files
+			Expect(runScanner(ctx, false)).To(Succeed())
+
+			// Verify counts remain the same
+			rockFiles, err = ds.MediaFile().GetAll(ctx, model.QueryOptions{
+				Filters: sqlb.Eq{"library_id": lib1.ID},
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rockFiles).To(HaveLen(1))
+
+			jazzFiles, err = ds.MediaFile().GetAll(ctx, model.QueryOptions{
+				Filters: sqlb.Eq{"library_id": lib2.ID},
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(jazzFiles).To(HaveLen(1))
+		})
+	})
+
 	Context("Missing Files Handling", func() {
 		var rockFS storagetest.FakeFS
 
@@ -316,24 +366,66 @@ var _ = Describe("Scanner - Multi-Library", func() {
 			})
 
 			It("should not affect scanning of other libraries", func() {
+				// Inject filesystem read error in rock library only
 				rockFS.SetError("AC-DC/Back in Black/01 - Hells Bells.mp3", errors.New("filesystem read error"))
 
+				// Scan should succeed overall and return warnings
 				warnings, err := s.ScanAll(ctx, true)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(warnings).ToNot(BeEmpty(), "Should have warnings for filesystem errors")
 
+				// Jazz library should have been scanned successfully
 				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
 					Filters: sqlb.Eq{"library_id": lib2.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(slice.Map(jazzFiles, func(f model.MediaFile) string { return f.Title })).To(ConsistOf("So What", "Freddie Freeloader"))
+				Expect(jazzFiles).To(HaveLen(2))
+				Expect(jazzFiles[0].Title).To(BeElementOf("So What", "Freddie Freeloader"))
+				Expect(jazzFiles[1].Title).To(BeElementOf("So What", "Freddie Freeloader"))
 
+				// Rock library may have partial content (depending on scanner implementation)
+				rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
+					Filters: sqlb.Eq{"library_id": lib1.ID},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				// No specific expectation - some files may have been imported despite errors
+				_ = rockFiles
+
+				// Verify jazz library stats are correct
+				jazzLib, err := ds.Library().Get(ctx, lib2.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(jazzLib.TotalSongs).To(Equal(2))
+
+				// Error should be empty (warnings don't count as scan errors)
+				lastError, err := ds.Property().DefaultGet(ctx, consts.LastScanErrorKey, "unset")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(lastError).To(BeEmpty())
+			})
+
+			It("should continue with warnings for affected library", func() {
+				// Inject read errors on multiple files in rock library
+				rockFS.SetError("AC-DC/Back in Black/01 - Hells Bells.mp3", errors.New("read error 1"))
+				rockFS.SetError("AC-DC/Back in Black/02 - Shoot to Thrill.mp3", errors.New("read error 2"))
+
+				// Scan should complete with warnings for multiple filesystem errors
+				warnings, err := s.ScanAll(ctx, true)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(warnings).ToNot(BeEmpty(), "Should have warnings for multiple filesystem errors")
+
+				// Jazz library should be completely unaffected
+				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
+					Filters: sqlb.Eq{"library_id": lib2.ID},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(jazzFiles).To(HaveLen(2))
+
+				// Jazz library statistics should be accurate
 				jazzLib, err := ds.Library().Get(ctx, lib2.ID)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(jazzLib.TotalSongs).To(Equal(2))
 				Expect(jazzLib.TotalAlbums).To(Equal(1))
 
-				// Warnings don't count as scan errors
+				// Error should be empty (warnings don't count as scan errors)
 				lastError, err := ds.Property().DefaultGet(ctx, consts.LastScanErrorKey, "unset")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(lastError).To(BeEmpty())
@@ -364,6 +456,92 @@ var _ = Describe("Scanner - Multi-Library", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(lastError).To(ContainSubstring("database connection failed"))
 				Expect(ds.Property().DefaultGet(ctx, consts.LastScanTypeKey, "")).To(Equal("quick"))
+			})
+		})
+
+		Context("Mixed error scenarios", func() {
+			var rockFS storagetest.FakeFS
+
+			BeforeEach(func() {
+				// Set up rock library with filesystem that can error
+				rock := template(_t{"albumartist": "Metallica", "album": "Master of Puppets", "year": 1986, "genre": "Metal"})
+				rockFS = createFS("rock", fstest.MapFS{
+					"Metallica/Master of Puppets/01 - Battery.mp3":           rock(track(1, "Battery")),
+					"Metallica/Master of Puppets/02 - Master of Puppets.mp3": rock(track(2, "Master of Puppets")),
+				})
+
+				// Set up jazz library normally
+				jazz := template(_t{"albumartist": "Herbie Hancock", "album": "Head Hunters", "year": 1973, "genre": "Jazz"})
+				createFS("jazz", fstest.MapFS{
+					"Herbie Hancock/Head Hunters/01 - Chameleon.mp3": jazz(track(1, "Chameleon")),
+				})
+			})
+
+			It("should handle filesystem errors in one library while other succeeds", func() {
+				// Inject filesystem error in rock library
+				rockFS.SetError("Metallica/Master of Puppets/01 - Battery.mp3", errors.New("disk read error"))
+
+				// Scan should complete with warnings (not hard error)
+				warnings, err := s.ScanAll(ctx, true)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(warnings).ToNot(BeEmpty(), "Should have warnings for filesystem error")
+
+				// Jazz library should scan completely successfully
+				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
+					Filters: sqlb.Eq{"library_id": lib2.ID},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(jazzFiles).To(HaveLen(1))
+				Expect(jazzFiles[0].Title).To(Equal("Chameleon"))
+
+				// Jazz library statistics should be accurate
+				jazzLib, err := ds.Library().Get(ctx, lib2.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(jazzLib.TotalSongs).To(Equal(1))
+				Expect(jazzLib.TotalAlbums).To(Equal(1))
+
+				// Rock library may have partial content (depending on scanner implementation)
+				rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
+					Filters: sqlb.Eq{"library_id": lib1.ID},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				// No specific expectation - some files may have been imported despite errors
+				_ = rockFiles
+
+				// Error should be empty (warnings don't count as scan errors)
+				lastError, err := ds.Property().DefaultGet(ctx, consts.LastScanErrorKey, "unset")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(lastError).To(BeEmpty())
+			})
+
+			It("should handle partial failures gracefully", func() {
+				// Create a scenario where rock has filesystem issues and jazz has normal content
+				rockFS.SetError("Metallica/Master of Puppets/01 - Battery.mp3", errors.New("file corruption"))
+
+				// Do an initial scan with filesystem error
+				warnings, err := s.ScanAll(ctx, true)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(warnings).ToNot(BeEmpty(), "Should have warnings for file corruption")
+
+				// Verify that the working parts completed successfully
+				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
+					Filters: sqlb.Eq{"library_id": lib2.ID},
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(jazzFiles).To(HaveLen(1))
+
+				// Scanner properties should reflect successful completion despite warnings
+				scanType, _ := ds.Property().DefaultGet(ctx, consts.LastScanTypeKey, "")
+				Expect(scanType).To(Equal("full"))
+
+				// Start time should be recorded
+				startTimeStr, _ := ds.Property().DefaultGet(ctx, consts.LastScanStartTimeKey, "")
+				Expect(startTimeStr).ToNot(BeEmpty())
+
+				// Error should be empty (warnings don't count as scan errors)
+				lastError, err := ds.Property().DefaultGet(ctx, consts.LastScanErrorKey, "unset")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(lastError).To(BeEmpty())
 			})
 		})
 

@@ -194,6 +194,15 @@ var _ = Describe("ConfigService Integration", Ordered, func() {
 			Expect(output.Exists).To(BeTrue())
 		})
 
+		It("should return not exists for non-integer value", func() {
+			output, err := callTestConfig(GinkgoT().Context(), testConfigInput{
+				Operation: "get_int",
+				Key:       "api_key",
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(output.Exists).To(BeFalse())
+		})
+
 		It("should list all config keys with empty prefix", func() {
 			output, err := callTestConfig(GinkgoT().Context(), testConfigInput{
 				Operation: "list",
@@ -201,6 +210,15 @@ var _ = Describe("ConfigService Integration", Ordered, func() {
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(output.Keys).To(ConsistOf("api_key", "max_retries", "timeout"))
+		})
+
+		It("should list config keys with prefix filter", func() {
+			output, err := callTestConfig(GinkgoT().Context(), testConfigInput{
+				Operation: "list",
+				Prefix:    "max",
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(output.Keys).To(ConsistOf("max_retries"))
 		})
 	})
 })
@@ -214,6 +232,16 @@ var _ = Describe("Complex Config Values Integration", Ordered, func() {
 	})
 
 	Describe("Config Serialization", func() {
+		It("should make simple string config values accessible to plugin", func() {
+			output, err := callTestConfig(GinkgoT().Context(), testConfigInput{
+				Operation: "get",
+				Key:       "api_key",
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(output.Exists).To(BeTrue())
+			Expect(output.StringVal).To(Equal("secret123"))
+		})
+
 		It("should serialize array config values as JSON strings", func() {
 			output, err := callTestConfig(GinkgoT().Context(), testConfigInput{
 				Operation: "get",
@@ -243,6 +271,15 @@ var _ = Describe("Complex Config Values Integration", Ordered, func() {
 			Expect(json.Unmarshal([]byte(output.StringVal), &settings)).To(Succeed())
 			Expect(settings).To(HaveKeyWithValue("enabled", true))
 			Expect(settings).To(HaveKeyWithValue("count", float64(5)))
+		})
+
+		It("should list all config keys including complex values", func() {
+			output, err := callTestConfig(GinkgoT().Context(), testConfigInput{
+				Operation: "list",
+				Prefix:    "",
+			})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(output.Keys).To(ConsistOf("api_key", "users", "settings"))
 		})
 	})
 })

@@ -42,6 +42,13 @@ var _ = Describe("Media Retrieval Endpoints", Ordered, func() {
 			Expect(streamerSpy.LastRequest.Format).To(Equal("raw"))
 		})
 
+		It("streams raw when format=raw", func() {
+			w := doRawReq("stream", "id", trackID, "format", "raw")
+
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(streamerSpy.LastRequest.Format).To(Equal("raw"))
+		})
+
 		It("transcodes to different format with bitrate", func() {
 			w := doRawReq("stream", "id", trackID, "format", "opus", "maxBitRate", "128")
 
@@ -202,6 +209,14 @@ var _ = Describe("Media Retrieval Endpoints", Ordered, func() {
 				Expect(w.Code).To(Equal(http.StatusOK))
 				Expect(streamerSpy.LastRequest.Format).To(Equal("opus"))
 			})
+		})
+	})
+
+	Describe("GetCoverArt", func() {
+		It("handles request without error", func() {
+			w := doRawReq("getCoverArt")
+
+			Expect(w.Code).To(Equal(http.StatusOK))
 		})
 	})
 

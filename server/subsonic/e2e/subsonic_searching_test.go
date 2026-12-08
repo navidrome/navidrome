@@ -98,6 +98,16 @@ var _ = Describe("Search Endpoints", func() {
 	})
 
 	Describe("Search3", func() {
+		It("returns results in ID3 format", func() {
+			resp := doReq("search3", "query", "Beatles")
+
+			Expect(resp.Status).To(Equal(responses.StatusOK))
+			Expect(resp.SearchResult3).ToNot(BeNil())
+			Expect(resp.SearchResult3.Artist).ToNot(BeEmpty())
+			Expect(resp.SearchResult3.Artist[0].Name).ToNot(BeEmpty())
+			Expect(resp.SearchResult3.Artist[0].Id).ToNot(BeEmpty())
+		})
+
 		It("returns all results when query is empty (OpenSubsonic)", func() {
 			resp := doReq("search3", "query", "")
 
@@ -106,6 +116,36 @@ var _ = Describe("Search Endpoints", func() {
 			Expect(resp.SearchResult3.Artist).To(HaveLen(7))
 			Expect(resp.SearchResult3.Album).To(HaveLen(8))
 			Expect(resp.SearchResult3.Song).To(HaveLen(20))
+		})
+
+		It("finds across all entity types simultaneously", func() {
+			// "Beatles" should match artist, albums, and songs by The Beatles
+			resp := doReq("search3", "query", "Beatles")
+
+			Expect(resp.SearchResult3).ToNot(BeNil())
+
+			// Should find at least the artist "The Beatles"
+			artistFound := false
+			for _, a := range resp.SearchResult3.Artist {
+				if a.Name == "The Beatles" {
+					artistFound = true
+					break
+				}
+			}
+			Expect(artistFound).To(BeTrue(), "expected to find artist 'The Beatles'")
+
+			// Should find albums by The Beatles (albums contain "Beatles" in artist field)
+			// Albums are returned as AlbumID3 type
+			for _, a := range resp.SearchResult3.Album {
+				Expect(a.Id).ToNot(BeEmpty())
+				Expect(a.Name).ToNot(BeEmpty())
+			}
+
+			// Songs are returned as Child type
+			for _, s := range resp.SearchResult3.Song {
+				Expect(s.Id).ToNot(BeEmpty())
+				Expect(s.Title).ToNot(BeEmpty())
+			}
 		})
 
 		Describe("MBID search", func() {

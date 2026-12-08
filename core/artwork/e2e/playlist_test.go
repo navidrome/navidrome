@@ -7,6 +7,7 @@ import (
 	"testing/fstest"
 
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -26,6 +27,39 @@ import (
 var _ = Describe("Playlist artwork resolution", func() {
 	BeforeEach(func() {
 		setupResolutionHarness()
+	})
+
+	When("a playlist has an uploaded image", func() {
+		// <DataFolder>/
+		// └── artwork/
+		//     └── playlist/
+		//         └── pl-1_upload.jpg   ← matched by UploadedImagePath() (highest priority)
+		It("returns the uploaded image bytes", func() {
+			writeUploadedImage(consts.EntityPlaylist, "pl-1_upload.jpg", pngBytes("playlist-upload"))
+			pl := putPlaylist(model.Playlist{ID: "pl-1", Name: "Test", UploadedImage: "pl-1_upload.jpg"})
+
+			ia := acquire(model.KindPlaylistArtwork, pl.ID)
+			Expect(ia.Source).To(Equal("upload"))
+			Expect(serveBytes(pl.CoverArtID())).To(Equal(pngBytes("playlist-upload")))
+		})
+	})
+
+	When("a playlist has no uploaded image but a sidecar image beside its .m3u file", func() {
+		// <tempdir>/
+		// ├── MyList.m3u
+		// └── MyList.jpg               ← matched by sidecar (same basename, case-insensitive)
+		It("returns the sidecar image", func() {
+			dir := GinkgoT().TempDir()
+			m3uPath := filepath.Join(dir, "MyList.m3u")
+			Expect(os.WriteFile(m3uPath, []byte("#EXTM3U\n"), 0o600)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(dir, "MyList.jpg"), pngBytes("sidecar"), 0o600)).To(Succeed())
+
+			pl := putPlaylist(model.Playlist{ID: "pl-2", Name: "MyList", Path: m3uPath})
+
+			ia := acquire(model.KindPlaylistArtwork, pl.ID)
+			Expect(ia.Source).To(Equal("folder"))
+			Expect(serveBytes(pl.CoverArtID())).To(Equal(pngBytes("sidecar")))
+		})
 	})
 
 	When("a playlist's sidecar uses a different extension case", func() {
@@ -73,6 +107,17 @@ var _ = Describe("Playlist artwork resolution", func() {
 			Expect(err).ToNot(HaveOccurred())
 			defer img.Close()
 			Expect(img.Placeholder).To(BeTrue())
+		})
+	})
+
+	When("a playlist has no images and no tracks", func() {
+		// (no uploaded/sidecar/external image and no album art to sample)
+		It("settles absent", func() {
+			pl := putPlaylist(model.Playlist{ID: "pl-6", Name: "Empty"})
+
+			ia := acquire(model.KindPlaylistArtwork, pl.ID)
+			Expect(ia.Hash).To(BeEmpty())
+			Expect(serveErr(pl.CoverArtID())).To(MatchError(artwork.ErrUnavailable))
 		})
 	})
 

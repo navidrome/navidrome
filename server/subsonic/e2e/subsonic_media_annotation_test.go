@@ -90,13 +90,18 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 	})
 
 	Describe("SetRating", Ordered, func() {
-		var songID string
+		var songID, albumID string
 
 		BeforeAll(func() {
 			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
 			songID = songs[0].ID
+
+			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "name"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(albums).ToNot(BeEmpty())
+			albumID = albums[0].ID
 		})
 
 		It("rated song has correct userRating in getSong", func() {
@@ -107,6 +112,12 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.Song).ToNot(BeNil())
 			Expect(resp.Song.UserRating).To(Equal(int32(4)))
+		})
+
+		It("sets rating on an album", func() {
+			resp := doReq("setRating", "id", albumID, "rating", "3")
+
+			Expect(resp.Status).To(Equal(responses.StatusOK))
 		})
 
 		It("returns error for missing parameters", func() {
@@ -159,6 +170,21 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
 			songID = songs[0].ID
+		})
+
+		It("returns error when required params are missing", func() {
+			resp := doReq("reportPlayback")
+			Expect(resp.Status).To(Equal(responses.StatusFailed))
+		})
+
+		It("returns error for invalid state", func() {
+			resp := doReq("reportPlayback",
+				"mediaId", songID,
+				"mediaType", "song",
+				"positionMs", "0",
+				"state", "invalid",
+			)
+			Expect(resp.Status).To(Equal(responses.StatusFailed))
 		})
 
 		It("starting report creates a getNowPlaying entry", func() {

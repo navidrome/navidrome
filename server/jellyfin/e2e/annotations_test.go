@@ -32,6 +32,13 @@ var _ = Describe("Annotations", func() {
 			Expect(itemUserData(id).IsFavorite).To(BeFalse())
 		})
 
+		It("marks a song as favorite", func() {
+			id := songID("So What")
+			var data dto.UserItemDataDto
+			parseInto(post("/Users/admin-1/FavoriteItems/"+enc(id), ""), &data)
+			Expect(itemUserData(id).IsFavorite).To(BeTrue())
+		})
+
 		It("marks and unmarks via the current SDK endpoint /UserFavoriteItems/{id} (Jellify)", func() {
 			id := songID("Come Together")
 
@@ -44,6 +51,13 @@ var _ = Describe("Annotations", func() {
 			parseInto(del("/UserFavoriteItems/"+enc(id)), &unmarked)
 			Expect(unmarked.IsFavorite).To(BeFalse())
 			Expect(itemUserData(id).IsFavorite).To(BeFalse())
+		})
+
+		It("filters items to favorites only", func() {
+			post("/Users/admin-1/FavoriteItems/"+enc(albumID("Abbey Road")), "")
+			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&Filters=IsFavorite"))
+			Expect(q.TotalRecordCount).To(Equal(1))
+			Expect(q.Items[0].Name).To(Equal("Abbey Road"))
 		})
 
 		It("marks and lists a playlist as favorite", func() {
@@ -62,6 +76,10 @@ var _ = Describe("Annotations", func() {
 			post("/Users/admin-1/FavoriteItems/"+enc(songID("Help!")), "")
 			q := queryResult(get("/Items?IncludeItemTypes=Audio&Recursive=true&ArtistIds=" + enc(artistID("The Beatles")) + "&isFavorite=true"))
 			Expect(names(q.Items)).To(ConsistOf("Help!"))
+		})
+
+		It("returns 404 when favoriting an unknown item", func() {
+			Expect(post("/Users/admin-1/FavoriteItems/"+enc(testID("nope")), "").Code).To(Equal(http.StatusNotFound))
 		})
 	})
 
@@ -112,6 +130,13 @@ var _ = Describe("Annotations", func() {
 			Expect(*itemUserData(id).Rating).To(Equal(float64(8)))
 		})
 
+		It("rejects an out-of-range rating and keeps the stored one", func() {
+			id := albumID("Help!")
+			Expect(post("/Users/admin-1/Items/"+enc(id)+"/Rating?Rating=8", "").Code).To(Equal(http.StatusOK))
+			Expect(post("/Users/admin-1/Items/"+enc(id)+"/Rating?Rating=100", "").Code).To(Equal(http.StatusBadRequest))
+			Expect(*itemUserData(id).Rating).To(Equal(float64(8)))
+		})
+
 		It("stores Jellyfin likes on the current /UserItems route instead of clearing", func() {
 			id := songID("So What")
 			var liked dto.UserItemDataDto
@@ -129,6 +154,14 @@ var _ = Describe("Annotations", func() {
 			Expect(itemUserData(id).Rating).To(BeNil())
 			Expect(itemUserData(id).Likes).To(BeNil())
 		})
+
+		It("does not clear a rating when the request has no value", func() {
+			id := songID("So What")
+			Expect(post("/UserItems/"+enc(id)+"/Rating?likes=true", "").Code).To(Equal(http.StatusOK))
+			Expect(post("/UserItems/"+enc(id)+"/Rating", "").Code).To(Equal(http.StatusBadRequest))
+			Expect(post("/UserItems/"+enc(id)+"/Rating?likes=sure", "").Code).To(Equal(http.StatusBadRequest))
+			Expect(*itemUserData(id).Rating).To(Equal(float64(10)))
+		})
 	})
 
 	Describe("POST /UserItems/{id}/UserData", func() {
@@ -144,6 +177,31 @@ var _ = Describe("Annotations", func() {
 			Expect(*stored.Rating).To(Equal(float64(10)))
 			Expect(*stored.Likes).To(BeTrue())
 			Expect(stored.IsFavorite).To(BeTrue())
+		})
+
+		It("leaves omitted fields and play state untouched", func() {
+			id := songID("Come Together")
+			Expect(post("/UserItems/"+enc(id)+"/UserData", `{"Rating":8,"IsFavorite":true}`).Code).To(Equal(http.StatusOK))
+			before := itemUserData(id)
+
+			Expect(post("/UserItems/"+enc(id)+"/UserData", `{"Played":true,"PlayCount":42,"LastPlayedDate":"2026-01-01T00:00:00Z"}`).Code).To(Equal(http.StatusOK))
+			Expect(post("/UserItems/"+enc(id)+"/UserData", `{"IsFavorite":false}`).Code).To(Equal(http.StatusOK))
+
+			after := itemUserData(id)
+			Expect(*after.Rating).To(Equal(float64(8)))
+			Expect(after.IsFavorite).To(BeFalse())
+			Expect(after.PlayCount).To(Equal(before.PlayCount))
+			Expect(after.Played).To(Equal(before.Played))
+			Expect(after.LastPlayedDate).To(Equal(before.LastPlayedDate))
+		})
+
+		It("rejects invalid bodies without writing", func() {
+			id := songID("Come Together")
+			Expect(post("/UserItems/"+enc(id)+"/UserData", `{"Rating":11,"IsFavorite":true}`).Code).To(Equal(http.StatusBadRequest))
+			Expect(post("/UserItems/"+enc(id)+"/UserData", `{"Rating":8} {"Rating":2}`).Code).To(Equal(http.StatusBadRequest))
+			stored := itemUserData(id)
+			Expect(stored.Rating).To(BeNil())
+			Expect(stored.IsFavorite).To(BeFalse())
 		})
 	})
 })

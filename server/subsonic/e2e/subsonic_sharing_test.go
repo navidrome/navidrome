@@ -85,6 +85,7 @@ var _ = Describe("Sharing Endpoints", Ordered, func() {
 		Expect(resp.Status).To(Equal(responses.StatusOK))
 
 		resp = doReq("getShares")
+		Expect(resp.Status).To(Equal(responses.StatusOK))
 		Expect(resp.Shares).ToNot(BeNil())
 		Expect(resp.Shares.Share).To(BeEmpty())
 	})

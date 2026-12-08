@@ -120,6 +120,7 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 		flacMultichTrackID string // TC FLAC Multichannel (flac, 6ch)
 		alacTrackID        string // TC ALAC Track (m4a, alac)
 		dsdTrackID         string // TC DSD Track (dsf, dsd)
+		opusTrackID        string // TC Opus Track (opus, 128kbps)
 		mkaOpusTrackID     string // TC MKA Opus (mka, opus via codec tag)
 	)
 
@@ -143,6 +144,7 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 		flacMultichTrackID = ensureGetTrackID("TC FLAC Multichannel")
 		alacTrackID = ensureGetTrackID("TC ALAC Track")
 		dsdTrackID = ensureGetTrackID("TC DSD Track")
+		opusTrackID = ensureGetTrackID("TC Opus Track")
 		mkaOpusTrackID = ensureGetTrackID("TC MKA Opus")
 	})
 
@@ -167,8 +169,20 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 		})
 
 		Describe("error cases", func() {
+			It("returns 405 for GET request", func() {
+				w := doRawReq("getTranscodeDecision", "mediaId", mp3TrackID, "mediaType", "song")
+				Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
+			})
+
 			It("returns error when mediaId is missing", func() {
 				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaType", "song")
+				Expect(resp.Status).To(Equal(responses.StatusFailed))
+				Expect(resp.Error).ToNot(BeNil())
+				Expect(resp.Error.Code).To(Equal(responses.ErrorMissingParameter))
+			})
+
+			It("returns error when mediaType is missing", func() {
+				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaId", mp3TrackID)
 				Expect(resp.Status).To(Equal(responses.StatusFailed))
 				Expect(resp.Error).ToNot(BeNil())
 				Expect(resp.Error.Code).To(Equal(responses.ErrorMissingParameter))
@@ -181,11 +195,50 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 				Expect(resp.Error.Code).To(Equal(responses.ErrorGeneric))
 			})
 
+			It("returns error for invalid JSON body", func() {
+				resp := doPostReq("getTranscodeDecision", "{invalid-json", "mediaId", mp3TrackID, "mediaType", "song")
+				Expect(resp.Status).To(Equal(responses.StatusFailed))
+				Expect(resp.Error).ToNot(BeNil())
+			})
+
+			It("returns error for empty JSON body", func() {
+				w := doRawPostReq("getTranscodeDecision", "", "mediaId", mp3TrackID, "mediaType", "song")
+				Expect(w.Code).To(Equal(http.StatusOK)) // Subsonic errors are returned as 200 with error status
+				resp := parseJSONResponse(w)
+				Expect(resp.Status).To(Equal(responses.StatusFailed))
+			})
+
 			It("returns error for non-existent media ID", func() {
 				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaId", "non-existent-id", "mediaType", "song")
 				Expect(resp.Status).To(Equal(responses.StatusFailed))
 				Expect(resp.Error).ToNot(BeNil())
 				Expect(resp.Error.Code).To(Equal(responses.ErrorDataNotFound))
+			})
+
+			It("returns error for invalid protocol in body", func() {
+				invalidBody := `{
+					"directPlayProfiles": [
+						{"containers": ["mp3"], "audioCodecs": ["mp3"], "protocols": ["invalid-protocol"]}
+					]
+				}`
+				resp := doPostReq("getTranscodeDecision", invalidBody, "mediaId", mp3TrackID, "mediaType", "song")
+				Expect(resp.Status).To(Equal(responses.StatusFailed))
+				Expect(resp.Error).ToNot(BeNil())
+			})
+
+			It("returns error for invalid comparison operator in body", func() {
+				invalidBody := `{
+					"directPlayProfiles": [
+						{"containers": ["mp3"], "audioCodecs": ["mp3"], "protocols": ["http"]}
+					],
+					"codecProfiles": [{
+						"type": "AudioCodec", "name": "mp3",
+						"limitations": [{"name": "audioBitrate", "comparison": "InvalidOp", "values": ["320000"]}]
+					}]
+				}`
+				resp := doPostReq("getTranscodeDecision", invalidBody, "mediaId", mp3TrackID, "mediaType", "song")
+				Expect(resp.Status).To(Equal(responses.StatusFailed))
+				Expect(resp.Error).ToNot(BeNil())
 			})
 		})
 
@@ -199,8 +252,22 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 				Expect(resp.TranscodeDecision.TranscodeParams).ToNot(BeEmpty())
 			})
 
+			It("allows FLAC direct play when client supports flac", func() {
+				resp := doPostReq("getTranscodeDecision", flacAndMp3Client, "mediaId", flacTrackID, "mediaType", "song")
+				Expect(resp.Status).To(Equal(responses.StatusOK))
+				Expect(resp.TranscodeDecision).ToNot(BeNil())
+				Expect(resp.TranscodeDecision.CanDirectPlay).To(BeTrue())
+			})
+
 			It("allows ALAC direct play via m4a container + alac codec matching", func() {
 				resp := doPostReq("getTranscodeDecision", universalClient, "mediaId", alacTrackID, "mediaType", "song")
+				Expect(resp.Status).To(Equal(responses.StatusOK))
+				Expect(resp.TranscodeDecision).ToNot(BeNil())
+				Expect(resp.TranscodeDecision.CanDirectPlay).To(BeTrue())
+			})
+
+			It("allows Opus direct play when client supports opus", func() {
+				resp := doPostReq("getTranscodeDecision", universalClient, "mediaId", opusTrackID, "mediaType", "song")
 				Expect(resp.Status).To(Equal(responses.StatusOK))
 				Expect(resp.TranscodeDecision).ToNot(BeNil())
 				Expect(resp.TranscodeDecision.CanDirectPlay).To(BeTrue())
@@ -302,6 +369,15 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 				Expect(src.AudioSamplerate).To(Equal(int32(44100)))
 				Expect(src.AudioChannels).To(Equal(int32(2)))
 				Expect(src.Protocol).To(Equal("http"))
+			})
+
+			It("reports audioBitrate in bps (kbps * 1000)", func() {
+				resp := doPostReq("getTranscodeDecision", universalClient, "mediaId", mp3TrackID, "mediaType", "song")
+				Expect(resp.Status).To(Equal(responses.StatusOK))
+				src := resp.TranscodeDecision.SourceStream
+				Expect(src).ToNot(BeNil())
+				// MP3 is 320 kbps → 320000 bps
+				Expect(src.AudioBitrate).To(Equal(int32(320000)))
 			})
 		})
 
@@ -435,8 +511,18 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 
 	Describe("getTranscodeStream", func() {
 		Describe("error cases", func() {
+			It("returns 400 when mediaId is missing", func() {
+				w := doRawReq("getTranscodeStream", "mediaType", "song", "transcodeParams", "some-token")
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+			})
+
 			It("returns 400 when mediaType is missing", func() {
 				w := doRawReq("getTranscodeStream", "mediaId", mp3TrackID, "transcodeParams", "some-token")
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+			})
+
+			It("returns 400 when transcodeParams is missing", func() {
+				w := doRawReq("getTranscodeStream", "mediaId", mp3TrackID, "mediaType", "song")
 				Expect(w.Code).To(Equal(http.StatusBadRequest))
 			})
 
@@ -486,6 +572,21 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 				// Simulate streamer failure (e.g., ffmpeg missing codec)
 				streamerSpy.SimulateError = errors.New("ffmpeg exited with non-zero status code: 1: Unknown encoder 'libopus'")
 				defer func() { streamerSpy.SimulateError = nil }()
+
+				w := doRawReq("getTranscodeStream", "mediaId", flacTrackID, "mediaType", "song", "transcodeParams", token)
+				Expect(w.Code).To(Equal(http.StatusInternalServerError))
+			})
+
+			It("returns 500 when transcoded stream is empty", func() {
+				// Get a valid decision token
+				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaId", flacTrackID, "mediaType", "song")
+				Expect(resp.Status).To(Equal(responses.StatusOK))
+				token := resp.TranscodeDecision.TranscodeParams
+				Expect(token).ToNot(BeEmpty())
+
+				// Simulate ffmpeg producing 0 bytes
+				streamerSpy.SimulateEmptyStream = true
+				defer func() { streamerSpy.SimulateEmptyStream = false }()
 
 				w := doRawReq("getTranscodeStream", "mediaId", flacTrackID, "mediaType", "song", "transcodeParams", token)
 				Expect(w.Code).To(Equal(http.StatusInternalServerError))

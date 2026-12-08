@@ -23,6 +23,11 @@ var _ = Describe("System", func() {
 			Expect(info["Id"]).ToNot(BeEmpty())
 			Expect(info["Version"]).ToNot(BeEmpty())
 		})
+
+		It("routes case-insensitively (lowercase path)", func() {
+			w := rawReq("GET", "/system/info/public", "")
+			Expect(w.Code).To(Equal(http.StatusOK))
+		})
 	})
 
 	Describe("GET /System/Info", func() {
@@ -47,6 +52,15 @@ var _ = Describe("System", func() {
 	})
 
 	Describe("GET /System/Endpoint", func() {
+		It("always reports IsInNetwork, which Finamp's connection test probes for", func() {
+			w := getAs(regularUser, "/System/Endpoint")
+			Expect(w.Code).To(Equal(http.StatusOK))
+			var info map[string]any
+			parseInto(w, &info)
+			Expect(info).To(HaveKey("IsInNetwork"))
+			Expect(info).To(HaveKey("IsLocal"))
+		})
+
 		It("rejects unauthenticated requests", func() {
 			w := rawReq("GET", "/System/Endpoint", "")
 			Expect(w.Code).To(Equal(http.StatusUnauthorized))
@@ -54,7 +68,14 @@ var _ = Describe("System", func() {
 	})
 
 	Describe("GET/POST /System/Ping", func() {
-		It("answers POST with the plain-text server name", func() {
+		It("answers GET with a plain-text server name", func() {
+			w := rawReq("GET", "/System/Ping", "")
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(w.Header().Get("Content-Type")).To(HavePrefix("text/plain"))
+			Expect(w.Body.String()).To(HavePrefix("Navidrome"))
+		})
+
+		It("answers POST identically", func() {
 			w := rawReq("POST", "/System/Ping", "")
 			Expect(w.Code).To(Equal(http.StatusOK))
 			Expect(strings.TrimSpace(w.Body.String())).To(HavePrefix("Navidrome"))

@@ -20,6 +20,14 @@ var _ = Describe("Manager", Ordered, func() {
 		newTestDataStore(testManagerPlugins...)
 	})
 
+	Describe("Plugin Loading", func() {
+		It("loads enabled plugins from DB on Start", func() {
+			// Plugin is already loaded by testManager.Start() via loadEnabledPlugins
+			names := testManager.PluginNames(string(CapabilityMetadataAgent))
+			Expect(names).To(ContainElement("test-metadata-agent"))
+		})
+	})
+
 	Describe("unloadPlugin", func() {
 		It("removes a loaded plugin", func() {
 			// Plugin is already loaded from Start
@@ -50,6 +58,19 @@ var _ = Describe("Manager", Ordered, func() {
 
 			names := testManager.PluginNames(string(CapabilityMetadataAgent))
 			Expect(names).To(ContainElement("test-metadata-agent"))
+		})
+	})
+
+	Describe("DisablePlugin", func() {
+		It("disables and unloads an enabled plugin", func() {
+			// Ensure the plugin is loaded first
+			_ = testManager.EnablePlugin(ctx, "test-metadata-agent")
+
+			err := testManager.DisablePlugin(ctx, "test-metadata-agent")
+			Expect(err).ToNot(HaveOccurred())
+
+			names := testManager.PluginNames(string(CapabilityMetadataAgent))
+			Expect(names).ToNot(ContainElement("test-metadata-agent"))
 		})
 	})
 

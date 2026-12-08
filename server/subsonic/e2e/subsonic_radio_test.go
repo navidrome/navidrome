@@ -119,6 +119,7 @@ var _ = Describe("Internet Radio Endpoints", Ordered, func() {
 		Expect(resp.Status).To(Equal(responses.StatusOK))
 
 		resp = doReq("getInternetRadioStations")
+		Expect(resp.Status).To(Equal(responses.StatusOK))
 		Expect(resp.InternetRadioStations).ToNot(BeNil())
 		Expect(resp.InternetRadioStations.Radios).To(BeEmpty())
 	})

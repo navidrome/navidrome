@@ -213,6 +213,34 @@ var _ = Describe("UsersService Integration with Specific Users", Ordered, func()
 			Expect(userNames).To(ContainElements("alice", "charlie"))
 			Expect(userNames).ToNot(ContainElement("bob"))
 		})
+
+		It("should only return admin users from allowed list via GetAdmins", func() {
+			output, err := callTestUsersPlugin(GinkgoT().Context(), manager, testUsersInput{Operation: "get_admins"})
+			Expect(err).ToNot(HaveOccurred())
+			// Only alice (user1) is admin, charlie (user3) is not
+			Expect(output.Users).To(HaveLen(1))
+			Expect(output.Users[0].UserName).To(Equal("alice"))
+			Expect(output.Users[0].IsAdmin).To(BeTrue())
+		})
+	})
+})
+
+var _ = Describe("UsersService Integration GetAdmins with No Admins", Ordered, func() {
+	var manager *Manager
+
+	BeforeAll(func() {
+		var cleanup func()
+		// Only allow user2 (bob) and user3 (charlie), both non-admins
+		manager, cleanup = setupUsersIntegrationManager(false, `["user2", "user3"]`)
+		DeferCleanup(cleanup)
+	})
+
+	Describe("GetAdmins with no admin users in allowed list", func() {
+		It("should return empty when no admins in allowed list", func() {
+			output, err := callTestUsersPlugin(GinkgoT().Context(), manager, testUsersInput{Operation: "get_admins"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(output.Users).To(BeEmpty())
+		})
 	})
 })
 

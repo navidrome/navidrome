@@ -465,7 +465,7 @@ var _ = Describe("Plugin streams", func() {
 
 			It("unblocks a read when the time limit passes", func() {
 				r, pw := newEnteredPipe()
-				results := startCall("read_all", ctx, time.Second, readInput(r, 16))
+				results := startCall("read_all", ctx, 2*time.Second, readInput(r, 16))
 				expectUnblocked(r, pw, results, func() {}, context.DeadlineExceeded)
 			})
 

@@ -308,6 +308,14 @@ func doPostReq(endpoint string, body string, params ...string) *responses.Subson
 	return parseJSONResponse(w)
 }
 
+// doRawPostReq makes a POST round-trip as admin and returns the raw recorder.
+func doRawPostReq(endpoint string, body string, params ...string) *httptest.ResponseRecorder {
+	w := httptest.NewRecorder()
+	r := buildPostReq(adminUser, endpoint, body, params...)
+	router.ServeHTTP(w, r)
+	return w
+}
+
 // parseJSONResponse parses the JSON response body into a Subsonic response struct.
 func parseJSONResponse(w *httptest.ResponseRecorder) *responses.Subsonic {
 	Expect(w.Code).To(Equal(http.StatusOK))

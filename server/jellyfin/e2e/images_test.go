@@ -3,6 +3,7 @@ package e2e
 import (
 	"net/http"
 
+	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -27,8 +28,28 @@ var _ = Describe("Item images", func() {
 		Expect(artworkSpy.lastID).To(ContainSubstring(id))
 	})
 
+	It("resolves a private playlist's cover under an elevated context", func() {
+		// The route carries no user in ctx (public); resolution runs elevated so the visibility
+		// filter doesn't eat the cover.
+		plID := createPlaylist("Private Mix", nil)
+		w := get("/Items/" + enc(plID) + "/Images/Primary")
+		Expect(w.Code).To(Equal(http.StatusOK))
+		Expect(artworkSpy.lastID).To(ContainSubstring(plID))
+
+		u, ok := request.UserFrom(artworkSpy.lastCtx)
+		Expect(ok).To(BeTrue())
+		Expect(u.IsAdmin).To(BeTrue())
+	})
+
 	It("answers HEAD without authentication", func() {
 		Expect(rawReq("HEAD", "/Items/"+enc(albumID("Abbey Road"))+"/Images/Primary", "").Code).To(Equal(http.StatusOK))
+	})
+
+	It("serves images without authentication (public route)", func() {
+		id := albumID("IV")
+		w := rawReq("GET", "/Items/"+enc(id)+"/Images/Primary", "")
+		Expect(w.Code).To(Equal(http.StatusOK))
+		Expect(w.Body.String()).To(Equal("IMG"))
 	})
 
 	// Covers are served regardless of playlist visibility — see getItemImage for the rationale.

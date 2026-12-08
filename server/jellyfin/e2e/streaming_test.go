@@ -24,6 +24,12 @@ var _ = Describe("Streaming", func() {
 			Expect(streamerSpy.LastMediaFile.ID).To(Equal(id))
 		})
 
+		It("streams via the /universal endpoint", func() {
+			id := songID("So What")
+			Expect(get("/Audio/" + enc(id) + "/universal").Code).To(Equal(http.StatusOK))
+			Expect(streamerSpy.LastMediaFile.ID).To(Equal(id))
+		})
+
 		It("serves the stream.{container} path form", func() {
 			id := songID("Help!")
 			Expect(get("/Audio/" + enc(id) + "/stream.mp3").Code).To(Equal(http.StatusOK))
@@ -34,6 +40,10 @@ var _ = Describe("Streaming", func() {
 			id := songID("Help!")
 			get("/Audio/" + enc(id) + "/stream?static=true")
 			Expect(streamerSpy.LastRequest.Format).To(Equal("raw"))
+		})
+
+		It("returns 404 for an unknown track", func() {
+			Expect(get("/Audio/" + enc(testID("nope")) + "/stream").Code).To(Equal(http.StatusNotFound))
 		})
 
 		DescribeTable("answers HEAD (Fintunes probes the type before playing or downloading)",
@@ -73,9 +83,21 @@ var _ = Describe("Streaming", func() {
 			Expect(streamerSpy.LastRequest.Format).To(Equal("aac"))
 			Expect(streamerSpy.LastRequest.BitRate).To(Equal(320))
 		})
+
+		It("is reachable with Jellyfin's case-insensitive routing", func() {
+			id := songID("Come Together")
+			Expect(get("/audio/" + enc(id) + "/Main.m3u8").Code).To(Equal(http.StatusOK))
+		})
 	})
 
 	Describe("direct-file endpoints", func() {
+		It("serves /Items/{id}/File as direct play (raw)", func() {
+			id := songID("Something")
+			w := get("/Items/" + enc(id) + "/File")
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(streamerSpy.LastRequest.Format).To(Equal("raw"))
+		})
+
 		It("serves /Items/{id}/Download", func() {
 			id := songID("Something")
 			Expect(get("/Items/" + enc(id) + "/Download").Code).To(Equal(http.StatusOK))

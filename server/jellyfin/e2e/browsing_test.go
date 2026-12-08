@@ -105,6 +105,12 @@ var _ = Describe("Browsing", func() {
 			Expect(names(q.Items)).To(ConsistOf("Rock", "Jazz", "Pop"))
 		})
 
+		It("returns no playlists when none exist", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=Playlist&Recursive=true"))
+			Expect(q.TotalRecordCount).To(Equal(0))
+			Expect(q.Items).To(BeEmpty())
+		})
+
 		// Manet syncs collections as Boxset, and took albums coming back instead as a sync failure.
 		DescribeTable("returns nothing for a type it does not serve",
 			func(itemType string) {
@@ -184,6 +190,28 @@ var _ = Describe("Browsing", func() {
 		})
 	})
 
+	// Finamp's download sync asks a library for the tracks outside any album this way; answering
+	// with every track would stream the whole library.
+	Describe("Recursive=false", func() {
+		lib1 := dto.EncodeLibraryID(1)
+
+		It("returns no songs for a library parent", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=Audio&ParentId=" + lib1 + "&Recursive=false"))
+			Expect(q.Items).To(BeEmpty())
+			Expect(q.TotalRecordCount).To(BeZero())
+		})
+
+		It("still lists the library's albums", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&ParentId=" + lib1 + "&Recursive=false"))
+			Expect(names(q.Items)).To(ConsistOf("Abbey Road", "Help!", "IV", "Kind of Blue", "Singles"))
+		})
+
+		It("still lists an album's tracks", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=Audio&ParentId=" + enc(albumID("Abbey Road")) + "&Recursive=false"))
+			Expect(names(q.Items)).To(ConsistOf("Come Together", "Something"))
+		})
+	})
+
 	// Finamp's artist screen sends ParentId=<libraryId> (scoping) plus AlbumArtistIds/ArtistIds
 	// for the actual artist filter, not ParentId=<artistId>.
 	Describe("artist filtering (AlbumArtistIds / ArtistIds)", func() {
@@ -199,11 +227,27 @@ var _ = Describe("Browsing", func() {
 			Expect(names(q.Items)).To(ConsistOf("Come Together", "Something", "Help!"))
 		})
 
+		It("filters albums by a single-album artist", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&AlbumArtistIds=" + enc(artistID("Led Zeppelin"))))
+			Expect(names(q.Items)).To(ConsistOf("IV"))
+		})
+
+		It("filters songs by a single-track artist", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=Audio&Recursive=true&ArtistIds=" + enc(artistID("Miles Davis"))))
+			Expect(names(q.Items)).To(ConsistOf("So What"))
+		})
+
 		// contributingArtistIds is Jellify's "Featured On" section: albums the artist only appears
 		// on, which must exclude their own discography (albums where they are the album artist).
 		It("lists Featured On albums (contributingArtistIds) a performer only guests on", func() {
 			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&contributingArtistIds=" + enc(artistID("Featured Guest"))))
 			Expect(names(q.Items)).To(ConsistOf("Singles"))
+		})
+
+		It("excludes an album artist's own discography from Featured On (contributingArtistIds)", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&contributingArtistIds=" + enc(artistID("The Beatles"))))
+			Expect(names(q.Items)).ToNot(ContainElement("Abbey Road"))
+			Expect(names(q.Items)).ToNot(ContainElement("Help!"))
 		})
 	})
 
@@ -211,6 +255,33 @@ var _ = Describe("Browsing", func() {
 	// library; a well-formed but unknown one must still fail closed to zero results.
 	Describe("stale and malformed id filtering", func() {
 		lib1 := dto.EncodeLibraryID(1)
+
+		It("404s a malformed ParentId instead of listing every song", func() {
+			w := get("/Items?IncludeItemTypes=Audio&ParentId=not-a-valid-id")
+			Expect(w.Code).To(Equal(http.StatusNotFound))
+		})
+
+		It("returns zero songs, not the whole library, for a well-formed but unknown ParentId", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=Audio&ParentId=" + enc(testID("no-such-album"))))
+			Expect(q.TotalRecordCount).To(BeZero())
+			Expect(q.Items).To(BeEmpty())
+		})
+
+		It("404s a malformed AlbumArtistIds instead of listing every album", func() {
+			w := get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&ParentId=" + lib1 + "&AlbumArtistIds=not-a-valid-id")
+			Expect(w.Code).To(Equal(http.StatusNotFound))
+		})
+
+		It("returns zero albums, not every album, for a well-formed but unknown AlbumArtistIds", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&ParentId=" + lib1 + "&AlbumArtistIds=" + enc(testID("no-such-artist"))))
+			Expect(q.TotalRecordCount).To(BeZero())
+			Expect(q.Items).To(BeEmpty())
+		})
+
+		It("404s a malformed ArtistIds instead of listing every song", func() {
+			w := get("/Items?IncludeItemTypes=Audio&Recursive=true&ParentId=" + lib1 + "&ArtistIds=not-a-valid-id")
+			Expect(w.Code).To(Equal(http.StatusNotFound))
+		})
 
 		It("returns zero songs, not every song, for a well-formed but unknown ArtistIds", func() {
 			q := queryResult(get("/Items?IncludeItemTypes=Audio&Recursive=true&ParentId=" + lib1 + "&ArtistIds=" + enc(testID("no-such-artist"))))
@@ -386,6 +457,11 @@ var _ = Describe("Browsing", func() {
 			Expect(names(q.Items)).To(ConsistOf("Abbey Road", "Help!"))
 		})
 
+		It("filters songs by camelCase artistIds", func() {
+			q := queryResult(get("/Items?includeItemTypes=Audio&recursive=true&parentId=" + lib1 + "&artistIds=" + enc(artistID("The Beatles"))))
+			Expect(names(q.Items)).To(ConsistOf("Come Together", "Something", "Help!"))
+		})
+
 		It("browses an album's tracks with only camelCase parentId (no IncludeItemTypes)", func() {
 			q := queryResult(get("/Items?parentId=" + enc(albumID("Abbey Road")) + "&sortBy=ParentIndexNumber&sortBy=IndexNumber&sortBy=SortName"))
 			Expect(q.TotalRecordCount).To(Equal(2))
@@ -399,6 +475,32 @@ var _ = Describe("Browsing", func() {
 	})
 
 	Describe("search, batch and pagination", func() {
+		It("searches albums by term", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&SearchTerm=Abbey"))
+			Expect(names(q.Items)).To(ContainElement("Abbey Road"))
+		})
+
+		It("batch-fetches specific items by Ids", func() {
+			ids := enc(albumID("Abbey Road")) + "," + enc(albumID("IV"))
+			q := queryResult(get("/Items?ids=" + ids))
+			Expect(q.TotalRecordCount).To(Equal(2))
+			Expect(names(q.Items)).To(ConsistOf("Abbey Road", "IV"))
+		})
+
+		It("applies Limit while reporting the full TotalRecordCount", func() {
+			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&Limit=2"))
+			Expect(q.Items).To(HaveLen(2))
+			Expect(q.TotalRecordCount).To(Equal(5))
+		})
+
+		It("pages distinct items via StartIndex", func() {
+			p1 := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=SortName&Limit=2&StartIndex=0"))
+			p2 := queryResult(get("/Items?IncludeItemTypes=MusicAlbum&Recursive=true&SortBy=SortName&Limit=2&StartIndex=2"))
+			Expect(p1.Items).To(HaveLen(2))
+			Expect(p2.Items).To(HaveLen(2))
+			Expect(names(p1.Items)).ToNot(ContainElement(BeElementOf(names(p2.Items))))
+		})
+
 		// Chaining the per-type cursors must preserve the merged order.
 		It("streams an unbounded multi-type merge, honoring StartIndex", func() {
 			all := queryResult(get("/Items?IncludeItemTypes=MusicAlbum,Audio&Recursive=true"))
@@ -429,12 +531,23 @@ var _ = Describe("Browsing", func() {
 	})
 
 	Describe("GET /Items/{id}", func() {
-		It("resolves a song with a parseable DateCreated and structured ArtistItems and AlbumArtists", func() {
+		It("resolves a song", func() {
 			var item dto.BaseItemDto
 			parseInto(get("/Items/"+enc(songID("So What"))), &item)
 			Expect(item.Type).To(Equal("Audio"))
+		})
+
+		It("includes a parseable DateCreated (Date Added) on a song", func() {
+			var item dto.BaseItemDto
+			parseInto(get("/Items/"+enc(songID("So What"))), &item)
+			Expect(item.DateCreated).ToNot(BeEmpty())
 			_, err := time.Parse(time.RFC3339, item.DateCreated)
 			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("includes structured ArtistItems and AlbumArtists on a song (now-playing artist)", func() {
+			var item dto.BaseItemDto
+			parseInto(get("/Items/"+enc(songID("So What"))), &item)
 			Expect(item.ArtistItems).ToNot(BeEmpty())
 			Expect(item.ArtistItems[0].Name).To(Equal("Miles Davis"))
 			Expect(item.ArtistItems[0].Id).ToNot(BeEmpty())
@@ -451,10 +564,21 @@ var _ = Describe("Browsing", func() {
 			Expect(*item.AlbumNormalizationGain).To(BeNumerically("~", -4.25, 0.001))
 		})
 
+		It("omits normalization gains for files without ReplayGain tags", func() {
+			var item dto.BaseItemDto
+			parseInto(get("/Items/"+enc(songID("So What"))), &item)
+			Expect(item.NormalizationGain).To(BeNil())
+			Expect(item.AlbumNormalizationGain).To(BeNil())
+		})
+
 		It("resolves an artist", func() {
 			var item dto.BaseItemDto
 			parseInto(get("/Items/"+enc(artistID("Miles Davis"))), &item)
 			Expect(item.Type).To(Equal("MusicArtist"))
+		})
+
+		It("returns 404 for an unknown id", func() {
+			Expect(get("/Items/" + enc(testID("does-not-exist"))).Code).To(Equal(http.StatusNotFound))
 		})
 	})
 

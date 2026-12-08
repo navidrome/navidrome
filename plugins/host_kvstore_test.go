@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/onsi/ginkgo/v2"
@@ -801,17 +802,19 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 			Expect(output.Value).To(Equal(binaryData))
 		})
 
-		It("should set value with TTL", func() {
+		It("should set value with TTL and expire it", func() {
 			ctx := GinkgoT().Context()
 
+			// Set value with 1 second TTL
 			_, err := callTestKVStore(ctx, testKVStoreInput{
 				Operation:  "set_with_ttl",
 				Key:        "ttl_key",
 				Value:      []byte("temporary"),
-				TTLSeconds: 60,
+				TTLSeconds: 1,
 			})
 			Expect(err).ToNot(HaveOccurred())
 
+			// Immediately should exist
 			output, err := callTestKVStore(ctx, testKVStoreInput{
 				Operation: "get",
 				Key:       "ttl_key",
@@ -819,6 +822,16 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(output.Exists).To(BeTrue())
 			Expect(output.Value).To(Equal([]byte("temporary")))
+
+			// Poll until the key expires (1s TTL)
+			Eventually(func(g Gomega) {
+				output, err := callTestKVStore(ctx, testKVStoreInput{
+					Operation: "get",
+					Key:       "ttl_key",
+				})
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(output.Exists).To(BeFalse())
+			}).WithTimeout(3 * time.Second).WithPolling(200 * time.Millisecond).Should(Succeed())
 		})
 
 		It("should delete keys by prefix", func() {
@@ -887,6 +900,14 @@ var _ = Describe("KVStoreService Integration", Ordered, func() {
 			Expect(output.Values["many:3"]).To(Equal([]byte("val3")))
 			_, hasMissing := output.Values["many:missing"]
 			Expect(hasMissing).To(BeFalse())
+		})
+	})
+
+	Describe("Database Isolation", func() {
+		It("should create separate database file for plugin", func() {
+			dbPath := filepath.Join(tmpDir, "plugins", "test-kvstore", "kvstore.db")
+			_, err := os.Stat(dbPath)
+			Expect(err).ToNot(HaveOccurred())
 		})
 	})
 })
