@@ -116,6 +116,8 @@ func (c *client) isPlaceholderImage(ctx context.Context, imageURL string) (bool,
 		return false, nil
 	case resp.StatusCode >= 300 && resp.StatusCode < 400 && strings.Contains(location, emptyImagePath):
 		return true, nil
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable:
+		return false, errors.Join(fmt.Errorf("deezer image probe: status %d", resp.StatusCode), agents.ErrRetryLater)
 	default:
 		return false, fmt.Errorf("deezer image probe: unexpected status %d (location %q)", resp.StatusCode, location)
 	}

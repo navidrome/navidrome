@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -102,6 +103,9 @@ func (s *deezerAgent) searchAlbum(ctx context.Context, name, artist string) (*Al
 	return &albums[i], nil
 }
 
+// emptyImageID matches Deezer's URL for a missing image id; the CDN does not always redirect it.
+var emptyImageID = regexp.MustCompile(`/images/[^/]+//`)
+
 // realImages returns ErrNotFound when Deezer has no picture: its URLs then point at a generic placeholder.
 func (s *deezerAgent) realImages(ctx context.Context, xl, big, medium, small string) ([]agents.ExternalImage, error) {
 	var res []agents.ExternalImage
@@ -115,7 +119,7 @@ func (s *deezerAgent) realImages(ctx context.Context, xl, big, medium, small str
 			res = append(res, img)
 		}
 	}
-	if len(res) == 0 {
+	if len(res) == 0 || emptyImageID.MatchString(res[0].URL) {
 		return nil, agents.ErrNotFound
 	}
 	// Every size shares one image id, so probing the largest answers for all of them.

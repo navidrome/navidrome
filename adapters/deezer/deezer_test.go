@@ -178,6 +178,21 @@ var _ = Describe("deezerAgent", func() {
 			Expect(images).To(BeEmpty())
 		})
 
+		It("returns ErrNotFound without probing when the picture has the empty image id", func() {
+			httpClient.mock("https://api.deezer.com/search/artist", http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(`{"data":[
+					{"id":1,"name":"Adam Clayton & Larry Mullen","nb_fan":100,
+					 "picture_xl":"https://cdn-images.dzcdn.net/images/artist//1000x1000-000000-80-0-0.jpg",
+					 "picture_big":"https://cdn-images.dzcdn.net/images/artist//500x500-000000-80-0-0.jpg"}
+				],"total":1}`)),
+			})
+
+			_, err := agent.GetArtistImages(ctx, "", "Adam Clayton & Larry Mullen", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+		})
+
 		It("returns ErrNotFound without probing when the artist has no picture URLs", func() {
 			httpClient.mock("https://api.deezer.com/search/artist", http.Response{
 				StatusCode: http.StatusOK,

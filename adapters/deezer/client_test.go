@@ -133,12 +133,25 @@ var _ = Describe("client", func() {
 		})
 
 		It("fails when the CDN answers with an error status", func() {
-			httpClient.mock(imageURL, http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody})
+			httpClient.mock(imageURL, http.Response{StatusCode: http.StatusInternalServerError, Body: http.NoBody})
 
 			_, err := client.isPlaceholderImage(GinkgoT().Context(), imageURL)
 
 			Expect(err).To(HaveOccurred())
+			Expect(err).ToNot(MatchError(agents.ErrRetryLater))
 		})
+
+		DescribeTable("asks to retry later when the CDN throttles or is unavailable",
+			func(status int) {
+				httpClient.mock(imageURL, http.Response{StatusCode: status, Body: http.NoBody})
+
+				_, err := client.isPlaceholderImage(GinkgoT().Context(), imageURL)
+
+				Expect(err).To(MatchError(agents.ErrRetryLater))
+			},
+			Entry("429", http.StatusTooManyRequests),
+			Entry("503", http.StatusServiceUnavailable),
+		)
 
 		It("fails when the request cannot be sent", func() {
 			client = newClient(httpClient, httpDoerFunc(func(*http.Request) (*http.Response, error) {
