@@ -676,6 +676,9 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
+// Filter Example: ["year:gte:2000","tags.mood:calm"]
+type Filter = []string
+
 // Ids defines model for ids.
 type Ids = []string
 
@@ -769,6 +772,19 @@ type ListTracksParams struct {
 	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// Filter A filter, as `field:operator:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`. Repeat the
+	// parameter for more filters: filters on different fields must all match, and filters on the same field match
+	// when any of them does. When the part after the field is not an operator followed by `:`, the operator is `eq`
+	// and the value is everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with
+	// an operator name and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list. The field is a
+	// dotted path as in `sort`, or `tags.<name>` for a single tag (a lowercase tag name the server maps).
+	// `GET /fields` lists the filterable fields with their type and operators. Values take the form of the field's
+	// type: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an
+	// RFC 3339 timestamp. `eq`, `ne`, `in` and `notIn` compare text exactly,
+	// and `contains`, `startsWith` and `endsWith` ignore case in ASCII letters. A malformed filter, an unknown field,
+	// an operator the field does not allow, or a bad value is a `validation` problem on field `filter`.
+	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
 	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
@@ -1199,6 +1215,19 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
 		}
 		return
 	}

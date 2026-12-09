@@ -43,12 +43,16 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	c := criteria.Criteria{Sort: sort, Offset: gg.V(req.Params.OffsetParam), Limit: cmp.Or(gg.V(req.Params.LimitParam), defaultPageSize)}
-	if sort == "random" {
-		c.Seed = cmp.Or(gg.V(req.Params.Seed), strconv.FormatUint(random.Uint64(), 36))
+	filters, err := rt.tracks.parseFilters(gg.V(req.Params.Filter))
+	if err != nil {
+		return nil, err
 	}
 	if req.Params.Ids != nil {
-		c.Expression = criteria.Is{"id": *req.Params.Ids}
+		filters = append(filters, criteria.Is{"id": *req.Params.Ids})
+	}
+	c := criteria.Criteria{Expression: filters, Sort: sort, Offset: gg.V(req.Params.OffsetParam), Limit: cmp.Or(gg.V(req.Params.LimitParam), defaultPageSize)}
+	if sort == "random" {
+		c.Seed = cmp.Or(gg.V(req.Params.Seed), strconv.FormatUint(random.Uint64(), 36))
 	}
 	repo := rt.ds.MediaFile()
 	mfs, err := repo.GetAllByCriteria(ctx, c)

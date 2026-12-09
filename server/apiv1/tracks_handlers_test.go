@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
@@ -381,5 +383,134 @@ var _ = Describe("GET /tracks", func() {
 		Expect(items).To(HaveEach(HaveKey("tags")))
 		Expect(items[0]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"calm"}})) // t20
 		Expect(items[2]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{}}))       // t05
+	})
+})
+
+var _ = Describe("GET /tracks filters", func() {
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	list := func(filters ...string) TrackList {
+		GinkgoHelper()
+		q := url.Values{"filter": filters}
+		w := api.call(http.MethodGet, "/api/v1/tracks?"+q.Encode(), grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		return tl
+	}
+	filtered := func(filters ...string) []string {
+		GinkgoHelper()
+		tl := list(filters...)
+		Expect(tl.Total).To(Equal(len(tl.Items)))
+		return slice.Map(tl.Items, func(t Track) string { return t.Id })
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
+		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, model.Artist{ID: "ann", Name: "Ann"}, model.Artist{ID: "bob", Name: "Bob"})
+		criteria.AddNumericTags([]string{"apiv1rank"})
+		ann := model.Participants{model.RoleArtist: {{ID: "ann", Name: "Ann"}}}
+		day := func(d int) time.Time { return time.Date(2020, 1, d, 0, 0, 0, 0, time.UTC) }
+		// Title order: f1, f4, f2, f3. f4 is in library 2.
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "f1", Title: "Alpha", OrderTitle: "alpha", Year: 1990, CreatedAt: day(1), Participants: ann,
+				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock"}, "apiv1rank": {"1"}}},
+			model.MediaFile{ID: "f2", Title: "Beta", OrderTitle: "beta", Year: 2000, CreatedAt: day(5), Compilation: true,
+				Participants: model.Participants{model.RoleArtist: {{ID: "bob", Name: "Bob"}}},
+				Tags:         model.Tags{"mood": {"happy"}, "genre": {"Jazz"}, "apiv1rank": {"3"}}},
+			model.MediaFile{ID: "f3", Title: "Gamma", OrderTitle: "gamma", Year: 2010, CreatedAt: day(9), Participants: ann,
+				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock", "Jazz"}, "apiv1rank": {"5"}}},
+			model.MediaFile{ID: "f4", Title: "Alphabet", OrderTitle: "alphabet", Year: 2000, CreatedAt: day(5), LibraryID: 2,
+				Tags: model.Tags{"mood": {"calm"}}},
+		)
+	})
+
+	DescribeTable("filters by each operator of each type",
+		func(filter string, want ...string) {
+			Expect(filtered(filter)).To(Equal(want))
+		},
+		Entry("string eq, exact case", "title:eq:Alpha", "f1"),
+		Entry("bare value is eq", "title:Alpha", "f1"),
+		Entry("string ne", "title:ne:Alpha", "f4", "f2", "f3"),
+		Entry("string contains", "title:contains:PHA", "f1", "f4"),
+		Entry("string startsWith", "title:startsWith:al", "f1", "f4"),
+		Entry("string endsWith", "title:endsWith:a", "f1", "f2", "f3"),
+		Entry("string in", "title:in:Alpha,Gamma", "f1", "f3"),
+		Entry("string notIn", "title:notIn:Alpha,Gamma", "f4", "f2"),
+		Entry("number eq", "year:2000", "f4", "f2"),
+		Entry("number ne", "year:ne:2000", "f1", "f3"),
+		Entry("number gt", "year:gt:2000", "f3"),
+		Entry("number gte", "year:gte:2000", "f4", "f2", "f3"),
+		Entry("number lt", "year:lt:2000", "f1"),
+		Entry("number lte", "year:lte:2000", "f1", "f4", "f2"),
+		Entry("number in", "year:in:1990,2010", "f1", "f3"),
+		Entry("number notIn", "year:notIn:1990,2010", "f4", "f2"),
+		Entry("date before", "addedAt:before:2020-01-07", "f1", "f4", "f2"),
+		Entry("date after, as a timestamp", "addedAt:after:2020-01-07T12:00:00Z", "f3"),
+		Entry("boolean eq", "compilation:true", "f2"),
+		Entry("boolean eq false", "compilation:eq:false", "f1", "f4", "f3"),
+		Entry("tag", "tags.mood:calm", "f1", "f4", "f3"),
+		Entry("tag ne: no value matches", "tags.mood:ne:calm", "f2"),
+		Entry("numeric tag gte", "tags.apiv1rank:gte:3", "f2", "f3"),
+		Entry("genre in", "genres.name:in:Jazz", "f2", "f3"),
+		Entry("artist name", "artists.name:Ann", "f1", "f3"),
+		Entry("artist name contains", "artists.name:contains:o", "f2"),
+		Entry("library", "library.id:2", "f4"),
+	)
+
+	It("matches any filter on the same field, and all fields", func() {
+		Expect(filtered("year:1990", "year:2010")).To(Equal([]string{"f1", "f3"}))
+		Expect(filtered("tags.mood:calm", "year:gte:2000")).To(Equal([]string{"f4", "f3"}))
+		Expect(filtered("title:startsWith:Al", "title:Gamma", "year:lt:2005")).To(Equal([]string{"f1", "f4"}))
+	})
+
+	It("composes with ids, sort and paging", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks?ids=f1,f2,f3&filter=year:gte:2000&sort=-title&limit=1", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		Expect(tl.Total).To(Equal(2))
+		Expect(slice.Map(tl.Items, func(t Track) string { return t.Id })).To(Equal([]string{"f3"}))
+	})
+
+	It("never returns tracks from libraries the user cannot access", func() {
+		grant = defaultLibraryUserGrant(ctx, api)
+		Expect(filtered("title:startsWith:Al")).To(Equal([]string{"f1"}))
+		Expect(filtered("library.id:2")).To(BeEmpty())
+		Expect(filtered("library.id:ne:1")).To(BeEmpty())
+	})
+
+	DescribeTable("rejects a bad filter with a 400 on field filter",
+		func(filter, message string) {
+			w := api.call(http.MethodGet, "/api/v1/tracks?"+url.Values{"filter": {filter}}.Encode(), grant, nil)
+			expectValidationError(w, "filter")
+			Expect((*decodeProblem(w).Errors)[0].Message).To(ContainSubstring(message))
+		},
+		Entry("no operator or value", "title", "expected field:operator:value"),
+		Entry("unknown field", "nosuch:1", "unknown field"),
+		Entry("sortable but not filterable", "displayArtist:Ann", "unknown field"),
+		Entry("column under tags", "tags.comment:x", "unknown field"),
+		Entry("model name", "album:x", "unknown field"),
+		Entry("unknown operator", "year:between:1990:2000", `unknown operator "between"`),
+		Entry("operator the type does not allow", "title:gt:a", "title does not allow gt"),
+		Entry("eq on a date", "addedAt:2020-01-01", "addedAt does not allow eq"),
+		Entry("operator the field's mark leaves out", "library.id:contains:1", "library.id does not allow contains"),
+		Entry("bad number", "year:abc", "not a number"),
+		Entry("bad number in a list", "year:in:1990,x", "not a number"),
+		Entry("bad boolean", "compilation:yes", "not true or false"),
+		Entry("bad date", "addedAt:after:yesterday", "not a date"),
+	)
+
+	It("rejects more than 32 filters", func() {
+		filters := make([]string, 33)
+		for i := range filters {
+			filters[i] = "year:2000"
+		}
+		expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+url.Values{"filter": filters}.Encode(), grant, nil), "filter")
 	})
 })

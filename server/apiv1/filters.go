@@ -3,6 +3,11 @@ package apiv1
 import (
 	"errors"
 	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -61,4 +66,116 @@ func checkOperators(doc *openapi3.T) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// parseFilters compiles filters to one criteria expression: filters on different fields must all match, and
+// filters on the same field match when any of them does.
+func (f trackFields) parseFilters(filters []string) (criteria.All, error) {
+	var paths []string
+	byPath := map[string]criteria.Any{}
+	for _, filter := range filters {
+		path, expr, err := f.parseFilter(filter)
+		if err != nil {
+			return nil, err
+		}
+		if _, seen := byPath[path]; !seen {
+			paths = append(paths, path)
+		}
+		byPath[path] = append(byPath[path], expr)
+	}
+	all := make(criteria.All, 0, len(paths))
+	for _, path := range paths {
+		all = append(all, byPath[path])
+	}
+	return all, nil
+}
+
+// parseFilter reads field:operator:value, where a missing or unknown operator means eq of all after the field.
+func (f trackFields) parseFilter(filter string) (string, criteria.Expression, error) {
+	path, rest, ok := strings.Cut(filter, ":")
+	if !ok {
+		return "", nil, invalidFilter(filter, "expected field:operator:value")
+	}
+	prefix, value, hasOp := strings.Cut(rest, ":")
+	op := FilterOperator(prefix)
+	if !hasOp || !op.Valid() {
+		op, value = FilterOperatorEq, rest
+	}
+	field, t, ops, ok := f.filterField(path)
+	if !ok {
+		return "", nil, invalidFilter(filter, "unknown field")
+	}
+	if !slices.Contains(ops, op) {
+		return "", nil, invalidFilter(filter, fmt.Sprintf("%s does not allow %s", path, op))
+	}
+	v, err := parseFilterValue(t, op, value)
+	switch {
+	case err != nil && hasOp && op != FilterOperator(prefix):
+		return "", nil, invalidFilter(filter, fmt.Sprintf("unknown operator %q, or %v", prefix, err))
+	case err != nil:
+		return "", nil, invalidFilter(filter, err.Error())
+	}
+	return path, filterExprs[op](field, v), nil
+}
+
+// filterField resolves a filter path to its criteria field, its type and its operators.
+func (f trackFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {
+	key := path
+	if tag, isTag := strings.CutPrefix(path, "tags."); isTag {
+		if !validTagName(tag) || !sortableTagName(tag) {
+			return "", "", nil, false
+		}
+		field, t, key = tag, tagType(tag), "tags.*"
+	} else {
+		field, t = trackCriteriaFields[path], f.types[path]
+	}
+	ops, ok = f.operators(key, t)
+	return field, t, ops, ok
+}
+
+func parseFilterValue(t FieldType, op FilterOperator, raw string) (any, error) {
+	if op != FilterOperatorIn && op != FilterOperatorNotIn {
+		return parseFilterScalar(t, raw)
+	}
+	parts := strings.Split(raw, ",")
+	values := make([]any, len(parts))
+	for i, part := range parts {
+		v, err := parseFilterScalar(t, part)
+		if err != nil {
+			return nil, err
+		}
+		values[i] = v
+	}
+	return values, nil
+}
+
+func parseFilterScalar(t FieldType, raw string) (any, error) {
+	switch t {
+	case FieldTypeNumber:
+		n, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
+			return nil, fmt.Errorf("%q is not a number", raw)
+		}
+		return n, nil
+	case FieldTypeBoolean:
+		b, ok := map[string]bool{"true": true, "false": false}[raw]
+		if !ok {
+			return nil, fmt.Errorf("%q is not true or false", raw)
+		}
+		return b, nil
+	case FieldTypeDate:
+		for _, layout := range []string{time.DateOnly, time.RFC3339} {
+			if d, err := time.Parse(layout, raw); err == nil {
+				// The database compares timestamps as text, and stores them in the server's zone.
+				return d.In(time.Local), nil
+			}
+		}
+		return nil, fmt.Errorf("%q is not a date or an RFC 3339 timestamp", raw)
+	case FieldTypeString:
+	}
+	return raw, nil
+}
+
+func invalidFilter(filter, msg string) error {
+	return validationFailed(ValidationError{Field: "filter", Message: fmt.Sprintf("%q: %s", filter, msg)})
 }

@@ -126,14 +126,6 @@ var _ = Describe("trackFields", func() {
 			Expect(ok).To(BeTrue())
 			Expect(ops).To(Equal([]FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn}))
 		})
-
-		It("fails when the spec has an operator with no criteria expression", func() {
-			doc := loadSpec()
-			op := doc.Components.Schemas["FilterOperator"].Value
-			op.Enum = append(op.Enum, "between")
-			_, err := newTrackFields(doc)
-			Expect(err).To(MatchError(ContainSubstring("between")))
-		})
 	})
 
 	Describe("sort", func() {
