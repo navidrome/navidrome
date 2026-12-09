@@ -277,7 +277,8 @@ var _ = Describe("Logger", func() {
 				"X-Nd-Authorization":   {"Bearer nd-secret"},
 				"User-Agent":           {"Finamp/1.0"},
 			}
-			blob, _ := json.Marshal(h)
+			blob, err := json.Marshal(h)
+			Expect(err).ToNot(HaveOccurred())
 			got := Redact(string(blob))
 			Expect(got).ToNot(ContainSubstring("secret"))
 			Expect(got).To(ContainSubstring(`"User-Agent":["Finamp/1.0"]`))

@@ -144,7 +144,8 @@ var _ = Describe("phasePlaylists", func() {
 			touched, err := ds.Folder().GetTouchedWithPlaylists(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			count := 0
-			for range touched {
+			for _, err := range touched {
+				Expect(err).ToNot(HaveOccurred())
 				count++
 			}
 			Expect(count).To(BeZero())

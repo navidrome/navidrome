@@ -160,7 +160,8 @@ var _ = Describe("Lyrics", func() {
 
 	BeforeEach(func() {
 
-		lyricsJson, _ := json.Marshal(embeddedLyrics)
+		lyricsJson, err := json.Marshal(embeddedLyrics)
+		Expect(err).ToNot(HaveOccurred())
 
 		mf = model.MediaFile{
 			Lyrics: string(lyricsJson),
