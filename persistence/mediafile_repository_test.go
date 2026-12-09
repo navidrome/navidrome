@@ -927,7 +927,7 @@ var _ = Describe("MediaRepository", func() {
 			It("paginates without overlaps or gaps", func() {
 				all, err := mr.Search(ctx, "", model.QueryOptions{Max: 1000})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(len(all)).To(BeNumerically(">", 3))
+				Expect(all).To(HaveLen(BeNumerically(">", 3)))
 
 				var paged model.MediaFiles
 				pageSize := 3

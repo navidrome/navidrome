@@ -35,7 +35,7 @@ func (p *Permissions) DeclaredNames() []string {
 	return names
 }
 
-//go:generate go tool go-jsonschema -p plugins --struct-name-from-title -o manifest_gen.go manifest-schema.json
+//go:generate go tool go-jsonschema -p plugins --struct-name-from-title --disable-custom-types-for-maps --disable-omitzero -o manifest_gen.go manifest-schema.json
 
 // ParseManifest unmarshals manifest JSON and performs cross-field validation.
 // This is the single entry point for manifest parsing after reading from a file.
