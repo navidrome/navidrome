@@ -159,6 +159,9 @@ func smartPlaylistFieldFor(name string) (smartPlaylistField, bool) {
 		field.expr = normalizedAlbumPlayCount
 		field.joinType |= smartPlaylistJoinAlbum
 	}
+	if name == "dateadded" {
+		field.expr = recentlyAddedColumn("media_file")
+	}
 	return field, ok
 }
 
@@ -305,40 +308,37 @@ func missingExpr(values map[string]any, checkAbsence bool) (sqlb.Sqlizer, error)
 }
 
 func likeExpr(values map[string]any, pattern string, negate bool) (sqlb.Sqlizer, error) {
+	like := func(v any) string { return fmt.Sprintf(pattern, likeEscaper.Replace(fmt.Sprint(v))) }
 	if _, value, info, ok := singleField(values); ok {
 		if info.IsTag || info.IsRole {
-			return jsonExpr(info, sqlb.Like{"value": fmt.Sprintf(pattern, value)}, negate), nil
+			return jsonExpr(info, likeCond("value", like(value), false), negate), nil
 		}
 		// LIKE can't use the column index, so annotation fields keep the COALESCE form: a NULL
 		// column never matches LIKE, which would silently drop missing-annotation rows the original
 		// COALESCE form included.
 		if f, isAnnotation := annotationField(info); isAnnotation {
-			return likeCond(f.coalesced(), fmt.Sprintf(pattern, value), negate), nil
+			return likeCond(f.coalesced(), like(value), negate), nil
 		}
 	}
 	fields, err := sqlFields(values)
 	if err != nil {
 		return nil, err
 	}
-	if negate {
-		lk := sqlb.NotLike{}
-		for field, value := range fields {
-			lk[field] = fmt.Sprintf(pattern, value)
-		}
-		return lk, nil
+	conds := sqlb.And{}
+	for _, field := range slices.Sorted(maps.Keys(fields)) {
+		conds = append(conds, likeCond(field, like(fields[field]), negate))
 	}
-	lk := sqlb.Like{}
-	for field, value := range fields {
-		lk[field] = fmt.Sprintf(pattern, value)
+	if len(conds) == 1 {
+		return conds[0], nil
 	}
-	return lk, nil
+	return conds, nil
 }
 
+// likeEscaper makes a value's % and _ match literally, under likeCond's ESCAPE clause.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 func likeCond(col sqlb.SQL, pattern string, negate bool) sqlb.Sqlizer {
-	if negate {
-		return sqlb.NotLike{col: pattern}
-	}
-	return sqlb.Like{col: pattern}
+	return sqlb.Expr(col+gg.If[sqlb.SQL](negate, " NOT LIKE", " LIKE")+` ? ESCAPE '\'`, pattern)
 }
 
 func rangeExpr(values map[string]any) (sqlb.Sqlizer, error) {

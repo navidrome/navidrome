@@ -21,6 +21,7 @@ type trackFields struct {
 	// types holds every scalar path: top-level scalars, and the scalar members of objects and lists of objects.
 	types    map[string]FieldType
 	sortable map[string]bool
+	nullable map[string]bool // scalar paths the response sends as null when the value is zero
 	// filterable holds the operators an x-filterable mark lists, or nil for all of the field type's.
 	filterable map[string][]FilterOperator
 }
@@ -33,7 +34,7 @@ func newTrackFields(doc *openapi3.T) (trackFields, error) {
 	track := ref.Value
 	f := trackFields{
 		extras: map[string]map[string]bool{}, types: map[string]FieldType{},
-		sortable: map[string]bool{}, filterable: map[string][]FilterOperator{},
+		sortable: map[string]bool{}, nullable: map[string]bool{}, filterable: map[string][]FilterOperator{},
 	}
 	for name, prop := range track.Properties {
 		if !slices.Contains(track.Required, name) {
@@ -58,10 +59,12 @@ func (f trackFields) addTypes(path string, s *openapi3.Schema) {
 	}
 	if t, ok := scalarType(s); ok {
 		f.types[path] = t
+		f.nullable[path] = s.Nullable
 	}
 	for member, ms := range s.Properties {
 		if t, ok := scalarType(ms.Value); ok {
 			f.types[path+"."+member] = t
+			f.nullable[path+"."+member] = ms.Value.Nullable
 		}
 	}
 }

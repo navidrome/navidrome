@@ -106,8 +106,15 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 		}
 		return "", nil, invalidFilter(filter, err.Error())
 	}
-	return path, filterExprs[op](field, v), nil
+	expr := filterExprs[op](field, v)
+	if zero, ok := zeroValues[t]; ok && f.nullable[path] {
+		// The response sends a nullable field's zero value as null, which no filter matches.
+		expr = criteria.All{expr, criteria.IsNot{field: zero}}
+	}
+	return path, expr, nil
 }
+
+var zeroValues = map[FieldType]any{FieldTypeNumber: 0, FieldTypeString: ""}
 
 // filterField resolves a filter path to its criteria field, its type and its operators.
 func (f trackFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {

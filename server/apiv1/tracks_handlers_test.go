@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -483,6 +484,26 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("genre id ne", "genres.id:ne:"+model.NewTag("genre", "Jazz").ID, "f1", "f4"),
 		Entry("library", "library.id:2", "f4"),
 	)
+
+	It("never matches a field the track has no value for, as the response sends it null", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "f5", Title: "Zeta", OrderTitle: "zeta"})
+		Expect(filtered("year:lt:1995")).To(Equal([]string{"f1"}))
+		Expect(filtered("year:ne:2000")).To(Equal([]string{"f1", "f3"}))
+		Expect(filtered("discSubtitle:ne:x")).To(BeEmpty())
+	})
+
+	It("filters addedAt by the timestamp RecentlyAddedBy picks, as the response does", func() {
+		conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "f5", Title: "Zeta", OrderTitle: "zeta",
+			CreatedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2020, 1, 20, 0, 0, 0, 0, time.UTC)})
+		Expect(filtered("addedAt:after:2020-01-15")).To(Equal([]string{"f5"}))
+	})
+
+	It("matches % and _ literally in contains, startsWith and endsWith", func() {
+		Expect(filtered("title:contains:_")).To(BeEmpty())
+		Expect(filtered("title:startsWith:Al%")).To(BeEmpty())
+		Expect(filtered("title:endsWith:%a")).To(BeEmpty())
+	})
 
 	It("matches any filter on the same field, and all fields", func() {
 		Expect(filtered("year:1990", "year:2010")).To(Equal([]string{"f1", "f3"}))

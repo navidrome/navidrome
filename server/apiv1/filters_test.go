@@ -30,10 +30,10 @@ var _ = Describe("filters", func() {
 	)
 
 	It("groups filters on the same field, in the order fields first appear", func() {
-		all, err := f.parseFilters([]string{"year:1", "title:a", "year:2"})
+		all, err := f.parseFilters([]string{"duration:1", "title:a", "duration:2"})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(all).To(Equal(criteria.All{
-			criteria.Any{criteria.Is{"year": 1.0}, criteria.Is{"year": 2.0}},
+			criteria.Any{criteria.Is{"duration": 1.0}, criteria.Is{"duration": 2.0}},
 			criteria.Any{criteria.Is{"title": "a"}},
 		}))
 	})

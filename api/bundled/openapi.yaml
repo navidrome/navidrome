@@ -1338,16 +1338,20 @@ components:
       description: |
         A filter, as `field:operator:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`. Repeat the
         parameter for more filters: filters on different fields must all match, and filters on the same field match
-        when any of them does. When the part after the field is not an operator followed by `:`, the operator is `eq`
-        and the value is everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with
-        an operator name and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list, and `between`
-        takes two values, `low,high`, and matches both ends, so `year:between:1990,1999` is a range on one field. The field is a
-        dotted path as in `sort`, or `tags.<name>` for a single tag (a lowercase tag name the server maps).
-        `GET /fields` lists the filterable fields with their type and operators. Values take the form of the field's
-        type: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an
-        RFC 3339 timestamp. `eq`, `ne`, `in` and `notIn` compare text exactly,
-        and `contains`, `startsWith` and `endsWith` ignore case in ASCII letters. A malformed filter, an unknown field,
-        an operator the field does not allow, or a bad value is a `validation` problem on field `filter`.
+        when any of them does, so use `between` for a range and `notIn` to leave out several values.
+
+        When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
+        everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
+        and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list, and `between` takes two values,
+        `low,high`, and matches both ends. These values cannot hold a comma: repeat the filter with `eq` instead.
+
+        The field is a dotted path as in `sort`, or `tags.<name>` for a single tag (a lowercase tag name the server
+        maps). `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
+        field's type: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an
+        RFC 3339 timestamp. `eq`, `ne`, `in` and `notIn` compare text exactly, and `contains`, `startsWith` and
+        `endsWith` ignore case in ASCII letters and match `%` and `_` literally. A number or text field the response sends
+        as null matches no filter, not even `ne`. A malformed filter, an unknown field, an operator the field does not allow, or
+        a bad value is a `validation` problem on field `filter`.
       required: false
       style: form
       explode: true
