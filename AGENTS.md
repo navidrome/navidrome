@@ -28,7 +28,22 @@ If one of them is false, do not open a pull request, not even a draft. A bot clo
   - a test that checks fields or constants it just set
   - a test that only checks the code runs without an error
 - For a bug fix, run the new test without the fix and confirm that it fails.
+- For each other new spec, break the production line it covers and confirm that the spec fails.
+- Do not write tests for code that has no behavior of its own, such as getters, one-line wrappers and constants.
 - If the only possible test is tautological, say so instead of writing it.
+
+## Review guidelines
+
+Check every spec that the pull request adds or changes. Flag a spec when no small change to the production code makes it fail. Reviews of this repository found these mistakes most often:
+
+- The fake or fixture skips the path that the spec names. For example, a mock ignores the filter that the spec is about.
+- The spec sets up the case but does not assert the behavior in its name.
+- The matcher cannot tell the right failure from a wrong one. For example, `ToNot(Succeed())` passes on any error.
+- A negative case passes for a different reason. For example, the request uses an ID that does not exist, so the access check never runs.
+- The spec asserts a value that it set itself, or that a mock returned because the spec told it to.
+- Another spec already tests the same case.
+
+Also flag a deleted spec that checks security (auth, tokens, access, library scoping, path boundaries, redaction, quotas) or an end-to-end scenario, unless the exact same case still runs.
 
 ## Code comments
 
