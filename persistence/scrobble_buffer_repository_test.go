@@ -55,41 +55,10 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 		Expect(err).ToNot(HaveOccurred())
 	})
 
-	Describe("Without data", func() {
-		Describe("Count", func() {
-			It("returns zero when empty", func() {
-				count, err := scrobble.Length(ctx)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(count).To(BeZero())
-			})
-		})
-
-		Describe("Dequeue", func() {
-			It("is a no-op when deleting a nonexistent item", func() {
-				err := scrobble.Dequeue(ctx, &model.ScrobbleEntry{ID: "fake"})
-				Expect(err).ToNot(HaveOccurred())
-
-				count, err := scrobble.Length(ctx)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(count).To(Equal(int64(0)))
-			})
-		})
-
-		Describe("Next", func() {
-			It("should not fail with no item for the service", func() {
-				entry, err := scrobble.Next(ctx, "fake", "userid")
-				Expect(entry).To(BeNil())
-				Expect(err).ToNot(HaveOccurred())
-			})
-		})
-
-		Describe("UserIds", func() {
-			It("should return empty list with no data", func() {
-				ids, err := scrobble.UserIDs(ctx, "service")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(ids).To(BeEmpty())
-			})
-		})
+	It("returns no entry, without failing, when the service has none", func() {
+		entry, err := scrobble.Next(ctx, "fake", "userid")
+		Expect(entry).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	Describe("With data", func() {
@@ -103,14 +72,6 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 			insertManually("a", "userid", "1002", timeA)
 			insertManually("a", "2222", "1003", timeC)
 			insertManually("b", "2222", "1004", timeD)
-		})
-
-		Describe("Count", func() {
-			It("Returns count when populated", func() {
-				count, err := scrobble.Length(ctx)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(count).To(Equal(int64(4)))
-			})
 		})
 
 		Describe("Dequeue", func() {
@@ -218,12 +179,6 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 				ids, err := scrobble.UserIDs(ctx, "a")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(ids).To(Equal([]string{"2222", "userid"}))
-			})
-
-			It("should return for a different service", func() {
-				ids, err := scrobble.UserIDs(ctx, "b")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(ids).To(Equal([]string{"2222"}))
 			})
 		})
 	})

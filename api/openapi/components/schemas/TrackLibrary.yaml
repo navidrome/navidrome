@@ -1,0 +1,12 @@
+type: object
+description: The library holding the track. Each member is sent only when asked.
+properties:
+  id:
+    type: string
+    description: Library id.
+  name:
+    type: string
+    description: Library name.
+  path:
+    type: string
+    description: Absolute path of the library's root on the server. Join it with `file.path` to get the file's location.

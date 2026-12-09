@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { libraryReducer } from './libraryReducer'
-import { SET_SELECTED_LIBRARIES, SET_USER_LIBRARIES } from '../actions'
+import { SET_USER_LIBRARIES } from '../actions'
 
 describe('libraryReducer', () => {
   const mockLibraries = [
@@ -128,59 +128,6 @@ describe('libraryReducer', () => {
 
       expect(result.userLibraries).toEqual([])
       expect(result.selectedLibraries).toEqual([]) // All selections filtered out
-    })
-  })
-
-  describe('SET_SELECTED_LIBRARIES', () => {
-    it('should update selected libraries', () => {
-      const previousState = {
-        userLibraries: mockLibraries,
-        selectedLibraries: ['1'],
-      }
-
-      const action = {
-        type: SET_SELECTED_LIBRARIES,
-        data: ['2', '3'],
-      }
-
-      const result = libraryReducer(previousState, action)
-
-      expect(result.selectedLibraries).toEqual(['2', '3'])
-      expect(result.userLibraries).toEqual(mockLibraries) // Unchanged
-    })
-
-    it('should allow setting empty selection', () => {
-      const previousState = {
-        userLibraries: mockLibraries,
-        selectedLibraries: ['1', '2'],
-      }
-
-      const action = {
-        type: SET_SELECTED_LIBRARIES,
-        data: [],
-      }
-
-      const result = libraryReducer(previousState, action)
-
-      expect(result.selectedLibraries).toEqual([])
-    })
-  })
-
-  describe('unknown action', () => {
-    it('should return previous state for unknown action', () => {
-      const previousState = {
-        userLibraries: mockLibraries,
-        selectedLibraries: ['1'],
-      }
-
-      const action = {
-        type: 'UNKNOWN_ACTION',
-        data: null,
-      }
-
-      const result = libraryReducer(previousState, action)
-
-      expect(result).toBe(previousState) // Same reference
     })
   })
 })

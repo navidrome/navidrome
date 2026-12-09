@@ -185,12 +185,7 @@ var _ = Describe("Tag Library Filtering", func() {
 				// Should see all tags from all libraries (no filtering applied)
 				Expect(tags).To(HaveLen(3))
 				expectTagValues(tags, []string{tagValueRock, tagValuePop, tagValueJazz})
-			})
-
-			It("should count all tags from all libraries when no user is in context", func() {
-				count := countTags(nil)
-				// Should count all tags from all libraries
-				Expect(count).To(Equal(int64(3)))
+				Expect(countTags(nil)).To(Equal(int64(3)))
 			})
 
 			It("should calculate proper statistics from all libraries for headless processes", func() {

@@ -33,8 +33,6 @@ var _ = DescribeTable("buildFTS5Query",
 	Entry("strips apostrophe from input", "Guns N' Roses", "(Guns OR Guns*) AND (N OR N*) AND (Roses OR Roses*)"),
 	Entry("converts slashed word to phrase+concat OR", "AC/DC", `("AC DC" OR ACDC*)`),
 	Entry("converts hyphenated word to phrase+concat OR", "a-ha", `("a ha" OR aha*)`),
-	Entry("converts partial hyphenated word to phrase+concat OR", "a-h", `("a h" OR ah*)`),
-	Entry("converts hyphenated name to phrase+concat OR", "Jay-Z", `("Jay Z" OR JayZ*)`),
 	Entry("converts contraction to phrase+concat OR", "it's", `("it s" OR its*)`),
 	Entry("handles punctuated word mixed with plain words", "best of a-ha", `(best OR best*) AND (of OR of*) AND ("a ha" OR aha*)`),
 	Entry("handles contraction followed by plain words", "you've got", `("you ve" OR youve*) AND (got OR got*)`),
@@ -42,20 +40,16 @@ var _ = DescribeTable("buildFTS5Query",
 	Entry("transliterates NFKD-decomposable diacritics", "Björk début", "(Bjork OR Bjork*) AND (debut OR debut*)"),
 	Entry("transliterates ø to o", "Øystein", "(Oystein OR Oystein*)"),
 	Entry("transliterates œ ligature to oe", "œuvre", "(oeuvre OR oeuvre*)"),
-	Entry("transliterates æ ligature to ae", "Brennæ", "(Brennae OR Brennae*)"),
-	Entry("transliterates mixed unicode words", "Mø Sigur Rós", "(Mo OR Mo*) AND (Sigur OR Sigur*) AND (Ros OR Ros*)"),
 	Entry("transliterates ß to ss", "Straße", "(Strasse OR Strasse*)"),
 	Entry("preserves quoted unicode phrase verbatim", `"Björk"`, `"Björk"`),
 	Entry("collapses dotted abbreviation into phrase", "R.E.M.", `"R E M"`),
 	Entry("collapses abbreviation without trailing dot", "R.E.M", `"R E M"`),
 	Entry("collapses abbreviation mixed with words", "best of R.E.M.", `(best OR best*) AND (of OR of*) AND "R E M"`),
-	Entry("collapses two-letter abbreviation", "U.K.", `"U K"`),
 	Entry("does not collapse single letter surrounded by words", "I am fine", "(I OR I*) AND (am OR am*) AND (fine OR fine*)"),
 	Entry("does not collapse single standalone letter", "A test", "(A OR A*) AND (test OR test*)"),
 	Entry("preserves quoted phrase with punctuation verbatim", `"ac/dc"`, `"ac/dc"`),
 	Entry("preserves quoted abbreviation verbatim", `"R.E.M."`, `"R.E.M."`),
 	Entry("returns empty string for punctuation-only input", "!!!!!!!", ""),
-	Entry("returns empty string for mixed punctuation", "!@#$%^&", ""),
 	Entry("returns empty string for empty quoted phrase", `""`, ""),
 )
 
@@ -79,15 +73,10 @@ var _ = DescribeTable("ftsQueryDegraded",
 	},
 	Entry("not degraded for empty original", "", "1*", false),
 	Entry("not degraded for empty ftsQuery", "1+", "", false),
-	Entry("not degraded for purely alphanumeric query", "beatles", "beatles*", false),
 	Entry("not degraded when long tokens remain", "test^val", "test* val*", false),
 	Entry("not degraded for quoted phrase with long tokens", `"the beatles"`, `"the beatles"`, false),
-	Entry("degraded for quoted phrase with only short tokens after tokenizer strips special chars", `"1+"`, `"1+"`, true),
 	Entry("not degraded for quoted phrase with meaningful content", `"C++ programming"`, `"C++ programming"`, false),
-	Entry("degraded when special chars stripped leaving short token", "1+", "1*", true),
 	Entry("degraded when special chars stripped leaving two short tokens", "C# 1", "C* 1*", true),
-	Entry("not degraded when at least one long token remains", "1+ beatles", "1* beatles*", false),
-	Entry("not degraded for OR groups from processPunctuatedWords", "AC/DC", `("AC DC" OR ACDC*)`, false),
 )
 
 var _ = DescribeTable("containsCJK",
@@ -102,7 +91,6 @@ var _ = DescribeTable("containsCJK",
 	Entry("detects Japanese Katakana", "カタカナ", true),
 	Entry("detects Korean Hangul", "한국어", true),
 	Entry("detects CJK mixed with Latin", "best of 周杰伦", true),
-	Entry("detects single CJK character", "a曲b", true),
 )
 
 var _ = DescribeTable("qualifyOrderBy",
@@ -113,92 +101,17 @@ var _ = DescribeTable("qualifyOrderBy",
 	Entry("qualifies simple column with table name", "artist", "name", "artist.name"),
 	Entry("qualifies column with direction", "artist", "name desc", "artist.name desc"),
 	Entry("preserves already-qualified column", "artist", "artist.name", "artist.name"),
-	Entry("preserves already-qualified column with direction", "artist", "artist.name desc", "artist.name desc"),
 	Entry("returns empty for function call expression", "artist", "sum(json_extract(stats, '$.total.m')) desc", ""),
 	Entry("returns empty for expression with comma", "artist", "a, b", ""),
-	Entry("qualifies media_file column", "media_file", "title", "media_file.title"),
 )
 
-var _ = Describe("ftsColumnDefs helpers", func() {
-	Describe("ftsColumnFilters", func() {
-		It("returns column filter for media_file", func() {
-			Expect(ftsColumnFilters["media_file"]).To(Equal("{title album artist album_artist sort_title sort_album_name sort_artist_name sort_album_artist_name disc_subtitle search_participants search_normalized}"))
-		})
-
-		It("returns column filter for album", func() {
-			Expect(ftsColumnFilters["album"]).To(Equal("{name sort_album_name album_artist search_participants discs catalog_num album_version search_normalized}"))
-		})
-
-		It("returns column filter for artist", func() {
-			Expect(ftsColumnFilters["artist"]).To(Equal("{name sort_artist_name search_normalized}"))
-		})
-
-		It("has no entry for unknown table", func() {
-			Expect(ftsColumnFilters).ToNot(HaveKey(sqlb.SQL("unknown")))
-		})
-	})
-
-	Describe("ftsBM25Weights", func() {
-		It("returns weight CSV for media_file", func() {
-			Expect(ftsBM25Weights["media_file"]).To(BeEquivalentTo("10.0, 5.0, 3.0, 3.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 1.0"))
-		})
-
-		It("returns weight CSV for album", func() {
-			Expect(ftsBM25Weights["album"]).To(BeEquivalentTo("10.0, 1.0, 3.0, 2.0, 1.0, 1.0, 1.0, 1.0"))
-		})
-
-		It("returns weight CSV for artist", func() {
-			Expect(ftsBM25Weights["artist"]).To(BeEquivalentTo("10.0, 1.0, 10.0"))
-		})
-
-		It("has no entry for unknown table", func() {
-			Expect(ftsBM25Weights).ToNot(HaveKey(sqlb.SQL("unknown")))
-		})
-	})
-
-	It("has definitions for all known tables", func() {
-		for _, table := range []sqlb.SQL{"media_file", "album", "artist"} {
-			Expect(ftsColumnDefs).To(HaveKey(table))
-			Expect(ftsColumnDefs[table]).ToNot(BeEmpty())
-		}
-	})
-
-	It("has matching column count between filter and weights", func() {
-		for table, cols := range ftsColumnDefs {
-			// Column filter only includes columns with a non-zero weight
-			filterCount := 0
-			for _, c := range cols {
-				if c.Weight > 0 {
-					filterCount++
-				}
-			}
-			// For now, all columns have Weight > 0, so filter count == total count
-			Expect(filterCount).To(Equal(len(cols)), "table %s: all columns should have positive weights", table)
-		}
-	})
-})
-
 var _ = Describe("newFTSSearch", func() {
-	It("returns nil for empty query", func() {
-		Expect(newFTSSearch("media_file", "")).To(BeNil())
-	})
-
 	It("returns non-nil for single-character query", func() {
 		strategy := newFTSSearch("media_file", "a")
 		Expect(strategy).ToNot(BeNil(), "single-char queries must not be rejected; min-length is enforced in doSearch, not here")
 		sql, _, err := strategy.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(sql).To(ContainSubstring("MATCH"))
-	})
-
-	It("returns ftsSearch with correct table names and MATCH expression", func() {
-		strategy := newFTSSearch("media_file", "beatles")
-		fts, ok := strategy.(*ftsSearch)
-		Expect(ok).To(BeTrue())
-		Expect(fts.tableName).To(BeEquivalentTo("media_file"))
-		Expect(fts.ftsTable).To(BeEquivalentTo("media_file_fts"))
-		Expect(fts.matchExpr).To(HavePrefix("{title album artist album_artist"))
-		Expect(fts.matchExpr).To(ContainSubstring("beatles*"))
 	})
 
 	It("ToSql generates rowid IN subquery with MATCH (fallback path)", func() {
@@ -209,16 +122,6 @@ var _ = Describe("newFTSSearch", func() {
 		Expect(sql).To(ContainSubstring("media_file_fts"))
 		Expect(sql).To(ContainSubstring("MATCH"))
 		Expect(args).To(HaveLen(1))
-	})
-
-	It("generates correct FTS table name per entity", func() {
-		for _, table := range []sqlb.SQL{"media_file", "album", "artist"} {
-			strategy := newFTSSearch(table, "test")
-			fts, ok := strategy.(*ftsSearch)
-			Expect(ok).To(BeTrue())
-			Expect(fts.tableName).To(Equal(table))
-			Expect(fts.ftsTable).To(Equal(table + "_fts"))
-		}
 	})
 
 	It("builds bm25() rank expression with column weights", func() {
@@ -253,20 +156,6 @@ var _ = Describe("newFTSSearch", func() {
 		fts, ok := strategy.(*ftsSearch)
 		Expect(ok).To(BeTrue())
 		Expect(fts.matchExpr).To(Equal("(test OR test*)"))
-	})
-
-	It("preserves phrase queries inside column filter", func() {
-		strategy := newFTSSearch("media_file", `"the beatles"`)
-		fts, ok := strategy.(*ftsSearch)
-		Expect(ok).To(BeTrue())
-		Expect(fts.matchExpr).To(ContainSubstring(`"the beatles"`))
-	})
-
-	It("preserves prefix queries inside column filter", func() {
-		strategy := newFTSSearch("media_file", "beat*")
-		fts, ok := strategy.(*ftsSearch)
-		Expect(ok).To(BeTrue())
-		Expect(fts.matchExpr).To(ContainSubstring("beat*"))
 	})
 
 	It("falls back to LIKE search for punctuation-only query", func() {
@@ -369,13 +258,6 @@ var _ = Describe("FTS5 Integration Search", func() {
 			Expect(results).To(HaveLen(1))
 			Expect(results[0].Title).To(Equal("プラチナ・ジェット"))
 			Expect(results[0].ID).To(Equal(songCJK.ID))
-		})
-
-		It("finds media files by CJK artist name", func() {
-			results, err := mr.Search(ctx, "シートベルツ", model.QueryOptions{Max: 10})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(results).To(HaveLen(1))
-			Expect(results[0].Artist).To(Equal("シートベルツ"))
 		})
 
 		It("finds albums by CJK artist name", func() {

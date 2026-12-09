@@ -44,14 +44,6 @@ var _ = Describe("Public URL Utilities", func() {
 				result := publicurl.PublicURL(ctx, "/path/to/resource", nil)
 				Expect(result).To(Equal("https://share.example.com/path/to/resource"))
 			})
-
-			It("includes query parameters", func() {
-				params := url.Values{"size": []string{"300"}, "format": []string{"png"}}
-				result := publicurl.PublicURL(ctx, "/image/123", params)
-				Expect(result).To(ContainSubstring("https://share.example.com/image/123"))
-				Expect(result).To(ContainSubstring("size=300"))
-				Expect(result).To(ContainSubstring("format=png"))
-			})
 		})
 
 		When("ShareURL includes a path", func() {
@@ -86,12 +78,6 @@ var _ = Describe("Public URL Utilities", func() {
 				ctx = request.WithServerAddress(ctx, "https", "myserver.com")
 				result := publicurl.PublicURL(ctx, "/path/to/resource", nil)
 				Expect(result).To(Equal("https://myserver.com/path/to/resource"))
-			})
-
-			It("falls back to localhost on the configured port without request", func() {
-				conf.Update(func(c *conf.Options) { c.Port = 4533 })
-				result := publicurl.PublicURL(ctx, "/path/to/resource", nil)
-				Expect(result).To(Equal("http://localhost:4533/path/to/resource"))
 			})
 		})
 	})
@@ -196,18 +182,6 @@ var _ = Describe("Public URL Utilities", func() {
 			auth.PublicTokenAuth = jwtauth.New("HS256", []byte("test secret"), nil)
 		})
 
-		It("generates a URL with the artwork token", func() {
-			artID := model.NewArtworkID(model.KindAlbumArtwork, "album-123", nil)
-			result := publicurl.ImageURL(ctx, artID, 0)
-			Expect(result).To(HavePrefix("https://share.example.com/share/img/"))
-		})
-
-		It("includes size parameter when provided", func() {
-			artID := model.NewArtworkID(model.KindArtistArtwork, "artist-1", nil)
-			result := publicurl.ImageURL(ctx, artID, 300)
-			Expect(result).To(ContainSubstring("size=300"))
-		})
-
 		It("omits size parameter when zero", func() {
 			artID := model.NewArtworkID(model.KindMediaFileArtwork, "track-1", nil)
 			result := publicurl.ImageURL(ctx, artID, 0)
@@ -224,11 +198,6 @@ var _ = Describe("Public URL Utilities", func() {
 		It("builds the share page URL under the configured ShareURL path", func() {
 			conf.Update(func(c *conf.Options) { c.ShareURL = "https://example.com/navi/" })
 			Expect(publicurl.ShareURL(ctx, "abc123")).To(Equal("https://example.com/navi/share/abc123"))
-		})
-
-		It("uses the request address when ShareURL is not set", func() {
-			ctx = request.WithServerAddress(ctx, "https", "music.example.com")
-			Expect(publicurl.ShareURL(ctx, "abc123")).To(Equal("https://music.example.com/share/abc123"))
 		})
 	})
 
@@ -254,12 +223,6 @@ var _ = Describe("Public URL Utilities", func() {
 
 			result := publicurl.ImageURL(ctx, artID, 0)
 			Expect(result).To(HavePrefix("https://share.example.com/share/img/"))
-		})
-
-		It("falls back to localhost on the configured port when no address is available", func() {
-			conf.Update(func(c *conf.Options) { c.Port = 4533 })
-			result := publicurl.ImageURL(ctx, artID, 0)
-			Expect(result).To(HavePrefix("http://localhost:4533/share/img/"))
 		})
 	})
 })

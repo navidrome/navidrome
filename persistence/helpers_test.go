@@ -2,49 +2,25 @@ package persistence
 
 import (
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/db/sqlb"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
 var _ = Describe("Helpers", func() {
-	Describe("toSnakeCase", func() {
-		It("converts camelCase", func() {
-			Expect(toSnakeCase("camelCase")).To(Equal("camel_case"))
-		})
-		It("converts PascalCase", func() {
-			Expect(toSnakeCase("PascalCase")).To(Equal("pascal_case"))
-		})
-		It("converts ALLCAPS", func() {
-			Expect(toSnakeCase("ALLCAPS")).To(Equal("allcaps"))
-		})
-		It("does not converts snake_case", func() {
-			Expect(toSnakeCase("snake_case")).To(Equal("snake_case"))
-		})
-	})
-	Describe("toCamelCase", func() {
-		It("converts snake_case", func() {
-			Expect(toCamelCase("snake_case")).To(Equal("snakeCase"))
-		})
-		It("converts PascalCase", func() {
-			Expect(toCamelCase("PascalCase")).To(Equal("PascalCase"))
-		})
-		It("converts camelCase", func() {
-			Expect(toCamelCase("camelCase")).To(Equal("camelCase"))
-		})
-		It("converts ALLCAPS", func() {
-			Expect(toCamelCase("ALLCAPS")).To(Equal("ALLCAPS"))
-		})
-	})
-	Describe("Exists", func() {
-		It("constructs the correct EXISTS query", func() {
-			e := Exists("album", sqlb.Eq{"id": 1})
-			sql, args, err := e.ToSQL()
-			Expect(sql).To(BeEquivalentTo("exists (select 1 from album where id = ?)"))
-			Expect(args).To(ConsistOf(1))
-			Expect(err).ToNot(HaveOccurred())
-		})
-	})
+	DescribeTable("toSnakeCase",
+		func(in, expected string) { Expect(toSnakeCase(in)).To(Equal(expected)) },
+		Entry("camelCase", "camelCase", "camel_case"),
+		Entry("PascalCase", "PascalCase", "pascal_case"),
+		Entry("ALLCAPS", "ALLCAPS", "allcaps"),
+		Entry("snake_case", "snake_case", "snake_case"),
+	)
+	DescribeTable("toCamelCase",
+		func(in, expected string) { Expect(toCamelCase(in)).To(Equal(expected)) },
+		Entry("snake_case", "snake_case", "snakeCase"),
+		Entry("PascalCase", "PascalCase", "PascalCase"),
+		Entry("camelCase", "camelCase", "camelCase"),
+		Entry("ALLCAPS", "ALLCAPS", "ALLCAPS"),
+	)
 
 	Describe("mapSortOrder", func() {
 

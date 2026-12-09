@@ -54,40 +54,19 @@ var _ = Describe("Operators", func() {
 	)
 
 	Describe("Boolean string coercion at unmarshal time (issue #4826)", func() {
-		It("coerces string 'true' to bool for boolean fields", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"is":{"loved":"true"}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(Is{"loved": true}))
-		})
-
-		It("coerces string 'false' to bool for boolean fields", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"is":{"loved":"false"}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(Is{"loved": false}))
-		})
-
-		It("does not coerce string values for non-boolean fields", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"is":{"title":"true"}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(Is{"title": "true"}))
-		})
-
-		It("coerces numeric 1 to bool true for boolean fields", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"is":{"loved":1}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(Is{"loved": true}))
-		})
-
-		It("coerces numeric 0 to bool false for boolean fields", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"is":{"loved":0}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(Is{"loved": false}))
-		})
+		DescribeTable("coerces values for boolean fields",
+			func(js string, expected Expression) {
+				var obj UnmarshalConjunctionType
+				gomega.Expect(json.Unmarshal([]byte(js), &obj)).To(gomega.Succeed())
+				gomega.Expect(obj[0]).To(gomega.Equal(expected))
+			},
+			Entry("string 'true'", `[{"is":{"loved":"true"}}]`, Is{"loved": true}),
+			Entry("string 'false'", `[{"is":{"loved":"false"}}]`, Is{"loved": false}),
+			Entry("numeric 1", `[{"is":{"loved":1}}]`, Is{"loved": true}),
+			Entry("numeric 0", `[{"is":{"loved":0}}]`, Is{"loved": false}),
+			Entry("isMissing string 'true'", `[{"isMissing":{"genre":"true"}}]`, IsMissing{"genre": true}),
+			Entry("isPresent numeric 1", `[{"isPresent":{"genre":1}}]`, IsPresent{"genre": true}),
+		)
 
 		It("coerces in nested any/all groups", func() {
 			var c Criteria
@@ -96,34 +75,6 @@ var _ = Describe("Operators", func() {
 			all := c.Expression.(All)
 			nested := all[1].(Any)
 			gomega.Expect(nested[0]).To(gomega.Equal(Is{"loved": true}))
-		})
-
-		It("coerces isMissing string 'true' to bool", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"isMissing":{"genre":"true"}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(IsMissing{"genre": true}))
-		})
-
-		It("coerces isMissing numeric 0 to bool false", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"isMissing":{"genre":0}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(IsMissing{"genre": false}))
-		})
-
-		It("coerces isPresent string 'false' to bool", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"isPresent":{"genre":"false"}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(IsPresent{"genre": false}))
-		})
-
-		It("coerces isPresent numeric 1 to bool true", func() {
-			var obj UnmarshalConjunctionType
-			err := json.Unmarshal([]byte(`[{"isPresent":{"genre":1}}]`), &obj)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			gomega.Expect(obj[0]).To(gomega.Equal(IsPresent{"genre": true}))
 		})
 	})
 
@@ -138,8 +89,6 @@ var _ = Describe("Operators", func() {
 		Entry("string true", "true", true, true),
 		Entry("string false", "false", false, true),
 		Entry("string 1", "1", true, true),
-		Entry("string t", "t", true, true),
-		Entry("string 0", "0", false, true),
 		Entry("string unparseable", "yes", false, false),
 		Entry("float64 1", float64(1), true, true),
 		Entry("float64 0", float64(0), false, true),

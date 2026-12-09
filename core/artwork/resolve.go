@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
@@ -264,21 +265,16 @@ func (r *resolver) resolveArtist(ctx context.Context, artistID string) (resoluti
 	if err != nil {
 		return resolution{}, err
 	}
-	albumPaths, imgFiles, _, err := loadArtistAlbumRoots(ctx, r.ds, als)
+	libs, unreadable, err := loadArtistLibraries(ctx, r.ds, als)
 	if err != nil {
 		return resolution{}, err
 	}
-	artistFolder, _, err := loadArtistFolder(ctx, r.ds, als, albumPaths)
-	if err != nil {
-		return resolution{}, err
+	if unreadable {
+		// A skipped library may hold the image, so a miss must not settle the artist as absent.
+		chain.localErr = true
+		chain.record("library", OutcomeUnreadable, "a library holding the artist's albums could not be opened")
 	}
-	var lib libraryView
-	if len(als) > 0 {
-		lib, err = loadLibraryView(ctx, r.ds, als[0].LibraryID)
-		if err != nil {
-			return resolution{}, err
-		}
-	}
+	folderLibs := slices.DeleteFunc(slices.Clone(libs), func(l artistLibrary) bool { return l.folder == "" })
 
 	for pattern := range strings.SplitSeq(strings.ToLower(conf.Server().ArtistArtPriority), ",") {
 		pattern = strings.TrimSpace(pattern)
@@ -298,30 +294,48 @@ func (r *resolver) resolveArtist(ctx context.Context, artistID string) (resoluti
 				return res, nil
 			}
 		case strings.HasPrefix(pattern, "album/"):
-			if lib.FS == nil {
+			if len(libs) == 0 {
 				chain.record(pattern, OutcomeSkipped, "artist has no albums")
 				continue
 			}
-			res, ok := resolveFolderFile(ctx, lib, imgFiles, strings.TrimPrefix(pattern, "album/"))
+			albumPattern := strings.TrimPrefix(pattern, "album/")
+			res, ok := firstLibraryHit(libs, func(l artistLibrary) (resolution, bool) {
+				return resolveFolderFile(ctx, l.lib, l.imgFiles, albumPattern)
+			})
 			if res, ok = chain.try(pattern, res, ok); ok {
 				return res, nil
 			}
 		default:
-			if lib.FS == nil {
+			if len(libs) == 0 {
 				chain.record(pattern, OutcomeSkipped, "artist has no albums")
 				continue
 			}
-			if artistFolder == "" {
+			if len(folderLibs) == 0 {
 				chain.record(pattern, OutcomeSkipped, "no artist folder")
 				continue
 			}
-			res, ok := resolveArtistFolderPattern(ctx, lib, artistFolder, pattern)
+			res, ok := firstLibraryHit(folderLibs, func(l artistLibrary) (resolution, bool) {
+				return resolveArtistFolderPattern(ctx, l.lib, l.folder, pattern)
+			})
 			if res, ok = chain.try(pattern, res, ok); ok {
 				return res, nil
 			}
 		}
 	}
 	return chain.exhausted(), nil
+}
+
+// firstLibraryHit returns the first library's hit, or a miss that keeps any unreadable candidate.
+func firstLibraryHit(libs []artistLibrary, resolve func(artistLibrary) (resolution, bool)) (resolution, bool) {
+	var unreadable bool
+	for _, l := range libs {
+		res, ok := resolve(l)
+		if ok {
+			return res, true
+		}
+		unreadable = unreadable || res.localError
+	}
+	return resolution{localError: unreadable}, false
 }
 
 // PlaylistGridSamples is how many albums resolvePlaylist samples to build the generated grid.

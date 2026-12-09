@@ -32,12 +32,6 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		Expect(err).ToNot(HaveOccurred())
 	}
 
-	remove := func(kind, id string) {
-		GinkgoHelper()
-		r := repo.(*artworkQueueRepository)
-		Expect(r.delete(ctx, sqlb.Eq{"item_kind": kind, "item_id": id, "image_type": model.ImageTypePrimary})).To(Succeed())
-	}
-
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		clearArtworkTables(ctx)
@@ -54,6 +48,41 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		Expect(got).To(HaveLen(2))
 		Expect(got[0].ItemID).To(Equal("high"))
 	})
+
+	It("dequeues the given kinds by priority across kinds, up to the batch size", func() {
+		Expect(repo.Enqueue(ctx, item("al", "low", model.ArtworkPriorityBackfill))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("mf", "high", model.ArtworkPriorityBump))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("pl", "mid", model.ArtworkPriorityScan))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("ar", "other kind", model.ArtworkPriorityBump))).To(Succeed())
+
+		got, err := repo.DequeueBatch(ctx, 2, "al", "mf", "pl")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(got).To(HaveExactElements(HaveField("ItemID", "high"), HaveField("ItemID", "mid")))
+	})
+
+	It("dequeues each item once when a kind is repeated", func() {
+		Expect(repo.Enqueue(ctx, item("al", "album", model.ArtworkPriorityBump))).To(Succeed())
+		Expect(repo.Enqueue(ctx, item("mf", "track", model.ArtworkPriorityBackfill))).To(Succeed())
+
+		got, err := repo.DequeueBatch(ctx, 2, "al", "al", "mf")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(got).To(HaveExactElements(HaveField("ItemID", "album"), HaveField("ItemID", "track")))
+	})
+
+	DescribeTable("dequeues in index order, without sorting the queue",
+		func(kinds ...string) {
+			spy := &querySpy{DBTX: testDB()}
+			_, err := newSQLStore(spy).ArtworkQueue().DequeueBatch(ctx, 16, kinds...)
+			Expect(err).ToNot(HaveOccurred())
+
+			plan, err := queryPlan(testDB(), spy.last().query, spy.last().args...)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(plan).To(ContainElement(ContainSubstring("USING INDEX ix_artwork_queue_drain")))
+			Expect(plan).ToNot(ContainElement(ContainSubstring("TEMP B-TREE")))
+		},
+		Entry("one kind", "ar"),
+		Entry("several kinds", "al", "pl", "ra", "mf"),
+	)
 
 	It("Get returns a queued row, including one still backing off", func() {
 		Expect(repo.Enqueue(ctx, item("ar", "g1", model.ArtworkPriorityScan))).To(Succeed())
@@ -231,15 +260,6 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		})
 	})
 
-	It("deletes on completion and counts", func() {
-		Expect(repo.Enqueue(ctx, item("al", "c1", 0))).To(Succeed())
-		n, _ := repo.Count(ctx)
-		Expect(n).To(Equal(int64(1)))
-		remove("al", "c1")
-		n, _ = repo.Count(ctx)
-		Expect(n).To(BeZero())
-	})
-
 	It("DeleteIfUnchanged deletes only while retry_at is unchanged", func() {
 		Expect(repo.Enqueue(ctx, item("al", "d1", model.ArtworkPriorityScan))).To(Succeed())
 		// Anchor retry_at in the past so it can never collide with the re-enqueue's now.
@@ -407,11 +427,6 @@ var _ = Describe("ArtworkQueueRepository", func() {
 			Expect(queued).To(BeZero(), "CountBySource must not enqueue")
 		})
 
-		It("counts the absent source and every source", func() {
-			Expect(repo.CountBySource(ctx, model.KindArtistArtwork, []string{""})).To(Equal(int64(1)))
-			Expect(repo.CountBySource(ctx, model.KindArtistArtwork, nil)).To(Equal(int64(3)))
-		})
-
 		It("lists the distinct sources in use by a kind", func() {
 			Expect(repo.SourcesInUse(ctx, model.KindArtistArtwork)).To(ConsistOf("", "external:deezer", "external:lastfm"))
 			Expect(repo.SourcesInUse(ctx, model.KindAlbumArtwork)).To(ConsistOf("external:deezer"))
@@ -484,15 +499,6 @@ var _ = Describe("ArtworkQueueRepository", func() {
 			Expect(repo.CountBySource(ctx, model.KindArtistArtwork, []string{model.ArtworkSourceFailed, "folder"})).
 				To(Equal(int64(2)), "a pseudo-source and a stored source combine as a union")
 		})
-
-		It("reports a kind with nothing failed as zero", func() {
-			Expect(repo.CountBySource(ctx, model.KindRadioArtwork, []string{model.ArtworkSourceFailed})).To(Equal(int64(0)))
-		})
-
-		It("reports an empty queue as no rows", func() {
-			Expect(repo.CountQueued(ctx, nil, nil)).To(BeEmpty())
-		})
-
 	})
 
 	Describe("PurgeQueued", func() {

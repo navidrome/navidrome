@@ -20,7 +20,7 @@ IMAGE_PLATFORMS ?= $(shell echo $(SUPPORTED_PLATFORMS) | tr ',' '\n' | grep "lin
 PLATFORMS ?= $(SUPPORTED_PLATFORMS)
 DOCKER_TAG ?= navidrome/navidrome:develop
 
-GOLANGCI_LINT_VERSION ?= v2.14.0
+GOLANGCI_LINT_VERSION ?= v2.16.0
 VACUUM_VERSION ?= v0.30.6
 OAPI_CODEGEN_VERSION ?= v2.9.0
 OASDIFF_VERSION ?= v1.32.1
@@ -37,7 +37,12 @@ dev: check_env   ##@Development Start Navidrome in development mode, with hot-re
 	npx foreman -j Procfile.dev -p 4533 start
 .PHONY: dev
 
-server: check_go_env buildjs ##@Development Start the backend in development mode
+server: check_go_env ##@Development Start the backend in development mode
+	@if [ -d ui/node_modules ]; then \
+		$(MAKE) buildjs; \
+	else \
+		echo "WARNING: ui/node_modules not found, skipping UI build. Run 'make setup' to serve the web UI."; \
+	fi
 	go tool reflex -d none -c reflex.conf
 .PHONY: server
 

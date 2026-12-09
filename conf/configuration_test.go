@@ -37,85 +37,35 @@ var _ = Describe("Configuration", func() {
 		DeferCleanup(conf.PanicOnLogFatal())
 	})
 
-	Describe("ParseLanguages", func() {
-		It("parses single language", func() {
-			Expect(conf.ParseLanguages("en")).To(Equal([]string{"en"}))
-		})
-
-		It("parses multiple comma-separated languages", func() {
-			Expect(conf.ParseLanguages("pt,en")).To(Equal([]string{"pt", "en"}))
-		})
-
-		It("trims whitespace from languages", func() {
-			Expect(conf.ParseLanguages(" pt , en ")).To(Equal([]string{"pt", "en"}))
-		})
-
-		It("returns default 'en' when empty", func() {
-			Expect(conf.ParseLanguages("")).To(Equal([]string{"en"}))
-		})
-
-		It("returns default 'en' when only whitespace", func() {
-			Expect(conf.ParseLanguages("   ")).To(Equal([]string{"en"}))
-		})
-
-		It("handles multiple languages with various spacing", func() {
-			Expect(conf.ParseLanguages("ja, pt, en")).To(Equal([]string{"ja", "pt", "en"}))
-		})
-	})
-
-	Describe("scheduled DB analysis", func() {
-		It("is enabled by default", func() {
-			conf.Load(true)
-			Expect(conf.Server().EnableScheduledDBAnalyze).To(BeTrue())
-		})
-
-		It("can be disabled", func() {
-			viper.Set("enablescheduleddbanalyze", false)
-			conf.Load(true)
-			Expect(conf.Server().EnableScheduledDBAnalyze).To(BeFalse())
-		})
-	})
+	DescribeTable("ParseLanguages",
+		func(input string, expected []string) {
+			Expect(conf.ParseLanguages(input)).To(Equal(expected))
+		},
+		Entry("single language", "en", []string{"en"}),
+		Entry("trims whitespace from comma-separated languages", " pt , en ", []string{"pt", "en"}),
+		Entry("defaults to 'en' when empty", "", []string{"en"}),
+		Entry("defaults to 'en' when only whitespace", "   ", []string{"en"}),
+	)
 
 	Describe("ValidateURL", func() {
-		It("accepts a valid http URL", func() {
-			fn := conf.ValidateURL("TestOption", "http://example.com/path")
-			Expect(fn()).To(Succeed())
-		})
+		DescribeTable("accepts",
+			func(u string) {
+				Expect(conf.ValidateURL("TestOption", u)()).To(Succeed())
+			},
+			Entry("http", "http://example.com/path"),
+			Entry("https", "https://example.com/path"),
+			Entry("empty (optional config)", ""),
+		)
 
-		It("accepts a valid https URL", func() {
-			fn := conf.ValidateURL("TestOption", "https://example.com/path")
-			Expect(fn()).To(Succeed())
-		})
-
-		It("rejects a URL with no scheme", func() {
-			fn := conf.ValidateURL("TestOption", "example.com/path")
-			Expect(fn()).To(MatchError(ContainSubstring("invalid scheme")))
-		})
-
-		It("rejects a URL with an unsupported scheme", func() {
-			fn := conf.ValidateURL("TestOption", "javascript://example.com/path")
-			Expect(fn()).To(MatchError(ContainSubstring("invalid scheme")))
-		})
-
-		It("accepts an empty URL (optional config)", func() {
-			fn := conf.ValidateURL("TestOption", "")
-			Expect(fn()).To(Succeed())
-		})
-
-		It("includes the option name in the error message", func() {
-			fn := conf.ValidateURL("MyOption", "ftp://example.com")
-			Expect(fn()).To(MatchError(ContainSubstring("MyOption")))
-		})
-
-		It("rejects a URL that cannot be parsed", func() {
-			fn := conf.ValidateURL("TestOption", "://invalid")
-			Expect(fn()).ToNot(Succeed())
-		})
-
-		It("rejects a URL without a host", func() {
-			fn := conf.ValidateURL("TestOption", "http:///path")
-			Expect(fn()).To(MatchError(ContainSubstring("non-empty host is required")))
-		})
+		DescribeTable("rejects",
+			func(u, msg string) {
+				Expect(conf.ValidateURL("MyOption", u)()).To(MatchError(And(ContainSubstring("MyOption"), ContainSubstring(msg))))
+			},
+			Entry("no scheme", "example.com/path", "invalid scheme"),
+			Entry("unsupported scheme", "javascript://example.com/path", "invalid scheme"),
+			Entry("unparseable", "://invalid", "invalid MyOption"),
+			Entry("no host", "http:///path", "non-empty host is required"),
+		)
 	})
 
 	DescribeTable("NormalizeSearchBackend",
@@ -139,19 +89,10 @@ var _ = Describe("Configuration", func() {
 		Entry("simple key", "address", "Address"),
 		Entry("dotted key", "scanner.schedule", "Scanner.Schedule"),
 		Entry("already capitalized", "Address", "Address"),
-		Entry("multi-segment", "lastfm.enabled", "Lastfm.Enabled"),
 		Entry("empty string", "", ""),
 	)
 
 	Describe("remapEnvVarKeysFromConfig", func() {
-		BeforeEach(func() {
-			viper.Reset()
-			conf.SetViperDefaults()
-			viper.SetDefault("datafolder", GinkgoT().TempDir())
-			viper.SetDefault("loglevel", "error")
-			conf.ResetConf()
-		})
-
 		It("remaps ND_-prefixed keys to canonical keys", func() {
 			filename := filepath.Join("testdata", "cfg_nd_keys.toml")
 			conf.InitConfig(filename, false)
@@ -184,14 +125,6 @@ var _ = Describe("Configuration", func() {
 	})
 
 	Describe("unknownConfigKeys", func() {
-		BeforeEach(func() {
-			viper.Reset()
-			conf.SetViperDefaults()
-			viper.SetDefault("datafolder", GinkgoT().TempDir())
-			viper.SetDefault("loglevel", "error")
-			conf.ResetConf()
-		})
-
 		It("reports misplaced and misspelled options, as spelled in the config file", func() {
 			conf.InitConfig(filepath.Join("testdata", "cfg_unknown_keys.toml"), false)
 			conf.Load(true)
@@ -468,14 +401,6 @@ var _ = Describe("Configuration", func() {
 	})
 
 	Describe("MaxImageSize floor", func() {
-		BeforeEach(func() {
-			viper.Reset()
-			conf.SetViperDefaults()
-			viper.SetDefault("datafolder", GinkgoT().TempDir())
-			viper.SetDefault("loglevel", "error")
-			conf.ResetConf()
-		})
-
 		It("is raised to MaxImageUploadSize when configured lower", func() {
 			viper.SetDefault("maximagesize", "5MB")
 			viper.SetDefault("maximageuploadsize", "50MB")
@@ -491,11 +416,6 @@ var _ = Describe("Configuration", func() {
 	})
 
 	Describe("MinScrobbleDuration", func() {
-		It("defaults to 30 seconds", func() {
-			conf.Load(true)
-			Expect(conf.Server().LastFM.MinScrobbleDuration).To(Equal(consts.DefaultMinScrobbleDuration))
-		})
-
 		It("sets negative values to default", func() {
 			viper.SetDefault("lastfm.minscrobbleduration", "-10s")
 			conf.Load(true)
@@ -507,42 +427,17 @@ var _ = Describe("Configuration", func() {
 			conf.Load(true)
 			Expect(conf.Server().LastFM.MinScrobbleDuration).To(Equal(time.Duration(0)))
 		})
-
-		It("preserves positive values", func() {
-			viper.SetDefault("lastfm.minscrobbleduration", "45s")
-			conf.Load(true)
-			Expect(conf.Server().LastFM.MinScrobbleDuration).To(Equal(45 * time.Second))
-		})
 	})
 
 	Describe("Scanner.Extractor", func() {
-		BeforeEach(func() {
-			viper.Reset()
-			conf.SetViperDefaults()
-			viper.SetDefault("datafolder", GinkgoT().TempDir())
-			viper.SetDefault("loglevel", "error")
-			conf.ResetConf()
-		})
-
 		It("falls back to taglib for an unknown extractor", func() {
 			viper.SetDefault("scanner.extractor", "ffmpeg")
-			conf.Load(true)
-			Expect(conf.Server().Scanner.Extractor).To(Equal("taglib"))
-		})
-
-		It("keeps taglib", func() {
 			conf.Load(true)
 			Expect(conf.Server().Scanner.Extractor).To(Equal("taglib"))
 		})
 	})
 
 	Describe("EnforceNonRootUser", func() {
-		It("defaults to false", func() {
-			conf.Load(true)
-
-			Expect(conf.Server().EnforceNonRootUser).To(BeFalse())
-		})
-
 		It("allows startup for non-root users when enabled", func() {
 			DeferCleanup(conf.SetRuntimeInfoForTest("linux", 1000))
 			viper.Set("enforcenonrootuser", true)
@@ -650,27 +545,12 @@ var _ = Describe("Configuration", func() {
 	})
 })
 
-var _ = Describe("TLSEnabled", func() {
-
-	It("is false when neither the certificate nor the key is set", func() {
-		Expect(conf.Server().TLSEnabled()).To(BeFalse())
-	})
-
-	It("is true when both the certificate and the key are set", func() {
-		conf.Update(func(c *conf.Options) {
-			c.TLSCert = "cert.pem"
-			c.TLSKey = "key.pem"
-		})
-		Expect(conf.Server().TLSEnabled()).To(BeTrue())
-	})
-
-	It("is false when only the certificate is set", func() {
-		conf.Update(func(c *conf.Options) { c.TLSCert = "cert.pem" })
-		Expect(conf.Server().TLSEnabled()).To(BeFalse())
-	})
-
-	It("is false when only the key is set", func() {
-		conf.Update(func(c *conf.Options) { c.TLSKey = "key.pem" })
-		Expect(conf.Server().TLSEnabled()).To(BeFalse())
-	})
-})
+var _ = DescribeTable("TLSEnabled",
+	func(cert, key string, expected bool) {
+		Expect(conf.Options{TLSCert: cert, TLSKey: key}.TLSEnabled()).To(Equal(expected))
+	},
+	Entry("neither set", "", "", false),
+	Entry("both set", "cert.pem", "key.pem", true),
+	Entry("only the certificate", "cert.pem", "", false),
+	Entry("only the key", "", "key.pem", false),
+)

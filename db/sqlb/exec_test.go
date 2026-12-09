@@ -171,7 +171,8 @@ var _ = Describe("Builder run methods", func() {
 	It("SelectBuilder.Iter releases the connection when the caller stops early", func() {
 		seq, err := sqlb.Select("*").From("item").Iter[item](ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		for range seq {
+		for _, err := range seq {
+			Expect(err).ToNot(HaveOccurred())
 			break
 		}
 		Expect(db.Stats().InUse).To(BeZero())

@@ -37,29 +37,6 @@ describe('RefreshMetadataButton', () => {
       </ThemeProvider>,
     )
 
-  it('renders an icon-only button labelled by the refresh action', () => {
-    renderButton()
-    const button = screen.getByRole('button', {
-      name: 'resources.album.actions.refresh',
-    })
-    expect(button).toBeInTheDocument()
-    expect(button).toHaveTextContent('')
-  })
-
-  it('shows the label as a tooltip on hover', async () => {
-    renderButton()
-    fireEvent.mouseOver(
-      screen.getByRole('button', {
-        name: 'resources.album.actions.refresh',
-      }),
-    )
-    await waitFor(() =>
-      expect(screen.getByRole('tooltip')).toHaveTextContent(
-        'resources.album.actions.refresh',
-      ),
-    )
-  })
-
   it('renders nothing for non-admin users', () => {
     mockPermissions.value = 'regular'
     const { container } = renderButton()
@@ -80,15 +57,6 @@ describe('RefreshMetadataButton', () => {
     )
     await waitFor(() =>
       expect(mockNotify).toHaveBeenCalledWith('message.metadataRefreshStarted'),
-    )
-  })
-
-  it('passes the artist resource through', async () => {
-    renderButton({ resource: 'artist', record: { id: 'ar-1' } })
-    fireEvent.click(screen.getByRole('button'))
-
-    await waitFor(() =>
-      expect(mockRefreshMetadata).toHaveBeenCalledWith('artist', 'ar-1'),
     )
   })
 

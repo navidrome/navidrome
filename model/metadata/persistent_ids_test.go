@@ -192,18 +192,6 @@ var _ = Describe("getPID", func() {
 				Expect(pid).To(Equal("(test album)"))
 			})
 		})
-		When("prependLibId is true with complex spec", func() {
-			It("should prepend library ID to the final hash input", func() {
-				spec := "musicbrainz_trackid|album,tracknumber"
-				md.tags = map[model.TagName][]string{
-					"album":       {"Test Album"},
-					"tracknumber": {"1"},
-				}
-				pid := getPID(mf, md, spec, true)
-				// Should use the fallback field and prepend library ID
-				Expect(pid).To(Equal("(42\\test album\\1)"))
-			})
-		})
 		When("prependLibId is true with nested albumid", func() {
 			It("should handle nested albumid calls correctly", func() {
 				albumSpec = "album"

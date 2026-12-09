@@ -169,41 +169,28 @@ var _ = Describe("Config API", func() {
 	})
 })
 
-var _ = Describe("redactValue function", func() {
-	It("partially masks long sensitive values", func() {
-		Expect(redactValue("LastFM.ApiKey", "ba46f0e84a")).To(Equal("b********a"))
-	})
-
-	It("fully masks long sensitive values that should be completely hidden", func() {
-		Expect(redactValue("PasswordEncryptionKey", "1234567890")).To(Equal("****"))
-		Expect(redactValue("DevAutoCreateAdminPassword", "1234567890")).To(Equal("****"))
-		Expect(redactValue("Prometheus.Password", "1234567890")).To(Equal("****"))
-	})
-
-	It("fully masks short sensitive values", func() {
-		Expect(redactValue("LastFM.Secret", "short")).To(Equal("****"))
-		Expect(redactValue("PasswordEncryptionKey", "12345")).To(Equal("****"))
-		Expect(redactValue("DevAutoCreateAdminPassword", "short")).To(Equal("****"))
-		Expect(redactValue("Prometheus.Password", "short")).To(Equal("****"))
-	})
-
-	It("does not mask non-sensitive values", func() {
-		Expect(redactValue("MusicFolder", "/path/to/music")).To(Equal("/path/to/music"))
-		Expect(redactValue("Port", "4533")).To(Equal("4533"))
-		Expect(redactValue("SomeOtherField", "secretvalue")).To(Equal("secretvalue"))
-	})
-
-	It("handles empty values", func() {
-		Expect(redactValue("LastFM.ApiKey", "")).To(Equal(""))
-		Expect(redactValue("NonSensitive", "")).To(Equal(""))
-	})
-
-	It("handles edge case values", func() {
-		Expect(redactValue("LastFM.ApiKey", "a")).To(Equal("****"))
-		Expect(redactValue("LastFM.ApiKey", "ab")).To(Equal("****"))
-		Expect(redactValue("LastFM.ApiKey", "abcdefg")).To(Equal("a*****g"))
-	})
-})
+var _ = DescribeTable("redactValue",
+	func(key, value, expected string) {
+		Expect(redactValue(key, value)).To(Equal(expected))
+	},
+	Entry("partially masks a long sensitive value", "LastFM.ApiKey", "ba46f0e84a", "b********a"),
+	Entry("partially masks at the 7-char boundary", "LastFM.ApiKey", "abcdefg", "a*****g"),
+	Entry("fully masks a short partial-mask value", "LastFM.ApiKey", "ab", "****"),
+	Entry("fully masks a 1-char partial-mask value", "LastFM.ApiKey", "a", "****"),
+	Entry("fully masks LastFM.Secret", "LastFM.Secret", "short", "****"),
+	Entry("fully masks PasswordEncryptionKey", "PasswordEncryptionKey", "1234567890", "****"),
+	Entry("fully masks a short PasswordEncryptionKey", "PasswordEncryptionKey", "12345", "****"),
+	Entry("fully masks DevAutoCreateAdminPassword", "DevAutoCreateAdminPassword", "1234567890", "****"),
+	Entry("fully masks a short DevAutoCreateAdminPassword", "DevAutoCreateAdminPassword", "short", "****"),
+	Entry("fully masks Prometheus.Password", "Prometheus.Password", "short", "****"),
+	Entry("fully masks a long Prometheus.Password", "Prometheus.Password", "1234567890", "****"),
+	Entry("keeps non-sensitive values", "SomeOtherField", "secretvalue", "secretvalue"),
+	Entry("keeps MusicFolder", "MusicFolder", "/path/to/music", "/path/to/music"),
+	Entry("keeps Port", "Port", "4533", "4533"),
+	Entry("keeps empty sensitive values", "LastFM.ApiKey", "", ""),
+	Entry("keeps empty fully-masked values", "PasswordEncryptionKey", "", ""),
+	Entry("keeps empty non-sensitive values", "NonSensitive", "", ""),
+)
 
 // Helper functions
 

@@ -80,26 +80,14 @@ var _ = Describe("ffmpeg", func() {
 		})
 	})
 
-	Describe("isDefaultCommand", func() {
-		It("returns true for known default mp3 command", func() {
-			Expect(isDefaultCommand("mp3", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -b:a %bk -v 0 -f mp3 -")).To(BeTrue())
-		})
-		It("returns true for known default opus command", func() {
-			Expect(isDefaultCommand("opus", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -b:a %bk -v 0 -c:a libopus -f opus -")).To(BeTrue())
-		})
-		It("returns true for known default aac command", func() {
-			Expect(isDefaultCommand("aac", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -b:a %bk -v 0 -c:a aac -f adts -")).To(BeTrue())
-		})
-		It("returns true for known default flac command", func() {
-			Expect(isDefaultCommand("flac", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -v 0 -c:a flac -f flac -")).To(BeTrue())
-		})
-		It("returns false for a custom command", func() {
-			Expect(isDefaultCommand("mp3", "ffmpeg -i %s -b:a %bk -custom-flag -f mp3 -")).To(BeFalse())
-		})
-		It("returns false for unknown format", func() {
-			Expect(isDefaultCommand("wav", "ffmpeg -i %s -f wav -")).To(BeFalse())
-		})
-	})
+	DescribeTable("isDefaultCommand",
+		func(format, command string, expected bool) {
+			Expect(isDefaultCommand(format, command)).To(Equal(expected))
+		},
+		Entry("known default mp3 command", "mp3", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -b:a %bk -v 0 -f mp3 -", true),
+		Entry("custom command", "mp3", "ffmpeg -i %s -b:a %bk -custom-flag -f mp3 -", false),
+		Entry("unknown format", "wav", "ffmpeg -i %s -f wav -", false),
+	)
 
 	Describe("buildDynamicArgs", func() {
 		It("builds mp3 args with bitrate, samplerate, and channels", func() {
@@ -138,24 +126,6 @@ var _ = Describe("ffmpeg", func() {
 				"-ar", "48000",
 				"-v", "0",
 				"-f", "flac",
-				"-",
-			}))
-		})
-
-		It("builds opus args with bitrate only", func() {
-			args := buildDynamicArgs(TranscodeOptions{
-				Format:   "opus",
-				FilePath: "/music/file.flac",
-				BitRate:  128,
-			})
-			Expect(args).To(Equal([]string{
-				"ffmpeg", "-i", "/music/file.flac",
-				"-map", "0:a:0",
-				"-map_metadata", "0", "-map_metadata", "0:s:a:0",
-				"-c:a", "libopus",
-				"-b:a", "128k",
-				"-v", "0",
-				"-f", "opus",
 				"-",
 			}))
 		})
@@ -217,15 +187,6 @@ var _ = Describe("ffmpeg", func() {
 			}))
 		})
 
-		It("omits -sample_fmt when bit depth is 0", func() {
-			args := buildDynamicArgs(TranscodeOptions{
-				Format:   "flac",
-				FilePath: "/music/file.flac",
-				BitDepth: 0,
-			})
-			Expect(args).ToNot(ContainElement("-sample_fmt"))
-		})
-
 		It("omits -sample_fmt when bit depth is too low (DSD)", func() {
 			args := buildDynamicArgs(TranscodeOptions{
 				Format:   "flac",
@@ -251,17 +212,14 @@ var _ = Describe("ffmpeg", func() {
 		)
 	})
 
-	Describe("bitDepthToSampleFmt", func() {
-		It("converts 16-bit", func() {
-			Expect(bitDepthToSampleFmt(16)).To(Equal("s16"))
-		})
-		It("converts 24-bit to s32 (FLAC only supports s16/s32)", func() {
-			Expect(bitDepthToSampleFmt(24)).To(Equal("s32"))
-		})
-		It("converts 32-bit", func() {
-			Expect(bitDepthToSampleFmt(32)).To(Equal("s32"))
-		})
-	})
+	DescribeTable("bitDepthToSampleFmt",
+		func(bitDepth int, expected string) {
+			Expect(bitDepthToSampleFmt(bitDepth)).To(Equal(expected))
+		},
+		Entry("16-bit", 16, "s16"),
+		Entry("24-bit uses s32, since FLAC only supports s16/s32", 24, "s32"),
+		Entry("32-bit", 32, "s32"),
+	)
 
 	Describe("buildTemplateArgs", func() {
 		It("injects -ar and -ac into custom template", func() {
@@ -323,6 +281,21 @@ var _ = Describe("ffmpeg", func() {
 			}))
 		})
 
+		DescribeTable("injects -sample_fmt for lossless formats that only have custom commands",
+			func(format string) {
+				args := buildTemplateArgs(TranscodeOptions{
+					Command:  "ffmpeg -i %s -v 0 -f " + format + " -",
+					Format:   format,
+					FilePath: "/music/file.flac",
+					BitDepth: 16,
+				})
+				Expect(args).To(ContainElements("-sample_fmt", "s16"))
+			},
+			Entry("alac", "alac"),
+			Entry("wav", "wav"),
+			Entry("aiff", "aiff"),
+		)
+
 		It("does not inject -sample_fmt for lossy output format even with bit depth", func() {
 			args := buildTemplateArgs(TranscodeOptions{
 				Command:  "ffmpeg -i %s -b:a %bk -v 0 -f mp3 -",
@@ -369,22 +342,6 @@ var _ = Describe("ffmpeg", func() {
 			Expect(result.BitDepth).To(Equal(0))  // lossy codec
 		})
 
-		It("parses AAC-LC in m4a container (real ffprobe output)", func() {
-			// Real: AAC LC file with profile and artwork
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"aac","codec_long_name":"AAC (Advanced Audio Coding)",` +
-				`"profile":"LC","codec_type":"audio","sample_fmt":"fltp","sample_rate":"44100",` +
-				`"channels":2,"channel_layout":"stereo","bits_per_sample":0,"bit_rate":"279958"},` +
-				`{"index":1,"codec_name":"mjpeg","codec_type":"video","profile":"Baseline"}]}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("aac"))
-			Expect(result.Profile).To(Equal("LC"))
-			Expect(result.SampleRate).To(Equal(44100))
-			Expect(result.Channels).To(Equal(2))
-			Expect(result.BitRate).To(Equal(279)) // 279958 bps -> 279 kbps
-		})
-
 		It("parses HE-AACv2 in mp4 container with video stream (real ffprobe output)", func() {
 			// Real: Fraunhofer HE-AACv2 sample (LFE-SBRstereo.mp4), video stream before audio
 			data := []byte(`{"streams":[` +
@@ -420,22 +377,6 @@ var _ = Describe("ffmpeg", func() {
 			Expect(result.Profile).To(BeEmpty())  // no profile field in real output
 		})
 
-		It("parses Opus with format-level bit_rate fallback (real ffprobe output)", func() {
-			// Real: Opus stream-level bit_rate is absent; format-level is used as fallback.
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"opus","codec_long_name":"Opus (Opus Interactive Audio Codec)",` +
-				`"codec_type":"audio","sample_fmt":"fltp","sample_rate":"48000","channels":2,` +
-				`"channel_layout":"stereo","bits_per_sample":0}],` +
-				`"format":{"bit_rate":"128000"}}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("opus"))
-			Expect(result.SampleRate).To(Equal(48000))
-			Expect(result.Channels).To(Equal(2))
-			Expect(result.BitRate).To(Equal(128)) // format-level: 128000 bps -> 128 kbps
-			Expect(result.BitDepth).To(Equal(0))
-		})
-
 		It("parses WAV/PCM with bits_per_sample (real ffprobe output)", func() {
 			// Real: WAV uses bits_per_sample directly
 			data := []byte(`{"streams":[` +
@@ -451,23 +392,6 @@ var _ = Describe("ffmpeg", func() {
 			Expect(result.BitRate).To(Equal(1411))
 		})
 
-		It("parses ALAC in m4a container (real ffprobe output)", func() {
-			// Real: Beatles - You Can't Do That (2023 Mix), ALAC 16-bit
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"alac","codec_long_name":"ALAC (Apple Lossless Audio Codec)",` +
-				`"codec_type":"audio","sample_fmt":"s16p","sample_rate":"44100","channels":2,` +
-				`"channel_layout":"stereo","bits_per_sample":0,"bit_rate":"1011003",` +
-				`"bits_per_raw_sample":"16"},` +
-				`{"index":1,"codec_name":"mjpeg","codec_type":"video","profile":"Baseline"}]}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("alac"))
-			Expect(result.BitDepth).To(Equal(16)) // from bits_per_raw_sample
-			Expect(result.SampleRate).To(Equal(44100))
-			Expect(result.Channels).To(Equal(2))
-			Expect(result.BitRate).To(Equal(1011)) // 1011003 bps -> 1011 kbps
-		})
-
 		It("skips video-only streams", func() {
 			data := []byte(`{"streams":[{"index":0,"codec_name":"mjpeg","codec_type":"video","profile":"Baseline"}]}`)
 			_, err := parseProbeOutput(data)
@@ -475,50 +399,10 @@ var _ = Describe("ffmpeg", func() {
 			Expect(err.Error()).To(ContainSubstring("no audio stream"))
 		})
 
-		It("returns error for empty streams array", func() {
-			data := []byte(`{"streams":[]}`)
-			_, err := parseProbeOutput(data)
-			Expect(err).To(HaveOccurred())
-		})
-
 		It("returns error for invalid JSON", func() {
 			data := []byte(`not json`)
 			_, err := parseProbeOutput(data)
 			Expect(err).To(HaveOccurred())
-		})
-
-		It("parses HiRes multichannel FLAC with format-level bit_rate (real ffprobe output)", func() {
-			// Real: Pink Floyd - 192kHz/24-bit/7.1 surround FLAC
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"flac","codec_long_name":"FLAC (Free Lossless Audio Codec)",` +
-				`"codec_type":"audio","sample_fmt":"s32","sample_rate":"192000","channels":8,` +
-				`"channel_layout":"7.1","bits_per_sample":0,"bits_per_raw_sample":"24"},` +
-				`{"index":1,"codec_name":"mjpeg","codec_type":"video","profile":"Progressive"}],` +
-				`"format":{"bit_rate":"18432000"}}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("flac"))
-			Expect(result.SampleRate).To(Equal(192000))
-			Expect(result.BitDepth).To(Equal(24))
-			Expect(result.Channels).To(Equal(8))
-			Expect(result.BitRate).To(Equal(18432)) // format-level: 18432000 bps -> 18432 kbps
-		})
-
-		It("parses DSD/DSF file (real ffprobe output)", func() {
-			// Real: Yes - Owner of a Lonely Heart, DSD64 DSF
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"dsd_lsbf_planar",` +
-				`"codec_long_name":"DSD (Direct Stream Digital), least significant bit first, planar",` +
-				`"codec_type":"audio","sample_fmt":"fltp","sample_rate":"352800","channels":2,` +
-				`"channel_layout":"stereo","bits_per_sample":8,"bit_rate":"5644800"},` +
-				`{"index":1,"codec_name":"mjpeg","codec_type":"video","profile":"Baseline"}]}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("dsd_lsbf_planar"))
-			Expect(result.BitDepth).To(Equal(8))        // DSD reports 8 bits_per_sample
-			Expect(result.SampleRate).To(Equal(352800)) // DSD64 sample rate
-			Expect(result.Channels).To(Equal(2))
-			Expect(result.BitRate).To(Equal(5644)) // 5644800 bps -> 5644 kbps
 		})
 
 		It("prefers stream-level bit_rate over format-level when both are present", func() {

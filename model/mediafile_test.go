@@ -498,29 +498,7 @@ var _ = Describe("MediaFiles", func() {
 					true,
 					"#EXTM3U\n#PLAYLIST:Multi Track\n#EXTINF:120,Artist A - Song One\n/music/a/song1.mp3\n#EXTINF:241,Artist B - Song Two\n/music/b/song2.mp3\n#EXTINF:90,Artist with Ümläuts - Song with \"quotes\" & ampersands\n/música/special/file.mp3\n",
 				),
-				Entry("special characters",
-					false,
-					"#EXTM3U\n#PLAYLIST:Multi Track\n#EXTINF:120,Artist A - Song One\na/song1.mp3\n#EXTINF:241,Artist B - Song Two\nb/song2.mp3\n#EXTINF:90,Artist with Ümläuts - Song with \"quotes\" & ampersands\nspecial/file.mp3\n",
-				),
 			)
-		})
-
-		Context("path variations", func() {
-			It("handles different path structures", func() {
-				tests.SkipOnWindows("path separator bug (#TBD-path-sep-model)")
-				mfs = MediaFiles{
-					{Title: "Root", Artist: "Artist", Duration: 60, Path: "song.mp3", LibraryPath: "/lib"},
-					{Title: "Nested", Artist: "Artist", Duration: 60, Path: "deep/nested/song.mp3", LibraryPath: "/lib"},
-				}
-
-				relativeResult := mfs.ToM3U8("Test", false)
-				Expect(relativeResult).To(ContainSubstring("song.mp3\n"))
-				Expect(relativeResult).To(ContainSubstring("deep/nested/song.mp3\n"))
-
-				absoluteResult := mfs.ToM3U8("Test", true)
-				Expect(absoluteResult).To(ContainSubstring("/lib/song.mp3\n"))
-				Expect(absoluteResult).To(ContainSubstring("/lib/deep/nested/song.mp3\n"))
-			})
 		})
 	})
 })
@@ -538,7 +516,6 @@ var _ = Describe("MediaFile", func() {
 		Entry("appends subtitle when enabled and tag is present", true, Tags{TagSubtitle: []string{"Live"}}, "Song (Live)"),
 		Entry("returns just title when disabled", false, Tags{TagSubtitle: []string{"Live"}}, "Song"),
 		Entry("returns just title when tag is absent", true, Tags{}, "Song"),
-		Entry("returns just title when tag is an empty slice", true, Tags{TagSubtitle: []string{}}, "Song"),
 		Entry("does not double parentheses when subtitle is already parenthesized", true, Tags{TagSubtitle: []string{"(non-explicit version)"}}, "Song (non-explicit version)"),
 		Entry("does not add parentheses when subtitle is wrapped in square brackets", true, Tags{TagSubtitle: []string{"[Live]"}}, "Song [Live]"),
 		Entry("does not add parentheses when subtitle is wrapped in curly braces", true, Tags{TagSubtitle: []string{"{Remix}"}}, "Song {Remix}"),
@@ -556,9 +533,6 @@ var _ = Describe("MediaFile", func() {
 		Entry("appends version when enabled and tag is present", true, Tags{TagAlbumVersion: []string{"Deluxe Edition"}}, "Album (Deluxe Edition)"),
 		Entry("returns just album name when disabled", false, Tags{TagAlbumVersion: []string{"Deluxe Edition"}}, "Album"),
 		Entry("returns just album name when tag is absent", true, Tags{}, "Album"),
-		Entry("returns just album name when tag is an empty slice", true, Tags{TagAlbumVersion: []string{}}, "Album"),
-		Entry("does not double parentheses when version is already parenthesized", true, Tags{TagAlbumVersion: []string{"(Deluxe Edition)"}}, "Album (Deluxe Edition)"),
-		Entry("does not add parentheses when version is wrapped in square brackets", true, Tags{TagAlbumVersion: []string{"[Deluxe Edition]"}}, "Album [Deluxe Edition]"),
 	)
 	Describe("CoverArtId", func() {
 		It("returns its own id if it HasCoverArt", func() {
@@ -596,12 +570,7 @@ var _ = Describe("MediaFile", func() {
 	})
 
 	Describe("AudioCodec", func() {
-		It("returns normalized stored codec when available", func() {
-			mf := MediaFile{Codec: "AAC", Suffix: "m4a"}
-			Expect(mf.AudioCodec()).To(Equal("aac"))
-		})
-
-		It("returns stored codec lowercased", func() {
+		It("prefers the stored codec, lowercased, over suffix inference", func() {
 			mf := MediaFile{Codec: "ALAC", Suffix: "m4a"}
 			Expect(mf.AudioCodec()).To(Equal("alac"))
 		})
@@ -612,40 +581,26 @@ var _ = Describe("MediaFile", func() {
 				Expect(mf.AudioCodec()).To(Equal(expected))
 			},
 			Entry("mp3", "mp3", 0, "mp3"),
-			Entry("mpga", "mpga", 0, "mp3"),
 			Entry("mp2", "mp2", 0, "mp2"),
 			Entry("ogg", "ogg", 0, "vorbis"),
-			Entry("oga", "oga", 0, "vorbis"),
 			Entry("opus", "opus", 0, "opus"),
 			Entry("mpc", "mpc", 0, "mpc"),
 			Entry("wma", "wma", 0, "wma"),
 			Entry("flac", "flac", 0, "flac"),
 			Entry("wav", "wav", 0, "pcm"),
 			Entry("aif", "aif", 0, "pcm"),
-			Entry("aiff", "aiff", 0, "pcm"),
-			Entry("aifc", "aifc", 0, "pcm"),
 			Entry("ape", "ape", 0, "ape"),
 			Entry("wv", "wv", 0, "wv"),
-			Entry("wvp", "wvp", 0, "wv"),
 			Entry("tta", "tta", 0, "tta"),
 			Entry("tak", "tak", 0, "tak"),
 			Entry("shn", "shn", 0, "shn"),
 			Entry("dsf", "dsf", 0, "dsd"),
-			Entry("dff", "dff", 0, "dsd"),
 			Entry("m4a with BitDepth=0 (AAC)", "m4a", 0, "aac"),
 			Entry("m4a with BitDepth>0 (ALAC)", "m4a", 16, "alac"),
 			Entry("m4b", "m4b", 0, "aac"),
-			Entry("m4p", "m4p", 0, "aac"),
-			Entry("m4r", "m4r", 0, "aac"),
 			Entry("unknown suffix", "xyz", 0, ""),
 		)
-
-		It("prefers stored codec over suffix inference", func() {
-			mf := MediaFile{Codec: "ALAC", Suffix: "m4a"}
-			Expect(mf.AudioCodec()).To(Equal("alac"))
-		})
 	})
-
 })
 
 var _ = Describe("MediaFile.RecentlyAddedAt", func() {

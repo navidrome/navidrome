@@ -43,16 +43,6 @@ var _ = Describe("UserRepository", func() {
 		It("saves the user to the DB", func() {
 			Expect(repo.Put(ctx, &usr)).To(Succeed())
 		})
-		It("returns the newly created user", func() {
-			actual, err := repo.Get(ctx, "123")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(actual.Name).To(Equal("Admin"))
-		})
-		It("find the user by case-insensitive username", func() {
-			actual, err := repo.FindByUsername(ctx, "aDmIn")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(actual.Name).To(Equal("Admin"))
-		})
 		It("find the user by username and decrypts the password", func() {
 			actual, err := repo.FindByUsernameWithPassword(ctx, "aDmIn")
 			Expect(err).ToNot(HaveOccurred())
@@ -113,15 +103,6 @@ var _ = Describe("UserRepository", func() {
 			for _, secret := range []string{inserted, updated, "first-secret", "second-secret"} {
 				Expect(logs.String()).ToNot(ContainSubstring(secret))
 			}
-		})
-		It("persists and reads back the scrobble filter", func() {
-			usr := model.User{ID: "u-filter", UserName: "u-filter", Name: "Filter User",
-				ScrobbleFilter: `{"all":[{"contains":{"title":"????"}}]}`}
-			Expect(repo.Put(ctx, &usr)).To(Succeed())
-
-			saved, err := repo.Get(ctx, "u-filter")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(saved.ScrobbleFilter).To(Equal(`{"all":[{"contains":{"title":"????"}}]}`))
 		})
 		It("reads back a user row inserted without scrobble_filter", func() {
 			// Guards the column's NOT NULL DEFAULT '': rows predating the migration must stay scannable

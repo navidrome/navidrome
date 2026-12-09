@@ -21,11 +21,13 @@ const maxBodyBytes = 1 << 20
 
 type Router struct {
 	http.Handler
-	ds   model.DataStore
-	auth *apiauth.Service
+	ds     model.DataStore
+	auth   *apiauth.Service
+	tracks trackFields
 }
 
 func New(ds model.DataStore) *Router {
+	useAPIJSONCodec()
 	rt := &Router{ds: ds, auth: apiauth.New(ds)}
 	rt.Handler = rt.routes()
 	return rt
@@ -46,6 +48,9 @@ func (rt *Router) routes() http.Handler {
 	g, err := newGate(doc, r, rt.auth, gateRulesV1)
 	if err != nil {
 		log.Fatal("API v1: the embedded OpenAPI spec breaks the security rules", err)
+	}
+	if rt.tracks, err = newTrackFields(doc); err != nil {
+		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", err)
 	}
 	r.Use(referenceIDMiddleware, problemRecoverer, headAsGet(r), middleware.RequestSize(maxBodyBytes), g.handler)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {

@@ -9,53 +9,26 @@ import (
 )
 
 var _ = Describe("Broker", func() {
-	var b broker
+	var ctx context.Context
 
 	BeforeEach(func() {
-		b = broker{}
+		ctx = GinkgoT().Context()
 	})
 
-	Describe("shouldSend", func() {
-		var c client
-		var ctx context.Context
-		BeforeEach(func() {
-			ctx = GinkgoT().Context()
-			c = client{
-				clientUniqueId: "1111",
-				username:       "janedoe",
+	DescribeTable("shouldSend",
+		func(senderClientID, senderUsername string, expected bool) {
+			c := client{clientUniqueId: "1111", username: "janedoe"}
+			if senderClientID != "" {
+				ctx = request.WithClientUniqueId(ctx, senderClientID)
 			}
-		})
-		Context("request has clientUniqueId", func() {
-			It("sends message for same username, different clientUniqueId", func() {
-				ctx = request.WithClientUniqueId(ctx, "2222")
-				ctx = request.WithUsername(ctx, "janedoe")
-				m := message{senderCtx: ctx}
-				Expect(b.shouldSend(m, c)).To(BeTrue())
-			})
-			It("does not send message for same username, same clientUniqueId", func() {
-				ctx = request.WithClientUniqueId(ctx, "1111")
-				ctx = request.WithUsername(ctx, "janedoe")
-				m := message{senderCtx: ctx}
-				Expect(b.shouldSend(m, c)).To(BeFalse())
-			})
-			It("does not send message for different username", func() {
-				ctx = request.WithClientUniqueId(ctx, "3333")
-				ctx = request.WithUsername(ctx, "johndoe")
-				m := message{senderCtx: ctx}
-				Expect(b.shouldSend(m, c)).To(BeFalse())
-			})
-		})
-		Context("request does not have clientUniqueId", func() {
-			It("sends message for same username", func() {
-				ctx = request.WithUsername(ctx, "janedoe")
-				m := message{senderCtx: ctx}
-				Expect(b.shouldSend(m, c)).To(BeTrue())
-			})
-			It("sends message for different username", func() {
-				ctx = request.WithUsername(ctx, "johndoe")
-				m := message{senderCtx: ctx}
-				Expect(b.shouldSend(m, c)).To(BeTrue())
-			})
-		})
-	})
+			ctx = request.WithUsername(ctx, senderUsername)
+			var b broker
+			Expect(b.shouldSend(message{senderCtx: ctx}, c)).To(Equal(expected))
+		},
+		Entry("same username, different clientUniqueId", "2222", "janedoe", true),
+		Entry("same username, same clientUniqueId", "1111", "janedoe", false),
+		Entry("different username, with clientUniqueId", "3333", "johndoe", false),
+		Entry("same username, no clientUniqueId", "", "janedoe", true),
+		Entry("different username, no clientUniqueId", "", "johndoe", true),
+	)
 })
