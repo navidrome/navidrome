@@ -24,6 +24,7 @@ const getSearchValue = (filter) => {
 export const useSearchRefocus = () => {
   const location = useLocation()
   const prevSearchValue = useRef(null)
+  const prevPathname = useRef(location.pathname)
 
   useEffect(() => {
     const params = new URLSearchParams(location.search)
@@ -38,7 +39,11 @@ export const useSearchRefocus = () => {
 
     const searchValue = getSearchValue(filter)
 
-    if (prevSearchValue.current && !searchValue) {
+    // Only when the search is cleared on the same page, not when the menu
+    // opens another list, so the keyboard doesn't pop up on phones.
+    const samePage = prevPathname.current === location.pathname
+
+    if (samePage && prevSearchValue.current && !searchValue) {
       // Use requestAnimationFrame to wait for React to finish re-rendering
       // after the URL change before focusing the input
       requestAnimationFrame(() => {
@@ -50,5 +55,6 @@ export const useSearchRefocus = () => {
     }
 
     prevSearchValue.current = searchValue
-  }, [location.search])
+    prevPathname.current = location.pathname
+  }, [location.search, location.pathname])
 }
