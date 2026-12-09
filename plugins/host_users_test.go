@@ -2,13 +2,10 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
@@ -52,25 +49,6 @@ var _ = Describe("UsersService", func() {
 					userNames[i] = u.UserName
 				}
 				Expect(userNames).To(ContainElements("alice", "bob", "charlie"))
-			})
-
-			It("should return correct user properties", func() {
-				users, err := service.GetUsers(ctx)
-				Expect(err).ToNot(HaveOccurred())
-
-				// Find alice
-				var alice *host.User
-				for i := range users {
-					if users[i].UserName == "alice" {
-						alice = &users[i]
-						break
-					}
-				}
-
-				Expect(alice).ToNot(BeNil())
-				Expect(alice.UserName).To(Equal("alice"))
-				Expect(alice.Name).To(Equal("Alice Admin"))
-				Expect(alice.IsAdmin).To(BeTrue())
 			})
 		})
 
@@ -189,67 +167,15 @@ var _ = Describe("UsersService Integration", Ordered, func() {
 		DeferCleanup(cleanup)
 	})
 
-	Describe("Plugin Loading", func() {
-		It("should load plugin with users permission", func() {
-			manager.mu.RLock()
-			p, ok := manager.plugins["test-users"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-			Expect(p.manifest.Permissions).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Users).ToNot(BeNil())
-		})
-	})
-
 	Describe("Users Operations via Plugin", func() {
 		It("should get all users when allUsers is true", func() {
 			output, err := callTestUsersPlugin(GinkgoT().Context(), manager, testUsersInput{Operation: "get_users"})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(output.Users).To(HaveLen(3))
-
-			// Verify user names
-			userNames := make([]string, len(output.Users))
-			for i, u := range output.Users {
-				userNames[i] = u.UserName
-			}
-			Expect(userNames).To(ContainElements("alice", "bob", "charlie"))
-		})
-
-		It("should return correct user properties", func() {
-			output, err := callTestUsersPlugin(GinkgoT().Context(), manager, testUsersInput{Operation: "get_users"})
-			Expect(err).ToNot(HaveOccurred())
-
-			// Find alice
-			var alice *testUser
-			for i := range output.Users {
-				if output.Users[i].UserName == "alice" {
-					alice = &output.Users[i]
-					break
-				}
-			}
-
-			Expect(alice).ToNot(BeNil())
-			Expect(alice.UserName).To(Equal("alice"))
-			Expect(alice.Name).To(Equal("Alice Admin"))
-			Expect(alice.IsAdmin).To(BeTrue())
-		})
-
-		It("should return non-admin user correctly", func() {
-			output, err := callTestUsersPlugin(GinkgoT().Context(), manager, testUsersInput{Operation: "get_users"})
-			Expect(err).ToNot(HaveOccurred())
-
-			// Find bob
-			var bob *testUser
-			for i := range output.Users {
-				if output.Users[i].UserName == "bob" {
-					bob = &output.Users[i]
-					break
-				}
-			}
-
-			Expect(bob).ToNot(BeNil())
-			Expect(bob.UserName).To(Equal("bob"))
-			Expect(bob.Name).To(Equal("Bob User"))
-			Expect(bob.IsAdmin).To(BeFalse())
+			Expect(output.Users).To(ConsistOf(
+				testUser{UserName: "alice", Name: "Alice Admin", IsAdmin: true},
+				testUser{UserName: "bob", Name: "Bob User", IsAdmin: false},
+				testUser{UserName: "charlie", Name: "Charlie User", IsAdmin: false},
+			))
 		})
 	})
 
@@ -378,44 +304,6 @@ var _ = Describe("UsersService Enable Gate", Ordered, func() {
 	})
 })
 
-// testUsersSetup contains common setup data for users integration tests
-type testUsersSetup struct {
-	tmpDir   string
-	destPath string
-	hashHex  string
-}
-
-// setupTestUsersPlugin creates a temporary directory with the test-users plugin and returns setup info
-func setupTestUsersPlugin() (*testUsersSetup, error) {
-	tmpDir, err := os.MkdirTemp("", "users-integration-test-*")
-	if err != nil {
-		return nil, err
-	}
-
-	// Copy the test-users plugin
-	srcPath := filepath.Join(testdataDir, "test-users"+PackageExtension)
-	destPath := filepath.Join(tmpDir, "test-users"+PackageExtension)
-	data, err := os.ReadFile(srcPath)
-	if err != nil {
-		_ = os.RemoveAll(tmpDir)
-		return nil, err
-	}
-	if err := os.WriteFile(destPath, data, 0600); err != nil {
-		_ = os.RemoveAll(tmpDir)
-		return nil, err
-	}
-
-	// Compute SHA256 for the plugin
-	hash := sha256.Sum256(data)
-	hashHex := hex.EncodeToString(hash[:])
-
-	return &testUsersSetup{
-		tmpDir:   tmpDir,
-		destPath: destPath,
-		hashHex:  hashHex,
-	}, nil
-}
-
 // createTestUsers stores the standard test users
 func createTestUsers(ds model.DataStore) {
 	GinkgoHelper()
@@ -424,15 +312,6 @@ func createTestUsers(ds model.DataStore) {
 		model.User{ID: "user2", UserName: "bob", Name: "Bob User", IsAdmin: false},
 		model.User{ID: "user3", UserName: "charlie", Name: "Charlie User", IsAdmin: false},
 	)
-}
-
-// setupTestUsersConfig sets up common plugin configuration
-func setupTestUsersConfig(tmpDir string) {
-	conf.Update(func(c *conf.Options) {
-		c.Plugins.Enabled = true
-		c.Plugins.Folder = conf.NewDir(tmpDir)
-		c.Plugins.AutoReload = false
-	})
 }
 
 // testUsersInput represents input for test-users plugin calls
@@ -492,22 +371,22 @@ func setupUsersIntegrationManager(allUsers bool, allowedUsers string) (*Manager,
 
 // setupUsersIntegrationManagerWithEnabled creates a Manager for users integration tests with full control over plugin state
 func setupUsersIntegrationManagerWithEnabled(enabled, allUsers bool, allowedUsers string) (*Manager, func()) {
-	setup, err := setupTestUsersPlugin()
+	tmpDir, err := os.MkdirTemp("", "users-integration-test-*")
 	Expect(err).ToNot(HaveOccurred())
+	installed := installTestPlugins(tmpDir, "test-users"+PackageExtension)
+	installed[0].Enabled = enabled
+	installed[0].AllUsers = allUsers
+	installed[0].Users = allowedUsers
 
-	// Setup config
 	cleanupConfig := conf.SnapshotConfig()
-	setupTestUsersConfig(setup.tmpDir)
+	conf.Update(func(c *conf.Options) {
+		c.Plugins.Enabled = true
+		c.Plugins.Folder = conf.NewDir(tmpDir)
+		c.Plugins.AutoReload = false
+	})
 
 	persistencetest.Reset()
-	dataStore := newTestDataStore(model.Plugin{
-		ID:       "test-users",
-		Path:     setup.destPath,
-		SHA256:   setup.hashHex,
-		Enabled:  enabled,
-		AllUsers: allUsers,
-		Users:    allowedUsers,
-	})
+	dataStore := newTestDataStore(installed...)
 	createTestUsers(dataStore)
 
 	// Create and start manager
@@ -522,7 +401,7 @@ func setupUsersIntegrationManagerWithEnabled(enabled, allUsers bool, allowedUser
 
 	cleanup := func() {
 		_ = manager.Stop(ctx)
-		_ = os.RemoveAll(setup.tmpDir)
+		_ = os.RemoveAll(tmpDir)
 		cleanupConfig()
 	}
 

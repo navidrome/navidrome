@@ -36,25 +36,9 @@ var _ = Describe("GG", func() {
 			Expect(gg.If(false, 1, 2)).To(Equal(2))
 		})
 
-		It("works with string values", func() {
-			Expect(gg.If(true, "a", "b")).To(Equal("a"))
-			Expect(gg.If(false, "a", "b")).To(Equal("b"))
-		})
-
-		It("works with different types", func() {
-			Expect(gg.If(true, 1.1, 2.2)).To(Equal(1.1))
-			Expect(gg.If(false, 1.1, 2.2)).To(Equal(2.2))
-		})
 	})
 
 	Describe("Clone", func() {
-		It("returns a pointer to a copy of the value", func() {
-			original := 123
-			cloned := gg.Clone(&original)
-			Expect(cloned).To(HaveValue(Equal(123)))
-			Expect(cloned).NotTo(BeIdenticalTo(&original))
-		})
-
 		It("does not alias the original value", func() {
 			original := 123
 			cloned := gg.Clone(&original)

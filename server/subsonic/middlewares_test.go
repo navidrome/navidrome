@@ -131,32 +131,17 @@ var _ = Describe("Middlewares", func() {
 			Expect(next.called).To(BeTrue())
 		})
 
-		It("fails when user is missing", func() {
-			r := newGetRequest("v=1.15", "c=test")
-			cp := checkRequiredParameters(next)
-			cp.ServeHTTP(w, r)
+		DescribeTable("fails when a required param is missing",
+			func(params ...string) {
+				checkRequiredParameters(next).ServeHTTP(w, newGetRequest(params...))
 
-			Expect(w.Body.String()).To(ContainSubstring(`code="10"`))
-			Expect(next.called).To(BeFalse())
-		})
-
-		It("fails when version is missing", func() {
-			r := newGetRequest("u=user", "c=test")
-			cp := checkRequiredParameters(next)
-			cp.ServeHTTP(w, r)
-
-			Expect(w.Body.String()).To(ContainSubstring(`code="10"`))
-			Expect(next.called).To(BeFalse())
-		})
-
-		It("fails when client is missing", func() {
-			r := newGetRequest("u=user", "v=1.15")
-			cp := checkRequiredParameters(next)
-			cp.ServeHTTP(w, r)
-
-			Expect(w.Body.String()).To(ContainSubstring(`code="10"`))
-			Expect(next.called).To(BeFalse())
-		})
+				Expect(w.Body.String()).To(ContainSubstring(`code="10"`))
+				Expect(next.called).To(BeFalse())
+			},
+			Entry("user", "v=1.15", "c=test"),
+			Entry("version", "u=user", "c=test"),
+			Entry("client", "u=user", "v=1.15"),
+		)
 	})
 
 	Describe("Authenticate", func() {
@@ -851,39 +836,6 @@ var _ = Describe("Middlewares", func() {
 			})
 		})
 
-		Context("JWT based authentication", func() {
-			var usr *model.User
-			var validToken string
-
-			BeforeEach(func() {
-				conf.Update(func(c *conf.Options) { c.SessionTimeout = time.Minute })
-				auth.Init(ctx, ds)
-
-				usr = &model.User{UserName: "admin"}
-				var err error
-				validToken, err = auth.CreateToken(usr)
-				Expect(err).ToNot(HaveOccurred())
-			})
-
-			It("authenticates with JWT token based authentication", func() {
-				err := validateCredentials(usr, "", "", "", validToken)
-
-				Expect(err).NotTo(HaveOccurred())
-			})
-
-			It("fails if JWT token is invalid", func() {
-				err := validateCredentials(usr, "", "", "", "invalid.token")
-				Expect(err).To(MatchError(model.ErrInvalidAuth))
-			})
-
-			It("fails if JWT token sub is different than username", func() {
-				u := &model.User{UserName: "hacker"}
-				validToken, _ = auth.CreateToken(u)
-				err := validateCredentials(usr, "", "", "", validToken)
-				Expect(err).To(MatchError(model.ErrInvalidAuth))
-			})
-		})
-
 		Context("JWT credentials", func() {
 			var usr *model.User
 
@@ -891,6 +843,16 @@ var _ = Describe("Middlewares", func() {
 				conf.Update(func(c *conf.Options) { c.SessionTimeout = time.Minute })
 				auth.Init(ctx, ds)
 				usr = &model.User{ID: "u1", UserName: "johndoe", TokenEpoch: 1}
+			})
+
+			It("rejects an invalid token", func() {
+				Expect(validateCredentials(usr, "", "", "", "invalid.token")).To(MatchError(model.ErrInvalidAuth))
+			})
+
+			It("rejects a token whose sub is a different username", func() {
+				tokenStr, err := auth.CreateToken(&model.User{ID: "u1", UserName: "hacker", TokenEpoch: 1})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(validateCredentials(usr, "", "", "", tokenStr)).To(MatchError(model.ErrInvalidAuth))
 			})
 
 			It("accepts an unscoped session token", func() {

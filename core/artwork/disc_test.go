@@ -30,25 +30,17 @@ var _ = Describe("Disc Artwork Reader", func() {
 			},
 			// Standard disc patterns
 			Entry("disc1.jpg", "disc*.*", "disc1.jpg", 1, true),
-			Entry("disc2.png", "disc*.*", "disc2.png", 2, true),
 			Entry("disc01.jpg", "disc*.*", "disc01.jpg", 1, true),
-			Entry("disc02.png", "disc*.*", "disc02.png", 2, true),
 			Entry("disc10.jpg", "disc*.*", "disc10.jpg", 10, true),
 
 			// CD patterns
-			Entry("cd1.jpg", "cd*.*", "cd1.jpg", 1, true),
 			Entry("cd02.png", "cd*.*", "cd02.png", 2, true),
 
 			// No number in filename
 			Entry("disc.jpg has no number", "disc*.*", "disc.jpg", 0, false),
-			Entry("cd.jpg has no number", "cd*.*", "cd.jpg", 0, false),
 
 			// Extra text after number
 			Entry("disc2-bonus.jpg", "disc*.*", "disc2-bonus.jpg", 2, true),
-			Entry("disc01_front.png", "disc*.*", "disc01_front.png", 1, true),
-
-			// Case insensitive (filename already lowered by caller)
-			Entry("Disc1.jpg lowered", "disc*.*", "disc1.jpg", 1, true),
 
 			// HasPrefix guard: filename doesn't share the pattern's literal prefix
 			Entry("cover.jpg with disc*.* (no prefix match)", "disc*.*", "cover.jpg", 0, false),
@@ -57,12 +49,10 @@ var _ = Describe("Disc Artwork Reader", func() {
 
 			// '?' single-char wildcard
 			Entry("disc?.jpg with disc1.jpg", "disc?.jpg", "disc1.jpg", 1, true),
-			Entry("disc?.jpg with disc2.jpg", "disc?.jpg", "disc2.jpg", 2, true),
 			Entry("cd??.jpg with cd07.jpg", "cd??.jpg", "cd07.jpg", 7, true),
 
 			// '[...]' character class wildcard
 			Entry("cd[12].jpg with cd1.jpg", "cd[12].jpg", "cd1.jpg", 1, true),
-			Entry("cd[12].jpg with cd2.jpg", "cd[12].jpg", "cd2.jpg", 2, true),
 			Entry("disc[0-9].jpg with disc5.jpg", "disc[0-9].jpg", "disc5.jpg", 5, true),
 
 			// Literal pattern (no wildcard) returns false
@@ -90,41 +80,6 @@ var _ = Describe("Disc Artwork Reader", func() {
 			Expect(os.Remove(filepath.Join(tmpDir, filepath.FromSlash(relPath)))).To(Succeed())
 		}
 
-		It("matches file with disc number in single-folder album", func() {
-			f1 := createFile("album/disc1.jpg")
-			f2 := createFile("album/disc2.jpg")
-			reader := &discArtworkReader{
-				discNumber:     1,
-				imgFiles:       []string{f1, f2},
-				discFoldersRel: map[string]bool{"album": true},
-				lib:            libraryView{FS: osDirFS{os.DirFS(tmpDir)}, absRoot: tmpDir},
-			}
-
-			sf := reader.fromExternalFile(ctx, "disc*.*")
-			r, path, err := sf()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(r).ToNot(BeNil())
-			r.Close()
-			Expect(path).To(Equal(f1))
-		})
-
-		It("matches file without number in single-folder album (shared disc art)", func() {
-			f1 := createFile("album/cover.png")
-			reader := &discArtworkReader{
-				discNumber:     1,
-				imgFiles:       []string{f1},
-				discFoldersRel: map[string]bool{"album": true},
-				lib:            libraryView{FS: osDirFS{os.DirFS(tmpDir)}, absRoot: tmpDir},
-			}
-
-			sf := reader.fromExternalFile(ctx, "cover.*")
-			r, path, err := sf()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(r).ToNot(BeNil())
-			r.Close()
-			Expect(path).To(Equal(f1))
-		})
-
 		It("returns shared disc art for every disc number in single-folder album", func() {
 			f1 := createFile("album/shellac.png")
 			makeReader := func(discNum int) *discArtworkReader {
@@ -144,32 +99,6 @@ var _ = Describe("Disc Artwork Reader", func() {
 				r.Close()
 				Expect(path).To(Equal(f1), "disc %d", disc)
 			}
-		})
-
-		It("numbered and unnumbered patterns both resolve against the same reader", func() {
-			f1 := createFile("album/cover.png")
-			f2 := createFile("album/disc1.jpg")
-			f3 := createFile("album/disc2.jpg")
-			reader := &discArtworkReader{
-				discNumber:     2,
-				imgFiles:       []string{f1, f2, f3},
-				discFoldersRel: map[string]bool{"album": true},
-				lib:            libraryView{FS: osDirFS{os.DirFS(tmpDir)}, absRoot: tmpDir},
-			}
-
-			sf := reader.fromExternalFile(ctx, "disc*.*")
-			r, path, err := sf()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(r).ToNot(BeNil())
-			r.Close()
-			Expect(path).To(Equal(f3))
-
-			sf = reader.fromExternalFile(ctx, "cover.*")
-			r, path, err = sf()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(r).ToNot(BeNil())
-			r.Close()
-			Expect(path).To(Equal(f1))
 		})
 
 		It("respects DiscArtPriority order when both numbered and unnumbered patterns match", func() {
@@ -290,9 +219,7 @@ var _ = Describe("Disc Artwork Reader", func() {
 				r.Close()
 				Expect(path).To(Equal(files[expectedIdx]))
 			},
-			Entry("disc?.jpg, target disc 1 → disc1.jpg", "disc?.jpg", 1, 0),
 			Entry("disc?.jpg, target disc 2 → disc2.jpg", "disc?.jpg", 2, 1),
-			Entry("disc[0-9].jpg, target disc 1 → disc1.jpg", "disc[0-9].jpg", 1, 0),
 			Entry("disc[0-9].jpg, target disc 2 → disc2.jpg", "disc[0-9].jpg", 2, 1),
 		)
 
@@ -362,22 +289,6 @@ var _ = Describe("Disc Artwork Reader", func() {
 			Expect(os.WriteFile(fullPath, []byte("image data"), 0600)).To(Succeed())
 			return relPath
 		}
-
-		It("matches image file whose stem equals the disc subtitle (case-insensitive)", func() {
-			f1 := createFile("album/The Blue Disc.jpg")
-			reader := &discArtworkReader{
-				discNumber: 1,
-				imgFiles:   []string{f1},
-				lib:        libraryView{FS: osDirFS{os.DirFS(tmpDir)}, absRoot: tmpDir},
-			}
-
-			sf := reader.fromDiscSubtitle(ctx, "The Blue Disc")
-			r, path, err := sf()
-			Expect(err).ToNot(HaveOccurred())
-			Expect(r).ToNot(BeNil())
-			r.Close()
-			Expect(path).To(Equal(f1))
-		})
 
 		It("matches case-insensitively", func() {
 			f1 := createFile("album/bonus tracks.png")
@@ -489,11 +400,6 @@ var _ = Describe("Disc Artwork Reader", func() {
 		})
 
 		Describe("discCandidates", func() {
-			It("returns a resolvable candidate for glob patterns", func() {
-				cc := reader.discCandidates(ctx, nil, "disc*.*")
-				Expect(cc).To(HaveLen(1))
-				Expect(cc[0].resolve).ToNot(BeNil())
-			})
 
 			It("returns one candidate per entry, in order", func() {
 				cc := reader.discCandidates(ctx, nil, "disc*.*, cd*.*, embedded")

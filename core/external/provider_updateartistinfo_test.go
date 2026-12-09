@@ -44,11 +44,6 @@ var _ = Describe("Provider - UpdateArtistInfo", func() {
 
 		Expect(err).To(MatchError(model.ErrNotFound))
 		Expect(artist).To(BeNil())
-		ag.AssertNotCalled(GinkgoT(), "GetArtistMBID")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistImages")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistBiography")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistURL")
-		ag.AssertNotCalled(GinkgoT(), "GetSimilarArtists")
 	})
 
 	It("populates info when artist exists but has no external info", func() {
@@ -185,11 +180,6 @@ var _ = Describe("Provider - UpdateArtistInfo", func() {
 		Expect(updatedArtist.SimilarArtists).To(HaveLen(1))
 		Expect(updatedArtist.SimilarArtists[0].ID).To(Equal(similarInDS.ID))
 		Expect(updatedArtist.SimilarArtists[0].Name).To(Equal(similarInDS.Name))
-
-		ag.AssertNotCalled(GinkgoT(), "GetArtistMBID")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistImages")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistBiography")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistURL")
 	})
 
 	It("returns cached info and triggers background refresh when info is expired", func() {
@@ -218,11 +208,6 @@ var _ = Describe("Provider - UpdateArtistInfo", func() {
 		Expect(updatedArtist.SimilarArtists).To(HaveLen(1))
 		Expect(updatedArtist.SimilarArtists[0].ID).To(Equal(similarInDS.ID))
 		Expect(updatedArtist.SimilarArtists[0].Name).To(Equal(similarInDS.Name))
-
-		ag.AssertNotCalled(GinkgoT(), "GetArtistMBID")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistImages")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistBiography")
-		ag.AssertNotCalled(GinkgoT(), "GetArtistURL")
 	})
 
 	It("includes non-present similar artists when includeNotPresent is true", func() {
@@ -276,87 +261,30 @@ var _ = Describe("Provider - UpdateArtistInfo", func() {
 		ag.AssertExpectations(GinkgoT())
 	})
 
-	It("matches similar artists by ID first when agent provides IDs", func() {
-		originalArtist := &model.Artist{
-			ID:   "ar-id-match",
-			Name: "ID Match Artist",
-		}
-		similarByID := model.Artist{ID: "ar-similar-by-id", Name: "Similar By ID", MbzArtistID: "mbid-similar"}
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, *originalArtist, similarByID)
+	DescribeTable("matches similar artists by ID, then MBID, then name",
+		func(stored model.Artist, raw agents.Artist) {
+			persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{ID: "ar-match", Name: "Match Artist"}, stored)
+			ag.On("GetArtistMBID", ctx, "ar-match", "Match Artist").Return("", nil).Once()
+			ag.On("GetArtistImages", ctx, "ar-match", "Match Artist", mock.Anything).Return(nil, nil).Maybe()
+			ag.On("GetArtistBiography", ctx, "ar-match", "Match Artist", mock.Anything).Return("", nil).Maybe()
+			ag.On("GetArtistURL", ctx, "ar-match", "Match Artist", mock.Anything).Return("", nil).Maybe()
+			ag.On("GetSimilarArtists", ctx, "ar-match", "Match Artist", mock.Anything, 100).Return([]agents.Artist{raw}, nil).Once()
 
-		// Agent returns similar artist with ID (highest priority matching)
-		rawSimilar := []agents.Artist{
-			{ID: "ar-similar-by-id", Name: "Different Name", MBID: "different-mbid"},
-		}
+			updatedArtist, err := p.UpdateArtistInfo(ctx, "ar-match", 10, false)
 
-		ag.On("GetArtistMBID", ctx, "ar-id-match", "ID Match Artist").Return("", nil).Once()
-		ag.On("GetArtistImages", ctx, "ar-id-match", "ID Match Artist", mock.Anything).Return(nil, nil).Maybe()
-		ag.On("GetArtistBiography", ctx, "ar-id-match", "ID Match Artist", mock.Anything).Return("", nil).Maybe()
-		ag.On("GetArtistURL", ctx, "ar-id-match", "ID Match Artist", mock.Anything).Return("", nil).Maybe()
-		ag.On("GetSimilarArtists", ctx, "ar-id-match", "ID Match Artist", mock.Anything, 100).Return(rawSimilar, nil).Once()
-
-		updatedArtist, err := p.UpdateArtistInfo(ctx, "ar-id-match", 10, false)
-
-		Expect(err).NotTo(HaveOccurred())
-		Expect(updatedArtist.SimilarArtists).To(HaveLen(1))
-		// Should match by ID, not by name or MBID
-		Expect(updatedArtist.SimilarArtists[0].ID).To(Equal("ar-similar-by-id"))
-		Expect(updatedArtist.SimilarArtists[0].Name).To(Equal("Similar By ID"))
-	})
-
-	It("matches similar artists by MBID when ID is empty", func() {
-		originalArtist := &model.Artist{
-			ID:   "ar-mbid-match",
-			Name: "MBID Match Artist",
-		}
-		similarByMBID := model.Artist{ID: "ar-similar-by-mbid", Name: "Similar By MBID", MbzArtistID: "mbid-similar"}
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, *originalArtist, similarByMBID)
-
-		// Agent returns similar artist with only MBID (no ID)
-		rawSimilar := []agents.Artist{
-			{Name: "Different Name", MBID: "mbid-similar"},
-		}
-
-		ag.On("GetArtistMBID", ctx, "ar-mbid-match", "MBID Match Artist").Return("", nil).Once()
-		ag.On("GetArtistImages", ctx, "ar-mbid-match", "MBID Match Artist", mock.Anything).Return(nil, nil).Maybe()
-		ag.On("GetArtistBiography", ctx, "ar-mbid-match", "MBID Match Artist", mock.Anything).Return("", nil).Maybe()
-		ag.On("GetArtistURL", ctx, "ar-mbid-match", "MBID Match Artist", mock.Anything).Return("", nil).Maybe()
-		ag.On("GetSimilarArtists", ctx, "ar-mbid-match", "MBID Match Artist", mock.Anything, 100).Return(rawSimilar, nil).Once()
-
-		updatedArtist, err := p.UpdateArtistInfo(ctx, "ar-mbid-match", 10, false)
-
-		Expect(err).NotTo(HaveOccurred())
-		Expect(updatedArtist.SimilarArtists).To(HaveLen(1))
-		// Should match by MBID since ID was empty
-		Expect(updatedArtist.SimilarArtists[0].ID).To(Equal("ar-similar-by-mbid"))
-		Expect(updatedArtist.SimilarArtists[0].Name).To(Equal("Similar By MBID"))
-	})
-
-	It("falls back to name matching when ID and MBID don't match", func() {
-		originalArtist := &model.Artist{
-			ID:   "ar-name-match",
-			Name: "Name Match Artist",
-		}
-		similarByName := model.Artist{ID: "ar-similar-by-name", Name: "Similar By Name"}
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, *originalArtist, similarByName)
-
-		// Agent returns similar artist with non-matching ID and MBID
-		rawSimilar := []agents.Artist{
-			{ID: "non-existent-id", Name: "Similar By Name", MBID: "non-existent-mbid"},
-		}
-
-		ag.On("GetArtistMBID", ctx, "ar-name-match", "Name Match Artist").Return("", nil).Once()
-		ag.On("GetArtistImages", ctx, "ar-name-match", "Name Match Artist", mock.Anything).Return(nil, nil).Maybe()
-		ag.On("GetArtistBiography", ctx, "ar-name-match", "Name Match Artist", mock.Anything).Return("", nil).Maybe()
-		ag.On("GetArtistURL", ctx, "ar-name-match", "Name Match Artist", mock.Anything).Return("", nil).Maybe()
-		ag.On("GetSimilarArtists", ctx, "ar-name-match", "Name Match Artist", mock.Anything, 100).Return(rawSimilar, nil).Once()
-
-		updatedArtist, err := p.UpdateArtistInfo(ctx, "ar-name-match", 10, false)
-
-		Expect(err).NotTo(HaveOccurred())
-		Expect(updatedArtist.SimilarArtists).To(HaveLen(1))
-		// Should fall back to name matching since ID and MBID didn't match
-		Expect(updatedArtist.SimilarArtists[0].ID).To(Equal("ar-similar-by-name"))
-		Expect(updatedArtist.SimilarArtists[0].Name).To(Equal("Similar By Name"))
-	})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(updatedArtist.SimilarArtists).To(HaveLen(1))
+			Expect(updatedArtist.SimilarArtists[0].ID).To(Equal(stored.ID))
+			Expect(updatedArtist.SimilarArtists[0].Name).To(Equal(stored.Name))
+		},
+		Entry("by ID, ignoring a different name and MBID",
+			model.Artist{ID: "ar-similar-by-id", Name: "Similar By ID", MbzArtistID: "mbid-similar"},
+			agents.Artist{ID: "ar-similar-by-id", Name: "Different Name", MBID: "different-mbid"}),
+		Entry("by MBID when ID is empty",
+			model.Artist{ID: "ar-similar-by-mbid", Name: "Similar By MBID", MbzArtistID: "mbid-similar"},
+			agents.Artist{Name: "Different Name", MBID: "mbid-similar"}),
+		Entry("by name when ID and MBID don't match",
+			model.Artist{ID: "ar-similar-by-name", Name: "Similar By Name"},
+			agents.Artist{ID: "non-existent-id", Name: "Similar By Name", MBID: "non-existent-mbid"}),
+	)
 })

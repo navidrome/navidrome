@@ -82,13 +82,9 @@ var _ = Describe("Sharing Endpoints", Ordered, func() {
 
 	It("deleteShare removes it", func() {
 		resp := doReq("deleteShare", "id", shareID)
-
 		Expect(resp.Status).To(Equal(responses.StatusOK))
-	})
 
-	It("getShares returns empty after deletion", func() {
-		resp := doReq("getShares")
-
+		resp = doReq("getShares")
 		Expect(resp.Status).To(Equal(responses.StatusOK))
 		Expect(resp.Shares).ToNot(BeNil())
 		Expect(resp.Shares.Share).To(BeEmpty())

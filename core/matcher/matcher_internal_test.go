@@ -11,49 +11,23 @@ import (
 )
 
 var _ = Describe("similarityRatio", func() {
-	It("returns 1.0 for identical strings", func() {
-		Expect(similarityRatio("hello", "hello")).To(BeNumerically("==", 1.0))
-	})
-
-	It("returns 0.0 for empty strings", func() {
-		Expect(similarityRatio("", "test")).To(BeNumerically("==", 0.0))
-		Expect(similarityRatio("test", "")).To(BeNumerically("==", 0.0))
-	})
-
-	It("returns high similarity for remastered suffix", func() {
-		ratio := similarityRatio("paranoid android", "paranoid android remastered")
-		Expect(ratio).To(BeNumerically(">=", 0.85))
-	})
-
-	It("returns high similarity for suffix additions like (Live)", func() {
-		ratio := similarityRatio("bohemian rhapsody", "bohemian rhapsody live")
-		Expect(ratio).To(BeNumerically(">=", 0.90))
-	})
-
-	It("returns high similarity for 'yesterday' variants (common prefix)", func() {
-		ratio := similarityRatio("yesterday", "yesterday once more")
-		Expect(ratio).To(BeNumerically(">=", 0.85))
-	})
-
-	It("returns low similarity for same suffix", func() {
-		ratio := similarityRatio("postman (live)", "taxman (live)")
-		Expect(ratio).To(BeNumerically("<", 0.85))
-	})
-
-	It("handles unicode characters", func() {
-		ratio := similarityRatio("dont stop believin", "don't stop believin'")
-		Expect(ratio).To(BeNumerically(">=", 0.85))
-	})
-
-	It("returns low similarity for completely different strings", func() {
-		ratio := similarityRatio("abc", "xyz")
-		Expect(ratio).To(BeNumerically("<", 0.5))
-	})
+	DescribeTable("scores string similarity",
+		func(a, b string, matcher OmegaMatcher) {
+			Expect(similarityRatio(a, b)).To(matcher)
+		},
+		Entry("identical strings", "hello", "hello", BeNumerically("==", 1.0)),
+		Entry("empty first string", "", "test", BeNumerically("==", 0.0)),
+		Entry("empty second string", "test", "", BeNumerically("==", 0.0)),
+		Entry("remastered suffix", "paranoid android", "paranoid android remastered", BeNumerically(">=", 0.85)),
+		Entry("(Live) suffix", "bohemian rhapsody", "bohemian rhapsody live", BeNumerically(">=", 0.90)),
+		Entry("common prefix", "yesterday", "yesterday once more", BeNumerically(">=", 0.85)),
+		Entry("same suffix, different title", "postman (live)", "taxman (live)", BeNumerically("<", 0.85)),
+		Entry("punctuation differences", "dont stop believin", "don't stop believin'", BeNumerically(">=", 0.85)),
+		Entry("completely different strings", "abc", "xyz", BeNumerically("<", 0.5)),
+	)
 
 	It("is symmetric", func() {
-		ratio1 := similarityRatio("hello world", "hello")
-		ratio2 := similarityRatio("hello", "hello world")
-		Expect(ratio1).To(Equal(ratio2))
+		Expect(similarityRatio("hello world", "hello")).To(Equal(similarityRatio("hello", "hello world")))
 	})
 })
 

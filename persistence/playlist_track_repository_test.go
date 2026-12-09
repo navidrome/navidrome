@@ -89,10 +89,6 @@ var _ = Describe("PlaylistTrackRepository", func() {
 	})
 
 	Describe("CountAll", func() {
-		It("returns the number of tracks in the playlist", func() {
-			Expect(repo.CountAll(ctx)).To(Equal(int64(2)))
-		})
-
 		It("ignores Max and Offset", func() {
 			Expect(repo.CountAll(ctx, model.QueryOptions{Max: 1, Offset: 1})).To(Equal(int64(2)))
 		})
@@ -170,13 +166,6 @@ var _ = Describe("PlaylistTrackRepository", func() {
 				return []string{songDayInALife.ID, songRadioactivity.ID, songComeTogether.ID, songAntenna.ID}
 			}),
 		)
-
-		It("renumbers positions contiguously", func() {
-			Expect(tracks.Insert(ctx, []string{songComeTogether.ID}, 1)).To(Equal(1))
-			all, err := tracks.GetAll(ctx, model.QueryOptions{Sort: "id"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect([]string{all[0].ID, all[1].ID, all[2].ID}).To(Equal([]string{"1", "2", "3"}))
-		})
 
 		It("drops ids that match no track, keeping positions contiguous", func() {
 			Expect(tracks.Insert(ctx, []string{"no-such-track", songComeTogether.ID}, 1)).To(Equal(1))

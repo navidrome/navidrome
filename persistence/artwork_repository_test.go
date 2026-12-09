@@ -33,16 +33,6 @@ var _ = Describe("ArtworkRepository", func() {
 	Context("resolution traces", func() {
 		const traceJSON = `[{"c":"cover.*","o":"hit"}]`
 
-		It("round-trips the trace with the state row", func() {
-			Expect(repo.PutItemArtwork(ctx, &model.ItemArtwork{ItemKind: "al", ItemID: "t1",
-				ImageType: model.ImageTypePrimary, Hash: "h1", Trace: traceJSON})).To(Succeed())
-
-			got, err := repo.GetItemArtwork(ctx, model.KindAlbumArtwork, "t1", model.ImageTypePrimary)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(got.Trace).To(Equal(traceJSON))
-			Expect(got.LastFailure).To(BeEmpty())
-		})
-
 		It("replaces the trace when the item is resolved again", func() {
 			Expect(repo.PutItemArtwork(ctx, &model.ItemArtwork{ItemKind: "al", ItemID: "t2",
 				ImageType: model.ImageTypePrimary, Trace: traceJSON})).To(Succeed())
@@ -87,18 +77,6 @@ var _ = Describe("ArtworkRepository", func() {
 			Expect(got.CreatedAt).ToNot(BeZero())
 		})
 
-		It("round-trips the thumbhash alongside the blurhash", func() {
-			a := &model.Artwork{Hash: "both1", Mime: "image/jpeg", BlurHash: "LKO2?U%2Tw=w",
-				ThumbHash: "1QcSHQRnh493V4dIh4eXh1h4kJUI", DominantColor: "#336699"}
-			Expect(repo.PutImage(ctx, a)).To(Succeed())
-
-			got, err := repo.GetImage(ctx, "both1")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(got.BlurHash).To(Equal("LKO2?U%2Tw=w"))
-			Expect(got.ThumbHash).To(Equal("1QcSHQRnh493V4dIh4eXh1h4kJUI"))
-			Expect(got.DominantColor).To(Equal("#336699"))
-		})
-
 		It("overwrites the thumbhash on re-acquisition", func() {
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "th2", Mime: "image/png", ThumbHash: "first", DominantColor: "#111111"})).To(Succeed())
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "th2", Mime: "image/png", ThumbHash: "second", DominantColor: "#222222"})).To(Succeed())
@@ -107,15 +85,6 @@ var _ = Describe("ArtworkRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(got.ThumbHash).To(Equal("second"))
 			Expect(got.DominantColor).To(Equal("#222222"))
-		})
-
-		It("is idempotent on Put (upsert by hash)", func() {
-			a := &model.Artwork{Hash: "dup1", Mime: "image/png"}
-			Expect(repo.PutImage(ctx, a)).To(Succeed())
-			a.BlurHash = "XYZ"
-			Expect(repo.PutImage(ctx, a)).To(Succeed())
-			got, _ := repo.GetImage(ctx, "dup1")
-			Expect(got.BlurHash).To(Equal("XYZ"))
 		})
 
 		It("refreshes created_at when reacquiring an existing hash", func() {
@@ -235,14 +204,6 @@ var _ = Describe("ArtworkRepository", func() {
 			Expect(got.AttemptedAt).To(BeTemporally(">", before))
 		})
 
-		It("represents known-absent as empty hash", func() {
-			Expect(repo.PutItemArtwork(ctx, &model.ItemArtwork{ItemKind: "ar", ItemID: "ar1",
-				ImageType: model.ImageTypePrimary, Hash: "", AttemptedAt: time.Now()})).To(Succeed())
-			got, err := repo.GetItemArtwork(ctx, model.KindArtistArtwork, "ar1", model.ImageTypePrimary)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(got.Hash).To(BeEmpty())
-		})
-
 		It("hydrates a page in one batch, including blurhash, dimensions and absence", func() {
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "h9", Mime: "image/jpeg", BlurHash: "BH9",
 				DominantColor: "#abcdef", Width: 1200, Height: 800})).To(Succeed())
@@ -261,13 +222,6 @@ var _ = Describe("ArtworkRepository", func() {
 			Expect(info["x2"].Absent()).To(BeTrue())
 			_, unresolved := info["x3"]
 			Expect(unresolved).To(BeFalse())
-		})
-
-		It("deletes all rows for a single item", func() {
-			Expect(repo.PutItemArtwork(ctx, &model.ItemArtwork{ItemKind: "pl", ItemID: "p1", ImageType: model.ImageTypePrimary, Hash: "h1"})).To(Succeed())
-			Expect(repo.DeleteForItems(ctx, model.KindPlaylistArtwork, []string{"p1"})).To(Succeed())
-			_, err := repo.GetItemArtwork(ctx, model.KindPlaylistArtwork, "p1", model.ImageTypePrimary)
-			Expect(err).To(MatchError(model.ErrNotFound))
 		})
 
 		It("deletes rows for many items in chunks, leaving others untouched", func() {

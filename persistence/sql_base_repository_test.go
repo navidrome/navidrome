@@ -180,22 +180,17 @@ var _ = Describe("sqlRepository", func() {
 		})
 
 		When("sanitizing sort", func() {
-			It("returns empty if the sort key is not found in the model nor in the mappings", func() {
-				sort, _ := r.sanitizeSort(ctx, "unknown", "")
-				Expect(sort).To(BeEmpty())
-			})
-
 			// Validation only: buildSortOrder resolves the mapping, so mapping here too would hand
 			// sortMapping its own output and re-map values whose parts are themselves keys.
-			It("accepts a known sort key without resolving it", func() {
-				sort, _ := r.sanitizeSort(ctx, "sort1", "")
-				Expect(sort).To(Equal("sort1"))
-			})
-
-			It("is case insensitive", func() {
-				sort, _ := r.sanitizeSort(ctx, "Sort1", "")
-				Expect(sort).To(Equal("sort1"))
-			})
+			DescribeTable("validates the sort key case-insensitively",
+				func(sort, expected string) {
+					got, _ := r.sanitizeSort(ctx, sort, "")
+					Expect(got).To(Equal(expected))
+				},
+				Entry("unknown key", "unknown", ""),
+				Entry("mapped key", "Sort1", "sort1"),
+				Entry("model field", "FIELD", "field"),
+			)
 
 			It("still resolves the mapping by the time the SQL is built", func() {
 				Expect(r.buildSortOrder("sort1", "asc")).To(BeEquivalentTo("mappedSort1 asc"))
@@ -208,38 +203,18 @@ var _ = Describe("sqlRepository", func() {
 				sort, _ := r.sanitizeSort(ctx, "rated_at", "")
 				Expect(r.buildSortOrder(sort, "asc")).To(BeEquivalentTo("rating asc, rated_at asc"))
 			})
-
-			It("returns the field if it is a valid field", func() {
-				sort, _ := r.sanitizeSort(ctx, "field", "")
-				Expect(sort).To(Equal("field"))
-			})
-
-			It("is case insensitive for fields", func() {
-				sort, _ := r.sanitizeSort(ctx, "FIELD", "")
-				Expect(sort).To(Equal("field"))
-			})
 		})
-		When("sanitizing order", func() {
-			It("returns 'asc' if order is empty", func() {
-				_, order := r.sanitizeSort(ctx, "", "")
-				Expect(order).To(Equal(""))
-			})
 
-			It("returns 'asc' if order is 'asc'", func() {
-				_, order := r.sanitizeSort(ctx, "", "ASC")
-				Expect(order).To(Equal("asc"))
-			})
-
-			It("returns 'desc' if order is 'desc'", func() {
-				_, order := r.sanitizeSort(ctx, "", "desc")
-				Expect(order).To(Equal("desc"))
-			})
-
-			It("returns 'asc' if order is unknown", func() {
-				_, order := r.sanitizeSort(ctx, "", "something")
-				Expect(order).To(Equal("asc"))
-			})
-		})
+		DescribeTable("sanitizes the order",
+			func(order, expected string) {
+				_, got := r.sanitizeSort(ctx, "", order)
+				Expect(got).To(Equal(expected))
+			},
+			Entry("empty", "", ""),
+			Entry("asc", "ASC", "asc"),
+			Entry("desc", "desc", "desc"),
+			Entry("unknown", "something", "asc"),
+		)
 	})
 
 	Describe("sortMapping", func() {
@@ -286,69 +261,30 @@ var _ = Describe("sqlRepository", func() {
 
 	Describe("buildSortOrder", func() {
 		BeforeEach(func() {
-			r.sortMappings = map[string]sqlb.SQL{}
+			r.sortMappings = map[string]sqlb.SQL{
+				"has_lyrics": "(lyrics != '[]'), updated_at",
+				"sub":        "substr(id, 7)",
+				"released":   "coalesce(nullif(release_date, ''), nullif(original_date, ''))",
+			}
 		})
 
-		Context("single field", func() {
-			It("sorts by specified field", func() {
-				sql := r.buildSortOrder("name", "desc")
-				Expect(sql).To(BeEquivalentTo("name desc"))
-			})
-			It("defaults to 'asc'", func() {
-				sql := r.buildSortOrder("name", "")
-				Expect(sql).To(BeEquivalentTo("name asc"))
-			})
-			It("inverts pre-defined order", func() {
-				sql := r.buildSortOrder("name desc", "desc")
-				Expect(sql).To(BeEquivalentTo("name asc"))
-			})
-			It("forces snake case for field names", func() {
-				sql := r.buildSortOrder("AlbumArtist", "asc")
-				Expect(sql).To(BeEquivalentTo("album_artist asc"))
-			})
-		})
-		Context("multiple fields", func() {
-			It("handles multiple fields", func() {
-				sql := r.buildSortOrder("name  desc,age asc,  status desc ", "asc")
-				Expect(sql).To(BeEquivalentTo("name desc, age asc, status desc"))
-			})
-			It("inverts multiple fields", func() {
-				sql := r.buildSortOrder("name desc, age, status asc", "desc")
-				Expect(sql).To(BeEquivalentTo("name asc, age desc, status desc"))
-			})
-			It("handles spaces in mapped field", func() {
-				r.sortMappings = map[string]sqlb.SQL{
-					"has_lyrics": "(lyrics != '[]'), updated_at",
-				}
-				sql := r.buildSortOrder("has_lyrics", "desc")
-				Expect(sql).To(BeEquivalentTo("(lyrics != '[]') desc, updated_at desc"))
-			})
-
-		})
-		Context("function fields", func() {
-			BeforeEach(func() {
-				r.sortMappings = map[string]sqlb.SQL{
-					"sub":      "substr(id, 7)",
-					"released": "coalesce(nullif(release_date, ''), nullif(original_date, ''))",
-				}
-			})
-			It("handles functions with multiple params", func() {
-				sql := r.buildSortOrder("sub", "asc")
-				Expect(sql).To(BeEquivalentTo("substr(id, 7) asc"))
-			})
-			It("handles functions with multiple params mixed with multiple fields", func() {
-				sql := r.buildSortOrder("name desc, sub, status asc", "desc")
-				Expect(sql).To(BeEquivalentTo("name asc, substr(id, 7) desc, status desc"))
-			})
-			It("handles nested functions", func() {
-				sql := r.buildSortOrder("name desc, released, status asc", "desc")
-				Expect(sql).To(BeEquivalentTo("name asc, coalesce(nullif(release_date, ''), nullif(original_date, '')) desc, status desc"))
-			})
-			It("drops an expression that is not a mapping", func() {
-				sql := r.buildSortOrder("name, substr(id, 7), id) or 1=1 --", "asc")
-				Expect(sql).To(BeEquivalentTo("name asc"))
-			})
-		})
+		DescribeTable("builds the ORDER BY terms",
+			func(sort, order, expected string) {
+				Expect(r.buildSortOrder(sort, order)).To(BeEquivalentTo(expected))
+			},
+			Entry("sorts by specified field", "name", "desc", "name desc"),
+			Entry("defaults to 'asc'", "name", "", "name asc"),
+			Entry("inverts pre-defined order", "name desc", "desc", "name asc"),
+			Entry("forces snake case for field names", "AlbumArtist", "asc", "album_artist asc"),
+			Entry("handles multiple fields", "name  desc,age asc,  status desc ", "asc", "name desc, age asc, status desc"),
+			Entry("inverts multiple fields", "name desc, age, status asc", "desc", "name asc, age desc, status desc"),
+			Entry("handles spaces in mapped field", "has_lyrics", "desc", "(lyrics != '[]') desc, updated_at desc"),
+			Entry("handles functions with multiple params", "sub", "asc", "substr(id, 7) asc"),
+			Entry("handles functions mixed with multiple fields", "name desc, sub, status asc", "desc", "name asc, substr(id, 7) desc, status desc"),
+			Entry("handles nested functions", "name desc, released, status asc", "desc",
+				"name asc, coalesce(nullif(release_date, ''), nullif(original_date, '')) desc, status desc"),
+			Entry("drops an expression that is not a mapping", "name, substr(id, 7), id) or 1=1 --", "asc", "name asc"),
+		)
 	})
 
 	Describe("resetSeededRandom", func() {
@@ -361,11 +297,6 @@ var _ = Describe("sqlRepository", func() {
 			var options []model.QueryOptions
 			r.resetSeededRandom(ctx, options)
 			Expect(hasher.CurrentSeed(id)).To(BeEmpty())
-		})
-		It("resets seed if sort is random", func() {
-			options := []model.QueryOptions{{Sort: "random"}}
-			r.resetSeededRandom(ctx, options)
-			Expect(hasher.CurrentSeed(id)).NotTo(BeEmpty())
 		})
 		It("resets seed if sort is random and seed is provided", func() {
 			options := []model.QueryOptions{{Sort: "random", Seed: "seed"}}

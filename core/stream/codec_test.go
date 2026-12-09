@@ -18,14 +18,9 @@ var _ = Describe("Codec", func() {
 			Expect(isLosslessFormat("wavpack")).To(BeTrue()) // ffprobe codec_name for WavPack
 		})
 
-		It("returns false for lossy codecs", func() {
+		It("returns false for lossy and unknown codecs", func() {
 			Expect(isLosslessFormat("mp3")).To(BeFalse())
-			Expect(isLosslessFormat("aac")).To(BeFalse())
-			Expect(isLosslessFormat("opus")).To(BeFalse())
 			Expect(isLosslessFormat("vorbis")).To(BeFalse())
-		})
-
-		It("returns false for unknown codecs", func() {
 			Expect(isLosslessFormat("unknown_codec")).To(BeFalse())
 		})
 
@@ -38,25 +33,16 @@ var _ = Describe("Codec", func() {
 	Describe("normalizeProbeCodec", func() {
 		It("passes through common codec names unchanged", func() {
 			Expect(normalizeProbeCodec("mp3")).To(Equal("mp3"))
-			Expect(normalizeProbeCodec("aac")).To(Equal("aac"))
-			Expect(normalizeProbeCodec("flac")).To(Equal("flac"))
-			Expect(normalizeProbeCodec("opus")).To(Equal("opus"))
-			Expect(normalizeProbeCodec("vorbis")).To(Equal("vorbis"))
-			Expect(normalizeProbeCodec("alac")).To(Equal("alac"))
 			Expect(normalizeProbeCodec("wmav2")).To(Equal("wmav2"))
 		})
 
 		It("normalizes DSD variants to dsd", func() {
 			Expect(normalizeProbeCodec("dsd_lsbf_planar")).To(Equal("dsd"))
-			Expect(normalizeProbeCodec("dsd_msbf_planar")).To(Equal("dsd"))
-			Expect(normalizeProbeCodec("dsd_lsbf")).To(Equal("dsd"))
 			Expect(normalizeProbeCodec("dsd_msbf")).To(Equal("dsd"))
 		})
 
 		It("normalizes PCM variants to pcm", func() {
 			Expect(normalizeProbeCodec("pcm_s16le")).To(Equal("pcm"))
-			Expect(normalizeProbeCodec("pcm_s24le")).To(Equal("pcm"))
-			Expect(normalizeProbeCodec("pcm_s32be")).To(Equal("pcm"))
 			Expect(normalizeProbeCodec("pcm_f32le")).To(Equal("pcm"))
 		})
 

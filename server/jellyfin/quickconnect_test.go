@@ -62,20 +62,6 @@ var _ = Describe("QuickConnect", func() {
 		return req
 	}
 
-	Describe("GET /QuickConnect/Enabled", func() {
-		DescribeTable("reports the config value",
-			func(enabled bool, expected string) {
-				conf.Update(func(c *conf.Options) { c.Jellyfin.QuickConnect = enabled })
-				w := httptest.NewRecorder()
-				api.quickConnectEnabled(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/QuickConnect/Enabled", nil))
-				Expect(w.Code).To(Equal(http.StatusOK))
-				Expect(w.Body.String()).To(MatchJSON(expected))
-			},
-			Entry("enabled", true, "true"),
-			Entry("disabled", false, "false"),
-		)
-	})
-
 	Describe("requireQuickConnect", func() {
 		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 

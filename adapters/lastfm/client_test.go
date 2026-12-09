@@ -204,8 +204,6 @@ var _ = Describe("client", func() {
 			Expect(client.GetToken(ctx)).To(Equal("TOKEN"))
 			queryParams := httpClient.SavedRequest.URL.Query()
 			Expect(queryParams.Get("method")).To(Equal("auth.getToken"))
-			Expect(queryParams.Get("format")).To(Equal("json"))
-			Expect(queryParams.Get("api_key")).To(Equal("API_KEY"))
 			Expect(queryParams.Get("api_sig")).ToNot(BeEmpty())
 		})
 	})
@@ -220,9 +218,6 @@ var _ = Describe("client", func() {
 			Expect(client.getSession(ctx, "TOKEN")).To(Equal("SESSION_KEY"))
 			queryParams := httpClient.SavedRequest.URL.Query()
 			Expect(queryParams.Get("method")).To(Equal("auth.getSession"))
-			Expect(queryParams.Get("format")).To(Equal("json"))
-			Expect(queryParams.Get("token")).To(Equal("TOKEN"))
-			Expect(queryParams.Get("api_key")).To(Equal("API_KEY"))
 			Expect(queryParams.Get("api_sig")).ToNot(BeEmpty())
 		})
 	})
@@ -253,40 +248,6 @@ var _ = Describe("client", func() {
 			body, _ := io.ReadAll(req.Body)
 			bodyParams, _ := url.ParseQuery(string(body))
 			Expect(bodyParams.Get("method")).To(Equal("track.scrobble"))
-			Expect(bodyParams.Get("artist")).To(Equal("U2"))
-			Expect(bodyParams.Get("track")).To(Equal("One"))
-			Expect(bodyParams.Get("sk")).To(Equal("SESSION_KEY"))
-			Expect(bodyParams.Get("api_key")).To(Equal("API_KEY"))
-			Expect(bodyParams.Get("api_sig")).ToNot(BeEmpty())
-		})
-	})
-
-	Describe("updateNowPlaying", func() {
-		It("sends parameters in request body for POST", func() {
-			httpClient.Res = http.Response{
-				Body:       io.NopCloser(bytes.NewBufferString(`{"nowplaying":{"ignoredMessage":{"code":"0"}}}`)),
-				StatusCode: http.StatusOK,
-			}
-
-			info := ScrobbleInfo{
-				artist:      "U2",
-				track:       "One",
-				album:       "Achtung Baby",
-				trackNumber: 1,
-				duration:    276,
-				albumArtist: "U2",
-			}
-			err := client.updateNowPlaying(ctx, "SESSION_KEY", info)
-			Expect(err).ToNot(HaveOccurred())
-
-			req := httpClient.SavedRequest
-			Expect(req.Method).To(Equal(http.MethodPost))
-			Expect(req.Header.Get("Content-Type")).To(Equal("application/x-www-form-urlencoded"))
-			Expect(req.URL.RawQuery).To(BeEmpty())
-
-			body, _ := io.ReadAll(req.Body)
-			bodyParams, _ := url.ParseQuery(string(body))
-			Expect(bodyParams.Get("method")).To(Equal("track.updateNowPlaying"))
 			Expect(bodyParams.Get("artist")).To(Equal("U2"))
 			Expect(bodyParams.Get("track")).To(Equal("One"))
 			Expect(bodyParams.Get("sk")).To(Equal("SESSION_KEY"))

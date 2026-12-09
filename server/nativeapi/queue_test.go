@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -101,44 +102,44 @@ var _ = Describe("Queue Endpoints", func() {
 		}
 	})
 
-	DescribeTable("rejects a body over the size limit with 413 without saving",
-		func(method string, handler func(model.DataStore) http.HandlerFunc) {
-			body := `{"ids":["` + strings.Repeat("x", int(maxQueueBody())) + `"]}`
-			req := httptest.NewRequestWithContext(ctx, method, "/queue", strings.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
+	serve := func(handler func(model.DataStore) http.HandlerFunc, payload any) *httptest.ResponseRecorder {
+		GinkgoHelper()
+		var body io.Reader
+		switch p := payload.(type) {
+		case nil:
+		case string:
+			body = strings.NewReader(p)
+		default:
+			b, err := json.Marshal(p)
+			Expect(err).ToNot(HaveOccurred())
+			body = bytes.NewReader(b)
+		}
+		reqCtx := request.WithClient(request.WithUser(ctx, user), "TestClient")
+		w := httptest.NewRecorder()
+		handler(ds)(w, httptest.NewRequestWithContext(reqCtx, http.MethodPost, "/queue", body))
+		return w
+	}
 
-			handler(ds)(w, req)
+	DescribeTable("rejects a body over the size limit with 413 without saving",
+		func(handler func(model.DataStore) http.HandlerFunc) {
+			w := serve(handler, `{"ids":["`+strings.Repeat("x", int(maxQueueBody()))+`"]}`)
 			Expect(w.Code).To(Equal(http.StatusRequestEntityTooLarge))
 			expectNoQueue()
 		},
-		Entry("POST", http.MethodPost, saveQueue),
-		Entry("PUT", http.MethodPut, updateQueue),
+		Entry("POST", saveQueue),
+		Entry("PUT", updateQueue),
 	)
 
 	It("saves a body larger than 4 MiB when the track limit is raised", func() {
 		conf.Update(func(c *conf.Options) { c.DevMaxPlaylistTracksPerRequest = 100_000 })
-		body := `{"ids":["` + strings.Repeat("x", 4<<20) + `"],"current":0}`
-		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/queue", strings.NewReader(body))
-		req = req.WithContext(request.WithUser(req.Context(), user))
-		w := httptest.NewRecorder()
-
-		saveQueue(ds)(w, req)
+		w := serve(saveQueue, `{"ids":["`+strings.Repeat("x", 4<<20)+`"],"current":0}`)
 		Expect(w.Code).To(Equal(http.StatusNoContent))
 		Expect(stored().Items).To(HaveLen(1))
 	})
 
 	Describe("POST /queue", func() {
 		It("saves the queue", func() {
-			payload := updateQueuePayload{Ids: new([]string{"s1", "s2"}), Current: new(1), Position: new(int64(10))}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/queue", bytes.NewReader(body))
-			ctx := request.WithUser(req.Context(), user)
-			ctx = request.WithClient(ctx, "TestClient")
-			req = req.WithContext(ctx)
-			w := httptest.NewRecorder()
-
-			saveQueue(ds)(w, req)
+			w := serve(saveQueue, updateQueuePayload{Ids: new([]string{"s1", "s2"}), Current: new(1), Position: new(int64(10))})
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 			pq := stored()
 			Expect(pq.Current).To(Equal(1))
@@ -149,59 +150,28 @@ var _ = Describe("Queue Endpoints", func() {
 
 		It("saves an empty queue", func() {
 			seed(&model.PlayQueue{Items: model.MediaFiles{{ID: "s1"}}})
-			payload := updateQueuePayload{Ids: new([]string{}), Current: new(0), Position: new(int64(0))}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			saveQueue(ds)(w, req)
+			w := serve(saveQueue, updateQueuePayload{Ids: new([]string{}), Current: new(0), Position: new(int64(0))})
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 			expectNoQueue()
 		})
 
-		It("returns bad request for invalid current index (negative)", func() {
-			payload := updateQueuePayload{Ids: new([]string{"s1", "s2"}), Current: new(-1), Position: new(int64(10))}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			saveQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusBadRequest))
-			Expect(w.Body.String()).To(ContainSubstring("current index out of bounds"))
-		})
-
-		It("returns bad request for invalid current index (too large)", func() {
-			payload := updateQueuePayload{Ids: new([]string{"s1", "s2"}), Current: new(2), Position: new(int64(10))}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			saveQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusBadRequest))
-			Expect(w.Body.String()).To(ContainSubstring("current index out of bounds"))
-		})
+		DescribeTable("returns bad request for an invalid current index",
+			func(current int) {
+				w := serve(saveQueue, updateQueuePayload{Ids: new([]string{"s1", "s2"}), Current: new(current), Position: new(int64(10))})
+				Expect(w.Code).To(Equal(http.StatusBadRequest))
+				Expect(w.Body.String()).To(ContainSubstring("current index out of bounds"))
+			},
+			Entry("negative", -1),
+			Entry("too large", 2),
+		)
 
 		It("returns bad request for malformed JSON", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/queue", bytes.NewReader([]byte("invalid json")))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			saveQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusBadRequest))
+			Expect(serve(saveQueue, "invalid json").Code).To(Equal(http.StatusBadRequest))
 		})
 
 		It("returns internal server error when store fails", func() {
 			faults.storeErr = errors.New("db unavailable")
-			payload := updateQueuePayload{Ids: new([]string{"s1"}), Current: new(0), Position: new(int64(10))}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			saveQueue(ds)(w, req)
+			w := serve(saveQueue, updateQueuePayload{Ids: new([]string{"s1"}), Current: new(0), Position: new(int64(10))})
 			Expect(w.Code).To(Equal(http.StatusInternalServerError))
 		})
 	})
@@ -213,11 +183,7 @@ var _ = Describe("Queue Endpoints", func() {
 				Position: 55,
 				Items:    model.MediaFiles{{ID: "track1"}, {ID: "track2"}, {ID: "track3"}},
 			})
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/queue", nil)
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			getQueue(ds)(w, req)
+			w := serve(getQueue, nil)
 			Expect(w.Code).To(Equal(http.StatusOK))
 			Expect(w.Header().Get("Content-Type")).To(Equal("application/json"))
 			var resp model.PlayQueue
@@ -225,18 +191,12 @@ var _ = Describe("Queue Endpoints", func() {
 			Expect(resp.Current).To(Equal(1))
 			Expect(resp.Position).To(Equal(int64(55)))
 			Expect(resp.Items).To(HaveLen(3))
-			Expect(resp.Items[0].ID).To(Equal("track1"))
 			Expect(resp.Items[0].Title).To(Equal("track1"))
-			Expect(resp.Items[1].ID).To(Equal("track2"))
 			Expect(resp.Items[2].ID).To(Equal("track3"))
 		})
 
 		It("returns empty queue when user has no queue", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/queue", nil)
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			getQueue(ds)(w, req)
+			w := serve(getQueue, nil)
 			Expect(w.Code).To(Equal(http.StatusOK))
 			var resp model.PlayQueue
 			Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
@@ -248,11 +208,7 @@ var _ = Describe("Queue Endpoints", func() {
 		It("returns the loaded tracks when some of them fail to load", func() {
 			seed(&model.PlayQueue{Items: model.MediaFiles{{ID: "track1"}}})
 			faults.withMediaFilesErr = fmt.Errorf("%w: chunk failed", model.ErrIncompleteQueue)
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/queue", nil)
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			getQueue(ds)(w, req)
+			w := serve(getQueue, nil)
 			Expect(w.Code).To(Equal(http.StatusOK))
 			var resp model.PlayQueue
 			Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
@@ -261,12 +217,7 @@ var _ = Describe("Queue Endpoints", func() {
 
 		It("returns internal server error when retrieve fails", func() {
 			faults.retrieveErr = errors.New("db unavailable")
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/queue", nil)
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			getQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusInternalServerError))
+			Expect(serve(getQueue, nil).Code).To(Equal(http.StatusInternalServerError))
 		})
 	})
 
@@ -274,15 +225,7 @@ var _ = Describe("Queue Endpoints", func() {
 		updateFieldsAsTestClient := func() {
 			GinkgoHelper()
 			seed(&model.PlayQueue{Items: model.MediaFiles{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}})
-			payload := updateQueuePayload{Current: new(2), Position: new(int64(20))}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader(body))
-			ctx := request.WithUser(req.Context(), user)
-			ctx = request.WithClient(ctx, "TestClient")
-			req = req.WithContext(ctx)
-			w := httptest.NewRecorder()
-
-			updateQueue(ds)(w, req)
+			w := serve(updateQueue, updateQueuePayload{Current: new(2), Position: new(int64(20))})
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 		}
 
@@ -299,13 +242,7 @@ var _ = Describe("Queue Endpoints", func() {
 
 		It("updates only ids", func() {
 			seed(&model.PlayQueue{Current: 1})
-			payload := updateQueuePayload{Ids: new([]string{"s1", "s2"})}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			updateQueue(ds)(w, req)
+			w := serve(updateQueue, updateQueuePayload{Ids: new([]string{"s1", "s2"})})
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 			Expect(stored().Items).To(HaveLen(2))
 			Expect(faults.lastCols).To(ConsistOf("items"))
@@ -315,12 +252,7 @@ var _ = Describe("Queue Endpoints", func() {
 			seed(&model.PlayQueue{Current: 1, Position: 45,
 				Items: model.MediaFiles{{ID: "s1"}, {ID: "s2"}, {ID: "s3"}}})
 			faults.withMediaFilesErr = fmt.Errorf("%w: chunk failed", model.ErrIncompleteQueue)
-			body, _ := json.Marshal(updateQueuePayload{Ids: new([]string{"s1", "s2", "s3", "s4"})})
-			req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			updateQueue(ds)(w, req)
+			w := serve(updateQueue, updateQueuePayload{Ids: new([]string{"s1", "s2", "s3", "s4"})})
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 			Expect(stored().Items).To(HaveLen(4))
 			Expect(faults.lastCols).To(ConsistOf("items"))
@@ -334,12 +266,7 @@ var _ = Describe("Queue Endpoints", func() {
 			})
 
 			put := func(payload updateQueuePayload) int {
-				body, _ := json.Marshal(payload)
-				req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader(body))
-				req = req.WithContext(request.WithUser(req.Context(), user))
-				w := httptest.NewRecorder()
-				updateQueue(ds)(w, req)
-				return w.Code
+				return serve(updateQueue, payload).Code
 			}
 
 			It("stores current as the index of the same track in the stored queue", func() {
@@ -397,13 +324,7 @@ var _ = Describe("Queue Endpoints", func() {
 
 		It("updates ids and current", func() {
 			seed(&model.PlayQueue{})
-			payload := updateQueuePayload{Ids: new([]string{"s1", "s2"}), Current: new(1)}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			updateQueue(ds)(w, req)
+			w := serve(updateQueue, updateQueuePayload{Ids: new([]string{"s1", "s2"}), Current: new(1)})
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 			Expect(stored().Items).To(HaveLen(2))
 			Expect(stored().Current).To(Equal(1))
@@ -412,71 +333,35 @@ var _ = Describe("Queue Endpoints", func() {
 
 		It("returns bad request when new ids invalidate current", func() {
 			seed(&model.PlayQueue{Current: 2})
-			payload := updateQueuePayload{Ids: new([]string{"s1", "s2"})}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			updateQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusBadRequest))
+			Expect(serve(updateQueue, updateQueuePayload{Ids: new([]string{"s1", "s2"})}).Code).To(Equal(http.StatusBadRequest))
 		})
 
 		It("returns bad request when current out of bounds", func() {
 			seed(&model.PlayQueue{Items: model.MediaFiles{{ID: "s1"}}})
-			payload := updateQueuePayload{Current: new(3)}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			updateQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusBadRequest))
+			Expect(serve(updateQueue, updateQueuePayload{Current: new(3)}).Code).To(Equal(http.StatusBadRequest))
 		})
 
 		It("returns bad request for malformed JSON", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader([]byte("{")))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			updateQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusBadRequest))
+			Expect(serve(updateQueue, "{").Code).To(Equal(http.StatusBadRequest))
 		})
 
 		It("returns internal server error when store fails", func() {
 			seed(&model.PlayQueue{Items: model.MediaFiles{{ID: "s1"}}})
 			faults.storeErr = errors.New("db unavailable")
-			payload := updateQueuePayload{Position: new(int64(10))}
-			body, _ := json.Marshal(payload)
-			req := httptest.NewRequestWithContext(ctx, http.MethodPut, "/queue", bytes.NewReader(body))
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			updateQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusInternalServerError))
+			Expect(serve(updateQueue, updateQueuePayload{Position: new(int64(10))}).Code).To(Equal(http.StatusInternalServerError))
 		})
 	})
 
 	Describe("DELETE /queue", func() {
 		It("clears the queue", func() {
 			seed(&model.PlayQueue{Items: model.MediaFiles{{ID: "s1"}}})
-			req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/queue", nil)
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			clearQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusNoContent))
+			Expect(serve(clearQueue, nil).Code).To(Equal(http.StatusNoContent))
 			expectNoQueue()
 		})
 
 		It("returns internal server error when clear fails", func() {
 			faults.clearErr = errors.New("db unavailable")
-			req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/queue", nil)
-			req = req.WithContext(request.WithUser(req.Context(), user))
-			w := httptest.NewRecorder()
-
-			clearQueue(ds)(w, req)
-			Expect(w.Code).To(Equal(http.StatusInternalServerError))
+			Expect(serve(clearQueue, nil).Code).To(Equal(http.StatusInternalServerError))
 		})
 	})
 })

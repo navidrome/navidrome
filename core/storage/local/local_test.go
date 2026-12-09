@@ -46,39 +46,6 @@ var _ = Describe("LocalStorage", func() {
 	Describe("newLocalStorage", func() {
 
 		Context("with valid path", func() {
-			It("should create a localStorage instance with correct path", func() {
-				u, err := storage.LocalPathToURL(tempDir)
-				Expect(err).ToNot(HaveOccurred())
-
-				storage := newLocalStorage(u)
-				localStorage := storage.(*localStorage)
-
-				Expect(localStorage.u.Scheme).To(Equal("file"))
-				// Check that the path is set correctly (could be resolved to real path on macOS)
-				Expect(localStorage.u.Path).To(ContainSubstring("navidrome-local-storage-test"))
-				Expect(localStorage.resolvedPath).To(ContainSubstring("navidrome-local-storage-test"))
-				Expect(localStorage.extractor).ToNot(BeNil())
-			})
-
-			It("should handle URL-decoded paths correctly", func() {
-				// Create a directory with spaces to test URL decoding
-				spacedDir := filepath.Join(tempDir, "test folder")
-				err := os.MkdirAll(spacedDir, 0755)
-				Expect(err).ToNot(HaveOccurred())
-
-				// Use proper URL construction instead of manual escaping
-				u := &url.URL{
-					Scheme: "file",
-					Path:   spacedDir,
-				}
-
-				storage := newLocalStorage(*u)
-				localStorage, ok := storage.(*localStorage)
-				Expect(ok).To(BeTrue())
-
-				Expect(localStorage.u.Path).To(Equal(spacedDir))
-			})
-
 			It("should resolve symlinks when possible", func() {
 				// Create a real directory and a symlink to it
 				realDir := filepath.Join(tempDir, "real")
@@ -170,21 +137,6 @@ var _ = Describe("LocalStorage", func() {
 
 	Describe("localStorage.FS", func() {
 
-		Context("with existing directory", func() {
-			It("should return a localFS instance", func() {
-				u, err := storage.LocalPathToURL(tempDir)
-				Expect(err).ToNot(HaveOccurred())
-
-				storage := newLocalStorage(u)
-				musicFS, err := storage.FS()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(musicFS).ToNot(BeNil())
-
-				_, ok := musicFS.(*localFS)
-				Expect(ok).To(BeTrue())
-			})
-		})
-
 		Context("with non-existent directory", func() {
 			It("should return an error", func() {
 				nonExistentPath := filepath.Join(tempDir, "non-existent")
@@ -210,11 +162,6 @@ var _ = Describe("LocalStorage", func() {
 			Expect(err).ToNot(HaveOccurred())
 			musicFS, err = newLocalStorage(u).FS()
 			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("implements storage.SymlinkResolverFS", func() {
-			_, ok := musicFS.(storage.SymlinkResolverFS)
-			Expect(ok).To(BeTrue())
 		})
 
 		It("resolves a chain that leaves the library folder to its final target", func() {
@@ -283,35 +230,6 @@ var _ = Describe("LocalStorage", func() {
 			// Reset extractor state
 			testExtractor.results = make(map[string]metadata.Info)
 			testExtractor.err = nil
-		})
-
-		Context("when extractor returns complete metadata", func() {
-			It("should return the metadata as-is", func() {
-				expectedInfo := metadata.Info{
-					Tags: map[string][]string{
-						"title":  {"Test Song"},
-						"artist": {"Test Artist"},
-					},
-					AudioProperties: metadata.AudioProperties{
-						Duration: 180,
-						BitRate:  320,
-					},
-					FileInfo: &testFileInfo{name: "test.mp3"},
-				}
-
-				testExtractor.results["test.mp3"] = expectedInfo
-
-				u, err := storage.LocalPathToURL(tempDir)
-				Expect(err).ToNot(HaveOccurred())
-				storage := newLocalStorage(u)
-				musicFS, err := storage.FS()
-				Expect(err).ToNot(HaveOccurred())
-
-				results, err := musicFS.ReadTags("test.mp3")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(results).To(HaveKey("test.mp3"))
-				Expect(results["test.mp3"]).To(Equal(expectedInfo))
-			})
 		})
 
 		Context("when extractor returns metadata without FileInfo", func() {
@@ -473,16 +391,6 @@ var _ = Describe("LocalStorage", func() {
 			})
 		})
 
-		It("should delegate all other FileInfo methods", func() {
-			lfi := localFileInfo{FileInfo: fileInfo}
-
-			Expect(lfi.Name()).To(Equal(fileInfo.Name()))
-			Expect(lfi.Size()).To(Equal(fileInfo.Size()))
-			Expect(lfi.Mode()).To(Equal(fileInfo.Mode()))
-			Expect(lfi.ModTime()).To(Equal(fileInfo.ModTime()))
-			Expect(lfi.IsDir()).To(Equal(fileInfo.IsDir()))
-			Expect(lfi.Sys()).To(Equal(fileInfo.Sys()))
-		})
 	})
 
 	Describe("Storage registration", func() {

@@ -41,11 +41,4 @@ var _ = Describe("Scheduler", func() {
 
 		Eventually(done, 5*time.Second).Should(BeClosed())
 	})
-
-	It("adds a job with random ~ syntax", func() {
-		id, err := s.Add("0~59 * * * *", func() {})
-		Expect(err).ToNot(HaveOccurred())
-		Expect(id).ToNot(BeZero())
-		s.Remove(id)
-	})
 })

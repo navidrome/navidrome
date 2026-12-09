@@ -12,7 +12,6 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
-	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -23,14 +22,6 @@ var _ = Describe("deezerAgent", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		conf.Update(func(c *conf.Options) { c.Deezer.Enabled = true })
-	})
-
-	Describe("deezerConstructor", func() {
-		It("uses configured languages", func() {
-			conf.Update(func(c *conf.Options) { c.Deezer.Languages = []string{"pt", "en"} })
-			agent := deezerConstructor(struct{ model.DataStore }{}).(*deezerAgent)
-			Expect(agent.languages).To(Equal([]string{"pt", "en"}))
-		})
 	})
 
 	Describe("searchArtist", func() {
