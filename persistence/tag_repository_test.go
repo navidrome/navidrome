@@ -118,12 +118,6 @@ var _ = Describe("TagRepository", func() {
 		})
 	})
 
-	Describe("GetNames", func() {
-		It("returns each tag name once, sorted", func() {
-			Expect(repo.GetNames(ctx)).To(Equal([]model.TagName{"decade", "genre", "instrument", "mood"}))
-		})
-	})
-
 	Describe("UpdateCounts", func() {
 		It("should handle albums and media files with non-existent tag IDs in JSON gracefully", func() {
 			// Regression test for foreign key constraint error

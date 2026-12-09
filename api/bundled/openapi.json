@@ -255,7 +255,7 @@
           "fields"
         ],
         "summary": "List the fields of an entity",
-        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag found in the libraries the caller can access.\n",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the server maps, even when no track has it.\n",
         "security": [
           {
             "bearerAuth": []

@@ -168,8 +168,6 @@ type TagRepository interface {
 	Add(ctx context.Context, libraryID int, tags ...Tag) error
 	UpdateCounts(ctx context.Context) error
 	GetAll(ctx context.Context, name TagName, options ...QueryOptions) (TagList, error)
-	// GetNames returns the distinct names of the tags in the libraries the logged user can access, sorted.
-	GetNames(ctx context.Context) ([]TagName, error)
 }
 
 type TagName string

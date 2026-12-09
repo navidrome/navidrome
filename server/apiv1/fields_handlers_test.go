@@ -6,9 +6,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/model/criteria"
-	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -37,10 +34,6 @@ var _ = Describe("GET /fields", func() {
 		ctx = GinkgoT().Context()
 		api = testClient{ctx: ctx, router: New(realDS)}
 		grant = api.setup().Secret
-		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
-		criteria.AddNumericTags([]string{"apiv1rank"})
-		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, model.NewTag("mood", "calm"), model.NewTag("apiv1rank", "3"))).To(Succeed())
-		Expect(realDS.Tag().Add(ctx, 2, model.NewTag("grouping", "x"))).To(Succeed())
 	})
 
 	It("lists base fields and extras, with what each allows", func() {
@@ -72,18 +65,14 @@ var _ = Describe("GET /fields", func() {
 		Expect(f).ToNot(HaveKey("tags"))
 	})
 
-	It("lists the tags of the caller's libraries, typed by the tag mappings", func() {
+	It("lists every mapped tag, even with no track carrying it", func() {
 		f := fields(grant)
 		Expect(f).To(HaveKeyWithValue("tags.mood", Field{
 			Name: "tags.mood", Type: FieldTypeString, Sortable: true, Filterable: true,
 			Operators: operatorsByType[FieldTypeString],
 		}))
-		Expect(f).To(HaveKeyWithValue("tags.apiv1rank", HaveField("Type", FieldTypeNumber)))
 		Expect(f).To(HaveKey("tags.grouping"))
-
-		f = fields(defaultLibraryUserGrant(ctx, api))
-		Expect(f).To(HaveKey("tags.mood"))
-		Expect(f).ToNot(HaveKey("tags.grouping"))
+		Expect(f).ToNot(HaveKey("tags.title"))
 	})
 
 	It("pages the fields", func() {
