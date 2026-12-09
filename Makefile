@@ -37,7 +37,12 @@ dev: check_env   ##@Development Start Navidrome in development mode, with hot-re
 	npx foreman -j Procfile.dev -p 4533 start
 .PHONY: dev
 
-server: check_go_env buildjs ##@Development Start the backend in development mode
+server: check_go_env ##@Development Start the backend in development mode
+	@if [ -d ui/node_modules ]; then \
+		$(MAKE) buildjs; \
+	else \
+		echo "WARNING: ui/node_modules not found, skipping UI build. Run 'make setup' to serve the web UI."; \
+	fi
 	go tool reflex -d none -c reflex.conf
 .PHONY: server
 
