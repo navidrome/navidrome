@@ -69,7 +69,8 @@ var _ = Describe("GET /fields", func() {
 		f := fields(grant)
 		Expect(f).To(HaveKeyWithValue("tags.mood", Field{
 			Name: "tags.mood", Type: FieldTypeString, Sortable: true, Filterable: true,
-			Operators: operatorsByType[FieldTypeString],
+			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
+				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 		}))
 		Expect(f).To(HaveKey("tags.grouping"))
 		Expect(f).ToNot(HaveKey("tags.title"))

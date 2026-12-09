@@ -251,6 +251,12 @@ var _ = Describe("GET /tracks", func() {
 		next := list("sort=title&limit=2&offset=2")
 		Expect(next.Total).To(Equal(25))
 		Expect(trackIDs(next.Items)).To(Equal([]string{"t05", "t01"}))
+		last := list("sort=title&limit=2&offset=24")
+		Expect(last.Total).To(Equal(25))
+		Expect(last.Items).To(HaveLen(1))
+		past := list("sort=title&limit=2&offset=30")
+		Expect(past.Total).To(Equal(25))
+		Expect(past.Items).To(BeEmpty())
 	})
 
 	It("defaults to title order and a page of 100", func() {
@@ -391,18 +397,12 @@ var _ = Describe("GET /tracks filters", func() {
 	var api testClient
 	var grant string
 
-	list := func(filters ...string) TrackList {
+	filtered := func(filters ...string) []string {
 		GinkgoHelper()
-		q := url.Values{"filter": filters}
-		w := api.call(http.MethodGet, "/api/v1/tracks?"+q.Encode(), grant, nil)
+		w := api.call(http.MethodGet, "/api/v1/tracks?"+url.Values{"filter": filters}.Encode(), grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		var tl TrackList
 		decodeJSON(w, &tl)
-		return tl
-	}
-	filtered := func(filters ...string) []string {
-		GinkgoHelper()
-		tl := list(filters...)
 		Expect(tl.Total).To(Equal(len(tl.Items)))
 		return slice.Map(tl.Items, func(t Track) string { return t.Id })
 	}

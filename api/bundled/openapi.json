@@ -1726,7 +1726,7 @@
       },
       "FilterOperator": {
         "type": "string",
-        "description": "A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,\n`startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `in`\nand `notIn`; `date` allows `before`, `after` and `between`; `boolean` allows `eq`. A field can allow fewer. New\noperators may be added.\n",
+        "description": "A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`\nlists each field's operators. New operators may be added.\n",
         "enum": [
           "eq",
           "ne",

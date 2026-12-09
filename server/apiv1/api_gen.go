@@ -291,10 +291,8 @@ type FieldList struct {
 // `boolean` as `true` or `false`. New types may be added.
 type FieldType string
 
-// FilterOperator A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,
-// `startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `in`
-// and `notIn`; `date` allows `before`, `after` and `between`; `boolean` allows `eq`. A field can allow fewer. New
-// operators may be added.
+// FilterOperator A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`
+// lists each field's operators. New operators may be added.
 type FilterOperator string
 
 // Grant A long-lived grant held by one client of one user.

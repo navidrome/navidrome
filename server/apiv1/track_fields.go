@@ -17,8 +17,7 @@ import (
 // trackFields is what the spec's Track schema declares. Paths are dotted, and "<map>.*" stands for any key of a
 // map property.
 type trackFields struct {
-	extras   map[string]map[string]bool // each optional property, with its object members
-	required map[string]bool
+	extras map[string]map[string]bool // each optional property, with its object members
 	// types holds every scalar path: top-level scalars, and the scalar members of objects and lists of objects.
 	types    map[string]FieldType
 	sortable map[string]bool
@@ -33,13 +32,11 @@ func newTrackFields(doc *openapi3.T) (trackFields, error) {
 	}
 	track := ref.Value
 	f := trackFields{
-		extras: map[string]map[string]bool{}, required: map[string]bool{}, types: map[string]FieldType{},
+		extras: map[string]map[string]bool{}, types: map[string]FieldType{},
 		sortable: map[string]bool{}, filterable: map[string][]FilterOperator{},
 	}
 	for name, prop := range track.Properties {
-		if slices.Contains(track.Required, name) {
-			f.required[name] = true
-		} else {
+		if !slices.Contains(track.Required, name) {
 			f.extras[name] = objectMembers(prop.Value)
 		}
 		f.addTypes(name, prop.Value)
@@ -156,9 +153,10 @@ func (f trackFields) catalog(tags []model.TagName) []Field {
 	add := func(name, key string, t FieldType, sortable, usable bool) {
 		ops, filterable := f.operators(key, t)
 		top, _, _ := strings.Cut(name, ".")
+		_, extra := f.extras[top]
 		fields = append(fields, Field{
 			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
-			Sortable: sortable && usable, Base: f.required[top],
+			Sortable: sortable && usable, Base: !extra,
 		})
 	}
 	for path, t := range f.types {
@@ -166,7 +164,7 @@ func (f trackFields) catalog(tags []model.TagName) []Field {
 	}
 	for _, tag := range tags {
 		if name := string(tag); validTagName(name) {
-			add("tags."+name, "tags.*", tagType(name), f.sortable["tags.*"], sortableTagName(name))
+			add("tags."+name, "tags.*", tagType(name), f.sortable["tags.*"], queryableTagName(name))
 		}
 	}
 	slices.SortFunc(fields, func(a, b Field) int { return strings.Compare(a.Name, b.Name) })
@@ -339,7 +337,7 @@ func (f trackFields) parseSort(raw string) (string, error) {
 		switch {
 		case name == "random":
 			return "", invalidSort("random must be the only key, without -")
-		case isTag && f.sortable["tags.*"] && validTagName(tag) && sortableTagName(tag):
+		case isTag && f.sortable["tags.*"] && queryableTagName(tag):
 			field = tag
 		case isTag || !f.sortable[name]:
 			return "", invalidSort("unknown sort key")
@@ -353,10 +351,10 @@ func (f trackFields) parseSort(raw string) (string, error) {
 	return strings.Join(fields, ","), nil
 }
 
-// sortableTagName reports whether the database can sort or filter by the tag, which needs its name in a JSON path.
-func sortableTagName(name string) bool {
+// queryableTagName reports whether sort and filter can use the tag, which needs its name in a JSON path.
+func queryableTagName(name string) bool {
 	_, err := sqlb.JSONPath(name)
-	return err == nil
+	return validTagName(name) && err == nil
 }
 
 func invalidSort(msg string) error {

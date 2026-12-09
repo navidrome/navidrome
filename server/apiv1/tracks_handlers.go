@@ -59,9 +59,12 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	total, err := repo.CountByCriteria(ctx, c)
-	if err != nil {
-		return nil, err
+	total := int64(c.Offset + len(mfs))
+	// Only a full page, or an empty one past the end, leaves the total unknown.
+	if len(mfs) == c.Limit || len(mfs) == 0 && c.Offset > 0 {
+		if total, err = repo.CountByCriteria(ctx, c); err != nil {
+			return nil, err
+		}
 	}
 	mbids, err := rt.mbzArtistIDs(ctx, mfs, inc)
 	if err != nil {

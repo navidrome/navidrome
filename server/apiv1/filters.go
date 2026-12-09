@@ -42,7 +42,8 @@ var filterExprs = map[FilterOperator]func(field string, value any) criteria.Expr
 	FilterOperatorAfter:      func(f string, v any) criteria.Expression { return criteria.After{f: v} },
 }
 
-// checkOperators fails unless the operator tables use only the spec's FilterOperator values, and build every one.
+// checkOperators fails unless every FilterOperator in the spec has a criteria expression. The Go tables can only
+// name generated constants, so they cannot hold an operator the spec lacks.
 func checkOperators(doc *openapi3.T) error {
 	ref := doc.Components.Schemas["FilterOperator"]
 	if ref == nil || ref.Value == nil {
@@ -52,18 +53,6 @@ func checkOperators(doc *openapi3.T) error {
 	for _, v := range ref.Value.Enum {
 		if op := FilterOperator(fmt.Sprint(v)); filterExprs[op] == nil {
 			errs = append(errs, fmt.Errorf("filter operator %s has no criteria expression", op))
-		}
-	}
-	for op := range filterExprs {
-		if !op.Valid() {
-			errs = append(errs, fmt.Errorf("filter operator %s is not in the spec", op))
-		}
-	}
-	for t, ops := range operatorsByType {
-		for _, op := range ops {
-			if filterExprs[op] == nil {
-				errs = append(errs, fmt.Errorf("field type %s allows filter operator %s, which has no criteria expression", t, op))
-			}
 		}
 	}
 	return errors.Join(errs...)
@@ -99,7 +88,8 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 	}
 	prefix, value, hasOp := strings.Cut(rest, ":")
 	op := FilterOperator(prefix)
-	if !hasOp || !op.Valid() {
+	unknownOp := hasOp && !op.Valid()
+	if !hasOp || unknownOp {
 		op, value = FilterOperatorEq, rest
 	}
 	field, t, ops, ok := f.filterField(path)
@@ -110,10 +100,10 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 		return "", nil, invalidFilter(filter, fmt.Sprintf("%s does not allow %s", path, op))
 	}
 	v, err := parseFilterValue(t, op, value)
-	switch {
-	case err != nil && hasOp && op != FilterOperator(prefix):
-		return "", nil, invalidFilter(filter, fmt.Sprintf("unknown operator %q, or %v", prefix, err))
-	case err != nil:
+	if err != nil {
+		if unknownOp {
+			return "", nil, invalidFilter(filter, fmt.Sprintf("unknown operator %q, or %v", prefix, err))
+		}
 		return "", nil, invalidFilter(filter, err.Error())
 	}
 	return path, filterExprs[op](field, v), nil
@@ -123,7 +113,7 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 func (f trackFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {
 	key := path
 	if tag, isTag := strings.CutPrefix(path, "tags."); isTag {
-		if !validTagName(tag) || !sortableTagName(tag) {
+		if !queryableTagName(tag) {
 			return "", "", nil, false
 		}
 		field, t, key = tag, tagType(tag), "tags.*"
