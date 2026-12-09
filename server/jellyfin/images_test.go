@@ -340,7 +340,7 @@ var _ = Describe("postItemImage", func() {
 		// The raw image is exactly at the limit; its base64 form is 4/3 bigger.
 		conf.Update(func(c *conf.Options) { c.MaxImageUploadSize = strconv.Itoa(len(img)) })
 		body := []byte(base64.StdEncoding.EncodeToString(img))
-		Expect(len(body)).To(BeNumerically(">", len(img)))
+		Expect(body).To(HaveLen(BeNumerically(">", len(img))))
 		w := httptest.NewRecorder()
 		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Items/"+dto.EncodeID(testID("pl1"))+"/Images/Primary", bytes.NewReader(body))
 		r.Header.Set("Content-Type", "image/png")

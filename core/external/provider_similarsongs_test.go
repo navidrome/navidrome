@@ -576,7 +576,7 @@ var _ = Describe("Provider - SimilarSongs", func() {
 					seen[strings.Join(seeds, ",")] = struct{}{}
 				}
 
-				Expect(len(seen)).To(BeNumerically(">", 1))
+				Expect(seen).To(HaveLen(BeNumerically(">", 1)))
 			})
 		})
 

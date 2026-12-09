@@ -19,18 +19,12 @@ var _ = Describe("Claims", func() {
 				IsAdmin: true,
 			}
 			m := c.ToMap()
-			Expect(m).To(HaveKeyWithValue("iss", "ND"))
-			Expect(m).To(HaveKeyWithValue("sub", "johndoe"))
-			Expect(m).To(HaveKeyWithValue("uid", "123"))
-			Expect(m).To(HaveKeyWithValue("adm", true))
-			Expect(m).NotTo(HaveKey("exp"))
-			Expect(m).NotTo(HaveKey("iat"))
-			Expect(m).NotTo(HaveKey("id"))
-			Expect(m).NotTo(HaveKey("f"))
-			Expect(m).NotTo(HaveKey("b"))
-			Expect(m).NotTo(HaveKey("sid"))
-			Expect(m).NotTo(HaveKey("aud"))
-			Expect(m).NotTo(HaveKey("ep"))
+			Expect(m).To(Equal(map[string]any{
+				"iss": "ND",
+				"sub": "johndoe",
+				"uid": "123",
+				"adm": true,
+			}))
 		})
 
 		It("includes expiration and issued-at when set", func() {
@@ -51,9 +45,11 @@ var _ = Describe("Claims", func() {
 				BitRate: 192,
 			}
 			m := c.ToMap()
-			Expect(m).To(HaveKeyWithValue("id", "al-123"))
-			Expect(m).To(HaveKeyWithValue("f", "mp3"))
-			Expect(m).To(HaveKeyWithValue("b", 192))
+			Expect(m).To(ContainMap(map[string]any{
+				"id": "al-123",
+				"f":  "mp3",
+				"b":  192,
+			}))
 		})
 
 		It("includes share ID claim when set", func() {

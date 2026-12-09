@@ -72,10 +72,12 @@ var _ = Describe("GET /tracks/{id}", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		b := trackItem(w)
-		Expect(b).To(HaveKeyWithValue("id", "t1"))
-		Expect(b).To(HaveKeyWithValue("title", "Song One"))
-		Expect(b).To(HaveKeyWithValue("release", BeNil()))
-		Expect(b).To(HaveKeyWithValue("artists", []any{map[string]any{"id": "ar1", "name": "Artist One"}}))
+		Expect(b).To(ContainMap(map[string]any{
+			"id":      "t1",
+			"title":   "Song One",
+			"release": BeNil(),
+			"artists": []any{map[string]any{"id": "ar1", "name": "Artist One"}},
+		}))
 		for _, extra := range []string{"tags", "participants", "file", "audio", "library", "genres", "discSubtitle", "displayReleaseArtist", "explicitStatus"} {
 			Expect(b).ToNot(HaveKey(extra))
 		}
@@ -85,11 +87,13 @@ var _ = Describe("GET /tracks/{id}", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=participants,tags.mood,file.path", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		b := trackItem(w)
-		Expect(b).To(HaveKeyWithValue("participants", map[string]any{
-			"artist": []any{map[string]any{"id": "ar1", "name": "Artist One", "subRole": nil}},
+		Expect(b).To(ContainMap(map[string]any{
+			"participants": map[string]any{
+				"artist": []any{map[string]any{"id": "ar1", "name": "Artist One", "subRole": nil}},
+			},
+			"tags": map[string]any{"mood": []any{"happy"}},
+			"file": map[string]any{"path": "t1.mp3"},
 		}))
-		Expect(b).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"happy"}}))
-		Expect(b).To(HaveKeyWithValue("file", map[string]any{"path": "t1.mp3"}))
 		Expect(b).ToNot(HaveKey("audio"))
 	})
 
@@ -106,13 +110,15 @@ var _ = Describe("GET /tracks/{id}", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=displayReleaseArtist,discSubtitle,explicitStatus,releaseArtists,audio.bitRate,file.size,participants.composer", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		b := trackItem(w)
-		Expect(b).To(HaveKeyWithValue("displayReleaseArtist", BeNil()))
-		Expect(b).To(HaveKeyWithValue("discSubtitle", BeNil()))
-		Expect(b).To(HaveKeyWithValue("explicitStatus", BeNil()))
-		Expect(b).To(HaveKeyWithValue("releaseArtists", []any{}))
-		Expect(b).To(HaveKeyWithValue("audio", map[string]any{"bitRate": nil}))
-		Expect(b).To(HaveKeyWithValue("file", map[string]any{"size": 0.0}))
-		Expect(b).To(HaveKeyWithValue("participants", map[string]any{"composer": []any{}}))
+		Expect(b).To(ContainMap(map[string]any{
+			"displayReleaseArtist": BeNil(),
+			"discSubtitle":         BeNil(),
+			"explicitStatus":       BeNil(),
+			"releaseArtists":       []any{},
+			"audio":                map[string]any{"bitRate": nil},
+			"file":                 map[string]any{"size": 0.0},
+			"participants":         map[string]any{"composer": []any{}},
+		}))
 	})
 
 	It("adds the replayGain, musicBrainz, audio and dates extras, with null for values the file lacks", func() {
@@ -135,18 +141,20 @@ var _ = Describe("GET /tracks/{id}", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks/t4?include=replayGain,musicBrainz,audio,dates", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		b := trackItem(w)
-		Expect(b).To(HaveKeyWithValue("replayGain", map[string]any{
-			"trackGain": -6.5, "trackPeak": nil, "albumGain": nil, "albumPeak": 0.9,
-		}))
-		Expect(b).To(HaveKeyWithValue("musicBrainz", map[string]any{
-			"recordingId": "rec-1", "releaseTrackId": nil, "albumId": nil,
-			"releaseGroupId": nil, "artistIds": map[string]any{"ar1": "mb-1", "ar3": "mb-3"},
-		}))
-		Expect(b).To(HaveKeyWithValue("audio", map[string]any{
-			"codec": "flac", "bitRate": nil, "sampleRate": 44100.0, "bitDepth": nil, "channels": nil,
-		}))
-		Expect(b).To(HaveKeyWithValue("dates", map[string]any{
-			"recordingDate": "2001-02", "originalDate": nil, "releaseDate": "2003",
+		Expect(b).To(ContainMap(map[string]any{
+			"replayGain": map[string]any{
+				"trackGain": -6.5, "trackPeak": nil, "albumGain": nil, "albumPeak": 0.9,
+			},
+			"musicBrainz": map[string]any{
+				"recordingId": "rec-1", "releaseTrackId": nil, "albumId": nil,
+				"releaseGroupId": nil, "artistIds": map[string]any{"ar1": "mb-1", "ar3": "mb-3"},
+			},
+			"audio": map[string]any{
+				"codec": "flac", "bitRate": nil, "sampleRate": 44100.0, "bitDepth": nil, "channels": nil,
+			},
+			"dates": map[string]any{
+				"recordingDate": "2001-02", "originalDate": nil, "releaseDate": "2003",
+			},
 		}))
 	})
 

@@ -247,7 +247,7 @@ var _ = Describe("Acquisition → serve loop", func() {
 		Expect(art.ThumbHash).ToNot(BeEmpty())
 		raw, err := base64.StdEncoding.DecodeString(art.ThumbHash)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(len(raw)).To(BeNumerically(">=", 5))
+		Expect(raw).To(HaveLen(BeNumerically(">=", 5)))
 	})
 
 	It("acquires GIF artwork, whose decoder only core/artwork's blank import registers", func() {

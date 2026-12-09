@@ -195,7 +195,7 @@ var _ = Describe("client", func() {
 			// Verify that the Authorization header has the Bearer token format
 			authHeader := httpClient.lastRequest.Header.Get("Authorization")
 			Expect(authHeader).To(HavePrefix("Bearer "))
-			Expect(len(authHeader)).To(BeNumerically(">", 20)) // JWT tokens are longer than 20 chars
+			Expect(authHeader).To(HaveLen(BeNumerically(">", 20))) // JWT tokens are longer than 20 chars
 		})
 
 		It("handles GraphQL errors", func() {

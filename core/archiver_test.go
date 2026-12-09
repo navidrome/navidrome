@@ -407,9 +407,11 @@ var _ = Describe("Archiver", func() {
 
 			files := readZip(out)
 			Expect(files).To(HaveLen(5))
-			Expect(files).To(HaveKeyWithValue("folder.png", pngData))
-			Expect(files).To(HaveKeyWithValue("Album 1/folder.jpg", jpegData))
-			Expect(files).To(HaveKeyWithValue("Album 2/folder.jpg", jpegData))
+			Expect(files).To(ContainMap(map[string][]byte{
+				"folder.png":         pngData,
+				"Album 1/folder.jpg": jpegData,
+				"Album 2/folder.jpg": jpegData,
+			}))
 		})
 
 		It("puts each same-named album's cover in that album's own folder", func() {

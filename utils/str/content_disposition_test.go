@@ -67,7 +67,7 @@ var _ = Describe("ContentDispositionAttachment", func() {
 
 		It("caps a long name whose last dot is not an extension", func() {
 			name := asciiName("a." + strings.Repeat("x", 300))
-			Expect(len(name)).To(BeNumerically("<=", 255))
+			Expect(name).To(HaveLen(BeNumerically("<=", 255)))
 			Expect(name).To(HavePrefix("a.xxx"))
 		})
 
@@ -113,7 +113,7 @@ var _ = Describe("ContentDispositionAttachment", func() {
 
 		It("caps the name length and keeps the extension", func() {
 			name := decodedName(strings.Repeat("東", 300) + ".zip")
-			Expect(len(name)).To(BeNumerically("<=", 255))
+			Expect(name).To(HaveLen(BeNumerically("<=", 255)))
 			Expect(name).To(HaveSuffix("東.zip"))
 		})
 	})
