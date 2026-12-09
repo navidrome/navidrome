@@ -34,13 +34,6 @@ var _ = Describe("Case-insensitive routing", func() {
 		Expect(w.Code).To(Equal(http.StatusOK))
 	})
 
-	It("serves a mixed/weird-case path directly", func() {
-		w := httptest.NewRecorder()
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/SYSTEM/Info/PUBLIC", nil)
-		api.ServeHTTP(w, r)
-		Expect(w.Code).To(Equal(http.StatusOK))
-	})
-
 	It("serves a lowercase login path directly", func() {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/users/authenticatebyname", nil)

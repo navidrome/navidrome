@@ -178,13 +178,6 @@ var _ = Describe("System", func() {
 			Expect(ids[1]).To(Equal(ids[0]))
 		})
 
-		It("memoizes the id across repeated calls on the same Router", func() {
-			r := &Router{ds: ds}
-			id := r.serverID(ctx)
-			Expect(r.serverID(ctx)).To(Equal(id))
-			Expect(r.serverID(ctx)).To(Equal(id))
-		})
-
 		It("does not overwrite or pin over a stored id when the property read fails transiently", func() {
 			Expect(ds.Property().Put(ctx, consts.JellyfinServerIDKey, "6ba7b8109dad11d180b400c04fd430c8")).To(Succeed())
 

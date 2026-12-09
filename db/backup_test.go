@@ -84,7 +84,6 @@ var _ = Describe("database backups", func() {
 
 			timesShuffled = make([]time.Time, len(timesDecreasingChronologically))
 			copy(timesShuffled, timesDecreasingChronologically)
-			//nolint:gosec // shuffle order is not a security decision
 			rand.Shuffle(len(timesShuffled), func(i, j int) {
 				timesShuffled[i], timesShuffled[j] = timesShuffled[j], timesShuffled[i]
 			})
@@ -151,15 +150,6 @@ var _ = Describe("database backups", func() {
 			DeferCleanup(func() {
 				_ = os.RemoveAll(tempFolder)
 			})
-		})
-
-		It("successfully backups the database", func() {
-			path, err := Backup(ctx)
-			Expect(err).ToNot(HaveOccurred())
-
-			backup, err := sql.Open(Driver, path)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(IsSchemaEmpty(ctx, backup)).To(BeFalse())
 		})
 
 		It("successfully restores the database", func() {

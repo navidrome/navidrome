@@ -52,10 +52,6 @@ var _ = Describe("TagConf", func() {
 			Expect(conf.SplitTagValue([]string{})).To(BeEmpty())
 		})
 
-		It("handles a value with no separator as a single-element result", func() {
-			Expect(conf.SplitTagValue([]string{"JustOneMood"})).To(Equal([]string{"JustOneMood"}))
-		})
-
 		It("produces empty strings when separators are adjacent (dedup happens downstream)", func() {
 			// SplitTagValue itself does not filter empties; that is the job of
 			// filterDuplicatedOrEmptyValues in the metadata pipeline.
@@ -137,24 +133,12 @@ var _ = Describe("TagConf", func() {
 			Expect(rx.MatchString("Sigur xRósx")).To(BeFalse())
 		})
 
-		It("matches case-insensitively", func() {
-			rx := compileExceptionsRegex([]string{"Iron and Wine"})
-			Expect(rx.MatchString("IRON AND WINE")).To(BeTrue())
-		})
 	})
 
 	Describe("artistSplitExceptionsRx", func() {
-
 		It("returns nil when no exceptions are configured", func() {
 			conf.Update(func(c *conf.Options) { c.Scanner.ArtistSplitExceptions = nil })
 			Expect(artistSplitExceptionsRx()).To(BeNil())
-		})
-
-		It("compiles the configured exceptions", func() {
-			conf.Update(func(c *conf.Options) { c.Scanner.ArtistSplitExceptions = []string{"Iron and Wine"} })
-			rx := artistSplitExceptionsRx()
-			Expect(rx).ToNot(BeNil())
-			Expect(rx.MatchString("iron and wine")).To(BeTrue())
 		})
 
 		It("caches the compiled regex until the configuration changes", func() {

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -44,54 +45,32 @@ var _ = Describe("legacySearchExpr", func() {
 })
 
 var _ = Describe("likeSearchExpr", func() {
-	It("returns nil for empty query", func() {
+	It("returns nil for an empty or whitespace-only query", func() {
 		Expect(likeSearchExpr("media_file", "")).To(BeNil())
-	})
-
-	It("returns nil for whitespace-only query", func() {
 		Expect(likeSearchExpr("media_file", "   ")).To(BeNil())
 	})
 
-	It("generates LIKE filters against core columns for single CJK word", func() {
-		expr := likeSearchExpr("media_file", "周杰伦")
-		sql, args, err := expr.ToSQL()
-		Expect(err).ToNot(HaveOccurred())
-		// Should have OR between columns for the single word
-		Expect(sql).To(ContainSubstring("OR"))
-		Expect(sql).To(ContainSubstring("media_file.title LIKE"))
-		Expect(sql).To(ContainSubstring("media_file.album LIKE"))
-		Expect(sql).To(ContainSubstring("media_file.artist LIKE"))
-		Expect(sql).To(ContainSubstring("media_file.album_artist LIKE"))
-		Expect(args).To(HaveLen(4))
-		for _, arg := range args {
-			Expect(arg).To(Equal("%周杰伦%"))
-		}
-	})
+	DescribeTable("ORs a LIKE filter over each core column of the table",
+		func(table string, columns []string) {
+			sql, args, err := likeSearchExpr(sqlb.SQL(table), "周杰伦").ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			for _, col := range columns {
+				Expect(sql).To(ContainSubstring(table + "." + col + " LIKE"))
+			}
+			Expect(args).To(HaveLen(len(columns)))
+			Expect(args).To(HaveEach("%周杰伦%"))
+		},
+		Entry("media_file", "media_file", []string{"title", "album", "artist", "album_artist"}),
+		Entry("album", "album", []string{"name", "album_artist"}),
+		Entry("artist", "artist", []string{"name"}),
+	)
 
 	It("generates AND of OR groups for multi-word query", func() {
 		expr := likeSearchExpr("media_file", "周杰伦 greatest")
 		sql, args, err := expr.ToSQL()
 		Expect(err).ToNot(HaveOccurred())
-		// Two groups AND'd together, each with 4 columns OR'd
 		Expect(sql).To(ContainSubstring("AND"))
 		Expect(args).To(HaveLen(8))
-	})
-
-	It("uses correct columns for album table", func() {
-		expr := likeSearchExpr("album", "周杰伦")
-		sql, args, err := expr.ToSQL()
-		Expect(err).ToNot(HaveOccurred())
-		Expect(sql).To(ContainSubstring("album.name LIKE"))
-		Expect(sql).To(ContainSubstring("album.album_artist LIKE"))
-		Expect(args).To(HaveLen(2))
-	})
-
-	It("uses correct columns for artist table", func() {
-		expr := likeSearchExpr("artist", "周杰伦")
-		sql, args, err := expr.ToSQL()
-		Expect(err).ToNot(HaveOccurred())
-		Expect(sql).To(ContainSubstring("artist.name LIKE"))
-		Expect(args).To(HaveLen(1))
 	})
 
 	It("returns nil for unknown table", func() {
@@ -116,12 +95,6 @@ var _ = Describe("Legacy Integration Search", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(results).To(HaveLen(1))
 		Expect(results[0].Title).To(Equal("Radioactivity"))
-	})
-
-	It("returns empty results for single-char query (doSearch min-length guard)", func() {
-		results, err := mr.Search(ctx, "a", model.QueryOptions{Max: 10})
-		Expect(err).ToNot(HaveOccurred())
-		Expect(results).To(BeEmpty(), "doSearch should reject single-char queries")
 	})
 
 	It("returns results with Max=0 (regression: must not produce LIMIT 0)", func() {

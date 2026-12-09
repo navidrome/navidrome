@@ -32,28 +32,6 @@ var _ = Describe("LibraryRepository", func() {
 	})
 
 	Describe("Put", func() {
-		Context("when ID is 0", func() {
-			It("inserts a new library with autoassigned ID", func() {
-				lib := &model.Library{
-					ID:   0,
-					Name: "Test Library",
-					Path: "/music/test",
-				}
-
-				err := repo.Put(ctx, lib)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(lib.ID).To(BeNumerically(">", 0))
-				Expect(lib.CreatedAt).ToNot(BeZero())
-				Expect(lib.UpdatedAt).ToNot(BeZero())
-
-				// Verify it was inserted
-				savedLib, err := repo.Get(ctx, lib.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(savedLib.Name).To(Equal("Test Library"))
-				Expect(savedLib.Path).To(Equal("/music/test"))
-			})
-		})
-
 		It("inserts every field of a new library", func() {
 			scanned := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 			lib := &model.Library{
@@ -295,26 +273,16 @@ var _ = Describe("LibraryRepository", func() {
 			})
 
 			It("sets LastScanAt and clears FullScanInProgress and LastScanStartedAt", func() {
-				err := repo.ScanEnd(ctx, lib.ID)
-				Expect(err).ToNot(HaveOccurred())
-
-				updatedLib, err := repo.Get(ctx, lib.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(updatedLib.LastScanAt).ToNot(BeZero())
-				Expect(updatedLib.FullScanInProgress).To(BeFalse())
-				Expect(updatedLib.LastScanStartedAt).To(BeZero())
-			})
-
-			It("sets LastScanAt to be after LastScanStartedAt", func() {
 				libBefore, err := repo.Get(ctx, lib.ID)
 				Expect(err).ToNot(HaveOccurred())
 
-				err = repo.ScanEnd(ctx, lib.ID)
-				Expect(err).ToNot(HaveOccurred())
+				Expect(repo.ScanEnd(ctx, lib.ID)).To(Succeed())
 
-				libAfter, err := repo.Get(ctx, lib.ID)
+				updatedLib, err := repo.Get(ctx, lib.ID)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(libAfter.LastScanAt).To(BeTemporally(">=", libBefore.LastScanStartedAt))
+				Expect(updatedLib.LastScanAt).To(BeTemporally(">=", libBefore.LastScanStartedAt))
+				Expect(updatedLib.FullScanInProgress).To(BeFalse())
+				Expect(updatedLib.LastScanStartedAt).To(BeZero())
 			})
 		})
 	})

@@ -9,50 +9,29 @@ import DynamicMenuIcon from './DynamicMenuIcon'
 describe('<DynamicMenuIcon />', () => {
   afterEach(cleanup)
 
-  it('renders icon if no activeIcon is specified', () => {
+  it.each([
+    ['icon if no activeIcon is specified', undefined, 'path', 'icon'],
+    [
+      'icon if path does not match the URL',
+      StarBorderIcon,
+      'otherpath',
+      'icon',
+    ],
+    [
+      'activeIcon if path matches the URL',
+      StarBorderIcon,
+      'path',
+      'activeIcon',
+    ],
+  ])('renders %s', (_, activeIcon, path, testId) => {
     const history = createMemoryHistory()
-    const route = '/test'
-    history.push(route)
+    history.push('/path')
 
     render(
       <Router history={history}>
-        <DynamicMenuIcon icon={StarIcon} path={'test'} />
+        <DynamicMenuIcon icon={StarIcon} activeIcon={activeIcon} path={path} />
       </Router>,
     )
-    expect(screen.getByTestId('icon')).not.toBeNull()
-  })
-
-  it('renders icon if path does not match the URL', () => {
-    const history = createMemoryHistory()
-    const route = '/path'
-    history.push(route)
-
-    render(
-      <Router history={history}>
-        <DynamicMenuIcon
-          icon={StarIcon}
-          activeIcon={StarBorderIcon}
-          path={'otherpath'}
-        />
-      </Router>,
-    )
-    expect(screen.getByTestId('icon')).not.toBeNull()
-  })
-
-  it('renders activeIcon if path matches the URL', () => {
-    const history = createMemoryHistory()
-    const route = '/path'
-    history.push(route)
-
-    render(
-      <Router history={history}>
-        <DynamicMenuIcon
-          icon={StarIcon}
-          activeIcon={StarBorderIcon}
-          path={'path'}
-        />
-      </Router>,
-    )
-    expect(screen.getByTestId('activeIcon')).not.toBeNull()
+    expect(screen.getByTestId(testId)).not.toBeNull()
   })
 })

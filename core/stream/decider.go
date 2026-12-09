@@ -281,14 +281,9 @@ func (s *deciderService) computeTranscodedStream(ctx context.Context, src *Detai
 		IsLossless: targetIsLossless,
 	}
 
-	// Apply codec-intrinsic sample rate adjustments before codec profile limitations
-	if fixedRate := codecFixedOutputSampleRate(ts.Codec); fixedRate > 0 {
-		ts.SampleRate = fixedRate
-	}
-	ts.SampleRate = codecSampleRate(ts.Codec, ts.SampleRate)
-	if maxCh := codecMaxChannels(ts.Codec); maxCh > 0 && ts.Channels > maxCh {
-		ts.Channels = maxCh
-	}
+	enc := ffmpeg.EncoderFor(ts.Codec)
+	ts.SampleRate = enc.SampleRate(ts.SampleRate)
+	ts.Channels = enc.Channels(ts.Channels)
 
 	// Determine target bitrate (all in kbps)
 	if ok := s.computeBitrate(ctx, src, targetFormat, targetIsLossless, clientInfo, ts); !ok {

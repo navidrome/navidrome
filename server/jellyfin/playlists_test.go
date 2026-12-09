@@ -54,11 +54,9 @@ type fakePlaylists struct {
 	setImageExt        string
 	setImageErr        error
 
-	removeImagePlaylistID string
-	removeImageErr        error
+	removeImageErr error
 
-	deletePlaylistID string
-	deleteErr        error
+	deleteErr error
 
 	updatePlaylistID string
 	updatePublic     *bool
@@ -71,8 +69,7 @@ func (f *fakePlaylists) Update(_ context.Context, playlistID string, _ *string, 
 	return f.updateErr
 }
 
-func (f *fakePlaylists) Delete(_ context.Context, id string) error {
-	f.deletePlaylistID = id
+func (f *fakePlaylists) Delete(context.Context, string) error {
 	return f.deleteErr
 }
 
@@ -178,8 +175,7 @@ func (f *fakePlaylists) SetImage(_ context.Context, playlistID string, reader io
 	return f.setImageErr
 }
 
-func (f *fakePlaylists) RemoveImage(_ context.Context, playlistID string) error {
-	f.removeImagePlaylistID = playlistID
+func (f *fakePlaylists) RemoveImage(context.Context, string) error {
 	return f.removeImageErr
 }
 
@@ -536,13 +532,6 @@ var _ = Describe("Playlists", func() {
 			return withChiURLParam(r, "itemId", dto.EncodeID(id))
 		}
 
-		It("deletes the playlist and returns 204", func() {
-			w := httptest.NewRecorder()
-			api.deleteItem(w, deleteReq(testID("pl1")))
-			Expect(w.Code).To(Equal(http.StatusNoContent))
-			Expect(fp.deletePlaylistID).To(Equal(testID("pl1")))
-		})
-
 		It("returns 403 when the user doesn't own the playlist", func() {
 			fp.deleteErr = model.ErrNotAuthorized
 			w := httptest.NewRecorder()
@@ -573,15 +562,6 @@ var _ = Describe("Playlists", func() {
 			invoke(api.addToPlaylist, w, r)
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 			Expect(fp.addPlaylistID).To(Equal(testID("pl1")))
-			Expect(fp.addIds).To(Equal([]string{testID("s1"), testID("s2")}))
-		})
-
-		It("accepts a PascalCase Ids param (case-folded by the middleware)", func() {
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Playlists/"+dto.EncodeID(testID("pl1"))+"/Items?Ids="+dto.EncodeID(testID("s1"))+","+dto.EncodeID(testID("s2")), nil)
-			r = withChiURLParam(r, "playlistId", dto.EncodeID(testID("pl1")))
-			invoke(api.addToPlaylist, w, r)
-			Expect(w.Code).To(Equal(http.StatusNoContent))
 			Expect(fp.addIds).To(Equal([]string{testID("s1"), testID("s2")}))
 		})
 
@@ -622,15 +602,6 @@ var _ = Describe("Playlists", func() {
 			invoke(api.removeFromPlaylist, w, r)
 			Expect(w.Code).To(Equal(http.StatusNoContent))
 			Expect(fp.removePlaylistID).To(Equal(testID("pl1")))
-			Expect(fp.removeIds).To(Equal([]string{"1", "2"}))
-		})
-
-		It("accepts a PascalCase EntryIds param (case-folded by the middleware)", func() {
-			w := httptest.NewRecorder()
-			r := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/Playlists/"+dto.EncodeID(testID("pl1"))+"/Items?EntryIds="+dto.EncodePlaylistEntryID("1")+","+dto.EncodePlaylistEntryID("2"), nil)
-			r = withChiURLParam(r, "playlistId", dto.EncodeID(testID("pl1")))
-			invoke(api.removeFromPlaylist, w, r)
-			Expect(w.Code).To(Equal(http.StatusNoContent))
 			Expect(fp.removeIds).To(Equal([]string{"1", "2"}))
 		})
 

@@ -165,14 +165,19 @@ func (r *artworkQueueRepository) enqueue(ctx context.Context, conflict SQL, item
 }
 
 func (r *artworkQueueRepository) DequeueBatch(ctx context.Context, n int, kinds ...string) ([]model.ArtworkQueueItem, error) {
-	sel := Select(enqueueColumns...).From(r.tableName).
-		Where(LtOrEq{"retry_at": time.Now()}).
-		OrderBy("priority DESC", "enqueued_at ASC").
-		Limit(uint64(n))
+	base := Select(enqueueColumns...).From(r.tableName).Where(LtOrEq{"retry_at": time.Now()})
+	arms := []any{base}
 	if len(kinds) > 0 {
-		sel = sel.Where(Eq{"item_kind": kinds})
+		// One arm per kind reads ix_artwork_queue_drain in order and SQLite merges them. With item_kind IN (...),
+		// it sorts every queued row of those kinds on each call instead.
+		arms = arms[:0]
+		for _, kind := range slices.Compact(slices.Sorted(slices.Values(kinds))) {
+			arms = append(arms, base.Where(Eq{"item_kind": kind}))
+		}
 	}
-	return r.queryAll[[]model.ArtworkQueueItem](ctx, sel)
+	q := Expr(Join(slices.Repeat([]SQL{"?"}, len(arms)), " UNION ALL ")+" ORDER BY priority DESC, enqueued_at ASC LIMIT ?",
+		append(arms, n)...)
+	return q.All[[]model.ArtworkQueueItem](ctx, r.db)
 }
 
 func (r *artworkQueueRepository) MarkFailedIfUnchanged(ctx context.Context, kind, id, imageType string, seenRetryAt, retryAt time.Time, trace string) error {

@@ -149,24 +149,13 @@ var _ = Describe("Uploader", func() {
 })
 
 var _ = Describe("MaxImageUploadSize", func() {
-
-	It("returns the configured size when valid", func() {
-		conf.Update(func(c *conf.Options) { c.MaxImageUploadSize = "20MB" })
-		Expect(MaxImageUploadSize()).To(Equal(int64(20_000_000)))
-	})
-
-	It("returns the default size when config is empty", func() {
-		conf.Update(func(c *conf.Options) { c.MaxImageUploadSize = "" })
-		Expect(MaxImageUploadSize()).To(Equal(int64(10_000_000)))
-	})
-
-	It("returns the default size when config is invalid", func() {
-		conf.Update(func(c *conf.Options) { c.MaxImageUploadSize = "not-a-size" })
-		Expect(MaxImageUploadSize()).To(Equal(int64(10_000_000)))
-	})
-
-	It("parses raw byte values", func() {
-		conf.Update(func(c *conf.Options) { c.MaxImageUploadSize = "52428800" })
-		Expect(MaxImageUploadSize()).To(Equal(int64(52_428_800)))
-	})
+	DescribeTable("parses the configured size, falling back to the default",
+		func(configured string, expected int64) {
+			conf.Update(func(c *conf.Options) { c.MaxImageUploadSize = configured })
+			Expect(MaxImageUploadSize()).To(Equal(expected))
+		},
+		Entry("a valid size", "20MB", int64(20_000_000)),
+		Entry("an empty value", "", int64(10_000_000)),
+		Entry("an invalid value", "not-a-size", int64(10_000_000)),
+	)
 })

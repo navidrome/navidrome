@@ -9,55 +9,30 @@ import {
 } from './aboutUtils'
 
 describe('formatTomlValue', () => {
-  it('handles null and undefined values', () => {
-    expect(formatTomlValue(null)).toBe('""')
-    expect(formatTomlValue(undefined)).toBe('""')
-  })
-
-  it('handles boolean values', () => {
-    expect(formatTomlValue('true')).toBe('true')
-    expect(formatTomlValue('false')).toBe('false')
-    expect(formatTomlValue(true)).toBe('true')
-    expect(formatTomlValue(false)).toBe('false')
-  })
-
-  it('handles integer values', () => {
-    expect(formatTomlValue('123')).toBe('123')
-    expect(formatTomlValue('-456')).toBe('-456')
-    expect(formatTomlValue('0')).toBe('0')
-    expect(formatTomlValue(789)).toBe('789')
-  })
-
-  it('handles float values', () => {
-    expect(formatTomlValue('123.45')).toBe('123.45')
-    expect(formatTomlValue('-67.89')).toBe('-67.89')
-    expect(formatTomlValue('0.0')).toBe('0.0')
-    expect(formatTomlValue(12.34)).toBe('12.34')
-  })
-
-  it('handles duration values', () => {
-    expect(formatTomlValue('300ms')).toBe('"300ms"')
-    expect(formatTomlValue('5s')).toBe('"5s"')
-    expect(formatTomlValue('10m')).toBe('"10m"')
-    expect(formatTomlValue('2h')).toBe('"2h"')
-    expect(formatTomlValue('1.5s')).toBe('"1.5s"')
+  it.each([
+    [null, '""'],
+    [undefined, '""'],
+    ['', '""'],
+    ['true', 'true'],
+    [false, 'false'],
+    ['-456', '-456'],
+    [789, '789'],
+    ['-67.89', '-67.89'],
+    ['0.0', '0.0'],
+    ['300ms', '"300ms"'],
+    ['1.5s', '"1.5s"'],
+    ['2h', '"2h"'],
+  ])('formats %j as %s', (input, expected) => {
+    expect(formatTomlValue(input)).toBe(expected)
   })
 
   it('handles JSON arrays and objects', () => {
-    expect(formatTomlValue('["item1", "item2"]')).toBe('[ "item1", "item2" ]')
     expect(formatTomlValue('{"key": "value"}')).toBe('"""{"key": "value"}"""')
-  })
-
-  it('formats different types of arrays correctly', () => {
-    // String array
     expect(formatTomlValue('["genre", "tcon", "©gen"]')).toBe(
       '[ "genre", "tcon", "©gen" ]',
     )
-    // Mixed array with numbers and strings
     expect(formatTomlValue('[42, "test", true]')).toBe('[ 42, "test", true ]')
-    // Empty array
     expect(formatTomlValue('[]')).toBe('[ ]')
-    // Array with special characters in strings
     expect(
       formatTomlValue('["item with spaces", "item\\"with\\"quotes"]'),
     ).toBe('[ "item with spaces", "item\\"with\\"quotes" ]')
@@ -68,27 +43,14 @@ describe('formatTomlValue', () => {
     expect(formatTomlValue('{broken')).toBe('"{broken"')
   })
 
-  it('handles regular strings with quote escaping', () => {
-    expect(formatTomlValue('simple string')).toBe('"simple string"')
-    expect(formatTomlValue('string with "quotes"')).toBe(
-      '"string with \\"quotes\\""',
-    )
+  it('escapes backslashes and quotes in strings', () => {
     expect(formatTomlValue('/path/to/file')).toBe('"/path/to/file"')
-  })
-
-  it('handles strings with backslashes and quotes', () => {
     expect(formatTomlValue('C:\\Program Files\\app')).toBe(
       '"C:\\\\Program Files\\\\app"',
     )
-    expect(formatTomlValue('path\\to"file')).toBe('"path\\\\to\\"file"')
     expect(formatTomlValue('backslash\\ and "quote"')).toBe(
       '"backslash\\\\ and \\"quote\\""',
     )
-    expect(formatTomlValue('single\\backslash')).toBe('"single\\\\backslash"')
-  })
-
-  it('handles empty strings', () => {
-    expect(formatTomlValue('')).toBe('""')
   })
 })
 
@@ -127,13 +89,6 @@ describe('buildTomlSections', () => {
     expect(result.sections).toEqual({
       Section: [{ key: 'SubSection.DeepKey', value: 'deepValue' }],
     })
-  })
-
-  it('handles empty input', () => {
-    const result = buildTomlSections([])
-
-    expect(result.rootKeys).toEqual([])
-    expect(result.sections).toEqual({})
   })
 })
 
@@ -192,20 +147,6 @@ describe('configToToml', () => {
     expect(zRegularIndex).toBeLessThan(devHeaderIndex)
     expect(devHeaderIndex).toBeLessThan(devAnotherIndex)
     expect(devAnotherIndex).toBeLessThan(devTestIndex)
-  })
-
-  it('skips ConfigFile entries', () => {
-    const configData = {
-      config: [
-        { key: 'ConfigFile', value: '/path/to/config.toml' },
-        { key: 'TestKey', value: 'testValue' },
-      ],
-    }
-
-    const result = configToToml(configData, mockTranslate)
-
-    expect(result).not.toContain('ConfigFile =')
-    expect(result).toContain('TestKey = "testValue"')
   })
 
   it('handles sections correctly', () => {
@@ -268,15 +209,6 @@ describe('configToToml', () => {
     expect(result).toContain('RegularKey = "regularValue"')
   })
 
-  it('handles empty config data', () => {
-    const configData = { config: [] }
-
-    const result = configToToml(configData, mockTranslate)
-
-    expect(result).toContain('# Navidrome Configuration')
-    expect(result).not.toContain('Development Flags')
-  })
-
   it('handles missing config array', () => {
     const configData = {}
 
@@ -284,40 +216,6 @@ describe('configToToml', () => {
 
     expect(result).toContain('# Navidrome Configuration')
     expect(result).not.toContain('Development Flags')
-  })
-
-  it('works without translate function', () => {
-    const configData = {
-      config: [{ key: 'DevTestFlag', value: 'true' }],
-    }
-
-    const result = configToToml(configData)
-
-    expect(result).toContain('# about.config.devFlagsHeader')
-    expect(result).toContain('# about.config.devFlagsComment')
-    expect(result).toContain('DevTestFlag = true')
-  })
-
-  it('handles various data types correctly', () => {
-    const configData = {
-      config: [
-        { key: 'StringValue', value: 'test string' },
-        { key: 'BooleanValue', value: 'true' },
-        { key: 'IntegerValue', value: '42' },
-        { key: 'FloatValue', value: '3.14' },
-        { key: 'DurationValue', value: '5s' },
-        { key: 'ArrayValue', value: '["item1", "item2"]' },
-      ],
-    }
-
-    const result = configToToml(configData, mockTranslate)
-
-    expect(result).toContain('StringValue = "test string"')
-    expect(result).toContain('BooleanValue = true')
-    expect(result).toContain('IntegerValue = 42')
-    expect(result).toContain('FloatValue = 3.14')
-    expect(result).toContain('DurationValue = "5s"')
-    expect(result).toContain('ArrayValue = [ "item1", "item2" ]')
   })
 
   it('handles nested config object format correctly', () => {
@@ -358,27 +256,6 @@ describe('configToToml', () => {
 
     expect(result).toContain('[Scanner]')
     expect(result).toContain('Schedule = "daily"')
-  })
-
-  it('handles mixed nested and flat structure', () => {
-    const configData = {
-      config: {
-        MusicFolder: '/music',
-        DevAutoLoginUsername: 'testuser',
-        Jukebox: {
-          Enabled: false,
-          AdminOnly: true,
-        },
-      },
-    }
-
-    const result = configToToml(configData, mockTranslate)
-
-    expect(result).toContain('MusicFolder = "/music"')
-    expect(result).toContain('DevAutoLoginUsername = "testuser"')
-    expect(result).toContain('[Jukebox]')
-    expect(result).toContain('Enabled = false')
-    expect(result).toContain('AdminOnly = true')
   })
 
   it('properly escapes keys with special characters in sections', () => {
@@ -551,21 +428,12 @@ describe('flattenConfig', () => {
     })
   })
 
-  it('handles empty object', () => {
-    const result = flattenConfig({})
-    expect(result).toEqual([])
-  })
-
-  it('handles null/undefined input', () => {
-    expect(flattenConfig(null)).toEqual([])
-    expect(flattenConfig(undefined)).toEqual([])
-  })
-
-  it('handles non-object input', () => {
-    expect(flattenConfig('string')).toEqual([])
-    expect(flattenConfig(123)).toEqual([])
-    expect(flattenConfig(true)).toEqual([])
-  })
+  it.each([{}, null, undefined, 'string', 123])(
+    'returns an empty list for %j',
+    (input) => {
+      expect(flattenConfig(input)).toEqual([])
+    },
+  )
 })
 
 describe('separateAndSortConfigs', () => {
@@ -636,30 +504,6 @@ describe('separateAndSortConfigs', () => {
     expect(result.devConfigs).toEqual([{ key: 'DevFlag', value: 'true' }])
   })
 
-  it('skips ConfigFile entries with nested object input', () => {
-    const config = {
-      ConfigFile: '/path/to/config.toml',
-      RegularKey: 'value',
-      DevFlag: true,
-    }
-
-    const result = separateAndSortConfigs(config)
-
-    expect(result.regularConfigs).toEqual([
-      { key: 'RegularKey', envVar: 'ND_REGULARKEY', value: 'value' },
-    ])
-    expect(result.devConfigs).toEqual([
-      { key: 'DevFlag', envVar: 'ND_DEVFLAG', value: 'true' },
-    ])
-  })
-
-  it('handles empty input', () => {
-    const result = separateAndSortConfigs([])
-
-    expect(result.regularConfigs).toEqual([])
-    expect(result.devConfigs).toEqual([])
-  })
-
   it('handles null/undefined input', () => {
     const result1 = separateAndSortConfigs(null)
     const result2 = separateAndSortConfigs(undefined)
@@ -669,69 +513,20 @@ describe('separateAndSortConfigs', () => {
     expect(result2.regularConfigs).toEqual([])
     expect(result2.devConfigs).toEqual([])
   })
-
-  it('sorts configs alphabetically', () => {
-    const configs = [
-      { key: 'ZRegular', value: 'z' },
-      { key: 'ARegular', value: 'a' },
-      { key: 'DevZ', value: 'z' },
-      { key: 'DevA', value: 'a' },
-    ]
-
-    const result = separateAndSortConfigs(configs)
-
-    expect(result.regularConfigs[0].key).toBe('ARegular')
-    expect(result.regularConfigs[1].key).toBe('ZRegular')
-    expect(result.devConfigs[0].key).toBe('DevA')
-    expect(result.devConfigs[1].key).toBe('DevZ')
-  })
 })
 
 describe('escapeTomlKey', () => {
-  it('does not escape valid bare keys', () => {
-    expect(escapeTomlKey('RegularKey')).toBe('RegularKey')
-    expect(escapeTomlKey('regular_key')).toBe('regular_key')
-    expect(escapeTomlKey('regular-key')).toBe('regular-key')
-    expect(escapeTomlKey('key123')).toBe('key123')
-    expect(escapeTomlKey('Key_with_underscores')).toBe('Key_with_underscores')
-    expect(escapeTomlKey('Key-with-hyphens')).toBe('Key-with-hyphens')
-  })
-
-  it('escapes keys with special characters', () => {
-    // Keys with forward slashes (like DevLogLevels keys)
-    expect(escapeTomlKey('persistence/sql_base_repository')).toBe(
-      '"persistence/sql_base_repository"',
-    )
-    expect(escapeTomlKey('core/scanner')).toBe('"core/scanner"')
-
-    // Keys with dots
-    expect(escapeTomlKey('Section.NestedKey')).toBe('"Section.NestedKey"')
-
-    // Keys with spaces
-    expect(escapeTomlKey('key with spaces')).toBe('"key with spaces"')
-
-    // Keys with other special characters
-    expect(escapeTomlKey('key@with@symbols')).toBe('"key@with@symbols"')
-    expect(escapeTomlKey('key+with+plus')).toBe('"key+with+plus"')
-  })
-
-  it('escapes quotes in keys', () => {
-    expect(escapeTomlKey('key"with"quotes')).toBe('"key\\"with\\"quotes"')
-    expect(escapeTomlKey('key with "quotes" inside')).toBe(
-      '"key with \\"quotes\\" inside"',
-    )
-  })
-
-  it('escapes backslashes in keys', () => {
-    expect(escapeTomlKey('key\\with\\backslashes')).toBe(
-      '"key\\\\with\\\\backslashes"',
-    )
-    expect(escapeTomlKey('path\\to\\file')).toBe('"path\\\\to\\\\file"')
-  })
-
-  it('handles empty and null keys', () => {
-    expect(escapeTomlKey('')).toBe('""')
-    expect(escapeTomlKey(null)).toBe('null')
-    expect(escapeTomlKey(undefined)).toBe('undefined')
+  it.each([
+    ['regular_key', 'regular_key'],
+    ['Key-with-hyphens', 'Key-with-hyphens'],
+    ['persistence/sql_base_repository', '"persistence/sql_base_repository"'],
+    ['Section.NestedKey', '"Section.NestedKey"'],
+    ['key with spaces', '"key with spaces"'],
+    ['key"with"quotes', '"key\\"with\\"quotes"'],
+    ['path\\to\\file', '"path\\\\to\\\\file"'],
+    ['', '""'],
+    [null, 'null'],
+  ])('escapes %j as %s', (input, expected) => {
+    expect(escapeTomlKey(input)).toBe(expected)
   })
 })

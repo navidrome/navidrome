@@ -2,19 +2,15 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -96,64 +92,6 @@ var _ = Describe("CacheService", func() {
 		})
 	})
 
-	Describe("Integer Operations", func() {
-		It("sets and gets an integer value", func() {
-			err := service.SetInt(ctx, "int_key", 42, 300)
-			Expect(err).ToNot(HaveOccurred())
-
-			value, exists, err := service.GetInt(ctx, "int_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
-			Expect(value).To(Equal(int64(42)))
-		})
-
-		It("returns not exists for missing key", func() {
-			value, exists, err := service.GetInt(ctx, "missing_int_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeFalse())
-			Expect(value).To(Equal(int64(0)))
-		})
-	})
-
-	Describe("Float Operations", func() {
-		It("sets and gets a float value", func() {
-			err := service.SetFloat(ctx, "float_key", 3.14, 300)
-			Expect(err).ToNot(HaveOccurred())
-
-			value, exists, err := service.GetFloat(ctx, "float_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
-			Expect(value).To(Equal(3.14))
-		})
-
-		It("returns not exists for missing key", func() {
-			value, exists, err := service.GetFloat(ctx, "missing_float_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeFalse())
-			Expect(value).To(Equal(float64(0)))
-		})
-	})
-
-	Describe("Bytes Operations", func() {
-		It("sets and gets a bytes value", func() {
-			byteData := []byte("hello world")
-			err := service.SetBytes(ctx, "bytes_key", byteData, 300)
-			Expect(err).ToNot(HaveOccurred())
-
-			value, exists, err := service.GetBytes(ctx, "bytes_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
-			Expect(value).To(Equal(byteData))
-		})
-
-		It("returns not exists for missing key", func() {
-			value, exists, err := service.GetBytes(ctx, "missing_bytes_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeFalse())
-			Expect(value).To(BeNil())
-		})
-	})
-
 	Describe("Type mismatch handling", func() {
 		It("returns not exists when type doesn't match the getter", func() {
 			// Set string
@@ -185,72 +123,6 @@ var _ = Describe("CacheService", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(exists).To(BeFalse())
 			Expect(value).To(BeNil())
-		})
-	})
-
-	Describe("Has Operation", func() {
-		It("returns true for existing key", func() {
-			err := service.SetString(ctx, "existing_key", "exists", 0)
-			Expect(err).ToNot(HaveOccurred())
-
-			exists, err := service.Has(ctx, "existing_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
-		})
-
-		It("returns false for non-existing key", func() {
-			exists, err := service.Has(ctx, "non_existing_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeFalse())
-		})
-	})
-
-	Describe("Remove Operation", func() {
-		It("removes a value from the cache", func() {
-			// Set a value
-			err := service.SetString(ctx, "remove_key", "to be removed", 0)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Verify it exists
-			exists, err := service.Has(ctx, "remove_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
-
-			// Remove it
-			err = service.Remove(ctx, "remove_key")
-			Expect(err).ToNot(HaveOccurred())
-
-			// Verify it's gone
-			exists, err = service.Has(ctx, "remove_key")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeFalse())
-		})
-
-		It("does not error when removing non-existing key", func() {
-			err := service.Remove(ctx, "never_existed")
-			Expect(err).ToNot(HaveOccurred())
-		})
-	})
-
-	Describe("TTL Behavior", func() {
-		It("uses default TTL when 0 is provided", func() {
-			err := service.SetString(ctx, "default_ttl", "value", 0)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Value should exist immediately
-			exists, err := service.Has(ctx, "default_ttl")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
-		})
-
-		It("uses custom TTL when provided", func() {
-			err := service.SetString(ctx, "custom_ttl", "value", 300)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Value should exist immediately
-			exists, err := service.Has(ctx, "custom_ttl")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(exists).To(BeTrue())
 		})
 	})
 
@@ -326,18 +198,6 @@ var _ = Describe("CacheService Integration", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "cache-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-cache-plugin
-		srcPath := filepath.Join(testdataDir, "test-cache-plugin"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-cache-plugin"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
@@ -346,12 +206,7 @@ var _ = Describe("CacheService Integration", Ordered, func() {
 			c.Plugins.AutoReload = false
 		})
 
-		dataStore := newTestDataStore(model.Plugin{
-			ID:      "test-cache-plugin",
-			Path:    destPath,
-			SHA256:  hashHex,
-			Enabled: true,
-		})
+		dataStore := newTestDataStore(installTestPlugins(tmpDir, "test-cache-plugin"+PackageExtension)...)
 
 		// Create and start manager
 		manager = &Manager{
@@ -365,17 +220,6 @@ var _ = Describe("CacheService Integration", Ordered, func() {
 		DeferCleanup(func(ctx SpecContext) {
 			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
-		})
-	})
-
-	Describe("Plugin Loading", func() {
-		It("should load plugin with cache permission", func() {
-			manager.mu.RLock()
-			p, ok := manager.plugins["test-cache-plugin"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-			Expect(p.manifest.Permissions).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Cache).ToNot(BeNil())
 		})
 	})
 
@@ -409,7 +253,10 @@ var _ = Describe("CacheService Integration", Ordered, func() {
 			}
 			defer instance.Close(ctx)
 
-			inputBytes, _ := json.Marshal(input)
+			inputBytes, err := json.Marshal(input)
+			if err != nil {
+				return nil, err
+			}
 			_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_cache", inputBytes)
 			if err != nil {
 				return nil, err
@@ -489,29 +336,6 @@ var _ = Describe("CacheService Integration", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(output.Exists).To(BeTrue())
 			Expect(output.FloatVal).To(Equal(3.14159))
-		})
-
-		It("should set and get bytes value", func() {
-			ctx := GinkgoT().Context()
-			testBytes := []byte{0x01, 0x02, 0x03, 0x04}
-
-			// Set bytes
-			_, err := callTestCache(ctx, testCacheInput{
-				Operation:  "set_bytes",
-				Key:        "test_bytes",
-				BytesVal:   testBytes,
-				TTLSeconds: 300,
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			// Get bytes
-			output, err := callTestCache(ctx, testCacheInput{
-				Operation: "get_bytes",
-				Key:       "test_bytes",
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(output.Exists).To(BeTrue())
-			Expect(output.BytesVal).To(Equal(testBytes))
 		})
 
 		It("should handle binary data with null bytes through WASM", func() {

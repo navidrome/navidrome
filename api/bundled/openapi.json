@@ -3,7 +3,7 @@
   "info": {
     "title": "Navidrome API",
     "version": "1.0.0",
-    "description": "Navidrome API v1. Spec-first, additive within v1. Clients discover implemented\ncapability modules through `GET /capabilities` and never sniff versions.\n\nEnums are open: new values may be added to any enum within v1. Clients must\naccept values they do not recognise instead of failing.\n\nEvery operation declares `x-stability-level`: `alpha` operations may change or\ndisappear without notice, `beta` and `stable` operations only change additively.\nA level is only ever raised, never lowered.\n\n`HEAD` is accepted wherever `GET` is. A `405` response lists the allowed methods\nin its `Allow` header.\n\nOperations that need a grant declare `security: [{bearerAuth: []}]` and the scope they need in\n`x-scope` (OpenAPI 3.0 does not allow scopes on bearer schemes). Clients send the grant secret as\n`Authorization: Bearer \u003csecret\u003e`. A revoked grant stops working within one minute at most.\n",
+    "description": "Navidrome API v1. Spec-first, additive within v1. Clients discover implemented\ncapability modules through `GET /capabilities` and never sniff versions.\n\nEnums are open: new values may be added to any enum within v1. Clients must\naccept values they do not recognise instead of failing.\n\nTimestamps are RFC 3339 in UTC, in whole seconds, for example `2026-12-07T03:29:33Z`.\n\nEvery operation declares `x-stability-level`: `alpha` operations may change or\ndisappear without notice, `beta` and `stable` operations only change additively.\nA level is only ever raised, never lowered.\n\n`HEAD` is accepted wherever `GET` is. A `405` response lists the allowed methods\nin its `Allow` header.\n\nOperations that need a grant declare `security: [{bearerAuth: []}]` and the scope they need in\n`x-scope` (OpenAPI 3.0 does not allow scopes on bearer schemes). Clients send the grant secret as\n`Authorization: Bearer \u003csecret\u003e`. A revoked grant stops working within one minute at most.\n",
     "license": {
       "name": "GPL-3.0",
       "url": "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -22,6 +22,10 @@
     {
       "name": "auth",
       "description": "Grants and login methods."
+    },
+    {
+      "name": "tracks",
+      "description": "Tracks, one per audio file."
     }
   ],
   "paths": {
@@ -172,6 +176,68 @@
         }
       }
     },
+    "/tracks": {
+      "get": {
+        "operationId": "listTracks",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "tracks"
+        ],
+        "summary": "List tracks",
+        "description": "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are not listed.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/sort"
+          },
+          {
+            "$ref": "#/components/parameters/seed"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "$ref": "#/components/parameters/include"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tracks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/openapi.yaml": {
       "get": {
         "operationId": "getOpenAPISpecYAML",
@@ -237,6 +303,66 @@
         "responses": {
           "204": {
             "description": "Revoked."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/tracks/{id}": {
+      "get": {
+        "operationId": "getTrack",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "tracks"
+        ],
+        "summary": "Get a track",
+        "description": "One track, with the extras named in `include`. A track in a library the caller cannot access, or whose file is missing, answers 404.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Track id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "$ref": "#/components/parameters/include"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The track.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackResponse"
+                }
+              }
+            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -910,6 +1036,451 @@
             "description": "Whether `POST /auth/password` can change this user's password. Clients hide \"change password\" when false."
           }
         }
+      },
+      "TrackList": {
+        "type": "object",
+        "description": "A page of tracks.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Tracks on this page, in the requested order.",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Total number of tracks matching the request, ignoring pagination."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned item."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of items in this page."
+          },
+          "seed": {
+            "type": "string",
+            "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+          }
+        }
+      },
+      "TrackResponse": {
+        "type": "object",
+        "description": "One track, under `item`, so the response can gain top-level members later without breaking clients.",
+        "required": [
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Track"
+          }
+        }
+      },
+      "Track": {
+        "type": "object",
+        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by.\n",
+        "required": [
+          "id",
+          "title",
+          "release",
+          "displayArtist",
+          "artists",
+          "trackNumber",
+          "discNumber",
+          "year",
+          "duration",
+          "addedAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Track id."
+          },
+          "title": {
+            "type": "string",
+            "x-sortable": true,
+            "description": "Track title. Falls back to the file name when the file has no title tag."
+          },
+          "release": {
+            "description": "The release (album) the track belongs to. Null when the file has no album tag.",
+            "nullable": true,
+            "x-sortable": [
+              "name"
+            ],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityRef"
+              }
+            ]
+          },
+          "displayArtist": {
+            "type": "string",
+            "nullable": true,
+            "x-sortable": true,
+            "description": "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
+          },
+          "artists": {
+            "type": "array",
+            "description": "Track artists, in tag order. Empty when the file has no artist tag.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            }
+          },
+          "displayReleaseArtist": {
+            "type": "string",
+            "nullable": true,
+            "x-sortable": true,
+            "description": "Release artists as one display string. Null when the track has no release artist."
+          },
+          "releaseArtists": {
+            "type": "array",
+            "description": "Release artists, in tag order. Empty when the track has no release artist.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            }
+          },
+          "trackNumber": {
+            "type": "integer",
+            "nullable": true,
+            "x-sortable": true,
+            "description": "Track number within its disc. Null when the file has none."
+          },
+          "discNumber": {
+            "type": "integer",
+            "nullable": true,
+            "x-sortable": true,
+            "description": "Disc number within the release. Null when the file has none."
+          },
+          "discSubtitle": {
+            "type": "string",
+            "nullable": true,
+            "description": "Subtitle of the track's disc. Null when the file has none."
+          },
+          "year": {
+            "type": "integer",
+            "nullable": true,
+            "x-sortable": true,
+            "description": "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
+          },
+          "genres": {
+            "type": "array",
+            "description": "Genres from the file's tags. Empty when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            }
+          },
+          "duration": {
+            "type": "number",
+            "format": "float",
+            "x-sortable": true,
+            "description": "Duration in seconds."
+          },
+          "compilation": {
+            "type": "boolean",
+            "description": "Whether the track is part of a compilation."
+          },
+          "explicitStatus": {
+            "type": "string",
+            "nullable": true,
+            "description": "Explicit-content advisory from the file's tags. Null when the file has none. Open enum.",
+            "enum": [
+              "explicit",
+              "clean"
+            ]
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time",
+            "x-sortable": true,
+            "description": "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "x-sortable": true,
+            "description": "When the file was last modified."
+          },
+          "tags": {
+            "type": "object",
+            "x-module": "custom-tags",
+            "x-sortable": true,
+            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\n",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "participants": {
+            "type": "object",
+            "description": "Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`.\n",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/TrackParticipant"
+              }
+            }
+          },
+          "replayGain": {
+            "description": "ReplayGain values.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackReplayGain"
+              }
+            ]
+          },
+          "musicBrainz": {
+            "description": "MusicBrainz identifiers.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackMusicBrainz"
+              }
+            ]
+          },
+          "audio": {
+            "description": "Properties of the audio stream.",
+            "x-sortable": [
+              "bitRate"
+            ],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackAudio"
+              }
+            ]
+          },
+          "dates": {
+            "description": "Dates from the file's tags.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackDates"
+              }
+            ]
+          },
+          "library": {
+            "description": "The library holding the track.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackLibrary"
+              }
+            ]
+          },
+          "file": {
+            "description": "The file holding the track.",
+            "x-sortable": [
+              "suffix",
+              "size"
+            ],
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackFile"
+              }
+            ]
+          }
+        }
+      },
+      "EntityRef": {
+        "type": "object",
+        "description": "A reference to another resource by id, with its display name.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Id of the referenced resource."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name of the referenced resource."
+          }
+        }
+      },
+      "TrackParticipant": {
+        "type": "object",
+        "description": "An artist credited on a track in a given role.",
+        "required": [
+          "id",
+          "name",
+          "subRole"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Artist id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Artist name."
+          },
+          "subRole": {
+            "type": "string",
+            "nullable": true,
+            "description": "Refinement of the role, for example the instrument of a `performer`. Null when the credit has none."
+          }
+        }
+      },
+      "TrackReplayGain": {
+        "type": "object",
+        "description": "ReplayGain values read from the file's tags.",
+        "properties": {
+          "trackGain": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Track gain in dB. Null when the file has none."
+          },
+          "trackPeak": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Track peak, as a linear amplitude. Null when the file has none."
+          },
+          "albumGain": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Album gain in dB. Null when the file has none."
+          },
+          "albumPeak": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Album peak, as a linear amplitude. Null when the file has none."
+          }
+        }
+      },
+      "TrackMusicBrainz": {
+        "type": "object",
+        "description": "MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.",
+        "properties": {
+          "recordingId": {
+            "type": "string",
+            "nullable": true,
+            "description": "MusicBrainz recording id."
+          },
+          "releaseTrackId": {
+            "type": "string",
+            "nullable": true,
+            "description": "MusicBrainz release track id."
+          },
+          "albumId": {
+            "type": "string",
+            "nullable": true,
+            "description": "MusicBrainz release id."
+          },
+          "releaseGroupId": {
+            "type": "string",
+            "nullable": true,
+            "description": "MusicBrainz release group id."
+          },
+          "artistIds": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "MusicBrainz artist id of each of the track's artists, release artists and other participants that has one, keyed by its `id` in `artists`, `releaseArtists` and `participants`."
+          }
+        }
+      },
+      "TrackAudio": {
+        "type": "object",
+        "description": "Properties of the audio stream in the file. Each is null when unknown.",
+        "properties": {
+          "codec": {
+            "type": "string",
+            "nullable": true,
+            "description": "Codec name, for example `alac` or `aac`, both found in `m4a` files."
+          },
+          "bitRate": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Bit rate in kbps."
+          },
+          "sampleRate": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Sample rate in Hz."
+          },
+          "bitDepth": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Bits per sample. Null for lossy formats."
+          },
+          "channels": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Number of audio channels."
+          }
+        }
+      },
+      "TrackDates": {
+        "type": "object",
+        "description": "Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.",
+        "properties": {
+          "recordingDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here."
+          },
+          "originalDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "Original release date."
+          },
+          "releaseDate": {
+            "type": "string",
+            "nullable": true,
+            "description": "Release date of this edition."
+          }
+        }
+      },
+      "TrackLibrary": {
+        "type": "object",
+        "description": "The library holding the track. Each member is sent only when asked.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Library id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Library name."
+          },
+          "path": {
+            "type": "string",
+            "description": "Absolute path of the library's root on the server. Join it with `file.path` to get the file's location."
+          }
+        }
+      },
+      "TrackFile": {
+        "type": "object",
+        "description": "The file holding the track. Each member is sent only when asked.",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path of the file, relative to its library's root."
+          },
+          "suffix": {
+            "type": "string",
+            "description": "File name suffix, lowercase, for example `flac` or `m4a`. One container can have several suffixes."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "File size in bytes."
+          }
+        }
       }
     },
     "responses": {
@@ -1042,6 +1613,58 @@
           "minimum": 1,
           "maximum": 2000,
           "default": 100
+        }
+      },
+      "sort": {
+        "name": "sort",
+        "in": "query",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayReleaseArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,\n`file.suffix`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps),\nfor example `sort=tags.mood,-year`. A key does not need to be in `include`.\n`title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "seed": {
+        "name": "seed",
+        "in": "query",
+        "description": "Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.\nWithout one, the server picks a seed and returns it in the list's `seed`. Ignored for other sorts.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$"
+        }
+      },
+      "ids": {
+        "name": "ids",
+        "in": "query",
+        "description": "Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are\nabsent from the result. It composes with `sort` and paging like any filter.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "include": {
+        "name": "include",
+        "in": "query",
+        "description": "Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
         }
       }
     },

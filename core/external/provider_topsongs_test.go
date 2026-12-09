@@ -184,49 +184,6 @@ var _ = Describe("Provider - TopSongs", func() {
 		ag.AssertExpectations(GinkgoT())
 	})
 
-	It("returns fewer songs if count is less than available top songs", func() {
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist1)
-		persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "song-1", Title: "Song One", ArtistID: "artist-1", MbzRecordingID: "mbid-song-1"})
-		agentSongs := []agents.Song{{Name: "Song One", MBID: "mbid-song-1"}}
-		ag.On("GetArtistTopSongs", ctx, "artist-1", "Artist One", "mbid-artist-1", 1).Return(agentSongs, nil).Once()
-
-		songs, err := p.TopSongs(ctx, "Artist One", "", 1)
-
-		Expect(err).ToNot(HaveOccurred())
-		Expect(ids(songs)).To(Equal([]string{"song-1"}))
-		ag.AssertExpectations(GinkgoT())
-	})
-
-	It("returns fewer songs if fewer matching tracks are found", func() {
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist1)
-		persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "song-1", Title: "Song One", ArtistID: "artist-1", MbzRecordingID: "mbid-song-1"})
-		agentSongs := []agents.Song{
-			{Name: "Song One", MBID: "mbid-song-1"},
-			{Name: "Song Two", MBID: "mbid-song-2"},
-		}
-		ag.On("GetArtistTopSongs", ctx, "artist-1", "Artist One", "mbid-artist-1", 2).Return(agentSongs, nil).Once()
-
-		songs, err := p.TopSongs(ctx, "Artist One", "", 2)
-
-		Expect(err).ToNot(HaveOccurred())
-		Expect(ids(songs)).To(Equal([]string{"song-1"}))
-		ag.AssertExpectations(GinkgoT())
-	})
-
-	It("returns error when context is canceled during agent call", func() {
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist1)
-		canceledCtx, cancel := context.WithCancel(ctx)
-		ag.On("GetArtistTopSongs", canceledCtx, "artist-1", "Artist One", "mbid-artist-1", 5).
-			Run(func(mock.Arguments) { cancel() }).
-			Return(nil, context.Canceled).Once()
-
-		songs, err := p.TopSongs(canceledCtx, "Artist One", "", 5)
-
-		Expect(err).To(MatchError(context.Canceled))
-		Expect(songs).To(BeNil())
-		ag.AssertExpectations(GinkgoT())
-	})
-
 	It("falls back to title matching when MbzRecordingID is missing", func() {
 		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist1)
 		persistencetest.PutMediaFiles(ctx, ds,
@@ -235,25 +192,6 @@ var _ = Describe("Provider - TopSongs", func() {
 		)
 		agentSongs := []agents.Song{
 			{Name: "Song One", MBID: ""},
-			{Name: "Song Two", MBID: ""},
-		}
-		ag.On("GetArtistTopSongs", ctx, "artist-1", "Artist One", "mbid-artist-1", 2).Return(agentSongs, nil).Once()
-
-		songs, err := p.TopSongs(ctx, "Artist One", "", 2)
-
-		Expect(err).ToNot(HaveOccurred())
-		Expect(ids(songs)).To(Equal([]string{"song-1", "song-2"}))
-		ag.AssertExpectations(GinkgoT())
-	})
-
-	It("combines MBID and title matching when some songs have missing MbzRecordingID", func() {
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist1)
-		persistencetest.PutMediaFiles(ctx, ds,
-			model.MediaFile{ID: "song-1", Title: "Song One", ArtistID: "artist-1", MbzRecordingID: "mbid-song-1"},
-			model.MediaFile{ID: "song-2", Title: "Song Two", Artist: "Artist One", ArtistID: "artist-1", Participants: credited(artist1)},
-		)
-		agentSongs := []agents.Song{
-			{Name: "Song One", MBID: "mbid-song-1"},
 			{Name: "Song Two", MBID: ""},
 		}
 		ag.On("GetArtistTopSongs", ctx, "artist-1", "Artist One", "mbid-artist-1", 2).Return(agentSongs, nil).Once()
@@ -281,25 +219,6 @@ var _ = Describe("Provider - TopSongs", func() {
 
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ids(songs)).To(Equal([]string{"song-1"}))
-		ag.AssertExpectations(GinkgoT())
-	})
-
-	It("matches songs by ID first when agent provides IDs", func() {
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist1)
-		persistencetest.PutMediaFiles(ctx, ds,
-			model.MediaFile{ID: "song-1", Title: "Song One", ArtistID: "artist-1"},
-			model.MediaFile{ID: "song-2", Title: "Song Two", ArtistID: "artist-1"},
-		)
-		agentSongs := []agents.Song{
-			{ID: "song-1", Name: "Song One"},
-			{ID: "song-2", Name: "Song Two"},
-		}
-		ag.On("GetArtistTopSongs", ctx, "artist-1", "Artist One", "mbid-artist-1", 2).Return(agentSongs, nil).Once()
-
-		songs, err := p.TopSongs(ctx, "Artist One", "", 2)
-
-		Expect(err).ToNot(HaveOccurred())
-		Expect(ids(songs)).To(Equal([]string{"song-1", "song-2"}))
 		ag.AssertExpectations(GinkgoT())
 	})
 

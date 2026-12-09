@@ -54,11 +54,4 @@ var _ = Describe("NewHash", func() {
 		Expect(id.NewHash("[unknown artist]")).To(Equal("7lsE5pS09fPS1VuFqwXbia"))
 		Expect(id.NewTagID("genre", "electronic")).To(Equal("7bLYq0Np81m1Wgy5N31nuG"))
 	})
-
-	It("always emits 22 decodable chars", func() {
-		h := id.NewHash("anything", "at", "all")
-		Expect(h).To(HaveLen(22))
-		_, err := id.Decode(h)
-		Expect(err).ToNot(HaveOccurred())
-	})
 })

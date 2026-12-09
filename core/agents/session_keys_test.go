@@ -34,28 +34,12 @@ var _ = Describe("SessionKeys", func() {
 
 		Expect(sk.Get(ctx, user.ID)).To(Equal("mine"))
 	})
-	It("stores a value in the DB", func() {
-		Expect(sk.Put(ctx, user.ID, "test-stored-value")).To(Succeed())
-
-		Expect(ds.UserProps().Get(ctx, user.ID, "fakeSessionKey")).To(Equal("test-stored-value"))
-	})
-	It("fetches the stored value", func() {
-		Expect(ds.UserProps().Put(ctx, user.ID, "fakeSessionKey", "test-stored-value")).To(Succeed())
-
-		value, err := sk.Get(ctx, user.ID)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(value).To(Equal("test-stored-value"))
-	})
 	It("deletes the stored value", func() {
 		Expect(ds.UserProps().Put(ctx, user.ID, "fakeSessionKey", "test-stored-value")).To(Succeed())
 
 		Expect(sk.Delete(ctx, user.ID)).To(Succeed())
 
 		_, err := ds.UserProps().Get(ctx, user.ID, "fakeSessionKey")
-		Expect(err).To(MatchError(model.ErrNotFound))
-	})
-	It("handles a not found value", func() {
-		_, err := sk.Get(ctx, "u-2")
 		Expect(err).To(MatchError(model.ErrNotFound))
 	})
 

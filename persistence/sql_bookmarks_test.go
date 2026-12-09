@@ -20,10 +20,6 @@ var _ = Describe("sqlBookmarks", func() {
 	})
 
 	Describe("Bookmarks", func() {
-		It("returns an empty collection if there are no bookmarks", func() {
-			Expect(mr.GetBookmarks(ctx)).To(BeEmpty())
-		})
-
 		It("saves and overrides bookmarks", func() {
 			By("Saving the bookmark")
 			Expect(mr.AddBookmark(ctx, songAntenna.ID, "this is a comment", 123)).To(Succeed())

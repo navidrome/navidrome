@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/navidrome/navidrome/utils/random"
+	"github.com/zeebo/xxh3"
 )
 
 var instance = NewHasher()
@@ -71,4 +72,9 @@ func (h *Hasher) HashFunc() func(id, str string) uint64 {
 
 		return maphash.Bytes(h.hashSeed, []byte(seed+str))
 	}
+}
+
+// SeedHash depends only on its arguments, so a seed gives the same order on every instance and after a restart.
+func SeedHash(seed, id string) uint64 {
+	return xxh3.HashStringSeed(id, xxh3.HashString(seed))
 }

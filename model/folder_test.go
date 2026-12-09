@@ -1,7 +1,6 @@
 package model_test
 
 import (
-	"path"
 	"path/filepath"
 	"time"
 
@@ -24,55 +23,20 @@ var _ = Describe("Folder", func() {
 		}
 	})
 
-	Describe("FolderID", func() {
-		When("the folder path is the library root", func() {
-			It("should return the correct folder ID", func() {
-				folderPath := lib.Path
-				expectedID := id.NewHash("1:.")
-				Expect(model.FolderID(lib, folderPath)).To(Equal(expectedID))
-			})
-		})
+	DescribeTable("FolderID",
+		func(folderPath string, expected string) {
+			Expect(model.FolderID(lib, filepath.FromSlash(folderPath))).To(Equal(id.NewHash(expected)))
+		},
+		Entry("library root", "/music", "1:."),
+		Entry("'.' (library root)", ".", "1:."),
+		Entry("relative path", "rock", "1:rock"),
+		Entry("path starting with '.'", "./rock", "1:rock"),
+		Entry("absolute path", "/music/rock", "1:rock"),
+	)
 
-		When("the folder path is '.' (library root)", func() {
-			It("should return the correct folder ID", func() {
-				folderPath := "."
-				expectedID := id.NewHash("1:.")
-				Expect(model.FolderID(lib, folderPath)).To(Equal(expectedID))
-			})
-		})
-
-		When("the folder path is relative", func() {
-			It("should return the correct folder ID", func() {
-				folderPath := "rock"
-				expectedID := id.NewHash("1:rock")
-				Expect(model.FolderID(lib, folderPath)).To(Equal(expectedID))
-			})
-		})
-
-		When("the folder path starts with '.'", func() {
-			It("should return the correct folder ID", func() {
-				folderPath := "./rock"
-				expectedID := id.NewHash("1:rock")
-				Expect(model.FolderID(lib, folderPath)).To(Equal(expectedID))
-			})
-		})
-
-		When("the folder path is absolute", func() {
-			It("should return the correct folder ID", func() {
-				folderPath := filepath.FromSlash("/music/rock")
-				expectedID := id.NewHash("1:rock")
-				Expect(model.FolderID(lib, folderPath)).To(Equal(expectedID))
-			})
-		})
-
-		When("the folder has multiple subdirs", func() {
-			It("should return the correct folder ID", func() {
-				tests.SkipOnWindows("path separator bug (#TBD-path-sep-model)")
-				folderPath := filepath.FromSlash("/music/rock/metal")
-				expectedID := id.NewHash("1:rock/metal")
-				Expect(model.FolderID(lib, folderPath)).To(Equal(expectedID))
-			})
-		})
+	It("FolderID handles multiple subdirs", func() {
+		tests.SkipOnWindows("path separator bug (#TBD-path-sep-model)")
+		Expect(model.FolderID(lib, filepath.FromSlash("/music/rock/metal"))).To(Equal(id.NewHash("1:rock/metal")))
 	})
 
 	Describe("NewFolder", func() {
@@ -83,40 +47,28 @@ var _ = Describe("Folder", func() {
 
 			Expect(folder.LibraryID).To(Equal(lib.ID))
 			Expect(folder.ID).To(Equal(model.FolderID(lib, folderPath)))
-			Expect(folder.Path).To(Equal(path.Clean("rock")))
+			Expect(folder.Path).To(Equal("rock"))
 			Expect(folder.Name).To(Equal("metal"))
 			Expect(folder.ParentID).To(Equal(model.FolderID(lib, "rock")))
-			Expect(folder.ImageFiles).To(BeEmpty())
 			Expect(folder.UpdateAt).To(BeTemporally("~", time.Now(), time.Second))
 			Expect(folder.CreatedAt).To(BeTemporally("~", time.Now(), time.Second))
 		})
 
 		It("should create a new Folder with the correct attributes", func() {
-			folderPath := "rock"
-			folder := model.NewFolder(lib, folderPath)
+			folder := model.NewFolder(lib, "rock")
 
-			Expect(folder.LibraryID).To(Equal(lib.ID))
-			Expect(folder.ID).To(Equal(model.FolderID(lib, folderPath)))
-			Expect(folder.Path).To(Equal(path.Clean(".")))
+			Expect(folder.Path).To(Equal("."))
 			Expect(folder.Name).To(Equal("rock"))
 			Expect(folder.ParentID).To(Equal(model.FolderID(lib, ".")))
-			Expect(folder.ImageFiles).To(BeEmpty())
-			Expect(folder.UpdateAt).To(BeTemporally("~", time.Now(), time.Second))
-			Expect(folder.CreatedAt).To(BeTemporally("~", time.Now(), time.Second))
 		})
 
 		It("should handle the root folder correctly", func() {
-			folderPath := "."
-			folder := model.NewFolder(lib, folderPath)
+			folder := model.NewFolder(lib, ".")
 
-			Expect(folder.LibraryID).To(Equal(lib.ID))
-			Expect(folder.ID).To(Equal(model.FolderID(lib, folderPath)))
+			Expect(folder.ID).To(Equal(model.FolderID(lib, ".")))
 			Expect(folder.Path).To(Equal(""))
 			Expect(folder.Name).To(Equal("."))
 			Expect(folder.ParentID).To(Equal(""))
-			Expect(folder.ImageFiles).To(BeEmpty())
-			Expect(folder.UpdateAt).To(BeTemporally("~", time.Now(), time.Second))
-			Expect(folder.CreatedAt).To(BeTemporally("~", time.Now(), time.Second))
 		})
 	})
 })

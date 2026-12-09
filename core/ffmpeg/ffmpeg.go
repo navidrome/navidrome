@@ -416,22 +416,6 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	return n, nil // Always report full write to avoid ErrShortWrite from io.MultiWriter
 }
 
-// formatCodecMap maps target format to ffmpeg codec flag.
-var formatCodecMap = map[string]string{
-	"mp3":  "libmp3lame",
-	"opus": "libopus",
-	"aac":  "aac",
-	"flac": "flac",
-}
-
-// formatOutputMap maps target format to ffmpeg output format flag (-f).
-var formatOutputMap = map[string]string{
-	"mp3":  "mp3",
-	"opus": "opus",
-	"aac":  "adts",
-	"flac": "flac",
-}
-
 // defaultCommands is used to detect whether a user has customized their transcoding command.
 var defaultCommands = func() map[string]string {
 	m := make(map[string]string, len(consts.DefaultTranscodings))
@@ -467,8 +451,9 @@ func buildDynamicArgs(opts TranscodeOptions) []string {
 	// adts (AAC) output cannot hold tags, so these are a no-op there.
 	args = append(args, "-map_metadata", "0", "-map_metadata", "0:s:a:0")
 
-	if codec, ok := formatCodecMap[opts.Format]; ok {
-		args = append(args, "-c:a", codec)
+	enc := EncoderFor(opts.Format)
+	if enc.codec != "" {
+		args = append(args, "-c:a", enc.codec)
 	}
 
 	if opts.BitRate > 0 {
@@ -478,8 +463,8 @@ func buildDynamicArgs(opts TranscodeOptions) []string {
 
 	args = append(args, "-v", "0")
 
-	if outputFmt, ok := formatOutputMap[opts.Format]; ok {
-		args = append(args, "-f", outputFmt)
+	if enc.muxer != "" {
+		args = append(args, "-f", enc.muxer)
 	}
 
 	args = append(args, "-")
@@ -488,8 +473,8 @@ func buildDynamicArgs(opts TranscodeOptions) []string {
 
 // buildTemplateArgs handles user-customized command templates, with dynamic injection
 // of sample rate, channels, and bit depth when requested by the transcode decision.
-// Values in opts have already been clamped to codec limits upstream (see
-// core/stream/codec.go), so injecting them unconditionally is safe —
+// Values in opts have already been clamped to encoder limits by the transcode
+// decision, so injecting them unconditionally is safe —
 // ffmpeg honors the last occurrence of a duplicate flag.
 func buildTemplateArgs(opts TranscodeOptions) []string {
 	args := createFFmpegCommand(opts.Command, opts.FilePath, opts.BitRate, opts.Offset)
@@ -507,7 +492,7 @@ func injectDynamicAudioFlags(args []string, opts TranscodeOptions) []string {
 	if opts.Channels > 0 {
 		args = injectBeforeOutput(args, "-ac", strconv.Itoa(opts.Channels))
 	}
-	if opts.BitDepth >= 16 && isLosslessOutputFormat(opts.Format) {
+	if opts.BitDepth >= 16 && EncoderFor(opts.Format).lossless {
 		args = injectBeforeOutput(args, "-sample_fmt", bitDepthToSampleFmt(opts.BitDepth))
 	}
 	return args
@@ -522,18 +507,6 @@ func injectBeforeOutput(args []string, flag, value string) []string {
 		return result
 	}
 	return append(args, flag, value)
-}
-
-// isLosslessOutputFormat returns true if the format is a lossless audio format
-// where preserving bit depth via -sample_fmt is meaningful.
-// Note: this covers only formats ffmpeg can produce as output. For the full set of
-// lossless formats used in transcoding decisions, see core/stream/codec.go:isLosslessFormat.
-func isLosslessOutputFormat(format string) bool {
-	switch strings.ToLower(format) {
-	case "flac", "alac", "wav", "aiff":
-		return true
-	}
-	return false
 }
 
 // bitDepthToSampleFmt converts a bit depth value to the ffmpeg sample_fmt string.
