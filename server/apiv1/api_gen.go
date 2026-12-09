@@ -43,6 +43,7 @@ func (e FieldType) Valid() bool {
 const (
 	FilterOperatorAfter      FilterOperator = "after"
 	FilterOperatorBefore     FilterOperator = "before"
+	FilterOperatorBetween    FilterOperator = "between"
 	FilterOperatorContains   FilterOperator = "contains"
 	FilterOperatorEndsWith   FilterOperator = "endsWith"
 	FilterOperatorEq         FilterOperator = "eq"
@@ -62,6 +63,8 @@ func (e FilterOperator) Valid() bool {
 	case FilterOperatorAfter:
 		return true
 	case FilterOperatorBefore:
+		return true
+	case FilterOperatorBetween:
 		return true
 	case FilterOperatorContains:
 		return true
@@ -289,9 +292,9 @@ type FieldList struct {
 type FieldType string
 
 // FilterOperator A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,
-// `startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in` and
-// `notIn`; `date` allows `before` and `after`; `boolean` allows `eq`. A field can allow fewer. New operators may
-// be added.
+// `startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `in`
+// and `notIn`; `date` allows `before`, `after` and `between`; `boolean` allows `eq`. A field can allow fewer. New
+// operators may be added.
 type FilterOperator string
 
 // Grant A long-lived grant held by one client of one user.
@@ -777,7 +780,8 @@ type ListTracksParams struct {
 	// parameter for more filters: filters on different fields must all match, and filters on the same field match
 	// when any of them does. When the part after the field is not an operator followed by `:`, the operator is `eq`
 	// and the value is everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with
-	// an operator name and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list. The field is a
+	// an operator name and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list, and `between`
+	// takes two values, `low,high`, and matches both ends, so `year:between:1990,1999` is a range on one field. The field is a
 	// dotted path as in `sort`, or `tags.<name>` for a single tag (a lowercase tag name the server maps).
 	// `GET /fields` lists the filterable fields with their type and operators. Values take the form of the field's
 	// type: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an

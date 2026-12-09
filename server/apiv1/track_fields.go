@@ -272,11 +272,15 @@ func validTagName(name string) bool {
 // tags.<name>, which maps to the tag <name>.
 var trackCriteriaFields = map[string]string{
 	"title":                      "title",
+	"release.id":                 "album_id",
 	"release.name":               "album",
 	"displayArtist":              "artist",
 	"displayReleaseArtist":       "albumartist",
+	"artists.id":                 "artist_id",
 	"artists.name":               "artist",
+	"releaseArtists.id":          "albumartist_id",
 	"releaseArtists.name":        "albumartist",
+	"genres.id":                  "genre_id",
 	"genres.name":                "genre",
 	"trackNumber":                "tracknumber",
 	"discNumber":                 "discnumber",

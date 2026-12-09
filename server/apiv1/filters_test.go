@@ -41,7 +41,7 @@ var _ = Describe("filters", func() {
 	It("fails at startup when the spec has an operator with no criteria expression", func() {
 		doc := loadSpec()
 		op := doc.Components.Schemas["FilterOperator"].Value
-		op.Enum = append(op.Enum, "between")
-		Expect(checkOperators(doc)).To(MatchError(ContainSubstring("between")))
+		op.Enum = append(op.Enum, "within")
+		Expect(checkOperators(doc)).To(MatchError(ContainSubstring("within")))
 	})
 })

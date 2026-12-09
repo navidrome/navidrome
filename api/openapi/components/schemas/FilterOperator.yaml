@@ -1,7 +1,7 @@
 type: string
 description: |
   A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,
-  `startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in` and
-  `notIn`; `date` allows `before` and `after`; `boolean` allows `eq`. A field can allow fewer. New operators may
-  be added.
-enum: [eq, ne, gt, gte, lt, lte, contains, startsWith, endsWith, in, notIn, before, after]
+  `startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `in`
+  and `notIn`; `date` allows `before`, `after` and `between`; `boolean` allows `eq`. A field can allow fewer. New
+  operators may be added.
+enum: [eq, ne, gt, gte, lt, lte, between, contains, startsWith, endsWith, in, notIn, before, after]

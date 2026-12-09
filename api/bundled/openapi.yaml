@@ -825,7 +825,7 @@ components:
           description: The release (album) the track belongs to. Null when the file has no album tag.
           nullable: true
           x-sortable: [name]
-          x-filterable: {name: true}
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
           allOf:
             - $ref: '#/components/schemas/EntityRef'
         displayArtist:
@@ -835,7 +835,7 @@ components:
           description: "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
         artists:
           type: array
-          x-filterable: {name: true}
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
           description: Track artists, in tag order. Empty when the file has no artist tag.
           items:
             $ref: '#/components/schemas/EntityRef'
@@ -846,7 +846,7 @@ components:
           description: Release artists as one display string. Null when the track has no release artist.
         releaseArtists:
           type: array
-          x-filterable: {name: true}
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
           description: Release artists, in tag order. Empty when the track has no release artist.
           items:
             $ref: '#/components/schemas/EntityRef'
@@ -875,7 +875,7 @@ components:
           description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
         genres:
           type: array
-          x-filterable: {name: true}
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
           description: Genres from the file's tags. Empty when it has none.
           items:
             $ref: '#/components/schemas/EntityRef'
@@ -1184,9 +1184,9 @@ components:
       type: string
       description: |
         A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,
-        `startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in` and
-        `notIn`; `date` allows `before` and `after`; `boolean` allows `eq`. A field can allow fewer. New operators may
-        be added.
+        `startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `in`
+        and `notIn`; `date` allows `before`, `after` and `between`; `boolean` allows `eq`. A field can allow fewer. New
+        operators may be added.
       enum:
         - eq
         - ne
@@ -1194,6 +1194,7 @@ components:
         - gte
         - lt
         - lte
+        - between
         - contains
         - startsWith
         - endsWith
@@ -1337,7 +1338,8 @@ components:
         parameter for more filters: filters on different fields must all match, and filters on the same field match
         when any of them does. When the part after the field is not an operator followed by `:`, the operator is `eq`
         and the value is everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with
-        an operator name and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list. The field is a
+        an operator name and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list, and `between`
+        takes two values, `low,high`, and matches both ends, so `year:between:1990,1999` is a range on one field. The field is a
         dotted path as in `sort`, or `tags.<name>` for a single tag (a lowercase tag name the server maps).
         `GET /fields` lists the filterable fields with their type and operators. Values take the form of the field's
         type: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an

@@ -86,6 +86,8 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			"COALESCE(annotation.starred, false) IN (?)", true),
 		Entry("tag not contains", criteria.NotContains{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value LIKE ?)", "%Rock%"),
 		Entry("numeric tag", criteria.Lt{"rate": 6}, "exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and CAST(value AS REAL) < ?)", 6),
+		Entry("numeric tag range, one value within both bounds", criteria.InTheRange{"rate": []int{1, 5}},
+			"exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and (CAST(value AS REAL) >= ? AND CAST(value AS REAL) <= ?))", 1, 5),
 		Entry("tag alias", criteria.Is{"albumtype": "album"}, "exists (select 1 from json_tree(media_file.tags, '$.releasetype') where key='value' and value = ?)", "album"),
 		Entry("role not contains", criteria.NotContains{"artist": "u2"}, "not exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name LIKE ?)", "artist", "%u2%"),
 		// isMissing — roles
@@ -159,11 +161,6 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			criteria.Criteria{Expression: criteria.InPlaylist{"path": ""}},
 			withSmartPlaylistOwner(model.User{ID: "owner-id", IsAdmin: false})).where()
 		Expect(err).To(MatchError(ContainSubstring("playlist id or path not given")))
-	})
-
-	It("returns an error for a range over a tag/role field", func() {
-		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.InTheRange{"rate": []int{1, 5}}}).where()
-		Expect(err).To(MatchError(ContainSubstring("range operator not supported for tag/role field")))
 	})
 
 	It("returns a clear error for a malformed range value", func() {

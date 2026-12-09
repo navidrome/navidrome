@@ -18,13 +18,13 @@ var operatorsByType = map[FieldType][]FilterOperator{
 	FieldTypeString: {FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 		FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 	FieldTypeNumber: {FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte, FilterOperatorLt,
-		FilterOperatorLte, FilterOperatorIn, FilterOperatorNotIn},
-	FieldTypeDate:    {FilterOperatorBefore, FilterOperatorAfter},
+		FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn},
+	FieldTypeDate:    {FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
 	FieldTypeBoolean: {FilterOperatorEq},
 }
 
 // filterExprs builds each operator's criteria expression. The value of in and notIn is a list, which Is and
-// IsNot compile to IN and NOT IN.
+// IsNot compile to IN and NOT IN, and the value of between is a pair.
 var filterExprs = map[FilterOperator]func(field string, value any) criteria.Expression{
 	FilterOperatorEq:         func(f string, v any) criteria.Expression { return criteria.Is{f: v} },
 	FilterOperatorNe:         func(f string, v any) criteria.Expression { return criteria.IsNot{f: v} },
@@ -32,6 +32,7 @@ var filterExprs = map[FilterOperator]func(field string, value any) criteria.Expr
 	FilterOperatorGte:        func(f string, v any) criteria.Expression { return criteria.Any{criteria.Gt{f: v}, criteria.Is{f: v}} },
 	FilterOperatorLt:         func(f string, v any) criteria.Expression { return criteria.Lt{f: v} },
 	FilterOperatorLte:        func(f string, v any) criteria.Expression { return criteria.Any{criteria.Lt{f: v}, criteria.Is{f: v}} },
+	FilterOperatorBetween:    func(f string, v any) criteria.Expression { return criteria.InTheRange{f: v} },
 	FilterOperatorContains:   func(f string, v any) criteria.Expression { return criteria.Contains{f: v} },
 	FilterOperatorStartsWith: func(f string, v any) criteria.Expression { return criteria.StartsWith{f: v} },
 	FilterOperatorEndsWith:   func(f string, v any) criteria.Expression { return criteria.EndsWith{f: v} },
@@ -134,10 +135,13 @@ func (f trackFields) filterField(path string) (field string, t FieldType, ops []
 }
 
 func parseFilterValue(t FieldType, op FilterOperator, raw string) (any, error) {
-	if op != FilterOperatorIn && op != FilterOperatorNotIn {
+	if op != FilterOperatorIn && op != FilterOperatorNotIn && op != FilterOperatorBetween {
 		return parseFilterScalar(t, raw)
 	}
 	parts := strings.Split(raw, ",")
+	if op == FilterOperatorBetween && len(parts) != 2 {
+		return nil, errors.New("between takes two values, low,high")
+	}
 	values := make([]any, len(parts))
 	for i, part := range parts {
 		v, err := parseFilterScalar(t, part)

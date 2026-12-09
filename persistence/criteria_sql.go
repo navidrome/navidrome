@@ -40,6 +40,8 @@ type smartPlaylistField struct {
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
+	// members selects the ids of the tracks linked to any of ids, for a field kept in a join table.
+	members func(ids []string) sqlb.SelectBuilder
 }
 
 type smartPlaylistCriteria struct {
@@ -135,7 +137,15 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"rgtrackgain":          {expr: "media_file.rg_track_gain"},
 	"rgtrackpeak":          {expr: "media_file.rg_track_peak"},
 	"library_id":           {expr: "media_file.library_id"},
+	"album_id":             {expr: "media_file.album_id"},
+	"artist_id":            {members: songsWithArtistRole(model.RoleArtist)},
+	"albumartist_id":       {members: songsWithArtistRole(model.RoleAlbumArtist)},
+	"genre_id":             {members: SongFilters.withGenres},
 	"random":               {order: "random()"},
+}
+
+func songsWithArtistRole(role model.Role) func([]string) sqlb.SelectBuilder {
+	return func(ids []string) sqlb.SelectBuilder { return SongFilters.withArtists(ids, []model.Role{role}) }
 }
 
 // normalizedAlbumPlayCount matches the count the album list reports. The CAST keeps INTEGER
@@ -182,8 +192,14 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, 
 		}
 		return mergeJsonConds(or), nil
 	case criteria.Is:
+		if expr, ok := memberExpr(e, false); ok {
+			return expr, nil
+		}
 		return comparisonExpr(e, cmpEq)
 	case criteria.IsNot:
+		if expr, ok := memberExpr(e, true); ok {
+			return expr, nil
+		}
 		return isNotExpr(e)
 	case criteria.Gt:
 		return comparisonExpr(e, cmpGt)
@@ -218,6 +234,19 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, 
 	default:
 		return nil, fmt.Errorf("unknown criteria expression type %T", expr)
 	}
+}
+
+// memberExpr matches the tracks linked to any of the values of a field with members.
+func memberExpr(values map[string]any, negate bool) (sqlb.Sqlizer, bool) {
+	_, value, info, ok := singleField(values)
+	if !ok {
+		return nil, false
+	}
+	f, _ := smartPlaylistFieldFor(info.Name())
+	if f.members == nil {
+		return nil, false
+	}
+	return sqlb.Expr("media_file.id "+gg.If[sqlb.SQL](negate, "NOT IN", "IN")+" (?)", f.members(restValues(value))), true
 }
 
 func isNotExpr(values map[string]any) (sqlb.Sqlizer, error) {
@@ -317,14 +346,13 @@ func rangeExpr(values map[string]any) (sqlb.Sqlizer, error) {
 	if !ok {
 		return nil, fmt.Errorf("invalid field in criteria: %s", field)
 	}
-	if info.IsTag || info.IsRole {
-		// Tags/roles are multi-valued JSON, so splitting a range into two independent EXISTS
-		// subqueries would let different values satisfy each bound. Ranges are unsupported there.
-		return nil, fmt.Errorf("range operator not supported for tag/role field: %s", field)
-	}
 	s := reflect.ValueOf(value)
 	if s.Kind() != reflect.Slice || s.Len() != 2 {
 		return nil, fmt.Errorf("range criteria for %q must be a [min, max] pair, got: %v", field, value)
+	}
+	if info.IsTag || info.IsRole {
+		// One EXISTS holds both bounds, so a single value of the multi-valued tag must satisfy both.
+		return jsonExpr(info, sqlb.And{sqlb.GtOrEq{"value": s.Index(0).Interface()}, sqlb.LtOrEq{"value": s.Index(1).Interface()}}, false), nil
 	}
 	low, err := comparisonExpr(map[string]any{field: s.Index(0).Interface()}, cmpGe)
 	if err != nil {

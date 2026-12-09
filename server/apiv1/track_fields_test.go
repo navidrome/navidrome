@@ -100,8 +100,8 @@ var _ = Describe("trackFields", func() {
 
 		It("rejects a map key the spec marks neither sortable nor filterable", func() {
 			m := maps.Clone(trackCriteriaFields)
-			m["genres.id"] = "genre"
-			Expect(f.checkFieldMap(m)).To(MatchError(ContainSubstring("genres.id")))
+			m["file.bitRate"] = "bitrate"
+			Expect(f.checkFieldMap(m)).To(MatchError(ContainSubstring("file.bitRate")))
 		})
 	})
 

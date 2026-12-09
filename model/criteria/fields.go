@@ -94,6 +94,10 @@ var fieldMap = map[string]FieldInfo{
 	"rgtrackgain":          {Numeric: true, Nullable: true},
 	"rgtrackpeak":          {Numeric: true, Nullable: true},
 	"library_id":           {Numeric: true},
+	"album_id":             {},
+	"artist_id":            {},
+	"albumartist_id":       {},
+	"genre_id":             {},
 
 	// Backward compatibility: albumtype is an alias for the releasetype tag.
 	"albumtype": {Alias: "releasetype", IsTag: true},

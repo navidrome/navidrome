@@ -47,12 +47,12 @@ var _ = Describe("GET /fields", func() {
 		Expect(f).To(HaveKeyWithValue("displayArtist", Field{Name: "displayArtist", Type: FieldTypeString, Base: true, Sortable: true, Operators: []FilterOperator{}}))
 		Expect(f).To(HaveKeyWithValue("addedAt", Field{
 			Name: "addedAt", Type: FieldTypeDate, Base: true, Sortable: true, Filterable: true,
-			Operators: []FilterOperator{FilterOperatorBefore, FilterOperatorAfter},
+			Operators: []FilterOperator{FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
 		}))
 		Expect(f).To(HaveKeyWithValue("audio.bitRate", Field{
 			Name: "audio.bitRate", Type: FieldTypeNumber, Sortable: true, Filterable: true,
 			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte,
-				FilterOperatorLt, FilterOperatorLte, FilterOperatorIn, FilterOperatorNotIn},
+				FilterOperatorLt, FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn},
 		}))
 		Expect(f).To(HaveKeyWithValue("library.id", Field{
 			Name: "library.id", Type: FieldTypeString, Filterable: true,

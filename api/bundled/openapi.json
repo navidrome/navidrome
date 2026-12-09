@@ -1187,6 +1187,12 @@
               "name"
             ],
             "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
               "name": true
             },
             "allOf": [
@@ -1204,6 +1210,12 @@
           "artists": {
             "type": "array",
             "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
               "name": true
             },
             "description": "Track artists, in tag order. Empty when the file has no artist tag.",
@@ -1220,6 +1232,12 @@
           "releaseArtists": {
             "type": "array",
             "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
               "name": true
             },
             "description": "Release artists, in tag order. Empty when the track has no release artist.",
@@ -1257,6 +1275,12 @@
           "genres": {
             "type": "array",
             "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
               "name": true
             },
             "description": "Genres from the file's tags. Empty when it has none.",
@@ -1702,7 +1726,7 @@
       },
       "FilterOperator": {
         "type": "string",
-        "description": "A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,\n`startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in` and\n`notIn`; `date` allows `before` and `after`; `boolean` allows `eq`. A field can allow fewer. New operators may\nbe added.\n",
+        "description": "A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,\n`startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `between`, `in`\nand `notIn`; `date` allows `before`, `after` and `between`; `boolean` allows `eq`. A field can allow fewer. New\noperators may be added.\n",
         "enum": [
           "eq",
           "ne",
@@ -1710,6 +1734,7 @@
           "gte",
           "lt",
           "lte",
+          "between",
           "contains",
           "startsWith",
           "endsWith",
@@ -1891,7 +1916,7 @@
       "filter": {
         "name": "filter",
         "in": "query",
-        "description": "A filter, as `field:operator:value`, for example `filter=year:gte:2000\u0026filter=tags.mood:calm`. Repeat the\nparameter for more filters: filters on different fields must all match, and filters on the same field match\nwhen any of them does. When the part after the field is not an operator followed by `:`, the operator is `eq`\nand the value is everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with\nan operator name and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list. The field is a\ndotted path as in `sort`, or `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps).\n`GET /fields` lists the filterable fields with their type and operators. Values take the form of the field's\ntype: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an\nRFC 3339 timestamp. `eq`, `ne`, `in` and `notIn` compare text exactly,\nand `contains`, `startsWith` and `endsWith` ignore case in ASCII letters. A malformed filter, an unknown field,\nan operator the field does not allow, or a bad value is a `validation` problem on field `filter`.\n",
+        "description": "A filter, as `field:operator:value`, for example `filter=year:gte:2000\u0026filter=tags.mood:calm`. Repeat the\nparameter for more filters: filters on different fields must all match, and filters on the same field match\nwhen any of them does. When the part after the field is not an operator followed by `:`, the operator is `eq`\nand the value is everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with\nan operator name and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list, and `between`\ntakes two values, `low,high`, and matches both ends, so `year:between:1990,1999` is a range on one field. The field is a\ndotted path as in `sort`, or `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps).\n`GET /fields` lists the filterable fields with their type and operators. Values take the form of the field's\ntype: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an\nRFC 3339 timestamp. `eq`, `ne`, `in` and `notIn` compare text exactly,\nand `contains`, `startsWith` and `endsWith` ignore case in ASCII letters. A malformed filter, an unknown field,\nan operator the field does not allow, or a bad value is a `validation` problem on field `filter`.\n",
         "required": false,
         "style": "form",
         "explode": true,

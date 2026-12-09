@@ -414,19 +414,20 @@ var _ = Describe("GET /tracks filters", func() {
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, model.Artist{ID: "ann", Name: "Ann"}, model.Artist{ID: "bob", Name: "Bob"})
 		criteria.AddNumericTags([]string{"apiv1rank"})
+		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, model.NewTag("genre", "Rock"), model.NewTag("genre", "Jazz"))).To(Succeed())
 		ann := model.Participants{model.RoleArtist: {{ID: "ann", Name: "Ann"}}}
 		day := func(d int) time.Time { return time.Date(2020, 1, d, 0, 0, 0, 0, time.UTC) }
 		// Title order: f1, f4, f2, f3. f4 is in library 2.
 		persistencetest.PutMediaFiles(ctx, realDS,
-			model.MediaFile{ID: "f1", Title: "Alpha", OrderTitle: "alpha", Year: 1990, CreatedAt: day(1), Participants: ann,
+			model.MediaFile{ID: "f1", Title: "Alpha", OrderTitle: "alpha", Year: 1990, CreatedAt: day(1), AlbumID: "al1", Participants: ann,
 				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock"}, "apiv1rank": {"1"}}},
-			model.MediaFile{ID: "f2", Title: "Beta", OrderTitle: "beta", Year: 2000, CreatedAt: day(5), Compilation: true,
-				Participants: model.Participants{model.RoleArtist: {{ID: "bob", Name: "Bob"}}},
+			model.MediaFile{ID: "f2", Title: "Beta", OrderTitle: "beta", Year: 2000, CreatedAt: day(5), Compilation: true, AlbumID: "al2",
+				Participants: model.Participants{model.RoleArtist: {{ID: "bob", Name: "Bob"}}, model.RoleAlbumArtist: {{ID: "ann", Name: "Ann"}}},
 				Tags:         model.Tags{"mood": {"happy"}, "genre": {"Jazz"}, "apiv1rank": {"3"}}},
-			model.MediaFile{ID: "f3", Title: "Gamma", OrderTitle: "gamma", Year: 2010, CreatedAt: day(9), Participants: ann,
+			model.MediaFile{ID: "f3", Title: "Gamma", OrderTitle: "gamma", Year: 2010, CreatedAt: day(9), AlbumID: "al1", Participants: ann,
 				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock", "Jazz"}, "apiv1rank": {"5"}}},
 			model.MediaFile{ID: "f4", Title: "Alphabet", OrderTitle: "alphabet", Year: 2000, CreatedAt: day(5), LibraryID: 2,
-				Tags: model.Tags{"mood": {"calm"}}},
+				Tags: model.Tags{"mood": {"calm"}, "apiv1rank": {"1", "5"}}},
 		)
 	})
 
@@ -450,16 +451,25 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("number lte", "year:lte:2000", "f1", "f4", "f2"),
 		Entry("number in", "year:in:1990,2010", "f1", "f3"),
 		Entry("number notIn", "year:notIn:1990,2010", "f4", "f2"),
+		Entry("number between, both ends included", "year:between:1990,2000", "f1", "f4", "f2"),
 		Entry("date before", "addedAt:before:2020-01-07", "f1", "f4", "f2"),
 		Entry("date after, as a timestamp", "addedAt:after:2020-01-07T12:00:00Z", "f3"),
+		Entry("date between", "addedAt:between:2020-01-02,2020-01-10", "f4", "f2", "f3"),
 		Entry("boolean eq", "compilation:true", "f2"),
 		Entry("boolean eq false", "compilation:eq:false", "f1", "f4", "f3"),
 		Entry("tag", "tags.mood:calm", "f1", "f4", "f3"),
 		Entry("tag ne: no value matches", "tags.mood:ne:calm", "f2"),
-		Entry("numeric tag gte", "tags.apiv1rank:gte:3", "f2", "f3"),
+		Entry("numeric tag gte", "tags.apiv1rank:gte:3", "f4", "f2", "f3"),
+		Entry("numeric tag between needs one value within both ends", "tags.apiv1rank:between:2,4", "f2"),
 		Entry("genre in", "genres.name:in:Jazz", "f2", "f3"),
 		Entry("artist name", "artists.name:Ann", "f1", "f3"),
 		Entry("artist name contains", "artists.name:contains:o", "f2"),
+		Entry("release id", "release.id:al1", "f1", "f3"),
+		Entry("artist id", "artists.id:ann", "f1", "f3"),
+		Entry("artist id notIn, keeping tracks with no artist", "artists.id:notIn:ann", "f4", "f2"),
+		Entry("release artist id", "releaseArtists.id:ann", "f2"),
+		Entry("genre id", "genres.id:"+model.NewTag("genre", "Jazz").ID, "f2", "f3"),
+		Entry("genre id ne", "genres.id:ne:"+model.NewTag("genre", "Jazz").ID, "f1", "f4"),
 		Entry("library", "library.id:2", "f4"),
 	)
 
@@ -496,7 +506,10 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("sortable but not filterable", "displayArtist:Ann", "unknown field"),
 		Entry("column under tags", "tags.comment:x", "unknown field"),
 		Entry("model name", "album:x", "unknown field"),
-		Entry("unknown operator", "year:between:1990:2000", `unknown operator "between"`),
+		Entry("unknown operator", "year:within:1990", `unknown operator "within"`),
+		Entry("between without two values", "year:between:1990", "two values"),
+		Entry("between on text", "title:between:a,b", "title does not allow between"),
+		Entry("between on an id", "release.id:between:a,b", "release.id does not allow between"),
 		Entry("operator the type does not allow", "title:gt:a", "title does not allow gt"),
 		Entry("eq on a date", "addedAt:2020-01-01", "addedAt does not allow eq"),
 		Entry("operator the field's mark leaves out", "library.id:contains:1", "library.id does not allow contains"),
