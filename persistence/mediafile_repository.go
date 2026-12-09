@@ -231,7 +231,7 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.MediaFiles, error) {
 	usr := loggedUser(ctx)
 	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
-	sq, err := r.whereCriteria(ctx, r.selectMediaFile(ctx), cSQL)
+	sq, err := whereCriteria(r.selectMediaFile(ctx), cSQL)
 	if err != nil {
 		return nil, err
 	}
@@ -250,21 +250,27 @@ func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.C
 func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
 	usr := loggedUser(ctx)
 	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
-	sq, err := r.whereCriteria(ctx, cSQL.applyExpressionJoins(Select("count(*) as count").From(r.tableName), usr.ID), cSQL)
+	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL)
 	if err != nil {
 		return 0, err
 	}
-	return r.queryValue[int64](ctx, sq)
+	// SQLite keeps an unused annotation join in an aggregate, probing it for every row.
+	if filtersNeedAnnotation(sq) {
+		sq = cSQL.applyExpressionJoins(sq, usr.ID)
+	} else {
+		sq = applyRelatedJoins(sq, cSQL.expressionJoins(), usr.ID)
+	}
+	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
 }
 
-// whereCriteria adds the rules every criteria list shares: the criteria, the user's libraries, and no missing files.
-func (r *mediaFileRepository) whereCriteria(ctx context.Context, sq SelectBuilder, cSQL smartPlaylistCriteria) (SelectBuilder, error) {
+// whereCriteria adds the criteria, and leaves out missing files.
+func whereCriteria(sq SelectBuilder, cSQL smartPlaylistCriteria) (SelectBuilder, error) {
 	cond, err := cSQL.where()
 	if err != nil {
 		return sq, err
 	}
 	// The unary + stops SQLite from picking the (missing, library_id, ...) index, which can't return the sort order.
-	return r.applyLibraryFilter(ctx, sq.Where(And{Eq{"+media_file.missing": false}, cond})), nil
+	return sq.Where(And{Eq{"+media_file.missing": false}, cond}), nil
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {

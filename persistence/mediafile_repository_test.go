@@ -263,6 +263,13 @@ var _ = Describe("MediaRepository", func() {
 			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(29)))
 		})
 
+		It("counts by an annotation field", func() {
+			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": allIDs}, criteria.Gt{"playcount": 0}}}
+			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(0)))
+			Expect(mr.IncPlayCount(ctx, "s1", time.Now())).To(Succeed())
+			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(1)))
+		})
+
 		It("counts every match, ignoring the limit and offset", func() {
 			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": allIDs}, criteria.StartsWith{"title": "T0"}}, Offset: 5, Limit: 2}
 			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(8)))
