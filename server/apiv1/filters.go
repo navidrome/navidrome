@@ -122,8 +122,8 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 // placeholders leaves out the scanner placeholders toTrack hides, by the property that hides them.
 var placeholders = map[string]criteria.Expression{
 	"release":        criteria.IsNot{"album": consts.UnknownAlbum},
-	"artists":        criteria.IsNot{"artist": consts.UnknownArtist},
-	"releaseArtists": criteria.IsNot{"albumartist": consts.UnknownArtist},
+	"artists":        criteria.IsNot{"artist_id": consts.UnknownArtistID},
+	"releaseArtists": criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
 }
 
 var zeroValues = map[FieldType]any{FieldTypeNumber: 0, FieldTypeString: ""}
