@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/navidrome/navidrome/utils/cache"
 	"github.com/navidrome/navidrome/utils/httpclient"
 	"github.com/navidrome/navidrome/utils/slice"
+	"github.com/navidrome/navidrome/utils/str"
 )
 
 const deezerAgentName = "deezer"
@@ -24,6 +27,9 @@ const deezerApiPictureBigSize = 500
 const deezerApiPictureMediumSize = 250
 const deezerApiPictureSmallSize = 56
 const deezerArtistSearchLimit = 50
+const deezerAlbumSearchLimit = 25
+
+var _ agents.AlbumImageRetriever = (*deezerAgent)(nil)
 
 type deezerAgent struct {
 	dataStore model.DataStore
@@ -38,7 +44,9 @@ func deezerConstructor(dataStore model.DataStore) agents.Interface {
 	}
 	httpClient := httpclient.New(consts.DefaultHttpClientTimeOut)
 	cachedHttpClient := cache.NewHTTPClient(httpClient, consts.DefaultHttpClientTimeOut)
-	agent.client = newClient(cachedHttpClient)
+	probeClient := httpclient.New(consts.DefaultHttpClientTimeOut)
+	probeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	agent.client = newClient(cachedHttpClient, probeClient)
 	return agent
 }
 
@@ -48,45 +56,83 @@ func (s *deezerAgent) AgentName() string {
 
 func (s *deezerAgent) GetArtistImages(ctx context.Context, _, name, _ string) ([]agents.ExternalImage, error) {
 	artist, err := s.searchArtist(ctx, name)
+	var images []agents.ExternalImage
+	if err == nil {
+		images, err = s.realImages(ctx, artist.PictureXl, artist.PictureBig, artist.PictureMedium, artist.PictureSmall)
+	}
 	if err != nil {
 		if errors.Is(err, agents.ErrNotFound) {
-			log.Warn(ctx, "Artist not found in deezer", "artist", name)
+			log.Warn(ctx, "Artist image not found in deezer", "artist", name)
 		} else {
 			log.Error(ctx, "Error calling deezer", "artist", name, err)
 		}
 		return nil, err
 	}
+	return images, nil
+}
 
-	var res []agents.ExternalImage
-	possibleImages := []struct {
-		URL  string
-		Size int
-	}{
-		{artist.PictureXl, deezerApiPictureXlSize},
-		{artist.PictureBig, deezerApiPictureBigSize},
-		{artist.PictureMedium, deezerApiPictureMediumSize},
-		{artist.PictureSmall, deezerApiPictureSmallSize},
+func (s *deezerAgent) GetAlbumImages(ctx context.Context, name, artist, _ string) ([]agents.ExternalImage, error) {
+	album, err := s.searchAlbum(ctx, name, artist)
+	var images []agents.ExternalImage
+	if err == nil {
+		images, err = s.realImages(ctx, album.CoverXl, album.CoverBig, album.CoverMedium, album.CoverSmall)
 	}
-	for _, imgData := range possibleImages {
-		if imgData.URL != "" && !isPlaceholderPicture(imgData.URL) {
-			res = append(res, agents.ExternalImage{
-				URL:  imgData.URL,
-				Size: imgData.Size,
-			})
+	if err != nil {
+		if errors.Is(err, agents.ErrNotFound) {
+			log.Warn(ctx, "Album image not found in deezer", "album", name, "artist", artist)
+		} else {
+			log.Error(ctx, "Error calling deezer", "album", name, "artist", artist, err)
+		}
+		return nil, err
+	}
+	return images, nil
+}
+
+// searchAlbum takes only an exact title match: Deezer ranks editions like "OK Computer OKNOTOK 1997 2017" alongside the original.
+// Both sides are cleared because the artwork pipeline sends names with typographic punctuation replaced.
+func (s *deezerAgent) searchAlbum(ctx context.Context, name, artist string) (*Album, error) {
+	albums, err := s.client.searchAlbums(ctx, artist, name, deezerAlbumSearchLimit)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(albums, func(a Album) bool {
+		return strings.EqualFold(str.Clear(a.Title), str.Clear(name)) && strings.EqualFold(str.Clear(a.Artist.Name), str.Clear(artist))
+	})
+	if i < 0 {
+		log.Trace(ctx, "No album matched the searched title and artist", "album", name, "artist", artist, "found", len(albums))
+		return nil, agents.ErrNotFound
+	}
+	return &albums[i], nil
+}
+
+// emptyImageID matches Deezer's URL for a missing image id; the CDN does not always redirect it.
+var emptyImageID = regexp.MustCompile(`/images/[^/]+//`)
+
+// realImages returns ErrNotFound when Deezer has no picture: its URLs then point at a generic placeholder.
+func (s *deezerAgent) realImages(ctx context.Context, xl, big, medium, small string) ([]agents.ExternalImage, error) {
+	var res []agents.ExternalImage
+	for _, img := range []agents.ExternalImage{
+		{URL: xl, Size: deezerApiPictureXlSize},
+		{URL: big, Size: deezerApiPictureBigSize},
+		{URL: medium, Size: deezerApiPictureMediumSize},
+		{URL: small, Size: deezerApiPictureSmallSize},
+	} {
+		if img.URL != "" {
+			res = append(res, img)
 		}
 	}
-	if len(res) == 0 {
+	if len(res) == 0 || emptyImageID.MatchString(res[0].URL) {
+		return nil, agents.ErrNotFound
+	}
+	// Every size shares one image id, so probing the largest answers for all of them.
+	placeholder, err := s.client.isPlaceholderImage(ctx, res[0].URL)
+	if err != nil {
+		return nil, err
+	}
+	if placeholder {
 		return nil, agents.ErrNotFound
 	}
 	return res, nil
-}
-
-// deezerEmptyPicturePath is Deezer's empty-image-id path shape for artists with no picture
-// (…/images/artist//1000x1000-…), which serves a generic silhouette on any CDN host.
-const deezerEmptyPicturePath = "/images/artist//"
-
-func isPlaceholderPicture(url string) bool {
-	return strings.Contains(url, deezerEmptyPicturePath)
 }
 
 func (s *deezerAgent) searchArtist(ctx context.Context, name string) (*Artist, error) {
