@@ -95,6 +95,10 @@ properties:
     type: boolean
     x-filterable: true
     description: Whether the track is part of a compilation.
+  missing:
+    type: boolean
+    x-filterable: true
+    description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
   explicitStatus:
     type: string
     nullable: true

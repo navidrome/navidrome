@@ -504,6 +504,9 @@ type Track struct {
 	// Library The library holding the track.
 	Library *TrackLibrary `json:"library,omitempty"`
 
+	// Missing Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`.
+	Missing *bool `json:"missing,omitempty"`
+
 	// MusicBrainz MusicBrainz identifiers.
 	MusicBrainz *TrackMusicBrainz `json:"musicBrainz,omitempty"`
 

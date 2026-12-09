@@ -286,6 +286,7 @@ var trackCriteriaFields = map[string]string{
 	"year":                       "year",
 	"duration":                   "duration",
 	"compilation":                "compilation",
+	"missing":                    "missing",
 	"audio.codec":                "codec",
 	"audio.bitRate":              "bitrate",
 	"audio.sampleRate":           "samplerate",

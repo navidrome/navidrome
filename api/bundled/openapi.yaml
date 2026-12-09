@@ -81,7 +81,7 @@ paths:
       x-stability-level: alpha
       tags: [tracks]
       summary: List tracks
-      description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are not listed."
+      description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them."
       security: [{bearerAuth: []}]
       parameters:
         - $ref: '#/components/parameters/offset'
@@ -254,7 +254,7 @@ paths:
       x-stability-level: alpha
       tags: [tracks]
       summary: Get a track
-      description: "One track, with the extras named in `include`. A track in a library the caller cannot access, or whose file is missing, answers 404."
+      description: "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it."
       security: [{bearerAuth: []}]
       parameters:
         - name: id
@@ -889,6 +889,10 @@ components:
           type: boolean
           x-filterable: true
           description: Whether the track is part of a compilation.
+        missing:
+          type: boolean
+          x-filterable: true
+          description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
         explicitStatus:
           type: string
           nullable: true

@@ -885,6 +885,19 @@ func (c smartPlaylistCriteria) expressionJoins() smartPlaylistJoinType {
 	return joins
 }
 
+// names reports whether any expression of the criteria reads the field.
+func (c smartPlaylistCriteria) names(field string) bool {
+	var named bool
+	_ = criteria.Walk(c.Expression, func(expr criteria.Expression) error {
+		for name := range criteria.Fields(expr) {
+			info, ok := criteria.LookupField(name)
+			named = named || ok && info.Name() == field
+		}
+		return nil
+	})
+	return named
+}
+
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
 	for _, name := range c.SortFieldNames() {

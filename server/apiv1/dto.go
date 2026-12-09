@@ -105,6 +105,9 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 	if inc.has("compilation") {
 		t.Compilation = new(mf.Compilation)
 	}
+	if inc.has("missing") {
+		t.Missing = new(mf.Missing)
+	}
 	if inc.has("explicitStatus") {
 		t.ExplicitStatus = new(toExplicitStatus(mf.ExplicitStatus))
 	}

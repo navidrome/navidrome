@@ -24,9 +24,6 @@ func (rt *Router) GetTrack(ctx context.Context, req GetTrackRequestObject) (GetT
 	if err != nil {
 		return nil, err
 	}
-	if mf.Missing {
-		return nil, model.ErrNotFound
-	}
 	mbids, err := rt.mbzArtistIDs(ctx, model.MediaFiles{*mf}, inc)
 	if err != nil {
 		return nil, err

@@ -78,7 +78,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(b).To(HaveKeyWithValue("title", "Song One"))
 		Expect(b).To(HaveKeyWithValue("release", BeNil()))
 		Expect(b).To(HaveKeyWithValue("artists", []any{map[string]any{"id": "ar1", "name": "Artist One"}}))
-		for _, extra := range []string{"tags", "participants", "file", "audio", "library", "genres", "discSubtitle", "displayReleaseArtist", "explicitStatus"} {
+		for _, extra := range []string{"tags", "participants", "file", "audio", "library", "genres", "discSubtitle", "displayReleaseArtist", "explicitStatus", "missing"} {
 			Expect(b).ToNot(HaveKey(extra))
 		}
 	})
@@ -175,9 +175,13 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Entry("empty tag", "tags."),
 	)
 
-	It("answers 404 for a missing file", func() {
-		w := api.call(http.MethodGet, "/api/v1/tracks/t2", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
+	It("returns a missing file, which include=missing flags", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks/t2?include=missing", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		Expect(trackItem(w)).To(HaveKeyWithValue("missing", true))
+
+		w = api.call(http.MethodGet, "/api/v1/tracks/t1?include=missing", grant, nil)
+		Expect(trackItem(w)).To(HaveKeyWithValue("missing", false))
 	})
 
 	It("answers 404 for a track in a library the user cannot access", func() {
@@ -379,6 +383,13 @@ var _ = Describe("GET /tracks", func() {
 		Expect(trackIDs(user.Items)).To(Equal([]string{"t01"}))
 		Expect(user.Total).To(Equal(1))
 		Expect(list("limit=100").Total).To(Equal(25))
+	})
+
+	It("lists missing files when a filter names missing", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "gone", Title: "Gone", Missing: true})
+		Expect(trackIDs(list("filter=missing:true").Items)).To(Equal([]string{"gone"}))
+		Expect(list("filter=missing:false&limit=100").Total).To(Equal(25))
+		Expect(list("filter=missing:true&filter=missing:false&limit=100").Total).To(Equal(26))
 	})
 
 	It("adds requested extras to every item", func() {

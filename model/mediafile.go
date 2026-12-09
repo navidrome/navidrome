@@ -581,7 +581,7 @@ type MediaFileRepository interface {
 	// filters as GetAll. Sort/Order are ignored.
 	GetRandom(ctx context.Context, options ...QueryOptions) (MediaFiles, error)
 	GetAllByTags(ctx context.Context, tag TagName, values []string, options ...QueryOptions) (MediaFiles, error)
-	// GetAllByCriteria returns the tracks matching c, sorted and paged by it. Missing files are left out.
+	// GetAllByCriteria returns the tracks matching c, sorted and paged by it. Missing files are left out unless c names the missing field.
 	GetAllByCriteria(ctx context.Context, c criteria.Criteria) (MediaFiles, error)
 	// CountByCriteria counts the tracks GetAllByCriteria would return without c's limit and offset.
 	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
