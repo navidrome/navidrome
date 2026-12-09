@@ -2,12 +2,9 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
@@ -29,18 +26,6 @@ var _ = Describe("ArtworkService", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "artwork-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-artwork plugin
-		srcPath := filepath.Join(testdataDir, "test-artwork"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-artwork"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
@@ -49,12 +34,7 @@ var _ = Describe("ArtworkService", Ordered, func() {
 			c.Plugins.AutoReload = false
 		})
 
-		dataStore := newTestDataStore(model.Plugin{
-			ID:      "test-artwork",
-			Path:    destPath,
-			SHA256:  hashHex,
-			Enabled: true,
-		})
+		dataStore := newTestDataStore(installTestPlugins(tmpDir, "test-artwork"+PackageExtension)...)
 		// Initialize auth (required for token generation)
 		auth.Init(GinkgoT().Context(), dataStore)
 
@@ -70,17 +50,6 @@ var _ = Describe("ArtworkService", Ordered, func() {
 		DeferCleanup(func(ctx SpecContext) {
 			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
-		})
-	})
-
-	Describe("Plugin Loading", func() {
-		It("should load plugin with artwork permission", func() {
-			manager.mu.RLock()
-			p, ok := manager.plugins["test-artwork"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-			Expect(p.manifest.Permissions).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Artwork).ToNot(BeNil())
 		})
 	})
 
@@ -127,47 +96,22 @@ var _ = Describe("ArtworkService", Ordered, func() {
 			return output.URL, nil
 		}
 
-		It("should generate artist artwork URL", func() {
-			url, err := callTestArtwork(GinkgoT().Context(), "artist", "ar-123", 0)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(url).To(ContainSubstring("/img/"))
-			Expect(url).ToNot(ContainSubstring("size="))
+		DescribeTable("should generate an artwork URL for each type",
+			func(artworkType, id string, kind model.Kind) {
+				url, err := callTestArtwork(GinkgoT().Context(), artworkType, id, 0)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(url).To(ContainSubstring("/img/"))
+				Expect(url).ToNot(ContainSubstring("size="))
 
-			// Decode JWT and verify artwork ID
-			artID := decodeArtworkURL(url)
-			Expect(artID.Kind).To(Equal(model.KindArtistArtwork))
-			Expect(artID.ID).To(Equal("ar-123"))
-		})
-
-		It("should generate album artwork URL", func() {
-			url, err := callTestArtwork(GinkgoT().Context(), "album", "al-456", 0)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(url).To(ContainSubstring("/img/"))
-
-			artID := decodeArtworkURL(url)
-			Expect(artID.Kind).To(Equal(model.KindAlbumArtwork))
-			Expect(artID.ID).To(Equal("al-456"))
-		})
-
-		It("should generate track artwork URL", func() {
-			url, err := callTestArtwork(GinkgoT().Context(), "track", "mf-789", 0)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(url).To(ContainSubstring("/img/"))
-
-			artID := decodeArtworkURL(url)
-			Expect(artID.Kind).To(Equal(model.KindMediaFileArtwork))
-			Expect(artID.ID).To(Equal("mf-789"))
-		})
-
-		It("should generate playlist artwork URL", func() {
-			url, err := callTestArtwork(GinkgoT().Context(), "playlist", "pl-abc", 0)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(url).To(ContainSubstring("/img/"))
-
-			artID := decodeArtworkURL(url)
-			Expect(artID.Kind).To(Equal(model.KindPlaylistArtwork))
-			Expect(artID.ID).To(Equal("pl-abc"))
-		})
+				artID := decodeArtworkURL(url)
+				Expect(artID.Kind).To(Equal(kind))
+				Expect(artID.ID).To(Equal(id))
+			},
+			Entry("artist", "artist", "ar-123", model.KindArtistArtwork),
+			Entry("album", "album", "al-456", model.KindAlbumArtwork),
+			Entry("track", "track", "mf-789", model.KindMediaFileArtwork),
+			Entry("playlist", "playlist", "pl-abc", model.KindPlaylistArtwork),
+		)
 
 		It("should include size parameter when specified", func() {
 			url, err := callTestArtwork(GinkgoT().Context(), "album", "al-456", 300)

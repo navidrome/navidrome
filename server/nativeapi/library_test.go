@@ -378,8 +378,9 @@ var _ = Describe("Library API", func() {
 				})
 
 				It("requires at least one library for regular users", func() {
+					Expect(ds.User().SetUserLibraries(ctx, regularUser.ID, []int{1})).To(Succeed())
 					request := map[string][]int{
-						"libraryIds": {}, // Empty libraries
+						"libraryIds": {},
 					}
 					body, _ := json.Marshal(request)
 					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", regularUser.ID), bytes.NewBuffer(body), adminToken)
@@ -389,6 +390,9 @@ var _ = Describe("Library API", func() {
 
 					Expect(w.Code).To(Equal(http.StatusBadRequest))
 					Expect(w.Body.String()).To(ContainSubstring("at least one library must be assigned"))
+					stored, err := ds.User().GetUserLibraries(ctx, regularUser.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(stored).To(HaveLen(1))
 				})
 
 				It("prevents manual assignment to admin users", func() {

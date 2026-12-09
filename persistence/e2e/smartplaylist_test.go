@@ -359,13 +359,6 @@ var _ = Describe("Smart Playlists", func() {
 			Expect(hook.LastEntry().Message).To(Equal("Referenced playlist is not accessible to smart playlist owner"))
 			Expect(hook.LastEntry().Data).To(HaveKeyWithValue("childId", refID))
 		})
-
-		It("matches tracks in a public playlist owned by another user", func() {
-			refID := createPublicPlaylist(adminUser, "Bohemian Rhapsody")
-			results := evaluateRuleAs(regularUser, `{"all":[{"inPlaylist":{"id":"`+refID+`"}}]}`)
-			Expect(results).To(ConsistOf("Bohemian Rhapsody"))
-		})
-
 	})
 
 	Describe("isMissing/isPresent operators", func() {

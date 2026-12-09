@@ -31,14 +31,11 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 			Expect(resp.Bookmarks.Bookmark).To(BeEmpty())
 		})
 
-		It("createBookmark creates a bookmark with position", func() {
+		It("createBookmark stores a bookmark that getBookmarks returns", func() {
 			resp := doReq("createBookmark", "id", trackID, "position", "12345", "comment", "test bookmark")
-
 			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
 
-		It("getBookmarks shows the created bookmark", func() {
-			resp := doReq("getBookmarks")
+			resp = doReq("getBookmarks")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.Bookmarks).ToNot(BeNil())
@@ -99,19 +96,16 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 			Expect(resp.PlayQueueByIndex.ChangedBy).To(BeEmpty())
 		})
 
-		It("savePlayQueue stores current play queue", func() {
+		It("savePlayQueue stores a queue that getPlayQueue returns", func() {
 			resp := doReq("savePlayQueue",
 				"id", trackIDs[0],
 				"id", trackIDs[1],
 				"current", trackIDs[1],
 				"position", "5000",
 			)
-
 			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
 
-		It("getPlayQueue returns saved queue with tracks", func() {
-			resp := doReq("getPlayQueue")
+			resp = doReq("getPlayQueue")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.PlayQueue).ToNot(BeNil())

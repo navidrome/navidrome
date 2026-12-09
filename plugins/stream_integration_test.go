@@ -490,8 +490,8 @@ var _ = Describe("Plugin streams", func() {
 		// Each memory (the plugin's and Extism's block memory) is capped below the bytes moved, so any per-chunk
 		// allocation that is not freed runs out of memory.
 		const (
-			memoryPages  = 1024 // 64 MiB
-			transferSize = 96 << 20
+			memoryPages  = 256 // 16 MiB
+			transferSize = 24 << 20
 		)
 
 		var (

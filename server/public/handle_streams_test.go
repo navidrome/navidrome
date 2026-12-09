@@ -232,6 +232,7 @@ var _ = Describe("handleStream", func() {
 		token, _ := auth.CreateExpiringPublicToken(time.Now().Add(-time.Hour), claims)
 		w := makeRequest(token)
 		Expect(w.Code).To(Equal(http.StatusBadRequest))
+		Expect(streamer.called).To(BeFalse())
 	})
 
 	It("returns 404 when share has been deleted", func() {

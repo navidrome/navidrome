@@ -6,56 +6,21 @@ import (
 )
 
 var _ = Describe("ClientInfo", func() {
-	Describe("CapBitrate", func() {
-		It("is a no-op when maxKbps is zero", func() {
-			ci := &ClientInfo{MaxAudioBitrate: 320, MaxTranscodingAudioBitrate: 320}
-			Expect(ci.CapBitrate(0)).To(BeFalse())
-			Expect(ci.MaxAudioBitrate).To(Equal(320))
-			Expect(ci.MaxTranscodingAudioBitrate).To(Equal(320))
-		})
-
-		It("is a no-op when maxKbps is negative", func() {
-			ci := &ClientInfo{MaxAudioBitrate: 320, MaxTranscodingAudioBitrate: 320}
-			Expect(ci.CapBitrate(-1)).To(BeFalse())
-			Expect(ci.MaxAudioBitrate).To(Equal(320))
-			Expect(ci.MaxTranscodingAudioBitrate).To(Equal(320))
-		})
-
-		It("sets both limits when both are zero (unlimited)", func() {
-			ci := &ClientInfo{}
-			Expect(ci.CapBitrate(256)).To(BeTrue())
-			Expect(ci.MaxAudioBitrate).To(Equal(256))
-			Expect(ci.MaxTranscodingAudioBitrate).To(Equal(256))
-		})
-
-		It("lowers limits higher than maxKbps", func() {
-			ci := &ClientInfo{MaxAudioBitrate: 320, MaxTranscodingAudioBitrate: 500}
-			Expect(ci.CapBitrate(192)).To(BeTrue())
-			Expect(ci.MaxAudioBitrate).To(Equal(192))
-			Expect(ci.MaxTranscodingAudioBitrate).To(Equal(192))
-		})
-
-		It("does not raise limits lower than maxKbps", func() {
-			ci := &ClientInfo{MaxAudioBitrate: 128, MaxTranscodingAudioBitrate: 96}
-			Expect(ci.CapBitrate(320)).To(BeFalse())
-			Expect(ci.MaxAudioBitrate).To(Equal(128))
-			Expect(ci.MaxTranscodingAudioBitrate).To(Equal(96))
-		})
-
-		It("reports changed when only one limit is lowered", func() {
-			ci := &ClientInfo{MaxAudioBitrate: 320, MaxTranscodingAudioBitrate: 128}
-			Expect(ci.CapBitrate(192)).To(BeTrue())
-			Expect(ci.MaxAudioBitrate).To(Equal(192))
-			Expect(ci.MaxTranscodingAudioBitrate).To(Equal(128))
-		})
-
-		It("caps only the zero (unlimited) limit", func() {
-			ci := &ClientInfo{MaxAudioBitrate: 128, MaxTranscodingAudioBitrate: 0}
-			Expect(ci.CapBitrate(192)).To(BeTrue())
-			Expect(ci.MaxAudioBitrate).To(Equal(128))
-			Expect(ci.MaxTranscodingAudioBitrate).To(Equal(192))
-		})
-	})
+	DescribeTable("CapBitrate",
+		func(maxAudio, maxTranscoding, maxKbps int, changed bool, expectedAudio, expectedTranscoding int) {
+			ci := &ClientInfo{MaxAudioBitrate: maxAudio, MaxTranscodingAudioBitrate: maxTranscoding}
+			Expect(ci.CapBitrate(maxKbps)).To(Equal(changed))
+			Expect(ci.MaxAudioBitrate).To(Equal(expectedAudio))
+			Expect(ci.MaxTranscodingAudioBitrate).To(Equal(expectedTranscoding))
+		},
+		Entry("is a no-op when maxKbps is zero", 320, 320, 0, false, 320, 320),
+		Entry("is a no-op when maxKbps is negative", 320, 320, -1, false, 320, 320),
+		Entry("sets both limits when both are zero (unlimited)", 0, 0, 256, true, 256, 256),
+		Entry("lowers limits higher than maxKbps", 320, 500, 192, true, 192, 192),
+		Entry("does not raise limits lower than maxKbps", 128, 96, 320, false, 128, 96),
+		Entry("reports changed when only one limit is lowered", 320, 128, 192, true, 192, 128),
+		Entry("caps only the zero (unlimited) limit", 128, 0, 192, true, 128, 192),
+	)
 
 	Describe("ForceFormat", func() {
 		It("restricts direct play to the forced format when supported", func() {
@@ -76,21 +41,6 @@ var _ = Describe("ClientInfo", func() {
 			}))
 		})
 
-		It("keeps direct play for a source already in the forced format", func() {
-			ci := &ClientInfo{
-				DirectPlayProfiles: []DirectPlayProfile{{Containers: []string{"flac"}, AudioCodecs: []string{"flac"}}},
-				TranscodingProfiles: []Profile{
-					{Container: "flac", AudioCodec: "flac", Protocol: ProtocolHTTP},
-					{Container: "mp3", AudioCodec: "mp3", Protocol: ProtocolHTTP},
-				},
-			}
-			ok := ci.ForceFormat("flac")
-			Expect(ok).To(BeTrue())
-			Expect(ci.DirectPlayProfiles).To(ConsistOf(DirectPlayProfile{
-				Containers: []string{"flac"}, AudioCodecs: []string{"flac"}, Protocols: []string{ProtocolHTTP},
-			}))
-		})
-
 		It("carries the channel limit of the forced profile into direct play", func() {
 			ci := &ClientInfo{
 				TranscodingProfiles: []Profile{
@@ -100,19 +50,6 @@ var _ = Describe("ClientInfo", func() {
 			Expect(ci.ForceFormat("flac")).To(BeTrue())
 			Expect(ci.DirectPlayProfiles).To(HaveLen(1))
 			Expect(ci.DirectPlayProfiles[0].MaxAudioChannels).To(Equal(2))
-		})
-
-		It("matches a container-only forced format (mp3)", func() {
-			ci := &ClientInfo{
-				TranscodingProfiles: []Profile{
-					{Container: "ogg", AudioCodec: "opus", Protocol: ProtocolHTTP},
-					{Container: "mp3", AudioCodec: "mp3", Protocol: ProtocolHTTP},
-				},
-			}
-			ok := ci.ForceFormat("mp3")
-			Expect(ok).To(BeTrue())
-			Expect(ci.TranscodingProfiles).To(HaveLen(1))
-			Expect(ci.TranscodingProfiles[0].Container).To(Equal("mp3"))
 		})
 
 		It("matches the forced format against codec aliases (oga/opus)", func() {

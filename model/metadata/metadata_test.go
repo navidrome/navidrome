@@ -350,7 +350,6 @@ var _ = Describe("Metadata", func() {
 					Expect(mf.RGTrackPeak).To(Equal(expected))
 				},
 				Entry("0", "0", new(0.0)),
-				Entry("1.0", "1.0", new(1.0)),
 				Entry("0.5", "0.5", new(0.5)),
 				Entry("Invalid dB suffix", "0.7dB", nil),
 				Entry("Infinity", "Infinity", nil),

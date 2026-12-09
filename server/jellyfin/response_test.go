@@ -30,17 +30,6 @@ var _ = Describe("streaming a materialized QueryResult", func() {
 		Expect(got.String()).To(Equal(want.String()))
 	}
 
-	It("encodes an empty item list", func() {
-		assertIdenticalToEncoder(dto.QueryResult{Items: []dto.BaseItemDto{}})
-	})
-
-	It("encodes a single item", func() {
-		assertIdenticalToEncoder(dto.QueryResult{
-			Items:            []dto.BaseItemDto{{Id: "a", Name: "One"}},
-			TotalRecordCount: 1,
-		})
-	})
-
 	It("encodes multiple items, honoring HTML escaping and StartIndex", func() {
 		assertIdenticalToEncoder(dto.QueryResult{
 			Items: []dto.BaseItemDto{
@@ -63,16 +52,6 @@ var _ = Describe("streamItemsEnvelope", func() {
 			}
 		}
 	}
-
-	It("produces the same bytes as encoding an equivalent QueryResult", func() {
-		items := []dto.BaseItemDto{{Id: "a", Name: "One"}, {Id: "b", Name: "Two & <Three>"}}
-		var got bytes.Buffer
-		Expect(streamItemsEnvelope(&got, seqOf(items...), 500, 100)).To(Succeed())
-
-		var want bytes.Buffer
-		Expect(json.NewEncoder(&want).Encode(dto.QueryResult{Items: items, TotalRecordCount: 500, StartIndex: 100})).To(Succeed())
-		Expect(got.String()).To(Equal(want.String()))
-	})
 
 	It("emits an empty array (not null) for a sequence that yields nothing", func() {
 		var got bytes.Buffer

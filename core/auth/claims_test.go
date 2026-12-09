@@ -29,6 +29,8 @@ var _ = Describe("Claims", func() {
 			Expect(m).NotTo(HaveKey("f"))
 			Expect(m).NotTo(HaveKey("b"))
 			Expect(m).NotTo(HaveKey("sid"))
+			Expect(m).NotTo(HaveKey("aud"))
+			Expect(m).NotTo(HaveKey("ep"))
 		})
 
 		It("includes expiration and issued-at when set", func() {

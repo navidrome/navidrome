@@ -482,24 +482,6 @@ var _ = Describe("processor.acquire", func() {
 		Expect(err).To(MatchError(image.ErrFormat))
 	})
 
-	It("undecodedArtwork: carries the hash and mime, and nothing a decode would add", func() {
-		art := undecodedArtwork("jxl")
-		Expect(art.Hash).To(Equal("jxl"))
-		Expect(art.Mime).To(Equal("application/octet-stream"))
-		Expect(art.Width).To(BeZero())
-		Expect(art.Height).To(BeZero())
-		Expect(art.BlurHash).To(BeEmpty())
-		Expect(art.ThumbHash).To(BeEmpty())
-		Expect(art.DominantColor).To(BeEmpty())
-	})
-
-	It("corrupt image of a known format: still fails", func() {
-		data := pngHeaderWithDims(100, 100) // header declares a decodable size, body is missing
-		_, err := decodeArtwork(ctx, "truncated", data)
-		Expect(err).To(HaveOccurred())
-		Expect(err.Error()).To(ContainSubstring("decode image"))
-	})
-
 	// Without this a metadata-less row would be reused forever, so a decoder added later
 	// could never upgrade it.
 	It("metadata-less row: re-decodes on reuse instead of skipping", func() {

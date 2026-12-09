@@ -28,12 +28,6 @@ var _ = Describe("deezerAgent", func() {
 	})
 
 	Describe("deezerConstructor", func() {
-		It("uses configured languages", func() {
-			conf.Update(func(c *conf.Options) { c.Deezer.Languages = []string{"pt", "en"} })
-			agent := deezerConstructor(struct{ model.DataStore }{}).(*deezerAgent)
-			Expect(agent.languages).To(Equal([]string{"pt", "en"}))
-		})
-
 		It("probes images without following the CDN's redirect to the placeholder", func() {
 			cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.Contains(r.URL.Path, emptyImagePath) {

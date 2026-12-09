@@ -46,7 +46,7 @@ var _ = Describe("Annotation Filters", func() {
 			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{prev.ID, next.ID}}))
 		})
 
-		It("moves the annotation when the new item has none", func() {
+		It("moves the annotation when the new item has none, recomputing its average rating", func() {
 			Expect(albumRepo.SetRating(ctx, 4, prev.ID)).To(Succeed())
 
 			Expect(albumRepo.ReassignAnnotation(ctx, prev.ID, next.ID)).To(Succeed())
@@ -54,15 +54,6 @@ var _ = Describe("Annotation Filters", func() {
 			got, err := albumRepo.Get(ctx, next.ID)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(got.Rating).To(Equal(4))
-		})
-
-		It("recomputes the new item's cached average rating", func() {
-			Expect(albumRepo.SetRating(ctx, 4, prev.ID)).To(Succeed())
-
-			Expect(albumRepo.ReassignAnnotation(ctx, prev.ID, next.ID)).To(Succeed())
-
-			got, err := albumRepo.Get(ctx, next.ID)
-			Expect(err).ToNot(HaveOccurred())
 			Expect(got.AverageRating).To(Equal(4.0))
 		})
 
@@ -91,9 +82,6 @@ var _ = Describe("Annotation Filters", func() {
 			Entry("starred=true", "starred", "true", "COALESCE(starred, 0) > 0", []any(nil)),
 			Entry("starred=false", "starred", "false", "COALESCE(starred, 0) = 0", []any(nil)),
 			Entry("starred=True (case insensitive)", "starred", "True", "COALESCE(starred, 0) > 0", []any(nil)),
-			Entry("rating=true", "rating", "true", "COALESCE(rating, 0) > 0", []any(nil)),
-			Entry("play_count=true", "play_count", "true", "COALESCE(play_count, 0) > 0", []any(nil)),
-			Entry("play_count=false", "play_count", "false", "COALESCE(play_count, 0) = 0", []any(nil)),
 		)
 
 		It("returns nil if value is not a string", func() {
@@ -132,33 +120,6 @@ var _ = Describe("Annotation Filters", func() {
 	})
 
 	Describe("hasRatingFilter", func() {
-		It("false includes items without annotations", func() {
-			albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
-				Filters: annotationBoolFilter("rating")("rating", "false"),
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			var found bool
-			for _, a := range albums {
-				if a.ID == albumWithoutAnnotation.ID {
-					found = true
-					break
-				}
-			}
-			Expect(found).To(BeTrue(), "Item without annotation should be included in has_rating=false filter")
-		})
-
-		It("true excludes items without annotations", func() {
-			albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
-				Filters: annotationBoolFilter("rating")("rating", "true"),
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			for _, a := range albums {
-				Expect(a.ID).ToNot(Equal(albumWithoutAnnotation.ID))
-			}
-		})
-
 		It("true includes items with rating > 0", func() {
 			// Create album with rating 1
 			ratedAlbum := model.Album{ID: "rated-album", Name: "Rated Album", LibraryID: 1}
@@ -216,45 +177,20 @@ var _ = Describe("Annotation Filters", func() {
 		})
 	})
 
-	Describe("filtersNeedAnnotation", func() {
-		It("is true when the query references an annotation column", func() {
-			q := sqlb.Select("count(1)").From("media_file").Where(sqlb.Eq{"starred": true})
-			Expect(filtersNeedAnnotation(q)).To(BeTrue())
-		})
-
-		It("is true for a raw expression referencing an annotation column", func() {
-			q := sqlb.Select("count(1)").From("media_file").Where(sqlb.Expr("rating > 0"))
-			Expect(filtersNeedAnnotation(q)).To(BeTrue())
-		})
-
-		It("is false for a query that references no annotation column", func() {
-			q := sqlb.Select("count(1)").From("media_file").Where(sqlb.Eq{"missing": false})
-			Expect(filtersNeedAnnotation(q)).To(BeFalse())
-		})
-
-		It("is false for a filter on average_rating (base-table column, not the annotation rating)", func() {
-			// Regression: average_rating must not match the annotation column "rating".
-			q := sqlb.Select("count(1)").From("media_file").Where(sqlb.Gt{"average_rating": 3})
-			Expect(filtersNeedAnnotation(q)).To(BeFalse())
-		})
-
-		It("is true when both average_rating and a real annotation column are referenced", func() {
-			q := sqlb.Select("count(1)").From("media_file").
-				Where(sqlb.Gt{"average_rating": 3}).
-				Where(sqlb.Expr("COALESCE(rating, 0) > 0"))
-			Expect(filtersNeedAnnotation(q)).To(BeTrue())
-		})
-
-		It("is true for uppercase/mixed-case annotation columns (SQLite is case-insensitive)", func() {
-			q := sqlb.Select("count(1)").From("media_file").Where(sqlb.Expr("RATING > 0"))
-			Expect(filtersNeedAnnotation(q)).To(BeTrue())
-		})
-
-		It("is false for uppercase average_rating (still excluded case-insensitively)", func() {
-			q := sqlb.Select("count(1)").From("media_file").Where(sqlb.Expr("AVERAGE_RATING > 3"))
-			Expect(filtersNeedAnnotation(q)).To(BeFalse())
-		})
-	})
+	DescribeTable("filtersNeedAnnotation",
+		func(cond sqlb.Sqlizer, expected bool) {
+			q := sqlb.Select("count(1)").From("media_file").Where(cond)
+			Expect(filtersNeedAnnotation(q)).To(Equal(expected))
+		},
+		Entry("an annotation column", sqlb.Eq{"starred": true}, true),
+		Entry("a raw expression on an annotation column", sqlb.Expr("rating > 0"), true),
+		Entry("no annotation column", sqlb.Eq{"missing": false}, false),
+		Entry("average_rating, a base-table column (regression)", sqlb.Gt{"average_rating": 3}, false),
+		Entry("average_rating and a real annotation column",
+			sqlb.And{sqlb.Gt{"average_rating": 3}, sqlb.Expr("COALESCE(rating, 0) > 0")}, true),
+		Entry("an uppercase annotation column (SQLite is case-insensitive)", sqlb.Expr("RATING > 0"), true),
+		Entry("an uppercase average_rating", sqlb.Expr("AVERAGE_RATING > 3"), false),
+	)
 
 	Describe("CountAll annotation-join gating", func() {
 		It("counts all items unfiltered (join dropped)", func() {

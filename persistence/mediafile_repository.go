@@ -81,29 +81,35 @@ func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork model.ArtworkRepository) model.MediaFileRepository {
 	r := newRepository[model.MediaFile](db, "media_file", tableConfig{
 		filters: mediaFileRestFilters(),
-		sorts: map[string]SQL{
-			"title":          "order_title",
-			"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
-			"album_artist":   "order_album_artist_name, order_album_name, release_date, disc_number, track_number",
-			"album":          "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("media_file.title"),
-			"random":         "random",
-			"created_at":     "media_file.created_at",
-			"recently_added": recentlyAddedSort("media_file"),
-			"starred_at":     "starred, starred_at",
-			"rated_at":       "rating, rated_at",
-			"year":           "year",
-			"genre":          "genre",
-			"duration":       "duration",
-			"channels":       "channels",
-			"bpm":            "bpm",
-			"path":           "path",
-			"comment":        "comment",
-			"play_count":     "play_count",
-			"play_date":      "play_date",
-			"rating":         "rating",
-		},
+		sorts:   mediaFileSorts(),
 	})
 	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
+}
+
+// mediaFileSorts is shared by the track list and smart playlist sorts, and built per call since some entries
+// read the config. The keys smart playlists sort by qualify their columns, since playlist queries join album.
+func mediaFileSorts() map[string]SQL {
+	return map[string]SQL{
+		"title":          "order_title",
+		"artist":         "order_artist_name, order_album_name, media_file.release_date, media_file.disc_number, media_file.track_number",
+		"album_artist":   "order_album_artist_name, order_album_name, media_file.release_date, media_file.disc_number, media_file.track_number",
+		"album":          "order_album_name, media_file.album_id, media_file.disc_number, media_file.track_number, order_artist_name, " + naturalSort("media_file.title"),
+		"random":         "random",
+		"created_at":     "media_file.created_at",
+		"recently_added": recentlyAddedSort("media_file"),
+		"starred_at":     "starred, starred_at",
+		"rated_at":       "rating, rated_at",
+		"year":           "year",
+		"genre":          "genre",
+		"duration":       "duration",
+		"channels":       "channels",
+		"bpm":            "bpm",
+		"path":           "path",
+		"comment":        "comment",
+		"play_count":     "play_count",
+		"play_date":      "play_date",
+		"rating":         "rating",
+	}
 }
 
 var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
@@ -189,6 +195,9 @@ func (r *mediaFileRepository) selectMediaFile(ctx context.Context, options ...mo
 		LeftJoin("library on media_file.library_id = library.id")
 	sql = r.withAnnotation(ctx, sql, "media_file.id")
 	sql = r.withBookmark(ctx, sql, "media_file.id")
+	if len(options) > 0 && len(options[0].SortFields) > 0 {
+		sql = orderBySortFields(sql, options[0])
+	}
 	return r.applyLibraryFilter(ctx, sql)
 }
 
@@ -220,6 +229,18 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 	}
 	r.hydrateArtwork(ctx, mfs)
 	return mfs, nil
+}
+
+// orderBySortFields ends with rowid so every order is total: every index ends with rowid, so ties need no
+// second sort. A seeded random uses SEEDHASH, which unlike criteria's random() gives the same order on every page.
+func orderBySortFields(sq SelectBuilder, opts model.QueryOptions) SelectBuilder {
+	fields := opts.SortFields
+	if len(fields) == 1 && fields[0].Field == "random" {
+		sq = sq.OrderByClause("SEEDHASH(?, media_file.id)", opts.Seed)
+	} else if order := criteriaOrderBy(fields); order != "" {
+		sq = sq.OrderBy(order)
+	}
+	return sq.OrderBy("media_file.rowid asc")
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {

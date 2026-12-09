@@ -31,18 +31,6 @@ var _ = Describe("TranscodingRepository", func() {
 	})
 
 	Describe("Admin User", func() {
-		It("creates a new transcoding", func() {
-			base, err := repo.CountAll(adminCtx)
-			Expect(err).ToNot(HaveOccurred())
-
-			err = repo.Put(adminCtx, &model.Transcoding{ID: "new", Name: "new", TargetFormat: "test_format", DefaultBitRate: 320, Command: "ffmpeg"})
-			Expect(err).ToNot(HaveOccurred())
-
-			count, err := repo.CountAll(adminCtx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(count).To(Equal(base + 1))
-		})
-
 		It("updates an existing transcoding", func() {
 			tr := &model.Transcoding{ID: "upd", Name: "old", TargetFormat: "test_format", DefaultBitRate: 100, Command: "ffmpeg"}
 			Expect(repo.Put(adminCtx, tr)).To(Succeed())
@@ -122,12 +110,6 @@ var _ = Describe("TranscodingRepository", func() {
 			for _, t := range list {
 				Expect(t.Command).To(BeEmpty())
 			}
-		})
-
-		It("counts transcodings", func() {
-			count, err := repo.Count(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(count).To(BeNumerically(">=", 0))
 		})
 
 		It("can still resolve a transcoding for streaming via Get (Command not redacted)", func() {

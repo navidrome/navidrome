@@ -39,10 +39,6 @@ var _ = Describe("Tag", func() {
 				NewTag("artist", "The Beatles"),
 			))
 		})
-		It("should get values by name", func() {
-			Expect(tags.Values("genre")).To(ConsistOf("Rock", "Pop"))
-			Expect(tags.Values("artist")).To(ConsistOf("The Beatles"))
-		})
 		It("should get the first value by name", func() {
 			Expect(tags.First("genre")).To(Equal("Rock"))
 			Expect(tags.First("missing")).To(BeEmpty())

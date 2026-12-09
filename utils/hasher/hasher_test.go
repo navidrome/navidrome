@@ -1,6 +1,7 @@
 package hasher_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 
@@ -64,5 +65,31 @@ var _ = Describe("HashFunc", func() {
 				Expect(sum).ToNot(BeZero())
 			}()
 		}
+	})
+})
+
+var _ = Describe("SeedHash", func() {
+	It("hashes the id with xxh3 64, seeded by the xxh3 64 of the seed", func() {
+		// Expected values come from the reference Python xxhash package.
+		Expect(hasher.SeedHash("", "")).To(Equal(uint64(0x412f1275e10017f3)))
+		Expect(hasher.SeedHash("a", "")).To(Equal(uint64(0x578964e524385cb8)))
+		Expect(hasher.SeedHash("", "a")).To(Equal(uint64(0x795c83728c2a36e1)))
+		Expect(hasher.SeedHash("foo", "bar")).To(Equal(uint64(0x0e5b040352e6e467)))
+	})
+
+	It("lets the seed reorder ids that differ only in their last bytes", func() {
+		firsts := map[string]bool{}
+		for s := range 200 {
+			seed := "s" + strconv.Itoa(s)
+			first := ""
+			for i := 1; i <= 25; i++ {
+				id := fmt.Sprintf("t%02d", i)
+				if first == "" || int64(hasher.SeedHash(seed, id)) < int64(hasher.SeedHash(seed, first)) {
+					first = id
+				}
+			}
+			firsts[first] = true
+		}
+		Expect(firsts).To(HaveLen(25))
 	})
 })

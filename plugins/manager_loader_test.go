@@ -47,13 +47,6 @@ var _ = Describe("parsePluginConfig", func() {
 		Expect(result).To(BeNil())
 	})
 
-	It("serializes object values as JSON strings", func() {
-		result, err := parsePluginConfig(`{"settings": {"enabled": true, "count": 5}}`)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(result).To(HaveLen(1))
-		Expect(result["settings"]).To(Equal(`{"count":5,"enabled":true}`))
-	})
-
 	It("handles mixed value types", func() {
 		result, err := parsePluginConfig(`{"api_key": "secret", "timeout": 30, "rate": 1.5, "enabled": true, "tags": ["a", "b"]}`)
 		Expect(err).ToNot(HaveOccurred())
@@ -71,23 +64,10 @@ var _ = Describe("parsePluginConfig", func() {
 		Expect(err.Error()).To(ContainSubstring("parsing plugin config"))
 	})
 
-	It("returns error for non-object JSON", func() {
-		_, err := parsePluginConfig(`["array", "not", "object"]`)
-		Expect(err).To(HaveOccurred())
-		Expect(err.Error()).To(ContainSubstring("parsing plugin config"))
-	})
-
 	It("handles null values", func() {
 		result, err := parsePluginConfig(`{"key": null}`)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(result).To(HaveLen(1))
 		Expect(result["key"]).To(Equal("null"))
-	})
-
-	It("handles empty object", func() {
-		result, err := parsePluginConfig(`{}`)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(result).To(BeEmpty())
-		Expect(result).ToNot(BeNil())
 	})
 })

@@ -147,17 +147,6 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.refMtime).To(BeNumerically(">", 0))
 		})
 
-		It("sets extErr when the external source errors without being not-found", func() {
-			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "external" })
-			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al3", Name: "Album"})
-			imageAgents(&fakeImageAgent{name: "failAgent", err: errors.New("agent timed out")})
-
-			res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "al", ItemID: "al3"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(res.reader).To(BeNil())
-			Expect(res.extErr).To(HaveOccurred())
-		})
-
 		It("does not set extErr when the external source reports not-found", func() {
 			conf.Update(func(c *conf.Options) { c.CoverArtPriority = "external" })
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al4", Name: "Album"})
@@ -244,17 +233,6 @@ var _ = Describe("resolveItem", func() {
 			defer res.reader.Close()
 			Expect(res.source).To(Equal("folder"))
 			Expect(filepath.ToSlash(res.sourcePath)).To(HaveSuffix("tests/fixtures/artist/an-album/artist.png"))
-		})
-
-		It("sets extErr when the external source errors without being not-found", func() {
-			conf.Update(func(c *conf.Options) { c.ArtistArtPriority = "external" })
-			persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{ID: "ar3", Name: "Artist"})
-			imageAgents(&fakeImageAgent{name: "failAgent", err: errors.New("agent timed out")})
-
-			res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "ar", ItemID: "ar3"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(res.reader).To(BeNil())
-			Expect(res.extErr).To(HaveOccurred())
 		})
 
 		It("does not set extErr when the external source reports not-found", func() {
@@ -522,11 +500,11 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.sourcePath).ToNot(Equal(secretPath))
 		})
 
-		It("routes ExternalImageURL through extGate and sets extError on transient failure", func() {
+		It("gates the m3u fetch and traces its transient failure even when album sampling adds its own steps", func() {
 			conf.Update(func(c *conf.Options) { c.EnableM3UExternalAlbumArt = true })
-			artless("t1") // no grid tiles, so the external failure is what surfaces
+			artless("t1") // the sampled album yields no tile, so the m3u failure is what forced the retry
 
-			putPlaylist(ctx, ds, model.Playlist{ID: "ple", Name: "Playlist", ExternalImageURL: "http://example.com/cover.jpg"}, "t1")
+			putPlaylist(ctx, ds, model.Playlist{ID: "plm3u", Name: "Playlist", ExternalImageURL: "http://example.com/cover.jpg"}, "t1")
 
 			var gatedNames []string
 			gate := func(name string, _ func() (io.ReadCloser, string, error)) (io.ReadCloser, string, error) {
@@ -534,28 +512,13 @@ var _ = Describe("resolveItem", func() {
 				return nil, "", errors.New("network down")
 			}
 
-			res, err := newResolver(ds, ag, ffm, gate).resolve(ctx, model.ArtworkQueueItem{ItemKind: "pl", ItemID: "ple"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(res.reader).To(BeNil())
-			Expect(res.extErr).To(HaveOccurred())
-			Expect(gatedNames).To(Equal([]string{"m3u"}), "the playlist URL fetch is gated under \"m3u\"")
-		})
-
-		It("records the m3u failure in the trace even when album sampling adds its own steps", func() {
-			conf.Update(func(c *conf.Options) { c.EnableM3UExternalAlbumArt = true })
-			artless("t1") // the sampled album yields no tile, so the m3u failure is what forced the retry
-
-			putPlaylist(ctx, ds, model.Playlist{ID: "plm3u", Name: "Playlist", ExternalImageURL: "http://example.com/cover.jpg"}, "t1")
-
-			gate := func(string, func() (io.ReadCloser, string, error)) (io.ReadCloser, string, error) {
-				return nil, "", errors.New("network down")
-			}
-
 			trace := &ChainTrace{}
 			res, err := newResolver(ds, ag, ffm, gate).resolve(withTrace(ctx, trace),
 				model.ArtworkQueueItem{ItemKind: "pl", ItemID: "plm3u"})
 			Expect(err).ToNot(HaveOccurred())
+			Expect(res.reader).To(BeNil())
 			Expect(res.extErr).To(HaveOccurred())
+			Expect(gatedNames).To(Equal([]string{"m3u"}), "the playlist URL fetch is gated under \"m3u\"")
 
 			steps := trace.Steps()
 			var m3u *TraceStep

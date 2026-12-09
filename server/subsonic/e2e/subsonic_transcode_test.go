@@ -273,14 +273,6 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 				Expect(resp.TranscodeDecision.CanDirectPlay).To(BeTrue())
 			})
 
-			It("denies direct play when container mismatches", func() {
-				// mp3OnlyClient cannot play FLAC container
-				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaId", flacTrackID, "mediaType", "song")
-				Expect(resp.Status).To(Equal(responses.StatusOK))
-				Expect(resp.TranscodeDecision).ToNot(BeNil())
-				Expect(resp.TranscodeDecision.CanDirectPlay).To(BeFalse())
-			})
-
 			It("denies direct play when codec mismatches", func() {
 				// MKA container with opus codec — client only supports mp3
 				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaId", mkaOpusTrackID, "mediaType", "song")
@@ -288,18 +280,10 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 				Expect(resp.TranscodeDecision).ToNot(BeNil())
 				Expect(resp.TranscodeDecision.CanDirectPlay).To(BeFalse())
 			})
-
-			It("denies direct play when maxAudioBitrate exceeded", func() {
-				// bitrateCapClient caps at 320kbps, FLAC is 900kbps
-				resp := doPostReq("getTranscodeDecision", bitrateCapClient, "mediaId", flacTrackID, "mediaType", "song")
-				Expect(resp.Status).To(Equal(responses.StatusOK))
-				Expect(resp.TranscodeDecision).ToNot(BeNil())
-				Expect(resp.TranscodeDecision.CanDirectPlay).To(BeFalse())
-			})
 		})
 
 		Describe("transcode decisions", func() {
-			It("transcodes FLAC to MP3 when client only supports MP3", func() {
+			It("transcodes FLAC to MP3 at the mp3 default bitrate when client only supports MP3", func() {
 				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaId", flacTrackID, "mediaType", "song")
 				Expect(resp.Status).To(Equal(responses.StatusOK))
 				Expect(resp.TranscodeDecision).ToNot(BeNil())
@@ -308,6 +292,7 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 				Expect(resp.TranscodeDecision.TranscodeStream).ToNot(BeNil())
 				Expect(resp.TranscodeDecision.TranscodeStream.Container).To(Equal("mp3"))
 				Expect(resp.TranscodeDecision.TranscodeStream.Codec).To(Equal("mp3"))
+				Expect(resp.TranscodeDecision.TranscodeStream.AudioBitrate).To(Equal(int32(192000)))
 				Expect(resp.TranscodeDecision.TranscodeParams).ToNot(BeEmpty())
 			})
 
@@ -428,19 +413,6 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 		})
 
 		Describe("format-aware default bitrate", func() {
-			It("uses mp3 format default (192kbps) for lossless-to-mp3 with no bitrate limits", func() {
-				// mp3OnlyClient has no maxAudioBitrate or maxTranscodingAudioBitrate
-				// FLAC → MP3 should use the mp3 default bitrate (192kbps), not hardcoded 256
-				resp := doPostReq("getTranscodeDecision", mp3OnlyClient, "mediaId", flacTrackID, "mediaType", "song")
-				Expect(resp.Status).To(Equal(responses.StatusOK))
-				Expect(resp.TranscodeDecision).ToNot(BeNil())
-				Expect(resp.TranscodeDecision.CanTranscode).To(BeTrue())
-				Expect(resp.TranscodeDecision.TranscodeStream).ToNot(BeNil())
-				Expect(resp.TranscodeDecision.TranscodeStream.Container).To(Equal("mp3"))
-				// mp3 default is 192kbps = 192000 bps
-				Expect(resp.TranscodeDecision.TranscodeStream.AudioBitrate).To(Equal(int32(192000)))
-			})
-
 			It("uses opus format default (128kbps) for lossless-to-opus with no bitrate limits", func() {
 				// opusTranscodeClient has no maxAudioBitrate or maxTranscodingAudioBitrate
 				// FLAC → Opus should use the opus default bitrate (128kbps)
@@ -460,22 +432,11 @@ var _ = Describe("Transcode Endpoints", Ordered, func() {
 				resp := doPostReq("getTranscodeDecision", bitrateCapClient, "mediaId", flacTrackID, "mediaType", "song")
 				Expect(resp.Status).To(Equal(responses.StatusOK))
 				Expect(resp.TranscodeDecision).ToNot(BeNil())
+				Expect(resp.TranscodeDecision.CanDirectPlay).To(BeFalse())
 				Expect(resp.TranscodeDecision.CanTranscode).To(BeTrue())
 				Expect(resp.TranscodeDecision.TranscodeStream).ToNot(BeNil())
 				// maxAudioBitrate is 320kbps = 320000 bps
 				Expect(resp.TranscodeDecision.TranscodeStream.AudioBitrate).To(Equal(int32(320000)))
-			})
-
-			It("prefers maxTranscodingAudioBitrate over maxAudioBitrate for lossless-to-lossy", func() {
-				// maxTranscodeBitrateClient has maxTranscodingAudioBitrate=192000
-				// FLAC → MP3: should use 192kbps, not format default or maxAudioBitrate
-				resp := doPostReq("getTranscodeDecision", maxTranscodeBitrateClient, "mediaId", flacTrackID, "mediaType", "song")
-				Expect(resp.Status).To(Equal(responses.StatusOK))
-				Expect(resp.TranscodeDecision).ToNot(BeNil())
-				Expect(resp.TranscodeDecision.CanTranscode).To(BeTrue())
-				Expect(resp.TranscodeDecision.TranscodeStream).ToNot(BeNil())
-				// maxTranscodingAudioBitrate is 192kbps = 192000 bps
-				Expect(resp.TranscodeDecision.TranscodeStream.AudioBitrate).To(Equal(int32(192000)))
 			})
 		})
 

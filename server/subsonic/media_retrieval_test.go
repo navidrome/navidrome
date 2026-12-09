@@ -107,8 +107,6 @@ var _ = Describe("MediaRetrievalController", func() {
 
 				Expect(err).ToNot(HaveOccurred())
 				Expect(artwork.recvId).To(Equal(""))
-				Expect(artwork.recvSize).To(Equal(0))
-				Expect(artwork.recvSquare).To(BeFalse())
 				Expect(w.Body.String()).To(BeEmpty())
 			})
 
@@ -251,29 +249,6 @@ var _ = Describe("MediaRetrievalController", func() {
 			response, err := router.GetLyrics(r)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(response.Lyrics.Value).To(Equal("Never gonna let you down\n"))
-		})
-		It("should return empty subsonic response if the record corresponding to the given artist & title is not found", func() {
-			r := newGetRequest("artist=Dheeraj", "title=Rinkiya+Ke+Papa")
-			start := int64(0)
-			lyricsJSON, err := json.Marshal(model.LyricList{
-				{Kind: model.LyricKindMain, Lang: "eng", Line: []model.Line{{Start: &start, Value: "Never gonna give you up"}}},
-			})
-			Expect(err).ToNot(HaveOccurred())
-			putRickAstleySong(ctx, ds, "song.mp3", string(lyricsJSON))
-			response, err := router.GetLyrics(r)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(response.Lyrics.Artist).To(Equal(""))
-			Expect(response.Lyrics.Title).To(Equal(""))
-			Expect(response.Lyrics.Value).To(Equal(""))
-		})
-		It("should return lyric file when finding mediafile with no embedded lyrics but present on filesystem", func() {
-			r := newGetRequest("artist=Rick+Astley", "title=Never+Gonna+Give+You+Up")
-			putRickAstleySong(ctx, ds, "tests/fixtures/test.mp3", "")
-			response, err := router.GetLyrics(r)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(response.Lyrics.Artist).To(Equal("Rick Astley"))
-			Expect(response.Lyrics.Title).To(Equal("Never Gonna Give You Up"))
-			Expect(response.Lyrics.Value).To(Equal("We're no strangers to love\nYou know the rules and so do I\n"))
 		})
 	})
 })

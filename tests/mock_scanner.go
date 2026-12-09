@@ -13,8 +13,6 @@ type MockScanner struct {
 	scanAllCalls     []ScanAllCall
 	scanFoldersCalls []ScanFoldersCall
 	scanningStatus   bool
-	statusResponse   *model.ScannerStatus
-	scanStatusFunc   func(fullScan bool, targets []model.ScanTarget) *model.ScannerStatus
 }
 
 type ScanAllCall struct {
@@ -39,12 +37,7 @@ func (m *MockScanner) ScanAll(_ context.Context, fullScan bool) ([]string, error
 
 	m.scanAllCalls = append(m.scanAllCalls, ScanAllCall{FullScan: fullScan})
 
-	// Simulate the scanner updating its status when the scan starts
-	if m.scanStatusFunc != nil {
-		m.statusResponse = m.scanStatusFunc(fullScan, nil)
-	} else {
-		m.scanningStatus = true
-	}
+	m.scanningStatus = true
 
 	return nil, nil
 }
@@ -62,12 +55,7 @@ func (m *MockScanner) ScanFolders(_ context.Context, fullScan bool, targets []mo
 		Targets:  targetsCopy,
 	})
 
-	// Simulate the scanner updating its status when the scan starts
-	if m.scanStatusFunc != nil {
-		m.statusResponse = m.scanStatusFunc(fullScan, targetsCopy)
-	} else {
-		m.scanningStatus = true
-	}
+	m.scanningStatus = true
 
 	return nil, nil
 }
@@ -75,10 +63,6 @@ func (m *MockScanner) ScanFolders(_ context.Context, fullScan bool, targets []mo
 func (m *MockScanner) Status(_ context.Context) (*model.ScannerStatus, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	if m.statusResponse != nil {
-		return m.statusResponse, nil
-	}
 
 	return &model.ScannerStatus{
 		Scanning: m.scanningStatus,
@@ -126,18 +110,4 @@ func (m *MockScanner) SetScanning(scanning bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.scanningStatus = scanning
-}
-
-func (m *MockScanner) SetStatusResponse(status *model.ScannerStatus) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.statusResponse = status
-}
-
-// SetScanStatusFunc sets a function that will be called when ScanAll/ScanFolders is invoked,
-// simulating the scanner updating its status when the scan starts.
-func (m *MockScanner) SetScanStatusFunc(fn func(fullScan bool, targets []model.ScanTarget) *model.ScannerStatus) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.scanStatusFunc = fn
 }
