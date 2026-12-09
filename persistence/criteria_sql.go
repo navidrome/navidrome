@@ -62,6 +62,7 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 }
 
 var smartPlaylistFields = map[string]smartPlaylistField{
+	"id":                   {expr: "media_file.id"},
 	"title":                {expr: "media_file.title", sortKey: "title"},
 	"album":                {expr: "media_file.album", sortKey: "album"},
 	"artist":               {sortKey: "artist"},
@@ -881,6 +882,11 @@ func (c smartPlaylistCriteria) applyJoins(sq sqlb.SelectBuilder, joins smartPlay
 		"annotation.item_id = media_file.id"+
 		" AND annotation.item_type = 'media_file'"+
 		" AND annotation.user_id = ?)", userID)
+	return applyRelatedJoins(sq, joins, userID)
+}
+
+// applyRelatedJoins adds the album and artist joins, for a query that already joins the track's annotation.
+func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userID string) sqlb.SelectBuilder {
 	if joins.has(smartPlaylistJoinAlbumAnnotation) {
 		sq = sq.LeftJoin("annotation AS album_annotation ON ("+
 			"album_annotation.item_id = media_file.album_id"+
@@ -897,6 +903,17 @@ func (c smartPlaylistCriteria) applyJoins(sq sqlb.SelectBuilder, joins smartPlay
 		sq = sq.LeftJoin("album ON album.id = media_file.album_id")
 	}
 	return sq
+}
+
+// applyOrder ends with rowid so every order is total: every index ends with rowid, so ties need no second sort.
+// A seeded random uses SEEDHASH, which unlike random() gives the same order on every page.
+func (c smartPlaylistCriteria) applyOrder(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
+	if fields := c.OrderByFields(); c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
+		sq = sq.OrderByClause("SEEDHASH(?, media_file.id)", c.Seed)
+	} else {
+		sq = sq.OrderBy(c.orderBy())
+	}
+	return sq.OrderBy("media_file.rowid asc")
 }
 
 func (c smartPlaylistCriteria) orderBy() sqlb.SQL {

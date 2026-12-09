@@ -193,16 +193,16 @@ var _ = Describe("MediaRepository", func() {
 		}
 	})
 
-	Describe("GetAll with SortFields", func() {
+	Describe("GetAllByCriteria", func() {
 		var allIDs []string
 
 		ids := func(mfs model.MediaFiles) []string {
 			return slice.Map(mfs, func(mf model.MediaFile) string { return mf.ID })
 		}
-		page := func(opts model.QueryOptions) []string {
+		page := func(c criteria.Criteria) []string {
 			GinkgoHelper()
-			opts = opts.Where(sqlb.Eq{"media_file.id": allIDs})
-			res, err := mr.GetAll(ctx, opts)
+			c.Expression = criteria.Is{"id": allIDs}
+			res, err := mr.GetAllByCriteria(ctx, c)
 			Expect(err).ToNot(HaveOccurred())
 			return ids(res)
 		}
@@ -226,8 +226,8 @@ var _ = Describe("MediaRepository", func() {
 			})
 		})
 
-		randomPage := func(seed string, off int) model.QueryOptions {
-			return model.QueryOptions{SortFields: []criteria.SortField{{Field: "random"}}, Seed: seed, Offset: off, Max: 10}
+		randomPage := func(seed string, off int) criteria.Criteria {
+			return criteria.Criteria{Sort: "random", Seed: seed, Offset: off, Limit: 10}
 		}
 
 		It("gives the same seeded order on every page and on a fresh connection", func() {
@@ -240,17 +240,32 @@ var _ = Describe("MediaRepository", func() {
 			fresh, err := sql.Open(db.Driver, db.Path)
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(fresh.Close)
-			again, err := newSQLStore(fresh).MediaFile().GetAll(ctx, randomPage("abc", 0).Where(sqlb.Eq{"media_file.id": allIDs}))
+			c := randomPage("abc", 0)
+			c.Expression = criteria.Is{"id": allIDs}
+			again, err := newSQLStore(fresh).MediaFile().GetAllByCriteria(ctx, c)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ids(again)).To(Equal(all[:10]))
 		})
 
 		It("keeps the order when the offset optimization kicks in", func() {
-			opts := model.QueryOptions{SortFields: []criteria.SortField{{Field: "title"}}, Offset: 20, Max: 10}
+			c := criteria.Criteria{Sort: "title", Offset: 20, Limit: 10}
 			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 1_000_000 })
-			plain := page(opts)
+			plain := page(c)
 			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 5 })
-			Expect(page(opts)).To(Equal(plain))
+			Expect(page(c)).To(Equal(plain))
+		})
+
+		It("leaves out missing files from the list and the count", func() {
+			Expect(mr.MarkMissing(ctx, true, &model.MediaFile{ID: "s1"})).To(Succeed())
+			c := criteria.Criteria{Expression: criteria.Is{"id": allIDs}, Limit: 100}
+			Expect(page(c)).To(HaveLen(29))
+			Expect(page(c)).ToNot(ContainElement("s1"))
+			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(29)))
+		})
+
+		It("counts every match, ignoring the limit and offset", func() {
+			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": allIDs}, criteria.StartsWith{"title": "T0"}}, Offset: 5, Limit: 2}
+			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(8)))
 		})
 	})
 

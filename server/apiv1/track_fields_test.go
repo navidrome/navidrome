@@ -88,15 +88,15 @@ var _ = Describe("trackFields", func() {
 		})
 
 		DescribeTable("parseSort",
-			func(raw string, want []criteria.SortField) {
-				fields, err := parseSort(raw)
+			func(raw, want string) {
+				sort, err := parseSort(raw)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(fields).To(Equal(want))
+				Expect(sort).To(Equal(want))
 			},
-			Entry("default", "", []criteria.SortField{{Field: "title"}}),
-			Entry("several keys, one descending", "title,-year", []criteria.SortField{{Field: "title"}, {Field: "year", Desc: true}}),
-			Entry("tag", "tags.mood", []criteria.SortField{{Field: "mood"}}),
-			Entry("random", "random", []criteria.SortField{{Field: "random"}}),
+			Entry("default", "", "title"),
+			Entry("several keys, one descending", "-release.name,year", "-album,year"),
+			Entry("tag", "tags.mood", "mood"),
+			Entry("random", "random", "random"),
 		)
 
 		DescribeTable("parseSort rejects",

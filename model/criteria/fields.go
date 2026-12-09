@@ -23,6 +23,7 @@ func (f FieldInfo) Name() string {
 }
 
 var fieldMap = map[string]FieldInfo{
+	"id":                   {},
 	"title":                {},
 	"album":                {Nullable: true},
 	"hascoverart":          {Boolean: true},

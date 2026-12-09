@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/model/criteria"
 )
 
 type QueryOptions struct {
@@ -17,9 +16,6 @@ type QueryOptions struct {
 	// SortOrders is one "asc"/"desc" per Sort key, kept on every column its mapping expands into.
 	// Empty means Order applies to every key; a key past the end reuses the first entry.
 	SortOrders []string
-	// SortFields sorts by smart-playlist fields. Set it instead of Sort/Order, not with them. Only media file
-	// queries honor it.
-	SortFields []criteria.SortField
 }
 
 // Where returns a copy of o that also requires cond, after any filter o already has.

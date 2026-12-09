@@ -24,6 +24,8 @@ type Criteria struct {
 	LimitPercent int
 	Offset       int
 	RefreshDelay time.Duration // 0 = use conf.Server().SmartPlaylistRefreshDelay
+	// Seed makes a random sort repeatable: the same seed gives the same order on every query. Not in the JSON form.
+	Seed string
 }
 
 // EffectiveLimit resolves the effective limit for a query. If a fixed Limit is
