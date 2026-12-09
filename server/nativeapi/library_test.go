@@ -132,7 +132,8 @@ var _ = Describe("Library API", func() {
 						Name: "New Library",
 						Path: GinkgoT().TempDir(),
 					}
-					body, _ := json.Marshal(newLibrary)
+					body, err := json.Marshal(newLibrary)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("POST", "/library", bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 
@@ -154,7 +155,8 @@ var _ = Describe("Library API", func() {
 						Name: "", // Missing name
 						Path: GinkgoT().TempDir(),
 					}
-					body, _ := json.Marshal(invalidLibrary)
+					body, err := json.Marshal(invalidLibrary)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("POST", "/library", bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 
@@ -169,7 +171,8 @@ var _ = Describe("Library API", func() {
 						Name: "Valid Name",
 						Path: "", // Missing path
 					}
-					body, _ := json.Marshal(invalidLibrary)
+					body, err := json.Marshal(invalidLibrary)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("POST", "/library", bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 
@@ -186,7 +189,8 @@ var _ = Describe("Library API", func() {
 						Name: "Updated Library 2",
 						Path: GinkgoT().TempDir(),
 					}
-					body, _ := json.Marshal(updatedLibrary)
+					body, err := json.Marshal(updatedLibrary)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("PUT", "/library/2", bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 
@@ -195,7 +199,7 @@ var _ = Describe("Library API", func() {
 					Expect(w.Code).To(Equal(http.StatusOK))
 
 					var updated model.Library
-					err := json.Unmarshal(w.Body.Bytes(), &updated)
+					err = json.Unmarshal(w.Body.Bytes(), &updated)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(updated.ID).To(Equal(2))
 					Expect(updated.Name).To(Equal("Updated Library 2"))
@@ -211,7 +215,8 @@ var _ = Describe("Library API", func() {
 						Name: "",
 						Path: library2Path,
 					}
-					body, _ := json.Marshal(invalidLibrary)
+					body, err := json.Marshal(invalidLibrary)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("PUT", "/library/2", bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 
@@ -346,7 +351,8 @@ var _ = Describe("Library API", func() {
 					request := map[string][]int{
 						"libraryIds": {1, 2},
 					}
-					body, _ := json.Marshal(request)
+					body, err := json.Marshal(request)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", regularUser.ID), bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 
@@ -355,7 +361,7 @@ var _ = Describe("Library API", func() {
 					Expect(w.Code).To(Equal(http.StatusOK))
 
 					var libraries []model.Library
-					err := json.Unmarshal(w.Body.Bytes(), &libraries)
+					err = json.Unmarshal(w.Body.Bytes(), &libraries)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(libraries).To(HaveLen(2))
 					stored, err := ds.User().GetUserLibraries(ctx, regularUser.ID)
@@ -367,7 +373,8 @@ var _ = Describe("Library API", func() {
 					request := map[string][]int{
 						"libraryIds": {999}, // Non-existent library
 					}
-					body, _ := json.Marshal(request)
+					body, err := json.Marshal(request)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", regularUser.ID), bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 
@@ -382,7 +389,8 @@ var _ = Describe("Library API", func() {
 					request := map[string][]int{
 						"libraryIds": {},
 					}
-					body, _ := json.Marshal(request)
+					body, err := json.Marshal(request)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", regularUser.ID), bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 
@@ -399,7 +407,8 @@ var _ = Describe("Library API", func() {
 					request := map[string][]int{
 						"libraryIds": {1},
 					}
-					body, _ := json.Marshal(request)
+					body, err := json.Marshal(request)
+					Expect(err).ToNot(HaveOccurred())
 					req := createAuthenticatedRequest("PUT", fmt.Sprintf("/user/%s/library", adminUser.ID), bytes.NewBuffer(body), adminToken)
 					w := httptest.NewRecorder()
 

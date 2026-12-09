@@ -27,8 +27,21 @@ If one of them is false, do not open a pull request, not even a draft. A bot clo
   - a test that computes the expected value with the same logic as the code under test
   - a test that checks fields or constants it just set
   - a test that only checks the code runs without an error
-- For a bug fix, run the new test without the fix and confirm that it fails.
-- If the only possible test is tautological, say so instead of writing it.
+- Confirm that each new spec fails without the behavior it names. For a bug fix, run it without the fix. For other specs, break the production line it covers. Run only that package (`make test PKG=./path`).
+- If the code has no behavior of its own (getters, one-line wrappers, constants), or the only possible test is tautological, do not write the test. Say so.
+
+## Review guidelines
+
+Flag an added or changed spec when no small change to the production code makes it fail. Common causes:
+
+- The fake or fixture skips the path that the spec names. For example, a mock ignores the filter that the spec is about.
+- The spec sets up the case but does not assert the behavior in its name.
+- The matcher cannot tell the right failure from a wrong one. For example, `ToNot(Succeed())` passes on any error.
+- A negative case passes for a different reason. For example, the request uses an ID that does not exist, so the access check never runs.
+- The spec is on the "cannot fail" list under Tests.
+- Another spec in the same file or table already tests the same case.
+
+Also flag a deleted spec that checks security (auth, tokens, access, library scoping, path boundaries, redaction, quotas) or an end-to-end scenario, unless the exact same case still runs.
 
 ## Code comments
 

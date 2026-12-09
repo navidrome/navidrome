@@ -636,7 +636,8 @@ var _ = Describe("Decider", func() {
 				probe := ffmpeg.AudioProbeResult{
 					Codec: "wavpack", BitRate: 1000, SampleRate: 44100, BitDepth: 16, Channels: 2,
 				}
-				data, _ := json.Marshal(probe)
+				data, err := json.Marshal(probe)
+				Expect(err).ToNot(HaveOccurred())
 				mf.ProbeData = string(data)
 
 				ci := &ClientInfo{

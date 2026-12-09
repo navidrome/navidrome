@@ -59,11 +59,13 @@ var _ = Describe("Participants", func() {
 				Expect(participants).To(HaveLen(2)) // ARTIST and ALBUMARTIST
 
 				artist := participants[model.RoleArtist][0]
-				Expect(artist.ID).ToNot(BeEmpty())
+				Expect(artist.ID).To(Equal(consts.UnknownArtistID))
 				Expect(artist.Name).To(Equal("[Unknown Artist]"))
 				Expect(artist.OrderArtistName).To(Equal("[unknown artist]"))
 				Expect(artist.SortArtistName).To(BeEmpty())
 				Expect(artist.MbzArtistID).To(BeEmpty())
+
+				Expect(participants[model.RoleAlbumArtist][0].ID).To(Equal(consts.UnknownArtistID))
 			})
 		})
 
@@ -453,7 +455,7 @@ var _ = Describe("Participants", func() {
 					))
 
 					albumArtist := participants[model.RoleAlbumArtist][0]
-					Expect(albumArtist.ID).ToNot(BeEmpty())
+					Expect(albumArtist.ID).To(Equal(consts.VariousArtistsID))
 					Expect(albumArtist.Name).To(Equal("Various Artists"))
 					Expect(albumArtist.OrderArtistName).To(Equal("various artists"))
 					Expect(albumArtist.SortArtistName).To(BeEmpty())
