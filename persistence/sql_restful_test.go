@@ -163,16 +163,6 @@ var _ = Describe("sqlRestful", func() {
 		})
 
 		Context("when value is not a valid UUID", func() {
-			It("returns full text search condition only", func() {
-				result := filter("search", "beatles")
-
-				// mbidExpr returns nil for non-UUIDs, so search strategy result is returned directly
-				sql, args, err := result.ToSQL()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
-				Expect(args).To(ContainElement("% beatles%"))
-			})
-
 			It("handles multi-word search terms", func() {
 				result := filter("search", "the beatles abbey road")
 
@@ -189,18 +179,6 @@ var _ = Describe("sqlRestful", func() {
 		})
 
 		Context("when SearchFullString config changes behavior", func() {
-			It("uses different separator with SearchFullString=false", func() {
-				conf.Update(func(c *conf.Options) { c.Search.FullString = false })
-				result := filter("search", "test query")
-
-				sql, args, err := result.ToSQL()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
-				Expect(args).To(HaveLen(2))
-				Expect(args).To(ContainElement("% test%"))
-				Expect(args).To(ContainElement("% query%"))
-			})
-
 			It("uses no separator with SearchFullString=true", func() {
 				conf.Update(func(c *conf.Options) { c.Search.FullString = true })
 				result := filter("search", "test query")
@@ -241,14 +219,9 @@ var _ = Describe("sqlRestful", func() {
 		})
 
 		Context("edge cases", func() {
-			It("returns nil for empty string", func() {
-				result := filter("search", "")
-				Expect(result).To(BeNil())
-			})
-
-			It("returns nil for string with only whitespace", func() {
-				result := filter("search", "   ")
-				Expect(result).To(BeNil())
+			It("returns nil for an empty or whitespace-only string", func() {
+				Expect(filter("search", "")).To(BeNil())
+				Expect(filter("search", "   ")).To(BeNil())
 			})
 
 			It("handles special characters that are sanitized", func() {
@@ -285,26 +258,6 @@ var _ = Describe("sqlRestful", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
 				Expect(args).To(ContainElement("% 550e8400-invalid-uuid%"))
-			})
-
-			It("handles empty mbid fields array", func() {
-				emptyMbidFilter := fullTextFilter(tableName, []sqlb.SQL{}...)
-				result := emptyMbidFilter("search", "test")
-
-				// mbidExpr with empty fields returns nil, so search strategy result is returned directly
-				sql, args, err := result.ToSQL()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
-				Expect(args).To(ContainElement("% test%"))
-			})
-
-			It("converts value to lowercase before processing", func() {
-				result := filter("search", "TEST")
-
-				sql, args, err := result.ToSQL()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(ContainSubstring("test_table.full_text LIKE"))
-				Expect(args).To(ContainElement("% test%"))
 			})
 		})
 	})

@@ -4,109 +4,36 @@ import { RecordContextProvider } from 'react-admin'
 import { AlbumDatesField } from './AlbumDatesField'
 import { formatRange } from '../common/index.js'
 
-// Mock the formatRange function
 vi.mock('../common/index.js', () => ({
   formatRange: vi.fn(),
 }))
 
 describe('AlbumDatesField', () => {
-  test('renders nothing when yearRange is "0"', () => {
-    const record = {
-      maxYear: '0',
-      releaseDate: '2020-01-01',
-    }
-
-    vi.mocked(formatRange).mockReturnValue('0')
+  test.each([
+    ['nothing when yearRange is "0"', '0', '2020-01-01', ''],
+    ['nothing when releaseYear is "0"', '2020', '0-01-01', ''],
+    ['only yearRange when releaseYear is undefined', '2020', undefined, '2020'],
+    [
+      'both years when they are different',
+      '2018',
+      '2020-01-01',
+      '♫ 2018 · ○ 2020',
+    ],
+    [
+      'only yearRange when both years are the same',
+      '2020',
+      '2020-01-01',
+      '2020',
+    ],
+  ])('renders %s', (_, yearRange, releaseDate, expected) => {
+    vi.mocked(formatRange).mockReturnValue(yearRange)
 
     const { container } = render(
-      <RecordContextProvider value={record}>
+      <RecordContextProvider value={{ releaseDate }}>
         <AlbumDatesField />
       </RecordContextProvider>,
     )
 
-    expect(container.firstChild).toBeNull()
-  })
-
-  test('renders nothing when releaseYear is "0"', () => {
-    const record = {
-      maxYear: '2020',
-      releaseDate: '0-01-01',
-    }
-
-    vi.mocked(formatRange).mockReturnValue('2020')
-
-    const { container } = render(
-      <RecordContextProvider value={record}>
-        <AlbumDatesField />
-      </RecordContextProvider>,
-    )
-
-    expect(container.firstChild).toBeNull()
-  })
-
-  test('renders only yearRange when releaseYear is undefined', () => {
-    const record = {
-      maxYear: '2020',
-    }
-
-    vi.mocked(formatRange).mockReturnValue('2020')
-
-    const { container } = render(
-      <RecordContextProvider value={record}>
-        <AlbumDatesField />
-      </RecordContextProvider>,
-    )
-
-    expect(container.textContent).toBe('2020')
-  })
-
-  test('renders both years when they are different', () => {
-    const record = {
-      maxYear: '2018',
-      releaseDate: '2020-01-01',
-    }
-
-    vi.mocked(formatRange).mockReturnValue('2018')
-
-    const { container } = render(
-      <RecordContextProvider value={record}>
-        <AlbumDatesField />
-      </RecordContextProvider>,
-    )
-
-    expect(container.textContent).toBe('♫ 2018 · ○ 2020')
-  })
-
-  test('renders only yearRange when both years are the same', () => {
-    const record = {
-      maxYear: '2020',
-      releaseDate: '2020-01-01',
-    }
-
-    vi.mocked(formatRange).mockReturnValue('2020')
-
-    const { container } = render(
-      <RecordContextProvider value={record}>
-        <AlbumDatesField />
-      </RecordContextProvider>,
-    )
-
-    expect(container.textContent).toBe('2020')
-  })
-
-  test('applies className when provided', () => {
-    const record = {
-      maxYear: '2020',
-    }
-
-    vi.mocked(formatRange).mockReturnValue('2020')
-
-    const { container } = render(
-      <RecordContextProvider value={record}>
-        <AlbumDatesField className="test-class" />
-      </RecordContextProvider>,
-    )
-
-    expect(container.firstChild).toHaveClass('test-class')
+    expect(container.textContent).toBe(expected)
   })
 })

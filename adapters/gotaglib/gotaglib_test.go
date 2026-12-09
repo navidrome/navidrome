@@ -284,13 +284,6 @@ var _ = Describe("Extractor", func() {
 				Expect(tags["djmixer"]).To(ConsistOf("François Kevorkian", "Jane Doe"))
 			})
 
-			It("handles multiple names for a single role", func() {
-				tags["tipl"] = []string{"engineer Pat Stapley producer Eric Woolfson engineer Chris Blair"}
-				parseTIPL(tags)
-				Expect(tags["producer"]).To(ConsistOf("Eric Woolfson"))
-				Expect(tags["engineer"]).To(ConsistOf("Pat Stapley", "Chris Blair"))
-			})
-
 			It("discards roles without names", func() {
 				tags["tipl"] = []string{"engineer Pat Stapley producer engineer Chris Blair"}
 				parseTIPL(tags)

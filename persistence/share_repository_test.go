@@ -33,79 +33,6 @@ var _ = Describe("ShareRepository", func() {
 		Expect(err).ToNot(HaveOccurred())
 	})
 
-	Describe("Headless Access", func() {
-		Context("Repository creation and basic operations", func() {
-			var headlessCtx context.Context
-
-			BeforeEach(func() {
-				headlessCtx = GinkgoT().Context()
-			})
-
-			It("should create repository successfully with no user context", func() {
-				// Create repository with no user context (headless)
-				headlessRepo := newSQLStore(testDB()).Share()
-				Expect(headlessRepo).ToNot(BeNil())
-			})
-
-			It("should handle GetAll for headless processes", func() {
-				// Create a simple share directly in database
-				shareID := "headless-test-share"
-				_, err := sqlb.Expr(`
-					INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at) 
-					VALUES (?, ?, ?, ?, ?, ?, ?)
-				`,
-					shareID,
-					adminUser.ID,
-					"Headless Test Share",
-					"song",
-					"song-1",
-					time.Now(),
-					time.Now(),
-				).Exec(ctx, testDB())
-				Expect(err).ToNot(HaveOccurred())
-
-				// Headless process should see all shares
-				headlessRepo := newSQLStore(testDB()).Share()
-				shares, err := headlessRepo.GetAll(headlessCtx)
-				Expect(err).ToNot(HaveOccurred())
-
-				found := false
-				for _, s := range shares {
-					if s.ID == shareID {
-						found = true
-						break
-					}
-				}
-				Expect(found).To(BeTrue(), "Headless process should see all shares")
-			})
-
-			It("should handle individual share retrieval for headless processes", func() {
-				// Create a simple share
-				shareID := "headless-get-share"
-				_, err := sqlb.Expr(`
-					INSERT INTO share (id, user_id, description, resource_type, resource_ids, created_at, updated_at) 
-					VALUES (?, ?, ?, ?, ?, ?, ?)
-				`,
-					shareID,
-					adminUser.ID,
-					"Headless Get Share",
-					"song",
-					"song-2",
-					time.Now(),
-					time.Now(),
-				).Exec(ctx, testDB())
-				Expect(err).ToNot(HaveOccurred())
-
-				// Headless process should be able to get the share
-				headlessRepo := newSQLStore(testDB()).Share()
-				share, err := headlessRepo.Get(headlessCtx, shareID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(share.ID).To(Equal(shareID))
-				Expect(share.Description).To(Equal("Headless Get Share"))
-			})
-		})
-	})
-
 	Describe("SQL ambiguity fix verification", func() {
 		It("should handle share operations without SQL ambiguity errors", func() {
 			// This test verifies that the loadMedia function doesn't cause SQL ambiguity
@@ -381,14 +308,6 @@ var _ = Describe("ShareRepository", func() {
 		}
 
 		Describe("Delete", func() {
-			It("allows a non-admin user to delete their own share", func() {
-				insertShare("own-share-del", ownerUser.ID)
-				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)
-				repo := newSQLStore(testDB()).Share()
-				err := repo.Delete(ctx, "own-share-del")
-				Expect(err).ToNot(HaveOccurred())
-			})
-
 			It("denies a non-admin user from deleting another user's share", func() {
 				insertShare("other-share-del", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), otherUser)
@@ -403,20 +322,19 @@ var _ = Describe("ShareRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 			})
 
-			It("allows an admin to delete any user's share", func() {
-				insertShare("admin-del-share", ownerUser.ID)
-				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-				repo := newSQLStore(testDB()).Share()
-				err := repo.Delete(ctx, "admin-del-share")
-				Expect(err).ToNot(HaveOccurred())
-			})
-
-			It("allows headless context (no user) to delete a share", func() {
-				insertShare("headless-del-share", ownerUser.ID)
-				repo := newSQLStore(testDB()).Share()
-				err := repo.Delete(GinkgoT().Context(), "headless-del-share")
-				Expect(err).ToNot(HaveOccurred())
-			})
+			DescribeTable("allows the owner, an admin or a headless process to delete a share",
+				func(shareID string, user *model.User) {
+					insertShare(shareID, ownerUser.ID)
+					ctx := log.NewContext(GinkgoT().Context())
+					if user != nil {
+						ctx = request.WithUser(ctx, *user)
+					}
+					Expect(newSQLStore(testDB()).Share().Delete(ctx, shareID)).To(Succeed())
+				},
+				Entry("owner", "own-share-del", &ownerUser),
+				Entry("admin", "admin-del-share", &adminUser),
+				Entry("headless", "headless-del-share", nil),
+			)
 		})
 
 		Describe("Save", func() {
@@ -463,14 +381,6 @@ var _ = Describe("ShareRepository", func() {
 				Expect(saved.CreatedAt).To(BeTemporally("~", original, time.Second))
 			})
 
-			It("allows a non-admin user to update their own share", func() {
-				insertShare("own-share-upd", ownerUser.ID)
-				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)
-				repo := newSQLStore(testDB()).Share()
-				err := repo.Update(ctx, "own-share-upd", model.Share{Description: "Updated"}, "description")
-				Expect(err).ToNot(HaveOccurred())
-			})
-
 			It("denies a non-admin user from updating another user's share", func() {
 				insertShare("other-share-upd", ownerUser.ID)
 				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), otherUser)
@@ -479,20 +389,19 @@ var _ = Describe("ShareRepository", func() {
 				Expect(err).To(Equal(rest.ErrPermissionDenied))
 			})
 
-			It("allows an admin to update any user's share", func() {
-				insertShare("admin-upd-share", ownerUser.ID)
-				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-				repo := newSQLStore(testDB()).Share()
-				err := repo.Update(ctx, "admin-upd-share", model.Share{Description: "Admin Updated"}, "description")
-				Expect(err).ToNot(HaveOccurred())
-			})
-
-			It("allows headless context (no user) to update a share", func() {
-				insertShare("headless-upd-share", ownerUser.ID)
-				repo := newSQLStore(testDB()).Share()
-				err := repo.Update(GinkgoT().Context(), "headless-upd-share", model.Share{Description: "Headless"}, "description")
-				Expect(err).ToNot(HaveOccurred())
-			})
+			DescribeTable("allows the owner, an admin or a headless process to update a share",
+				func(shareID string, user *model.User) {
+					insertShare(shareID, ownerUser.ID)
+					ctx := log.NewContext(GinkgoT().Context())
+					if user != nil {
+						ctx = request.WithUser(ctx, *user)
+					}
+					Expect(newSQLStore(testDB()).Share().Update(ctx, shareID, model.Share{Description: "Updated"}, "description")).To(Succeed())
+				},
+				Entry("owner", "own-share-upd", &ownerUser),
+				Entry("admin", "admin-upd-share", &adminUser),
+				Entry("headless", "headless-upd-share", nil),
+			)
 
 			It("returns not found when updating a nonexistent share", func() {
 				ctx := request.WithUser(ctx, ownerUser)

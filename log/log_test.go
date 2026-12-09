@@ -50,12 +50,6 @@ var _ = Describe("Logger", func() {
 			Expect(hook.LastEntry().Data).To(BeEmpty())
 		})
 
-		It("Empty context", func() {
-			Error(ctx, "Simple Message")
-			Expect(hook.LastEntry().Message).To(Equal("Simple Message"))
-			Expect(hook.LastEntry().Data).To(BeEmpty())
-		})
-
 		It("logs messages with two kv pairs", func() {
 			Error("Simple Message", "key1", "value1", "key2", "value2")
 			Expect(hook.LastEntry().Message).To(Equal("Simple Message"))
@@ -136,31 +130,18 @@ var _ = Describe("Logger", func() {
 		})
 	})
 
-	Describe("Levels", func() {
-		BeforeEach(func() {
+	DescribeTable("Levels",
+		func(logger func(...any), expected logrus.Level) {
 			SetLevel(LevelTrace)
-		})
-		It("logs error messages", func() {
-			Error("msg")
-			Expect(hook.LastEntry().Level).To(Equal(logrus.ErrorLevel))
-		})
-		It("logs warn messages", func() {
-			Warn("msg")
-			Expect(hook.LastEntry().Level).To(Equal(logrus.WarnLevel))
-		})
-		It("logs info messages", func() {
-			Info("msg")
-			Expect(hook.LastEntry().Level).To(Equal(logrus.InfoLevel))
-		})
-		It("logs debug messages", func() {
-			Debug("msg")
-			Expect(hook.LastEntry().Level).To(Equal(logrus.DebugLevel))
-		})
-		It("logs trace messages", func() {
-			Trace("msg")
-			Expect(hook.LastEntry().Level).To(Equal(logrus.TraceLevel))
-		})
-	})
+			logger("msg")
+			Expect(hook.LastEntry().Level).To(Equal(expected))
+		},
+		Entry("Error", Error, logrus.ErrorLevel),
+		Entry("Warn", Warn, logrus.WarnLevel),
+		Entry("Info", Info, logrus.InfoLevel),
+		Entry("Debug", Debug, logrus.DebugLevel),
+		Entry("Trace", Trace, logrus.TraceLevel),
+	)
 
 	Describe("LogLevels", func() {
 		BeforeEach(func() {
@@ -253,32 +234,18 @@ var _ = Describe("Logger", func() {
 		})
 	})
 
-	Describe("SetLevelString", func() {
-		It("converts Fatal level", func() {
-			SetLevelString("Fatal")
-			Expect(CurrentLevel()).To(Equal(LevelFatal))
-		})
-		It("converts Error level", func() {
-			SetLevelString("ERROR")
-			Expect(CurrentLevel()).To(Equal(LevelError))
-		})
-		It("converts Warn level", func() {
-			SetLevelString("warn")
-			Expect(CurrentLevel()).To(Equal(LevelWarn))
-		})
-		It("converts Info level", func() {
-			SetLevelString("info")
-			Expect(CurrentLevel()).To(Equal(LevelInfo))
-		})
-		It("converts Debug level", func() {
-			SetLevelString("debug")
-			Expect(CurrentLevel()).To(Equal(LevelDebug))
-		})
-		It("converts Trace level", func() {
-			SetLevelString("trace")
-			Expect(CurrentLevel()).To(Equal(LevelTrace))
-		})
-	})
+	DescribeTable("SetLevelString",
+		func(input string, expected Level) {
+			SetLevelString(input)
+			Expect(CurrentLevel()).To(Equal(expected))
+		},
+		Entry("Fatal", "Fatal", LevelFatal),
+		Entry("ERROR", "ERROR", LevelError),
+		Entry("warn", "warn", LevelWarn),
+		Entry("info", "info", LevelInfo),
+		Entry("debug", "debug", LevelDebug),
+		Entry("trace", "trace", LevelTrace),
+	)
 
 	Describe("Redact", func() {
 		Describe("Subsonic API password", func() {

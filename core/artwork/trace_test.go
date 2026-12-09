@@ -422,28 +422,16 @@ var _ = Describe("NewTracingResolver", func() {
 			persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{ID: "ar1", Name: "Artist"})
 		})
 
-		It("asks the agents and records what each answered", func() {
+		It("asks the agents, traces both tiers, and never persists artwork state", func() {
 			source, err := NewTracingResolver(ds, imageAgents(fake), ffm, t, true).Resolve(ctx, model.KindAlbumArtwork, "al1")
 
 			Expect(err).ToNot(HaveOccurred())
 			Expect(source).To(Equal("embedded"))
 			Expect(fake.albumCalls).To(Equal(1))
 			Expect(t.Steps()).To(ContainElement(TraceStep{Candidate: "external:probe", Outcome: OutcomeMiss}))
-		})
-
-		It("records the local chain steps too", func() {
-			_, err := NewTracingResolver(ds, imageAgents(fake), ffm, t, true).Resolve(ctx, model.KindAlbumArtwork, "al1")
-
-			Expect(err).ToNot(HaveOccurred())
 			last := t.Steps()[len(t.Steps())-1]
 			Expect(last.Candidate).To(Equal("embedded"), "the local chain must be traced, not just the external tier")
 			Expect(last.Outcome).To(Equal(OutcomeHit))
-		})
-
-		It("never persists artwork state", func() {
-			_, err := NewTracingResolver(ds, imageAgents(fake), ffm, t, true).Resolve(ctx, model.KindAlbumArtwork, "al1")
-
-			Expect(err).ToNot(HaveOccurred())
 			expectNothingPersisted()
 		})
 

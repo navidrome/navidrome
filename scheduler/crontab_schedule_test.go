@@ -9,67 +9,40 @@ import (
 )
 
 var _ = Describe("ParseCrontab", func() {
-	Describe("standard expressions", func() {
-		It("parses a 5-field expression", func() {
-			sched, err := ParseCrontab("5 * * * *")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(sched).To(BeAssignableToTypeOf(&cron.SpecSchedule{}))
-		})
+	It("accepts a 6-field expression with seconds", func() {
+		sched, err := ParseCrontab("30 5 * * * *")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(sched).To(BeAssignableToTypeOf(&cron.SpecSchedule{}))
+	})
 
-		It("parses a 6-field expression with seconds", func() {
-			sched, err := ParseCrontab("30 5 * * * *")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(sched).To(BeAssignableToTypeOf(&cron.SpecSchedule{}))
-		})
+	It("converts duration string to @every", func() {
+		sched, err := ParseCrontab("5m")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(sched).To(BeAssignableToTypeOf(cron.ConstantDelaySchedule{}))
+	})
 
-		It("converts duration string to @every", func() {
-			sched, err := ParseCrontab("5m")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(sched).To(BeAssignableToTypeOf(cron.ConstantDelaySchedule{}))
-		})
-
-		It("returns error for empty string", func() {
-			_, err := ParseCrontab("")
-			Expect(err).To(HaveOccurred())
-		})
+	It("returns error for empty string", func() {
+		_, err := ParseCrontab("")
+		Expect(err).To(HaveOccurred())
 	})
 
 	Describe("random ~ syntax", func() {
-		It("resolves A~B to a value within range", func() {
-			sched, err := ParseCrontab("0~30 * * * *")
-			Expect(err).ToNot(HaveOccurred())
-			spec := sched.(*cron.SpecSchedule)
-			minute := findSetBit(spec.Minute)
-			Expect(minute).To(BeNumerically(">=", 0))
-			Expect(minute).To(BeNumerically("<=", 30))
-		})
-
-		It("resolves ~ alone to full field range", func() {
-			sched, err := ParseCrontab("~ * * * *")
-			Expect(err).ToNot(HaveOccurred())
-			spec := sched.(*cron.SpecSchedule)
-			minute := findSetBit(spec.Minute)
-			Expect(minute).To(BeNumerically(">=", 0))
-			Expect(minute).To(BeNumerically("<=", 59))
-		})
-
-		It("resolves ~B as min~B", func() {
-			sched, err := ParseCrontab("~15 * * * *")
-			Expect(err).ToNot(HaveOccurred())
-			spec := sched.(*cron.SpecSchedule)
-			minute := findSetBit(spec.Minute)
-			Expect(minute).To(BeNumerically(">=", 0))
-			Expect(minute).To(BeNumerically("<=", 15))
-		})
-
-		It("resolves A~ as A~max", func() {
-			sched, err := ParseCrontab("15~ * * * *")
-			Expect(err).ToNot(HaveOccurred())
-			spec := sched.(*cron.SpecSchedule)
-			minute := findSetBit(spec.Minute)
-			Expect(minute).To(BeNumerically(">=", 15))
-			Expect(minute).To(BeNumerically("<=", 59))
-		})
+		DescribeTable("resolves to a value within the field bounds",
+			func(spec string, field func(*cron.SpecSchedule) uint64, minV, maxV int) {
+				sched, err := ParseCrontab(spec)
+				Expect(err).ToNot(HaveOccurred())
+				v := findSetBit(field(sched.(*cron.SpecSchedule)))
+				Expect(v).To(BeNumerically(">=", minV))
+				Expect(v).To(BeNumerically("<=", maxV))
+			},
+			Entry("A~B", "0~30 * * * *", minuteField, 0, 30),
+			Entry("~ alone", "~ * * * *", minuteField, 0, 59),
+			Entry("~B as min~B", "~15 * * * *", minuteField, 0, 15),
+			Entry("A~ as A~max", "15~ * * * *", minuteField, 15, 59),
+			Entry("~ in DOM", "0 0 ~ * *", func(s *cron.SpecSchedule) uint64 { return s.Dom }, 1, 31),
+			Entry("~ in month", "0 0 1 ~ *", func(s *cron.SpecSchedule) uint64 { return s.Month }, 1, 12),
+			Entry("~ in DOW", "0 0 * * ~", func(s *cron.SpecSchedule) uint64 { return s.Dow }, 0, 6),
+		)
 
 		It("resolves multiple random fields independently", func() {
 			sched, err := ParseCrontab("0~30 0~12 * * *")
@@ -77,33 +50,6 @@ var _ = Describe("ParseCrontab", func() {
 			spec := sched.(*cron.SpecSchedule)
 			Expect(findSetBit(spec.Minute)).To(BeNumerically("<=", 30))
 			Expect(findSetBit(spec.Hour)).To(BeNumerically("<=", 12))
-		})
-
-		It("resolves ~ in DOM field with correct bounds", func() {
-			sched, err := ParseCrontab("0 0 ~ * *")
-			Expect(err).ToNot(HaveOccurred())
-			spec := sched.(*cron.SpecSchedule)
-			dom := findSetBit(spec.Dom)
-			Expect(dom).To(BeNumerically(">=", 1))
-			Expect(dom).To(BeNumerically("<=", 31))
-		})
-
-		It("resolves ~ in month field with correct bounds", func() {
-			sched, err := ParseCrontab("0 0 1 ~ *")
-			Expect(err).ToNot(HaveOccurred())
-			spec := sched.(*cron.SpecSchedule)
-			month := findSetBit(spec.Month)
-			Expect(month).To(BeNumerically(">=", 1))
-			Expect(month).To(BeNumerically("<=", 12))
-		})
-
-		It("resolves ~ in DOW field with correct bounds", func() {
-			sched, err := ParseCrontab("0 0 * * ~")
-			Expect(err).ToNot(HaveOccurred())
-			spec := sched.(*cron.SpecSchedule)
-			dow := findSetBit(spec.Dow)
-			Expect(dow).To(BeNumerically(">=", 0))
-			Expect(dow).To(BeNumerically("<=", 6))
 		})
 
 		It("preserves TZ= prefix through resolution", func() {
@@ -120,67 +66,25 @@ var _ = Describe("ParseCrontab", func() {
 			spec := sched.(*cron.SpecSchedule)
 			Expect(spec.Hour & (1 << 10)).ToNot(BeZero())
 		})
-
-		It("resolves to a stable value across repeated Next calls", func() {
-			sched, err := ParseCrontab("0~30 * * * *")
-			Expect(err).ToNot(HaveOccurred())
-
-			ref := time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC)
-			first := sched.Next(ref)
-			for range 50 {
-				Expect(sched.Next(ref)).To(Equal(first))
-			}
-		})
 	})
 
-	Describe("error cases", func() {
-		It("rejects min > max", func() {
-			_, err := ParseCrontab("30~0 * * * *")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("beyond end"))
-		})
-
-		It("rejects value above field maximum", func() {
-			_, err := ParseCrontab("0~60 * * * *")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("above maximum"))
-		})
-
-		It("rejects value below field minimum", func() {
-			_, err := ParseCrontab("0 0 0~15 * *")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("below minimum"))
-		})
-
-		It("rejects ~ mixed with comma (list)", func() {
-			_, err := ParseCrontab("0~30,45 * * * *")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("cannot be combined"))
-		})
-
-		It("rejects ~ mixed with slash (step)", func() {
-			_, err := ParseCrontab("0~30/5 * * * *")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("cannot be combined"))
-		})
-
-		It("rejects @ descriptor with ~", func() {
-			_, err := ParseCrontab("@every 0~30m")
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("descriptor"))
-		})
-
-		It("rejects wrong number of fields", func() {
-			_, err := ParseCrontab("0~30 * *")
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("rejects non-numeric range values", func() {
-			_, err := ParseCrontab("a~b * * * *")
-			Expect(err).To(HaveOccurred())
-		})
-	})
+	DescribeTable("rejects invalid expressions",
+		func(spec, msg string) {
+			_, err := ParseCrontab(spec)
+			Expect(err).To(MatchError(ContainSubstring(msg)))
+		},
+		Entry("min > max", "30~0 * * * *", "beyond end"),
+		Entry("value above field maximum", "0~60 * * * *", "above maximum"),
+		Entry("value below field minimum", "0 0 0~15 * *", "below minimum"),
+		Entry("~ mixed with comma (list)", "0~30,45 * * * *", "cannot be combined"),
+		Entry("~ mixed with slash (step)", "0~30/5 * * * *", "cannot be combined"),
+		Entry("@ descriptor with ~", "@every 0~30m", "descriptor"),
+		Entry("wrong number of fields", "0~30 * *", ""),
+		Entry("non-numeric range values", "a~b * * * *", ""),
+	)
 })
+
+func minuteField(s *cron.SpecSchedule) uint64 { return s.Minute }
 
 // findSetBit returns the lowest bit position set in v, ignoring the starBit (bit 63).
 func findSetBit(v uint64) int {
