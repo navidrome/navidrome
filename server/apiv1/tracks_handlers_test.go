@@ -499,13 +499,6 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("addedAt:after:2020-01-15")).To(Equal([]string{"f5"}))
 	})
 
-	It("falls back to the scan time for addedAt when RecentlyAddedBy=birth and the birth time is unknown", func() {
-		conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByBirth })
-		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "f5", Title: "Zeta", OrderTitle: "zeta",
-			CreatedAt: time.Date(2020, 1, 20, 0, 0, 0, 0, time.UTC)})
-		Expect(filtered("addedAt:after:2020-01-15")).To(Equal([]string{"f5"}))
-	})
-
 	It("never matches the [Unknown Album] and [Unknown Artist] placeholders, which the response hides", func() {
 		unknownArtist := model.Artist{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
 		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, unknownArtist)

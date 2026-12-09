@@ -160,7 +160,7 @@ func smartPlaylistFieldFor(name string) (smartPlaylistField, bool) {
 		field.joinType |= smartPlaylistJoinAlbum
 	}
 	if name == "dateadded" {
-		field.expr = recentlyAddedValue("media_file")
+		field.expr = recentlyAddedColumn("media_file")
 	}
 	return field, ok
 }
