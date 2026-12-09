@@ -239,6 +239,17 @@ var _ = Describe("deezerAgent", func() {
 			}))
 		})
 
+		It("matches Deezer's typographic punctuation against the cleared names the caller sends", func() {
+			mockSearch(`{"id":4,"title":"Don’t Stop","artist":{"id":6,"name":"Guns N’ Roses"},
+				"cover_xl":"` + cover("1000x1000") + `"}`)
+			httpClient.mock(cover("1000x1000"), http.Response{StatusCode: http.StatusOK, Body: http.NoBody})
+
+			images, err := agent.GetAlbumImages(ctx, "Don't Stop", "Guns N' Roses", "")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(images).To(Equal([]agents.ExternalImage{{URL: cover("1000x1000"), Size: 1000}}))
+		})
+
 		It("returns ErrNotFound when only another artist has an album with that title", func() {
 			mockSearch(`{"id":3,"title":"OK Computer","artist":{"id":5,"name":"Radiohead Tribute Band"},
 				"cover_xl":"https://cdn-images.dzcdn.net/images/cover/tribute/1000x1000-000000-80-0-0.jpg"}`)

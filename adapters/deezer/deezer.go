@@ -18,6 +18,7 @@ import (
 	"github.com/navidrome/navidrome/utils/cache"
 	"github.com/navidrome/navidrome/utils/httpclient"
 	"github.com/navidrome/navidrome/utils/slice"
+	"github.com/navidrome/navidrome/utils/str"
 )
 
 const deezerAgentName = "deezer"
@@ -88,13 +89,14 @@ func (s *deezerAgent) GetAlbumImages(ctx context.Context, name, artist, _ string
 }
 
 // searchAlbum takes only an exact title match: Deezer ranks editions like "OK Computer OKNOTOK 1997 2017" alongside the original.
+// Both sides are cleared because the artwork pipeline sends names with typographic punctuation replaced.
 func (s *deezerAgent) searchAlbum(ctx context.Context, name, artist string) (*Album, error) {
 	albums, err := s.client.searchAlbums(ctx, artist, name, deezerAlbumSearchLimit)
 	if err != nil {
 		return nil, err
 	}
 	i := slices.IndexFunc(albums, func(a Album) bool {
-		return strings.EqualFold(a.Title, name) && strings.EqualFold(a.Artist.Name, artist)
+		return strings.EqualFold(str.Clear(a.Title), str.Clear(name)) && strings.EqualFold(str.Clear(a.Artist.Name), str.Clear(artist))
 	})
 	if i < 0 {
 		log.Trace(ctx, "No album matched the searched title and artist", "album", name, "artist", artist, "found", len(albums))
