@@ -1,0 +1,10 @@
+type: object
+description: A reference to another resource by id, with its display name.
+required: [id, name]
+properties:
+  id:
+    type: string
+    description: Id of the referenced resource.
+  name:
+    type: string
+    description: Display name of the referenced resource.

@@ -1,0 +1,14 @@
+type: object
+description: An artist credited on a track in a given role.
+required: [id, name, subRole]
+properties:
+  id:
+    type: string
+    description: Artist id.
+  name:
+    type: string
+    description: Artist name.
+  subRole:
+    type: string
+    nullable: true
+    description: "Refinement of the role, for example the instrument of a `performer`. Null when the credit has none."

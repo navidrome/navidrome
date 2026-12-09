@@ -1,11 +1,18 @@
 package persistence
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -177,7 +184,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		})
 
 		It("drops the field from the sort", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bad')tag,title"}).orderBy()).To(BeEquivalentTo("media_file.title asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bad')tag,filepath"}).orderBy()).To(BeEquivalentTo("media_file.path asc"))
 		})
 
 		It("sorts by title when it was the only sort field", func() {
@@ -206,7 +213,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		})
 
 		It("sorts by role fields", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "artist"}).orderBy()).To(BeEquivalentTo("COALESCE(json_extract(media_file.participants, '$.artist[0].name'), '') asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "composer"}).orderBy()).To(BeEquivalentTo("COALESCE(json_extract(media_file.participants, '$.composer[0].name'), '') asc"))
 		})
 
 		It("casts numeric tags when sorting", func() {
@@ -227,15 +234,15 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		})
 
 		It("sorts by multiple fields", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "title,-rating"}).orderBy()).To(BeEquivalentTo("media_file.title asc, COALESCE(annotation.rating, 0) desc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "filepath,-rating"}).orderBy()).To(BeEquivalentTo("media_file.path asc, COALESCE(annotation.rating, 0) desc"))
 		})
 
 		It("reverts order when order is desc", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "-date,artist", Order: "desc"}).orderBy()).To(BeEquivalentTo("media_file.date asc, COALESCE(json_extract(media_file.participants, '$.artist[0].name'), '') desc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "-date,composer", Order: "desc"}).orderBy()).To(BeEquivalentTo("media_file.date asc, COALESCE(json_extract(media_file.participants, '$.composer[0].name'), '') desc"))
 		})
 
 		It("ignores invalid sort fields", func() {
-			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bogus,title"}).orderBy()).To(BeEquivalentTo("media_file.title asc"))
+			Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "bogus,filepath"}).orderBy()).To(BeEquivalentTo("media_file.path asc"))
 		})
 	})
 
@@ -489,5 +496,92 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(joins.has(smartPlaylistJoinAlbumAnnotation)).To(BeTrue())
 			Expect(joins.has(smartPlaylistJoinAlbum)).To(BeFalse())
 		})
+	})
+})
+
+var _ = Describe("Smart playlist sort order", func() {
+	const marker = "criteria-sort-spec"
+	var ctx context.Context
+	var mfRepo model.MediaFileRepository
+	var plsRepo model.PlaylistRepository
+
+	BeforeEach(func() {
+		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
+		criteria.AddRoles([]string{"artist", "albumartist"})
+		mfRepo = newSQLStore(testDB()).MediaFile()
+		plsRepo = newSQLStore(testDB()).Playlist()
+	})
+
+	put := func(tracks ...model.MediaFile) {
+		for _, t := range tracks {
+			t = mf(t)
+			t.Comment = marker
+			t.Path = "criteria-sort/" + t.ID + ".mp3"
+			Expect(mfRepo.Put(ctx, &t)).To(Succeed())
+			DeferCleanup(func() { _ = mfRepo.Delete(ctx, t.ID) })
+		}
+	}
+
+	refresh := func(sort string, extra ...criteria.Expression) model.PlaylistTracks {
+		rules := &criteria.Criteria{Expression: append(criteria.All{criteria.Is{"comment": marker}}, extra...), Sort: sort}
+		pls := model.Playlist{Name: "Sort spec", OwnerID: "userid", Rules: rules}
+		Expect(plsRepo.Put(ctx, &pls)).To(Succeed())
+		DeferCleanup(func() { _ = plsRepo.Delete(ctx, pls.ID) })
+		loaded, err := plsRepo.GetWithTracks(ctx, pls.ID, true, false)
+		Expect(err).ToNot(HaveOccurred())
+		return loaded.Tracks
+	}
+
+	titlesOf := func(tracks model.PlaylistTracks) []string {
+		return slice.Map(tracks, func(t model.PlaylistTrack) string { return t.Title })
+	}
+	idsOf := func(tracks model.PlaylistTracks) []string {
+		return slice.Map(tracks, func(t model.PlaylistTrack) string { return t.MediaFileID })
+	}
+	albumTrackOf := func(tracks model.PlaylistTracks) []string {
+		return slice.Map(tracks, func(t model.PlaylistTrack) string { return fmt.Sprintf("%s/%d", t.Album, t.TrackNumber) })
+	}
+
+	It("sorts by title using the order title", func() {
+		put(model.MediaFile{ID: "sort-apple", Title: "apple", OrderTitle: "apple"},
+			model.MediaFile{ID: "sort-banana", Title: "banana", OrderTitle: "aardvark"})
+		Expect(titlesOf(refresh("title"))).To(Equal([]string{"banana", "apple"}))
+	})
+
+	It("reverses every column of an album sort", func() {
+		put(model.MediaFile{ID: "sort-a1", Title: "a1", Album: "A", OrderAlbumName: "a", AlbumID: "sort-al-a", TrackNumber: 1},
+			model.MediaFile{ID: "sort-a2", Title: "a2", Album: "A", OrderAlbumName: "a", AlbumID: "sort-al-a", TrackNumber: 2},
+			model.MediaFile{ID: "sort-b1", Title: "b1", Album: "B", OrderAlbumName: "b", AlbumID: "sort-al-b", TrackNumber: 1},
+			model.MediaFile{ID: "sort-b2", Title: "b2", Album: "B", OrderAlbumName: "b", AlbumID: "sort-al-b", TrackNumber: 2})
+		Expect(albumTrackOf(refresh("-album"))).To(Equal([]string{"B/2", "B/1", "A/2", "A/1"}))
+	})
+
+	It("lets a later key break the ties of a multi-column key", func() {
+		now := time.Now()
+		put(model.MediaFile{ID: "sort-z", Title: "a", OrderTitle: "a", Album: "A", OrderAlbumName: "a", AlbumID: "sort-al", TrackNumber: 1, CreatedAt: now},
+			model.MediaFile{ID: "sort-b", Title: "b", OrderTitle: "b", Album: "A", OrderAlbumName: "a", AlbumID: "sort-al", TrackNumber: 2, CreatedAt: now})
+		Expect(titlesOf(refresh("album,-title"))).To(Equal([]string{"b", "a"}))
+		Expect(titlesOf(refresh("dateadded,title"))).To(Equal([]string{"a", "b"}))
+	})
+
+	It("sorts dateadded by RecentlyAddedBy", func() {
+		conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
+		now := time.Now()
+		put(model.MediaFile{ID: "t1", Title: "t1", CreatedAt: now, UpdatedAt: now.Add(-2 * time.Hour)},
+			model.MediaFile{ID: "t2", Title: "t2", CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Hour)})
+		Expect(idsOf(refresh("dateadded"))).To(Equal([]string{"t1", "t2"}))
+	})
+
+	It("follows sort tags when PreferSortTags is on", func() {
+		conf.Update(func(c *conf.Options) { c.PreferSortTags = true })
+		put(model.MediaFile{ID: "sort-apple", Title: "apple", OrderTitle: "apple"},
+			model.MediaFile{ID: "sort-banana", Title: "banana", OrderTitle: "banana", SortTitle: "aardvark"})
+		Expect(titlesOf(refresh("title"))).To(Equal([]string{"banana", "apple"}))
+	})
+
+	It("sorts by album artist when the album table is joined too", func() {
+		put(model.MediaFile{ID: "sort-x", Title: "x", OrderAlbumArtistName: "zed"},
+			model.MediaFile{ID: "sort-y", Title: "y", OrderAlbumArtistName: "abe"})
+		Expect(titlesOf(refresh("albumartist,albumdateadded"))).To(Equal([]string{"y", "x"}))
 	})
 })

@@ -1,0 +1,14 @@
+name: ids
+in: query
+description: |
+  Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+  absent from the result. It composes with `sort` and paging like any filter.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 200
+  items:
+    type: string
+    maxLength: 64
