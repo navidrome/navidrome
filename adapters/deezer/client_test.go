@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
@@ -20,7 +21,7 @@ var _ = Describe("client", func() {
 
 	BeforeEach(func() {
 		httpClient = &fakeHttpClient{}
-		client = newClient(httpClient)
+		client = newClient(httpClient, httpClient)
 	})
 
 	Describe("ArtistImages", func() {
@@ -58,6 +59,92 @@ var _ = Describe("client", func() {
 			Expect(err).ToNot(MatchError(agents.ErrNotFound))
 			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeFalse(),
 				"only a throttle asks the caller to come back later")
+		})
+	})
+
+	Describe("searchAlbums", func() {
+		It("searches by artist and album with Deezer's field syntax", func() {
+			var query url.Values
+			client = newClient(httpDoerFunc(func(req *http.Request) (*http.Response, error) {
+				query = req.URL.Query()
+				return &http.Response{StatusCode: http.StatusOK,
+					Body: io.NopCloser(bytes.NewBufferString(`{"data":[{"id":2,"title":"OK Computer","artist":{"name":"Radiohead"}}]}`))}, nil
+			}), httpClient)
+
+			albums, err := client.searchAlbums(GinkgoT().Context(), "Radiohead", "OK Computer", 25)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(query.Get("q")).To(Equal(`artist:"Radiohead" album:"OK Computer"`))
+			Expect(query.Get("limit")).To(Equal("25"))
+			Expect(albums).To(HaveLen(1))
+			Expect(albums[0].Artist.Name).To(Equal("Radiohead"))
+		})
+	})
+
+	Describe("isPlaceholderImage", func() {
+		const imageURL = "https://cdn-images.dzcdn.net/images/cover/243a9b8bb06bcf8d2d3805f3c67be788/1000x1000-000000-80-0-0.jpg"
+
+		It("reports a redirect to the empty image id as a placeholder", func() {
+			httpClient.mock(imageURL, placeholderRedirect("cover"))
+
+			placeholder, err := client.isPlaceholderImage(GinkgoT().Context(), imageURL)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(placeholder).To(BeTrue())
+			Expect(httpClient.lastRequest.Method).To(Equal(http.MethodHead))
+		})
+
+		It("reports a directly served image as real", func() {
+			httpClient.mock(imageURL, http.Response{StatusCode: http.StatusOK, Body: http.NoBody})
+
+			placeholder, err := client.isPlaceholderImage(GinkgoT().Context(), imageURL)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(placeholder).To(BeFalse())
+			Expect(httpClient.lastRequest.Method).To(Equal(http.MethodHead))
+		})
+
+		It("fails on a redirect elsewhere, which proves neither a real image nor a placeholder", func() {
+			httpClient.mock(imageURL, http.Response{
+				StatusCode: http.StatusFound,
+				Header:     http.Header{"Location": []string{"/images/cover/0123456789abcdef0123456789abcdef/1000x1000.jpg"}},
+				Body:       http.NoBody,
+			})
+
+			_, err := client.isPlaceholderImage(GinkgoT().Context(), imageURL)
+
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the CDN answers with an error status", func() {
+			httpClient.mock(imageURL, http.Response{StatusCode: http.StatusInternalServerError, Body: http.NoBody})
+
+			_, err := client.isPlaceholderImage(GinkgoT().Context(), imageURL)
+
+			Expect(err).To(HaveOccurred())
+			Expect(err).ToNot(MatchError(agents.ErrRetryLater))
+		})
+
+		DescribeTable("asks to retry later when the CDN throttles or is unavailable",
+			func(status int) {
+				httpClient.mock(imageURL, http.Response{StatusCode: status, Body: http.NoBody})
+
+				_, err := client.isPlaceholderImage(GinkgoT().Context(), imageURL)
+
+				Expect(err).To(MatchError(agents.ErrRetryLater))
+			},
+			Entry("429", http.StatusTooManyRequests),
+			Entry("503", http.StatusServiceUnavailable),
+		)
+
+		It("fails when the request cannot be sent", func() {
+			client = newClient(httpClient, httpDoerFunc(func(*http.Request) (*http.Response, error) {
+				return nil, errors.New("connection refused")
+			}))
+
+			_, err := client.isPlaceholderImage(GinkgoT().Context(), imageURL)
+
+			Expect(err).To(MatchError(ContainSubstring("connection refused")))
 		})
 	})
 
@@ -161,6 +248,19 @@ var _ = Describe("client", func() {
 		})
 	})
 })
+
+type httpDoerFunc func(*http.Request) (*http.Response, error)
+
+func (f httpDoerFunc) Do(req *http.Request) (*http.Response, error) { return f(req) }
+
+// placeholderRedirect is how Deezer's CDN answers for an image id that has no picture.
+func placeholderRedirect(kind string) http.Response {
+	return http.Response{
+		StatusCode: http.StatusFound,
+		Header:     http.Header{"Location": []string{"/images/" + kind + "/d41d8cd98f00b204e9800998ecf8427e/1000x1000-000000-80-0-0.jpg"}},
+		Body:       http.NoBody,
+	}
+}
 
 type fakeHttpClient struct {
 	responses   map[string]*http.Response

@@ -22,7 +22,7 @@ var _ = Describe("JWT Authentication", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		httpClient = &fakeHttpClient{}
-		client = newClient(httpClient)
+		client = newClient(httpClient, httpClient)
 	})
 
 	Describe("getJWT", func() {
