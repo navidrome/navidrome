@@ -1,0 +1,6 @@
+type: string
+description: |
+  The type of a field's values, which decides its filter operators and the form of a filter value: `string`
+  as is, `number` as a decimal number, `date` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, and
+  `boolean` as `true` or `false`. New types may be added.
+enum: [string, number, date, boolean]

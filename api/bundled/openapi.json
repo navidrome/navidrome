@@ -26,37 +26,13 @@
     {
       "name": "tracks",
       "description": "Tracks, one per audio file."
+    },
+    {
+      "name": "fields",
+      "description": "What each entity's lists can include, sort and filter by."
     }
   ],
   "paths": {
-    "/server": {
-      "get": {
-        "operationId": "getServerInfo",
-        "x-module": "core",
-        "x-stability-level": "alpha",
-        "tags": [
-          "server"
-        ],
-        "security": [],
-        "summary": "Describe the server",
-        "description": "Returns the public server description. No authentication required.\nCapability modules are listed by `GET /capabilities`.\n",
-        "responses": {
-          "200": {
-            "description": "Server description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ServerInfo"
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
     "/capabilities": {
       "get": {
         "operationId": "getCapabilities",
@@ -85,6 +61,96 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/server": {
+      "get": {
+        "operationId": "getServerInfo",
+        "x-module": "core",
+        "x-stability-level": "alpha",
+        "tags": [
+          "server"
+        ],
+        "security": [],
+        "summary": "Describe the server",
+        "description": "Returns the public server description. No authentication required.\nCapability modules are listed by `GET /capabilities`.\n",
+        "responses": {
+          "200": {
+            "description": "Server description.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/tracks": {
+      "get": {
+        "operationId": "listTracks",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "tracks"
+        ],
+        "summary": "List tracks",
+        "description": "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are not listed.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/sort"
+          },
+          {
+            "$ref": "#/components/parameters/seed"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "$ref": "#/components/parameters/include"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tracks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -176,17 +242,17 @@
         }
       }
     },
-    "/tracks": {
+    "/fields": {
       "get": {
-        "operationId": "listTracks",
+        "operationId": "listFields",
         "x-module": "core",
         "x-scope": "read",
         "x-stability-level": "alpha",
         "tags": [
-          "tracks"
+          "fields"
         ],
-        "summary": "List tracks",
-        "description": "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are not listed.",
+        "summary": "List the fields of an entity",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag found in the libraries the caller can access.\n",
         "security": [
           {
             "bearerAuth": []
@@ -200,25 +266,25 @@
             "$ref": "#/components/parameters/limit"
           },
           {
-            "$ref": "#/components/parameters/sort"
-          },
-          {
-            "$ref": "#/components/parameters/seed"
-          },
-          {
-            "$ref": "#/components/parameters/ids"
-          },
-          {
-            "$ref": "#/components/parameters/include"
+            "name": "entity",
+            "in": "query",
+            "required": true,
+            "description": "The entity whose fields to list.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "track"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of tracks.",
+            "description": "A page of the entity's fields.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TrackList"
+                  "$ref": "#/components/schemas/FieldList"
                 }
               }
             }
@@ -1086,7 +1152,7 @@
       },
       "Track": {
         "type": "object",
-        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by.\n",
+        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list\nof operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`\nmaps each to `true` or its operators.\n",
         "required": [
           "id",
           "title",
@@ -1108,6 +1174,7 @@
           "title": {
             "type": "string",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Track title. Falls back to the file name when the file has no title tag."
           },
           "release": {
@@ -1116,6 +1183,9 @@
             "x-sortable": [
               "name"
             ],
+            "x-filterable": {
+              "name": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/EntityRef"
@@ -1130,6 +1200,9 @@
           },
           "artists": {
             "type": "array",
+            "x-filterable": {
+              "name": true
+            },
             "description": "Track artists, in tag order. Empty when the file has no artist tag.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1143,6 +1216,9 @@
           },
           "releaseArtists": {
             "type": "array",
+            "x-filterable": {
+              "name": true
+            },
             "description": "Release artists, in tag order. Empty when the track has no release artist.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1152,27 +1228,34 @@
             "type": "integer",
             "nullable": true,
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Track number within its disc. Null when the file has none."
           },
           "discNumber": {
             "type": "integer",
             "nullable": true,
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Disc number within the release. Null when the file has none."
           },
           "discSubtitle": {
             "type": "string",
             "nullable": true,
+            "x-filterable": true,
             "description": "Subtitle of the track's disc. Null when the file has none."
           },
           "year": {
             "type": "integer",
             "nullable": true,
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
           },
           "genres": {
             "type": "array",
+            "x-filterable": {
+              "name": true
+            },
             "description": "Genres from the file's tags. Empty when it has none.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1182,10 +1265,12 @@
             "type": "number",
             "format": "float",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Duration in seconds."
           },
           "compilation": {
             "type": "boolean",
+            "x-filterable": true,
             "description": "Whether the track is part of a compilation."
           },
           "explicitStatus": {
@@ -1201,18 +1286,21 @@
             "type": "string",
             "format": "date-time",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "When the file was last modified."
           },
           "tags": {
             "type": "object",
             "x-module": "custom-tags",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\n",
             "additionalProperties": {
               "type": "array",
@@ -1241,6 +1329,32 @@
           },
           "musicBrainz": {
             "description": "MusicBrainz identifiers.",
+            "x-filterable": {
+              "recordingId": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
+              "releaseTrackId": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
+              "albumId": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
+              "releaseGroupId": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ]
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackMusicBrainz"
@@ -1252,6 +1366,13 @@
             "x-sortable": [
               "bitRate"
             ],
+            "x-filterable": {
+              "codec": true,
+              "bitRate": true,
+              "sampleRate": true,
+              "bitDepth": true,
+              "channels": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackAudio"
@@ -1268,6 +1389,14 @@
           },
           "library": {
             "description": "The library holding the track.",
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ]
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackLibrary"
@@ -1280,6 +1409,11 @@
               "suffix",
               "size"
             ],
+            "x-filterable": {
+              "suffix": true,
+              "size": true,
+              "path": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackFile"
@@ -1481,6 +1615,106 @@
             "description": "File size in bytes."
           }
         }
+      },
+      "FieldList": {
+        "type": "object",
+        "description": "A page of an entity's fields.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Fields on this page, sorted by name.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Total number of fields."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned item."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of items in this page."
+          }
+        }
+      },
+      "Field": {
+        "type": "object",
+        "description": "A field of an entity, by the name `include`, `sort` and `filter` use for it.",
+        "required": [
+          "name",
+          "type",
+          "operators",
+          "sortable",
+          "filterable",
+          "base"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Dotted path of the field in the entity, for example `release.name` or `tags.mood`."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "operators": {
+            "type": "array",
+            "description": "Filter operators the field allows. Empty when it is not filterable.",
+            "items": {
+              "$ref": "#/components/schemas/FilterOperator"
+            }
+          },
+          "sortable": {
+            "type": "boolean",
+            "description": "Whether `sort` accepts the field."
+          },
+          "filterable": {
+            "type": "boolean",
+            "description": "Whether `filter` accepts the field."
+          },
+          "base": {
+            "type": "boolean",
+            "description": "Whether every item carries the field. Other fields are sent only when named in `include`."
+          }
+        }
+      },
+      "FieldType": {
+        "type": "string",
+        "description": "The type of a field's values, which decides its filter operators and the form of a filter value: `string`\nas is, `number` as a decimal number, `date` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, and\n`boolean` as `true` or `false`. New types may be added.\n",
+        "enum": [
+          "string",
+          "number",
+          "date",
+          "boolean"
+        ]
+      },
+      "FilterOperator": {
+        "type": "string",
+        "description": "A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,\n`startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in` and\n`notIn`; `date` allows `before` and `after`; `boolean` allows `eq`. A field can allow fewer. New operators may\nbe added.\n",
+        "enum": [
+          "eq",
+          "ne",
+          "gt",
+          "gte",
+          "lt",
+          "lte",
+          "contains",
+          "startsWith",
+          "endsWith",
+          "in",
+          "notIn",
+          "before",
+          "after"
+        ]
       }
     },
     "responses": {

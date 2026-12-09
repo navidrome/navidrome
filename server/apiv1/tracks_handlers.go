@@ -39,7 +39,7 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	sort, err := parseSort(gg.V(req.Params.Sort))
+	sort, err := rt.tracks.parseSort(gg.V(req.Params.Sort))
 	if err != nil {
 		return nil, err
 	}

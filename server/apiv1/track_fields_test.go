@@ -33,6 +33,17 @@ var _ = Describe("trackFields", func() {
 		Expect(f.extras["genres"]).To(BeNil())
 	})
 
+	It("reads the type of every scalar field, also inside objects and lists of objects", func() {
+		Expect(f.types).To(HaveKeyWithValue("title", FieldTypeString))
+		Expect(f.types).To(HaveKeyWithValue("release.name", FieldTypeString))
+		Expect(f.types).To(HaveKeyWithValue("artists.name", FieldTypeString))
+		Expect(f.types).To(HaveKeyWithValue("audio.bitRate", FieldTypeNumber))
+		Expect(f.types).To(HaveKeyWithValue("addedAt", FieldTypeDate))
+		Expect(f.types).To(HaveKeyWithValue("compilation", FieldTypeBoolean))
+		Expect(f.types).ToNot(HaveKey("release"))
+		Expect(f.types).ToNot(HaveKey("musicBrainz.artistIds"))
+	})
+
 	It("fails when the spec has no Track schema", func() {
 		doc := loadSpec()
 		delete(doc.Components.Schemas, "Track")
@@ -74,22 +85,61 @@ var _ = Describe("trackFields", func() {
 		)
 	})
 
-	Describe("sort", func() {
+	Describe("field map", func() {
 		It("rejects a sortable key missing from the map", func() {
-			m := maps.Clone(trackSortFields)
+			m := maps.Clone(trackCriteriaFields)
 			delete(m, "year")
-			Expect(f.checkSortMap(m)).To(MatchError(ContainSubstring("year")))
+			Expect(f.checkFieldMap(m)).To(MatchError(ContainSubstring("year")))
 		})
 
-		It("rejects a map key the spec does not mark sortable", func() {
-			m := maps.Clone(trackSortFields)
-			m["genres"] = "genre"
-			Expect(f.checkSortMap(m)).To(MatchError(ContainSubstring("genres")))
+		It("rejects a filterable key missing from the map", func() {
+			m := maps.Clone(trackCriteriaFields)
+			delete(m, "artists.name")
+			Expect(f.checkFieldMap(m)).To(MatchError(ContainSubstring("artists.name")))
 		})
 
+		It("rejects a map key the spec marks neither sortable nor filterable", func() {
+			m := maps.Clone(trackCriteriaFields)
+			m["genres.id"] = "genre"
+			Expect(f.checkFieldMap(m)).To(MatchError(ContainSubstring("genres.id")))
+		})
+	})
+
+	DescribeTable("rejects a bad x-filterable mark",
+		func(property string, mark any) {
+			doc := loadSpec()
+			doc.Components.Schemas["Track"].Value.Properties[property].Value.Extensions["x-filterable"] = mark
+			_, err := newTrackFields(doc)
+			Expect(err).To(MatchError(ContainSubstring(property)))
+		},
+		Entry("an operator the type does not allow", "year", []any{"contains"}),
+		Entry("an unknown operator", "title", []any{"like"}),
+		Entry("false", "title", false),
+		Entry("a member the object lacks", "audio", map[string]any{"nosuch": true}),
+		Entry("a member that is not a scalar", "musicBrainz", map[string]any{"artistIds": true}),
+		Entry("an object as a whole", "audio", true),
+	)
+
+	Describe("operators", func() {
+		It("narrows the type's operators to the ones the mark lists", func() {
+			ops, ok := f.operators("library.id", FieldTypeString)
+			Expect(ok).To(BeTrue())
+			Expect(ops).To(Equal([]FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn}))
+		})
+
+		It("fails when the spec has an operator with no criteria expression", func() {
+			doc := loadSpec()
+			op := doc.Components.Schemas["FilterOperator"].Value
+			op.Enum = append(op.Enum, "between")
+			_, err := newTrackFields(doc)
+			Expect(err).To(MatchError(ContainSubstring("between")))
+		})
+	})
+
+	Describe("sort", func() {
 		DescribeTable("parseSort",
 			func(raw, want string) {
-				sort, err := parseSort(raw)
+				sort, err := f.parseSort(raw)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sort).To(Equal(want))
 			},
@@ -101,7 +151,7 @@ var _ = Describe("trackFields", func() {
 
 		DescribeTable("parseSort rejects",
 			func(raw string) {
-				_, err := parseSort(raw)
+				_, err := f.parseSort(raw)
 				Expect(err).To(MatchError(model.ErrValidation))
 			},
 			Entry("unknown", "nosuch"),
@@ -113,11 +163,12 @@ var _ = Describe("trackFields", func() {
 			Entry("empty tag", "tags."),
 			Entry("empty key", "title,,year"),
 			Entry("internal name", "albumartist"),
+			Entry("filterable only", "artists.name"),
 		)
 
 		It("rejects a tag the database cannot sort by", func() {
 			criteria.AddTagNames([]string{"odd]tag"})
-			_, err := parseSort("tags.odd]tag")
+			_, err := f.parseSort("tags.odd]tag")
 			Expect(err).To(MatchError(model.ErrValidation))
 		})
 	})

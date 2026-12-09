@@ -79,6 +79,11 @@ func (r *tagRepository) GetAll(ctx context.Context, name model.TagName, options 
 	return r.queryAll[model.TagList](ctx, sq)
 }
 
+func (r *tagRepository) GetNames(ctx context.Context) ([]model.TagName, error) {
+	sq := r.applyLibraryFiltering(ctx, Select("distinct tag.tag_name").From(r.tableName)).OrderBy("tag.tag_name")
+	return sq.Column[model.TagName](ctx, r.db)
+}
+
 func (r *tagRepository) purgeUnused(ctx context.Context) error {
 	del := Delete(r.tableName).Where(Expr(`
 	id not in (select jt.value

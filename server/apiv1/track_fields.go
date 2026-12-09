@@ -14,11 +14,16 @@ import (
 	"github.com/navidrome/navidrome/utils/gg"
 )
 
-// trackFields is what the spec's Track schema declares: each optional property with its object members, and the
-// dotted paths x-sortable allows, with "<map>.*" for any key of a map property.
+// trackFields is what the spec's Track schema declares. Paths are dotted, and "<map>.*" stands for any key of a
+// map property.
 type trackFields struct {
-	extras   map[string]map[string]bool
+	extras   map[string]map[string]bool // each optional property, with its object members
+	required map[string]bool
+	// types holds every scalar path: top-level scalars, and the scalar members of objects and lists of objects.
+	types    map[string]FieldType
 	sortable map[string]bool
+	// filterable holds the operators an x-filterable mark lists, or nil for all of the field type's.
+	filterable map[string][]FilterOperator
 }
 
 func newTrackFields(doc *openapi3.T) (trackFields, error) {
@@ -27,37 +32,182 @@ func newTrackFields(doc *openapi3.T) (trackFields, error) {
 		return trackFields{}, errors.New("the spec has no Track schema")
 	}
 	track := ref.Value
-	f := trackFields{extras: map[string]map[string]bool{}, sortable: map[string]bool{}}
+	f := trackFields{
+		extras: map[string]map[string]bool{}, required: map[string]bool{}, types: map[string]FieldType{},
+		sortable: map[string]bool{}, filterable: map[string][]FilterOperator{},
+	}
 	for name, prop := range track.Properties {
-		if !slices.Contains(track.Required, name) {
+		if slices.Contains(track.Required, name) {
+			f.required[name] = true
+		} else {
 			f.extras[name] = objectMembers(prop.Value)
 		}
-		switch mark := prop.Value.Extensions["x-sortable"].(type) {
-		case nil:
-		case bool:
-			if mark {
-				f.sortable[name+gg.If(prop.Value.AdditionalProperties.Schema != nil, ".*", "")] = true
-			}
-		case []any:
-			for _, sub := range mark {
-				key, ok := sub.(string)
-				if !ok {
-					return trackFields{}, fmt.Errorf("track property %s: x-sortable lists a non-string key", name)
-				}
-				f.sortable[name+"."+key] = true
-			}
-		default:
-			return trackFields{}, fmt.Errorf("track property %s: x-sortable must be true or a list of keys", name)
+		f.addTypes(name, prop.Value)
+		if err := f.addSortable(name, prop.Value); err != nil {
+			return trackFields{}, err
+		}
+		if err := f.addFilterable(name, prop.Value); err != nil {
+			return trackFields{}, err
 		}
 	}
-	return f, f.checkSortMap(trackSortFields)
+	return f, errors.Join(f.checkFieldMap(trackCriteriaFields), checkOperators(doc))
+}
+
+// addTypes records the type of the scalar at path, or of each scalar member when path holds objects.
+func (f trackFields) addTypes(path string, s *openapi3.Schema) {
+	s = unwrap(s)
+	if s.Type.Is("array") && s.Items != nil {
+		s = unwrap(s.Items.Value)
+	}
+	if t, ok := scalarType(s); ok {
+		f.types[path] = t
+	}
+	for member, ms := range s.Properties {
+		if t, ok := scalarType(ms.Value); ok {
+			f.types[path+"."+member] = t
+		}
+	}
+}
+
+func (f trackFields) addSortable(name string, s *openapi3.Schema) error {
+	switch mark := s.Extensions["x-sortable"].(type) {
+	case nil:
+	case bool:
+		if mark {
+			f.sortable[name+gg.If(isMap(s), ".*", "")] = true
+		}
+	case []any:
+		for _, sub := range mark {
+			key, ok := sub.(string)
+			if !ok {
+				return fmt.Errorf("track property %s: x-sortable lists a non-string key", name)
+			}
+			f.sortable[name+"."+key] = true
+		}
+	default:
+		return fmt.Errorf("track property %s: x-sortable must be true or a list of keys", name)
+	}
+	return nil
+}
+
+func (f trackFields) addFilterable(name string, s *openapi3.Schema) error {
+	switch mark := s.Extensions["x-filterable"].(type) {
+	case nil:
+		return nil
+	case map[string]any:
+		for member, sub := range mark {
+			if err := f.markFilterable(name+"."+member, sub); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return f.markFilterable(name+gg.If(isMap(s), ".*", ""), mark)
+	}
+}
+
+func (f trackFields) markFilterable(path string, mark any) error {
+	t, scalar := f.types[path]
+	if !scalar && !strings.HasSuffix(path, ".*") {
+		return fmt.Errorf("track field %s: x-filterable needs a scalar field", path)
+	}
+	switch mark := mark.(type) {
+	case bool:
+		if !mark {
+			return fmt.Errorf("track field %s: x-filterable must be true or a list of operators", path)
+		}
+		f.filterable[path] = nil
+	case []any:
+		ops := make([]FilterOperator, 0, len(mark))
+		for _, v := range mark {
+			name, _ := v.(string)
+			op := FilterOperator(name)
+			// A map's type depends on the key, so its list is checked against every type it can have.
+			allowed := slices.Contains(operatorsByType[t], op) ||
+				(!scalar && slices.Contains(slices.Concat(operatorsByType[FieldTypeString], operatorsByType[FieldTypeNumber]), op))
+			if !allowed {
+				return fmt.Errorf("track field %s: x-filterable lists %v, which its type does not allow", path, v)
+			}
+			ops = append(ops, op)
+		}
+		f.filterable[path] = ops
+	default:
+		return fmt.Errorf("track field %s: x-filterable must be true or a list of operators", path)
+	}
+	return nil
+}
+
+// operators returns the filter operators of the field at path, of type t, and whether it is filterable at all.
+func (f trackFields) operators(path string, t FieldType) ([]FilterOperator, bool) {
+	listed, ok := f.filterable[path]
+	if !ok {
+		return nil, false
+	}
+	ops := operatorsByType[t]
+	if listed == nil {
+		return ops, true
+	}
+	return slices.DeleteFunc(slices.Clone(ops), func(op FilterOperator) bool { return !slices.Contains(listed, op) }), true
+}
+
+// catalog describes every scalar field, and tags.<name> for each of tags.
+func (f trackFields) catalog(tags []model.TagName) []Field {
+	fields := make([]Field, 0, len(f.types)+len(tags))
+	add := func(name, key string, t FieldType, sortable, usable bool) {
+		ops, filterable := f.operators(key, t)
+		top, _, _ := strings.Cut(name, ".")
+		fields = append(fields, Field{
+			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
+			Sortable: sortable && usable, Base: f.required[top],
+		})
+	}
+	for path, t := range f.types {
+		add(path, path, t, f.sortable[path], true)
+	}
+	for _, tag := range tags {
+		if name := string(tag); validTagName(name) {
+			add("tags."+name, "tags.*", tagType(name), f.sortable["tags.*"], sortableTagName(name))
+		}
+	}
+	slices.SortFunc(fields, func(a, b Field) int { return strings.Compare(a.Name, b.Name) })
+	return fields
+}
+
+func tagType(name string) FieldType {
+	f, _ := criteria.LookupField(name)
+	return gg.If(f.Numeric, FieldTypeNumber, FieldTypeString)
+}
+
+func scalarType(s *openapi3.Schema) (FieldType, bool) {
+	s = unwrap(s)
+	switch {
+	case s.Type.Is("string") && s.Format == "date-time":
+		return FieldTypeDate, true
+	case s.Type.Is("string"):
+		return FieldTypeString, true
+	case s.Type.Is("integer"), s.Type.Is("number"):
+		return FieldTypeNumber, true
+	case s.Type.Is("boolean"):
+		return FieldTypeBoolean, true
+	}
+	return "", false
+}
+
+func isMap(s *openapi3.Schema) bool {
+	return s.AdditionalProperties.Schema != nil
+}
+
+// unwrap returns the schema an allOf wraps, as the spec does to add a description to a reference.
+func unwrap(s *openapi3.Schema) *openapi3.Schema {
+	for _, sub := range s.AllOf {
+		s = sub.Value
+	}
+	return s
 }
 
 // objectMembers returns the property names of an object schema, also when it is wrapped in allOf.
 func objectMembers(s *openapi3.Schema) map[string]bool {
-	for _, sub := range s.AllOf {
-		s = sub.Value
-	}
+	s = unwrap(s)
 	if len(s.Properties) == 0 {
 		return nil
 	}
@@ -118,38 +268,57 @@ func validTagName(name string) bool {
 	return ok && f.IsTag && f.Alias == "" && name == strings.ToLower(name)
 }
 
-// trackSortFields maps each sortable spec path to its criteria field. "tags.*" stands for every tags.<name>,
-// which sorts by the tag <name>.
-var trackSortFields = map[string]string{
-	"title":                "title",
-	"release.name":         "album",
-	"displayArtist":        "artist",
-	"displayReleaseArtist": "albumartist",
-	"trackNumber":          "tracknumber",
-	"discNumber":           "discnumber",
-	"year":                 "year",
-	"duration":             "duration",
-	"audio.bitRate":        "bitrate",
-	"file.size":            "size",
-	"file.suffix":          "filetype",
-	"addedAt":              "dateadded",
-	"updatedAt":            "datemodified",
-	"tags.*":               "",
+// trackCriteriaFields maps each sortable or filterable spec path to its criteria field. "tags.*" stands for every
+// tags.<name>, which maps to the tag <name>.
+var trackCriteriaFields = map[string]string{
+	"title":                      "title",
+	"release.name":               "album",
+	"displayArtist":              "artist",
+	"displayReleaseArtist":       "albumartist",
+	"artists.name":               "artist",
+	"releaseArtists.name":        "albumartist",
+	"genres.name":                "genre",
+	"trackNumber":                "tracknumber",
+	"discNumber":                 "discnumber",
+	"discSubtitle":               "discsubtitle",
+	"year":                       "year",
+	"duration":                   "duration",
+	"compilation":                "compilation",
+	"audio.codec":                "codec",
+	"audio.bitRate":              "bitrate",
+	"audio.sampleRate":           "samplerate",
+	"audio.bitDepth":             "bitdepth",
+	"audio.channels":             "channels",
+	"file.size":                  "size",
+	"file.suffix":                "filetype",
+	"file.path":                  "filepath",
+	"library.id":                 "library_id",
+	"musicBrainz.recordingId":    "mbz_recording_id",
+	"musicBrainz.releaseTrackId": "mbz_release_track_id",
+	"musicBrainz.albumId":        "mbz_album_id",
+	"musicBrainz.releaseGroupId": "mbz_release_group_id",
+	"addedAt":                    "dateadded",
+	"updatedAt":                  "datemodified",
+	"tags.*":                     "",
 }
 
-// checkSortMap fails unless m has exactly the spec's sortable paths, naming every path only one side has.
-func (f trackFields) checkSortMap(m map[string]string) error {
-	notInMap := slices.DeleteFunc(slices.Sorted(maps.Keys(f.sortable)), func(k string) bool { _, ok := m[k]; return ok })
-	notInSpec := slices.DeleteFunc(slices.Sorted(maps.Keys(m)), func(k string) bool { return f.sortable[k] })
+// checkFieldMap fails unless m has exactly the spec's sortable and filterable paths, naming every path only one
+// side has.
+func (f trackFields) checkFieldMap(m map[string]string) error {
+	marked := maps.Clone(f.sortable)
+	for path := range f.filterable {
+		marked[path] = true
+	}
+	notInMap := slices.DeleteFunc(slices.Sorted(maps.Keys(marked)), func(k string) bool { _, ok := m[k]; return ok })
+	notInSpec := slices.DeleteFunc(slices.Sorted(maps.Keys(m)), func(k string) bool { return marked[k] })
 	if len(notInMap) == 0 && len(notInSpec) == 0 {
 		return nil
 	}
-	return fmt.Errorf("sortable in the spec but not mapped: %v; mapped but not sortable in the spec: %v", notInMap, notInSpec)
+	return fmt.Errorf("sortable or filterable in the spec but not mapped: %v; mapped but neither in the spec: %v", notInMap, notInSpec)
 }
 
-// parseSort returns the criteria sort of raw. It reads only trackSortFields, since newTrackFields proved it holds
-// exactly the spec's sortable paths.
-func parseSort(raw string) (string, error) {
+// parseSort returns the criteria sort of raw.
+func (f trackFields) parseSort(raw string) (string, error) {
 	if raw == "" {
 		return "title", nil
 	}
@@ -161,14 +330,14 @@ func parseSort(raw string) (string, error) {
 	seen := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		name, desc := strings.CutPrefix(key, "-")
-		field := trackSortFields[name]
+		field := trackCriteriaFields[name]
 		tag, isTag := strings.CutPrefix(name, "tags.")
 		switch {
 		case name == "random":
 			return "", invalidSort("random must be the only key, without -")
-		case isTag && validTagName(tag) && sortableTagName(tag):
+		case isTag && f.sortable["tags.*"] && validTagName(tag) && sortableTagName(tag):
 			field = tag
-		case isTag || field == "":
+		case isTag || !f.sortable[name]:
 			return "", invalidSort("unknown sort key")
 		}
 		if seen[name] {
@@ -180,7 +349,7 @@ func parseSort(raw string) (string, error) {
 	return strings.Join(fields, ","), nil
 }
 
-// sortableTagName reports whether the database can sort by the tag, which needs its name in a JSON path.
+// sortableTagName reports whether the database can sort or filter by the tag, which needs its name in a JSON path.
 func sortableTagName(name string) bool {
 	_, err := sqlb.JSONPath(name)
 	return err == nil

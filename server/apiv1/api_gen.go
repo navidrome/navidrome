@@ -15,6 +15,81 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for FieldType.
+const (
+	FieldTypeBoolean FieldType = "boolean"
+	FieldTypeDate    FieldType = "date"
+	FieldTypeNumber  FieldType = "number"
+	FieldTypeString  FieldType = "string"
+)
+
+// Valid indicates whether the value is a known member of the FieldType enum.
+func (e FieldType) Valid() bool {
+	switch e {
+	case FieldTypeBoolean:
+		return true
+	case FieldTypeDate:
+		return true
+	case FieldTypeNumber:
+		return true
+	case FieldTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FilterOperator.
+const (
+	FilterOperatorAfter      FilterOperator = "after"
+	FilterOperatorBefore     FilterOperator = "before"
+	FilterOperatorContains   FilterOperator = "contains"
+	FilterOperatorEndsWith   FilterOperator = "endsWith"
+	FilterOperatorEq         FilterOperator = "eq"
+	FilterOperatorGt         FilterOperator = "gt"
+	FilterOperatorGte        FilterOperator = "gte"
+	FilterOperatorIn         FilterOperator = "in"
+	FilterOperatorLt         FilterOperator = "lt"
+	FilterOperatorLte        FilterOperator = "lte"
+	FilterOperatorNe         FilterOperator = "ne"
+	FilterOperatorNotIn      FilterOperator = "notIn"
+	FilterOperatorStartsWith FilterOperator = "startsWith"
+)
+
+// Valid indicates whether the value is a known member of the FilterOperator enum.
+func (e FilterOperator) Valid() bool {
+	switch e {
+	case FilterOperatorAfter:
+		return true
+	case FilterOperatorBefore:
+		return true
+	case FilterOperatorContains:
+		return true
+	case FilterOperatorEndsWith:
+		return true
+	case FilterOperatorEq:
+		return true
+	case FilterOperatorGt:
+		return true
+	case FilterOperatorGte:
+		return true
+	case FilterOperatorIn:
+		return true
+	case FilterOperatorLt:
+		return true
+	case FilterOperatorLte:
+		return true
+	case FilterOperatorNe:
+		return true
+	case FilterOperatorNotIn:
+		return true
+	case FilterOperatorStartsWith:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProblemCode.
 const (
 	ProblemCodeForbidden                 ProblemCode = "forbidden"
@@ -81,6 +156,21 @@ func (e Scope) Valid() bool {
 	case ScopePassword:
 		return true
 	case ScopeRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListFieldsParamsEntity.
+const (
+	ListFieldsParamsEntityTrack ListFieldsParamsEntity = "track"
+)
+
+// Valid indicates whether the value is a known member of the ListFieldsParamsEntity enum.
+func (e ListFieldsParamsEntity) Valid() bool {
+	switch e {
+	case ListFieldsParamsEntityTrack:
 		return true
 	default:
 		return false
@@ -154,6 +244,55 @@ type EntityRef struct {
 	// Name Display name of the referenced resource.
 	Name string `json:"name"`
 }
+
+// Field A field of an entity, by the name `include`, `sort` and `filter` use for it.
+type Field struct {
+	// Base Whether every item carries the field. Other fields are sent only when named in `include`.
+	Base bool `json:"base"`
+
+	// Filterable Whether `filter` accepts the field.
+	Filterable bool `json:"filterable"`
+
+	// Name Dotted path of the field in the entity, for example `release.name` or `tags.mood`.
+	Name string `json:"name"`
+
+	// Operators Filter operators the field allows. Empty when it is not filterable.
+	Operators []FilterOperator `json:"operators"`
+
+	// Sortable Whether `sort` accepts the field.
+	Sortable bool `json:"sortable"`
+
+	// Type The type of a field's values, which decides its filter operators and the form of a filter value: `string`
+	// as is, `number` as a decimal number, `date` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, and
+	// `boolean` as `true` or `false`. New types may be added.
+	Type FieldType `json:"type"`
+}
+
+// FieldList A page of an entity's fields.
+type FieldList struct {
+	// Items Fields on this page, sorted by name.
+	Items []Field `json:"items"`
+
+	// Limit Maximum number of items in this page.
+	Limit int `json:"limit"`
+
+	// Offset Zero-based index of the first returned item.
+	Offset int `json:"offset"`
+
+	// Total Total number of fields.
+	Total int `json:"total"`
+}
+
+// FieldType The type of a field's values, which decides its filter operators and the form of a filter value: `string`
+// as is, `number` as a decimal number, `date` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, and
+// `boolean` as `true` or `false`. New types may be added.
+type FieldType string
+
+// FilterOperator A filter operator. Which ones a field allows depends on its type: `string` allows `eq`, `ne`, `contains`,
+// `startsWith`, `endsWith`, `in` and `notIn`; `number` allows `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in` and
+// `notIn`; `date` allows `before` and `after`; `boolean` allows `eq`. A field can allow fewer. New operators may
+// be added.
+type FilterOperator string
 
 // Grant A long-lived grant held by one client of one user.
 type Grant struct {
@@ -315,7 +454,9 @@ type ServerInfo struct {
 // Track A track: one audio file in a library. The required properties are always sent. The optional ones are
 // extras, sent only when named in `include`. An object extra sends only the members named, as in
 // `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
-// sort by.
+// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
+// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
+// maps each to `true` or its operators.
 type Track struct {
 	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
 	AddedAt time.Time `json:"addedAt"`
@@ -520,7 +661,9 @@ type TrackResponse struct {
 	// Item A track: one audio file in a library. The required properties are always sent. The optional ones are
 	// extras, sent only when named in `include`. An object extra sends only the members named, as in
 	// `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
-	// sort by.
+	// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
+	// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
+	// maps each to `true` or its operators.
 	Item Track `json:"item"`
 }
 
@@ -583,6 +726,21 @@ type ListGrantsParams struct {
 	// LimitParam Maximum number of items to return.
 	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// ListFieldsParams defines parameters for ListFields.
+type ListFieldsParams struct {
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Entity The entity whose fields to list.
+	Entity ListFieldsParamsEntity `form:"entity" json:"entity"`
+}
+
+// ListFieldsParamsEntity defines parameters for ListFields.
+type ListFieldsParamsEntity string
 
 // ListTracksParams defines parameters for ListTracks.
 type ListTracksParams struct {
@@ -664,6 +822,9 @@ type ServerInterface interface {
 	// GetCapabilities List implemented capability modules
 	// (GET /capabilities)
 	GetCapabilities(w http.ResponseWriter, r *http.Request)
+	// ListFields List the fields of an entity
+	// (GET /fields)
+	ListFields(w http.ResponseWriter, r *http.Request, params ListFieldsParams)
 	// GetServerInfo Describe the server
 	// (GET /server)
 	GetServerInfo(w http.ResponseWriter, r *http.Request)
@@ -717,6 +878,12 @@ func (_ Unimplemented) SetupFirstAdmin(w http.ResponseWriter, r *http.Request) {
 // GetCapabilities List implemented capability modules
 // (GET /capabilities)
 func (_ Unimplemented) GetCapabilities(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListFields List the fields of an entity
+// (GET /fields)
+func (_ Unimplemented) ListFields(w http.ResponseWriter, r *http.Request, params ListFieldsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -880,6 +1047,65 @@ func (siw *ServerInterfaceWrapper) GetCapabilities(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCapabilities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListFields operation middleware
+func (siw *ServerInterfaceWrapper) ListFields(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListFieldsParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "entity" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "entity", r.URL.Query(), &params.Entity, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "entity"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFields(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1177,6 +1403,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/capabilities", wrapper.GetCapabilities)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/fields", wrapper.ListFields)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/server", wrapper.GetServerInfo)
@@ -2013,6 +2242,110 @@ func (response GetCapabilities500ApplicationProblemPlusJSONResponse) VisitGetCap
 	return err
 }
 
+type ListFieldsRequestObject struct {
+	Params ListFieldsParams
+}
+
+type ListFieldsResponseObject interface {
+	VisitListFieldsResponse(w http.ResponseWriter) error
+}
+
+type ListFields200JSONResponse FieldList
+
+func (response ListFields200JSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFields400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListFields400ApplicationProblemPlusJSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFields401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListFields401ApplicationProblemPlusJSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFields403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListFields403ApplicationProblemPlusJSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFields500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListFields500ApplicationProblemPlusJSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetServerInfoRequestObject struct {
 }
 
@@ -2298,6 +2631,9 @@ type StrictServerInterface interface {
 	// GetCapabilities List implemented capability modules
 	// (GET /capabilities)
 	GetCapabilities(ctx context.Context, request GetCapabilitiesRequestObject) (GetCapabilitiesResponseObject, error)
+	// ListFields List the fields of an entity
+	// (GET /fields)
+	ListFields(ctx context.Context, request ListFieldsRequestObject) (ListFieldsResponseObject, error)
 	// GetServerInfo Describe the server
 	// (GET /server)
 	GetServerInfo(ctx context.Context, request GetServerInfoRequestObject) (GetServerInfoResponseObject, error)
@@ -2537,6 +2873,32 @@ func (sh *strictHandler) GetCapabilities(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCapabilitiesResponseObject); ok {
 		if err := validResponse.VisitGetCapabilitiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListFields operation middleware
+func (sh *strictHandler) ListFields(w http.ResponseWriter, r *http.Request, params ListFieldsParams) {
+	var request ListFieldsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListFields(ctx, request.(ListFieldsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFields")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFieldsResponseObject); ok {
+		if err := validResponse.VisitListFieldsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
