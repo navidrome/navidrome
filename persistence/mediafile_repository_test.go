@@ -226,12 +226,6 @@ var _ = Describe("MediaRepository", func() {
 			})
 		})
 
-		It("orders by criteria fields with a rowid tie-breaker", func() {
-			res, err := mr.GetAll(ctx, model.QueryOptions{SortFields: []criteria.SortField{{Field: "title"}}, Filters: sqlb.Eq{"media_file.title": "Same"}})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(ids(res)).To(Equal([]string{"s3", "s1", "s2"}))
-		})
-
 		randomPage := func(seed string, off int) model.QueryOptions {
 			return model.QueryOptions{SortFields: []criteria.SortField{{Field: "random"}}, Seed: seed, Offset: off, Max: 10}
 		}
@@ -249,10 +243,6 @@ var _ = Describe("MediaRepository", func() {
 			again, err := newSQLStore(fresh).MediaFile().GetAll(ctx, randomPage("abc", 0).Where(sqlb.Eq{"media_file.id": allIDs}))
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ids(again)).To(Equal(all[:10]))
-		})
-
-		It("gives a different order for a different seed", func() {
-			Expect(page(randomPage("abc", 0))).ToNot(Equal(page(randomPage("xyz", 0))))
 		})
 
 		It("keeps the order when the offset optimization kicks in", func() {

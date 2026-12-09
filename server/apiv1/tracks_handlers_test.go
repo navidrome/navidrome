@@ -76,7 +76,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(b).To(HaveKeyWithValue("title", "Song One"))
 		Expect(b).To(HaveKeyWithValue("release", BeNil()))
 		Expect(b).To(HaveKeyWithValue("artists", []any{map[string]any{"id": "ar1", "name": "Artist One"}}))
-		for _, extra := range []string{"tags", "participants", "file", "library", "genres", "displayReleaseArtist", "explicitStatus"} {
+		for _, extra := range []string{"tags", "participants", "file", "audio", "library", "genres", "discSubtitle", "displayReleaseArtist", "explicitStatus"} {
 			Expect(b).ToNot(HaveKey(extra))
 		}
 	})

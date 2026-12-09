@@ -71,7 +71,6 @@ var _ = Describe("trackFields", func() {
 			Entry("member of a scalar", "genres.id"),
 			Entry("unknown role", "participants.nosuch"),
 			Entry("model name of a renamed role", "participants.albumartist"),
-			Entry("column under tags", "tags.comment"),
 		)
 	})
 

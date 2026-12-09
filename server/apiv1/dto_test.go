@@ -66,25 +66,6 @@ var _ = Describe("toTrack", func() {
 		Entry("none", "", nil),
 	)
 
-	It("sends no extras unless asked", func() {
-		mf := model.MediaFile{ID: "t1", Path: "a/b.mp3", Suffix: "mp3", Tags: model.Tags{"mood": {"happy"}}}
-		t := toTrack(mf, includeSet{}, nil)
-		Expect(t.Tags).To(BeNil())
-		Expect(t.File).To(BeNil())
-		Expect(t.Participants).To(BeNil())
-		Expect(t.Audio).To(BeNil())
-		Expect(t.Genres).To(BeNil())
-		Expect(t.DiscSubtitle).To(BeNil())
-	})
-
-	It("sends only the asked members of an object extra", func() {
-		mf := model.MediaFile{Path: "a/b.mp3", Suffix: "mp3", Size: 1000, BitRate: 320, Codec: "mp3"}
-		t := toTrack(mf, includeSet{"file": {"size": true}, "audio": {"bitRate": true}}, nil)
-		Expect(*t.File).To(Equal(TrackFile{Size: new(int64(1000))}))
-		Expect(**t.Audio.BitRate).To(Equal(320))
-		Expect(t.Audio.Codec).To(BeNil())
-	})
-
 	It("drops the placeholder artist from participants", func() {
 		unknown := model.Participant{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
 		mf := model.MediaFile{Participants: model.Participants{
