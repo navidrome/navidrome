@@ -139,7 +139,7 @@ var _ = Describe("Encode", func() {
 		}
 		got, err := thumbhash.Encode(img)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(len(got)).To(BeNumerically(">=", 5))
+		Expect(got).To(HaveLen(BeNumerically(">=", 5)))
 	})
 
 	It("encodes a 1x1 image", func() {

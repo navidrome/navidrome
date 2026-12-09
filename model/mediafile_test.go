@@ -329,10 +329,12 @@ var _ = Describe("MediaFiles", func() {
 					album = mfs.ToAlbum()
 				})
 				It("gets all participants from all tracks", func() {
-					Expect(album.Participants).To(HaveKeyWithValue(RoleAlbumArtist, ParticipantList{_p("AA1", "AlbumArtist1", "SortAlbumArtistName1")}))
-					Expect(album.Participants).To(HaveKeyWithValue(RoleComposer, ParticipantList{_p("C1", "Composer1")}))
-					Expect(album.Participants).To(HaveKeyWithValue(RoleArtist, ParticipantList{
-						_p("A1", "Artist1", "SortArtistName1"), _p("A2", "Artist2", "SortArtistName2"),
+					Expect(album.Participants).To(ContainMap(Participants{
+						RoleAlbumArtist: ParticipantList{_p("AA1", "AlbumArtist1", "SortAlbumArtistName1")},
+						RoleComposer:    ParticipantList{_p("C1", "Composer1")},
+						RoleArtist: ParticipantList{
+							_p("A1", "Artist1", "SortArtistName1"), _p("A2", "Artist2", "SortArtistName2"),
+						},
 					}))
 				})
 			})
