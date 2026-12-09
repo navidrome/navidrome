@@ -50,8 +50,9 @@ func requestLogger(next http.Handler) http.Handler {
 			"responseSize", ww.BytesWritten(),
 		}
 		if log.IsGreaterOrEqualTo(log.LevelTrace) {
-			headers, _ := json.Marshal(r.Header)
-			logArgs = append(logArgs, "header", string(headers))
+			if headers, err := json.Marshal(r.Header); err == nil {
+				logArgs = append(logArgs, "header", string(headers))
+			}
 		} else if log.IsGreaterOrEqualTo(log.LevelDebug) {
 			logArgs = append(logArgs, "userAgent", r.UserAgent())
 		}

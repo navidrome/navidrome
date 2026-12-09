@@ -291,11 +291,12 @@ var _ = Describe("ArtistRepository", func() {
 							"composer": {"s": 500, "m": 5, "a": 1},
 						},
 					}
-					statsJSON, _ := json.Marshal(stats)
+					statsJSON, err := json.Marshal(stats)
+					Expect(err).ToNot(HaveOccurred())
 					dba.LibraryStatsJSON = string(statsJSON)
 					dba.SimilarArtists = `[{"id":"2","Name":"AC/DC"},{"name":"Test;With:Sep,Chars"}]`
 
-					err := dba.PostScan()
+					err = dba.PostScan()
 					Expect(err).ToNot(HaveOccurred())
 					Expect(dba.Artist.Size).To(Equal(int64(1000)))
 					Expect(dba.Artist.SongCount).To(Equal(10))

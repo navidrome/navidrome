@@ -253,7 +253,10 @@ var _ = Describe("CacheService Integration", Ordered, func() {
 			}
 			defer instance.Close(ctx)
 
-			inputBytes, _ := json.Marshal(input)
+			inputBytes, err := json.Marshal(input)
+			if err != nil {
+				return nil, err
+			}
 			_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_cache", inputBytes)
 			if err != nil {
 				return nil, err

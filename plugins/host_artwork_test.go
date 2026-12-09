@@ -80,7 +80,10 @@ var _ = Describe("ArtworkService", Ordered, func() {
 				ID:          id,
 				Size:        size,
 			}
-			inputBytes, _ := json.Marshal(input)
+			inputBytes, err := json.Marshal(input)
+			if err != nil {
+				return "", err
+			}
 			_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_artwork", inputBytes)
 			if err != nil {
 				return "", err
