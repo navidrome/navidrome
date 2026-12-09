@@ -791,8 +791,9 @@ type ListTracksParams struct {
 	// field's type: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an
 	// RFC 3339 timestamp. `eq`, `ne`, `in` and `notIn` compare text exactly, and `contains`, `startsWith` and
 	// `endsWith` ignore case in ASCII letters and match `%` and `_` literally. A number or text field the response sends
-	// as null matches no filter, not even `ne`. A malformed filter, an unknown field, an operator the field does not allow, or
-	// a bad value is a `validation` problem on field `filter`.
+	// as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
+	// out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
+	// `validation` problem on field `filter`.
 	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,

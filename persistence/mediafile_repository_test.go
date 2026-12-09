@@ -247,6 +247,12 @@ var _ = Describe("MediaRepository", func() {
 			Expect(ids(again)).To(Equal(all[:10]))
 		})
 
+		It("lists by an album annotation field next to the track's own annotation", func() {
+			c := criteria.Criteria{Expression: criteria.Gt{"albumrating": 0}, Limit: 10}
+			_, err := mr.GetAllByCriteria(ctx, c)
+			Expect(err).ToNot(HaveOccurred())
+		})
+
 		It("keeps the order when the offset optimization kicks in", func() {
 			c := criteria.Criteria{Sort: "title", Offset: 20, Limit: 10}
 			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 1_000_000 })
@@ -266,6 +272,9 @@ var _ = Describe("MediaRepository", func() {
 		It("counts by an annotation field", func() {
 			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": allIDs}, criteria.Gt{"playcount": 0}}}
 			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(0)))
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": "s1"}).Exec(ctx, testDB())
+			})
 			Expect(mr.IncPlayCount(ctx, "s1", time.Now())).To(Succeed())
 			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(1)))
 		})

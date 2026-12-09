@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model/criteria"
 )
 
@@ -111,7 +112,18 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 		// The response sends a nullable field's zero value as null, which no filter matches.
 		expr = criteria.All{expr, criteria.IsNot{field: zero}}
 	}
+	top, _, _ := strings.Cut(path, ".")
+	if hidden, ok := placeholders[top]; ok {
+		expr = criteria.All{expr, hidden}
+	}
 	return path, expr, nil
+}
+
+// placeholders leaves out the scanner placeholders toTrack hides, by the property that hides them.
+var placeholders = map[string]criteria.Expression{
+	"release":        criteria.IsNot{"album": consts.UnknownAlbum},
+	"artists":        criteria.IsNot{"artist": consts.UnknownArtist},
+	"releaseArtists": criteria.IsNot{"albumartist": consts.UnknownArtist},
 }
 
 var zeroValues = map[FieldType]any{FieldTypeNumber: 0, FieldTypeString: ""}

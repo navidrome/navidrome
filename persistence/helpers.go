@@ -58,6 +58,16 @@ func recentlyAddedColumn(table sqlb.SQL) sqlb.SQL {
 	return table + ".created_at"
 }
 
+// recentlyAddedValue is the RecentlyAddedBy timestamp as RecentlyAddedAt reads it: an unset one falls back to the
+// scan time. Unset values are stored as NULL, an empty string or a year 0 or 1 date.
+func recentlyAddedValue(table sqlb.SQL) sqlb.SQL {
+	col, created := recentlyAddedColumn(table), table+".created_at"
+	if col == created {
+		return col
+	}
+	return "(case when " + col + " > '0001-12-31' then " + col + " else " + created + " end)"
+}
+
 // mapSortOrder replaces every order_* column in order with a collated expression. With PreferSortTags,
 // that expression uses the sort_* column, and falls back to order_* when it is empty. Example:
 //

@@ -75,16 +75,16 @@ func (r annotations) withAnnotation(ctx context.Context, query SelectBuilder, id
 			" AND annotation.item_type = ?"+
 			" AND annotation.user_id = ?)", r.tableName, userID).
 		Columns(
-			"coalesce(starred, 0) as starred",
-			"coalesce(rating, 0) as rating",
-			"starred_at",
-			"play_date",
-			"rated_at",
+			"coalesce(annotation.starred, 0) as starred",
+			"coalesce(annotation.rating, 0) as rating",
+			"annotation.starred_at",
+			"annotation.play_date",
+			"annotation.rated_at",
 		)
 	if conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized && r.tableName == "album" {
-		query = query.Columns(normalizedAlbumPlayCountExpr("play_count", r.tableName) + " as play_count")
+		query = query.Columns(normalizedAlbumPlayCountExpr("annotation.play_count", r.tableName) + " as play_count")
 	} else {
-		query = query.Columns("coalesce(play_count, 0) as play_count")
+		query = query.Columns("coalesce(annotation.play_count, 0) as play_count")
 	}
 
 	query = query.Columns(r.tableName + ".average_rating")
