@@ -184,7 +184,7 @@ linters:
         - G115
     exhaustive:
       # third-party enums: listing every value only adds noise; our own enums must be listed in full
-      ignore-enum-types: ^(reflect\.Kind|go\.senan\.xyz/taglib\.FileFormat)$
+      ignore-types: ^(reflect\.Kind|go\.senan\.xyz/taglib\.FileFormat)$
     forbidigo:
       forbid:
         - pattern: '^context\.(Background|TODO)$'

@@ -89,7 +89,8 @@ var _ = Describe("streamItemsEnvelope", func() {
 		var got bytes.Buffer
 		err := streamItemsEnvelope(&got, seq, 7, 0)
 		Expect(err).To(MatchError(boom))
-		firstJSON, _ := json.Marshal(first)
+		firstJSON, err := json.Marshal(first)
+		Expect(err).ToNot(HaveOccurred())
 		Expect(got.String()).To(Equal("{\"Items\":[" + string(firstJSON)))
 	})
 })
