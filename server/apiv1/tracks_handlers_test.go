@@ -351,6 +351,14 @@ var _ = Describe("GET /tracks", func() {
 			mf.AlbumArtist = []string{"x", "y", "z"}[r]
 			mf.OrderAlbumArtistName = mf.AlbumArtist
 		}),
+		Entry("artists.name", "artists.name", func(mf *model.MediaFile, r int) {
+			mf.Artist = []string{"x", "y", "z"}[r]
+			mf.OrderArtistName = mf.Artist
+		}),
+		Entry("releaseArtists.name", "releaseArtists.name", func(mf *model.MediaFile, r int) {
+			mf.AlbumArtist = []string{"x", "y", "z"}[r]
+			mf.OrderAlbumArtistName = mf.AlbumArtist
+		}),
 		Entry("trackNumber", "trackNumber", func(mf *model.MediaFile, r int) { mf.TrackNumber = r + 1 }),
 		Entry("discNumber", "discNumber", func(mf *model.MediaFile, r int) { mf.DiscNumber = r + 1 }),
 		Entry("year", "year", func(mf *model.MediaFile, r int) { mf.Year = 2000 + r }),

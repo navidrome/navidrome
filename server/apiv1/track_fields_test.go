@@ -162,7 +162,7 @@ var _ = Describe("trackFields", func() {
 			Entry("empty tag", "tags."),
 			Entry("empty key", "title,,year"),
 			Entry("internal name", "albumartist"),
-			Entry("filterable only", "artists.name"),
+			Entry("filterable only", "genres.name"),
 			Entry("role id", "participants.composer.id"),
 			Entry("role sub-role", "participants.performer.subRole"),
 			Entry("unknown role", "participants.nosuch.name"),

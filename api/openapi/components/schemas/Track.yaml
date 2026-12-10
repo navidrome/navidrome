@@ -42,6 +42,7 @@ properties:
     description: "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
   artists:
     type: array
+    x-sortable: [name]
     x-filterable: {id: [eq, ne, in, notIn], name: true}
     description: Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
     items:
@@ -53,6 +54,7 @@ properties:
     description: Release artists as one display string. Null when the track has no release artist.
   releaseArtists:
     type: array
+    x-sortable: [name]
     x-filterable: {id: [eq, ne, in, notIn], name: true}
     description: Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
     items:

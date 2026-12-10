@@ -77,7 +77,7 @@ var _ = Describe("GET /fields", func() {
 			"compilation":          HaveField("Type", FieldTypeBoolean),
 			"replayGain.trackGain": HaveField("Type", FieldTypeNumber),
 			"dates.releaseDate":    HaveField("Type", FieldTypeDate),
-			"artists.name":         HaveField("Base", BeTrue()),
+			"artists.name":         SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue())),
 		}))
 		Expect(f).ToNot(HaveKey("release"))
 		Expect(f).ToNot(HaveKey("participants.maincredit.name"))
