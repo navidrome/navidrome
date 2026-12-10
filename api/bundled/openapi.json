@@ -1213,7 +1213,7 @@
               ],
               "name": true
             },
-            "description": "Track artists, in tag order. Empty when the file has no artist tag.",
+            "description": "Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -1235,7 +1235,7 @@
               ],
               "name": true
             },
-            "description": "Release artists, in tag order. Empty when the track has no release artist.",
+            "description": "Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -1344,7 +1344,7 @@
           },
           "participants": {
             "type": "object",
-            "description": "Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`. `participants.\u003crole\u003e.name` sorts by the role's first\nartist.\n",
+            "description": "Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`. `participants.\u003crole\u003e.name` sorts by the role's first\nartist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and\nfilter the same way: `participants.artist.name` matches the same tracks as `artists.name`.\n",
             "x-sortable": [
               "name"
             ],

@@ -465,7 +465,7 @@ type Track struct {
 	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
 	AddedAt time.Time `json:"addedAt"`
 
-	// Artists Track artists, in tag order. Empty when the file has no artist tag.
+	// Artists Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
 	Artists []EntityRef `json:"artists"`
 
 	// Audio Properties of the audio stream.
@@ -516,13 +516,14 @@ type Track struct {
 	// Participants Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
 	// `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
 	// have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
-	// artist.
+	// artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
+	// filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
 	Participants *map[string][]TrackParticipant `json:"participants,omitempty"`
 
 	// Release The release (album) the track belongs to. Null when the file has no album tag.
 	Release *EntityRef `json:"release"`
 
-	// ReleaseArtists Release artists, in tag order. Empty when the track has no release artist.
+	// ReleaseArtists Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
 	ReleaseArtists *[]EntityRef `json:"releaseArtists,omitempty"`
 
 	// ReplayGain ReplayGain values.

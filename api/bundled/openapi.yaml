@@ -837,7 +837,7 @@ components:
         artists:
           type: array
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          description: Track artists, in tag order. Empty when the file has no artist tag.
+          description: Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
           items:
             $ref: '#/components/schemas/EntityRef'
         displayReleaseArtist:
@@ -848,7 +848,7 @@ components:
         releaseArtists:
           type: array
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          description: Release artists, in tag order. Empty when the track has no release artist.
+          description: Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
           items:
             $ref: '#/components/schemas/EntityRef'
         trackNumber:
@@ -934,7 +934,8 @@ components:
             Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
             `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
             have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
-            artist.
+            artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
+            filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
           additionalProperties:
