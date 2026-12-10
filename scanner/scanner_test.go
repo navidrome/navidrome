@@ -722,6 +722,21 @@ var _ = Describe("Scanner", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(after.UpdatedAt).To(Equal(before.UpdatedAt))
 			})
+
+			It("does not re-read tags of a file whose mtime has sub-millisecond precision", func() {
+				const taxman = "The Beatles/Revolver/01 - Taxman.mp3"
+				mtime := time.Now().Add(time.Hour).Truncate(time.Second).Add(123_456_789)
+				fsys.UpdateTags(taxman, _t{}, mtime)
+				Expect(runScanner(ctx, false)).To(Succeed())
+
+				fsys.UpdateTags(taxman, _t{"title": "Not re-read"}, mtime)
+				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now()))
+				Expect(runScanner(ctx, false)).To(Succeed())
+
+				mf, err := findByPath(taxman)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(mf.Title).To(Equal("Taxman"))
+			})
 		})
 
 		It("detects a file was moved to a different folder", func() {
