@@ -138,10 +138,14 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"rgtrackpeak":          {expr: "media_file.rg_track_peak"},
 	"library_id":           {expr: "media_file.library_id"},
 	"album_id":             {expr: "media_file.album_id"},
-	"artist_id":            {members: songsWithArtistRole(model.RoleArtist)},
-	"albumartist_id":       {members: songsWithArtistRole(model.RoleAlbumArtist)},
 	"genre_id":             {members: SongFilters.withGenres},
 	"random":               {order: "random()"},
+}
+
+func init() {
+	for _, role := range model.AllRoles {
+		smartPlaylistFields[role.String()+"_id"] = smartPlaylistField{members: songsWithArtistRole(role)}
+	}
 }
 
 func songsWithArtistRole(role model.Role) func([]string) sqlb.SelectBuilder {

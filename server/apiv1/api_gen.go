@@ -459,7 +459,8 @@ type ServerInfo struct {
 // `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
 // sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 // of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
-// maps each to `true` or its operators.
+// maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+// entry, as in `participants.<role>.name`.
 type Track struct {
 	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
 	AddedAt time.Time `json:"addedAt"`
@@ -514,7 +515,8 @@ type Track struct {
 
 	// Participants Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
 	// `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
-	// have, for example `include=participants.composer`.
+	// have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
+	// artist.
 	Participants *map[string][]TrackParticipant `json:"participants,omitempty"`
 
 	// Release The release (album) the track belongs to. Null when the file has no album tag.
@@ -669,7 +671,8 @@ type TrackResponse struct {
 	// `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
 	// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 	// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
-	// maps each to `true` or its operators.
+	// maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+	// entry, as in `participants.<role>.name`.
 	Item Track `json:"item"`
 }
 
@@ -755,8 +758,8 @@ type ListTracksParams struct {
 
 	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
 	// `displayArtist`, `displayReleaseArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,
-	// `file.suffix`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps),
-	// for example `sort=tags.mood,-year`. A key does not need to be in `include`.
+	// `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a lowercase tag name the server maps),
+	// and `participants.<role>.name` for the first artist in a role, for example `sort=tags.mood,-year`. A key does not need to be in `include`.
 	// `title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and
 	// accents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort
 	// tags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and
@@ -784,8 +787,8 @@ type ListTracksParams struct {
 	// comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
 	// a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
 	//
-	// The field is a dotted path as in `sort`, or `tags.<name>` for a single tag (a lowercase tag name the server
-	// maps). `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
+	// The field is a dotted path as in `sort`, `tags.<name>` for a single tag (a lowercase tag name the server
+	// maps), or `participants.<role>.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
 	// field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
 	// dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
 	// `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`

@@ -62,12 +62,26 @@ var _ = Describe("GET /fields", func() {
 				Name: "musicBrainz.recordingId", Type: FieldTypeUuid, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
+			"participants.composer.name": Field{
+				Name: "participants.composer.name", Type: FieldTypeString, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
+					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"participants.releaseartist.id": Field{
+				Name: "participants.releaseartist.id", Type: FieldTypeString, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"participants.performer.subRole": Field{
+				Name: "participants.performer.subRole", Type: FieldTypeString, Operators: []FilterOperator{},
+			},
 			"compilation":          HaveField("Type", FieldTypeBoolean),
 			"replayGain.trackGain": HaveField("Type", FieldTypeNumber),
 			"dates.releaseDate":    HaveField("Type", FieldTypeDate),
 			"artists.name":         HaveField("Base", BeTrue()),
 		}))
 		Expect(f).ToNot(HaveKey("release"))
+		Expect(f).ToNot(HaveKey("participants.maincredit.name"))
+		Expect(f).ToNot(HaveKey("participants.*.name"))
 		Expect(f).ToNot(HaveKey("tags"))
 	})
 

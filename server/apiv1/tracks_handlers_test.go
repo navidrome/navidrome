@@ -450,11 +450,13 @@ var _ = Describe("GET /tracks filters", func() {
 					"musicbrainz_workid": {"0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e"}},
 				MbzRecordingID: "0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", ExplicitStatus: "e", RGTrackGain: new(0.0), ReleaseDate: "2001"},
 			model.MediaFile{ID: "f2", Title: "Beta", OrderTitle: "beta", Year: 2000, CreatedAt: day(5), Compilation: true, AlbumID: "al2", Duration: 123.45,
-				Participants:   model.Participants{model.RoleArtist: {{ID: "bob", Name: "Bob"}}, model.RoleAlbumArtist: {{ID: "ann", Name: "Ann"}}},
+				Participants: model.Participants{model.RoleArtist: {{ID: "bob", Name: "Bob"}}, model.RoleAlbumArtist: {{ID: "ann", Name: "Ann"}},
+					model.RoleComposer: {{ID: "bob", Name: "Bob"}}},
 				Tags:           model.Tags{"mood": {"happy"}, "genre": {"Jazz"}, "apiv1rank": {"3"}, "apiv1day": {"2001-05"}},
 				ExplicitStatus: "c", RGTrackGain: new(-3.5), ReleaseDate: "2001-05"},
-			model.MediaFile{ID: "f3", Title: "Gamma", OrderTitle: "gamma", Year: 2010, CreatedAt: day(9), AlbumID: "al1", Participants: ann,
-				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock", "Jazz"}, "apiv1rank": {"5"}, "apiv1day": {"2001-05-12"}}},
+			model.MediaFile{ID: "f3", Title: "Gamma", OrderTitle: "gamma", Year: 2010, CreatedAt: day(9), AlbumID: "al1",
+				Participants: model.Participants{model.RoleArtist: {{ID: "ann", Name: "Ann"}}, model.RoleComposer: {{ID: "ann", Name: "Ann"}}},
+				Tags:         model.Tags{"mood": {"calm"}, "genre": {"Rock", "Jazz"}, "apiv1rank": {"5"}, "apiv1day": {"2001-05-12"}}},
 			model.MediaFile{ID: "f4", Title: "Alphabet", OrderTitle: "alphabet", Year: 2000, CreatedAt: day(5), LibraryID: 2,
 				Tags: model.Tags{"mood": {"calm"}, "apiv1rank": {"1", "5"}}},
 		)
@@ -502,6 +504,10 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("replay gain lt", "replayGain.trackGain:lt:0", "f2"),
 		Entry("release date before", "dates.releaseDate:before:2001-05", "f1"),
 		Entry("release date ne, leaving out tracks with none", "dates.releaseDate:ne:2001", "f2"),
+		Entry("participant name", "participants.composer.name:Bob", "f2"),
+		Entry("participant id", "participants.composer.id:ann", "f3"),
+		Entry("participant id notIn", "participants.composer.id:notIn:bob", "f1", "f4", "f3"),
+		Entry("release artist participant id", "participants.releaseartist.id:ann", "f2"),
 		Entry("uuid tag, in any case", "tags.musicbrainz_workid:0B6A1F7E-5E4A-4C42-9C1E-6F1D2B3C4D5E", "f1"),
 		Entry("genre in", "genres.name:in:Jazz", "f2", "f3"),
 		Entry("artist name", "artists.name:Ann", "f1", "f3"),
@@ -540,6 +546,8 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("release.id:unknown")).To(BeEmpty())
 		Expect(filtered("artists.name:" + consts.UnknownArtist)).To(BeEmpty())
 		Expect(filtered("releaseArtists.name:ne:Ann")).To(Equal([]string{"f1", "f4", "f3"}))
+		Expect(filtered("participants.artist.name:" + consts.UnknownArtist)).To(BeEmpty())
+		Expect(filtered("participants.releaseartist.id:" + consts.UnknownArtistID)).To(BeEmpty())
 	})
 
 	It("matches % and _ literally in contains, startsWith and endsWith", func() {
@@ -559,6 +567,14 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("title:cold outside, warm room")).To(Equal([]string{"f5"}))
 		Expect(filtered(`title:in:cold outside\, warm room,Alpha`)).To(Equal([]string{"f1", "f5"}))
 		Expect(filtered(`title:notIn:cold outside\, warm room,Alpha`)).To(Equal([]string{"f4", "f2", "f3"}))
+	})
+
+	It("sorts by the first artist in a role", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks?filter=participants.composer.id:in:ann,bob&sort=participants.composer.name", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		Expect(slice.Map(tl.Items, func(t Track) string { return t.Id })).To(Equal([]string{"f3", "f2"}))
 	})
 
 	It("composes with ids, sort and paging", func() {
@@ -599,6 +615,9 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("decimal for an integer", "year:2000.5", "not an integer"),
 		Entry("stored explicit status", "explicitStatus:e", "not explicit or clean"),
 		Entry("stored explicit status in a list", "explicitStatus:in:explicit,c", "not explicit or clean"),
+		Entry("role no track has", "participants.maincredit.name:x", "unknown field"),
+		Entry("participant sub-role", "participants.performer.subRole:x", "unknown field"),
+		Entry("participant id contains", "participants.composer.id:contains:a", "does not allow contains"),
 		Entry("bad uuid", "musicBrainz.recordingId:rec-1", "not a UUID"),
 		Entry("bad date", "tags.apiv1day:2001-13", "not a date, as YYYY"),
 		Entry("bad number in a list", "year:in:1990,x", "not an integer"),

@@ -5,7 +5,8 @@ description: |
   `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
   sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
   of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
-  maps each to `true` or its operators.
+  maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+  entry, as in `participants.<role>.name`.
 required:
   - id
   - title
@@ -136,7 +137,10 @@ properties:
     description: |
       Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
       `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
-      have, for example `include=participants.composer`.
+      have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
+      artist.
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
     additionalProperties:
       type: array
       items:

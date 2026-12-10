@@ -87,6 +87,7 @@ var _ = Describe("trackFields", func() {
 			Entry("member of a scalar", "genres.id"),
 			Entry("unknown role", "participants.nosuch"),
 			Entry("model name of a renamed role", "participants.albumartist"),
+			Entry("role no track has", "participants.maincredit"),
 		)
 	})
 
@@ -143,6 +144,7 @@ var _ = Describe("trackFields", func() {
 			Entry("default", "", "title"),
 			Entry("several keys, one descending", "-release.name,year", "-album,year"),
 			Entry("tag", "tags.mood", "mood"),
+			Entry("role, by its model name", "-participants.releaseartist.name", "-albumartist"),
 			Entry("random", "random", "random"),
 		)
 
@@ -161,6 +163,10 @@ var _ = Describe("trackFields", func() {
 			Entry("empty key", "title,,year"),
 			Entry("internal name", "albumartist"),
 			Entry("filterable only", "artists.name"),
+			Entry("role id", "participants.composer.id"),
+			Entry("role sub-role", "participants.performer.subRole"),
+			Entry("unknown role", "participants.nosuch.name"),
+			Entry("role wildcard", "participants.*.name"),
 		)
 
 		It("rejects a tag the database cannot sort by", func() {

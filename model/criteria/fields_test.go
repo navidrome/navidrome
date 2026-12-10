@@ -51,6 +51,9 @@ var _ = Describe("fields", func() {
 			gomega.Expect(ok).To(gomega.BeTrue())
 			gomega.Expect(field.Name()).To(gomega.Equal("task3_producer"))
 			gomega.Expect(field.IsRole).To(gomega.BeTrue())
+			id, ok := LookupField("task3_producer_id")
+			gomega.Expect(ok).To(gomega.BeTrue())
+			gomega.Expect(id.IsRole).To(gomega.BeFalse())
 		})
 
 		It("marks ReplayGain column fields as nullable", func() {
