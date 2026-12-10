@@ -395,9 +395,9 @@ func periodExpr(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
 	return sqlb.GtOrEq{field: firstDate}, nil
 }
 
-// startOfPeriod is the local midnight of the day numDays*24h before from.
+// startOfPeriod is the local midnight numDays calendar days before from, so a period counts whole days.
 func startOfPeriod(numDays int64, from time.Time) time.Time {
-	y, m, d := from.Add(time.Duration(-24*numDays) * time.Hour).Date()
+	y, m, d := from.AddDate(0, 0, -int(numDays)).Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, from.Location())
 }
 

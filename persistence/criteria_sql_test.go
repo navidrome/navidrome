@@ -126,6 +126,15 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			"(annotation.play_date < ? OR annotation.play_date IS NULL)", BeAssignableToTypeOf(time.Time{})),
 	)
 
+	Describe("startOfPeriod", func() {
+		It("goes back calendar days to local midnight, across a DST change", func() {
+			ny, err := time.LoadLocation("America/New_York")
+			Expect(err).ToNot(HaveOccurred())
+			from := time.Date(2026, 11, 10, 23, 30, 0, 0, ny) // ten days after DST ended, near midnight
+			Expect(startOfPeriod(10, from)).To(Equal(time.Date(2026, 10, 31, 0, 0, 0, 0, ny)))
+		})
+	})
+
 	Describe("playlist permissions", func() {
 		It("allows public or same-owner playlist references for regular users", func() {
 			sqlizer, err := newSmartPlaylistCriteria(
