@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model/criteria"
 )
@@ -18,11 +19,17 @@ import (
 var operatorsByType = map[FieldType][]FilterOperator{
 	FieldTypeString: {FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 		FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
-	FieldTypeNumber: {FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte, FilterOperatorLt,
-		FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn},
-	FieldTypeDate:    {FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
-	FieldTypeBoolean: {FilterOperatorEq},
+	FieldTypeInteger: numberOperators,
+	FieldTypeNumber:  numberOperators,
+	FieldTypeDate: {FilterOperatorEq, FilterOperatorNe, FilterOperatorBefore, FilterOperatorAfter,
+		FilterOperatorBetween},
+	FieldTypeDateTime: {FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
+	FieldTypeBoolean:  {FilterOperatorEq},
+	FieldTypeUuid:     {FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 }
+
+var numberOperators = []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte,
+	FilterOperatorLt, FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn}
 
 // filterExprs builds each operator's criteria expression. The value of in and notIn is a list, which Is and
 // IsNot compile to IN and NOT IN, and the value of between is a pair.
@@ -129,7 +136,7 @@ var placeholders = map[string]criteria.Expression{
 	"releaseArtists": criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
 }
 
-var zeroValues = map[FieldType]any{FieldTypeNumber: 0, FieldTypeString: ""}
+var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, FieldTypeString: "", FieldTypeUuid: ""}
 
 // filterField resolves a filter path to its criteria field, its type and its operators.
 func (f trackFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {
@@ -205,6 +212,12 @@ func toFloat32(v any) any {
 
 func parseFilterScalar(t FieldType, raw string) (any, error) {
 	switch t {
+	case FieldTypeInteger:
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not an integer", raw)
+		}
+		return n, nil
 	case FieldTypeNumber:
 		n, err := strconv.ParseFloat(raw, 64)
 		if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
@@ -217,7 +230,20 @@ func parseFilterScalar(t FieldType, raw string) (any, error) {
 			return nil, fmt.Errorf("%q is not true or false", raw)
 		}
 		return b, nil
+	case FieldTypeUuid:
+		u, err := uuid.Parse(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not a UUID", raw)
+		}
+		return u.String(), nil
 	case FieldTypeDate:
+		for _, layout := range []string{time.DateOnly, "2006-01", "2006"} {
+			if _, err := time.Parse(layout, raw); err == nil {
+				return raw, nil
+			}
+		}
+		return nil, fmt.Errorf("%q is not a date, as YYYY, YYYY-MM or YYYY-MM-DD", raw)
+	case FieldTypeDateTime:
 		for _, layout := range []string{time.DateOnly, time.RFC3339} {
 			if d, err := time.Parse(layout, raw); err == nil {
 				// The database compares timestamps as text, and stores them in the server's zone.

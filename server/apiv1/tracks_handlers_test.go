@@ -433,19 +433,27 @@ var _ = Describe("GET /tracks filters", func() {
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, model.Artist{ID: "ann", Name: "Ann"}, model.Artist{ID: "bob", Name: "Bob"})
+		// Custom tags, as a config would map them.
+		mappings := model.TagMappings()
+		mappings["apiv1rank"] = model.TagConf{Type: model.TagTypeInteger}
+		mappings["apiv1day"] = model.TagConf{Type: model.TagTypeDate}
+		DeferCleanup(func() { delete(mappings, "apiv1rank"); delete(mappings, "apiv1day") })
 		criteria.AddNumericTags([]string{"apiv1rank"})
+		criteria.AddTagNames([]string{"apiv1day"})
 		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, model.NewTag("genre", "Rock"), model.NewTag("genre", "Jazz"))).To(Succeed())
 		ann := model.Participants{model.RoleArtist: {{ID: "ann", Name: "Ann"}}}
 		day := func(d int) time.Time { return time.Date(2020, 1, d, 0, 0, 0, 0, time.UTC) }
 		// Title order: f1, f4, f2, f3. f4 is in library 2.
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "f1", Title: "Alpha", OrderTitle: "alpha", Year: 1990, CreatedAt: day(1), AlbumID: "al1", Participants: ann,
-				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock"}, "apiv1rank": {"1"}}},
+				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock"}, "apiv1rank": {"1"}, "apiv1day": {"2001"},
+					"musicbrainz_workid": {"0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e"}},
+				MbzRecordingID: "0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e"},
 			model.MediaFile{ID: "f2", Title: "Beta", OrderTitle: "beta", Year: 2000, CreatedAt: day(5), Compilation: true, AlbumID: "al2", Duration: 123.45,
 				Participants: model.Participants{model.RoleArtist: {{ID: "bob", Name: "Bob"}}, model.RoleAlbumArtist: {{ID: "ann", Name: "Ann"}}},
-				Tags:         model.Tags{"mood": {"happy"}, "genre": {"Jazz"}, "apiv1rank": {"3"}}},
+				Tags:         model.Tags{"mood": {"happy"}, "genre": {"Jazz"}, "apiv1rank": {"3"}, "apiv1day": {"2001-05"}}},
 			model.MediaFile{ID: "f3", Title: "Gamma", OrderTitle: "gamma", Year: 2010, CreatedAt: day(9), AlbumID: "al1", Participants: ann,
-				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock", "Jazz"}, "apiv1rank": {"5"}}},
+				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock", "Jazz"}, "apiv1rank": {"5"}, "apiv1day": {"2001-05-12"}}},
 			model.MediaFile{ID: "f4", Title: "Alphabet", OrderTitle: "alphabet", Year: 2000, CreatedAt: day(5), LibraryID: 2,
 				Tags: model.Tags{"mood": {"calm"}, "apiv1rank": {"1", "5"}}},
 		)
@@ -483,6 +491,11 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("tag ne: no value matches", "tags.mood:ne:calm", "f2"),
 		Entry("numeric tag gte", "tags.apiv1rank:gte:3", "f4", "f2", "f3"),
 		Entry("numeric tag between needs one value within both ends", "tags.apiv1rank:between:2,4", "f2"),
+		Entry("date tag eq", "tags.apiv1day:2001-05", "f2"),
+		Entry("date tag before, a shorter date first", "tags.apiv1day:before:2001-05-12", "f1", "f2"),
+		Entry("date tag between", "tags.apiv1day:between:2001-05,2001-12", "f2", "f3"),
+		Entry("uuid, in any case", "musicBrainz.recordingId:0B6A1F7E-5E4A-4C42-9C1E-6F1D2B3C4D5E", "f1"),
+		Entry("uuid tag, in any case", "tags.musicbrainz_workid:0B6A1F7E-5E4A-4C42-9C1E-6F1D2B3C4D5E", "f1"),
 		Entry("genre in", "genres.name:in:Jazz", "f2", "f3"),
 		Entry("artist name", "artists.name:Ann", "f1", "f3"),
 		Entry("artist name contains", "artists.name:contains:o", "f2"),
@@ -575,12 +588,15 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("operator the type does not allow", "title:gt:a", "title does not allow gt"),
 		Entry("eq on a date", "addedAt:2020-01-01", "addedAt does not allow eq"),
 		Entry("operator the field's mark leaves out", "library.id:contains:1", "library.id does not allow contains"),
-		Entry("bad number", "year:abc", "not a number"),
-		Entry("bad number in a list", "year:in:1990,x", "not a number"),
+		Entry("bad number", "duration:abc", "not a number"),
+		Entry("decimal for an integer", "year:2000.5", "not an integer"),
+		Entry("bad uuid", "musicBrainz.recordingId:rec-1", "not a UUID"),
+		Entry("bad date", "tags.apiv1day:2001-13", "not a date, as YYYY"),
+		Entry("bad number in a list", "year:in:1990,x", "not an integer"),
 		Entry("backslash before another character", `title:in:a\b`, `\ must come before`),
 		Entry("backslash at the end", `title:in:a\`, `\ must come before`),
 		Entry("bad boolean", "compilation:yes", "not true or false"),
-		Entry("bad date", "addedAt:after:yesterday", "not a date"),
+		Entry("bad timestamp", "addedAt:after:yesterday", "not a date or an RFC 3339 timestamp"),
 	)
 
 	It("rejects more than 32 filters", func() {

@@ -4,15 +4,15 @@ fields:
     x-module: core
     x-scope: read
     x-stability-level: alpha
+    x-unpaged: true
     tags: [fields]
     summary: List the fields of an entity
     description: |
       The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
-      path, and `tags.<name>` once for each tag the server maps, even when no track has it.
+      path, and `tags.<name>` once for each tag the server maps, even when no track has it. The list is not paged:
+      its size depends on the server's tag mappings, not on the library.
     security: [{bearerAuth: []}]
     parameters:
-      - $ref: ../components/parameters/offset.yaml
-      - $ref: ../components/parameters/limit.yaml
       - name: entity
         in: query
         required: true
@@ -22,7 +22,7 @@ fields:
           enum: [track]
     responses:
       '200':
-        description: A page of the entity's fields.
+        description: All of the entity's fields.
         content:
           application/json:
             schema:

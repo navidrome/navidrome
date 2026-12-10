@@ -17,10 +17,13 @@ import (
 
 // Defines values for FieldType.
 const (
-	FieldTypeBoolean FieldType = "boolean"
-	FieldTypeDate    FieldType = "date"
-	FieldTypeNumber  FieldType = "number"
-	FieldTypeString  FieldType = "string"
+	FieldTypeBoolean  FieldType = "boolean"
+	FieldTypeDate     FieldType = "date"
+	FieldTypeDateTime FieldType = "dateTime"
+	FieldTypeInteger  FieldType = "integer"
+	FieldTypeNumber   FieldType = "number"
+	FieldTypeString   FieldType = "string"
+	FieldTypeUuid     FieldType = "uuid"
 )
 
 // Valid indicates whether the value is a known member of the FieldType enum.
@@ -30,9 +33,15 @@ func (e FieldType) Valid() bool {
 		return true
 	case FieldTypeDate:
 		return true
+	case FieldTypeDateTime:
+		return true
+	case FieldTypeInteger:
+		return true
 	case FieldTypeNumber:
 		return true
 	case FieldTypeString:
+		return true
+	case FieldTypeUuid:
 		return true
 	default:
 		return false
@@ -265,30 +274,23 @@ type Field struct {
 	// Sortable Whether `sort` accepts the field.
 	Sortable bool `json:"sortable"`
 
-	// Type The type of a field's values, which decides its filter operators and the form of a filter value: `string`
-	// as is, `number` as a decimal number, `date` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, and
-	// `boolean` as `true` or `false`. New types may be added.
+	// Type The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
+	// is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
+	// `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
+	// as a UUID. New types may be added.
 	Type FieldType `json:"type"`
 }
 
-// FieldList A page of an entity's fields.
+// FieldList All of an entity's fields.
 type FieldList struct {
-	// Items Fields on this page, sorted by name.
+	// Items The fields, sorted by name.
 	Items []Field `json:"items"`
-
-	// Limit Maximum number of items in this page.
-	Limit int `json:"limit"`
-
-	// Offset Zero-based index of the first returned item.
-	Offset int `json:"offset"`
-
-	// Total Total number of fields.
-	Total int `json:"total"`
 }
 
-// FieldType The type of a field's values, which decides its filter operators and the form of a filter value: `string`
-// as is, `number` as a decimal number, `date` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, and
-// `boolean` as `true` or `false`. New types may be added.
+// FieldType The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
+// is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
+// `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
+// as a UUID. New types may be added.
 type FieldType string
 
 // FilterOperator A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`
@@ -736,12 +738,6 @@ type ListGrantsParams struct {
 
 // ListFieldsParams defines parameters for ListFields.
 type ListFieldsParams struct {
-	// OffsetParam Zero-based index of the first item to return.
-	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
-
-	// LimitParam Maximum number of items to return.
-	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
-
 	// Entity The entity whose fields to list.
 	Entity ListFieldsParamsEntity `form:"entity" json:"entity"`
 }
@@ -790,9 +786,10 @@ type ListTracksParams struct {
 	//
 	// The field is a dotted path as in `sort`, or `tags.<name>` for a single tag (a lowercase tag name the server
 	// maps). `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
-	// field's type: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an
-	// RFC 3339 timestamp. `eq`, `ne`, `in` and `notIn` compare text exactly, and `contains`, `startsWith` and
-	// `endsWith` ignore case in ASCII letters and match `%` and `_` literally. A number or text field the response sends
+	// field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
+	// dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
+	// `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`
+	// and `_` literally. A number or text field the response sends
 	// as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
 	// out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
 	// `validation` problem on field `filter`.
@@ -1092,32 +1089,6 @@ func (siw *ServerInterfaceWrapper) ListFields(w http.ResponseWriter, r *http.Req
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListFieldsParams
-
-	// ------------- Optional query parameter "offset" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "limit" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
-		}
-		return
-	}
 
 	// ------------- Required query parameter "entity" -------------
 

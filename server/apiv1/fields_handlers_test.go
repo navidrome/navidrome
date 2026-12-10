@@ -2,7 +2,6 @@ package apiv1
 
 import (
 	"context"
-	"maps"
 	"net/http"
 	"slices"
 
@@ -18,7 +17,7 @@ var _ = Describe("GET /fields", func() {
 
 	fields := func(bearer string) map[string]Field {
 		GinkgoHelper()
-		w := api.call(http.MethodGet, "/api/v1/fields?entity=track&limit=2000", bearer, nil)
+		w := api.call(http.MethodGet, "/api/v1/fields?entity=track", bearer, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		var fl FieldList
 		decodeJSON(w, &fl)
@@ -47,11 +46,11 @@ var _ = Describe("GET /fields", func() {
 			"id":            Field{Name: "id", Type: FieldTypeString, Base: true, Operators: []FilterOperator{}},
 			"displayArtist": Field{Name: "displayArtist", Type: FieldTypeString, Base: true, Sortable: true, Operators: []FilterOperator{}},
 			"addedAt": Field{
-				Name: "addedAt", Type: FieldTypeDate, Base: true, Sortable: true, Filterable: true,
+				Name: "addedAt", Type: FieldTypeDateTime, Base: true, Sortable: true, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
 			},
 			"audio.bitRate": Field{
-				Name: "audio.bitRate", Type: FieldTypeNumber, Sortable: true, Filterable: true,
+				Name: "audio.bitRate", Type: FieldTypeInteger, Sortable: true, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte,
 					FilterOperatorLt, FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn},
 			},
@@ -59,10 +58,15 @@ var _ = Describe("GET /fields", func() {
 				Name: "library.id", Type: FieldTypeString, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
-			"compilation":  HaveField("Type", FieldTypeBoolean),
-			"artists.name": HaveField("Base", BeTrue()),
+			"musicBrainz.recordingId": Field{
+				Name: "musicBrainz.recordingId", Type: FieldTypeUuid, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"compilation":          HaveField("Type", FieldTypeBoolean),
+			"replayGain.trackGain": HaveField("Type", FieldTypeNumber),
+			"dates.releaseDate":    HaveField("Type", FieldTypeDate),
+			"artists.name":         HaveField("Base", BeTrue()),
 		}))
-		Expect(f).To(HaveKey("replayGain.trackGain"))
 		Expect(f).ToNot(HaveKey("release"))
 		Expect(f).ToNot(HaveKey("tags"))
 	})
@@ -74,23 +78,13 @@ var _ = Describe("GET /fields", func() {
 			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 		}))
+		Expect(f).To(HaveKeyWithValue("tags.musicbrainz_workid", HaveField("Type", FieldTypeUuid)))
 		Expect(f).To(HaveKey("tags.grouping"))
 		Expect(f).ToNot(HaveKey("tags.title"))
 	})
 
-	It("pages the fields", func() {
-		all := fields(grant)
-		w := api.call(http.MethodGet, "/api/v1/fields?entity=track&offset=1&limit=2", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		var page FieldList
-		decodeJSON(w, &page)
-		Expect(page.Total).To(Equal(len(all)))
-		Expect(slice.Map(page.Items, func(f Field) string { return f.Name })).To(Equal(slices.Sorted(maps.Keys(all))[1:3]))
-
-		w = api.call(http.MethodGet, "/api/v1/fields?entity=track&offset=9223372036854775807", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		decodeJSON(w, &page)
-		Expect(page.Items).To(BeEmpty())
+	It("lists every field in one response, past the default page size", func() {
+		Expect(len(fields(grant))).To(BeNumerically(">", defaultPageSize))
 	})
 
 	It("rejects an unknown entity", func() {

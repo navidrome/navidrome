@@ -127,8 +127,7 @@ func (f trackFields) markFilterable(path string, mark any) error {
 			name, _ := v.(string)
 			op := FilterOperator(name)
 			// A map's type depends on the key, so its list is checked against every type it can have.
-			allowed := slices.Contains(operatorsByType[t], op) ||
-				(!scalar && slices.Contains(slices.Concat(operatorsByType[FieldTypeString], operatorsByType[FieldTypeNumber]), op))
+			allowed := slices.Contains(operatorsByType[t], op) || (!scalar && op.Valid())
 			if !allowed {
 				return fmt.Errorf("track field %s: x-filterable lists %v, which its type does not allow", path, v)
 			}
@@ -178,19 +177,36 @@ func (f trackFields) catalog(tags []model.TagName) []Field {
 	return fields
 }
 
+// tagType is the field type of a tag, by its type in the tag mappings.
 func tagType(name string) FieldType {
-	f, _ := criteria.LookupField(name)
-	return gg.If(f.Numeric, FieldTypeNumber, FieldTypeString)
+	switch model.TagMappings()[model.TagName(name)].Type {
+	case model.TagTypeInteger:
+		return FieldTypeInteger
+	case model.TagTypeFloat:
+		return FieldTypeNumber
+	case model.TagTypeDate:
+		return FieldTypeDate
+	case model.TagTypeUUID:
+		return FieldTypeUuid
+	case model.TagTypeString, model.TagTypePair:
+	}
+	return FieldTypeString
 }
 
 func scalarType(s *openapi3.Schema) (FieldType, bool) {
 	s = unwrap(s)
 	switch {
 	case s.Type.Is("string") && s.Format == "date-time":
+		return FieldTypeDateTime, true
+	case s.Type.Is("string") && s.Format == "partial-date":
 		return FieldTypeDate, true
+	case s.Type.Is("string") && s.Format == "uuid":
+		return FieldTypeUuid, true
 	case s.Type.Is("string"):
 		return FieldTypeString, true
-	case s.Type.Is("integer"), s.Type.Is("number"):
+	case s.Type.Is("integer"):
+		return FieldTypeInteger, true
+	case s.Type.Is("number"):
 		return FieldTypeNumber, true
 	case s.Type.Is("boolean"):
 		return FieldTypeBoolean, true

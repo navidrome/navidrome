@@ -110,7 +110,7 @@ rules:
                   additionalProperties: false
   # A list endpoint is a GET whose 200 JSON schema has an `items` property; the if/then selects those.
   nd-list-endpoints-paginate:
-    description: List endpoints declare the shared offset and limit parameters.
+    description: List endpoints declare the shared offset and limit parameters, unless marked x-unpaged.
     severity: error
     given: $.paths[*].get
     then:
@@ -122,6 +122,9 @@ rules:
           if:
             required: [responses]
             properties:
+              x-unpaged:
+                not:
+                  const: true
               responses:
                 type: object
                 required: ['200']

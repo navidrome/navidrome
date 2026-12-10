@@ -147,10 +147,10 @@ properties:
   musicBrainz:
     description: MusicBrainz identifiers.
     x-filterable:
-      recordingId: [eq, ne, in, notIn]
-      releaseTrackId: [eq, ne, in, notIn]
-      albumId: [eq, ne, in, notIn]
-      releaseGroupId: [eq, ne, in, notIn]
+      recordingId: true
+      releaseTrackId: true
+      albumId: true
+      releaseGroupId: true
     allOf:
       - $ref: ./TrackMusicBrainz.yaml
   audio:

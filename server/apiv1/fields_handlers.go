@@ -1,18 +1,10 @@
 package apiv1
 
 import (
-	"cmp"
 	"context"
-
-	"github.com/navidrome/navidrome/utils/gg"
 )
 
 // ListFields serves only tracks, the one entity the spec's enum allows.
-func (rt *Router) ListFields(ctx context.Context, req ListFieldsRequestObject) (ListFieldsResponseObject, error) {
-	fields := rt.fields
-	offset := gg.V(req.Params.OffsetParam)
-	limit := cmp.Or(gg.V(req.Params.LimitParam), defaultPageSize)
-	start := min(offset, len(fields))
-	page := fields[start : start+min(limit, len(fields)-start)]
-	return ListFields200JSONResponse{Items: page, Total: len(fields), Offset: offset, Limit: limit}, nil
+func (rt *Router) ListFields(context.Context, ListFieldsRequestObject) (ListFieldsResponseObject, error) {
+	return ListFields200JSONResponse{Items: rt.fields}, nil
 }

@@ -251,23 +251,18 @@
         "x-module": "core",
         "x-scope": "read",
         "x-stability-level": "alpha",
+        "x-unpaged": true,
         "tags": [
           "fields"
         ],
         "summary": "List the fields of an entity",
-        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the server maps, even when no track has it.\n",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the server maps, even when no track has it. The list is not paged:\nits size depends on the server's tag mappings, not on the library.\n",
         "security": [
           {
             "bearerAuth": []
           }
         ],
         "parameters": [
-          {
-            "$ref": "#/components/parameters/offset"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
           {
             "name": "entity",
             "in": "query",
@@ -283,7 +278,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A page of the entity's fields.",
+            "description": "All of the entity's fields.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1362,30 +1357,10 @@
           "musicBrainz": {
             "description": "MusicBrainz identifiers.",
             "x-filterable": {
-              "recordingId": [
-                "eq",
-                "ne",
-                "in",
-                "notIn"
-              ],
-              "releaseTrackId": [
-                "eq",
-                "ne",
-                "in",
-                "notIn"
-              ],
-              "albumId": [
-                "eq",
-                "ne",
-                "in",
-                "notIn"
-              ],
-              "releaseGroupId": [
-                "eq",
-                "ne",
-                "in",
-                "notIn"
-              ]
+              "recordingId": true,
+              "releaseTrackId": true,
+              "albumId": true,
+              "releaseGroupId": true
             },
             "allOf": [
               {
@@ -1532,28 +1507,33 @@
         "properties": {
           "recordingId": {
             "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "MusicBrainz recording id."
           },
           "releaseTrackId": {
             "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "MusicBrainz release track id."
           },
           "albumId": {
             "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "MusicBrainz release id."
           },
           "releaseGroupId": {
             "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "MusicBrainz release group id."
           },
           "artistIds": {
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
             "description": "MusicBrainz artist id of each of the track's artists, release artists and other participants that has one, keyed by its `id` in `artists`, `releaseArtists` and `participants`."
           }
@@ -1596,16 +1576,19 @@
         "properties": {
           "recordingDate": {
             "type": "string",
+            "format": "partial-date",
             "nullable": true,
             "description": "Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here."
           },
           "originalDate": {
             "type": "string",
+            "format": "partial-date",
             "nullable": true,
             "description": "Original release date."
           },
           "releaseDate": {
             "type": "string",
+            "format": "partial-date",
             "nullable": true,
             "description": "Release date of this edition."
           }
@@ -1650,32 +1633,17 @@
       },
       "FieldList": {
         "type": "object",
-        "description": "A page of an entity's fields.",
+        "description": "All of an entity's fields.",
         "required": [
-          "items",
-          "total",
-          "offset",
-          "limit"
+          "items"
         ],
         "properties": {
           "items": {
             "type": "array",
-            "description": "Fields on this page, sorted by name.",
+            "description": "The fields, sorted by name.",
             "items": {
               "$ref": "#/components/schemas/Field"
             }
-          },
-          "total": {
-            "type": "integer",
-            "description": "Total number of fields."
-          },
-          "offset": {
-            "type": "integer",
-            "description": "Zero-based index of the first returned item."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "Maximum number of items in this page."
           }
         }
       },
@@ -1721,12 +1689,15 @@
       },
       "FieldType": {
         "type": "string",
-        "description": "The type of a field's values, which decides its filter operators and the form of a filter value: `string`\nas is, `number` as a decimal number, `date` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, and\n`boolean` as `true` or `false`. New types may be added.\n",
+        "description": "The type of a field's values, which decides its filter operators and the form of a filter value: `string` as\nis, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,\n`dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`\nas a UUID. New types may be added.\n",
         "enum": [
           "string",
+          "integer",
           "number",
           "date",
-          "boolean"
+          "dateTime",
+          "boolean",
+          "uuid"
         ]
       },
       "FilterOperator": {
@@ -1921,7 +1892,7 @@
       "filter": {
         "name": "filter",
         "in": "query",
-        "description": "A filter, as `field:operator:value`, for example `filter=year:gte:2000\u0026filter=tags.mood:calm`. Repeat the\nparameter for more filters: filters on different fields must all match, and filters on the same field match\nwhen any of them does, so use `between` for a range and `notIn` to leave out several values.\n\nWhen the part after the field is not an operator followed by `:`, the operator is `eq` and the value is\neverything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name\nand `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in\n`title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a\ncomma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write\na comma inside a value as `\\,` and a backslash as `\\\\`, as in `title:notIn:cold outside\\, warm room,Alpha`.\n\nThe field is a dotted path as in `sort`, or `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server\nmaps). `GET /fields` lists the filterable fields with their type and operators. Values take the form of the\nfield's type: text as is, a decimal number, `true` or `false`, and for a date `YYYY-MM-DD` (midnight UTC) or an\nRFC 3339 timestamp. `eq`, `ne`, `in` and `notIn` compare text exactly, and `contains`, `startsWith` and\n`endsWith` ignore case in ASCII letters and match `%` and `_` literally. A number or text field the response sends\nas null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves\nout as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a\n`validation` problem on field `filter`.\n",
+        "description": "A filter, as `field:operator:value`, for example `filter=year:gte:2000\u0026filter=tags.mood:calm`. Repeat the\nparameter for more filters: filters on different fields must all match, and filters on the same field match\nwhen any of them does, so use `between` for a range and `notIn` to leave out several values.\n\nWhen the part after the field is not an operator followed by `:`, the operator is `eq` and the value is\neverything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name\nand `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in\n`title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a\ncomma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write\na comma inside a value as `\\,` and a backslash as `\\\\`, as in `title:notIn:cold outside\\, warm room,Alpha`.\n\nThe field is a dotted path as in `sort`, or `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server\nmaps). `GET /fields` lists the filterable fields with their type and operators. Values take the form of the\nfield's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer\ndates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a\n`uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`\nand `_` literally. A number or text field the response sends\nas null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves\nout as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a\n`validation` problem on field `filter`.\n",
         "required": false,
         "style": "form",
         "explode": true,
