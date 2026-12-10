@@ -33,7 +33,26 @@ tags:
     description: Grants and login methods.
   - name: tracks
     description: Tracks, one per audio file.
+  - name: fields
+    description: What each entity's lists can include, sort and filter by.
 paths:
+  /capabilities:
+    get:
+      operationId: getCapabilities
+      x-module: core
+      x-stability-level: alpha
+      tags: [server]
+      summary: List implemented capability modules
+      description: The capability modules this server implements. Any valid grant may read it, whatever its scopes.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Implemented modules.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Capabilities'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
   /server:
     get:
       operationId: getServerInfo
@@ -54,23 +73,39 @@ paths:
                 $ref: '#/components/schemas/ServerInfo'
         '500':
           $ref: '#/components/responses/InternalError'
-  /capabilities:
+  /tracks:
     get:
-      operationId: getCapabilities
+      operationId: listTracks
       x-module: core
+      x-scope: read
       x-stability-level: alpha
-      tags: [server]
-      summary: List implemented capability modules
-      description: The capability modules this server implements. Any valid grant may read it, whatever its scopes.
+      tags: [tracks]
+      summary: List tracks
+      description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them."
       security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/seed'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/filter'
+        - $ref: '#/components/parameters/include'
       responses:
         '200':
-          description: Implemented modules.
+          description: A page of tracks.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/Capabilities'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '500': {$ref: '#/components/responses/InternalError'}
+              schema:
+                $ref: '#/components/schemas/TrackList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /openapi.json:
     get:
       operationId: getOpenAPISpecJSON
@@ -121,30 +156,35 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
-  /tracks:
+  /fields:
     get:
-      operationId: listTracks
+      operationId: listFields
       x-module: core
       x-scope: read
       x-stability-level: alpha
-      tags: [tracks]
-      summary: List tracks
-      description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are not listed."
+      x-unpaged: true
+      tags: [fields]
+      summary: List the fields of an entity
+      description: |
+        The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
+        path, and `tags.<name>` once for each tag the server maps, even when no track has it. The list is not paged:
+        its size depends on the server's tag mappings, not on the library.
       security: [{bearerAuth: []}]
       parameters:
-        - $ref: '#/components/parameters/offset'
-        - $ref: '#/components/parameters/limit'
-        - $ref: '#/components/parameters/sort'
-        - $ref: '#/components/parameters/seed'
-        - $ref: '#/components/parameters/ids'
-        - $ref: '#/components/parameters/include'
+        - name: entity
+          in: query
+          required: true
+          description: The entity whose fields to list.
+          schema:
+            type: string
+            enum: [track]
       responses:
         '200':
-          description: A page of tracks.
+          description: All of the entity's fields.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TrackList'
+                $ref: '#/components/schemas/FieldList'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -214,7 +254,7 @@ paths:
       x-stability-level: alpha
       tags: [tracks]
       summary: Get a track
-      description: "One track, with the extras named in `include`. A track in a library the caller cannot access, or whose file is missing, answers 404."
+      description: "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it."
       security: [{bearerAuth: []}]
       parameters:
         - name: id
@@ -757,7 +797,10 @@ components:
         A track: one audio file in a library. The required properties are always sent. The optional ones are
         extras, sent only when named in `include`. An object extra sends only the members named, as in
         `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
-        sort by.
+        sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
+        of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
+        maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+        entry, as in `participants.<role>.name`.
       required:
         - id
         - title
@@ -777,11 +820,13 @@ components:
         title:
           type: string
           x-sortable: true
+          x-filterable: true
           description: Track title. Falls back to the file name when the file has no title tag.
         release:
           description: The release (album) the track belongs to. Null when the file has no album tag.
           nullable: true
           x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
           allOf:
             - $ref: '#/components/schemas/EntityRef'
         displayArtist:
@@ -791,7 +836,9 @@ components:
           description: "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
         artists:
           type: array
-          description: Track artists, in tag order. Empty when the file has no artist tag.
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          description: Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
           items:
             $ref: '#/components/schemas/EntityRef'
         displayReleaseArtist:
@@ -801,30 +848,37 @@ components:
           description: Release artists as one display string. Null when the track has no release artist.
         releaseArtists:
           type: array
-          description: Release artists, in tag order. Empty when the track has no release artist.
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          description: Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
           items:
             $ref: '#/components/schemas/EntityRef'
         trackNumber:
           type: integer
           nullable: true
           x-sortable: true
+          x-filterable: true
           description: Track number within its disc. Null when the file has none.
         discNumber:
           type: integer
           nullable: true
           x-sortable: true
+          x-filterable: true
           description: Disc number within the release. Null when the file has none.
         discSubtitle:
           type: string
           nullable: true
+          x-filterable: true
           description: Subtitle of the track's disc. Null when the file has none.
         year:
           type: integer
           nullable: true
           x-sortable: true
+          x-filterable: true
           description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
         genres:
           type: array
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
           description: Genres from the file's tags. Empty when it has none.
           items:
             $ref: '#/components/schemas/EntityRef'
@@ -832,14 +886,21 @@ components:
           type: number
           format: float
           x-sortable: true
+          x-filterable: true
           description: Duration in seconds.
         compilation:
           type: boolean
+          x-filterable: true
           description: Whether the track is part of a compilation.
+        missing:
+          type: boolean
+          x-filterable: true
+          description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
         explicitStatus:
           type: string
           nullable: true
           description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
+          x-filterable: [eq, ne, in, notIn]
           enum:
             - explicit
             - clean
@@ -847,16 +908,19 @@ components:
           type: string
           format: date-time
           x-sortable: true
+          x-filterable: true
           description: "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
         updatedAt:
           type: string
           format: date-time
           x-sortable: true
+          x-filterable: true
           description: When the file was last modified.
         tags:
           type: object
           x-module: custom-tags
           x-sortable: true
+          x-filterable: true
           description: |
             Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
             only the named tags, with an empty array for a tag the track does not have, for example
@@ -871,35 +935,50 @@ components:
           description: |
             Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
             `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
-            have, for example `include=participants.composer`.
+            have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
+            artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
+            filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
           additionalProperties:
             type: array
             items:
               $ref: '#/components/schemas/TrackParticipant'
         replayGain:
           description: ReplayGain values.
+          x-filterable: {trackGain: true, trackPeak: true, albumGain: true, albumPeak: true}
           allOf:
             - $ref: '#/components/schemas/TrackReplayGain'
         musicBrainz:
           description: MusicBrainz identifiers.
+          x-filterable:
+            recordingId: true
+            releaseTrackId: true
+            albumId: true
+            releaseGroupId: true
           allOf:
             - $ref: '#/components/schemas/TrackMusicBrainz'
         audio:
           description: Properties of the audio stream.
           x-sortable: [bitRate]
+          x-filterable: {codec: true, bitRate: true, sampleRate: true, bitDepth: true, channels: true}
           allOf:
             - $ref: '#/components/schemas/TrackAudio'
         dates:
           description: Dates from the file's tags.
+          x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
           allOf:
             - $ref: '#/components/schemas/TrackDates'
         library:
           description: The library holding the track.
+          x-filterable:
+            id: [eq, ne, in, notIn]
           allOf:
             - $ref: '#/components/schemas/TrackLibrary'
         file:
           description: The file holding the track.
           x-sortable: [suffix, size]
+          x-filterable: {suffix: true, size: true, path: true}
           allOf:
             - $ref: '#/components/schemas/TrackFile'
     EntityRef:
@@ -963,24 +1042,29 @@ components:
       properties:
         recordingId:
           type: string
+          format: uuid
           nullable: true
           description: MusicBrainz recording id.
         releaseTrackId:
           type: string
+          format: uuid
           nullable: true
           description: MusicBrainz release track id.
         albumId:
           type: string
+          format: uuid
           nullable: true
           description: MusicBrainz release id.
         releaseGroupId:
           type: string
+          format: uuid
           nullable: true
           description: MusicBrainz release group id.
         artistIds:
           type: object
           additionalProperties:
             type: string
+            format: uuid
           description: >-
             MusicBrainz artist id of each of the track's artists, release artists and other participants that has one, keyed by its `id` in `artists`, `releaseArtists` and `participants`.
     TrackAudio:
@@ -1013,15 +1097,18 @@ components:
       properties:
         recordingDate:
           type: string
+          format: partial-date
           nullable: true
           description: >-
             Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here.
         originalDate:
           type: string
+          format: partial-date
           nullable: true
           description: Original release date.
         releaseDate:
           type: string
+          format: partial-date
           nullable: true
           description: Release date of this edition.
     TrackLibrary:
@@ -1051,6 +1138,82 @@ components:
           type: integer
           format: int64
           description: File size in bytes.
+    FieldList:
+      type: object
+      description: All of an entity's fields.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: The fields, sorted by name.
+          items:
+            $ref: '#/components/schemas/Field'
+    Field:
+      type: object
+      description: A field of an entity, by the name `include`, `sort` and `filter` use for it.
+      required:
+        - name
+        - type
+        - operators
+        - sortable
+        - filterable
+        - base
+      properties:
+        name:
+          type: string
+          description: "Dotted path of the field in the entity, for example `release.name` or `tags.mood`."
+        type:
+          $ref: '#/components/schemas/FieldType'
+        operators:
+          type: array
+          description: Filter operators the field allows. Empty when it is not filterable.
+          items:
+            $ref: '#/components/schemas/FilterOperator'
+        sortable:
+          type: boolean
+          description: Whether `sort` accepts the field.
+        filterable:
+          type: boolean
+          description: Whether `filter` accepts the field.
+        base:
+          type: boolean
+          description: "Whether every item carries the field. Other fields are sent only when named in `include`."
+    FieldType:
+      type: string
+      description: |
+        The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
+        is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
+        `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
+        as a UUID. New types may be added.
+      enum:
+        - string
+        - integer
+        - number
+        - date
+        - dateTime
+        - boolean
+        - uuid
+    FilterOperator:
+      type: string
+      description: |
+        A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`
+        lists each field's operators. New operators may be added.
+      enum:
+        - eq
+        - ne
+        - gt
+        - gte
+        - lt
+        - lte
+        - between
+        - contains
+        - startsWith
+        - endsWith
+        - in
+        - notIn
+        - before
+        - after
   responses:
     InternalError:
       description: Unexpected server failure. Details are in the server log.
@@ -1141,9 +1304,12 @@ components:
       in: query
       description: |
         Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
-        `displayArtist`, `displayReleaseArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,
-        `file.suffix`, `addedAt`, `updatedAt`, and `tags.<name>` for a single tag (a lowercase tag name the server maps),
-        for example `sort=tags.mood,-year`. A key does not need to be in `include`.
+        `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,
+        `duration`, `audio.bitRate`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a
+        lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
+        `sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort
+        the same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as
+        `displayReleaseArtist`.
         `title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and
         accents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort
         tags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and
@@ -1179,6 +1345,42 @@ components:
         items:
           type: string
           maxLength: 64
+    filter:
+      name: filter
+      in: query
+      description: |
+        A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in
+        `filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on
+        the same field match when any of them does, so use `between` for a range and `notIn` to leave out several
+        values. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign
+        as `%25`.
+
+        When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
+        everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
+        and `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in
+        `title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a
+        comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
+        a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
+
+        The field is a dotted path as in `sort`, `tags.<name>` for a single tag (a lowercase tag name the server
+        maps), or `participants.<role>.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
+        field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
+        dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
+        `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`
+        and `_` literally. A number or text field the response sends
+        as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
+        out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
+        `validation` problem on field `filter`.
+      required: false
+      style: form
+      explode: true
+      schema:
+        type: array
+        example: ["year:gte:2000", "tags.mood:calm"]
+        maxItems: 32
+        items:
+          type: string
+          maxLength: 1024
     include:
       name: include
       in: query

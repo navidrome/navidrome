@@ -105,6 +105,9 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 	if inc.has("compilation") {
 		t.Compilation = new(mf.Compilation)
 	}
+	if inc.has("missing") {
+		t.Missing = new(mf.Missing)
+	}
 	if inc.has("explicitStatus") {
 		t.ExplicitStatus = new(toExplicitStatus(mf.ExplicitStatus))
 	}
@@ -255,12 +258,12 @@ func toTags(tags model.Tags, names map[string]bool) map[string][]string {
 	return out
 }
 
+// explicitStatuses maps each stored explicit status to the one the API sends.
+var explicitStatuses = map[string]string{"e": "explicit", "c": "clean"}
+
 func toExplicitStatus(s string) *string {
-	switch s {
-	case "e":
-		return new("explicit")
-	case "c":
-		return new("clean")
+	if sent, ok := explicitStatuses[s]; ok {
+		return &sent
 	}
 	return nil
 }

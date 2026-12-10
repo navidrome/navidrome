@@ -35,3 +35,7 @@ actions:
     update:
       x-go-type: "*string"
       x-omitempty: true
+  # The scanner already stores MusicBrainz ids in canonical form, so they stay plain strings.
+  - target: $.components.schemas.TrackMusicBrainz.properties.artistIds.additionalProperties
+    update:
+      x-go-type: string

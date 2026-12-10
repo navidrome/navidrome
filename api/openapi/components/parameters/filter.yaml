@@ -1,0 +1,35 @@
+name: filter
+in: query
+description: |
+  A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in
+  `filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on
+  the same field match when any of them does, so use `between` for a range and `notIn` to leave out several
+  values. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign
+  as `%25`.
+
+  When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
+  everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
+  and `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in
+  `title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a
+  comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
+  a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
+
+  The field is a dotted path as in `sort`, `tags.<name>` for a single tag (a lowercase tag name the server
+  maps), or `participants.<role>.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
+  field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
+  dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
+  `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`
+  and `_` literally. A number or text field the response sends
+  as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
+  out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
+  `validation` problem on field `filter`.
+required: false
+style: form
+explode: true
+schema:
+  type: array
+  example: ["year:gte:2000", "tags.mood:calm"]
+  maxItems: 32
+  items:
+    type: string
+    maxLength: 1024

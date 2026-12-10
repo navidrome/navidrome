@@ -195,9 +195,6 @@ func (r *mediaFileRepository) selectMediaFile(ctx context.Context, options ...mo
 		LeftJoin("library on media_file.library_id = library.id")
 	sql = r.withAnnotation(ctx, sql, "media_file.id")
 	sql = r.withBookmark(ctx, sql, "media_file.id")
-	if len(options) > 0 && len(options[0].SortFields) > 0 {
-		sql = orderBySortFields(sql, options[0])
-	}
 	return r.applyLibraryFilter(ctx, sql)
 }
 
@@ -231,16 +228,52 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 	return mfs, nil
 }
 
-// orderBySortFields ends with rowid so every order is total: every index ends with rowid, so ties need no
-// second sort. A seeded random uses SEEDHASH, which unlike criteria's random() gives the same order on every page.
-func orderBySortFields(sq SelectBuilder, opts model.QueryOptions) SelectBuilder {
-	fields := opts.SortFields
-	if len(fields) == 1 && fields[0].Field == "random" {
-		sq = sq.OrderByClause("SEEDHASH(?, media_file.id)", opts.Seed)
-	} else if order := criteriaOrderBy(fields); order != "" {
-		sq = sq.OrderBy(order)
+func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.MediaFiles, error) {
+	usr := loggedUser(ctx)
+	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
+	sq, err := whereCriteria(r.selectMediaFile(ctx), cSQL)
+	if err != nil {
+		return nil, err
 	}
-	return sq.OrderBy("media_file.rowid asc")
+	sq = cSQL.applyOrder(applyRelatedJoins(sq, cSQL.requiredJoins(), usr.ID))
+	if c.Limit > 0 {
+		sq = sq.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	}
+	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
+	if err != nil {
+		return nil, err
+	}
+	r.hydrateArtwork(ctx, mfs)
+	return mfs, nil
+}
+
+func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+	usr := loggedUser(ctx)
+	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
+	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL)
+	if err != nil {
+		return 0, err
+	}
+	// SQLite keeps an unused annotation join in an aggregate, probing it for every row.
+	if filtersNeedAnnotation(sq) {
+		sq = cSQL.applyExpressionJoins(sq, usr.ID)
+	} else {
+		sq = applyRelatedJoins(sq, cSQL.expressionJoins(), usr.ID)
+	}
+	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
+}
+
+// whereCriteria adds the criteria, and leaves out missing files unless the criteria name the missing field.
+func whereCriteria(sq SelectBuilder, cSQL smartPlaylistCriteria) (SelectBuilder, error) {
+	cond, err := cSQL.where()
+	if err != nil {
+		return sq, err
+	}
+	if cSQL.names("missing") {
+		return sq.Where(cond), nil
+	}
+	// The unary + stops SQLite from picking the (missing, library_id, ...) index, which can't return the sort order.
+	return sq.Where(And{Eq{"+media_file.missing": false}, cond}), nil
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {

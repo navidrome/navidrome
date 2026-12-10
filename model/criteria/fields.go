@@ -23,6 +23,7 @@ func (f FieldInfo) Name() string {
 }
 
 var fieldMap = map[string]FieldInfo{
+	"id":                   {},
 	"title":                {},
 	"album":                {Nullable: true},
 	"hascoverart":          {Boolean: true},
@@ -93,6 +94,10 @@ var fieldMap = map[string]FieldInfo{
 	"rgtrackgain":          {Numeric: true, Nullable: true},
 	"rgtrackpeak":          {Numeric: true, Nullable: true},
 	"library_id":           {Numeric: true},
+	"album_id":             {},
+	"artist_id":            {},
+	"albumartist_id":       {},
+	"genre_id":             {},
 
 	// Backward compatibility: albumtype is an alias for the releasetype tag.
 	"albumtype": {Alias: "releasetype", IsTag: true},
@@ -133,14 +138,16 @@ func LookupField(name string) (FieldInfo, bool) {
 }
 
 // AddRoles adds roles to the field map. This is used to add all artist roles to the field map, so they can be used in
-// smart playlists.
+// smart playlists. Each role also gets a <role>_id field, which matches its artists by id.
 func AddRoles(roles []string) {
 	for _, role := range roles {
 		name := strings.ToLower(role)
-		if _, ok := fieldMap[name]; ok {
-			continue
+		if _, ok := fieldMap[name]; !ok {
+			fieldMap[name] = FieldInfo{IsRole: true}
 		}
-		fieldMap[name] = FieldInfo{IsRole: true}
+		if _, ok := fieldMap[name+"_id"]; !ok {
+			fieldMap[name+"_id"] = FieldInfo{}
+		}
 	}
 }
 

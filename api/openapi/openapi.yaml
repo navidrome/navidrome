@@ -33,6 +33,8 @@ tags:
     description: Grants and login methods.
   - name: tracks
     description: Tracks, one per audio file.
+  - name: fields
+    description: What each entity's lists can include, sort and filter by.
 paths:
   /server:
     $ref: ./paths/server.yaml
@@ -58,6 +60,8 @@ paths:
     $ref: ./paths/tracks.yaml#/tracks
   /tracks/{id}:
     $ref: ./paths/tracks.yaml#/track
+  /fields:
+    $ref: ./paths/fields.yaml#/fields
 components:
   securitySchemes:
     bearerAuth:
