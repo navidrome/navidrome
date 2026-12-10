@@ -150,7 +150,10 @@ func parseFilterValue(t FieldType, op FilterOperator, raw string) (any, error) {
 	if op != FilterOperatorIn && op != FilterOperatorNotIn && op != FilterOperatorBetween {
 		return parseFilterScalar(t, raw)
 	}
-	parts := strings.Split(raw, ",")
+	parts, err := splitList(raw)
+	if err != nil {
+		return nil, err
+	}
 	if op == FilterOperatorBetween && len(parts) != 2 {
 		return nil, errors.New("between takes two values, low,high")
 	}
@@ -163,6 +166,28 @@ func parseFilterValue(t FieldType, op FilterOperator, raw string) (any, error) {
 		values[i] = v
 	}
 	return values, nil
+}
+
+// splitList splits a list value on commas. A value holds a comma as \, and a backslash as \\.
+func splitList(raw string) ([]string, error) {
+	var parts []string
+	var part strings.Builder
+	for i := 0; i < len(raw); i++ {
+		switch c := raw[i]; c {
+		case ',':
+			parts = append(parts, part.String())
+			part.Reset()
+		case '\\':
+			if i+1 == len(raw) || (raw[i+1] != ',' && raw[i+1] != '\\') {
+				return nil, errors.New(`a \ must come before a , or another \ in a list`)
+			}
+			i++
+			part.WriteByte(raw[i])
+		default:
+			part.WriteByte(c)
+		}
+	}
+	return append(parts, part.String()), nil
 }
 
 // toFloat32 rounds numbers to the float32 the column holds, so a value copied from the response matches.

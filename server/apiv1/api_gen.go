@@ -783,8 +783,10 @@ type ListTracksParams struct {
 	//
 	// When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
 	// everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
-	// and `:` needs an explicit `eq:`. `in` and `notIn` take a comma-separated list, and `between` takes two values,
-	// `low,high`, and matches both ends. These values cannot hold a comma: repeat the filter with `eq` instead.
+	// and `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in
+	// `title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a
+	// comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
+	// a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
 	//
 	// The field is a dotted path as in `sort`, or `tags.<name>` for a single tag (a lowercase tag name the server
 	// maps). `GET /fields` lists the filterable fields with their type and operators. Values take the form of the

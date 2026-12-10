@@ -534,6 +534,13 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("title:startsWith:Al", "title:Gamma", "year:lt:2005")).To(Equal([]string{"f1", "f4"}))
 	})
 
+	It("matches a value with a comma, escaped in a list and as is in eq", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "f5", Title: "cold outside, warm room", OrderTitle: "cold outside, warm room"})
+		Expect(filtered("title:cold outside, warm room")).To(Equal([]string{"f5"}))
+		Expect(filtered(`title:in:cold outside\, warm room,Alpha`)).To(Equal([]string{"f1", "f5"}))
+		Expect(filtered(`title:notIn:cold outside\, warm room,Alpha`)).To(Equal([]string{"f4", "f2", "f3"}))
+	})
+
 	It("composes with ids, sort and paging", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks?ids=f1,f2,f3&filter=year:gte:2000&sort=-title&limit=1", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
@@ -570,6 +577,8 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("operator the field's mark leaves out", "library.id:contains:1", "library.id does not allow contains"),
 		Entry("bad number", "year:abc", "not a number"),
 		Entry("bad number in a list", "year:in:1990,x", "not a number"),
+		Entry("backslash before another character", `title:in:a\b`, `\ must come before`),
+		Entry("backslash at the end", `title:in:a\`, `\ must come before`),
 		Entry("bad boolean", "compilation:yes", "not true or false"),
 		Entry("bad date", "addedAt:after:yesterday", "not a date"),
 	)

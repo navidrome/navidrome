@@ -26,6 +26,9 @@ var _ = Describe("filters", func() {
 		Entry("an operator name alone is a value", "title:in", criteria.Is{"title": "in"}),
 		Entry("a value that starts with an operator", "title:eq:in:x", criteria.Is{"title": "in:x"}),
 		Entry("a list", "title:in:x,y", criteria.Is{"title": []any{"x", "y"}}),
+		Entry("a list item with an escaped comma", `title:in:a\,b,c`, criteria.Is{"title": []any{"a,b", "c"}}),
+		Entry("a list item with an escaped backslash", `title:notIn:a\\,b`, criteria.IsNot{"title": []any{`a\`, "b"}}),
+		Entry("an eq value keeps commas and backslashes", `title:a\,b, c`, criteria.Is{"title": `a\,b, c`}),
 		Entry("a tag", "tags.mood:x", criteria.Is{"mood": "x"}),
 	)
 
