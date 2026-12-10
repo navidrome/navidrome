@@ -132,7 +132,7 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "copy-dst", Name: "dst", LibraryID: 1, CreatedAt: dstTime})).To(Succeed())
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "copy-zero", Name: "zero", LibraryID: 1})).To(Succeed())
 			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").Where(sqlb.Eq{"id": "copy-zero"}).
-				Set("created_at", "0001-01-01 00:00:00+00:00").Set("birth_time", "0000-00-00 00:00:00"))
+				Set("created_at", time.Time{}).Set("birth_time", time.Time{}))
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() {
 				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"copy-src", "copy-dst", "copy-zero"}}))
@@ -166,6 +166,28 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(rawColumn(ctx, albumRepo.sqlRepository, "copy-dst", "created_at")).
 				To(Equal(rawColumn(ctx, albumRepo.sqlRepository, "copy-src", "created_at")))
 			Expect(rawColumn(ctx, albumRepo.sqlRepository, "copy-dst", "created_at")).ToNot(ContainSubstring("T"))
+		})
+	})
+
+	Describe("GetTouchedAlbums", func() {
+		It("returns the imported albums of a library that was never scanned", func() {
+			scanCtx := GinkgoT().Context()
+			lib := model.Library{Name: "Never Scanned", Path: "/music/never-scanned"}
+			Expect(newSQLStore(testDB()).Library().Put(scanCtx, &lib)).To(Succeed())
+			Expect(albumRepo.Put(scanCtx, &model.Album{ID: "touched-new", Name: "new", LibraryID: lib.ID})).To(Succeed())
+			DeferCleanup(func() {
+				_, _ = albumRepo.executeSQL(scanCtx, sqlb.Delete("album").Where(sqlb.Eq{"id": "touched-new"}))
+				_, _ = albumRepo.executeSQL(scanCtx, sqlb.Delete("library").Where(sqlb.Eq{"id": lib.ID}))
+			})
+
+			cursor, err := albumRepo.GetTouchedAlbums(scanCtx, lib.ID)
+			Expect(err).ToNot(HaveOccurred())
+			var ids []string
+			for al, err := range cursor {
+				Expect(err).ToNot(HaveOccurred())
+				ids = append(ids, al.ID)
+			}
+			Expect(ids).To(ConsistOf("touched-new"))
 		})
 	})
 
@@ -325,11 +347,11 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, earlier)).To(Succeed())
 			Expect(albumRepo.Put(ctx, later)).To(Succeed())
 			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").
-				Set("created_at", "2024-01-15 10:00:00.100000000+00:00").
+				Set("created_at", time.Date(2024, 1, 15, 10, 0, 0, 100_000_000, time.UTC)).
 				Where(sqlb.Eq{"id": "ra-earlier"}))
 			Expect(err).ToNot(HaveOccurred())
 			_, err = albumRepo.executeSQL(ctx, sqlb.Update("album").
-				Set("created_at", "2024-01-15 10:00:00.900000000+00:00").
+				Set("created_at", time.Date(2024, 1, 15, 10, 0, 0, 900_000_000, time.UTC)).
 				Where(sqlb.Eq{"id": "ra-later"}))
 			Expect(err).ToNot(HaveOccurred())
 
@@ -347,7 +369,7 @@ var _ = Describe("AlbumRepository", func() {
 				Expect(albumRepo.Put(ctx, &model.Album{LibraryID: 1, ID: aid, Name: aid})).To(Succeed())
 			}
 			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").
-				Set("created_at", "2024-02-20 12:00:00+00:00").
+				Set("created_at", time.Date(2024, 2, 20, 12, 0, 0, 0, time.UTC)).
 				Where(sqlb.Eq{"id": ids}))
 			Expect(err).ToNot(HaveOccurred())
 

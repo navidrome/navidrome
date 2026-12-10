@@ -112,6 +112,18 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		// isMissing/isPresent — nullable numeric columns
 		Entry("isMissing bitdepth [true]", criteria.IsMissing{"bitdepth": true},
 			"(media_file.bit_depth IS NULL)"),
+		// Timestamps are compared as instants: a date is its local midnight
+		Entry("before a date", criteria.Before{"dateloved": "2024-01-01"},
+			"annotation.starred_at < ?", BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local))),
+		Entry("after an RFC 3339 time", criteria.After{"albumdatemodified": "2024-01-01T10:00:00-03:00"},
+			"album.updated_at > ?", BeTemporally("==", time.Date(2024, 1, 1, 13, 0, 0, 0, time.UTC))),
+		Entry("in the range of two dates", criteria.InTheRange{"lastplayed": []string{"2024-01-01", "2024-02-01"}},
+			"(annotation.play_date >= ? AND annotation.play_date <= ?)",
+			BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local)), BeTemporally("==", time.Date(2024, 2, 1, 0, 0, 0, 0, time.Local))),
+		Entry("a date on a field that is not a timestamp", criteria.Before{"date": "2024-01-01"}, "media_file.date < ?", "2024-01-01"),
+		Entry("in the last days", criteria.InTheLast{"lastplayed": 30}, "annotation.play_date >= ?", BeAssignableToTypeOf(time.Time{})),
+		Entry("not in the last days", criteria.NotInTheLast{"lastplayed": 30},
+			"(annotation.play_date < ? OR annotation.play_date IS NULL)", BeAssignableToTypeOf(time.Time{})),
 	)
 
 	Describe("playlist permissions", func() {

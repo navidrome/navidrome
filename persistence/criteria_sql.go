@@ -40,6 +40,7 @@ type smartPlaylistField struct {
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
+	timestamp       bool     // a time column: compared values are read by criteriaTime
 	// members selects the ids of the tracks linked to any of ids, for a field kept in a join table.
 	members func(ids []string) sqlb.SelectBuilder
 }
@@ -82,8 +83,8 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"compilation":          {expr: "media_file.compilation"},
 	"missing":              {expr: "media_file.missing"},
 	"explicitstatus":       {expr: "media_file.explicit_status"},
-	"dateadded":            {expr: "media_file.created_at", sortKey: "recently_added"},
-	"datemodified":         {expr: "media_file.updated_at"},
+	"dateadded":            {expr: "media_file.created_at", sortKey: "recently_added", timestamp: true},
+	"datemodified":         {expr: "media_file.updated_at", timestamp: true},
 	"discsubtitle":         {expr: "media_file.disc_subtitle"},
 	"comment":              {expr: "media_file.comment"},
 	"lyrics":               {expr: "media_file.lyrics", emptyValues: []string{"[]"}},
@@ -103,29 +104,29 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"bpm":                  {expr: "media_file.bpm"},
 	"channels":             {expr: "media_file.channels"},
 	"loved":                {expr: "annotation.starred", coalesceDefault: false},
-	"dateloved":            {expr: "annotation.starred_at"},
-	"lastplayed":           {expr: "annotation.play_date"},
-	"daterated":            {expr: "annotation.rated_at"},
+	"dateloved":            {expr: "annotation.starred_at", timestamp: true},
+	"lastplayed":           {expr: "annotation.play_date", timestamp: true},
+	"daterated":            {expr: "annotation.rated_at", timestamp: true},
 	"playcount":            {expr: "annotation.play_count", coalesceDefault: 0},
 	"rating":               {expr: "annotation.rating", coalesceDefault: 0},
 	"averagerating":        {expr: "media_file.average_rating"},
 	"albumrating":          {expr: "album_annotation.rating", coalesceDefault: 0, joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumloved":           {expr: "album_annotation.starred", coalesceDefault: false, joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumplaycount":       {expr: "album_annotation.play_count", coalesceDefault: 0, joinType: smartPlaylistJoinAlbumAnnotation},
-	"albumlastplayed":      {expr: "album_annotation.play_date", joinType: smartPlaylistJoinAlbumAnnotation},
-	"albumdateloved":       {expr: "album_annotation.starred_at", joinType: smartPlaylistJoinAlbumAnnotation},
-	"albumdaterated":       {expr: "album_annotation.rated_at", joinType: smartPlaylistJoinAlbumAnnotation},
-	"albumdateadded":       {expr: "album.created_at", joinType: smartPlaylistJoinAlbum},
-	"albumdatemodified":    {expr: "album.updated_at", joinType: smartPlaylistJoinAlbum},
+	"albumlastplayed":      {expr: "album_annotation.play_date", joinType: smartPlaylistJoinAlbumAnnotation, timestamp: true},
+	"albumdateloved":       {expr: "album_annotation.starred_at", joinType: smartPlaylistJoinAlbumAnnotation, timestamp: true},
+	"albumdaterated":       {expr: "album_annotation.rated_at", joinType: smartPlaylistJoinAlbumAnnotation, timestamp: true},
+	"albumdateadded":       {expr: "album.created_at", joinType: smartPlaylistJoinAlbum, timestamp: true},
+	"albumdatemodified":    {expr: "album.updated_at", joinType: smartPlaylistJoinAlbum, timestamp: true},
 	"albumduration":        {expr: "album.duration", joinType: smartPlaylistJoinAlbum},
 	"albumsongcount":       {expr: "album.song_count", joinType: smartPlaylistJoinAlbum},
 	"albumsize":            {expr: "album.size", joinType: smartPlaylistJoinAlbum},
 	"artistrating":         {expr: "artist_annotation.rating", coalesceDefault: 0, joinType: smartPlaylistJoinArtistAnnotation},
 	"artistloved":          {expr: "artist_annotation.starred", coalesceDefault: false, joinType: smartPlaylistJoinArtistAnnotation},
 	"artistplaycount":      {expr: "artist_annotation.play_count", coalesceDefault: 0, joinType: smartPlaylistJoinArtistAnnotation},
-	"artistlastplayed":     {expr: "artist_annotation.play_date", joinType: smartPlaylistJoinArtistAnnotation},
-	"artistdateloved":      {expr: "artist_annotation.starred_at", joinType: smartPlaylistJoinArtistAnnotation},
-	"artistdaterated":      {expr: "artist_annotation.rated_at", joinType: smartPlaylistJoinArtistAnnotation},
+	"artistlastplayed":     {expr: "artist_annotation.play_date", joinType: smartPlaylistJoinArtistAnnotation, timestamp: true},
+	"artistdateloved":      {expr: "artist_annotation.starred_at", joinType: smartPlaylistJoinArtistAnnotation, timestamp: true},
+	"artistdaterated":      {expr: "artist_annotation.rated_at", joinType: smartPlaylistJoinArtistAnnotation, timestamp: true},
 	"mbz_album_id":         {expr: "media_file.mbz_album_id"},
 	"mbz_album_artist_id":  {expr: "media_file.mbz_album_artist_id"},
 	"mbz_artist_id":        {expr: "media_file.mbz_artist_id"},
@@ -391,11 +392,29 @@ func periodExpr(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
 			sqlb.Eq{field: nil},
 		}, nil
 	}
-	return sqlb.Gt{field: firstDate}, nil
+	return sqlb.GtOrEq{field: firstDate}, nil
 }
 
-func startOfPeriod(numDays int64, from time.Time) string {
-	return from.Add(time.Duration(-24*numDays) * time.Hour).Format("2006-01-02")
+// startOfPeriod is the local midnight of the day numDays*24h before from.
+func startOfPeriod(numDays int64, from time.Time) time.Time {
+	y, m, d := from.Add(time.Duration(-24*numDays) * time.Hour).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, from.Location())
+}
+
+// criteriaTime reads a timestamp field's value: a YYYY-MM-DD date is its local midnight, as when
+// timestamps were stored as local text, and an RFC 3339 value is that instant. Others pass as is.
+func criteriaTime(value any) any {
+	s, ok := value.(string)
+	if !ok {
+		return value
+	}
+	if t, err := time.ParseInLocation(time.DateOnly, s, time.Local); err == nil {
+		return t
+	}
+	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t
+	}
+	return value
 }
 
 func (c smartPlaylistCriteria) inList(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
@@ -716,18 +735,16 @@ func sqlFields(values map[string]any) (map[sqlb.SQL]any, error) {
 		if info.IsTag || info.IsRole {
 			return nil, fmt.Errorf("tag and role criteria must contain exactly one field: %s", field)
 		}
-		sqlField, ok := fieldExpr(info.Name())
-		if !ok || sqlField == "" {
+		f, ok := smartPlaylistFieldFor(strings.ToLower(info.Name()))
+		if !ok || f.expr == "" {
 			return nil, fmt.Errorf("invalid field in criteria: %s", field)
 		}
-		fields[sqlField] = value
+		if f.timestamp {
+			value = criteriaTime(value)
+		}
+		fields[f.expr] = value
 	}
 	return fields, nil
-}
-
-func fieldExpr(name string) (sqlb.SQL, bool) {
-	field, ok := smartPlaylistFieldFor(strings.ToLower(name))
-	return field.expr, ok
 }
 
 // comparator is a scalar SQL comparison operator used by smart playlist criteria.

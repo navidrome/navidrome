@@ -261,7 +261,7 @@ var _ = Describe("Scanner", func() {
 				Expect(queue.Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "mf", ItemID: trackID,
 					ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityBump})).To(Succeed())
 				// Backdated, so the scan's reset cannot reuse this retry_at within one coarse Windows clock tick.
-				_, err = db.Db().ExecContext(ctx, "UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID)
+				_, err = sqlb.Expr("UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID).Exec(ctx, db.Db())
 				Expect(err).ToNot(HaveOccurred())
 				seen, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
 				Expect(err).ToNot(HaveOccurred())
@@ -389,7 +389,7 @@ var _ = Describe("Scanner", func() {
 			// Backdate the previous scan so this one's new artists are unambiguously newer:
 			// RefreshStats picks touched artists with a strict artist.updated_at >
 			// library.last_scan_at, and Windows' coarse clock can put both in one tick.
-			_, err := db.Db().ExecContext(ctx, "UPDATE library SET last_scan_at = ?", time.Now().Add(-time.Hour))
+			_, err := sqlb.Expr("UPDATE library SET last_scan_at = ?", time.Now().Add(-time.Hour)).Exec(ctx, db.Db())
 			Expect(err).ToNot(HaveOccurred())
 			Expect(runScanner(ctx, false)).To(Succeed())
 			resolveQueuedArtwork()
@@ -435,8 +435,7 @@ var _ = Describe("Scanner", func() {
 			// next scan's last_scan_started_at with a strict Before(); back-to-back scans
 			// can capture both within one clock tick on Windows (coarse wall-clock), making
 			// the refresh flaky. Backdating forces the comparison to be unambiguous.
-			_, err = db.Db().ExecContext(ctx,
-				"UPDATE folder SET updated_at = ?", time.Now().Add(-time.Hour))
+			_, err = sqlb.Expr("UPDATE folder SET updated_at = ?", time.Now().Add(-time.Hour)).Exec(ctx, db.Db())
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(runScanner(ctx, true)).To(Succeed())
@@ -554,7 +553,7 @@ var _ = Describe("Scanner", func() {
 		}
 
 		It("dates a new album by its first scan, keeping the file birth time apart", func() {
-			scanStart := time.Now()
+			scanStart := time.Now().Truncate(time.Millisecond) // as stored
 			Expect(runScanner(ctx, true)).To(Succeed())
 
 			album := getAlbum("First Scanned")

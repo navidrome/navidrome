@@ -148,7 +148,7 @@ var _ = Describe("Provider - UpdateArtistInfo", func() {
 	})
 
 	It("returns cached info when artist exists and info is not expired", func() {
-		now := time.Now()
+		now := time.Now().Truncate(time.Millisecond) // as stored
 		originalArtist := &model.Artist{
 			ID:                    "ar-cached",
 			Name:                  "Cached Artist",
@@ -183,7 +183,7 @@ var _ = Describe("Provider - UpdateArtistInfo", func() {
 	})
 
 	It("returns cached info and triggers background refresh when info is expired", func() {
-		now := time.Now()
+		now := time.Now().Truncate(time.Millisecond) // as stored
 		expiredTime := now.Add(-conf.Server().DevArtistInfoTimeToLive * 2)
 		originalArtist := &model.Artist{
 			ID:                    "ar-expired",

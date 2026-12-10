@@ -14,6 +14,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/server/events"
@@ -62,8 +63,8 @@ func (r *reenqueueOnDequeue) DequeueBatch(ctx context.Context, n int, kinds ...s
 		return items, err
 	}
 	r.done = true
-	_, err = db.Db().ExecContext(ctx, "UPDATE artwork_queue SET retry_at = ? WHERE item_kind = ? AND item_id = ?",
-		items[0].RetryAt.Add(time.Minute), items[0].ItemKind, items[0].ItemID)
+	_, err = sqlb.Expr("UPDATE artwork_queue SET retry_at = ? WHERE item_kind = ? AND item_id = ?",
+		items[0].RetryAt.Add(time.Minute), items[0].ItemKind, items[0].ItemID).Exec(ctx, db.Db())
 	return items, err
 }
 

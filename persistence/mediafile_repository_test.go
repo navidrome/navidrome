@@ -576,6 +576,24 @@ var _ = Describe("MediaRepository", func() {
 			Expect(mf.PlayCount).To(Equal(int64(3)))
 		})
 
+		It("sets a pre-1970 play date on an item never played, and keeps it on a play without a time", func() {
+			id := "incplay.pre1970"
+			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(Succeed())
+			Expect(mr.SetRating(ctx, 3, id)).To(Succeed())
+			playDate := time.Date(1950, 1, 1, 0, 0, 0, 0, time.UTC)
+			Expect(mr.IncPlayCount(ctx, id, playDate)).To(Succeed())
+			mf, err := mr.Get(ctx, id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(mf.PlayDate).ToNot(BeNil())
+			Expect(mf.PlayDate.Equal(playDate)).To(BeTrue(), "got %s", mf.PlayDate)
+
+			Expect(mr.IncPlayCount(ctx, id, time.Time{})).To(Succeed())
+			mf, err = mr.Get(ctx, id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(mf.PlayDate).ToNot(BeNil(), "a play without a time keeps the last play date")
+			Expect(mf.PlayDate.Equal(playDate)).To(BeTrue(), "got %s", mf.PlayDate)
+		})
+
 		It("increments play count on newly starred items", func() {
 			id := "star.incplay"
 			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(Succeed())

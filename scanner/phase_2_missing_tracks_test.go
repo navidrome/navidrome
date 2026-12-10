@@ -59,7 +59,7 @@ var _ = Describe("phaseMissingTracks", func() {
 		ds = persistence.New(db.Db())
 		Expect(ds.User().Put(ctx, &admin)).To(Succeed())
 		persistencetest.SetLibraries(ctx, ds, conf.Server().MusicFolder, "/lib2", "/lib3")
-		_, err := db.Db().ExecContext(ctx, "UPDATE library SET last_scan_started_at = ? WHERE id = 1", time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC))
+		_, err := sqlb.Expr("UPDATE library SET last_scan_started_at = ? WHERE id = 1", time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)).Exec(ctx, db.Db())
 		Expect(err).ToNot(HaveOccurred())
 		state = &scanState{
 			libraries:         model.Libraries{{ID: 1, LastScanStartedAt: time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)}},
@@ -776,7 +776,7 @@ var _ = Describe("phaseMissingTracks", func() {
 
 			movedTrack, _ := ds.MediaFile().Get(ctx, "1")
 			Expect(movedTrack.Path).To(Equal("new/song.mp3"))
-			Expect(movedTrack.CreatedAt).To(Equal(originalTime))
+			Expect(movedTrack.CreatedAt).To(BeTemporally("==", originalTime))
 		})
 
 		It("should preserve created_at during cross-library moves with album change", func() {
@@ -806,12 +806,12 @@ var _ = Describe("phaseMissingTracks", func() {
 
 			// Track's created_at should be preserved from the missing file
 			movedTrack, _ := ds.MediaFile().Get(ctx, "missing-ca")
-			Expect(movedTrack.CreatedAt).To(Equal(originalTime))
+			Expect(movedTrack.CreatedAt).To(BeTemporally("==", originalTime))
 
 			// Verify the new album's CreatedAt was copied from the old one
 			newAlbum, err := ds.Album().Get(ctx, "new-album")
 			Expect(err).ToNot(HaveOccurred())
-			Expect(newAlbum.CreatedAt).To(Equal(originalTime))
+			Expect(newAlbum.CreatedAt).To(BeTemporally("==", originalTime))
 		})
 	})
 
