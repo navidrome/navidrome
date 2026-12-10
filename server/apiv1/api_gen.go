@@ -780,9 +780,11 @@ type ListTracksParams struct {
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
 
-	// Filter A filter, as `field:operator:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`. Repeat the
-	// parameter for more filters: filters on different fields must all match, and filters on the same field match
-	// when any of them does, so use `between` for a range and `notIn` to leave out several values.
+	// Filter A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in
+	// `filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on
+	// the same field match when any of them does, so use `between` for a range and `notIn` to leave out several
+	// values. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign
+	// as `%25`.
 	//
 	// When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
 	// everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
