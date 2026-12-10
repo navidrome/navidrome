@@ -249,14 +249,14 @@ var _ = Describe("MediaRepository", func() {
 
 		It("lists by an album annotation field next to the track's own annotation", func() {
 			alr := newSQLStore(testDB()).Album()
-			Expect(alr.SetRating(ctx, 3, albumSgtPeppers.ID)).To(Succeed())
-			Expect(alr.SetRating(ctx, 4, albumAbbeyRoad.ID)).To(Succeed())
-			Expect(mr.SetRating(ctx, 2, songComeTogether.ID)).To(Succeed())
+			Expect(alr.SetRating(ctx, 4, albumSgtPeppers.ID)).To(Succeed())
+			Expect(alr.SetRating(ctx, 3, albumAbbeyRoad.ID)).To(Succeed())
+			Expect(mr.SetRating(ctx, 2, songDayInALife.ID)).To(Succeed())
 			DeferCleanup(func() {
 				_ = alr.SetRating(ctx, 0, albumSgtPeppers.ID)
 				_ = alr.SetRating(ctx, 0, albumAbbeyRoad.ID)
-				_ = mr.SetRating(ctx, 0, songComeTogether.ID)
-				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": []string{albumSgtPeppers.ID, albumAbbeyRoad.ID, songComeTogether.ID}}).Exec(ctx, testDB())
+				_ = mr.SetRating(ctx, 0, songDayInALife.ID)
+				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": []string{albumSgtPeppers.ID, albumAbbeyRoad.ID, songDayInALife.ID}}).Exec(ctx, testDB())
 			})
 
 			c := criteria.Criteria{Expression: criteria.All{
@@ -265,7 +265,7 @@ var _ = Describe("MediaRepository", func() {
 			}}
 			res, err := mr.GetAllByCriteria(ctx, c)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(ids(res)).To(Equal([]string{songComeTogether.ID}))
+			Expect(ids(res)).To(Equal([]string{songDayInALife.ID}))
 			Expect(res[0].Rating).To(Equal(2), "the track's own rating, not the album's")
 		})
 
