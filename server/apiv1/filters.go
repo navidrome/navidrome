@@ -107,6 +107,9 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 		}
 		return "", nil, invalidFilter(filter, err.Error())
 	}
+	if f.float32[path] {
+		v = toFloat32(v)
+	}
 	expr := filterExprs[op](field, v)
 	if zero, ok := zeroValues[t]; ok && f.nullable[path] {
 		// The response sends a nullable field's zero value as null, which no filter matches.
@@ -160,6 +163,19 @@ func parseFilterValue(t FieldType, op FilterOperator, raw string) (any, error) {
 		values[i] = v
 	}
 	return values, nil
+}
+
+// toFloat32 rounds numbers to the float32 the column holds, so a value copied from the response matches.
+func toFloat32(v any) any {
+	switch x := v.(type) {
+	case float64:
+		return float64(float32(x))
+	case []any:
+		for i := range x {
+			x[i] = toFloat32(x[i])
+		}
+	}
+	return v
 }
 
 func parseFilterScalar(t FieldType, raw string) (any, error) {
