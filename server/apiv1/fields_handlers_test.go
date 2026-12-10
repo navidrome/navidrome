@@ -38,28 +38,30 @@ var _ = Describe("GET /fields", func() {
 
 	It("lists base fields and extras, with what each allows", func() {
 		f := fields(grant)
-		Expect(f).To(HaveKeyWithValue("title", Field{
-			Name: "title", Type: FieldTypeString, Base: true, Sortable: true, Filterable: true,
-			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
-				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
+		Expect(f).To(ContainMap(map[string]any{
+			"title": Field{
+				Name: "title", Type: FieldTypeString, Base: true, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
+					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"id":            Field{Name: "id", Type: FieldTypeString, Base: true, Operators: []FilterOperator{}},
+			"displayArtist": Field{Name: "displayArtist", Type: FieldTypeString, Base: true, Sortable: true, Operators: []FilterOperator{}},
+			"addedAt": Field{
+				Name: "addedAt", Type: FieldTypeDate, Base: true, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
+			},
+			"audio.bitRate": Field{
+				Name: "audio.bitRate", Type: FieldTypeNumber, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte,
+					FilterOperatorLt, FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"library.id": Field{
+				Name: "library.id", Type: FieldTypeString, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"compilation":  HaveField("Type", FieldTypeBoolean),
+			"artists.name": HaveField("Base", BeTrue()),
 		}))
-		Expect(f).To(HaveKeyWithValue("id", Field{Name: "id", Type: FieldTypeString, Base: true, Operators: []FilterOperator{}}))
-		Expect(f).To(HaveKeyWithValue("displayArtist", Field{Name: "displayArtist", Type: FieldTypeString, Base: true, Sortable: true, Operators: []FilterOperator{}}))
-		Expect(f).To(HaveKeyWithValue("addedAt", Field{
-			Name: "addedAt", Type: FieldTypeDate, Base: true, Sortable: true, Filterable: true,
-			Operators: []FilterOperator{FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
-		}))
-		Expect(f).To(HaveKeyWithValue("audio.bitRate", Field{
-			Name: "audio.bitRate", Type: FieldTypeNumber, Sortable: true, Filterable: true,
-			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte,
-				FilterOperatorLt, FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn},
-		}))
-		Expect(f).To(HaveKeyWithValue("library.id", Field{
-			Name: "library.id", Type: FieldTypeString, Filterable: true,
-			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
-		}))
-		Expect(f).To(HaveKeyWithValue("compilation", HaveField("Type", FieldTypeBoolean)))
-		Expect(f).To(HaveKeyWithValue("artists.name", HaveField("Base", BeTrue())))
 		Expect(f).To(HaveKey("replayGain.trackGain"))
 		Expect(f).ToNot(HaveKey("release"))
 		Expect(f).ToNot(HaveKey("tags"))

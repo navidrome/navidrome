@@ -34,12 +34,14 @@ var _ = Describe("trackFields", func() {
 	})
 
 	It("reads the type of every scalar field, also inside objects and lists of objects", func() {
-		Expect(f.types).To(HaveKeyWithValue("title", FieldTypeString))
-		Expect(f.types).To(HaveKeyWithValue("release.name", FieldTypeString))
-		Expect(f.types).To(HaveKeyWithValue("artists.name", FieldTypeString))
-		Expect(f.types).To(HaveKeyWithValue("audio.bitRate", FieldTypeNumber))
-		Expect(f.types).To(HaveKeyWithValue("addedAt", FieldTypeDate))
-		Expect(f.types).To(HaveKeyWithValue("compilation", FieldTypeBoolean))
+		Expect(f.types).To(ContainMap(map[string]FieldType{
+			"title":         FieldTypeString,
+			"release.name":  FieldTypeString,
+			"artists.name":  FieldTypeString,
+			"audio.bitRate": FieldTypeNumber,
+			"addedAt":       FieldTypeDate,
+			"compilation":   FieldTypeBoolean,
+		}))
 		Expect(f.types).ToNot(HaveKey("release"))
 		Expect(f.types).ToNot(HaveKey("musicBrainz.artistIds"))
 	})
