@@ -248,9 +248,24 @@ var _ = Describe("MediaRepository", func() {
 		})
 
 		It("lists by an album annotation field next to the track's own annotation", func() {
-			c := criteria.Criteria{Expression: criteria.Gt{"albumrating": 0}, Limit: 10}
-			_, err := mr.GetAllByCriteria(ctx, c)
+			alr := newSQLStore(testDB()).Album()
+			Expect(alr.SetRating(ctx, 3, albumSgtPeppers.ID)).To(Succeed())
+			Expect(alr.SetRating(ctx, 4, albumAbbeyRoad.ID)).To(Succeed())
+			Expect(mr.SetRating(ctx, 2, songComeTogether.ID)).To(Succeed())
+			DeferCleanup(func() {
+				_ = alr.SetRating(ctx, 0, albumSgtPeppers.ID)
+				_ = alr.SetRating(ctx, 0, albumAbbeyRoad.ID)
+				_ = mr.SetRating(ctx, 0, songComeTogether.ID)
+			})
+
+			c := criteria.Criteria{Expression: criteria.All{
+				criteria.Gt{"albumrating": 3},
+				criteria.Is{"id": []string{songDayInALife.ID, songComeTogether.ID}},
+			}}
+			res, err := mr.GetAllByCriteria(ctx, c)
 			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(res)).To(Equal([]string{songComeTogether.ID}))
+			Expect(res[0].Rating).To(Equal(2), "the track's own rating, not the album's")
 		})
 
 		It("keeps the order when the offset optimization kicks in", func() {
