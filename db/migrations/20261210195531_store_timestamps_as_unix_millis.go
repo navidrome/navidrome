@@ -67,8 +67,8 @@ func upStoreTimestampsAsUnixMillis(ctx context.Context, tx *sql.Tx) error {
 	if err := rebuildScrobbleBuffer(ctx, tx, "INTEGER", "", textToMillis); err != nil {
 		return err
 	}
+	def := func(string) string { return "INTEGER" }
 	for _, t := range timestampColumns {
-		def := func(string) string { return "INTEGER" }
 		if err := convertTimestampColumns(ctx, tx, t.table, t.cols, def, textToMillis); err != nil {
 			return err
 		}

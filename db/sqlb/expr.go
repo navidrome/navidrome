@@ -120,22 +120,18 @@ func comparison(m map[SQL]any, op SQL) (SQL, []any, error) {
 	return Join(parts, " AND "), args, nil
 }
 
-// zeroTimeConditions answer a comparison with the zero time, stored as NULL, as if empty values held it.
-var zeroTimeConditions = map[SQL]func(key SQL) SQL{
-	"<=": func(key SQL) SQL { return key + " IS NULL" },
-	">":  func(key SQL) SQL { return key + " IS NOT NULL" },
-	">=": func(SQL) SQL { return sqlTrue },
-}
-
+// zeroTimeComparison answers a comparison with the zero time, stored as NULL, as if empty values held it.
 func zeroTimeComparison(key, op SQL, val any) (SQL, bool) {
-	if t, ok := val.(*time.Time); ok && t != nil {
-		val = *t
-	}
-	cond, ok := zeroTimeConditions[op]
-	if t, isTime := val.(time.Time); !ok || !isTime || !t.IsZero() {
+	if t, ok := asTime(val); !ok || !t.IsZero() {
 		return "", false
 	}
-	return cond(key), true
+	if op == "<=" {
+		return key + " IS NULL", true
+	}
+	if op == ">" {
+		return key + " IS NOT NULL", true
+	}
+	return sqlTrue, op == ">="
 }
 
 func conjunction(conds []Sqlizer, sep string, empty SQL) (SQL, []any, error) {

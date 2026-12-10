@@ -15,25 +15,19 @@ func timeToDB(t time.Time) any {
 	return t.UnixMilli()
 }
 
-// timeArgs returns args with every time.Time and *time.Time replaced by its stored form.
+// timeArgs returns args with every time replaced by its stored form. A nil *time.Time is left for
+// database/sql to write as NULL.
 func timeArgs(args []any) []any {
 	var out []any
 	for i, a := range args {
-		var v any
-		switch t := a.(type) {
-		case time.Time:
-			v = timeToDB(t)
-		case *time.Time:
-			if t != nil {
-				v = timeToDB(*t)
-			}
-		default:
+		t, ok := asTime(a)
+		if !ok {
 			continue
 		}
 		if out == nil {
 			out = slices.Clone(args) // builders may still hold args
 		}
-		out[i] = v
+		out[i] = timeToDB(t)
 	}
 	if out == nil {
 		return args
@@ -41,20 +35,33 @@ func timeArgs(args []any) []any {
 	return out
 }
 
-func timeFromDB(src any) (time.Time, bool, error) {
+// asTime returns the time v holds, as a time.Time or a non-nil *time.Time.
+func asTime(v any) (time.Time, bool) {
+	switch t := v.(type) {
+	case time.Time:
+		return t, true
+	case *time.Time:
+		if t != nil {
+			return *t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func timeFromDB(src any) (time.Time, error) {
 	switch v := src.(type) {
 	case nil:
-		return time.Time{}, false, nil
+		return time.Time{}, nil
 	case int64:
-		return time.UnixMilli(v), true, nil
+		return time.UnixMilli(v), nil
 	}
-	return time.Time{}, false, fmt.Errorf("sqlb: cannot read %T %v as a time, want INTEGER Unix milliseconds", src, src)
+	return time.Time{}, fmt.Errorf("sqlb: cannot read %T %v as a time, want INTEGER Unix milliseconds", src, src)
 }
 
 type timeScanner struct{ t *time.Time }
 
 func (s timeScanner) Scan(src any) error {
-	t, _, err := timeFromDB(src)
+	t, err := timeFromDB(src)
 	*s.t = t
 	return err
 }
@@ -62,10 +69,11 @@ func (s timeScanner) Scan(src any) error {
 type nullTimeScanner struct{ t **time.Time }
 
 func (s nullTimeScanner) Scan(src any) error {
-	t, valid, err := timeFromDB(src)
-	if valid {
-		*s.t = &t
+	if src == nil {
+		return nil
 	}
+	t, err := timeFromDB(src)
+	*s.t = &t
 	return err
 }
 

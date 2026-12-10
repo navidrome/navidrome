@@ -276,7 +276,7 @@ func (r folderRepository) GetTouchedWithPlaylists(ctx context.Context) (model.Fo
 	query := r.selectFolder(ctx).Where(And{
 		Eq{"missing": false},
 		Gt{"num_playlists": 0},
-		Expr("(library.last_scan_at IS NULL OR folder.updated_at > library.last_scan_at)"),
+		Expr("folder.updated_at > " + lastScanOrNever("library.last_scan_at")),
 	})
 	return r.queryCursor[dbFolder](ctx, query)
 }

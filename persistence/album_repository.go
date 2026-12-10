@@ -377,7 +377,7 @@ func (r *albumRepository) GetTouchedAlbums(ctx context.Context, libID int) (mode
 	query := r.selectAlbum(ctx).
 		Where(And{
 			Eq{"library.id": libID},
-			Expr("(library.last_scan_at IS NULL OR album.imported_at > library.last_scan_at)"),
+			Expr("album.imported_at > " + lastScanOrNever("library.last_scan_at")),
 		})
 	return r.queryCursor[dbAlbum](ctx, query)
 }

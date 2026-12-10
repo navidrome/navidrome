@@ -39,6 +39,12 @@ func newLibraryRepository(db DBTX, artist *artistRepository) model.LibraryReposi
 	return &libraryRepository{newRepository[model.Library](db, "library", tableConfig{}), artist}
 }
 
+// lastScanOrNever is col, a library's last_scan_at, or the lowest time when it was never scanned, so
+// "changed since the last scan" stays one comparison an index can serve.
+func lastScanOrNever(col SQL) SQL {
+	return "ifnull(" + col + ", -9223372036854775808)"
+}
+
 func (r *libraryRepository) Get(ctx context.Context, id int) (*model.Library, error) {
 	sq := r.newSelect(ctx).Columns("*").Where(Eq{"id": id})
 	res, err := r.queryOne[model.Library](ctx, sq)
