@@ -897,6 +897,7 @@ components:
           type: string
           nullable: true
           description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
+          x-filterable: [eq, ne, in, notIn]
           enum:
             - explicit
             - clean
@@ -938,6 +939,7 @@ components:
               $ref: '#/components/schemas/TrackParticipant'
         replayGain:
           description: ReplayGain values.
+          x-filterable: {trackGain: true, trackPeak: true, albumGain: true, albumPeak: true}
           allOf:
             - $ref: '#/components/schemas/TrackReplayGain'
         musicBrainz:
@@ -957,6 +959,7 @@ components:
             - $ref: '#/components/schemas/TrackAudio'
         dates:
           description: Dates from the file's tags.
+          x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
           allOf:
             - $ref: '#/components/schemas/TrackDates'
         library:

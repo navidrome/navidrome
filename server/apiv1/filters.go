@@ -117,8 +117,13 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 	if f.float32[path] {
 		v = toFloat32(v)
 	}
+	if path == "explicitStatus" {
+		if v, err = toStoredExplicitStatus(v); err != nil {
+			return "", nil, invalidFilter(filter, err.Error())
+		}
+	}
 	expr := filterExprs[op](field, v)
-	if zero, ok := zeroValues[t]; ok && f.nullable[path] {
+	if zero, ok := zeroValues[t]; ok && f.nullable[path] && !nullColumns[path] {
 		// The response sends a nullable field's zero value as null, which no filter matches.
 		expr = criteria.All{expr, criteria.IsNot{field: zero}}
 	}
@@ -136,7 +141,32 @@ var placeholders = map[string]criteria.Expression{
 	"releaseArtists": criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
 }
 
-var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, FieldTypeString: "", FieldTypeUuid: ""}
+var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, FieldTypeString: "", FieldTypeUuid: "",
+	FieldTypeDate: ""}
+
+// nullColumns holds the nullable fields stored as NULL when absent, so their zero is a real value.
+var nullColumns = map[string]bool{"replayGain.trackGain": true, "replayGain.trackPeak": true,
+	"replayGain.albumGain": true, "replayGain.albumPeak": true}
+
+// toStoredExplicitStatus turns the explicit statuses the API sends into the ones the database holds.
+func toStoredExplicitStatus(v any) (any, error) {
+	if list, ok := v.([]any); ok {
+		for i := range list {
+			s, err := toStoredExplicitStatus(list[i])
+			if err != nil {
+				return nil, err
+			}
+			list[i] = s
+		}
+		return list, nil
+	}
+	for stored, sent := range explicitStatuses {
+		if v == sent {
+			return stored, nil
+		}
+	}
+	return nil, fmt.Errorf("%q is not explicit or clean", v)
+}
 
 // filterField resolves a filter path to its criteria field, its type and its operators.
 func (f trackFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {

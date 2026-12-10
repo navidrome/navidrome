@@ -103,6 +103,7 @@ properties:
     type: string
     nullable: true
     description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
+    x-filterable: [eq, ne, in, notIn]
     enum: [explicit, clean]
   addedAt:
     type: string
@@ -142,6 +143,7 @@ properties:
         $ref: ./TrackParticipant.yaml
   replayGain:
     description: ReplayGain values.
+    x-filterable: {trackGain: true, trackPeak: true, albumGain: true, albumPeak: true}
     allOf:
       - $ref: ./TrackReplayGain.yaml
   musicBrainz:
@@ -161,6 +163,7 @@ properties:
       - $ref: ./TrackAudio.yaml
   dates:
     description: Dates from the file's tags.
+    x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
     allOf:
       - $ref: ./TrackDates.yaml
   library:
