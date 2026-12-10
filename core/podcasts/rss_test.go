@@ -823,7 +823,7 @@ var _ = Describe("ParseRSSFeed — resource limits", func() {
 	It("rejects a feed with too many elements", func() {
 		var b strings.Builder
 		b.WriteString(`<?xml version="1.0"?><rss version="2.0"><channel><title>T</title>`)
-		for i := 0; i < 100_001; i++ {
+		for range 100_001 {
 			b.WriteString("<item/>")
 		}
 		b.WriteString(`</channel></rss>`)

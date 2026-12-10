@@ -25,7 +25,10 @@ describe('EpisodeActions', () => {
 
   it('shows play and delete buttons for completed episode', () => {
     render(
-      <EpisodeActions episode={{ id: 'ep-1', status: 'completed' }} onRefresh={onRefresh} />,
+      <EpisodeActions
+        episode={{ id: 'ep-1', status: 'completed' }}
+        onRefresh={onRefresh}
+      />,
     )
     expect(screen.getByLabelText('play')).toBeTruthy()
     expect(screen.getByLabelText('delete')).toBeTruthy()
@@ -34,7 +37,10 @@ describe('EpisodeActions', () => {
 
   it('shows download and delete buttons for new episode', () => {
     render(
-      <EpisodeActions episode={{ id: 'ep-1', status: 'new' }} onRefresh={onRefresh} />,
+      <EpisodeActions
+        episode={{ id: 'ep-1', status: 'new' }}
+        onRefresh={onRefresh}
+      />,
     )
     expect(screen.getByLabelText('download')).toBeTruthy()
     expect(screen.getByLabelText('delete')).toBeTruthy()
@@ -43,7 +49,10 @@ describe('EpisodeActions', () => {
 
   it('shows download and delete buttons for error episode', () => {
     render(
-      <EpisodeActions episode={{ id: 'ep-1', status: 'error' }} onRefresh={onRefresh} />,
+      <EpisodeActions
+        episode={{ id: 'ep-1', status: 'error' }}
+        onRefresh={onRefresh}
+      />,
     )
     expect(screen.getByLabelText('download')).toBeTruthy()
     expect(screen.getByLabelText('delete')).toBeTruthy()
@@ -51,7 +60,10 @@ describe('EpisodeActions', () => {
 
   it('shows spinner only for downloading episode', () => {
     render(
-      <EpisodeActions episode={{ id: 'ep-1', status: 'downloading' }} onRefresh={onRefresh} />,
+      <EpisodeActions
+        episode={{ id: 'ep-1', status: 'downloading' }}
+        onRefresh={onRefresh}
+      />,
     )
     expect(screen.getByRole('progressbar')).toBeTruthy()
     expect(screen.queryByLabelText('play')).toBeNull()
@@ -60,14 +72,20 @@ describe('EpisodeActions', () => {
 
   it('renders nothing for deleted episode', () => {
     const { container } = render(
-      <EpisodeActions episode={{ id: 'ep-1', status: 'deleted' }} onRefresh={onRefresh} />,
+      <EpisodeActions
+        episode={{ id: 'ep-1', status: 'deleted' }}
+        onRefresh={onRefresh}
+      />,
     )
     expect(container).toBeEmptyDOMElement()
   })
 
   it('calls downloadPodcastEpisode when download clicked', () => {
     render(
-      <EpisodeActions episode={{ id: 'ep-1', status: 'new' }} onRefresh={onRefresh} />,
+      <EpisodeActions
+        episode={{ id: 'ep-1', status: 'new' }}
+        onRefresh={onRefresh}
+      />,
     )
     fireEvent.click(screen.getByLabelText('download'))
     expect(subsonic.downloadPodcastEpisode).toHaveBeenCalledWith('ep-1')
@@ -75,7 +93,10 @@ describe('EpisodeActions', () => {
 
   it('calls deletePodcastEpisode when delete clicked on completed episode', () => {
     render(
-      <EpisodeActions episode={{ id: 'ep-1', status: 'completed' }} onRefresh={onRefresh} />,
+      <EpisodeActions
+        episode={{ id: 'ep-1', status: 'completed' }}
+        onRefresh={onRefresh}
+      />,
     )
     fireEvent.click(screen.getByLabelText('delete'))
     expect(subsonic.deletePodcastEpisode).toHaveBeenCalledWith('ep-1')

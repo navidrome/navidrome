@@ -7,6 +7,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/core/podcasts"
+	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/server"
 )
 
@@ -29,7 +30,7 @@ func (api *Router) podcastPreview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "url is required", http.StatusBadRequest)
 		return
 	}
-	feed, err := podcasts.ParseFeedPreview(feedURL)
+	feed, err := podcasts.ParseFeedPreview(r.Context(), feedURL)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -37,5 +38,7 @@ func (api *Router) podcastPreview(w http.ResponseWriter, r *http.Request) {
 	exists, _ := api.ds.PodcastChannel().ExistsByURL(r.Context(), feedURL)
 	feed.AlreadyExists = exists
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(feed)
+	if err := json.NewEncoder(w).Encode(feed); err != nil {
+		log.Warn(r.Context(), "Failed to write podcast preview response", err)
+	}
 }

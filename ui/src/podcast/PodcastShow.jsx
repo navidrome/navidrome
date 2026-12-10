@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Card,
   CardContent,
@@ -20,7 +20,13 @@ import { RiPlayList2Fill, RiPlayListAddFill } from 'react-icons/ri'
 import StatusBadge from './StatusBadge'
 import EpisodeActions from './EpisodeActions'
 import subsonic from '../subsonic'
-import { setTrack, playTracks, shuffleTracks, playNext, addTracks } from '../actions'
+import {
+  setTrack,
+  playTracks,
+  shuffleTracks,
+  playNext,
+  addTracks,
+} from '../actions'
 
 const songFromEpisode = (episode, channelTitle) => ({
   id: episode.streamId,
@@ -53,16 +59,28 @@ const EpisodePlayButtons = ({ episodes, channelTitle }) => {
   if (!ids.length) return null
   return (
     <div style={{ marginBottom: 8 }}>
-      <Button onClick={() => dispatch(playTracks(data, ids))} label={translate('resources.album.actions.playAll')}>
+      <Button
+        onClick={() => dispatch(playTracks(data, ids))}
+        label={translate('resources.album.actions.playAll')}
+      >
         <PlayArrowIcon />
       </Button>
-      <Button onClick={() => dispatch(shuffleTracks(data, ids))} label={translate('resources.album.actions.shuffle')}>
+      <Button
+        onClick={() => dispatch(shuffleTracks(data, ids))}
+        label={translate('resources.album.actions.shuffle')}
+      >
         <ShuffleIcon />
       </Button>
-      <Button onClick={() => dispatch(playNext(data, ids))} label={translate('resources.album.actions.playNext')}>
+      <Button
+        onClick={() => dispatch(playNext(data, ids))}
+        label={translate('resources.album.actions.playNext')}
+      >
         <RiPlayList2Fill />
       </Button>
-      <Button onClick={() => dispatch(addTracks(data, ids))} label={translate('resources.album.actions.addToQueue')}>
+      <Button
+        onClick={() => dispatch(addTracks(data, ids))}
+        label={translate('resources.album.actions.addToQueue')}
+      >
         <RiPlayListAddFill />
       </Button>
     </div>
@@ -71,8 +89,15 @@ const EpisodePlayButtons = ({ episodes, channelTitle }) => {
 
 const useStyles = makeStyles((theme) => ({
   card: { marginTop: theme.spacing(2) },
-  header: { display: 'flex', gap: theme.spacing(2), marginBottom: theme.spacing(3) },
-  playableRow: { cursor: 'pointer', '&:hover': { backgroundColor: theme.palette.action.hover } },
+  header: {
+    display: 'flex',
+    gap: theme.spacing(2),
+    marginBottom: theme.spacing(3),
+  },
+  playableRow: {
+    cursor: 'pointer',
+    '&:hover': { backgroundColor: theme.palette.action.hover },
+  },
   avatar: {
     width: 192,
     height: 192,
@@ -84,7 +109,10 @@ const useStyles = makeStyles((theme) => ({
     flexShrink: 0,
   },
   meta: { flex: 1 },
-  description: { marginTop: theme.spacing(1), color: theme.palette.text.secondary },
+  description: {
+    marginTop: theme.spacing(1),
+    color: theme.palette.text.secondary,
+  },
   tableWrapper: { marginTop: theme.spacing(2), overflowX: 'auto' },
 }))
 
@@ -98,10 +126,10 @@ const formatDuration = (seconds) => {
   const h = Math.floor(seconds / 3600)
   const m = Math.floor((seconds % 3600) / 60)
   const s = seconds % 60
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  if (h > 0)
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
   return `${m}:${String(s).padStart(2, '0')}`
 }
-
 
 const PodcastShow = (props) => {
   const classes = useStyles()
@@ -114,27 +142,32 @@ const PodcastShow = (props) => {
   // superseded request are ignored so they can't overwrite the current channel.
   const requestGen = useRef(0)
 
-  const loadEpisodes = () => {
-    if (!record?.id) return
+  const channelId = record?.id
+
+  const invalidateRequests = useCallback(() => {
+    requestGen.current++
+  }, [])
+
+  const loadEpisodes = useCallback(() => {
+    if (!channelId) return
     const gen = ++requestGen.current
     subsonic
-      .getPodcasts(record.id, true)
+      .getPodcasts(channelId, true)
       .then((res) => {
         if (gen !== requestGen.current) return
-        const channels = res?.json?.['subsonic-response']?.podcasts?.channel || []
-        const ch = channels.find((c) => c.id === record.id)
+        const channels =
+          res?.json?.['subsonic-response']?.podcasts?.channel || []
+        const ch = channels.find((c) => c.id === channelId)
         setEpisodes(ch?.episode || [])
       })
       .catch(() => {})
-  }
+  }, [channelId])
 
   useEffect(() => {
     setEpisodes([]) // don't show the previous channel's episodes
     loadEpisodes()
-    return () => {
-      requestGen.current++
-    }
-  }, [record?.id])
+    return invalidateRequests
+  }, [loadEpisodes, invalidateRequests])
 
   // Stay subscribed to SSE progress while the view is mounted: a download
   // started from here may not be flagged 'downloading' yet when we refresh.
@@ -149,14 +182,19 @@ const PodcastShow = (props) => {
       setEpisodes((prev) =>
         prev.map((ep) =>
           ep.id === episodeId
-            ? { ...ep, downloadedBytes, size, ...(duration ? { duration } : {}) }
+            ? {
+                ...ep,
+                downloadedBytes,
+                size,
+                ...(duration ? { duration } : {}),
+              }
             : ep,
         ),
       )
     }
     window.addEventListener('podcastEpisodeProgress', handler)
     return () => window.removeEventListener('podcastEpisodeProgress', handler)
-  }, [record?.id])
+  }, [loadEpisodes])
 
   if (!record) return null
 
@@ -172,7 +210,12 @@ const PodcastShow = (props) => {
                 srcSet={buildSrcSet(record.images)}
                 sizes="192px"
                 alt={record.title}
-                style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 4 }}
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  objectFit: 'cover',
+                  borderRadius: 4,
+                }}
               />
             ) : (
               <MicIcon style={{ fontSize: 40, color: '#888' }} />
@@ -180,7 +223,12 @@ const PodcastShow = (props) => {
           </div>
           <div className={classes.meta}>
             <Typography variant="h5">{record.title}</Typography>
-            <Link href={record.url} target="_blank" rel="noopener noreferrer" variant="body2">
+            <Link
+              href={record.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="body2"
+            >
               {record.url}
             </Link>
             {record.description && (
@@ -200,10 +248,18 @@ const PodcastShow = (props) => {
           <Table size="small">
             <TableHead>
               <TableRow>
-                <TableCell>{translate('resources.podcast.fields.title')}</TableCell>
-                <TableCell>{translate('resources.podcast.fields.publishDate')}</TableCell>
-                <TableCell>{translate('resources.podcast.fields.duration')}</TableCell>
-                <TableCell>{translate('resources.podcast.fields.status')}</TableCell>
+                <TableCell>
+                  {translate('resources.podcast.fields.title')}
+                </TableCell>
+                <TableCell>
+                  {translate('resources.podcast.fields.publishDate')}
+                </TableCell>
+                <TableCell>
+                  {translate('resources.podcast.fields.duration')}
+                </TableCell>
+                <TableCell>
+                  {translate('resources.podcast.fields.status')}
+                </TableCell>
                 <TableCell />
               </TableRow>
             </TableHead>
@@ -211,16 +267,28 @@ const PodcastShow = (props) => {
               {episodes.map((ep) => (
                 <TableRow
                   key={ep.id}
-                  className={ep.status === 'completed' ? classes.playableRow : undefined}
-                  onClick={() => ep.status === 'completed' && dispatch(setTrack(songFromEpisode(ep, record.title)))}
+                  className={
+                    ep.status === 'completed' ? classes.playableRow : undefined
+                  }
+                  onClick={() =>
+                    ep.status === 'completed' &&
+                    dispatch(setTrack(songFromEpisode(ep, record.title)))
+                  }
                 >
                   <TableCell>{ep.title}</TableCell>
                   <TableCell>
-                    {ep.publishDate ? new Date(ep.publishDate).toLocaleDateString() : ''}
+                    {ep.publishDate
+                      ? new Date(ep.publishDate).toLocaleDateString()
+                      : ''}
                   </TableCell>
                   <TableCell>{formatDuration(ep.duration)}</TableCell>
                   <TableCell>
-                    <StatusBadge status={ep.status} errorMessage={ep.errorMessage} downloadedBytes={ep.downloadedBytes} size={ep.size} />
+                    <StatusBadge
+                      status={ep.status}
+                      errorMessage={ep.errorMessage}
+                      downloadedBytes={ep.downloadedBytes}
+                      size={ep.size}
+                    />
                   </TableCell>
                   <TableCell>
                     <EpisodeActions

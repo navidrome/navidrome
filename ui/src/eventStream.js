@@ -25,7 +25,11 @@ const setupHandlers = (stream, dispatchFn) => {
   }
   stream.addEventListener('keepAlive', eventHandler(dispatchFn))
   stream.addEventListener('podcastEpisodeProgress', (event) => {
-    window.dispatchEvent(new CustomEvent('podcastEpisodeProgress', { detail: JSON.parse(event.data) }))
+    window.dispatchEvent(
+      new CustomEvent('podcastEpisodeProgress', {
+        detail: JSON.parse(event.data),
+      }),
+    )
   })
   stream.onerror = (e) => {
     // eslint-disable-next-line no-console
@@ -84,7 +88,11 @@ const startEventStreamLegacy = async (dispatchFn) => {
       }
       newStream.addEventListener('keepAlive', eventHandler(dispatchFn))
       newStream.addEventListener('podcastEpisodeProgress', (event) => {
-        window.dispatchEvent(new CustomEvent('podcastEpisodeProgress', { detail: JSON.parse(event.data) }))
+        window.dispatchEvent(
+          new CustomEvent('podcastEpisodeProgress', {
+            detail: JSON.parse(event.data),
+          }),
+        )
       })
       newStream.onerror = (e) => {
         // eslint-disable-next-line no-console

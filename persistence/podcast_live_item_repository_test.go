@@ -16,7 +16,7 @@ var _ = Describe("PodcastLiveItemRepository", func() {
 	var repo model.PodcastLiveItemRepository
 
 	BeforeEach(func() {
-		ctx = log.NewContext(context.TODO())
+		ctx = log.NewContext(GinkgoT().Context())
 		ctx = request.WithUser(ctx, adminUser)
 		repo = newSQLStore(testDB()).PodcastLiveItem()
 	})

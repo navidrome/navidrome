@@ -15,7 +15,7 @@ var _ = Describe("PodcastTranscriptRepository", func() {
 	var repo model.PodcastTranscriptRepository
 
 	BeforeEach(func() {
-		ctx = log.NewContext(context.TODO())
+		ctx = log.NewContext(GinkgoT().Context())
 		ctx = request.WithUser(ctx, adminUser)
 		repo = newSQLStore(testDB()).PodcastTranscript()
 	})

@@ -30,7 +30,8 @@ const useStyles = makeStyles((theme) => ({
     transform: 'translate(-50%, -50%)',
   },
   tileBar: {
-    background: 'linear-gradient(to top, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0) 100%)',
+    background:
+      'linear-gradient(to top, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0) 100%)',
   },
   title: {
     fontSize: '0.85rem',
@@ -70,7 +71,10 @@ const PodcastGridView = ({ width, ...props }) => {
           return (
             <GridListTile key={id}>
               <div className={classes.tileContainer}>
-                <Link className={classes.link} to={linkToRecord(basePath, id, 'show')}>
+                <Link
+                  className={classes.link}
+                  to={linkToRecord(basePath, id, 'show')}
+                >
                   {record.imageUrl ? (
                     <img
                       src={record.imageUrl}
@@ -81,13 +85,21 @@ const PodcastGridView = ({ width, ...props }) => {
                     />
                   ) : (
                     <div className={classes.placeholder}>
-                      <MicIcon className={classes.placeholderIcon} style={{ fontSize: 48, color: '#888' }} />
+                      <MicIcon
+                        className={classes.placeholderIcon}
+                        style={{ fontSize: 48, color: '#888' }}
+                      />
                     </div>
                   )}
                   <GridListTileBar className={classes.tileBar} title="" />
                 </Link>
-                <Link className={classes.link} to={linkToRecord(basePath, id, 'show')}>
-                  <Typography className={classes.title}>{record.title}</Typography>
+                <Link
+                  className={classes.link}
+                  to={linkToRecord(basePath, id, 'show')}
+                >
+                  <Typography className={classes.title}>
+                    {record.title}
+                  </Typography>
                 </Link>
               </div>
             </GridListTile>
@@ -98,4 +110,6 @@ const PodcastGridView = ({ width, ...props }) => {
   )
 }
 
-export default withWidth()(PodcastGridView)
+const PodcastGridViewWithWidth = withWidth()(PodcastGridView)
+
+export default PodcastGridViewWithWidth

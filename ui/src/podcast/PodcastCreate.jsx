@@ -1,5 +1,11 @@
 import React, { useState } from 'react'
-import { useTranslate, useNotify, useRedirect, useRefresh, Title } from 'react-admin'
+import {
+  useTranslate,
+  useNotify,
+  useRedirect,
+  useRefresh,
+  Title,
+} from 'react-admin'
 import {
   Avatar,
   Card,
@@ -30,7 +36,10 @@ const useStyles = makeStyles((theme) => ({
   previewImage: { width: 120, height: 120, borderRadius: 4, flexShrink: 0 },
   previewInfo: { flex: 1 },
   previewTitle: { fontWeight: 600, marginBottom: theme.spacing(0.5) },
-  previewDesc: { color: theme.palette.text.secondary, marginBottom: theme.spacing(1) },
+  previewDesc: {
+    color: theme.palette.text.secondary,
+    marginBottom: theme.spacing(1),
+  },
   addButton: { marginTop: theme.spacing(2) },
 }))
 
@@ -93,7 +102,10 @@ const PodcastCreate = () => {
             className={classes.urlInput}
             label={translate('resources.podcast.fields.url')}
             value={feedUrl}
-            onChange={(e) => { setFeedUrl(e.target.value); setPreview(null) }}
+            onChange={(e) => {
+              setFeedUrl(e.target.value)
+              setPreview(null)
+            }}
             onKeyDown={handleKeyDown}
             type="url"
             variant="outlined"
@@ -113,7 +125,11 @@ const PodcastCreate = () => {
             label="resources.podcast.actions.fetchFeed"
             style={{ marginTop: 8 }}
           >
-            {fetching ? <CircularProgress size={18} color="inherit" /> : <SearchIcon />}
+            {fetching ? (
+              <CircularProgress size={18} color="inherit" />
+            ) : (
+              <SearchIcon />
+            )}
           </Button>
         </div>
 
@@ -122,7 +138,11 @@ const PodcastCreate = () => {
             <Divider style={{ marginTop: 24, marginBottom: 8 }} />
             <div className={classes.preview}>
               {preview.imageUrl ? (
-                <img src={preview.imageUrl} alt={preview.title} className={classes.previewImage} />
+                <img
+                  src={preview.imageUrl}
+                  alt={preview.title}
+                  className={classes.previewImage}
+                />
               ) : (
                 <Avatar variant="rounded" className={classes.previewImage}>
                   <MicIcon style={{ fontSize: 48 }} />
@@ -134,7 +154,8 @@ const PodcastCreate = () => {
                 </Typography>
                 {preview.episodeCount > 0 && (
                   <Typography variant="body2" color="textSecondary">
-                    {translate('resources.podcast.fields.episodeCount')}: {preview.episodeCount}
+                    {translate('resources.podcast.fields.episodeCount')}:{' '}
+                    {preview.episodeCount}
                   </Typography>
                 )}
                 {preview.description && (
@@ -143,7 +164,11 @@ const PodcastCreate = () => {
                   </Typography>
                 )}
                 {preview.alreadyExists ? (
-                  <Typography variant="body2" color="error" style={{ marginTop: 8 }}>
+                  <Typography
+                    variant="body2"
+                    color="error"
+                    style={{ marginTop: 8 }}
+                  >
                     {translate('resources.podcast.notifications.alreadyExists')}
                   </Typography>
                 ) : (
@@ -155,7 +180,11 @@ const PodcastCreate = () => {
                     disabled={adding}
                     label="resources.podcast.actions.addChannel"
                   >
-                    {adding ? <CircularProgress size={18} color="inherit" /> : <AddIcon />}
+                    {adding ? (
+                      <CircularProgress size={18} color="inherit" />
+                    ) : (
+                      <AddIcon />
+                    )}
                   </Button>
                 )}
               </div>

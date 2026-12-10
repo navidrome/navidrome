@@ -145,11 +145,9 @@ const previewPodcastFeed = (feedUrl) =>
 
 const refreshPodcasts = () => httpClient(url('refreshPodcasts'))
 
-const deletePodcastChannel = (id) =>
-  httpClient(url('deletePodcastChannel', id))
+const deletePodcastChannel = (id) => httpClient(url('deletePodcastChannel', id))
 
-const deletePodcastEpisode = (id) =>
-  httpClient(url('deletePodcastEpisode', id))
+const deletePodcastEpisode = (id) => httpClient(url('deletePodcastEpisode', id))
 
 const downloadPodcastEpisode = (id) =>
   httpClient(url('downloadPodcastEpisode', id))

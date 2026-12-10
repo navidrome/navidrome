@@ -1,5 +1,13 @@
 import React from 'react'
-import { Avatar, ButtonGroup, IconButton, makeStyles, Tooltip, Typography, useMediaQuery } from '@material-ui/core'
+import {
+  Avatar,
+  ButtonGroup,
+  IconButton,
+  makeStyles,
+  Tooltip,
+  Typography,
+  useMediaQuery,
+} from '@material-ui/core'
 import FileCopyIcon from '@material-ui/icons/FileCopy'
 import MicIcon from '@material-ui/icons/Mic'
 import RefreshIcon from '@material-ui/icons/Refresh'
@@ -45,7 +53,8 @@ const PodcastFilter = (props) => (
 const bestImageUrl = (record, targetWidth) => {
   if (!record.images || record.images.length === 0) return record.imageUrl
   const sorted = [...record.images].sort((a, b) => a.width - b.width)
-  const best = sorted.find((img) => img.width >= targetWidth) || sorted[sorted.length - 1]
+  const best =
+    sorted.find((img) => img.width >= targetWidth) || sorted[sorted.length - 1]
   return best ? best.url : record.imageUrl
 }
 
@@ -53,7 +62,12 @@ const CoverArtField = ({ record }) => {
   if (!record) return null
   if (record.imageUrl) {
     return (
-      <Avatar src={bestImageUrl(record, 55)} variant="rounded" style={{ width: 55, height: 55 }} alt={record.title} />
+      <Avatar
+        src={bestImageUrl(record, 55)}
+        variant="rounded"
+        style={{ width: 55, height: 55 }}
+        alt={record.title}
+      />
     )
   }
   return (
@@ -73,14 +87,27 @@ const FeedUrlField = ({ record }) => {
     navigator.clipboard
       .writeText(record.url)
       .then(() => notify('resources.podcast.notifications.urlCopied'))
-      .catch(() => notify('resources.podcast.notifications.urlCopyFailed', 'warning'))
+      .catch(() =>
+        notify('resources.podcast.notifications.urlCopyFailed', 'warning'),
+      )
   }
   return (
     <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-      <span style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span
+        style={{
+          maxWidth: 300,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
         {record.url}
       </span>
-      <Tooltip title={translate('resources.podcast.actions.copyUrl', { _: 'Copy URL' })}>
+      <Tooltip
+        title={translate('resources.podcast.actions.copyUrl', {
+          _: 'Copy URL',
+        })}
+      >
         <IconButton size="small" onClick={handleCopy}>
           <FileCopyIcon fontSize="small" />
         </IconButton>
@@ -88,7 +115,10 @@ const FeedUrlField = ({ record }) => {
     </span>
   )
 }
-FeedUrlField.defaultProps = { label: 'resources.podcast.fields.url', sortable: false }
+FeedUrlField.defaultProps = {
+  label: 'resources.podcast.fields.url',
+  sortable: false,
+}
 
 const StatusField = ({ record }) => {
   if (!record || record.status !== 'error') return null
@@ -125,7 +155,11 @@ const PodcastViewToggler = React.forwardRef(({ showTitle = true }, ref) => {
           {translate('ra.toggleFieldsMenu.layout')}
         </Typography>
       )}
-      <ButtonGroup variant="text" color="primary" className={classes.buttonGroup}>
+      <ButtonGroup
+        variant="text"
+        color="primary"
+        className={classes.buttonGroup}
+      >
         <Button
           size="small"
           className={classes.leftButton}
@@ -150,12 +184,28 @@ const PodcastViewToggler = React.forwardRef(({ showTitle = true }, ref) => {
 })
 PodcastViewToggler.displayName = 'PodcastViewToggler'
 
-const PodcastListActions = ({ className, filters, resource, showFilter, displayedFilters, filterValues, isAdmin, ...rest }) => {
+const PodcastListActions = ({
+  className,
+  filters,
+  resource,
+  showFilter,
+  displayedFilters,
+  filterValues,
+  isAdmin,
+  ...rest
+}) => {
   return (
     <TopToolbar className={className} {...sanitizeListRestProps(rest)}>
       {isAdmin && <RefreshButton />}
       {isAdmin && <CreateButton basePath="/podcast" />}
-      {filters && React.cloneElement(filters, { resource, showFilter, displayedFilters, filterValues, context: 'button' })}
+      {filters &&
+        React.cloneElement(filters, {
+          resource,
+          showFilter,
+          displayedFilters,
+          filterValues,
+          context: 'button',
+        })}
       <PodcastViewToggler showTitle={false} />
     </TopToolbar>
   )

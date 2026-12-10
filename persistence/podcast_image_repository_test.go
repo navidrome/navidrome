@@ -15,7 +15,7 @@ var _ = Describe("PodcastImageRepository", func() {
 	var repo model.PodcastImageRepository
 
 	BeforeEach(func() {
-		ctx = log.NewContext(context.TODO())
+		ctx = log.NewContext(GinkgoT().Context())
 		ctx = request.WithUser(ctx, adminUser)
 		repo = newSQLStore(testDB()).PodcastImage()
 	})

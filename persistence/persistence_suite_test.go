@@ -296,17 +296,13 @@ var _ = BeforeSuite(func() {
 	pcr := ds.PodcastChannel()
 	for i := range testPodcastChannels {
 		c := testPodcastChannels[i]
-		if err := pcr.Create(ctx, &c); err != nil {
-			panic(err)
-		}
+		Expect(pcr.Create(ctx, &c)).To(Succeed())
 	}
 
 	per := ds.PodcastEpisode()
 	for i := range testPodcastEpisodes {
 		e := testPodcastEpisodes[i]
-		if err := per.Create(ctx, &e); err != nil {
-			panic(err)
-		}
+		Expect(per.Create(ctx, &e)).To(Succeed())
 	}
 
 	plsBest = model.Playlist{

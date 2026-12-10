@@ -2,11 +2,13 @@ package podcasts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
@@ -35,10 +37,11 @@ type Podcasts interface {
 }
 
 type podcastService struct {
-	rootCtx context.Context
-	ds      model.DataStore
-	ff      ffmpeg.FFmpeg
-	broker  events.Broker
+	// shutdown is closed when the server stops; it cancels every running download.
+	shutdown <-chan struct{}
+	ds       model.DataStore
+	ff       ffmpeg.FFmpeg
+	broker   events.Broker
 
 	// Active downloads per channel, so DeleteChannel can cancel and wait for them.
 	dlMu     sync.Mutex
@@ -50,17 +53,19 @@ type podcastService struct {
 
 func NewPodcastService(rootCtx context.Context, ds model.DataStore, ff ffmpeg.FFmpeg, broker events.Broker) Podcasts {
 	return &podcastService{
-		rootCtx: rootCtx, ds: ds, ff: ff, broker: broker,
+		shutdown: rootCtx.Done(), ds: ds, ff: ff, broker: broker,
 		dlCancel: map[string]map[string]context.CancelFunc{},
 		dlWG:     map[string]*sync.WaitGroup{},
 		deleting: map[string]bool{},
 	}
 }
 
-// startDownload registers a cancellable download for the episode. It returns
-// false when the channel is being deleted. The returned func must be called
-// when the download goroutine ends.
-func (s *podcastService) startDownload(chID, epID string) (context.Context, func(), bool) {
+// startDownload registers a cancellable download for the episode. Its context
+// keeps the values of reqCtx but outlives the request: it ends when the download
+// is cancelled (channel deleted) or the server shuts down. It returns false when
+// the channel is being deleted. The returned func must be called when the
+// download goroutine ends.
+func (s *podcastService) startDownload(reqCtx context.Context, chID, epID string) (context.Context, func(), bool) {
 	s.dlMu.Lock()
 	defer s.dlMu.Unlock()
 	if s.deleting[chID] {
@@ -70,7 +75,14 @@ func (s *podcastService) startDownload(chID, epID string) (context.Context, func
 		s.dlCancel[chID] = map[string]context.CancelFunc{}
 		s.dlWG[chID] = &sync.WaitGroup{}
 	}
-	ctx, cancel := context.WithCancel(s.rootCtx)
+	ctx, cancel := context.WithCancel(context.WithoutCancel(reqCtx))
+	go func() {
+		select {
+		case <-s.shutdown:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 	s.dlCancel[chID][epID] = cancel
 	wg := s.dlWG[chID]
 	wg.Add(1)
@@ -146,7 +158,7 @@ func (s *podcastService) podcastLibraryID(ctx context.Context) (int, error) {
 	}
 	ignoreFile := filepath.Join(root, consts.ScanIgnoreFile)
 	if _, statErr := os.Stat(ignoreFile); os.IsNotExist(statErr) {
-		if err := os.WriteFile(ignoreFile, nil, 0644); err != nil {
+		if err := os.WriteFile(ignoreFile, nil, 0600); err != nil {
 			return 0, fmt.Errorf("creating %s: %w", consts.ScanIgnoreFile, err)
 		}
 	}
@@ -194,7 +206,7 @@ func (s *podcastService) AddChannel(ctx context.Context, rssURL string) error {
 		return fmt.Errorf("channel already exists: %s", rssURL)
 	}
 
-	feed, err := fetchAndParse(rssURL)
+	feed, err := fetchAndParse(ctx, rssURL)
 	if err != nil {
 		return fmt.Errorf("adding podcast channel: %w", err)
 	}
@@ -295,7 +307,7 @@ func (s *podcastService) RefreshChannels(ctx context.Context) error {
 }
 
 func (s *podcastService) refreshChannel(ctx context.Context, ch model.PodcastChannel) error {
-	feed, err := fetchAndParse(ch.URL)
+	feed, err := fetchAndParse(ctx, ch.URL)
 	if err != nil {
 		return err
 	}
@@ -382,7 +394,7 @@ func (s *podcastService) DownloadEpisode(ctx context.Context, id string) error {
 		return err
 	}
 
-	dlCtx, done, ok := s.startDownload(ch.ID, ep.ID)
+	dlCtx, done, ok := s.startDownload(ctx, ch.ID, ep.ID)
 	if !ok {
 		return fmt.Errorf("podcast channel %s is being deleted", ch.ID)
 	}
@@ -453,7 +465,7 @@ func (s *podcastService) doDownload(ctx context.Context, ep *model.PodcastEpisod
 		s.setEpisodeError(ctx, ep, err)
 		return
 	}
-	resp, err := httpClient.Do(req) //nolint:gosec
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		s.setEpisodeError(ctx, ep, err)
 		return
@@ -486,7 +498,20 @@ func (s *podcastService) doDownload(ctx context.Context, ep *model.PodcastEpisod
 	}
 
 	body := &idleReader{r: io.LimitReader(resp.Body, maxEpisodeSize+1), timer: idle, d: downloadIdleTimeout}
-	size, err := io.Copy(&progressWriter{ep: ep, ds: s.ds, broker: s.broker, ctx: ctx, w: f}, body)
+	report := func(written int64) {
+		ep.DownloadedBytes = written
+		ep.UpdatedAt = time.Now()
+		_ = s.ds.PodcastEpisode().Update(ctx, ep)
+		if s.broker != nil {
+			s.broker.SendBroadcastMessage(ctx, &events.PodcastEpisodeProgress{
+				EpisodeID:       ep.ID,
+				ChannelID:       ep.ChannelID,
+				DownloadedBytes: written,
+				Size:            ep.Size,
+			})
+		}
+	}
+	size, err := io.Copy(&progressWriter{w: f, report: report}, body)
 	if err == nil && size > maxEpisodeSize {
 		err = fmt.Errorf("episode exceeds maximum size of %d bytes", int64(maxEpisodeSize))
 	}
@@ -715,35 +740,22 @@ func (s *podcastService) DeleteChannel(ctx context.Context, id string) error {
 	return err
 }
 
-// progressWriter wraps an io.Writer and periodically saves download progress to DB.
+// progressWriter wraps an io.Writer and calls report every progressUpdateInterval bytes.
 type progressWriter struct {
-	ep      *model.PodcastEpisode
-	ds      model.DataStore
-	broker  events.Broker
-	ctx     context.Context
-	w       io.Writer
-	written int64
-	lastDB  int64
+	w        io.Writer
+	report   func(written int64)
+	written  int64
+	lastSent int64
 }
 
-const progressUpdateInterval = 512 * 1024 // update DB every 512 KB
+const progressUpdateInterval = 512 * 1024 // report every 512 KB
 
 func (pw *progressWriter) Write(p []byte) (int, error) {
 	n, err := pw.w.Write(p)
 	pw.written += int64(n)
-	if pw.written-pw.lastDB >= progressUpdateInterval {
-		pw.ep.DownloadedBytes = pw.written
-		pw.ep.UpdatedAt = time.Now()
-		_ = pw.ds.PodcastEpisode().Update(pw.ctx, pw.ep)
-		pw.lastDB = pw.written
-		if pw.broker != nil {
-			pw.broker.SendBroadcastMessage(pw.ctx, &events.PodcastEpisodeProgress{
-				EpisodeID:       pw.ep.ID,
-				ChannelID:       pw.ep.ChannelID,
-				DownloadedBytes: pw.written,
-				Size:            pw.ep.Size,
-			})
-		}
+	if pw.written-pw.lastSent >= progressUpdateInterval {
+		pw.report(pw.written)
+		pw.lastSent = pw.written
 	}
 	return n, err
 }
@@ -765,7 +777,7 @@ func validateURL(rawURL string) error {
 		return fmt.Errorf("unsupported URL scheme %q, only http/https are allowed", u.Scheme)
 	}
 	if u.Hostname() == "" {
-		return fmt.Errorf("URL has no host")
+		return errors.New("URL has no host")
 	}
 	return nil
 }
@@ -789,27 +801,22 @@ var isReservedIP = func(ip net.IP) bool {
 }
 
 // reservedNets are special-purpose ranges that net.IP's helpers don't cover.
-var reservedNets = func() []*net.IPNet {
-	var nets []*net.IPNet
-	for _, cidr := range []string{
-		"0.0.0.0/8",     // "this" network
-		"100.64.0.0/10", // carrier-grade NAT
-		"192.0.0.0/24",  // IETF protocol assignments
-		"198.18.0.0/15", // benchmarking
-		"64:ff9b::/96",  // NAT64
-	} {
-		_, n, err := net.ParseCIDR(cidr)
-		if err != nil {
-			panic(err)
-		}
-		nets = append(nets, n)
-	}
-	return nets
-}()
+var reservedNets = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),     // "this" network
+	netip.MustParsePrefix("100.64.0.0/10"), // carrier-grade NAT
+	netip.MustParsePrefix("192.0.0.0/24"),  // IETF protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"), // benchmarking
+	netip.MustParsePrefix("64:ff9b::/96"),  // NAT64
+}
 
 func inReservedNets(ip net.IP) bool {
+	addr, ok := netip.AddrFromSlice(ip)
+	if !ok {
+		return false
+	}
+	addr = addr.Unmap()
 	for _, n := range reservedNets {
-		if n.Contains(ip) {
+		if n.Contains(addr) {
 			return true
 		}
 	}
@@ -872,12 +879,16 @@ var safeHTTPTransport = &http.Transport{
 
 const maxFeedSize = 32 << 20 // 32 MiB
 
-func fetchAndParse(rssURL string) (*rssFeed, error) {
+func fetchAndParse(ctx context.Context, rssURL string) (*rssFeed, error) {
 	if err := validateURL(rssURL); err != nil {
 		return nil, fmt.Errorf("invalid RSS feed URL: %w", err)
 	}
 	httpClient := &http.Client{Timeout: 15 * time.Second, Transport: safeHTTPTransport}
-	resp, err := httpClient.Get(rssURL) //nolint:gosec
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rssURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("building RSS feed request: %w", err)
+	}
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetching RSS feed: %w", err)
 	}

@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
@@ -28,7 +29,7 @@ func (r *podcastLiveItemRepository) GetByChannel(ctx context.Context, channelID 
 
 func (r *podcastLiveItemRepository) Upsert(ctx context.Context, item *model.PodcastLiveItem) error {
 	existing, err := r.GetByChannel(ctx, item.ChannelID)
-	if err == model.ErrNotFound {
+	if errors.Is(err, model.ErrNotFound) {
 		item.ID = id.NewRandom()
 		item.CreatedAt = time.Now()
 		item.UpdatedAt = time.Now()

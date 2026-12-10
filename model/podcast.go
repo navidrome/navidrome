@@ -25,8 +25,8 @@ type PodcastLiveItem struct {
 	GUID            string    `db:"guid"              json:"guid,omitempty"`
 	Title           string    `db:"title"             json:"title,omitempty"`
 	Status          string    `db:"status"            json:"status"`
-	StartTime       time.Time `db:"start_time"        json:"startTime,omitempty"`
-	EndTime         time.Time `db:"end_time"          json:"endTime,omitempty"`
+	StartTime       time.Time `db:"start_time"        json:"startTime"`
+	EndTime         time.Time `db:"end_time"          json:"endTime"`
 	EnclosureURL    string    `db:"enclosure_url"     json:"enclosureUrl,omitempty"`
 	EnclosureType   string    `db:"enclosure_type"    json:"enclosureType,omitempty"`
 	ContentLinkURL  string    `db:"content_link_url"  json:"contentLinkUrl,omitempty"`

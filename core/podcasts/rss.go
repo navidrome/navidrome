@@ -2,7 +2,9 @@ package podcasts
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -15,8 +17,8 @@ import (
 	"github.com/navidrome/navidrome/model"
 )
 
-const podcastNS = "https://podcastindex.org/namespace/1.0"
-
+// itunesImageRe extracts the channel-level itunes:image href.
+//
 // Go's encoding/xml has a known bug where a namespace-qualified slice field (e.g.
 // `xml:"ns image"`) is not populated when the same struct also has a no-namespace
 // field with the same local name (e.g. `xml:"image"`).  This affects rssChannel
@@ -112,8 +114,8 @@ type FeedPreview struct {
 	FundingText     string `json:"fundingText,omitempty"`
 }
 
-func ParseFeedPreview(rssURL string) (*FeedPreview, error) {
-	feed, err := fetchAndParse(rssURL)
+func ParseFeedPreview(ctx context.Context, rssURL string) (*FeedPreview, error) {
+	feed, err := fetchAndParse(ctx, rssURL)
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +324,7 @@ func checkFeedLimits(data []byte) error {
 	depth, elements := 0, 0
 	for {
 		tok, err := dec.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
@@ -597,7 +599,7 @@ var mimeToSuffix = map[string]string{
 }
 
 func suffixFromMIME(mimeType, enclosureURL string) string {
-	base := strings.Split(mimeType, ";")[0]
+	base, _, _ := strings.Cut(mimeType, ";")
 	base = strings.TrimSpace(strings.ToLower(base))
 	if s, ok := mimeToSuffix[base]; ok {
 		return s

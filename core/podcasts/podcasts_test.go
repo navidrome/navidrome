@@ -113,7 +113,7 @@ var _ = Describe("PodcastService", func() {
 		mockServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.HasSuffix(r.URL.Path, ".mp3") {
 				w.Header().Set("Content-Type", "audio/mpeg")
-				w.Write([]byte("fake audio data"))
+				_, _ = w.Write([]byte("fake audio data"))
 				return
 			}
 			w.Header().Set("Content-Type", "application/rss+xml")
@@ -223,7 +223,7 @@ var _ = Describe("PodcastService", func() {
 			_ = svc.DownloadEpisode(ctx, "ep-1")
 			Eventually(func() model.PodcastStatus {
 				return snap("ep-1").Status
-			}, "3s").Should(Equal(model.PodcastStatusError))
+			}, 3*time.Second).Should(Equal(model.PodcastStatusError))
 			_, err := os.Stat(filepath.Join(conf.Server().DataFolder.String(), "podcasts", "ch-1", "ep-1.mp3"))
 			Expect(os.IsNotExist(err)).To(BeTrue())
 		})
@@ -241,16 +241,41 @@ var _ = Describe("PodcastService", func() {
 			episode.EnclosureURL = stalled.URL + "/slow.mp3"
 			Expect(ds.PodcastEpisode().Update(ctx, episode)).To(Succeed())
 			Expect(svc.DownloadEpisode(ctx, "ep-1")).To(Succeed())
-			Eventually(started, "3s").Should(BeClosed())
+			Eventually(started, 3*time.Second).Should(BeClosed())
 
 			done := make(chan error, 1)
 			go func() { done <- svc.DeleteChannel(ctx, "ch-1") }()
-			Eventually(done, "5s").Should(Receive(BeNil()))
+			Eventually(done, 5*time.Second).Should(Receive(BeNil()))
 			Expect(allChannels()).To(BeEmpty())
 
 			// Channel is gone and no partial file remains.
 			_, err := os.Stat(filepath.Join(conf.Server().DataFolder.String(), "podcasts", "ch-1"))
 			Expect(os.IsNotExist(err)).To(BeTrue())
+		})
+
+		It("cancels an in-flight download when the server shuts down", func() {
+			started := make(chan struct{})
+			stalled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "audio/mpeg")
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+				close(started)
+				<-r.Context().Done()
+			}))
+			DeferCleanup(stalled.Close)
+			episode.EnclosureURL = stalled.URL + "/slow.mp3"
+			Expect(ds.PodcastEpisode().Update(ctx, episode)).To(Succeed())
+
+			serverCtx, shutdown := context.WithCancel(GinkgoT().Context())
+			svc = podcasts.NewPodcastService(serverCtx, ds, nil, nil)
+			DeferCleanup(func() { podcasts.WaitForDownloads(svc) })
+			Expect(svc.DownloadEpisode(ctx, "ep-1")).To(Succeed())
+			Eventually(started, 3*time.Second).Should(BeClosed())
+
+			shutdown()
+			Eventually(func() model.PodcastStatus {
+				return snap("ep-1").Status
+			}, 3*time.Second).Should(Equal(model.PodcastStatusError))
 		})
 
 		It("immediately sets status to downloading", func() {
@@ -264,14 +289,14 @@ var _ = Describe("PodcastService", func() {
 			Eventually(func() bool {
 				_, err := os.Stat(expectedPath)
 				return err == nil
-			}, "3s").Should(BeTrue())
+			}, 3*time.Second).Should(BeTrue())
 		})
 
 		It("sets status to completed after download", func() {
 			_ = svc.DownloadEpisode(ctx, "ep-1")
 			Eventually(func() model.PodcastStatus {
 				return snap("ep-1").Status
-			}, "3s").Should(Equal(model.PodcastStatusCompleted))
+			}, 3*time.Second).Should(Equal(model.PodcastStatusCompleted))
 		})
 
 		It("creates a podcast library rooted at DataFolder/podcasts that the scanner ignores", func() {
@@ -280,7 +305,7 @@ var _ = Describe("PodcastService", func() {
 			Eventually(func() bool {
 				_, err := os.Stat(filepath.Join(root, ".ndignore"))
 				return err == nil
-			}, "3s").Should(BeTrue())
+			}, 3*time.Second).Should(BeTrue())
 			libs, err := ds.Library().GetAll(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			var found bool
@@ -298,14 +323,14 @@ var _ = Describe("PodcastService", func() {
 			_ = svc.DownloadEpisode(ctx, "ep-1")
 			Eventually(func() model.PodcastStatus {
 				return snap("ep-1").Status
-			}, "3s").Should(Equal(model.PodcastStatusCompleted))
+			}, 3*time.Second).Should(Equal(model.PodcastStatusCompleted))
 			first := snap("ep-1").StreamID
 			Expect(first).ToNot(BeEmpty())
 
 			_ = svc.DownloadEpisode(ctx, "ep-1")
 			Eventually(func() model.PodcastStatus {
 				return snap("ep-1").Status
-			}, "3s").Should(Equal(model.PodcastStatusCompleted))
+			}, 3*time.Second).Should(Equal(model.PodcastStatusCompleted))
 			Expect(snap("ep-1").StreamID).To(Equal(first))
 		})
 
@@ -314,7 +339,7 @@ var _ = Describe("PodcastService", func() {
 			expectedPath := filepath.Join(conf.Server().DataFolder.String(), "podcasts", "ch-1", "ep-1.mp3")
 			Eventually(func() string {
 				return snap("ep-1").Path
-			}, "3s").Should(Equal(expectedPath))
+			}, 3*time.Second).Should(Equal(expectedPath))
 		})
 	})
 
@@ -377,7 +402,7 @@ var _ = Describe("PodcastService", func() {
 			_ = svc.DownloadEpisode(ctx, "ep-bad")
 			Eventually(func() model.PodcastStatus {
 				return snap("ep-bad").Status
-			}, "3s").Should(Equal(model.PodcastStatusError))
+			}, 3*time.Second).Should(Equal(model.PodcastStatusError))
 			dest := filepath.Join(conf.Server().DataFolder.String(), "podcasts", "ch-1", "ep-bad.mp3")
 			_, err := os.Stat(dest)
 			Expect(os.IsNotExist(err)).To(BeTrue())
@@ -393,7 +418,7 @@ var _ = Describe("PodcastService", func() {
 			_ = svc.DownloadEpisode(ctx, "ep-bad")
 			Eventually(func() model.PodcastStatus {
 				return snap("ep-bad").Status
-			}, "3s").Should(Equal(model.PodcastStatusError))
+			}, 3*time.Second).Should(Equal(model.PodcastStatusError))
 		})
 
 		It("records error message when download fails", func() {
@@ -407,7 +432,7 @@ var _ = Describe("PodcastService", func() {
 			_ = svc.DownloadEpisode(ctx, "ep-bad")
 			Eventually(func() string {
 				return snap("ep-bad").ErrorMessage
-			}, "3s").ShouldNot(BeEmpty())
+			}, 3*time.Second).ShouldNot(BeEmpty())
 		})
 	})
 
@@ -577,7 +602,7 @@ var _ = Describe("PodcastService", func() {
 			_ = svc.DownloadEpisode(ctx, "ep-ts")
 			Eventually(func() bool {
 				return !snap("ep-ts").UpdatedAt.IsZero()
-			}, "3s").Should(BeTrue())
+			}, 3*time.Second).Should(BeTrue())
 		})
 	})
 

@@ -23,7 +23,9 @@ describe('StatusBadge', () => {
 
   it('renders label for downloading status', () => {
     render(<StatusBadge status="downloading" />)
-    expect(screen.getByText('resources.podcast.status.downloading')).toBeTruthy()
+    expect(
+      screen.getByText('resources.podcast.status.downloading'),
+    ).toBeTruthy()
   })
 
   it('renders label for error status', () => {

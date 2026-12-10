@@ -42,9 +42,7 @@ import PodcastCreate from './PodcastCreate'
 
 const fetchPreview = async (url) => {
   fireEvent.change(screen.getByRole('textbox'), { target: { value: url } })
-  fireEvent.click(
-    screen.getByLabelText('resources.podcast.actions.fetchFeed'),
-  )
+  fireEvent.click(screen.getByLabelText('resources.podcast.actions.fetchFeed'))
   await waitFor(() => {
     expect(subsonic.previewPodcastFeed).toHaveBeenCalledWith(url)
   })

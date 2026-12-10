@@ -53,7 +53,7 @@ func buildSonicRouter(provider sonic.Provider) *subsonic.Router {
 		metrics.NewNoopInstance(),
 		lyrics.NewLyrics(ds, nil),
 		decider,
-		podcasts.NewPodcastService(context.Background(), ds, ffmpeg.New(), events.NoopBroker()),
+		podcasts.NewPodcastService(GinkgoT().Context(), ds, ffmpeg.New(), events.NoopBroker()),
 		sonicSvc,
 	)
 }

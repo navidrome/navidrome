@@ -10,11 +10,7 @@ const all = {
   list: PodcastList,
   show: PodcastShow,
   icon: (
-    <DynamicMenuIcon
-      path={'podcast'}
-      icon={MicNoneIcon}
-      activeIcon={MicIcon}
-    />
+    <DynamicMenuIcon path={'podcast'} icon={MicNoneIcon} activeIcon={MicIcon} />
   ),
 }
 

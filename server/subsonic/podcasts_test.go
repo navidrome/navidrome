@@ -91,7 +91,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("returns all channels", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(adminCtx)
 
 			resp, err := api.GetPodcasts(r)
@@ -100,7 +100,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("returns channel fields correctly", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(adminCtx)
 
 			resp, err := api.GetPodcasts(r)
@@ -120,7 +120,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("is accessible by regular users", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 
 			_, err := api.GetPodcasts(r)
@@ -138,7 +138,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("returns episodes in podcastEpisode format", func() {
-			r := httptest.NewRequest("GET", "/rest/getNewestPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getNewestPodcasts", nil)
 			r = r.WithContext(userCtx)
 
 			resp, err := api.GetNewestPodcasts(r)
@@ -147,7 +147,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes streamId so clients can play the episode", func() {
-			r := httptest.NewRequest("GET", "/rest/getNewestPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getNewestPodcasts", nil)
 			r = r.WithContext(userCtx)
 
 			resp, err := api.GetNewestPodcasts(r)
@@ -167,7 +167,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("defaults count to 20", func() {
-			r := httptest.NewRequest("GET", "/rest/getNewestPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getNewestPodcasts", nil)
 			r = r.WithContext(userCtx)
 
 			_, err := api.GetNewestPodcasts(r)
@@ -204,7 +204,7 @@ var _ = Describe("Podcasts", func() {
 
 	Describe("RefreshPodcasts", func() {
 		It("calls service", func() {
-			r := httptest.NewRequest("GET", "/rest/refreshPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/refreshPodcasts", nil)
 			r = r.WithContext(adminCtx)
 
 			_, err := api.RefreshPodcasts(r)
@@ -213,7 +213,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("denies non-admin users", func() {
-			r := httptest.NewRequest("GET", "/rest/refreshPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/refreshPodcasts", nil)
 			r = r.WithContext(userCtx)
 
 			_, err := api.RefreshPodcasts(r)
@@ -334,7 +334,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes podcastGuid in response", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -342,7 +342,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes locked flag in response", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -350,7 +350,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes medium in response", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -361,7 +361,7 @@ var _ = Describe("Podcasts", func() {
 			_ = ds.PodcastFunding().SaveForChannel(adminCtx, "ch-p20", []model.PodcastFundingItem{
 				{URL: "https://example.com/donate", Text: "Support us!"},
 			})
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -372,7 +372,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes updateFrequency in response", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -384,7 +384,7 @@ var _ = Describe("Podcasts", func() {
 				{Name: "Jane Host", Role: "host", Group: "cast"},
 			})
 
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -500,7 +500,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes usesPodping in channel response", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -513,7 +513,7 @@ var _ = Describe("Podcasts", func() {
 				{FeedGUID: "guid-b", FeedURL: "https://b.example.com/feed.xml"},
 			})
 
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -528,7 +528,7 @@ var _ = Describe("Podcasts", func() {
 				{FeedGUID: "guid-a", FeedURL: "https://a.example.com/feed.xml", Title: "Show A"},
 			})
 
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -549,7 +549,7 @@ var _ = Describe("Podcasts", func() {
 				ContentLinkText: "Watch Live",
 			})
 
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -564,7 +564,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("omits liveItem when none exists", func() {
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())
@@ -579,7 +579,7 @@ var _ = Describe("Podcasts", func() {
 				EndTime:   time.Date(2024, 4, 27, 9, 0, 0, 0, time.UTC),
 			})
 
-			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), "GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
 			Expect(err).ToNot(HaveOccurred())

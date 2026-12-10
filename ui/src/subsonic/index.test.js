@@ -272,7 +272,9 @@ describe('podcast API URL builders', () => {
   })
 
   it('getPodcasts includes id when provided', () => {
-    const result = subsonic.url('getPodcasts', 'ch-1', { includeEpisodes: true })
+    const result = subsonic.url('getPodcasts', 'ch-1', {
+      includeEpisodes: true,
+    })
     expect(result).toContain('id=ch-1')
   })
 

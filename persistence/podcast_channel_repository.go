@@ -13,10 +13,11 @@ import (
 
 type podcastChannelRepository struct {
 	sqlRepository
+	episodes model.PodcastEpisodeRepository
 }
 
-func newPodcastChannelRepository(db DBTX) model.PodcastChannelRepository {
-	return &podcastChannelRepository{newRepository[model.PodcastChannel](db, "podcast_channel", tableConfig{})}
+func newPodcastChannelRepository(db DBTX, episodes model.PodcastEpisodeRepository) model.PodcastChannelRepository {
+	return &podcastChannelRepository{newRepository[model.PodcastChannel](db, "podcast_channel", tableConfig{}), episodes}
 }
 
 func (r *podcastChannelRepository) isPermitted(ctx context.Context) bool {
@@ -43,8 +44,7 @@ func (r *podcastChannelRepository) GetAll(ctx context.Context, withEpisodes bool
 		for i, ch := range channels {
 			ids[i] = ch.ID
 		}
-		epRepo := newPodcastEpisodeRepository(r.db)
-		allEps, err := epRepo.GetByChannels(ctx, ids)
+		allEps, err := r.episodes.GetByChannels(ctx, ids)
 		if err != nil {
 			return nil, err
 		}

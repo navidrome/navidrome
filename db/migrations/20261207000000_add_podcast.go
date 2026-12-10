@@ -7,7 +7,9 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// This file (and the 4 that follow it, add_podcast_downloaded_bytes/podcast20/podcast_tier3/
+// init registers the podcast migration.
+//
+// This file (and the 5 that follow it, add_podcast_downloaded_bytes/podcast20/podcast_tier3/
 // podcast_metadata) were originally timestamped 2026-04-27/28, matching when the podcast
 // feature was actually developed. They were renumbered to 2026-12-07 (after every migration
 // already on master as of this PR) before merging: goose.UpContext (as navidrome calls it, with

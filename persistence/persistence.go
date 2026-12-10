@@ -84,7 +84,9 @@ func newSQLStore(db sqlb.DBTX) *SQLStore {
 	s.artwork = sync.OnceValue(func() model.ArtworkRepository { return newArtworkRepository(db) })
 	s.artworkQueue = sync.OnceValue(func() model.ArtworkQueueRepository { return newArtworkQueueRepository(db) })
 	s.grant = sync.OnceValue(func() model.GrantRepository { return newGrantRepository(db) })
-	s.podcastChannel = sync.OnceValue(func() model.PodcastChannelRepository { return newPodcastChannelRepository(db) })
+	s.podcastChannel = sync.OnceValue(func() model.PodcastChannelRepository {
+		return newPodcastChannelRepository(db, s.podcastEpisode())
+	})
 	s.podcastEpisode = sync.OnceValue(func() model.PodcastEpisodeRepository { return newPodcastEpisodeRepository(db) })
 	s.podcastTranscript = sync.OnceValue(func() model.PodcastTranscriptRepository { return newPodcastTranscriptRepository(db) })
 	s.podcastPerson = sync.OnceValue(func() model.PodcastPersonRepository { return newPodcastPersonRepository(db) })
