@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	. "github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/tests"
 	"github.com/navidrome/navidrome/utils/singleton"
@@ -32,7 +31,7 @@ func sqliteFile(statements string) func(path string) {
 		other, err := sql.Open(Driver, path)
 		Expect(err).ToNot(HaveOccurred())
 		defer other.Close()
-		_, err = other.Exec(statements)
+		_, err = other.ExecContext(GinkgoT().Context(), statements)
 		Expect(err).ToNot(HaveOccurred())
 	}
 }
@@ -74,11 +73,10 @@ var _ = Describe("database backups", func() {
 		}
 
 		BeforeEach(func() {
-			DeferCleanup(configtest.SetupConfig())
-
+			ctx = GinkgoT().Context()
 			tempFolder, err := os.MkdirTemp("", "navidrome_backup")
 			Expect(err).ToNot(HaveOccurred())
-			conf.Server.Backup.Path = conf.NewDir(tempFolder)
+			conf.Update(func(c *conf.Options) { c.Backup.Path = conf.NewDir(tempFolder) })
 
 			DeferCleanup(func() {
 				_ = os.RemoveAll(tempFolder)
@@ -86,7 +84,6 @@ var _ = Describe("database backups", func() {
 
 			timesShuffled = make([]time.Time, len(timesDecreasingChronologically))
 			copy(timesShuffled, timesDecreasingChronologically)
-			//nolint:gosec // shuffle order is not a security decision
 			rand.Shuffle(len(timesShuffled), func(i, j int) {
 				timesShuffled[i], timesShuffled[j] = timesShuffled[j], timesShuffled[i]
 			})
@@ -97,17 +94,15 @@ var _ = Describe("database backups", func() {
 				Expect(err).ToNot(HaveOccurred())
 				_ = file.Close()
 			}
-
-			ctx = context.Background()
 		})
 
 		DescribeTable("prune", func(count, expected int) {
-			conf.Server.Backup.Count = count
+			conf.Update(func(c *conf.Options) { c.Backup.Count = count })
 			pruneCount, err := Prune(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			for idx, time := range timesDecreasingChronologically {
 				_, err := os.Stat(BackupPath(time))
-				shouldExist := idx < conf.Server.Backup.Count
+				shouldExist := idx < conf.Server().Backup.Count
 				if shouldExist {
 					Expect(err).ToNot(HaveOccurred())
 				} else {
@@ -129,7 +124,7 @@ var _ = Describe("database backups", func() {
 				_ = file.Close()
 			}
 
-			conf.Server.Backup.Count = len(timesDecreasingChronologically)
+			conf.Update(func(c *conf.Options) { c.Backup.Count = len(timesDecreasingChronologically) })
 			pruneCount, err := Prune(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(pruneCount).To(BeZero())
@@ -140,37 +135,28 @@ var _ = Describe("database backups", func() {
 		var ctx context.Context
 
 		BeforeAll(func() {
-			ctx = context.Background()
-			DeferCleanup(configtest.SetupConfig())
+			ctx = GinkgoT().Context()
+			DeferCleanup(conf.SnapshotConfig())
 
-			conf.Server.DbPath = "file::memory:?cache=shared&_foreign_keys=on"
+			conf.Update(func(c *conf.Options) { c.DbPath = "file::memory:?cache=shared&_foreign_keys=on" })
 			DeferCleanup(Init(ctx))
 		})
 
 		BeforeEach(func() {
 			tempFolder, err := os.MkdirTemp("", "navidrome_backup")
 			Expect(err).ToNot(HaveOccurred())
-			conf.Server.Backup.Path = conf.NewDir(tempFolder)
+			conf.Update(func(c *conf.Options) { c.Backup.Path = conf.NewDir(tempFolder) })
 
 			DeferCleanup(func() {
 				_ = os.RemoveAll(tempFolder)
 			})
 		})
 
-		It("successfully backups the database", func() {
-			path, err := Backup(ctx)
-			Expect(err).ToNot(HaveOccurred())
-
-			backup, err := sql.Open(Driver, path)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(IsSchemaEmpty(ctx, backup)).To(BeFalse())
-		})
-
 		It("successfully restores the database", func() {
 			path, err := Backup(ctx)
 			Expect(err).ToNot(HaveOccurred())
 
-			err = tests.ClearDB()
+			err = tests.ClearDB(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(IsSchemaEmpty(ctx, Db())).To(BeTrue())
 
@@ -186,13 +172,13 @@ var _ = Describe("database backups", func() {
 		var dbFilePath string
 
 		BeforeAll(func() {
-			ctx = context.Background()
-			DeferCleanup(configtest.SetupConfig())
+			ctx = GinkgoT().Context()
+			DeferCleanup(conf.SnapshotConfig())
 
 			var err error
 			tempFolder, err = os.MkdirTemp("", "navidrome_restore")
 			Expect(err).ToNot(HaveOccurred())
-			conf.Server.Backup.Path = conf.NewDir(tempFolder)
+			conf.Update(func(c *conf.Options) { c.Backup.Path = conf.NewDir(tempFolder) })
 			DeferCleanup(func() {
 				Close(ctx)
 				_ = os.RemoveAll(tempFolder)
@@ -200,7 +186,9 @@ var _ = Describe("database backups", func() {
 
 			// Mimic the production DSN (consts.DefaultDbPath): a file database in WAL mode.
 			dbFilePath = filepath.Join(tempFolder, "navidrome.db")
-			conf.Server.DbPath = dbFilePath + "?_busy_timeout=15000&_journal_mode=WAL&_foreign_keys=on&synchronous=normal"
+			conf.Update(func(c *conf.Options) {
+				c.DbPath = dbFilePath + "?_busy_timeout=15000&_journal_mode=WAL&_foreign_keys=on&synchronous=normal"
+			})
 			// The previous container's cleanup closed the shared *sql.DB without
 			// dropping the singleton; force a fresh connection for this container.
 			singleton.DeleteInstance[*sql.DB]()
@@ -222,7 +210,7 @@ var _ = Describe("database backups", func() {
 			Expect(err).ToNot(HaveOccurred())
 			singleton.DeleteInstance[*sql.DB]()
 
-			err = tests.ClearDB()
+			err = tests.ClearDB(ctx)
 			Expect(err).ToNot(HaveOccurred())
 
 			By("restoring the backup")

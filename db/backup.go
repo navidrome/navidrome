@@ -14,6 +14,7 @@ import (
 
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 )
 
@@ -28,7 +29,7 @@ const backupSuffixLayout = "2006.01.02_15.04.05"
 
 func backupPath(t time.Time) string {
 	return filepath.Join(
-		conf.Server.Backup.Path.MustPath(),
+		conf.Server().Backup.Path.MustPath(),
 		fmt.Sprintf("%s_%s.db", backupPrefix, t.Format(backupSuffixLayout)),
 	)
 }
@@ -60,11 +61,11 @@ func copyDatabase(ctx context.Context, dest, source *sql.DB) error {
 		return sourceConn.Raw(func(rawSource any) error {
 			sqliteDest, destOk := rawDest.(*sqlite3.SQLiteConn)
 			if !destOk {
-				return fmt.Errorf("error trying to convert destination to sqlite connection")
+				return errors.New("error trying to convert destination to sqlite connection")
 			}
 			sqliteSource, sourceOk := rawSource.(*sqlite3.SQLiteConn)
 			if !sourceOk {
-				return fmt.Errorf("error trying to convert source to sqlite connection")
+				return errors.New("error trying to convert source to sqlite connection")
 			}
 
 			backupOp, err := sqliteDest.Backup("main", sqliteSource, "main")
@@ -73,14 +74,14 @@ func copyDatabase(ctx context.Context, dest, source *sql.DB) error {
 			}
 			defer backupOp.Close()
 
-			// Caution: -1 means that sqlite will hold a read lock until the operation finishes
-			// This will lock out other writes that could happen at the same time
+			// Caution: -1 means that sqlite will hold a read lock until the operation finishes.
+			// Writers can continue in WAL mode (the default), but not in the other journal modes.
 			done, err := backupOp.Step(-1)
 			if err != nil {
 				return fmt.Errorf("error during backup step: %w", err)
 			}
 			if !done {
-				return fmt.Errorf("backup not done with step -1")
+				return errors.New("backup not done with step -1")
 			}
 
 			err = backupOp.Finish()
@@ -121,12 +122,12 @@ func checkRestoreSource(ctx context.Context, backupDb *sql.DB, path string, inte
 
 	// The queries above only read the first pages. Both checks walk the whole file, and
 	// integrity_check also compares indexes to their tables, which is much slower.
-	check := "PRAGMA quick_check(1)"
+	var check sqlb.SQL = "PRAGMA quick_check(1)"
 	if integrityCheck {
 		check = "PRAGMA integrity_check(1)"
 	}
 	var result string
-	if err := backupDb.QueryRowContext(ctx, check).Scan(&result); err != nil {
+	if err := backupDb.QueryRowContext(ctx, string(check)).Scan(&result); err != nil {
 		return fmt.Errorf("checking backup file '%s': %w", path, err)
 	}
 	if result != "ok" {
@@ -177,7 +178,7 @@ func Restore(ctx context.Context, path string, integrityCheck bool) error {
 }
 
 func Prune(ctx context.Context) (int, error) {
-	backupDir, err := conf.Server.Backup.Path.Path()
+	backupDir, err := conf.Server().Backup.Path.Path()
 	if err != nil {
 		return 0, fmt.Errorf("backup directory not available: %w", err)
 	}
@@ -200,7 +201,7 @@ func Prune(ctx context.Context) (int, error) {
 		}
 	}
 
-	if len(backupTimes) <= conf.Server.Backup.Count {
+	if len(backupTimes) <= conf.Server().Backup.Count {
 		return 0, nil
 	}
 
@@ -211,7 +212,7 @@ func Prune(ctx context.Context) (int, error) {
 	pruneCount := 0
 	var errs []error
 
-	for _, timeToPrune := range backupTimes[conf.Server.Backup.Count:] {
+	for _, timeToPrune := range backupTimes[conf.Server().Backup.Count:] {
 		log.Debug(ctx, "Pruning backup", "time", timeToPrune)
 		path := backupPath(timeToPrune)
 		err = os.Remove(path)

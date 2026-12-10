@@ -1,7 +1,6 @@
 package scanner_test
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
@@ -23,6 +22,7 @@ import (
 	"github.com/navidrome/navidrome/server/events"
 	"github.com/navidrome/navidrome/tests"
 	"github.com/navidrome/navidrome/utils/singleton"
+	"github.com/onsi/gomega"
 	"go.uber.org/goleak"
 )
 
@@ -31,7 +31,6 @@ func BenchmarkScan(b *testing.B) {
 	defer goleak.VerifyNone(b,
 		goleak.IgnoreTopFunction("testing.(*B).run1"),
 		goleak.IgnoreAnyFunction("testing.(*B).doBench"),
-		// Ignore database/sql.(*DB).connectionOpener, as we are not closing the database connection
 		goleak.IgnoreAnyFunction("database/sql.(*DB).connectionOpener"),
 		// A preceding TestScanner leaves Ginkgo's interrupt handler running.
 		goleak.IgnoreTopFunction("github.com/onsi/ginkgo/v2/internal/interrupt_handler.(*InterruptHandler).registerForInterrupts.func2"),
@@ -42,20 +41,24 @@ func BenchmarkScan(b *testing.B) {
 	)
 
 	tests.Init(b, false)
+	// storagetest builds its fixtures with Gomega assertions
+	gomega.RegisterTestingT(b)
 
 	tmpDir := b.TempDir()
-	conf.Server.DbPath = filepath.Join(tmpDir, "test-scanner.db?_journal_mode=WAL")
-	// The default library is seeded from MusicFolder, and its path cannot be changed afterwards
-	conf.Server.MusicFolder = "fake:///music"
+	conf.Update(func(c *conf.Options) {
+		c.DbPath = filepath.Join(tmpDir, "test-scanner.db?_journal_mode=WAL")
+		// The default library is seeded from MusicFolder, and its path cannot be changed afterwards
+		c.MusicFolder = "fake:///music"
+	})
 	// TestScanner may run first and close the shared DB singleton; drop it so db.Init
 	// opens a fresh one whether or not the test suite ran before this benchmark.
 	singleton.DeleteInstance[*sql.DB]()
 	// Close before b.TempDir cleanup runs, or Windows cannot delete the open DB/WAL files.
-	defer db.Init(context.Background())()
+	defer db.Init(b.Context())()
 
 	ds := persistence.New(db.Db())
-	conf.Server.DevExternalScanner = false
-	s := scanner.New(context.Background(), ds, events.NoopBroker(),
+	conf.Update(func(c *conf.Options) { c.DevExternalScanner = false })
+	s := scanner.New(b.Context(), ds, events.NoopBroker(),
 		playlists.NewPlaylists(ds, artwork.NewUploader(ds)), metrics.NewNoopInstance())
 
 	fs := storagetest.FakeFS{}
@@ -93,7 +96,7 @@ func BenchmarkScan(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, err := s.ScanAll(context.Background(), true)
+		_, err := s.ScanAll(b.Context(), true)
 		if err != nil {
 			b.Fatal(err)
 		}

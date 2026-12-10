@@ -28,8 +28,8 @@ type requestThrottle struct {
 // ThrottleBacklog creates a Chi-compatible middleware that limits concurrent
 // request processing. Unlike Chi's ThrottleBacklog, it buffers the handler's
 // response while holding the token, releases it, then flushes the buffer to
-// the client with a write deadline. This prevents slow clients from holding
-// throttle capacity.
+// the client. This prevents slow clients from holding throttle capacity.
+// With DevArtworkThrottleBuffered off, it is Chi's ThrottleBacklog.
 //
 // Because it buffers the entire response in memory, this middleware should only
 // be used for endpoints that return small responses (e.g., artwork images). Do
@@ -38,7 +38,7 @@ func ThrottleBacklog(limit, backlogLimit int, backlogTimeout time.Duration) func
 	if limit <= 0 {
 		return func(next http.Handler) http.Handler { return next }
 	}
-	if !conf.Server.DevArtworkThrottleBuffered {
+	if !conf.Server().DevArtworkThrottleBuffered {
 		return middleware.ThrottleBacklog(limit, backlogLimit, backlogTimeout)
 	}
 	t := &requestThrottle{

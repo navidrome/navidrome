@@ -4,35 +4,27 @@ import (
 	"context"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type podcastPersonRepository struct {
 	sqlRepository
 }
 
-func NewPodcastPersonRepository(db dbx.Builder) model.PodcastPersonRepository {
-	r := &podcastPersonRepository{}
-	r.db = db
-	r.registerModel(&model.PodcastPerson{}, nil)
-	return r
+func newPodcastPersonRepository(db DBTX) model.PodcastPersonRepository {
+	return &podcastPersonRepository{newRepository[model.PodcastPerson](db, "podcast_person", tableConfig{})}
 }
 
 func (r *podcastPersonRepository) GetByChannel(ctx context.Context, channelID string) (model.PodcastPersons, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"channel_id": channelID})
-	var result model.PodcastPersons
-	err := r.queryAll(ctx, sel, &result)
-	return result, err
+	return r.queryAll[model.PodcastPersons](ctx, sel)
 }
 
 func (r *podcastPersonRepository) GetByEpisode(ctx context.Context, episodeID string) (model.PodcastPersons, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"episode_id": episodeID})
-	var result model.PodcastPersons
-	err := r.queryAll(ctx, sel, &result)
-	return result, err
+	return r.queryAll[model.PodcastPersons](ctx, sel)
 }
 
 func (r *podcastPersonRepository) GetByEpisodes(ctx context.Context, episodeIDs []string) (model.PodcastPersons, error) {
@@ -40,9 +32,7 @@ func (r *podcastPersonRepository) GetByEpisodes(ctx context.Context, episodeIDs 
 		return nil, nil
 	}
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"episode_id": episodeIDs})
-	var result model.PodcastPersons
-	err := r.queryAll(ctx, sel, &result)
-	return result, err
+	return r.queryAll[model.PodcastPersons](ctx, sel)
 }
 
 func (r *podcastPersonRepository) SaveForChannel(ctx context.Context, channelID string, persons []model.PodcastPerson) error {

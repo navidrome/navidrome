@@ -7,9 +7,10 @@ import (
 
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/podcasts"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
-	"github.com/navidrome/navidrome/tests"
+	"github.com/navidrome/navidrome/persistence"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -48,32 +49,45 @@ func (m *mockPodcastService) DownloadEpisode(_ context.Context, id string) error
 
 var _ = Describe("Podcasts", func() {
 	var api *Router
-	var ds *tests.MockDataStore
-	var channelRepo *tests.MockPodcastChannelRepo
-	var episodeRepo *tests.MockPodcastEpisodeRepo
+	var ds model.DataStore
 	var svc *mockPodcastService
 	var adminCtx, userCtx context.Context
 
 	BeforeEach(func() {
-		ds = &tests.MockDataStore{}
-		auth.Init(ds)
-		channelRepo = tests.CreateMockPodcastChannelRepo()
-		episodeRepo = tests.CreateMockPodcastEpisodeRepo()
+		ds = persistence.New(db.Db())
+		auth.Init(GinkgoT().Context(), ds)
 		svc = &mockPodcastService{}
-		ds.MockedPodcastChannel = channelRepo
-		ds.MockedPodcastEpisode = episodeRepo
 
 		api = &Router{ds: ds, podcasts: svc}
-		adminCtx = request.WithUser(context.Background(), model.User{ID: "admin", IsAdmin: true})
-		userCtx = request.WithUser(context.Background(), model.User{ID: "user", IsAdmin: false})
+		adminCtx = request.WithUser(GinkgoT().Context(), model.User{ID: "admin", IsAdmin: true})
+		userCtx = request.WithUser(GinkgoT().Context(), model.User{ID: "user", IsAdmin: false})
 	})
+
+	seedChannels := func(chs map[string]*model.PodcastChannel) {
+		GinkgoHelper()
+		for _, ch := range chs {
+			Expect(ds.PodcastChannel().Create(adminCtx, ch)).To(Succeed())
+		}
+	}
+	seedEpisodes := func(eps map[string]*model.PodcastEpisode) {
+		GinkgoHelper()
+		for _, ep := range eps {
+			if ep.ChannelID == "" {
+				ep.ChannelID = "ch-default" // episodes must belong to a channel (FK)
+			}
+			if _, err := ds.PodcastChannel().Get(adminCtx, ep.ChannelID); err != nil {
+				Expect(ds.PodcastChannel().Create(adminCtx, &model.PodcastChannel{ID: ep.ChannelID, URL: "http://example.com/" + ep.ChannelID})).To(Succeed())
+			}
+			Expect(ds.PodcastEpisode().Create(adminCtx, ep)).To(Succeed())
+		}
+	}
 
 	Describe("GetPodcasts", func() {
 		BeforeEach(func() {
-			channelRepo.Data = map[string]*model.PodcastChannel{
+			seedChannels(map[string]*model.PodcastChannel{
 				"ch-1": {ID: "ch-1", Title: "Podcast 1", Status: model.PodcastStatusCompleted},
 				"ch-2": {ID: "ch-2", Title: "Podcast 2", Status: model.PodcastStatusNew},
-			}
+			})
 		})
 
 		It("returns all channels", func() {
@@ -117,10 +131,10 @@ var _ = Describe("Podcasts", func() {
 	Describe("GetNewestPodcasts", func() {
 		BeforeEach(func() {
 			now := time.Now()
-			episodeRepo.Data = map[string]*model.PodcastEpisode{
+			seedEpisodes(map[string]*model.PodcastEpisode{
 				"ep-1": {ID: "ep-1", Title: "Ep1", ChannelID: "ch-1", StreamID: "stream-ep-1", PublishDate: now.Add(-time.Hour), Status: model.PodcastStatusCompleted},
 				"ep-2": {ID: "ep-2", Title: "Ep2", ChannelID: "ch-1", StreamID: "stream-ep-2", PublishDate: now, Status: model.PodcastStatusNew},
-			}
+			})
 		})
 
 		It("returns episodes in podcastEpisode format", func() {
@@ -266,11 +280,11 @@ var _ = Describe("Podcasts", func() {
 
 	Describe("GetPodcastEpisode", func() {
 		BeforeEach(func() {
-			episodeRepo.Data["ep-1"] = &model.PodcastEpisode{
+			seedEpisodes(map[string]*model.PodcastEpisode{"ep-1": &model.PodcastEpisode{
 				ID:     "ep-1",
 				Title:  "Test Episode",
 				Status: model.PodcastStatusCompleted,
-			}
+			}})
 		})
 
 		It("returns single episode", func() {
@@ -302,7 +316,7 @@ var _ = Describe("Podcasts", func() {
 
 	Describe("GetPodcasts — Podcasting 2.0 channel fields", func() {
 		BeforeEach(func() {
-			channelRepo.Data = map[string]*model.PodcastChannel{
+			seedChannels(map[string]*model.PodcastChannel{
 				"ch-p20": {
 					ID:              "ch-p20",
 					Title:           "P2.0 Podcast",
@@ -316,7 +330,7 @@ var _ = Describe("Podcasts", func() {
 					UpdateRRule:     "FREQ=WEEKLY",
 					Complete:        false,
 				},
-			}
+			})
 		})
 
 		It("includes podcastGuid in response", func() {
@@ -344,11 +358,9 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes funding items in response", func() {
-			fundingRepo := tests.CreateMockPodcastFundingRepo()
-			_ = fundingRepo.SaveForChannel(context.Background(), "ch-p20", []model.PodcastFundingItem{
+			_ = ds.PodcastFunding().SaveForChannel(adminCtx, "ch-p20", []model.PodcastFundingItem{
 				{URL: "https://example.com/donate", Text: "Support us!"},
 			})
-			ds.MockedPodcastFunding = fundingRepo
 			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
 			resp, err := api.GetPodcasts(r)
@@ -368,11 +380,9 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes channel person list from PersonRepo", func() {
-			personRepo := tests.CreateMockPodcastPersonRepo()
-			_ = personRepo.SaveForChannel(context.Background(), "ch-p20", []model.PodcastPerson{
+			_ = ds.PodcastPerson().SaveForChannel(adminCtx, "ch-p20", []model.PodcastPerson{
 				{Name: "Jane Host", Role: "host", Group: "cast"},
 			})
-			ds.MockedPodcastPerson = personRepo
 
 			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
@@ -386,7 +396,7 @@ var _ = Describe("Podcasts", func() {
 
 	Describe("GetPodcastEpisode — Podcasting 2.0 episode fields", func() {
 		BeforeEach(func() {
-			episodeRepo.Data["ep-p20"] = &model.PodcastEpisode{
+			seedEpisodes(map[string]*model.PodcastEpisode{"ep-p20": &model.PodcastEpisode{
 				ID:             "ep-p20",
 				Title:          "P2.0 Episode",
 				Status:         model.PodcastStatusCompleted,
@@ -399,7 +409,7 @@ var _ = Describe("Podcasts", func() {
 				SoundbiteStart: 73.5,
 				SoundbiteDur:   60.0,
 				SoundbiteTitle: "Best moment",
-			}
+			}})
 		})
 
 		It("includes season number and name in response", func() {
@@ -438,12 +448,10 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes transcript array from TranscriptRepo in response", func() {
-			transcriptRepo := tests.CreateMockPodcastTranscriptRepo()
-			_ = transcriptRepo.Save(context.Background(), []model.PodcastTranscript{
+			_ = ds.PodcastTranscript().Save(adminCtx, []model.PodcastTranscript{
 				{EpisodeID: "ep-p20", URL: "https://example.com/t.vtt", MimeType: "text/vtt", Language: "en", Rel: "captions"},
 				{EpisodeID: "ep-p20", URL: "https://example.com/t.srt", MimeType: "application/x-subrip", Language: "en"},
 			})
-			ds.MockedPodcastTranscript = transcriptRepo
 
 			r := newGetRequest("id=ep-p20")
 			r = r.WithContext(userCtx)
@@ -466,11 +474,9 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes person array from PersonRepo in response", func() {
-			personRepo := tests.CreateMockPodcastPersonRepo()
-			_ = personRepo.SaveForEpisode(context.Background(), "ep-p20", []model.PodcastPerson{
+			_ = ds.PodcastPerson().SaveForEpisode(adminCtx, "ep-p20", []model.PodcastPerson{
 				{Name: "Jane Host", Role: "host", Group: "cast"},
 			})
-			ds.MockedPodcastPerson = personRepo
 
 			r := newGetRequest("id=ep-p20")
 			r = r.WithContext(userCtx)
@@ -483,14 +489,14 @@ var _ = Describe("Podcasts", func() {
 
 	Describe("GetPodcasts — Tier 3 fields", func() {
 		BeforeEach(func() {
-			channelRepo.Data = map[string]*model.PodcastChannel{
+			seedChannels(map[string]*model.PodcastChannel{
 				"ch-t3": {
 					ID:          "ch-t3",
 					Title:       "Tier3 Podcast",
 					Status:      model.PodcastStatusCompleted,
 					UsesPodping: true,
 				},
-			}
+			})
 		})
 
 		It("includes usesPodping in channel response", func() {
@@ -502,12 +508,10 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes podroll items in channel response", func() {
-			podrollRepo := tests.CreateMockPodcastPodrollRepo()
-			_ = podrollRepo.SaveForChannel(context.Background(), "ch-t3", []model.PodcastPodrollItem{
+			_ = ds.PodcastPodroll().SaveForChannel(adminCtx, "ch-t3", []model.PodcastPodrollItem{
 				{FeedGUID: "guid-a", FeedURL: "https://a.example.com/feed.xml", Title: "Show A"},
 				{FeedGUID: "guid-b", FeedURL: "https://b.example.com/feed.xml"},
 			})
-			ds.MockedPodcastPodroll = podrollRepo
 
 			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
@@ -520,11 +524,9 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes podroll title and feedGuid", func() {
-			podrollRepo := tests.CreateMockPodcastPodrollRepo()
-			_ = podrollRepo.SaveForChannel(context.Background(), "ch-t3", []model.PodcastPodrollItem{
+			_ = ds.PodcastPodroll().SaveForChannel(adminCtx, "ch-t3", []model.PodcastPodrollItem{
 				{FeedGUID: "guid-a", FeedURL: "https://a.example.com/feed.xml", Title: "Show A"},
 			})
-			ds.MockedPodcastPodroll = podrollRepo
 
 			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
@@ -536,8 +538,7 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("includes liveItem in channel response", func() {
-			liveItemRepo := tests.CreateMockPodcastLiveItemRepo()
-			_ = liveItemRepo.Upsert(context.Background(), &model.PodcastLiveItem{
+			_ = ds.PodcastLiveItem().Upsert(adminCtx, &model.PodcastLiveItem{
 				ChannelID:       "ch-t3",
 				GUID:            "live-guid-001",
 				Title:           "Live Show",
@@ -547,7 +548,6 @@ var _ = Describe("Podcasts", func() {
 				ContentLinkURL:  "https://youtube.com/live",
 				ContentLinkText: "Watch Live",
 			})
-			ds.MockedPodcastLiveItem = liveItemRepo
 
 			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)
@@ -572,14 +572,12 @@ var _ = Describe("Podcasts", func() {
 		})
 
 		It("formats liveItem startTime and endTime as RFC3339", func() {
-			liveItemRepo := tests.CreateMockPodcastLiveItemRepo()
-			_ = liveItemRepo.Upsert(context.Background(), &model.PodcastLiveItem{
+			_ = ds.PodcastLiveItem().Upsert(adminCtx, &model.PodcastLiveItem{
 				ChannelID: "ch-t3",
 				Status:    "live",
 				StartTime: time.Date(2024, 4, 27, 8, 0, 0, 0, time.UTC),
 				EndTime:   time.Date(2024, 4, 27, 9, 0, 0, 0, time.UTC),
 			})
-			ds.MockedPodcastLiveItem = liveItemRepo
 
 			r := httptest.NewRequest("GET", "/rest/getPodcasts", nil)
 			r = r.WithContext(userCtx)

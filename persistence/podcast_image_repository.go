@@ -4,29 +4,22 @@ import (
 	"context"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type podcastImageRepository struct {
 	sqlRepository
 }
 
-func NewPodcastImageRepository(db dbx.Builder) model.PodcastImageRepository {
-	r := &podcastImageRepository{}
-	r.db = db
-	r.tableName = "podcast_image"
-	r.registerModel(&model.PodcastImage{}, nil)
-	return r
+func newPodcastImageRepository(db DBTX) model.PodcastImageRepository {
+	return &podcastImageRepository{newRepository[model.PodcastImage](db, "podcast_image", tableConfig{})}
 }
 
 func (r *podcastImageRepository) GetByChannel(ctx context.Context, channelID string) (model.PodcastImages, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"channel_id": channelID})
-	var result model.PodcastImages
-	err := r.queryAll(ctx, sel, &result)
-	return result, err
+	return r.queryAll[model.PodcastImages](ctx, sel)
 }
 
 func (r *podcastImageRepository) GetByChannels(ctx context.Context, channelIDs []string) (model.PodcastImages, error) {
@@ -34,16 +27,12 @@ func (r *podcastImageRepository) GetByChannels(ctx context.Context, channelIDs [
 		return nil, nil
 	}
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"channel_id": channelIDs})
-	var result model.PodcastImages
-	err := r.queryAll(ctx, sel, &result)
-	return result, err
+	return r.queryAll[model.PodcastImages](ctx, sel)
 }
 
 func (r *podcastImageRepository) GetByEpisode(ctx context.Context, episodeID string) (model.PodcastImages, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"episode_id": episodeID})
-	var result model.PodcastImages
-	err := r.queryAll(ctx, sel, &result)
-	return result, err
+	return r.queryAll[model.PodcastImages](ctx, sel)
 }
 
 func (r *podcastImageRepository) GetByEpisodes(ctx context.Context, episodeIDs []string) (model.PodcastImages, error) {
@@ -51,9 +40,7 @@ func (r *podcastImageRepository) GetByEpisodes(ctx context.Context, episodeIDs [
 		return nil, nil
 	}
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"episode_id": episodeIDs})
-	var result model.PodcastImages
-	err := r.queryAll(ctx, sel, &result)
-	return result, err
+	return r.queryAll[model.PodcastImages](ctx, sel)
 }
 
 func (r *podcastImageRepository) SaveForChannel(ctx context.Context, channelID string, images []model.PodcastImage) error {

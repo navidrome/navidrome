@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/go-chi/chi/v5"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
 	"github.com/navidrome/navidrome/utils/req"
@@ -34,8 +34,7 @@ func resolveLibraryScope(ctx context.Context, parentId string) (scopeIDs []int, 
 }
 
 // decodeFilterParam separates an absent param from an undecodable one: dropping the filter for a
-// stale id would silently widen the query to the whole library. It is the only place that opts
-// into treating "absent" as fine — every other caller of dto.DecodeID must 404 on ok=false.
+// stale id would silently widen the query to the whole library.
 func decodeFilterParam(raw string) (id string, ok bool) {
 	if raw == "" {
 		return "", true
@@ -67,9 +66,9 @@ func parentIDScope(ctx context.Context, r *http.Request) (scopeIDs []int, isLibr
 
 // libraryScopeFilter restricts a tag query to the given library scope. Empty scope means
 // unrestricted (see accessibleLibraryIDs), so it returns nil rather than an impossible IN ().
-func libraryScopeFilter(scope []int) squirrel.Sqlizer {
+func libraryScopeFilter(scope []int) sqlb.Sqlizer {
 	if len(scope) == 0 {
 		return nil
 	}
-	return squirrel.Eq{"library_tag.library_id": scope}
+	return sqlb.Eq{"library_tag.library_id": scope}
 }

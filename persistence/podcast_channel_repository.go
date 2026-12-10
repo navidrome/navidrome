@@ -5,22 +5,18 @@ import (
 	"errors"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type podcastChannelRepository struct {
 	sqlRepository
 }
 
-func NewPodcastChannelRepository(db dbx.Builder) model.PodcastChannelRepository {
-	r := &podcastChannelRepository{}
-	r.db = db
-	r.registerModel(&model.PodcastChannel{}, nil)
-	return r
+func newPodcastChannelRepository(db DBTX) model.PodcastChannelRepository {
+	return &podcastChannelRepository{newRepository[model.PodcastChannel](db, "podcast_channel", tableConfig{})}
 }
 
 func (r *podcastChannelRepository) isPermitted(ctx context.Context) bool {
@@ -29,8 +25,8 @@ func (r *podcastChannelRepository) isPermitted(ctx context.Context) bool {
 
 func (r *podcastChannelRepository) Get(ctx context.Context, chanID string) (*model.PodcastChannel, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"id": chanID})
-	res := model.PodcastChannel{}
-	if err := r.queryOne(ctx, sel, &res); err != nil {
+	res, err := r.queryOne[model.PodcastChannel](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -38,8 +34,8 @@ func (r *podcastChannelRepository) Get(ctx context.Context, chanID string) (*mod
 
 func (r *podcastChannelRepository) GetAll(ctx context.Context, withEpisodes bool) (model.PodcastChannels, error) {
 	sel := r.newSelect(ctx).Columns("*").OrderBy("title")
-	var channels model.PodcastChannels
-	if err := r.queryAll(ctx, sel, &channels); err != nil {
+	channels, err := r.queryAll[model.PodcastChannels](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	if withEpisodes && len(channels) > 0 {
@@ -47,7 +43,7 @@ func (r *podcastChannelRepository) GetAll(ctx context.Context, withEpisodes bool
 		for i, ch := range channels {
 			ids[i] = ch.ID
 		}
-		epRepo := NewPodcastEpisodeRepository(r.db)
+		epRepo := newPodcastEpisodeRepository(r.db)
 		allEps, err := epRepo.GetByChannels(ctx, ids)
 		if err != nil {
 			return nil, err
@@ -108,9 +104,7 @@ func (r *podcastChannelRepository) Read(ctx context.Context, chanID string) (*mo
 
 func (r *podcastChannelRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.PodcastChannel, error) {
 	sel := r.newSelect(ctx, r.parseRestOptions(ctx, options...)).Columns("*")
-	var channels model.PodcastChannels
-	err := r.queryAll(ctx, sel, &channels)
-	return channels, err
+	return r.queryAll[model.PodcastChannels](ctx, sel)
 }
 
 func (r *podcastChannelRepository) Save(ctx context.Context, ch *model.PodcastChannel) (string, error) {

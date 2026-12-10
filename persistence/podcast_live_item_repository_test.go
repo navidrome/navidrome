@@ -18,7 +18,7 @@ var _ = Describe("PodcastLiveItemRepository", func() {
 	BeforeEach(func() {
 		ctx = log.NewContext(context.TODO())
 		ctx = request.WithUser(ctx, adminUser)
-		repo = NewPodcastLiveItemRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).PodcastLiveItem()
 	})
 
 	Describe("Upsert and GetByChannel", func() {

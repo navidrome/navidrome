@@ -1,6 +1,8 @@
 package stream
 
-import "strings"
+import (
+	"strings"
+)
 
 // normalizeProbeCodec maps ffprobe codec_name values to the simplified internal
 // codec names used throughout Navidrome (matching inferCodecFromSuffix output).
@@ -21,9 +23,7 @@ func normalizeProbeCodec(codec string) string {
 // isLosslessFormat returns true if the format is a known lossless audio codec/format.
 // Detection is based on codec name only, not bit depth — some lossy codecs (e.g. ADPCM)
 // report non-zero bits_per_sample in ffprobe, so bit depth alone is not a reliable signal.
-//
-// Note: core/ffmpeg has a separate isLosslessOutputFormat that covers only formats
-// ffmpeg can produce as output (a smaller set).
+// It must include every format core/ffmpeg's encoders table marks as lossless.
 func isLosslessFormat(format string) bool {
 	switch strings.ToLower(format) {
 	case "flac", "alac", "wav", "aiff", "ape", "wv", "wavpack", "tta", "tak", "shn", "dsd", "pcm":
@@ -61,48 +61,14 @@ func targetSampleRate(srcSampleRate int, srcCodec string, capDSD bool) int {
 // targetBitDepth returns the bit depth for a transcoded stream: 0 for lossy
 // targets (they have no PCM bit depth), otherwise the source depth, with DSD
 // (1 bit in tags, 8 in ffprobe) adjusted to the 24-bit PCM that ffmpeg produces.
-func targetBitDepth(srcBitDepth int, srcCodec string, targetIsLossless bool) int {
-	if !targetIsLossless {
+func targetBitDepth(src *Details, targetIsLossless bool) int {
+	switch {
+	case !targetIsLossless:
 		return 0
-	}
-	if strings.EqualFold(srcCodec, "dsd") {
+	case strings.EqualFold(src.Codec, "dsd"):
 		return 24
+	case !src.IsLossless:
+		return 16 // the most widely supported depth
 	}
-	return srcBitDepth
-}
-
-// codecFixedOutputSampleRate returns the mandatory output sample rate for codecs
-// that always resample regardless of input (e.g., Opus always outputs 48000Hz).
-// Returns 0 if the codec has no fixed output rate.
-func codecFixedOutputSampleRate(codec string) int {
-	switch strings.ToLower(codec) {
-	case "opus":
-		return 48000
-	}
-	return 0
-}
-
-// codecMaxSampleRate returns the hard maximum output sample rate for a codec.
-// Returns 0 if the codec has no hard limit.
-func codecMaxSampleRate(codec string) int {
-	switch strings.ToLower(codec) {
-	case "mp3":
-		return 48000
-	case "aac":
-		return 96000
-	}
-	return 0
-}
-
-// codecMaxChannels returns the hard maximum number of audio channels a codec
-// supports. Returns 0 if the codec has no hard limit (or is unknown), in which
-// case the source/profile constraints applied upstream are authoritative.
-func codecMaxChannels(codec string) int {
-	switch strings.ToLower(codec) {
-	case "mp3":
-		return 2
-	case "opus":
-		return 8
-	}
-	return 0
+	return src.BitDepth
 }

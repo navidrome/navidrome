@@ -16,7 +16,7 @@ const useStyles = makeStyles(
       color: theme.palette.error.main,
       '&:hover': {
         backgroundColor: alpha(theme.palette.error.main, 0.12),
-        // Reset on mouse devices
+        // Reset on touch devices
         '@media (hover: none)': {
           backgroundColor: 'transparent',
         },

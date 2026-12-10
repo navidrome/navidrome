@@ -4,27 +4,23 @@ import (
 	"context"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type podcastEpisodeRepository struct {
 	sqlRepository
 }
 
-func NewPodcastEpisodeRepository(db dbx.Builder) model.PodcastEpisodeRepository {
-	r := &podcastEpisodeRepository{}
-	r.db = db
-	r.registerModel(&model.PodcastEpisode{}, nil)
-	return r
+func newPodcastEpisodeRepository(db DBTX) model.PodcastEpisodeRepository {
+	return &podcastEpisodeRepository{newRepository[model.PodcastEpisode](db, "podcast_episode", tableConfig{})}
 }
 
 func (r *podcastEpisodeRepository) Get(ctx context.Context, epID string) (*model.PodcastEpisode, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"id": epID})
-	res := model.PodcastEpisode{}
-	if err := r.queryOne(ctx, sel, &res); err != nil {
+	res, err := r.queryOne[model.PodcastEpisode](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -32,16 +28,12 @@ func (r *podcastEpisodeRepository) Get(ctx context.Context, epID string) (*model
 
 func (r *podcastEpisodeRepository) GetNewest(ctx context.Context, count int) (model.PodcastEpisodes, error) {
 	sel := r.newSelect(ctx).Columns("*").OrderBy("publish_date DESC").Limit(uint64(count))
-	var eps model.PodcastEpisodes
-	err := r.queryAll(ctx, sel, &eps)
-	return eps, err
+	return r.queryAll[model.PodcastEpisodes](ctx, sel)
 }
 
 func (r *podcastEpisodeRepository) GetByChannel(ctx context.Context, channelID string) (model.PodcastEpisodes, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"channel_id": channelID}).OrderBy("publish_date DESC")
-	var eps model.PodcastEpisodes
-	err := r.queryAll(ctx, sel, &eps)
-	return eps, err
+	return r.queryAll[model.PodcastEpisodes](ctx, sel)
 }
 
 func (r *podcastEpisodeRepository) GetByChannels(ctx context.Context, channelIDs []string) (model.PodcastEpisodes, error) {
@@ -49,15 +41,13 @@ func (r *podcastEpisodeRepository) GetByChannels(ctx context.Context, channelIDs
 		return nil, nil
 	}
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"channel_id": channelIDs}).OrderBy("channel_id, publish_date DESC")
-	var eps model.PodcastEpisodes
-	err := r.queryAll(ctx, sel, &eps)
-	return eps, err
+	return r.queryAll[model.PodcastEpisodes](ctx, sel)
 }
 
 func (r *podcastEpisodeRepository) GetByGUID(ctx context.Context, channelID, guid string) (*model.PodcastEpisode, error) {
 	sel := r.newSelect(ctx).Columns("*").Where(Eq{"channel_id": channelID, "guid": guid})
-	res := model.PodcastEpisode{}
-	if err := r.queryOne(ctx, sel, &res); err != nil {
+	res, err := r.queryOne[model.PodcastEpisode](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil

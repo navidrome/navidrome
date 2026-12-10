@@ -24,7 +24,7 @@ type OnCloseRequest struct {
 	// ConnectionID is the unique identifier for the WebSocket connection that was closed.
 	ConnectionID string `json:"connectionId"`
 	// Code is the WebSocket close status code (e.g., 1000 for normal closure,
-	// 1001 for going away, 1006 for abnormal closure).
+	// 1001 for going away, 1005 when no status was received).
 	Code int32 `json:"code"`
 	// Reason is the human-readable reason for the connection closure, if provided.
 	Reason string `json:"reason"`

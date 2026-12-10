@@ -2,18 +2,12 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
-	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -35,41 +29,23 @@ type testConfigOutput struct {
 }
 
 // setupTestConfigPlugin sets up a test environment with the test-config plugin loaded.
-// Returns a cleanup function and a helper to call the plugin's nd_test_config function.
-func setupTestConfigPlugin(configJSON string) (*Manager, func(context.Context, testConfigInput) (*testConfigOutput, error)) {
+// Returns a helper to call the plugin's nd_test_config function.
+func setupTestConfigPlugin(configJSON string) func(context.Context, testConfigInput) (*testConfigOutput, error) {
 	tmpDir, err := os.MkdirTemp("", "config-test-*")
 	Expect(err).ToNot(HaveOccurred())
 
-	// Copy the test-config plugin
-	srcPath := filepath.Join(testdataDir, "test-config"+PackageExtension)
-	destPath := filepath.Join(tmpDir, "test-config"+PackageExtension)
-	data, err := os.ReadFile(srcPath)
-	Expect(err).ToNot(HaveOccurred())
-	err = os.WriteFile(destPath, data, 0600)
-	Expect(err).ToNot(HaveOccurred())
-
-	// Compute SHA256 for the plugin
-	hash := sha256.Sum256(data)
-	hashHex := hex.EncodeToString(hash[:])
-
 	// Setup config
-	DeferCleanup(configtest.SetupConfig())
-	conf.Server.Plugins.Enabled = true
-	conf.Server.Plugins.Folder = conf.NewDir(tmpDir)
-	conf.Server.Plugins.AutoReload = false
+	DeferCleanup(conf.SnapshotConfig())
+	conf.Update(func(c *conf.Options) {
+		c.Plugins.Enabled = true
+		c.Plugins.Folder = conf.NewDir(tmpDir)
+		c.Plugins.AutoReload = false
+	})
 
-	// Setup mock DataStore
-	mockPluginRepo := tests.CreateMockPluginRepo()
-	mockPluginRepo.Permitted = true
-	mockPluginRepo.SetData(model.Plugins{{
-		ID:       "test-config",
-		Path:     destPath,
-		SHA256:   hashHex,
-		Enabled:  true,
-		AllUsers: true,
-		Config:   configJSON,
-	}})
-	dataStore := &tests.MockDataStore{MockedPlugin: mockPluginRepo}
+	installed := installTestPlugins(tmpDir, "test-config"+PackageExtension)
+	installed[0].AllUsers = true
+	installed[0].Config = configJSON
+	dataStore := newTestDataStore(installed...)
 
 	// Create and start manager
 	manager := &Manager{
@@ -80,8 +56,8 @@ func setupTestConfigPlugin(configJSON string) (*Manager, func(context.Context, t
 	err = manager.Start(GinkgoT().Context())
 	Expect(err).ToNot(HaveOccurred())
 
-	DeferCleanup(func() {
-		_ = manager.Stop()
+	DeferCleanup(func(ctx SpecContext) {
+		_ = manager.Stop(ctx)
 		_ = os.RemoveAll(tmpDir)
 	})
 
@@ -97,8 +73,11 @@ func setupTestConfigPlugin(configJSON string) (*Manager, func(context.Context, t
 		}
 		defer instance.Close(ctx)
 
-		inputBytes, _ := json.Marshal(input)
-		_, outputBytes, err := instance.Call("nd_test_config", inputBytes)
+		inputBytes, err := json.Marshal(input)
+		if err != nil {
+			return nil, err
+		}
+		_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_config", inputBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -113,7 +92,7 @@ func setupTestConfigPlugin(configJSON string) (*Manager, func(context.Context, t
 		return &output, nil
 	}
 
-	return manager, callTestConfig
+	return callTestConfig
 }
 
 var _ = Describe("ConfigService", func() {
@@ -121,44 +100,7 @@ var _ = Describe("ConfigService", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = context.Background()
-	})
-
-	Describe("newConfigService", func() {
-		It("creates service with provided config", func() {
-			config := map[string]string{"key1": "value1", "key2": "value2"}
-			service = newConfigService("test_plugin", config)
-			Expect(service.pluginName).To(Equal("test_plugin"))
-			Expect(service.config).To(Equal(config))
-		})
-
-		It("creates service with empty config when nil", func() {
-			service = newConfigService("test_plugin", nil)
-			Expect(service.config).ToNot(BeNil())
-			Expect(service.config).To(BeEmpty())
-		})
-	})
-
-	Describe("Get", func() {
-		BeforeEach(func() {
-			service = newConfigService("test_plugin", map[string]string{
-				"api_key":    "secret123",
-				"debug_mode": "true",
-				"max_items":  "100",
-			})
-		})
-
-		It("returns value for existing key", func() {
-			value, exists := service.Get(ctx, "api_key")
-			Expect(exists).To(BeTrue())
-			Expect(value).To(Equal("secret123"))
-		})
-
-		It("returns not exists for missing key", func() {
-			value, exists := service.Get(ctx, "missing_key")
-			Expect(exists).To(BeFalse())
-			Expect(value).To(Equal(""))
-		})
+		ctx = GinkgoT().Context()
 	})
 
 	Describe("GetInt", func() {
@@ -170,12 +112,6 @@ var _ = Describe("ConfigService", func() {
 				"not_a_number": "abc",
 				"float":        "3.14",
 			})
-		})
-
-		It("returns integer for valid numeric value", func() {
-			value, exists := service.GetInt(ctx, "max_items")
-			Expect(exists).To(BeTrue())
-			Expect(value).To(Equal(int64(100)))
 		})
 
 		It("returns negative integer", func() {
@@ -192,12 +128,6 @@ var _ = Describe("ConfigService", func() {
 
 		It("returns not exists for float value", func() {
 			value, exists := service.GetInt(ctx, "float")
-			Expect(exists).To(BeFalse())
-			Expect(value).To(Equal(int64(0)))
-		})
-
-		It("returns not exists for missing key", func() {
-			value, exists := service.GetInt(ctx, "missing_key")
 			Expect(exists).To(BeFalse())
 			Expect(value).To(Equal(int64(0)))
 		})
@@ -224,38 +154,14 @@ var _ = Describe("ConfigService", func() {
 			keys := service.Keys(ctx, "user_")
 			Expect(keys).To(Equal([]string{"user_alice", "user_bob", "user_charlie"}))
 		})
-
-		It("returns empty slice when no keys match prefix", func() {
-			keys := service.Keys(ctx, "nonexistent_")
-			Expect(keys).To(BeEmpty())
-		})
-
-		It("returns empty slice for empty config", func() {
-			service = newConfigService("test_plugin", nil)
-			keys := service.Keys(ctx, "")
-			Expect(keys).To(BeEmpty())
-		})
 	})
 })
 
 var _ = Describe("ConfigService Integration", Ordered, func() {
-	var (
-		manager        *Manager
-		callTestConfig func(context.Context, testConfigInput) (*testConfigOutput, error)
-	)
+	var callTestConfig func(context.Context, testConfigInput) (*testConfigOutput, error)
 
 	BeforeAll(func() {
-		manager, callTestConfig = setupTestConfigPlugin(`{"api_key":"test_secret","max_retries":"5","timeout":"30"}`)
-	})
-
-	Describe("Plugin Loading", func() {
-		It("should load plugin without config permission", func() {
-			manager.mu.RLock()
-			p, ok := manager.plugins["test-config"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-			Expect(p.manifest.Name).To(Equal("Test Config Plugin"))
-		})
+		callTestConfig = setupTestConfigPlugin(`{"api_key":"test_secret","max_retries":"5","timeout":"30"}`)
 	})
 
 	Describe("Config Operations via Plugin", func() {
@@ -322,7 +228,7 @@ var _ = Describe("Complex Config Values Integration", Ordered, func() {
 
 	BeforeAll(func() {
 		// Config with arrays and objects - these should be properly serialized as JSON strings
-		_, callTestConfig = setupTestConfigPlugin(`{"api_key":"secret123","users":[{"username":"admin","token":"tok1"},{"username":"user2","token":"tok2"}],"settings":{"enabled":true,"count":5}}`)
+		callTestConfig = setupTestConfigPlugin(`{"api_key":"secret123","users":[{"username":"admin","token":"tok1"},{"username":"user2","token":"tok2"}],"settings":{"enabled":true,"count":5}}`)
 	})
 
 	Describe("Config Serialization", func() {

@@ -18,7 +18,7 @@ var _ = Describe("PodcastEpisodeRepository", func() {
 	BeforeEach(func() {
 		ctx = log.NewContext(context.TODO())
 		ctx = request.WithUser(ctx, adminUser)
-		repo = NewPodcastEpisodeRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).PodcastEpisode()
 	})
 
 	Describe("Get", func() {

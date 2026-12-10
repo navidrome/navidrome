@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockNotify = vi.fn()
 const mockRefresh = vi.fn()
+const mockRescanPlugins = vi.fn()
 
 // Mock react-admin hooks
 vi.mock('react-admin', async () => {
@@ -78,10 +79,8 @@ vi.mock('./ToggleEnabledSwitch', () => ({
   default: () => <span data-testid="toggle-switch" />,
 }))
 
-// Mock httpClient
-const mockHttpClient = vi.fn()
 vi.mock('../dataProvider', () => ({
-  httpClient: (...args) => mockHttpClient(...args),
+  useDirectDataProvider: () => ({ rescanPlugins: mockRescanPlugins }),
 }))
 
 import PluginList from './PluginList'
@@ -89,59 +88,26 @@ import PluginList from './PluginList'
 describe('PluginList', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mockHttpClient.mockResolvedValue({})
+    mockRescanPlugins.mockResolvedValue({ data: {} })
   })
 
-  it('renders the list component', () => {
-    render(<PluginList />)
-    expect(screen.getByTestId('list')).toBeInTheDocument()
-  })
-
-  it('renders the datagrid on desktop', () => {
-    render(<PluginList />)
-    expect(screen.getByTestId('datagrid')).toBeInTheDocument()
-  })
-
-  it('renders the rescan button in the toolbar', () => {
+  it('rescans from the toolbar and refreshes the list', async () => {
     render(<PluginList />)
     const toolbar = screen.getByTestId('top-toolbar')
-    expect(within(toolbar).getByTestId('rescan-button')).toBeInTheDocument()
-  })
-
-  it('calls rescan endpoint when rescan button is clicked', async () => {
-    render(<PluginList />)
-    const toolbar = screen.getByTestId('top-toolbar')
-    const rescanButton = within(toolbar).getByTestId('rescan-button')
-
-    fireEvent.click(rescanButton)
-
-    await waitFor(() => {
-      expect(mockHttpClient).toHaveBeenCalledWith('/api/plugin/rescan', {
-        method: 'POST',
-      })
-    })
-  })
-
-  it('calls refresh after successful rescan', async () => {
-    render(<PluginList />)
-    const toolbar = screen.getByTestId('top-toolbar')
-    const rescanButton = within(toolbar).getByTestId('rescan-button')
-
-    fireEvent.click(rescanButton)
+    fireEvent.click(within(toolbar).getByTestId('rescan-button'))
 
     await waitFor(() => {
       expect(mockRefresh).toHaveBeenCalled()
     })
+    expect(mockRescanPlugins).toHaveBeenCalledTimes(1)
   })
 
   it('shows error notification on rescan failure', async () => {
-    mockHttpClient.mockRejectedValue(new Error('Network error'))
+    mockRescanPlugins.mockRejectedValue(new Error('Network error'))
 
     render(<PluginList />)
     const toolbar = screen.getByTestId('top-toolbar')
-    const rescanButton = within(toolbar).getByTestId('rescan-button')
-
-    fireEvent.click(rescanButton)
+    fireEvent.click(within(toolbar).getByTestId('rescan-button'))
 
     await waitFor(() => {
       expect(mockNotify).toHaveBeenCalledWith('Network error', {
@@ -150,24 +116,13 @@ describe('PluginList', () => {
     })
   })
 
-  it('renders a rescan button in the empty state', () => {
-    render(<PluginList />)
-    const emptyState = screen.getByTestId('empty-state')
-    expect(emptyState).toBeInTheDocument()
-    expect(within(emptyState).getByTestId('rescan-button')).toBeInTheDocument()
-  })
-
   it('empty state rescan button triggers rescan', async () => {
     render(<PluginList />)
     const emptyState = screen.getByTestId('empty-state')
-    const rescanButton = within(emptyState).getByTestId('rescan-button')
-
-    fireEvent.click(rescanButton)
+    fireEvent.click(within(emptyState).getByTestId('rescan-button'))
 
     await waitFor(() => {
-      expect(mockHttpClient).toHaveBeenCalledWith('/api/plugin/rescan', {
-        method: 'POST',
-      })
+      expect(mockRescanPlugins).toHaveBeenCalledTimes(1)
     })
   })
 })

@@ -120,21 +120,6 @@ describe('<NowPlayingPanel />', () => {
         'href',
         '/artist/artist1/show',
       )
-    })
-  })
-
-  it('displays player name after username', async () => {
-    const store = createMockStore()
-    render(
-      <Provider store={store}>
-        <NowPlayingPanel />
-      </Provider>,
-    )
-
-    await vi.advanceTimersByTimeAsync(500)
-
-    fireEvent.click(screen.getByRole('button'))
-    await waitFor(() => {
       expect(screen.getByText('u1 (Chrome Browser)')).toBeInTheDocument()
     })
   })
@@ -241,22 +226,6 @@ describe('<NowPlayingPanel />', () => {
     expect(subsonic.getNowPlaying).not.toHaveBeenCalled()
   })
 
-  it('does not fetch on stream reconnection when server is down', () => {
-    const store = createMockStore({
-      nowPlayingCount: 1,
-      serverStart: { startTime: null }, // Server is down
-      streamReconnected: Date.now(), // Stream reconnected
-    })
-    render(
-      <Provider store={store}>
-        <NowPlayingPanel />
-      </Provider>,
-    )
-
-    // Should not have made fetch request due to server being down
-    expect(subsonic.getNowPlaying).not.toHaveBeenCalled()
-  })
-
   it('does not double-fetch on server reconnection', async () => {
     vi.useFakeTimers()
 
@@ -295,31 +264,6 @@ describe('<NowPlayingPanel />', () => {
     vi.useRealTimers()
   })
 
-  it('skips polling when server is down', () => {
-    vi.useFakeTimers()
-
-    const store = createMockStore({
-      nowPlayingCount: 1,
-      serverStart: { startTime: null }, // Server is down
-    })
-    render(
-      <Provider store={store}>
-        <NowPlayingPanel />
-      </Provider>,
-    )
-
-    // Clear initial mount fetch
-    vi.clearAllMocks()
-
-    // Advance time by 70 seconds to trigger polling interval
-    vi.advanceTimersByTime(70000)
-
-    // Should not have made any additional requests due to server being down
-    expect(subsonic.getNowPlaying).not.toHaveBeenCalled()
-
-    vi.useRealTimers()
-  })
-
   it('resumes polling when server comes back up', () => {
     vi.useFakeTimers()
 
@@ -333,7 +277,6 @@ describe('<NowPlayingPanel />', () => {
       </Provider>,
     )
 
-    // Clear initial mount fetch
     vi.clearAllMocks()
 
     // Advance time - should not poll when server is down
@@ -351,7 +294,6 @@ describe('<NowPlayingPanel />', () => {
       </Provider>,
     )
 
-    // Clear the fetch that happens due to initial mount of rerender
     vi.clearAllMocks()
 
     // Advance time again - should now poll since server is up

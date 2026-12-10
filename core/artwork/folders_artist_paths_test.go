@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/tests"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -38,24 +38,28 @@ var _ = Describe("commonDir", func() {
 var _ = Describe("loadArtistFolder", func() {
 	var (
 		ctx       context.Context
-		ds        *tests.MockDataStore
-		repo      *fakeFolderRepo
-		albums    model.Albums
+		ds        model.DataStore
 		updatedAt time.Time
 	)
 
 	BeforeEach(func() {
-		ctx = context.Background()
+		ctx = GinkgoT().Context()
 		updatedAt = time.Now().Truncate(time.Second).Add(5 * time.Minute)
-		repo = &fakeFolderRepo{result: []model.Folder{{ImagesUpdatedAt: updatedAt}}}
-		libRepo := &tests.MockLibraryRepo{}
-		libRepo.SetData(model.Libraries{{ID: 1, Path: filepath.FromSlash("/music")}})
-		ds = &tests.MockDataStore{MockedFolder: repo, MockedLibrary: libRepo}
-		albums = model.Albums{{LibraryID: 1, ID: "album1", Name: "Album 1"}}
+		ds = newTestDS(ctx)
+		persistencetest.SetLibraries(ctx, ds, filepath.FromSlash("/music"))
+		lib, err := ds.Library().Get(ctx, model.DefaultLibraryID)
+		Expect(err).ToNot(HaveOccurred())
+		artistFolder := model.NewFolder(*lib, "artist")
+		artistFolder.ImagesUpdatedAt = updatedAt
+		Expect(ds.Folder().Put(ctx, artistFolder)).To(Succeed())
 	})
 
-	It("returns empty when the artist has no albums", func() {
-		folder, upd, err := loadArtistFolder(ctx, ds, model.Albums{}, []string{"/dummy/path"})
+	It("returns empty when there are no album paths, not the library root", func() {
+		lib, err := ds.Library().Get(ctx, model.DefaultLibraryID)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(ds.Folder().Put(ctx, model.NewFolder(*lib, "."))).To(Succeed())
+
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID, nil)
 
 		Expect(err).ToNot(HaveOccurred())
 		Expect(folder).To(BeEmpty())
@@ -63,40 +67,42 @@ var _ = Describe("loadArtistFolder", func() {
 	})
 
 	It("climbs above the album folder when the artist has a single album root", func() {
-		folder, upd, err := loadArtistFolder(ctx, ds, albums,
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID,
 			[]string{filepath.FromSlash("/music/artist/album1")})
 
 		Expect(err).ToNot(HaveOccurred())
 		Expect(folder).To(Equal(filepath.FromSlash("/music/artist")))
-		Expect(upd).To(Equal(updatedAt))
+		Expect(upd).To(BeTemporally("==", updatedAt))
 	})
 
 	It("climbs above the shared folder when two albums live in the same one", func() {
-		folder, upd, err := loadArtistFolder(ctx, ds, albums, []string{
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID, []string{
 			filepath.FromSlash("/music/artist/split"),
 			filepath.FromSlash("/music/artist/split"),
 		})
 
 		Expect(err).ToNot(HaveOccurred())
 		Expect(folder).To(Equal(filepath.FromSlash("/music/artist")))
-		Expect(upd).To(Equal(updatedAt))
+		Expect(upd).To(BeTemporally("==", updatedAt))
 	})
 
 	It("stops at the folder where distinct album roots already meet", func() {
-		folder, upd, err := loadArtistFolder(ctx, ds, albums, []string{
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID, []string{
 			filepath.FromSlash("/music/artist/album1"),
 			filepath.FromSlash("/music/artist/album2"),
 		})
 
 		Expect(err).ToNot(HaveOccurred())
 		Expect(folder).To(Equal(filepath.FromSlash("/music/artist")))
-		Expect(upd).To(Equal(updatedAt))
+		Expect(upd).To(BeTemporally("==", updatedAt))
 	})
 
 	It("returns the error when the folder lookup fails", func() {
-		repo.err = errors.New("fake error")
+		ds = persistencetest.Stub(ds, persistencetest.Repos{Folder: func(r model.FolderRepository) model.FolderRepository {
+			return &failingFolderRepo{FolderRepository: r, err: errors.New("fake error")}
+		}})
 
-		folder, upd, err := loadArtistFolder(ctx, ds, albums, []string{
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID, []string{
 			filepath.FromSlash("/music/artist/album1"),
 			filepath.FromSlash("/music/artist/album2"),
 		})
@@ -106,3 +112,12 @@ var _ = Describe("loadArtistFolder", func() {
 		Expect(upd).To(BeZero())
 	})
 })
+
+type failingFolderRepo struct {
+	model.FolderRepository
+	err error
+}
+
+func (f *failingFolderRepo) GetAll(context.Context, ...model.QueryOptions) ([]model.Folder, error) {
+	return nil, f.err
+}

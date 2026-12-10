@@ -17,7 +17,7 @@ var _ = Describe("PodcastImageRepository", func() {
 	BeforeEach(func() {
 		ctx = log.NewContext(context.TODO())
 		ctx = request.WithUser(ctx, adminUser)
-		repo = NewPodcastImageRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).PodcastImage()
 	})
 
 	Describe("SaveForChannel and GetByChannel", func() {

@@ -147,7 +147,7 @@ export const SelectLibraryInput = ({
       )
       setSelectedLibraryIds(libraryIds)
     } else if (value.length === 0) {
-      // Handle case where value is explicitly set to empty array (for existing users)
+      // Not an array here, so this only matches an empty string
       setSelectedLibraryIds([])
     }
   }, [value, isNewUser, hasInitialized])

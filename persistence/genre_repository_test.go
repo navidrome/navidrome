@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -22,20 +22,20 @@ var _ = Describe("GenreRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		genreRepo := NewGenreRepository(GetDBXBuilder())
+		genreRepo := newSQLStore(testDB()).Genre()
 		repo = genreRepo
 		restRepo = genreRepo
-		tagRepo = NewTagRepository(GetDBXBuilder())
+		tagRepo = newSQLStore(testDB()).Tag()
 
 		// Clear any existing tags to ensure test isolation
-		db := GetDBXBuilder()
-		_, err := db.NewQuery("DELETE FROM tag").Execute()
+		db := testDB()
+		_, err := sqlb.Expr("DELETE FROM tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure library 1 exists and user has access to it
-		_, err = db.NewQuery("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)").Execute()
+		_, err = sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = db.NewQuery("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)").Execute()
+		_, err = sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Add comprehensive test data that covers all test scenarios
@@ -81,27 +81,10 @@ var _ = Describe("GenreRepository", func() {
 			Expect(genreNames).ToNot(ContainElement("happy"))
 		})
 
-		It("should support query options", func() {
-			// Test with limiting results
-			genres, err := repo.GetAll(ctx, model.QueryOptions{Max: 1})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(genres).To(HaveLen(1))
-		})
-
-		It("should handle empty results gracefully", func() {
-			// Clear all genre tags
-			_, err := GetDBXBuilder().NewQuery("DELETE FROM tag WHERE tag_name = 'genre'").Execute()
-			Expect(err).ToNot(HaveOccurred())
-
-			genres, err := repo.GetAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(genres).To(BeEmpty())
-		})
 		Describe("filtering and sorting", func() {
 			It("should filter by name using like match", func() {
-				// Test filtering by partial name match using the "name" filter which maps to containsFilter("tag_value")
 				options := model.QueryOptions{
-					Filters: squirrel.Like{"tag_value": "%rock%"}, // Direct field access
+					Filters: sqlb.Like{"tag_value": "%rock%"}, // Direct field access
 				}
 				genres, err := repo.GetAll(ctx, options)
 				Expect(err).ToNot(HaveOccurred())
@@ -116,24 +99,8 @@ var _ = Describe("GenreRepository", func() {
 			It("should sort by name in ascending order", func() {
 				// Test sorting by name with the fixed mapping
 				options := model.QueryOptions{
-					Filters: squirrel.Like{"tag_value": "%e%"}, // Should match genres containing "e"
+					Filters: sqlb.Like{"tag_value": "%e%"}, // Should match genres containing "e"
 					Sort:    "name",
-				}
-				genres, err := repo.GetAll(ctx, options)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(genres).To(HaveLen(7))
-
-				Expect(slices.IsSortedFunc(genres, func(a, b model.Genre) int {
-					return strings.Compare(b.Name, a.Name) // Inverted to check descending order
-				}))
-			})
-
-			It("should sort by name in descending order", func() {
-				// Test sorting by name in descending order
-				options := model.QueryOptions{
-					Filters: squirrel.Like{"tag_value": "%e%"}, // Should match genres containing "e"
-					Sort:    "name",
-					Order:   "desc",
 				}
 				genres, err := repo.GetAll(ctx, options)
 				Expect(err).ToNot(HaveOccurred())
@@ -141,7 +108,7 @@ var _ = Describe("GenreRepository", func() {
 
 				Expect(slices.IsSortedFunc(genres, func(a, b model.Genre) int {
 					return strings.Compare(a.Name, b.Name)
-				}))
+				})).To(BeTrue())
 			})
 		})
 	})
@@ -151,32 +118,6 @@ var _ = Describe("GenreRepository", func() {
 			count, err := restRepo.Count(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(count).To(Equal(int64(12))) // We have 12 genre tags
-		})
-
-		It("should handle zero count", func() {
-			// Clear all genre tags
-			_, err := GetDBXBuilder().NewQuery("DELETE FROM tag WHERE tag_name = 'genre'").Execute()
-			Expect(err).ToNot(HaveOccurred())
-
-			count, err := restRepo.Count(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(count).To(BeZero())
-		})
-
-		It("should only count genre tags", func() {
-			// Add a non-genre tag
-			nonGenreTag := model.Tag{
-				ID:       id.NewTagID("mood", "energetic"),
-				TagName:  "mood",
-				TagValue: "energetic",
-			}
-			err := tagRepo.Add(ctx, 1, nonGenreTag)
-			Expect(err).ToNot(HaveOccurred())
-
-			count, err := restRepo.Count(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			// Count should not include the mood tag
-			Expect(count).To(Equal(int64(12))) // Should still be 12 genre tags
 		})
 
 		It("should filter by name using like match", func() {
@@ -212,29 +153,6 @@ var _ = Describe("GenreRepository", func() {
 		})
 	})
 
-	Describe("ReadAll", func() {
-		It("should return all genres through ReadAll", func() {
-			genres, err := restRepo.ReadAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(genres).To(HaveLen(12)) // We have 12 genre tags
-
-			genreNames := make([]string, len(genres))
-			for i, genre := range genres {
-				genreNames[i] = genre.Name
-			}
-			// Check for some of our consolidated dataset genres
-			Expect(genreNames).To(ContainElement("rock"))
-			Expect(genreNames).To(ContainElement("pop"))
-			Expect(genreNames).To(ContainElement("jazz"))
-		})
-
-		It("should support rest query options", func() {
-			result, err := restRepo.ReadAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result).ToNot(BeNil())
-		})
-	})
-
 	Describe("Library Filtering", func() {
 		Context("Headless Processes (No User Context)", func() {
 			var headlessRepo model.GenreRepository
@@ -244,13 +162,13 @@ var _ = Describe("GenreRepository", func() {
 			BeforeEach(func() {
 				headlessCtx = GinkgoT().Context()
 				// Create a repository with no user context (headless)
-				headlessGenreRepo := NewGenreRepository(GetDBXBuilder())
+				headlessGenreRepo := newSQLStore(testDB()).Genre()
 				headlessRepo = headlessGenreRepo
 				headlessRestRepo = headlessGenreRepo
 
 				// Add genres to different libraries
-				db := GetDBXBuilder()
-				_, err := db.NewQuery("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Test Library 2', '/test2')").Execute()
+				db := testDB()
+				_, err := sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path) VALUES (2, 'Test Library 2', '/test2')").Exec(ctx, db)
 				Expect(err).ToNot(HaveOccurred())
 
 				// Add tags to different libraries

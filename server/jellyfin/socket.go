@@ -8,17 +8,21 @@ import (
 	"github.com/navidrome/navidrome/log"
 )
 
-// socketKeepAliveInterval (seconds) is sent in the initial ForceKeepAlive telling the client how
-// often to send KeepAlive, and bounds the local read deadline.
+// socketKeepAliveInterval (seconds) is sent in the initial ForceKeepAlive, for the client to time its
+// KeepAlive messages.
 const socketKeepAliveInterval = 60
 
 // socketReadTimeout is generous relative to socketKeepAliveInterval so a single delayed
 // KeepAlive doesn't drop the connection.
 const socketReadTimeout = 90 * time.Second
 
+// socketMaxMessageSize bounds what ReadJSON buffers per message. Clients only send KeepAlive and
+// *Start/*Stop subscription messages, all well under 1 KiB.
+const socketMaxMessageSize = 64 * 1024
+
 var socketUpgrader = websocket.Upgrader{
-	// Jellyfin clients aren't browsers, so there's no cross-origin risk; the connection is
-	// already authenticated via api_key.
+	// Any origin is safe: the request is authenticated by a token it carries explicitly, never by a
+	// cookie that another site could make the browser send.
 	CheckOrigin: func(*http.Request) bool { return true },
 }
 
@@ -32,6 +36,7 @@ func (api *Router) handleSocket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.Close()
+	conn.SetReadLimit(socketMaxMessageSize)
 
 	if err := conn.WriteJSON(map[string]any{"MessageType": "ForceKeepAlive", "Data": socketKeepAliveInterval}); err != nil {
 		log.Warn(r.Context(), "Jellyfin API: WebSocket failed to send ForceKeepAlive", err)

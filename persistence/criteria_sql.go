@@ -10,9 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/utils/gg"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -30,8 +34,9 @@ func (j smartPlaylistJoinType) has(other smartPlaylistJoinType) bool {
 }
 
 type smartPlaylistField struct {
-	expr            string
-	order           string
+	expr            sqlb.SQL
+	order           sqlb.SQL
+	sortKey         string // a mediaFileSorts key, so the field sorts like the track list
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
@@ -57,8 +62,10 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 }
 
 var smartPlaylistFields = map[string]smartPlaylistField{
-	"title":                {expr: "media_file.title"},
-	"album":                {expr: "media_file.album"},
+	"title":                {expr: "media_file.title", sortKey: "title"},
+	"album":                {expr: "media_file.album", sortKey: "album"},
+	"artist":               {sortKey: "artist"},
+	"albumartist":          {sortKey: "album_artist"},
 	"hascoverart":          {expr: "media_file.has_cover_art"},
 	"tracknumber":          {expr: "media_file.track_number"},
 	"discnumber":           {expr: "media_file.disc_number"},
@@ -72,7 +79,7 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"compilation":          {expr: "media_file.compilation"},
 	"missing":              {expr: "media_file.missing"},
 	"explicitstatus":       {expr: "media_file.explicit_status"},
-	"dateadded":            {expr: "media_file.created_at"},
+	"dateadded":            {expr: "media_file.created_at", sortKey: "recently_added"},
 	"datemodified":         {expr: "media_file.updated_at"},
 	"discsubtitle":         {expr: "media_file.disc_subtitle"},
 	"comment":              {expr: "media_file.comment"},
@@ -130,17 +137,31 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"random":               {order: "random()"},
 }
 
-func (c smartPlaylistCriteria) where() (squirrel.Sqlizer, error) {
-	if c.Criteria.Expression == nil {
-		return squirrel.Expr("1 = 1"), nil
+// normalizedAlbumPlayCount matches the count the album list reports. The CAST keeps INTEGER
+// affinity, so a quoted threshold ("gt": {"albumPlayCount": "0"}) compares as a number, not TEXT.
+var normalizedAlbumPlayCount sqlb.SQL = "cast(" + normalizedAlbumPlayCountExpr("album_annotation.play_count", "album") + " as integer)"
+
+// smartPlaylistFieldFor resolves the fields whose SQL value depends on server configuration.
+func smartPlaylistFieldFor(name string) (smartPlaylistField, bool) {
+	field, ok := smartPlaylistFields[name]
+	if ok && name == "albumplaycount" && conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized {
+		field.expr = normalizedAlbumPlayCount
+		field.joinType |= smartPlaylistJoinAlbum
 	}
-	return c.exprSQL(c.Criteria.Expression)
+	return field, ok
 }
 
-func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (squirrel.Sqlizer, error) {
+func (c smartPlaylistCriteria) where() (sqlb.Sqlizer, error) {
+	if c.Expression == nil {
+		return sqlb.Expr("1 = 1"), nil
+	}
+	return c.exprSQL(c.Expression)
+}
+
+func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, error) {
 	switch e := expr.(type) {
 	case criteria.All:
-		and := squirrel.And{}
+		and := sqlb.And{}
 		for _, child := range e {
 			cond, err := c.exprSQL(child)
 			if err != nil {
@@ -150,7 +171,7 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (squirrel.Sqliz
 		}
 		return mergeNegatedJsonConds(and), nil
 	case criteria.Any:
-		or := squirrel.Or{}
+		or := sqlb.Or{}
 		for _, child := range e {
 			cond, err := c.exprSQL(child)
 			if err != nil {
@@ -198,18 +219,18 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (squirrel.Sqliz
 	}
 }
 
-func isNotExpr(values map[string]any) (squirrel.Sqlizer, error) {
+func isNotExpr(values map[string]any) (sqlb.Sqlizer, error) {
 	if _, value, info, ok := singleField(values); ok && (info.IsTag || info.IsRole) {
-		return jsonExpr(info, squirrel.Eq{"value": value}, true), nil
+		return jsonExpr(info, sqlb.Eq{"value": value}, true), nil
 	}
 	return comparisonExpr(values, cmpNe)
 }
 
-func missingExpr(values map[string]any, checkAbsence bool) (squirrel.Sqlizer, error) {
+func missingExpr(values map[string]any, checkAbsence bool) (sqlb.Sqlizer, error) {
 	field, value, info, ok := singleField(values)
 	if !ok {
 		if len(values) != 1 {
-			return nil, fmt.Errorf("invalid field in criteria: isMissing/isPresent requires exactly one field")
+			return nil, errors.New("invalid field in criteria: isMissing/isPresent requires exactly one field")
 		}
 		return nil, fmt.Errorf("invalid field in criteria: %s", field)
 	}
@@ -229,7 +250,7 @@ func missingExpr(values map[string]any, checkAbsence bool) (squirrel.Sqlizer, er
 		// mbz_* IDs, lyrics) additionally treat empty string — and any field-specific empty
 		// encodings (e.g. '[]' for lyrics) — as missing. The unified flow below handles both:
 		// numeric/boolean fields simply have no empties, so the loops are no-ops.
-		f, ok := smartPlaylistFields[info.Name()]
+		f, ok := smartPlaylistFieldFor(info.Name())
 		if !ok || f.expr == "" {
 			return nil, fmt.Errorf("invalid field in criteria: %s", field)
 		}
@@ -238,11 +259,11 @@ func missingExpr(values map[string]any, checkAbsence bool) (squirrel.Sqlizer, er
 		if !info.Numeric && !info.Boolean {
 			empties = append([]string{""}, f.emptyValues...)
 		}
-		missing := squirrel.Or{squirrel.Eq{col: nil}}
-		present := squirrel.And{squirrel.NotEq{col: nil}}
+		missing := sqlb.Or{sqlb.Eq{col: nil}}
+		present := sqlb.And{sqlb.NotEq{col: nil}}
 		for _, e := range empties {
-			missing = append(missing, squirrel.Eq{col: e})
-			present = append(present, squirrel.NotEq{col: e})
+			missing = append(missing, sqlb.Eq{col: e})
+			present = append(present, sqlb.NotEq{col: e})
 		}
 		if negate {
 			return missing, nil
@@ -253,10 +274,10 @@ func missingExpr(values map[string]any, checkAbsence bool) (squirrel.Sqlizer, er
 	}
 }
 
-func likeExpr(values map[string]any, pattern string, negate bool) (squirrel.Sqlizer, error) {
+func likeExpr(values map[string]any, pattern string, negate bool) (sqlb.Sqlizer, error) {
 	if _, value, info, ok := singleField(values); ok {
 		if info.IsTag || info.IsRole {
-			return jsonExpr(info, squirrel.Like{"value": fmt.Sprintf(pattern, value)}, negate), nil
+			return jsonExpr(info, sqlb.Like{"value": fmt.Sprintf(pattern, value)}, negate), nil
 		}
 		// LIKE can't use the column index, so annotation fields keep the COALESCE form: a NULL
 		// column never matches LIKE, which would silently drop missing-annotation rows the original
@@ -270,27 +291,27 @@ func likeExpr(values map[string]any, pattern string, negate bool) (squirrel.Sqli
 		return nil, err
 	}
 	if negate {
-		lk := squirrel.NotLike{}
+		lk := sqlb.NotLike{}
 		for field, value := range fields {
 			lk[field] = fmt.Sprintf(pattern, value)
 		}
 		return lk, nil
 	}
-	lk := squirrel.Like{}
+	lk := sqlb.Like{}
 	for field, value := range fields {
 		lk[field] = fmt.Sprintf(pattern, value)
 	}
 	return lk, nil
 }
 
-func likeCond(col, pattern string, negate bool) squirrel.Sqlizer {
+func likeCond(col sqlb.SQL, pattern string, negate bool) sqlb.Sqlizer {
 	if negate {
-		return squirrel.NotLike{col: pattern}
+		return sqlb.NotLike{col: pattern}
 	}
-	return squirrel.Like{col: pattern}
+	return sqlb.Like{col: pattern}
 }
 
-func rangeExpr(values map[string]any) (squirrel.Sqlizer, error) {
+func rangeExpr(values map[string]any) (sqlb.Sqlizer, error) {
 	field, value, info, ok := singleField(values)
 	if !ok {
 		return nil, fmt.Errorf("invalid field in criteria: %s", field)
@@ -312,15 +333,15 @@ func rangeExpr(values map[string]any) (squirrel.Sqlizer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return squirrel.And{low, high}, nil
+	return sqlb.And{low, high}, nil
 }
 
-func periodExpr(values map[string]any, negate bool) (squirrel.Sqlizer, error) {
+func periodExpr(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
 	fields, err := sqlFields(values)
 	if err != nil {
 		return nil, err
 	}
-	var field string
+	var field sqlb.SQL
 	var value any
 	for f, v := range fields {
 		field, value = f, v
@@ -332,53 +353,49 @@ func periodExpr(values map[string]any, negate bool) (squirrel.Sqlizer, error) {
 	}
 	firstDate := startOfPeriod(days, time.Now())
 	if negate {
-		return squirrel.Or{
-			squirrel.Lt{field: firstDate},
-			squirrel.Eq{field: nil},
+		return sqlb.Or{
+			sqlb.Lt{field: firstDate},
+			sqlb.Eq{field: nil},
 		}, nil
 	}
-	return squirrel.Gt{field: firstDate}, nil
+	return sqlb.Gt{field: firstDate}, nil
 }
 
 func startOfPeriod(numDays int64, from time.Time) string {
 	return from.Add(time.Duration(-24*numDays) * time.Hour).Format("2006-01-02")
 }
 
-func (c smartPlaylistCriteria) inList(values map[string]any, negate bool) (squirrel.Sqlizer, error) {
-	var condition squirrel.Sqlizer
+func (c smartPlaylistCriteria) inList(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
+	var condition sqlb.Sqlizer
 	if playlistId, ok := values["id"].(string); ok && playlistId != "" {
-		condition = squirrel.Eq{"pl.playlist_id": playlistId}
+		condition = sqlb.Eq{"pl.playlist_id": playlistId}
 	} else if playlistPath, ok := values["path"].(string); ok && playlistPath != "" {
-		condition = squirrel.Eq{"playlist.path": pathVariants(playlistPath)}
+		condition = sqlb.Eq{"playlist.path": pathVariants(playlistPath)}
 	} else {
 		return nil, errors.New("playlist id or path not given")
 	}
-	filters := squirrel.And{condition}
+	filters := sqlb.And{condition}
 	if !c.owner.IsAdmin {
 		if c.owner.ID == "" {
-			filters = append(filters, squirrel.Eq{"playlist.public": 1})
+			filters = append(filters, sqlb.Eq{"playlist.public": 1})
 		} else {
-			filters = append(filters, squirrel.Or{
-				squirrel.Eq{"playlist.public": 1},
-				squirrel.Eq{"playlist.owner_id": c.owner.ID},
+			filters = append(filters, sqlb.Or{
+				sqlb.Eq{"playlist.public": 1},
+				sqlb.Eq{"playlist.owner_id": c.owner.ID},
 			})
 		}
 	}
-	subQuery := squirrel.Select("media_file_id").
+	subQuery := sqlb.Select("media_file_id").
 		From("playlist_tracks pl").
 		LeftJoin("playlist on pl.playlist_id = playlist.id").
 		Where(filters)
-	subSQL, subArgs, err := subQuery.PlaceholderFormat(squirrel.Question).ToSql()
-	if err != nil {
-		return nil, err
-	}
 	if negate {
-		return squirrel.Expr("media_file.id NOT IN ("+subSQL+")", subArgs...), nil
+		return sqlb.Expr("media_file.id NOT IN (?)", subQuery), nil
 	}
-	return squirrel.Expr("media_file.id IN ("+subSQL+")", subArgs...), nil
+	return sqlb.Expr("media_file.id IN (?)", subQuery), nil
 }
 
-// Filesystems disagree on the Unicode form of a name, so match the path in NFC and NFD.
+// pathVariants returns the path in NFC and NFD, because filesystems disagree on the Unicode form of a name.
 func pathVariants(path string) []string {
 	variants := []string{path}
 	if alt := norm.NFC.String(path); alt != path {
@@ -390,7 +407,7 @@ func pathVariants(path string) []string {
 	return variants
 }
 
-func jsonExpr(info criteria.FieldInfo, cond squirrel.Sqlizer, negate bool) squirrel.Sqlizer {
+func jsonExpr(info criteria.FieldInfo, cond sqlb.Sqlizer, negate bool) sqlb.Sqlizer {
 	if info.IsRole {
 		return roleCond{role: info.Name(), cond: cond, not: negate}
 	}
@@ -400,37 +417,57 @@ func jsonExpr(info criteria.FieldInfo, cond squirrel.Sqlizer, negate bool) squir
 type tagCond struct {
 	tag     string
 	numeric bool
-	cond    squirrel.Sqlizer
+	cond    sqlb.Sqlizer
 	not     bool
 }
 
-func (e tagCond) ToSql() (string, []any, error) {
-	var cond string
+func (e tagCond) ToSQL() (sqlb.SQL, []any, error) {
+	var inner sqlb.SQL
 	var args []any
-	var err error
 	if e.cond != nil {
-		cond, args, err = e.cond.ToSql()
-		if e.numeric {
-			cond = strings.ReplaceAll(cond, "value", "CAST(value AS REAL)")
+		var err error
+		if inner, args, err = e.cond.ToSQL(); err != nil {
+			return "", nil, err
 		}
-		cond = fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value' and %s)", e.tag, cond)
-	} else {
-		cond = fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value')", e.tag)
+		if e.numeric {
+			inner = castTagValue(inner)
+		}
+	}
+	cond, err := tagExistsSQL(e.tag, inner)
+	if err != nil {
+		return "", nil, err
 	}
 	if e.not {
 		cond = "not " + cond
 	}
-	return cond, args, err
+	return cond, args, nil
+}
+
+func castTagValue(cond sqlb.SQL) sqlb.SQL {
+	return sqlb.ReplaceAll(cond, "value", "CAST(value AS REAL)")
+}
+
+// tagExistsSQL wraps an optional condition fragment in the tag's json_tree EXISTS subquery.
+func tagExistsSQL(tag string, innerCond sqlb.SQL) (sqlb.SQL, error) {
+	path, err := sqlb.JSONPath(tag)
+	if err != nil {
+		return "", err
+	}
+	cond := "exists (select 1 from json_tree(media_file.tags, " + path + ") where key='value'"
+	if innerCond != "" {
+		cond += " and " + innerCond
+	}
+	return cond + ")", nil
 }
 
 type roleCond struct {
 	role string
-	cond squirrel.Sqlizer
+	cond sqlb.Sqlizer
 	not  bool
 }
 
-func (e roleCond) ToSql() (string, []any, error) {
-	var cond string
+func (e roleCond) ToSQL() (sqlb.SQL, []any, error) {
+	var cond sqlb.SQL
 	var args []any
 	if e.cond != nil {
 		innerSQL, innerArgs, err := roleCondSQL(e.cond)
@@ -449,42 +486,42 @@ func (e roleCond) ToSql() (string, []any, error) {
 	return cond, args, nil
 }
 
-// roleCondSQL extracts SQL from a squirrel condition and rewrites the placeholder column name.
-func roleCondSQL(cond squirrel.Sqlizer) (string, []any, error) {
-	sql, args, err := cond.ToSql()
+// roleCondSQL extracts SQL from a condition and rewrites the placeholder column name.
+func roleCondSQL(cond sqlb.Sqlizer) (sqlb.SQL, []any, error) {
+	sql, args, err := cond.ToSQL()
 	if err != nil {
 		return "", nil, err
 	}
-	return strings.ReplaceAll(sql, "value", "artist.name"), args, nil
+	return sqlb.ReplaceAll(sql, "value", "artist.name"), args, nil
 }
 
 // roleExistsSQL wraps a condition fragment in the standard role EXISTS subquery.
-func roleExistsSQL(innerCond string) string {
-	return fmt.Sprintf("exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id "+
-		"where mfa.media_file_id = media_file.id and mfa.role = ? and %s)", innerCond)
+func roleExistsSQL(innerCond sqlb.SQL) sqlb.SQL {
+	return "exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id " +
+		"where mfa.media_file_id = media_file.id and mfa.role = ? and " + innerCond + ")"
 }
 
 // jsonCondBatchSize limits how many conditions are ORed inside a single EXISTS subquery
-// to stay within SQLite's expression tree depth limit (max 1000). The EXISTS wrapper
-// consumes ~4 levels; each ORed condition adds 1 level. Empirically, 496 is the maximum.
+// to stay within SQLite's expression tree depth limit (max 1000). Each ORed condition adds
+// 2 levels, so about 496 fit.
 const jsonCondBatchSize = 350
 
 // mergeJsonConds collapses multiple non-negated roleCond or tagCond entries for the same
 // field within an OR group into batched EXISTS subqueries with the conditions ORed inside.
 // This turns N separate correlated subqueries into ceil(N/batchSize), dramatically
 // improving performance for smart playlists with many patterns.
-func mergeJsonConds(or squirrel.Or) squirrel.Sqlizer {
+func mergeJsonConds(or sqlb.Or) sqlb.Sqlizer {
 	if merged, ok := mergeSameFieldConds(or, false); ok {
-		return squirrel.Or(merged)
+		return sqlb.Or(merged)
 	}
 	return or
 }
 
 // mergeNegatedJsonConds is the AND-group counterpart to mergeJsonConds, merging negated
 // conditions. By De Morgan, "NOT EXISTS(X) AND NOT EXISTS(Y)" == "NOT EXISTS(X OR Y)".
-func mergeNegatedJsonConds(and squirrel.And) squirrel.Sqlizer {
+func mergeNegatedJsonConds(and sqlb.And) sqlb.Sqlizer {
 	if merged, ok := mergeSameFieldConds(and, true); ok {
-		return squirrel.And(merged)
+		return sqlb.And(merged)
 	}
 	return and
 }
@@ -492,10 +529,10 @@ func mergeNegatedJsonConds(and squirrel.And) squirrel.Sqlizer {
 // mergeSameFieldConds groups roleCond/tagCond entries that share a field and the requested
 // polarity, replacing each group of 2+ with batched roleCondGroup/tagCondGroup subqueries.
 // Returns the rewritten conditions and whether any merge happened.
-func mergeSameFieldConds(conds []squirrel.Sqlizer, negated bool) ([]squirrel.Sqlizer, bool) {
+func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bool) {
 	type condEntry struct {
 		index int
-		cond  squirrel.Sqlizer
+		cond  sqlb.Sqlizer
 	}
 	type group struct {
 		entries []condEntry
@@ -530,13 +567,13 @@ func mergeSameFieldConds(conds []squirrel.Sqlizer, negated bool) ([]squirrel.Sql
 	}
 
 	remove := make(map[int]bool)
-	var additions []squirrel.Sqlizer
+	var additions []sqlb.Sqlizer
 	for _, key := range slices.Sorted(maps.Keys(groups)) {
 		g := groups[key]
 		if len(g.entries) < 2 {
 			continue
 		}
-		batchConds := make([]squirrel.Sqlizer, len(g.entries))
+		batchConds := make([]sqlb.Sqlizer, len(g.entries))
 		for i, e := range g.entries {
 			remove[e.index] = true
 			batchConds[i] = e.cond
@@ -557,7 +594,7 @@ func mergeSameFieldConds(conds []squirrel.Sqlizer, negated bool) ([]squirrel.Sql
 		return conds, false
 	}
 
-	result := make([]squirrel.Sqlizer, 0, len(conds)-len(remove)+len(additions))
+	result := make([]sqlb.Sqlizer, 0, len(conds)-len(remove)+len(additions))
 	for i, s := range conds {
 		if !remove[i] {
 			result = append(result, s)
@@ -570,12 +607,12 @@ func mergeSameFieldConds(conds []squirrel.Sqlizer, negated bool) ([]squirrel.Sql
 // (optionally negated) EXISTS subquery for performance.
 type roleCondGroup struct {
 	role  string
-	conds []squirrel.Sqlizer
+	conds []sqlb.Sqlizer
 	not   bool
 }
 
-func (g roleCondGroup) ToSql() (string, []any, error) {
-	innerParts := make([]string, 0, len(g.conds))
+func (g roleCondGroup) ToSQL() (sqlb.SQL, []any, error) {
+	innerParts := make([]sqlb.SQL, 0, len(g.conds))
 	allArgs := []any{g.role}
 	for _, c := range g.conds {
 		part, args, err := roleCondSQL(c)
@@ -585,7 +622,7 @@ func (g roleCondGroup) ToSql() (string, []any, error) {
 		innerParts = append(innerParts, part)
 		allArgs = append(allArgs, args...)
 	}
-	cond := roleExistsSQL("(" + strings.Join(innerParts, " OR ") + ")")
+	cond := roleExistsSQL("(" + sqlb.Join(innerParts, " OR ") + ")")
 	if g.not {
 		cond = "not " + cond
 	}
@@ -597,26 +634,28 @@ func (g roleCondGroup) ToSql() (string, []any, error) {
 type tagCondGroup struct {
 	tag     string
 	numeric bool
-	conds   []squirrel.Sqlizer
+	conds   []sqlb.Sqlizer
 	not     bool
 }
 
-func (g tagCondGroup) ToSql() (string, []any, error) {
-	innerParts := make([]string, 0, len(g.conds))
+func (g tagCondGroup) ToSQL() (sqlb.SQL, []any, error) {
+	innerParts := make([]sqlb.SQL, 0, len(g.conds))
 	var allArgs []any
 	for _, c := range g.conds {
-		part, args, err := c.ToSql()
+		part, args, err := c.ToSQL()
 		if err != nil {
 			return "", nil, err
 		}
 		if g.numeric {
-			part = strings.ReplaceAll(part, "value", "CAST(value AS REAL)")
+			part = castTagValue(part)
 		}
 		innerParts = append(innerParts, part)
 		allArgs = append(allArgs, args...)
 	}
-	cond := fmt.Sprintf("exists (select 1 from json_tree(media_file.tags, '$.%s') where key='value' and (%s))",
-		g.tag, strings.Join(innerParts, " OR "))
+	cond, err := tagExistsSQL(g.tag, "("+sqlb.Join(innerParts, " OR ")+")")
+	if err != nil {
+		return "", nil, err
+	}
 	if g.not {
 		cond = "not " + cond
 	}
@@ -634,8 +673,8 @@ func singleField(values map[string]any) (string, any, criteria.FieldInfo, bool) 
 	return "", nil, criteria.FieldInfo{}, false
 }
 
-func sqlFields(values map[string]any) (map[string]any, error) {
-	fields := make(map[string]any, len(values))
+func sqlFields(values map[string]any) (map[sqlb.SQL]any, error) {
+	fields := make(map[sqlb.SQL]any, len(values))
 	for field, value := range values {
 		info, ok := criteria.LookupField(field)
 		if !ok {
@@ -653,33 +692,33 @@ func sqlFields(values map[string]any) (map[string]any, error) {
 	return fields, nil
 }
 
-func fieldExpr(name string) (string, bool) {
-	field, ok := smartPlaylistFields[strings.ToLower(name)]
+func fieldExpr(name string) (sqlb.SQL, bool) {
+	field, ok := smartPlaylistFieldFor(strings.ToLower(name))
 	return field.expr, ok
 }
 
 // comparator is a scalar SQL comparison operator used by smart playlist criteria.
 type comparator struct {
-	build   func(map[string]any) squirrel.Sqlizer
+	build   func(map[sqlb.SQL]any) sqlb.Sqlizer
 	satisfy func(a, b float64) bool // the operator as a predicate, to reason about a column's COALESCE default
 	// ordering is false only for = and <>, the only operators with a clean bare form over bool columns.
 	ordering bool
 }
 
 var (
-	cmpEq = comparator{build: func(f map[string]any) squirrel.Sqlizer { return squirrel.Eq(f) }, satisfy: func(a, b float64) bool { return a == b }}
-	cmpNe = comparator{build: func(f map[string]any) squirrel.Sqlizer { return squirrel.NotEq(f) }, satisfy: func(a, b float64) bool { return a != b }}
-	cmpGt = comparator{build: func(f map[string]any) squirrel.Sqlizer { return squirrel.Gt(f) }, satisfy: func(a, b float64) bool { return a > b }, ordering: true}
-	cmpGe = comparator{build: func(f map[string]any) squirrel.Sqlizer { return squirrel.GtOrEq(f) }, satisfy: func(a, b float64) bool { return a >= b }, ordering: true}
-	cmpLt = comparator{build: func(f map[string]any) squirrel.Sqlizer { return squirrel.Lt(f) }, satisfy: func(a, b float64) bool { return a < b }, ordering: true}
-	cmpLe = comparator{build: func(f map[string]any) squirrel.Sqlizer { return squirrel.LtOrEq(f) }, satisfy: func(a, b float64) bool { return a <= b }, ordering: true}
+	cmpEq = comparator{build: func(f map[sqlb.SQL]any) sqlb.Sqlizer { return sqlb.Eq(f) }, satisfy: func(a, b float64) bool { return a == b }}
+	cmpNe = comparator{build: func(f map[sqlb.SQL]any) sqlb.Sqlizer { return sqlb.NotEq(f) }, satisfy: func(a, b float64) bool { return a != b }}
+	cmpGt = comparator{build: func(f map[sqlb.SQL]any) sqlb.Sqlizer { return sqlb.Gt(f) }, satisfy: func(a, b float64) bool { return a > b }, ordering: true}
+	cmpGe = comparator{build: func(f map[sqlb.SQL]any) sqlb.Sqlizer { return sqlb.GtOrEq(f) }, satisfy: func(a, b float64) bool { return a >= b }, ordering: true}
+	cmpLt = comparator{build: func(f map[sqlb.SQL]any) sqlb.Sqlizer { return sqlb.Lt(f) }, satisfy: func(a, b float64) bool { return a < b }, ordering: true}
+	cmpLe = comparator{build: func(f map[sqlb.SQL]any) sqlb.Sqlizer { return sqlb.LtOrEq(f) }, satisfy: func(a, b float64) bool { return a <= b }, ordering: true}
 )
 
 // annotationField returns the field definition only for nullable annotation columns that have a
 // COALESCE default (playcount, rating, loved). Date annotation columns (lastplayed, dateloved, ...)
 // have no default and return ok=false.
 func annotationField(info criteria.FieldInfo) (smartPlaylistField, bool) {
-	f, ok := smartPlaylistFields[info.Name()]
+	f, ok := smartPlaylistFieldFor(info.Name())
 	if !ok || f.coalesceDefault == nil {
 		return smartPlaylistField{}, false
 	}
@@ -689,17 +728,26 @@ func annotationField(info criteria.FieldInfo) (smartPlaylistField, bool) {
 // coalesced wraps the field in COALESCE(col, default) (bare expression if it has no default). Used
 // where index-friendliness does not apply (ORDER BY, list comparisons) and the missing-row-as-default
 // semantics must be kept.
-func (f smartPlaylistField) coalesced() string {
-	if f.coalesceDefault == nil {
+func (f smartPlaylistField) coalesced() sqlb.SQL {
+	var def sqlb.SQL
+	switch d := f.coalesceDefault.(type) {
+	case int:
+		def = sqlb.Int(d)
+	case bool:
+		def = "false"
+		if d {
+			def = "true"
+		}
+	default:
 		return f.expr
 	}
-	return fmt.Sprintf("COALESCE(%s, %s)", f.expr, sqlLiteral(f.coalesceDefault))
+	return "COALESCE(" + f.expr + ", " + def + ")"
 }
 
-func comparisonExpr(values map[string]any, cmp comparator) (squirrel.Sqlizer, error) {
+func comparisonExpr(values map[string]any, cmp comparator) (sqlb.Sqlizer, error) {
 	if _, value, info, ok := singleField(values); ok {
 		if info.IsTag || info.IsRole {
-			return jsonExpr(info, cmp.build(map[string]any{"value": value}), false), nil
+			return jsonExpr(info, cmp.build(map[sqlb.SQL]any{"value": value}), false), nil
 		}
 		if f, isAnnotation := annotationField(info); isAnnotation {
 			return annotationCond(f, cmp, value), nil
@@ -712,22 +760,22 @@ func comparisonExpr(values map[string]any, cmp comparator) (squirrel.Sqlizer, er
 	return cmp.build(fields), nil
 }
 
-// annotationCond builds a comparison against a nullable annotation column (see smartPlaylistField
-// for why). When bareNullInclusion can reason about the comparison exactly it emits the
+// annotationCond builds a comparison against a nullable annotation column. When bareNullInclusion can
+// reason about the comparison exactly it emits the
 // index-friendly bare `col <cmp> ?`, adding `OR col IS NULL` only when the default would match;
 // otherwise it falls back to the COALESCE form, which can't use the index but is always equivalent.
-func annotationCond(f smartPlaylistField, cmp comparator, value any) squirrel.Sqlizer {
+func annotationCond(f smartPlaylistField, cmp comparator, value any) sqlb.Sqlizer {
 	wrapNull, ok := bareNullInclusion(f.coalesceDefault, cmp, value)
 	if !ok {
-		return cmp.build(map[string]any{f.coalesced(): value})
+		return cmp.build(map[sqlb.SQL]any{f.coalesced(): value})
 	}
-	base := cmp.build(map[string]any{f.expr: value})
+	base := cmp.build(map[sqlb.SQL]any{f.expr: value})
 	if !wrapNull {
 		return base
 	}
 	// The default satisfies the predicate, so missing rows (NULL) must be included. All comparators
 	// (including <>) evaluate to false against NULL, so an explicit IS NULL restores them.
-	return squirrel.Or{base, squirrel.Eq{f.expr: nil}}
+	return sqlb.Or{base, sqlb.Eq{f.expr: nil}}
 }
 
 // bareNullInclusion decides whether the index-friendly bare form is safe for this comparison and,
@@ -766,7 +814,7 @@ func boolToFloat(b bool) float64 {
 }
 
 // toFloat coerces a scalar criteria value to float64. Criteria values come from JSON (float64,
-// string) or are built in Go (int, float64), so only those types are handled; anything else —
+// string) or are built in Go (int, int64, float64), so only those types are handled; anything else —
 // including a slice or an unparseable string — reports ok=false so the caller keeps the COALESCE
 // form instead of an index-friendly bare comparison.
 func toFloat(v any) (float64, bool) {
@@ -785,18 +833,12 @@ func toFloat(v any) (float64, bool) {
 	}
 }
 
-// sqlLiteral renders an annotation field's COALESCE default (0 or false) as a SQL literal for ORDER
-// BY. %v renders both bool and numeric defaults correctly (false/true, 0).
-func sqlLiteral(v any) string {
-	return fmt.Sprintf("%v", v)
-}
-
 func fieldJoinType(name string) smartPlaylistJoinType {
 	info, ok := criteria.LookupField(name)
 	if !ok {
 		return smartPlaylistJoinNone
 	}
-	field, ok := smartPlaylistFields[info.Name()]
+	field, ok := smartPlaylistFieldFor(info.Name())
 	if !ok {
 		return smartPlaylistJoinNone
 	}
@@ -805,7 +847,7 @@ func fieldJoinType(name string) smartPlaylistJoinType {
 
 func (c smartPlaylistCriteria) expressionJoins() smartPlaylistJoinType {
 	var joins smartPlaylistJoinType
-	_ = criteria.Walk(c.Criteria.Expression, func(expr criteria.Expression) error {
+	_ = criteria.Walk(c.Expression, func(expr criteria.Expression) error {
 		for field := range criteria.Fields(expr) {
 			joins |= fieldJoinType(field)
 		}
@@ -816,25 +858,25 @@ func (c smartPlaylistCriteria) expressionJoins() smartPlaylistJoinType {
 
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
-	for _, name := range c.Criteria.SortFieldNames() {
+	for _, name := range c.SortFieldNames() {
 		joins |= fieldJoinType(name)
 	}
 	return joins
 }
 
 // applyExpressionJoins adds every join the criteria's WHERE clause resolves against.
-func (c smartPlaylistCriteria) applyExpressionJoins(sq squirrel.SelectBuilder, userID string) squirrel.SelectBuilder {
+func (c smartPlaylistCriteria) applyExpressionJoins(sq sqlb.SelectBuilder, userID string) sqlb.SelectBuilder {
 	return c.applyJoins(sq, c.expressionJoins(), userID)
 }
 
 // applyRequiredJoins adds the WHERE joins plus any the ORDER BY resolves against.
-func (c smartPlaylistCriteria) applyRequiredJoins(sq squirrel.SelectBuilder, userID string) squirrel.SelectBuilder {
+func (c smartPlaylistCriteria) applyRequiredJoins(sq sqlb.SelectBuilder, userID string) sqlb.SelectBuilder {
 	return c.applyJoins(sq, c.requiredJoins(), userID)
 }
 
 // applyJoins joins the media_file annotation unconditionally — annotation fields
 // COALESCE a missing row to a default, so the row has to be reachable to be absent.
-func (c smartPlaylistCriteria) applyJoins(sq squirrel.SelectBuilder, joins smartPlaylistJoinType, userID string) squirrel.SelectBuilder {
+func (c smartPlaylistCriteria) applyJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userID string) sqlb.SelectBuilder {
 	sq = sq.LeftJoin("annotation on ("+
 		"annotation.item_id = media_file.id"+
 		" AND annotation.item_type = 'media_file'"+
@@ -857,39 +899,62 @@ func (c smartPlaylistCriteria) applyJoins(sq squirrel.SelectBuilder, joins smart
 	return sq
 }
 
-func (c smartPlaylistCriteria) orderBy() string {
-	sortFields := c.Criteria.OrderByFields()
-	parts := make([]string, 0, len(sortFields))
-	for _, sf := range sortFields {
-		mapped, ok := sortExpr(sf.Field)
+func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
+	if order := criteriaOrderBy(c.OrderByFields()); order != "" {
+		return order
+	}
+	// An empty ORDER BY breaks the playlist query; this matches OrderByFields' own fallback.
+	return "media_file.title asc"
+}
+
+// criteriaOrderBy applies each field's direction to every column its sort expression expands into.
+func criteriaOrderBy(fields []criteria.SortField) sqlb.SQL {
+	var parts []sqlb.SQL
+	for i, sf := range fields {
+		mapped, ok := sortExpr(sf.Field, i == len(fields)-1)
 		if !ok {
 			continue
 		}
-		dir := "asc"
-		if sf.Desc {
-			dir = "desc"
-		}
-		parts = append(parts, mapped+" "+dir)
+		parts = append(parts, applySortDirection(mapped, gg.If(sf.Desc, "desc", "asc")))
 	}
-	return strings.Join(parts, ", ")
+	return sqlb.Join(parts, ", ")
 }
 
-func sortExpr(sortField string) (string, bool) {
+// sortExpr expands a track list sort into all its columns only for the last key: the extra columns
+// of an earlier key would decide every tie before the next key could.
+func sortExpr(sortField string, last bool) (sqlb.SQL, bool) {
 	info, ok := criteria.LookupField(sortField)
 	if !ok {
 		return "", false
 	}
-	if field, ok := smartPlaylistFields[info.Name()]; ok && field.order != "" {
-		return field.order, true
+	// Checked before the role branch: artist and albumartist are roles with a track list sort.
+	if field, ok := smartPlaylistFieldFor(info.Name()); ok {
+		switch {
+		case field.sortKey != "":
+			order := mediaFileSorts()[field.sortKey]
+			if !last {
+				order = sqlb.Split(order, ',')[0]
+			}
+			return mapSortOrder("media_file", order), true
+		case field.order != "":
+			return field.order, true
+		}
 	}
-	var mapped string
+	var mapped sqlb.SQL
 	switch {
-	case info.IsTag:
-		mapped = "COALESCE(json_extract(media_file.tags, '$." + info.Name() + "[0].value'), '')"
-	case info.IsRole:
-		mapped = "COALESCE(json_extract(media_file.participants, '$." + info.Name() + "[0].name'), '')"
+	case info.IsTag || info.IsRole:
+		column, key := sqlb.SQL("media_file.tags"), "value"
+		if info.IsRole {
+			column, key = "media_file.participants", "name"
+		}
+		path, err := sqlb.JSONPath(info.Name(), "[0]", key)
+		if err != nil {
+			log.Warn("Ignoring smart playlist sort field", "field", sortField, err)
+			return "", false
+		}
+		mapped = "COALESCE(json_extract(" + column + ", " + path + "), '')"
 	default:
-		field, ok := smartPlaylistFields[info.Name()]
+		field, ok := smartPlaylistFieldFor(info.Name())
 		if !ok || field.expr == "" {
 			return "", false
 		}
@@ -898,7 +963,7 @@ func sortExpr(sortField string) (string, bool) {
 		mapped = field.coalesced()
 	}
 	if info.Numeric {
-		mapped = fmt.Sprintf("CAST(%s AS REAL)", mapped)
+		mapped = "CAST(" + mapped + " AS REAL)"
 	}
 	return mapped, true
 }

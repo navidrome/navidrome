@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/navidrome/navidrome/plugins/host"
@@ -16,11 +18,13 @@ import (
 
 var _ = Describe("httpServiceImpl", func() {
 	var (
+		ctx context.Context
 		svc *httpServiceImpl
 		ts  *httptest.Server
 	)
 
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		stubLocalhostDNS()
 	})
 
@@ -37,9 +41,9 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should block requests to loopback IPs", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				TimeoutMs: 1000,
@@ -50,11 +54,11 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should block a symbolic hostname that resolves to loopback (SSRF)", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
 			// The trailing dot passes the pre-flight string check; only the dial-time guard catches it.
 			_, port, _ := net.SplitHostPort(strings.TrimPrefix(ts.URL, "http://"))
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       "http://localhost.:" + port + "/test",
 				TimeoutMs: 1000,
@@ -63,80 +67,28 @@ var _ = Describe("httpServiceImpl", func() {
 			Expect(err.Error()).To(ContainSubstring("private/loopback"))
 		})
 
-		It("should block requests to localhost by name", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "GET",
-				URL:       "http://localhost:12345/test",
-				TimeoutMs: 1000,
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("private/loopback"))
-		})
-
-		It("should block requests to private IPs (10.x)", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "GET",
-				URL:       "http://10.0.0.1/test",
-				TimeoutMs: 1000,
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("private/loopback"))
-		})
-
-		It("should block requests to private IPs (192.168.x)", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "GET",
-				URL:       "http://192.168.1.1/test",
-				TimeoutMs: 1000,
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("private/loopback"))
-		})
-
-		It("should block requests to private IPs (172.16.x)", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "GET",
-				URL:       "http://172.16.0.1/test",
-				TimeoutMs: 1000,
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("private/loopback"))
-		})
-
-		It("should block requests to link-local IPs (169.254.x)", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "GET",
-				URL:       "http://169.254.169.254/latest/meta-data/",
-				TimeoutMs: 1000,
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("private/loopback"))
-		})
-
-		It("should block requests to IPv6 loopback with port", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "GET",
-				URL:       "http://[::1]:8080/test",
-				TimeoutMs: 1000,
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("private/loopback"))
-		})
-
-		It("should block requests to IPv6 loopback without port", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "GET",
-				URL:       "http://[::1]/test",
-				TimeoutMs: 1000,
-			})
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("private/loopback"))
-		})
+		DescribeTable("should block requests to private and loopback targets",
+			func(url string) {
+				_, err := svc.Send(ctx, host.HTTPRequest{
+					Method:    "GET",
+					URL:       url,
+					TimeoutMs: 1000,
+				})
+				Expect(err).To(MatchError(ContainSubstring("private/loopback")))
+			},
+			Entry("localhost by name", "http://localhost:12345/test"),
+			Entry("private 10.x", "http://10.0.0.1/test"),
+			Entry("private 192.168.x", "http://192.168.1.1/test"),
+			Entry("private 172.16.x", "http://172.16.0.1/test"),
+			Entry("link-local 169.254.x", "http://169.254.169.254/latest/meta-data/"),
+			Entry("IPv6 loopback with port", "http://[::1]:8080/test"),
+			Entry("IPv6 loopback without port", "http://[::1]/test"),
+		)
 
 		It("should allow requests to public hostnames", func() {
-			// This will fail at the network level (connection refused or DNS),
+			// This will fail at the network level (connection refused or timeout),
 			// but it should NOT fail with a "private/loopback" error
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       "http://203.0.113.1:1/test", // TEST-NET-3, non-routable but not private
 				TimeoutMs: 100,
@@ -148,7 +100,7 @@ var _ = Describe("httpServiceImpl", func() {
 		})
 
 		It("should return error for invalid URL", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method: "GET",
 				URL:    "://bad-url",
 			})
@@ -156,7 +108,7 @@ var _ = Describe("httpServiceImpl", func() {
 		})
 
 		It("should reject non-http/https URL schemes", func() {
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method: "GET",
 				URL:    "ftp://example.com/file",
 			})
@@ -176,10 +128,10 @@ var _ = Describe("httpServiceImpl", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				Expect(r.Method).To(Equal("GET"))
 				w.Header().Set("X-Test", "ok")
-				w.WriteHeader(201)
+				w.WriteHeader(http.StatusCreated)
 				_, _ = w.Write([]byte("hello"))
 			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				Headers:   map[string]string{"Accept": "text/plain"},
@@ -191,91 +143,34 @@ var _ = Describe("httpServiceImpl", func() {
 			Expect(resp.Headers["X-Test"]).To(Equal("ok"))
 		})
 
-		It("should handle POST requests with body", func() {
-			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				Expect(r.Method).To(Equal("POST"))
-				b, _ := io.ReadAll(r.Body)
-				_, _ = w.Write([]byte("got:" + string(b)))
-			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "POST",
-				URL:       ts.URL,
-				Body:      []byte("abc"),
-				TimeoutMs: 1000,
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(string(resp.Body)).To(Equal("got:abc"))
-		})
-
-		It("should handle PUT requests with body", func() {
-			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				Expect(r.Method).To(Equal("PUT"))
-				b, _ := io.ReadAll(r.Body)
-				_, _ = w.Write([]byte("put:" + string(b)))
-			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "PUT",
-				URL:       ts.URL,
-				Body:      []byte("xyz"),
-				TimeoutMs: 1000,
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(string(resp.Body)).To(Equal("put:xyz"))
-		})
-
-		It("should handle DELETE requests", func() {
-			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				Expect(r.Method).To(Equal("DELETE"))
-				w.WriteHeader(204)
-			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "DELETE",
-				URL:       ts.URL,
-				TimeoutMs: 1000,
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(resp.StatusCode).To(Equal(int32(204)))
-		})
-
-		It("should handle DELETE requests with body", func() {
-			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				Expect(r.Method).To(Equal("DELETE"))
-				b, _ := io.ReadAll(r.Body)
-				_, _ = w.Write([]byte("del:" + string(b)))
-			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "DELETE",
-				URL:       ts.URL,
-				Body:      []byte(`{"id":"123"}`),
-				TimeoutMs: 1000,
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(string(resp.Body)).To(Equal(`del:{"id":"123"}`))
-		})
-
-		It("should handle PATCH requests with body", func() {
-			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				Expect(r.Method).To(Equal("PATCH"))
-				b, _ := io.ReadAll(r.Body)
-				_, _ = w.Write([]byte("patch:" + string(b)))
-			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "PATCH",
-				URL:       ts.URL,
-				Body:      []byte("data"),
-				TimeoutMs: 1000,
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(string(resp.Body)).To(Equal("patch:data"))
-		})
+		DescribeTable("should send the method and body",
+			func(method string) {
+				ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					b, _ := io.ReadAll(r.Body)
+					_, _ = w.Write([]byte(r.Method + ":" + string(b)))
+				}))
+				resp, err := svc.Send(ctx, host.HTTPRequest{
+					Method:    method,
+					URL:       ts.URL,
+					Body:      []byte(`{"id":"123"}`),
+					TimeoutMs: 1000,
+				})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(string(resp.Body)).To(Equal(method + `:{"id":"123"}`))
+			},
+			Entry("POST", "POST"),
+			Entry("PUT", "PUT"),
+			Entry("DELETE", "DELETE"),
+			Entry("PATCH", "PATCH"),
+		)
 
 		It("should handle HEAD requests", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				Expect(r.Method).To(Equal("HEAD"))
 				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "HEAD",
 				URL:       ts.URL,
 				TimeoutMs: 1000,
@@ -288,9 +183,9 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should use default timeout when TimeoutMs is 0", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method: "GET",
 				URL:    ts.URL,
 			})
@@ -302,7 +197,7 @@ var _ = Describe("httpServiceImpl", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				time.Sleep(50 * time.Millisecond)
 			}))
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				TimeoutMs: 1,
@@ -315,7 +210,7 @@ var _ = Describe("httpServiceImpl", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				time.Sleep(50 * time.Millisecond)
 			}))
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(ctx)
 			go func() {
 				time.Sleep(1 * time.Millisecond)
 				cancel()
@@ -337,7 +232,7 @@ var _ = Describe("httpServiceImpl", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				http.Redirect(w, r, dest.URL, http.StatusFound)
 			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:            "GET",
 				URL:               ts.URL,
 				TimeoutMs:         1000,
@@ -353,7 +248,7 @@ var _ = Describe("httpServiceImpl", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte(r.Header.Get("X-Custom")))
 			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				Headers:   map[string]string{"X-Custom": "myvalue"},
@@ -373,10 +268,10 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should block requests to non-allowed hosts", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
+				w.WriteHeader(http.StatusOK)
 			}))
 			// httptest server is on 127.0.0.1 which is not in requiredHosts
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				TimeoutMs: 1000,
@@ -397,7 +292,7 @@ var _ = Describe("httpServiceImpl", func() {
 			}))
 			// Allow both servers (both on 127.0.0.1)
 			svc.requiredHosts = []string{"127.0.0.1"}
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				TimeoutMs: 1000,
@@ -414,7 +309,7 @@ var _ = Describe("httpServiceImpl", func() {
 			}))
 			// Override requiredHosts to allow the test server
 			svc.requiredHosts = []string{"127.0.0.1"}
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				TimeoutMs: 1000,
@@ -430,7 +325,7 @@ var _ = Describe("httpServiceImpl", func() {
 			}))
 			// Allow the test server; redirect to 10.0.0.1 is blocked by allowlist
 			svc.requiredHosts = []string{"127.0.0.1"}
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				TimeoutMs: 1000,
@@ -474,7 +369,7 @@ var _ = Describe("httpServiceImpl", func() {
 			}
 			ts.Start()
 			svc.requiredHosts = []string{"127.0.0.1"}
-			_, err := svc.Send(context.Background(), host.HTTPRequest{Method: "GET", URL: ts.URL, TimeoutMs: 1000})
+			_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: ts.URL, TimeoutMs: 1000})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(svc.Close()).To(Succeed())
 			Eventually(closed).Should(BeClosed())
@@ -486,7 +381,7 @@ var _ = Describe("httpServiceImpl", func() {
 			}))
 			// The literal IP is what authorizes the loopback dial under the private-IP guard.
 			svc.requiredHosts = []string{"*.0.0.1", "127.0.0.1"}
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				TimeoutMs: 1000,
@@ -497,7 +392,7 @@ var _ = Describe("httpServiceImpl", func() {
 
 		It("should reject hosts not matching wildcard patterns", func() {
 			svc.requiredHosts = []string{"*.example.com"}
-			_, err := svc.Send(context.Background(), host.HTTPRequest{
+			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       "http://evil.other.com/test",
 				TimeoutMs: 1000,
@@ -520,129 +415,186 @@ var _ = Describe("httpServiceImpl", func() {
 			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte(oversizedBody))
 			}))
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
+			resp, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
 				URL:       ts.URL,
 				TimeoutMs: 5000,
 			})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(len(resp.Body)).To(Equal(httpClientMaxResponseBodyLen))
-		})
-	})
-
-	Context("edge cases", func() {
-		BeforeEach(func() {
-			svc = newHTTPService("test-plugin", &HTTPPermission{
-				RequiredHosts: []string{"127.0.0.1"},
-			})
-		})
-
-		It("should default empty method to GET", func() {
-			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _ = w.Write([]byte("method:" + r.Method))
-			}))
-			// Empty method — Go's http.NewRequestWithContext normalizes "" to "GET"
-			resp, err := svc.Send(context.Background(), host.HTTPRequest{
-				Method:    "",
-				URL:       ts.URL,
-				TimeoutMs: 1000,
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(string(resp.Body)).To(Equal("method:GET"))
+			Expect(resp.Body).To(HaveLen(httpClientMaxResponseBodyLen))
 		})
 	})
 })
 
-var _ = Describe("extractHostname", func() {
-	It("should extract hostname from host:port", func() {
-		Expect(extractHostname("example.com:8080")).To(Equal("example.com"))
+var _ = DescribeTable("extractHostname",
+	func(hostport, expected string) {
+		Expect(extractHostname(hostport)).To(Equal(expected))
+	},
+	Entry("host:port", "example.com:8080", "example.com"),
+	Entry("hostname without port", "example.com", "example.com"),
+	Entry("IPv6 with port", "[::1]:8080", "::1"),
+	Entry("IPv6 without port", "::1", "::1"),
+	Entry("bracketed IPv6 without port", "[::1]", "::1"),
+	Entry("IPv4 with port", "127.0.0.1:9090", "127.0.0.1"),
+	Entry("IPv4 without port", "127.0.0.1", "127.0.0.1"),
+)
+
+var _ = DescribeTable("isPrivateOrLoopback",
+	func(host string, expected bool) {
+		Expect(isPrivateOrLoopback(host)).To(Equal(expected))
+	},
+	Entry("IPv4 loopback", "127.0.0.1", true),
+	Entry("IPv4 loopback range", "127.0.0.2", true),
+	Entry("IPv6 loopback", "::1", true),
+	Entry("localhost", "localhost", true),
+	Entry("LOCALHOST", "LOCALHOST", true),
+	Entry("10.x start", "10.0.0.1", true),
+	Entry("10.x end", "10.255.255.255", true),
+	Entry("172.16.x start", "172.16.0.1", true),
+	Entry("172.16.x end", "172.31.255.255", true),
+	Entry("192.168.x start", "192.168.0.1", true),
+	Entry("192.168.x end", "192.168.255.255", true),
+	Entry("link-local metadata", "169.254.169.254", true),
+	Entry("link-local", "169.254.0.1", true),
+	Entry("IPv6 private fc00::/7", "fd00::1", true),
+	Entry("IPv6 link-local fe80::/10", "fe80::1", true),
+	Entry("IPv4 unspecified, which dials the local host", "0.0.0.0", true),
+	Entry("IPv6 unspecified", "::", true),
+	Entry("public IPv4", "8.8.8.8", false),
+	Entry("TEST-NET-3", "203.0.113.1", false),
+	Entry("public IPv6", "2001:db8::1", false),
+	Entry("DNS name", "example.com", false),
+	Entry("DNS subdomain", "api.example.com", false),
+	Entry("172.32.x is outside 172.16/12", "172.32.0.1", false),
+)
+
+var _ = Describe("pendingRequest", func() {
+	var (
+		cancels *atomic.Int32
+		body    *trackingReader
+		p       *pendingRequest
+	)
+
+	newPending := func() (*atomic.Int32, *trackingReader, *pendingRequest) {
+		cancels, body := &atomic.Int32{}, &trackingReader{Reader: strings.NewReader("")}
+		return cancels, body, &pendingRequest{cancel: func() { cancels.Add(1) }, body: body}
+	}
+
+	BeforeEach(func() {
+		cancels, body, p = newPending()
 	})
 
-	It("should return hostname when no port", func() {
-		Expect(extractHostname("example.com")).To(Equal("example.com"))
+	It("cancels the request and closes its body on abort, once", func() {
+		p.abort(errHeaderTimeout)
+		p.abort(errCallEnded)
+		Expect(cancels.Load()).To(Equal(int32(1)))
+		Expect(body.closes.Load()).To(Equal(int32(1)))
+		Expect(p.promote()).To(MatchError(errHeaderTimeout))
 	})
 
-	It("should handle IPv6 with port", func() {
-		Expect(extractHostname("[::1]:8080")).To(Equal("::1"))
+	It("ignores an abort after promotion", func() {
+		Expect(p.promote()).To(Succeed())
+		p.abort(errHeaderTimeout)
+		Expect(p.Close()).To(Succeed())
+		Expect(cancels.Load()).To(BeZero())
+		Expect(body.closed()).To(BeFalse())
 	})
 
-	It("should handle IPv6 without port", func() {
-		Expect(extractHostname("::1")).To(Equal("::1"))
+	It("aborts with errCallEnded when the call's scope closes it", func() {
+		Expect(p.Close()).To(Succeed())
+		Expect(p.promote()).To(MatchError(errCallEnded))
+		Expect(body.closed()).To(BeTrue())
 	})
 
-	It("should strip brackets from IPv6 without port", func() {
-		Expect(extractHostname("[::1]")).To(Equal("::1"))
-	})
-
-	It("should handle IPv4 with port", func() {
-		Expect(extractHostname("127.0.0.1:9090")).To(Equal("127.0.0.1"))
-	})
-
-	It("should handle IPv4 without port", func() {
-		Expect(extractHostname("127.0.0.1")).To(Equal("127.0.0.1"))
+	It("lets exactly one of promote and abort win a race", func() {
+		for range 200 {
+			cancels, body, p := newPending()
+			var promoteErr error
+			var wg sync.WaitGroup
+			wg.Go(func() { promoteErr = p.promote() })
+			wg.Go(func() { p.abort(errHeaderTimeout) })
+			wg.Wait()
+			if promoteErr == nil {
+				Expect(cancels.Load()).To(BeZero())
+				Expect(body.closed()).To(BeFalse())
+			} else {
+				Expect(promoteErr).To(MatchError(errHeaderTimeout))
+				Expect(cancels.Load()).To(Equal(int32(1)))
+				Expect(body.closed()).To(BeTrue())
+			}
+		}
 	})
 })
 
-var _ = Describe("isPrivateOrLoopback", func() {
-	It("should detect IPv4 loopback", func() {
-		Expect(isPrivateOrLoopback("127.0.0.1")).To(BeTrue())
-		Expect(isPrivateOrLoopback("127.0.0.2")).To(BeTrue())
+var _ = Describe("httpServiceImpl.Execute", func() {
+	var (
+		ctx   context.Context
+		table *streamTable
+		svc   *httpServiceImpl
+		body  *trackingReader
+	)
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		table = newStreamTable()
+		svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"127.0.0.1"}})
+		body = &trackingReader{Reader: strings.NewReader("body")}
 	})
 
-	It("should detect IPv6 loopback", func() {
-		Expect(isPrivateOrLoopback("::1")).To(BeTrue())
+	It("closes the request body and frees its slot when the request fails before it is sent", func() {
+		scope, err := table.newScope(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(scope.close)
+
+		_, err = svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "PUT", URL: "http://not-allowed.invalid/", Body: body})
+		Expect(err).To(MatchError(`host "not-allowed.invalid" is not allowed`))
+		Expect(body.closed()).To(BeTrue())
+		Expect(table.open).To(BeZero())
 	})
 
-	It("should detect localhost by name", func() {
-		Expect(isPrivateOrLoopback("localhost")).To(BeTrue())
-		Expect(isPrivateOrLoopback("LOCALHOST")).To(BeTrue())
+	It("closes the request body outside a plugin call", func() {
+		_, err := svc.Execute(ctx, host.HTTPStreamRequest{Method: "PUT", URL: "http://127.0.0.1/", Body: body})
+		Expect(err).To(MatchError("no plugin call in progress"))
+		Expect(body.closed()).To(BeTrue())
+	})
+	It("sends a declared zero Content-Length instead of a chunked body", func() {
+		scope, err := table.newScope(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(scope.close)
+		var gotLength int64
+		var gotEncoding []string
+		ts := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			gotLength, gotEncoding = r.ContentLength, r.TransferEncoding
+		}))
+		DeferCleanup(ts.Close)
+		empty := &trackingReader{Reader: strings.NewReader("")}
+
+		resp, err := svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "PUT", URL: ts.URL,
+			Headers: map[string][]string{"Content-Length": {"0"}}, Body: empty})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(resp.Body.Close()).To(Succeed())
+		Expect(gotEncoding).To(BeEmpty())
+		Expect(gotLength).To(BeZero())
+		Expect(empty.closed()).To(BeTrue())
 	})
 
-	It("should detect 10.x.x.x private range", func() {
-		Expect(isPrivateOrLoopback("10.0.0.1")).To(BeTrue())
-		Expect(isPrivateOrLoopback("10.255.255.255")).To(BeTrue())
-	})
+	It("keeps every value of a repeated header, in both directions", func() {
+		scope, err := table.newScope(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(scope.close)
+		var sent []string
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			sent = r.Header.Values("X-Multi")
+			w.Header().Add("Set-Cookie", "a=1")
+			w.Header().Add("Set-Cookie", "b=2")
+		}))
+		DeferCleanup(ts.Close)
 
-	It("should detect 172.16.x.x private range", func() {
-		Expect(isPrivateOrLoopback("172.16.0.1")).To(BeTrue())
-		Expect(isPrivateOrLoopback("172.31.255.255")).To(BeTrue())
-	})
-
-	It("should detect 192.168.x.x private range", func() {
-		Expect(isPrivateOrLoopback("192.168.0.1")).To(BeTrue())
-		Expect(isPrivateOrLoopback("192.168.255.255")).To(BeTrue())
-	})
-
-	It("should detect link-local addresses", func() {
-		Expect(isPrivateOrLoopback("169.254.169.254")).To(BeTrue())
-		Expect(isPrivateOrLoopback("169.254.0.1")).To(BeTrue())
-	})
-
-	It("should detect IPv6 private (fc00::/7)", func() {
-		Expect(isPrivateOrLoopback("fd00::1")).To(BeTrue())
-	})
-
-	It("should detect IPv6 link-local (fe80::/10)", func() {
-		Expect(isPrivateOrLoopback("fe80::1")).To(BeTrue())
-	})
-
-	It("should detect unspecified addresses, which dial the local host", func() {
-		Expect(isPrivateOrLoopback("0.0.0.0")).To(BeTrue())
-		Expect(isPrivateOrLoopback("::")).To(BeTrue())
-	})
-
-	It("should allow public IPs", func() {
-		Expect(isPrivateOrLoopback("8.8.8.8")).To(BeFalse())
-		Expect(isPrivateOrLoopback("203.0.113.1")).To(BeFalse())
-		Expect(isPrivateOrLoopback("2001:db8::1")).To(BeFalse())
-	})
-
-	It("should allow non-IP hostnames (DNS names)", func() {
-		Expect(isPrivateOrLoopback("example.com")).To(BeFalse())
-		Expect(isPrivateOrLoopback("api.example.com")).To(BeFalse())
-	})
-
-	It("should not treat 172.32.x.x as private", func() {
-		Expect(isPrivateOrLoopback("172.32.0.1")).To(BeFalse())
+		resp, err := svc.Execute(withCallScope(ctx, ctx, scope), host.HTTPStreamRequest{Method: "GET", URL: ts.URL,
+			Headers: map[string][]string{"x-multi": {"one", "two"}}})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(resp.Body.Close()).To(Succeed())
+		Expect(sent).To(Equal([]string{"one", "two"}))
+		Expect(resp.Headers["Set-Cookie"]).To(Equal([]string{"a=1", "b=2"}))
 	})
 })

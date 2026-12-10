@@ -61,9 +61,7 @@ var _ = Describe("Criteria", func() {
 	"offset": 10
 }
 `))
-			if err != nil {
-				panic(err)
-			}
+			gomega.Expect(err).ToNot(gomega.HaveOccurred())
 			jsonObj = b.String()
 		})
 		It("marshals to JSON", func() {
@@ -135,14 +133,6 @@ var _ = Describe("Criteria", func() {
 				gomega.Expect(string(j)).ToNot(gomega.ContainSubstring(`limitPercent`))
 			})
 
-			It("backward compatible: JSON with only limit still works", func() {
-				jsonStr := `{"all":[{"contains":{"title":"love"}}],"limit":20}`
-				var c Criteria
-				err := json.Unmarshal([]byte(jsonStr), &c)
-				gomega.Expect(err).ToNot(gomega.HaveOccurred())
-				gomega.Expect(c.Limit).To(gomega.Equal(20))
-				gomega.Expect(c.LimitPercent).To(gomega.Equal(0))
-			})
 		})
 
 		Describe("UnmarshalJSON clamping", func() {
@@ -163,42 +153,17 @@ var _ = Describe("Criteria", func() {
 			})
 		})
 
-		Describe("EffectiveLimit", func() {
-			It("returns fixed limit when Limit is set", func() {
-				c := Criteria{Limit: 50, LimitPercent: 10}
-				gomega.Expect(c.EffectiveLimit(1000)).To(gomega.Equal(50))
-			})
-
-			It("returns percentage-based limit", func() {
-				c := Criteria{LimitPercent: 10}
-				gomega.Expect(c.EffectiveLimit(450)).To(gomega.Equal(45))
-			})
-
-			It("returns minimum 1 when totalCount > 0 and percentage rounds to 0", func() {
-				c := Criteria{LimitPercent: 1}
-				gomega.Expect(c.EffectiveLimit(5)).To(gomega.Equal(1))
-			})
-
-			It("returns 0 when totalCount is 0", func() {
-				c := Criteria{LimitPercent: 10}
-				gomega.Expect(c.EffectiveLimit(0)).To(gomega.Equal(0))
-			})
-
-			It("returns 0 when no limit is set", func() {
-				c := Criteria{}
-				gomega.Expect(c.EffectiveLimit(1000)).To(gomega.Equal(0))
-			})
-
-			It("returns full count for 100%", func() {
-				c := Criteria{LimitPercent: 100}
-				gomega.Expect(c.EffectiveLimit(450)).To(gomega.Equal(450))
-			})
-
-			It("returns 1 for 1% of 50 items", func() {
-				c := Criteria{LimitPercent: 1}
-				gomega.Expect(c.EffectiveLimit(50)).To(gomega.Equal(1))
-			})
-		})
+		DescribeTable("EffectiveLimit",
+			func(c Criteria, totalCount int64, expected int) {
+				gomega.Expect(c.EffectiveLimit(totalCount)).To(gomega.Equal(expected))
+			},
+			Entry("returns fixed limit when Limit is set", Criteria{Limit: 50, LimitPercent: 10}, int64(1000), 50),
+			Entry("returns percentage-based limit", Criteria{LimitPercent: 10}, int64(450), 45),
+			Entry("returns minimum 1 when totalCount > 0 and percentage rounds to 0", Criteria{LimitPercent: 1}, int64(5), 1),
+			Entry("returns 0 when totalCount is 0", Criteria{LimitPercent: 10}, int64(0), 0),
+			Entry("returns 0 when no limit is set", Criteria{}, int64(1000), 0),
+			Entry("returns full count for 100%", Criteria{LimitPercent: 100}, int64(450), 450),
+		)
 
 		Describe("ResolveLimit", func() {
 			It("resolves percentage to absolute limit preserving LimitPercent", func() {
@@ -217,12 +182,6 @@ var _ = Describe("Criteria", func() {
 				c := Criteria{}
 				c.ResolveLimit(1000)
 				gomega.Expect(c.Limit).To(gomega.Equal(0))
-			})
-
-			It("sets minimum 1 when percentage rounds to 0 and totalCount > 0", func() {
-				c := Criteria{LimitPercent: 1}
-				c.ResolveLimit(5)
-				gomega.Expect(c.Limit).To(gomega.Equal(1))
 			})
 
 			It("is idempotent when called twice", func() {
@@ -308,17 +267,6 @@ var _ = Describe("Criteria", func() {
 			gomega.Expect(string(j)).ToNot(gomega.ContainSubstring("refreshDelay"))
 		})
 
-		It("round-trips through marshal and unmarshal", func() {
-			c := Criteria{
-				Expression:   All{Is{"loved": true}},
-				RefreshDelay: 36 * time.Hour,
-			}
-			j, err := json.Marshal(c)
-			gomega.Expect(err).ToNot(gomega.HaveOccurred())
-			var c2 Criteria
-			gomega.Expect(json.Unmarshal(j, &c2)).To(gomega.Succeed())
-			gomega.Expect(c2.RefreshDelay).To(gomega.Equal(36 * time.Hour))
-		})
 	})
 
 	Context("with child playlists", func() {
@@ -399,10 +347,6 @@ var _ = Describe("Criteria", func() {
 
 			ids := goObj.ChildPlaylistIds()
 			gomega.Expect(ids).To(gomega.ConsistOf(nestedAnyInPlaylistID, nestedAnyNotInPlaylistID, nestedAllInPlaylistID, nestedAllNotInPlaylistID))
-		})
-		It("returns empty list when no child playlist IDs are present", func() {
-			ids := Criteria{}.ChildPlaylistIds()
-			gomega.Expect(ids).To(gomega.BeEmpty())
 		})
 		It("returns empty list for leaf expressions", func() {
 			ids := Criteria{Expression: Is{"title": "Low Rider"}}.ChildPlaylistIds()

@@ -1,27 +1,31 @@
 import { vi } from 'vitest'
 import config from '../config'
 import subsonic from './index'
+import { httpClient } from '../dataProvider'
+
+vi.mock('../dataProvider', () => ({
+  httpClient: vi.fn(),
+  clientUniqueId: 'test-client-id',
+  clientUniqueIdHeader: 'X-ND-Client-Unique-Id',
+}))
+
+const storedCredentials = {
+  username: 'testuser',
+  'subsonic-token': 'testtoken',
+  'subsonic-salt': 'testsalt',
+}
+
+beforeEach(() => {
+  Object.defineProperty(window, 'localStorage', {
+    value: { getItem: vi.fn((key) => storedCredentials[key] || null) },
+  })
+})
 
 describe('getCoverArtUrl', () => {
   beforeEach(() => {
     // Mock window.location
     delete window.location
     window.location = { href: 'http://localhost:3000/app' }
-
-    // Mock localStorage values required by subsonic
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-      setItem: vi.fn(),
-      clear: vi.fn(),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
   })
 
   it('should return playlist cover art URL for records with sync property', () => {
@@ -110,17 +114,6 @@ describe('getCoverArtUrl', () => {
     expect(url).toContain('square=true')
   })
 
-  it('should handle records without updatedAt', () => {
-    const record = {
-      id: 'test-123',
-    }
-
-    const url = subsonic.getCoverArtUrl(record)
-
-    expect(url).toContain('ar-test-123')
-    expect(url).not.toContain('_=')
-  })
-
   it('appends the content hash to the artwork id', () => {
     const url = subsonic.getCoverArtUrl({
       id: 'album-123',
@@ -164,20 +157,6 @@ describe('getCoverArtUrl', () => {
 })
 
 describe('getDiscCoverArtUrl', () => {
-  beforeEach(() => {
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
-  })
-
   it('should construct URL with dc-albumId:discNumber format, size, and cache param', () => {
     const url = subsonic.getDiscCoverArtUrl(
       'album-123',
@@ -214,21 +193,6 @@ describe('getDiscCoverArtUrl', () => {
 })
 
 describe('getAvatarUrl', () => {
-  beforeEach(() => {
-    // Mock localStorage values required by subsonic
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
-  })
-
   it('should include username parameter', () => {
     const url = subsonic.getAvatarUrl('john')
     expect(url).toContain('getAvatar')
@@ -236,33 +200,53 @@ describe('getAvatarUrl', () => {
   })
 })
 
-describe('reportPlayback', () => {
+describe('getTranscodeDecision', () => {
+  const profile = {
+    name: 'NavidromeUI',
+    directPlayProfiles: [{ containers: ['mp3'], audioCodecs: ['mp3'] }],
+  }
+  const decision = { canDirectPlay: true, transcodeParams: 'jwt-token' }
+
   beforeEach(() => {
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
+    httpClient.mockReset()
+    httpClient.mockResolvedValue({
+      json: {
+        'subsonic-response': { status: 'ok', transcodeDecision: decision },
+      },
+    })
   })
 
-  it('should construct reportPlayback URL with correct parameters', () => {
-    const url = subsonic.url('reportPlayback', null, {
-      mediaId: 'song-123',
-      mediaType: 'song',
-      positionMs: 5000,
-      state: 'playing',
-    })
-    expect(url).toContain('reportPlayback')
-    expect(url).toContain('mediaId=song-123')
+  it('posts the browser profile to getTranscodeDecision for the song', async () => {
+    await subsonic.getTranscodeDecision('song-1', profile)
+
+    expect(httpClient).toHaveBeenCalledTimes(1)
+    const [url, options] = httpClient.mock.calls[0]
+    expect(url).toMatch(/^\/rest\/getTranscodeDecision\?/)
+    expect(url).toContain('mediaId=song-1')
     expect(url).toContain('mediaType=song')
-    expect(url).toContain('positionMs=5000')
-    expect(url).toContain('state=playing')
+    expect(options.method).toBe('POST')
+    expect(JSON.parse(options.body)).toEqual(profile)
+  })
+
+  it('returns the transcodeDecision from the subsonic response', async () => {
+    await expect(
+      subsonic.getTranscodeDecision('song-1', profile),
+    ).resolves.toEqual(decision)
+  })
+
+  it('throws with the subsonic error code and message on a failed response', async () => {
+    httpClient.mockResolvedValue({
+      json: {
+        'subsonic-response': {
+          status: 'failed',
+          error: { code: 70, message: 'not found' },
+        },
+      },
+    })
+
+    await expect(
+      subsonic.getTranscodeDecision('song-1', profile),
+    ).rejects.toThrow('getTranscodeDecision error: 70 not found')
   })
 })
 

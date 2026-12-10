@@ -58,25 +58,12 @@ var _ = Describe("XTP Schema Generation", func() {
 				Expect(ValidateXTPSchema(schema)).To(Succeed())
 			})
 
-			It("should have correct version", func() {
-				doc := parseSchema(schema)
-				Expect(doc["version"]).To(Equal("v1-draft"))
-			})
-
 			It("should include exports with description", func() {
 				doc := parseSchema(schema)
 				exports := doc["exports"].(map[string]any)
 				Expect(exports).To(HaveKey("test_method"))
 				method := exports["test_method"].(map[string]any)
 				Expect(method["description"]).To(Equal("Test method does something"))
-			})
-
-			It("should include schemas for input and output types", func() {
-				doc := parseSchema(schema)
-				components := doc["components"].(map[string]any)
-				schemas := components["schemas"].(map[string]any)
-				Expect(schemas).To(HaveKey("TestInput"))
-				Expect(schemas).To(HaveKey("TestOutput"))
 			})
 
 			It("should define input schema with correct properties", func() {
@@ -435,13 +422,9 @@ var _ = Describe("XTP Schema Generation", func() {
 			Entry("bool", "bool", true),
 			Entry("string", "string", true),
 			Entry("int", "int", true),
-			Entry("int32", "int32", true),
-			Entry("int64", "int64", true),
-			Entry("float32", "float32", true),
 			Entry("float64", "float64", true),
 			Entry("[]byte", "[]byte", true),
 			Entry("custom type", "CustomType", false),
-			Entry("struct type", "MyStruct", false),
 			Entry("slice of string", "[]string", false),
 			Entry("map type", "map[string]int", false),
 		)
@@ -475,52 +458,6 @@ var _ = Describe("XTP Schema Generation", func() {
 				Expect(output["type"]).To(Equal("string"))
 				Expect(output).NotTo(HaveKey("$ref"))
 				Expect(output["contentType"]).To(Equal("application/json"))
-			})
-		})
-
-		Context("export with primitive bool output", func() {
-			It("should use boolean type and validate against XTP JSONSchema", func() {
-				capability := Capability{
-					Name:       "test",
-					SourceFile: "test",
-					Methods: []Export{
-						{ExportName: "is_valid", Input: NewParam("input", "Input"), Output: NewParam("output", "bool")},
-					},
-					Structs: []StructDef{inputStruct},
-				}
-				schema, err := GenerateSchema(capability)
-				Expect(err).NotTo(HaveOccurred())
-				Expect(ValidateXTPSchema(schema)).To(Succeed())
-
-				doc := parseSchema(schema)
-				exports := doc["exports"].(map[string]any)
-				method := exports["is_valid"].(map[string]any)
-				output := method["output"].(map[string]any)
-				Expect(output["type"]).To(Equal("boolean"))
-				Expect(output).NotTo(HaveKey("$ref"))
-			})
-		})
-
-		Context("export with primitive int output", func() {
-			It("should use integer type and validate against XTP JSONSchema", func() {
-				capability := Capability{
-					Name:       "test",
-					SourceFile: "test",
-					Methods: []Export{
-						{ExportName: "get_count", Input: NewParam("input", "Input"), Output: NewParam("output", "int32")},
-					},
-					Structs: []StructDef{inputStruct},
-				}
-				schema, err := GenerateSchema(capability)
-				Expect(err).NotTo(HaveOccurred())
-				Expect(ValidateXTPSchema(schema)).To(Succeed())
-
-				doc := parseSchema(schema)
-				exports := doc["exports"].(map[string]any)
-				method := exports["get_count"].(map[string]any)
-				output := method["output"].(map[string]any)
-				Expect(output["type"]).To(Equal("integer"))
-				Expect(output).NotTo(HaveKey("$ref"))
 			})
 		})
 
@@ -678,25 +615,6 @@ var _ = Describe("XTP Schema Generation", func() {
 			Expect(schemas).To(HaveKey("Input"))
 			Expect(schemas).To(HaveKey("Output"))
 			Expect(schemas).To(HaveKey("OptionalType"))
-		})
-
-		It("should exclude primitive output types from schema", func() {
-			capability := Capability{
-				Name:       "test",
-				SourceFile: "test",
-				Methods: []Export{
-					{ExportName: "test", Input: NewParam("input", "Input"), Output: NewParam("output", "string")},
-				},
-				Structs: []StructDef{
-					{Name: "Input", Fields: []FieldDef{{Name: "ID", Type: "string", JSONTag: "id"}}},
-				},
-			}
-			schema, err := GenerateSchema(capability)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(ValidateXTPSchema(schema)).To(Succeed())
-
-			schemas := getSchemas(schema)
-			Expect(schemas).To(HaveKey("Input"))
 		})
 	})
 

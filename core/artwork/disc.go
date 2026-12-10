@@ -10,16 +10,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/core/ffmpeg"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils"
 	"github.com/navidrome/navidrome/utils/slice"
 )
 
-// discArtworkReader resolves disc-level artwork from a library's folder images
-// and embedded tags. It is used by the serving path's provisional disc read-through.
+// discArtworkReader resolves disc-level artwork from a library's folder images and embedded tags.
 type discArtworkReader struct {
 	album          model.Album
 	discNumber     int
@@ -64,7 +63,7 @@ func newDiscArtworkReader(ctx context.Context, ds model.DataStore, artID model.A
 	mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
 		Sort:    "track_number",
 		Order:   "ASC",
-		Filters: squirrel.Eq{"album_id": albumID, "disc_number": discNumber},
+		Filters: sqlb.Eq{"album_id": albumID, "disc_number": discNumber},
 	})
 	if err != nil {
 		return nil, err
@@ -89,7 +88,7 @@ func newDiscArtworkReader(ctx context.Context, ds model.DataStore, artID model.A
 	discFoldersRel := make(map[string]bool)
 	if len(folderIDs) > 0 {
 		folders, err := ds.Folder().GetAll(ctx, model.QueryOptions{
-			Filters: squirrel.Eq{"folder.id": folderIDs},
+			Filters: sqlb.Eq{"folder.id": folderIDs},
 		})
 		if err != nil {
 			return nil, err
@@ -200,7 +199,7 @@ func (d *discArtworkReader) fromDiscSubtitle(ctx context.Context, subtitle strin
 	}
 }
 
-// filepath.Match's '\' escape is excluded on purpose: treating it as a metachar
+// globMetaChars excludes filepath.Match's '\' escape on purpose: treating it as a metachar
 // would misalign the literal-prefix extraction in extractDiscNumber.
 const globMetaChars = "*?["
 

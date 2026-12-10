@@ -1,0 +1,23 @@
+type: object
+description: ReplayGain values read from the file's tags.
+properties:
+  trackGain:
+    type: number
+    format: double
+    nullable: true
+    description: Track gain in dB. Null when the file has none.
+  trackPeak:
+    type: number
+    format: double
+    nullable: true
+    description: Track peak, as a linear amplitude. Null when the file has none.
+  albumGain:
+    type: number
+    format: double
+    nullable: true
+    description: Album gain in dB. Null when the file has none.
+  albumPeak:
+    type: number
+    format: double
+    nullable: true
+    description: Album peak, as a linear amplitude. Null when the file has none.

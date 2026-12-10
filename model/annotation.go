@@ -6,13 +6,13 @@ import (
 )
 
 type Annotations struct {
-	PlayCount     int64      `structs:"play_count"     json:"playCount,omitempty"`
-	PlayDate      *time.Time `structs:"play_date"      json:"playDate,omitempty" `
-	Rating        int        `structs:"rating"         json:"rating,omitempty"   `
-	RatedAt       *time.Time `structs:"rated_at"       json:"ratedAt,omitempty"  `
-	Starred       bool       `structs:"starred"        json:"starred,omitempty"  `
-	StarredAt     *time.Time `structs:"starred_at"     json:"starredAt,omitempty"`
-	AverageRating float64    `structs:"average_rating" json:"averageRating,omitempty"`
+	PlayCount     int64      `db:"play_count" json:"playCount,omitempty"`
+	PlayDate      *time.Time `db:"play_date" json:"playDate,omitempty"`
+	Rating        int        `db:"rating" json:"rating,omitempty"`
+	RatedAt       *time.Time `db:"rated_at" json:"ratedAt,omitempty"`
+	Starred       bool       `db:"starred" json:"starred,omitempty"`
+	StarredAt     *time.Time `db:"starred_at" json:"starredAt,omitempty"`
+	AverageRating float64    `db:"average_rating" json:"averageRating,omitempty"`
 }
 
 type AnnotatedRepository interface {

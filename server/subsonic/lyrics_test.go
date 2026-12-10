@@ -1,15 +1,15 @@
 package subsonic
 
 import (
+	"context"
 	"encoding/json"
-	"path/filepath"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/core/lyrics"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -17,15 +17,14 @@ import (
 var _ = Describe("GetLyricsBySongId", func() {
 	var router *Router
 	var ds model.DataStore
-	mockRepo := &mockedMediaFile{MockMediaFileRepo: tests.MockMediaFileRepo{}}
+	var ctx context.Context
 
 	BeforeEach(func() {
-		ds = &tests.MockDataStore{
-			MockedMediaFile: mockRepo,
-		}
+		ctx = GinkgoT().Context()
+		ds = persistence.New(db.Db())
+		useRepoRootAsLibrary(ctx, ds)
 		router = New(ds, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, lyrics.NewLyrics(ds, nil), nil, nil, nil)
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.LyricsPriority = "embedded,.lrc"
+		conf.Update(func(c *conf.Options) { c.LyricsPriority = "embedded,.lrc" })
 	})
 
 	const syncedLyrics = "[00:18.80]We're no strangers to love\n[00:22.801]You know the rules and so do I"
@@ -34,68 +33,7 @@ var _ = Describe("GetLyricsBySongId", func() {
 	var times = []int64{18800, 22801}
 
 	compareResponses := func(actual *responses.LyricsList, expected responses.LyricsList) {
-		Expect(actual).ToNot(BeNil())
-		Expect(actual.StructuredLyrics).To(HaveLen(len(expected.StructuredLyrics)))
-		for i, realLyric := range actual.StructuredLyrics {
-			expectedLyric := expected.StructuredLyrics[i]
-
-			Expect(realLyric.DisplayArtist).To(Equal(expectedLyric.DisplayArtist))
-			Expect(realLyric.DisplayTitle).To(Equal(expectedLyric.DisplayTitle))
-			Expect(realLyric.Kind).To(Equal(expectedLyric.Kind))
-			Expect(realLyric.Lang).To(Equal(expectedLyric.Lang))
-			Expect(realLyric.Synced).To(Equal(expectedLyric.Synced))
-			Expect(realLyric.Agents).To(Equal(expectedLyric.Agents))
-
-			if expectedLyric.Offset == nil {
-				Expect(realLyric.Offset).To(BeNil())
-			} else {
-				Expect(*realLyric.Offset).To(Equal(*expectedLyric.Offset))
-			}
-
-			Expect(realLyric.Line).To(HaveLen(len(expectedLyric.Line)))
-			for j, realLine := range realLyric.Line {
-				expectedLine := expectedLyric.Line[j]
-				Expect(realLine.Value).To(Equal(expectedLine.Value))
-
-				if expectedLine.Start == nil {
-					Expect(realLine.Start).To(BeNil())
-				} else {
-					Expect(*realLine.Start).To(Equal(*expectedLine.Start))
-				}
-			}
-
-			Expect(realLyric.CueLine).To(HaveLen(len(expectedLyric.CueLine)))
-			for j, realCueLine := range realLyric.CueLine {
-				expectedCueLine := expectedLyric.CueLine[j]
-				Expect(realCueLine.Index).To(Equal(expectedCueLine.Index))
-				Expect(realCueLine.Value).To(Equal(expectedCueLine.Value))
-				Expect(realCueLine.AgentID).To(Equal(expectedCueLine.AgentID))
-				if expectedCueLine.Start == nil {
-					Expect(realCueLine.Start).To(BeNil())
-				} else {
-					Expect(*realCueLine.Start).To(Equal(*expectedCueLine.Start))
-				}
-				if expectedCueLine.End == nil {
-					Expect(realCueLine.End).To(BeNil())
-				} else {
-					Expect(*realCueLine.End).To(Equal(*expectedCueLine.End))
-				}
-
-				Expect(realCueLine.Cue).To(HaveLen(len(expectedCueLine.Cue)))
-				for k, realCue := range realCueLine.Cue {
-					expectedCue := expectedCueLine.Cue[k]
-					Expect(realCue.Value).To(Equal(expectedCue.Value))
-					Expect(realCue.Start).To(Equal(expectedCue.Start))
-					Expect(realCue.ByteStart).To(Equal(expectedCue.ByteStart))
-					Expect(realCue.ByteEnd).To(Equal(expectedCue.ByteEnd))
-					if expectedCue.End == nil {
-						Expect(realCue.End).To(BeNil())
-					} else {
-						Expect(*realCue.End).To(Equal(*expectedCue.End))
-					}
-				}
-			}
-		}
+		Expect(actual).To(Equal(&expected))
 	}
 
 	It("should return mixed lyrics", func() {
@@ -109,14 +47,7 @@ var _ = Describe("GetLyricsBySongId", func() {
 		})
 		Expect(err).ToNot(HaveOccurred())
 
-		mockRepo.SetData(model.MediaFiles{
-			{
-				ID:     "1",
-				Artist: "Rick Astley",
-				Title:  "Never Gonna Give You Up",
-				Lyrics: string(lyricsJson),
-			},
-		})
+		putRickAstleySong(ctx, ds, "song.mp3", string(lyricsJson))
 
 		response, err := router.GetLyricsBySongId(r)
 		Expect(err).ToNot(HaveOccurred())
@@ -164,14 +95,7 @@ var _ = Describe("GetLyricsBySongId", func() {
 			synced,
 		})
 		Expect(err).ToNot(HaveOccurred())
-		mockRepo.SetData(model.MediaFiles{
-			{
-				ID:     "1",
-				Artist: "Rick Astley",
-				Title:  "Never Gonna Give You Up",
-				Lyrics: string(lyricsJson),
-			},
-		})
+		putRickAstleySong(ctx, ds, "song.mp3", string(lyricsJson))
 
 		response, err := router.GetLyricsBySongId(r)
 		Expect(err).ToNot(HaveOccurred())
@@ -200,21 +124,10 @@ var _ = Describe("GetLyricsBySongId", func() {
 	})
 
 	It("should return multilingual TTML sidecar lyrics", func() {
-		conf.Server.LyricsPriority = ".ttml,embedded"
+		conf.Update(func(c *conf.Options) { c.LyricsPriority = ".ttml,embedded" })
 		r := newGetRequest("id=1")
 
-		fixturesDir, err := filepath.Abs("tests/fixtures")
-		Expect(err).ToNot(HaveOccurred())
-		mockRepo.SetData(model.MediaFiles{
-			{
-				ID:          "1",
-				LibraryPath: fixturesDir,
-				Path:        "test.mp3",
-				Artist:      "Rick Astley",
-				Title:       "Never Gonna Give You Up",
-				Lyrics:      "[]",
-			},
-		})
+		putRickAstleySong(ctx, ds, "tests/fixtures/test.mp3", "[]")
 
 		response, err := router.GetLyricsBySongId(r)
 		Expect(err).ToNot(HaveOccurred())
@@ -256,21 +169,10 @@ var _ = Describe("GetLyricsBySongId", func() {
 	})
 
 	It("should return metadata-linked translation and pronunciation tracks from TTML", func() {
-		conf.Server.LyricsPriority = ".ttml,embedded"
+		conf.Update(func(c *conf.Options) { c.LyricsPriority = ".ttml,embedded" })
 		r := newGetRequest("id=1&enhanced=true")
 
-		fixturesDir, err := filepath.Abs("tests/fixtures")
-		Expect(err).ToNot(HaveOccurred())
-		mockRepo.SetData(model.MediaFiles{
-			{
-				ID:          "1",
-				LibraryPath: fixturesDir,
-				Path:        "test-metadata.mp3",
-				Artist:      "Rick Astley",
-				Title:       "Never Gonna Give You Up",
-				Lyrics:      "[]",
-			},
-		})
+		putRickAstleySong(ctx, ds, "tests/fixtures/test-metadata.mp3", "[]")
 
 		response, err := router.GetLyricsBySongId(r)
 		Expect(err).ToNot(HaveOccurred())
@@ -397,14 +299,7 @@ var _ = Describe("GetLyricsBySongId", func() {
 		})
 		Expect(err).ToNot(HaveOccurred())
 
-		mockRepo.SetData(model.MediaFiles{
-			{
-				ID:     "1",
-				Artist: "Rick Astley",
-				Title:  "Never Gonna Give You Up",
-				Lyrics: string(lyricsJson),
-			},
-		})
+		putRickAstleySong(ctx, ds, "song.mp3", string(lyricsJson))
 
 		response, err := router.GetLyricsBySongId(r)
 		Expect(err).ToNot(HaveOccurred())
@@ -597,14 +492,7 @@ var _ = Describe("GetLyricsBySongId", func() {
 		})
 		Expect(err).ToNot(HaveOccurred())
 
-		mockRepo.SetData(model.MediaFiles{
-			{
-				ID:     "1",
-				Artist: "Rick Astley",
-				Title:  "Never Gonna Give You Up",
-				Lyrics: string(lyricsJSON),
-			},
-		})
+		putRickAstleySong(ctx, ds, "song.mp3", string(lyricsJSON))
 
 		response, err := router.GetLyricsBySongId(r)
 		Expect(err).ToNot(HaveOccurred())
@@ -700,14 +588,7 @@ var _ = Describe("GetLyricsBySongId", func() {
 		})
 		Expect(err).ToNot(HaveOccurred())
 
-		mockRepo.SetData(model.MediaFiles{
-			{
-				ID:     "1",
-				Artist: "Rick Astley",
-				Title:  "Never Gonna Give You Up",
-				Lyrics: string(lyricsJSON),
-			},
-		})
+		putRickAstleySong(ctx, ds, "song.mp3", string(lyricsJSON))
 
 		response, err := router.GetLyricsBySongId(r)
 		Expect(err).ToNot(HaveOccurred())
@@ -786,14 +667,7 @@ var _ = Describe("GetLyricsBySongId", func() {
 		})
 		Expect(err).ToNot(HaveOccurred())
 
-		mockRepo.SetData(model.MediaFiles{
-			{
-				ID:     "1",
-				Artist: "Rick Astley",
-				Title:  "Never Gonna Give You Up",
-				Lyrics: string(lyricsJSON),
-			},
-		})
+		putRickAstleySong(ctx, ds, "song.mp3", string(lyricsJSON))
 
 		response, err := router.GetLyricsBySongId(r)
 		Expect(err).ToNot(HaveOccurred())

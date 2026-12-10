@@ -9,9 +9,11 @@ import (
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/external"
 	"github.com/navidrome/navidrome/core/matcher"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/server/events"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/stretchr/testify/mock"
@@ -37,13 +39,11 @@ func (f *fakeBroker) sent() []events.Event {
 
 var _ = Describe("Provider - RefreshInfo", func() {
 	var (
-		ctx            context.Context
-		p              external.Provider
-		ds             *tests.MockDataStore
-		ag             *mockAgents
-		broker         *fakeBroker
-		mockArtistRepo *tests.MockArtistRepo
-		mockAlbumRepo  *tests.MockAlbumRepo
+		ctx    context.Context
+		p      external.Provider
+		ds     model.DataStore
+		ag     *mockAgents
+		broker *fakeBroker
 	)
 
 	expectArtistAgents := func() {
@@ -67,41 +67,49 @@ var _ = Describe("Provider - RefreshInfo", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		ds = new(tests.MockDataStore)
+		ds = persistence.New(db.Db())
 		ag = new(mockAgents)
 		broker = &fakeBroker{}
-		p = external.NewProvider(ds, ag, matcher.New(ds), broker)
-		mockArtistRepo = ds.Artist().(*tests.MockArtistRepo)
-		mockAlbumRepo = ds.Album().(*tests.MockAlbumRepo)
+		p = external.NewProvider(ctx, ds, ag, matcher.New(ds), broker)
 	})
 
-	It("repopulates an artist even when its info is fresh", func() {
+	It("repopulates an artist even when its info is fresh, and broadcasts a RefreshResource naming it", func() {
 		fresh := time.Now()
-		mockArtistRepo.SetData(model.Artists{{
+		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{
 			ID: "ar-1", Name: "Test Artist", Biography: "stale", ExternalInfoUpdatedAt: &fresh,
-		}})
+		})
 		expectArtistAgents()
 
 		Expect(p.RefreshInfo(ctx, model.KindArtistArtwork, "ar-1")).To(Succeed())
 
-		saved, err := mockArtistRepo.Get(ctx, "ar-1")
+		saved, err := ds.Artist().Get(ctx, "ar-1")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(saved.Biography).To(Equal("Fresh Bio"))
+		sent := broker.sent()
+		Expect(sent).To(HaveLen(1))
+		rr, ok := sent[0].(*events.RefreshResource)
+		Expect(ok).To(BeTrue())
+		Expect(rr.Data(rr)).To(ContainSubstring("ar-1"))
+		Expect(rr.Data(rr)).To(ContainSubstring("artist"))
 	})
 
-	It("repopulates an album even when its info is fresh", func() {
+	It("repopulates an album even when its info is fresh, and broadcasts a RefreshResource naming it", func() {
 		fresh := time.Now()
-		mockAlbumRepo.SetData(model.Albums{{
+		persistencetest.PutAlbums(ctx, ds, model.Album{
 			ID: "al-1", Name: "Test Album", AlbumArtist: "Test Artist",
 			Description: "stale", ExternalInfoUpdatedAt: &fresh,
-		}})
+		})
 		expectAlbumAgents()
 
 		Expect(p.RefreshInfo(ctx, model.KindAlbumArtwork, "al-1")).To(Succeed())
 
-		saved, err := mockAlbumRepo.Get(ctx, "al-1")
+		saved, err := ds.Album().Get(ctx, "al-1")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(saved.Description).To(Equal("Fresh Notes"))
+		sent := broker.sent()
+		Expect(sent).To(HaveLen(1))
+		Expect(sent[0].Data(sent[0])).To(ContainSubstring("album"))
+		Expect(sent[0].Data(sent[0])).To(ContainSubstring("al-1"))
 	})
 
 	It("returns ErrNotFound for an unknown id", func() {
@@ -112,38 +120,13 @@ var _ = Describe("Provider - RefreshInfo", func() {
 		Expect(p.RefreshInfo(ctx, model.KindPlaylistArtwork, "pl-1")).To(MatchError(model.ErrNotFound))
 	})
 
-	It("broadcasts a RefreshResource naming the artist", func() {
-		mockArtistRepo.SetData(model.Artists{{ID: "ar-1", Name: "Test Artist"}})
-		expectArtistAgents()
-
-		Expect(p.RefreshInfo(ctx, model.KindArtistArtwork, "ar-1")).To(Succeed())
-
-		sent := broker.sent()
-		Expect(sent).To(HaveLen(1))
-		rr, ok := sent[0].(*events.RefreshResource)
-		Expect(ok).To(BeTrue())
-		Expect(rr.Data(rr)).To(ContainSubstring("ar-1"))
-		Expect(rr.Data(rr)).To(ContainSubstring("artist"))
-	})
-
-	It("broadcasts a RefreshResource naming the album", func() {
-		mockAlbumRepo.SetData(model.Albums{{ID: "al-1", Name: "Test Album", AlbumArtist: "Test Artist"}})
-		expectAlbumAgents()
-
-		Expect(p.RefreshInfo(ctx, model.KindAlbumArtwork, "al-1")).To(Succeed())
-
-		sent := broker.sent()
-		Expect(sent).To(HaveLen(1))
-		Expect(sent[0].Data(sent[0])).To(ContainSubstring("album"))
-		Expect(sent[0].Data(sent[0])).To(ContainSubstring("al-1"))
-	})
-
 	It("does not broadcast when the artist cannot be loaded", func() {
-		mockArtistRepo.SetData(model.Artists{{ID: "ar-1", Name: "Test Artist"}})
+		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{ID: "ar-1", Name: "Test Artist"})
 		expectArtistAgents()
-		mockArtistRepo.SetError(true)
+		failing := failingArtists(ds, errDBDown)
+		p = external.NewProvider(ctx, failing, ag, matcher.New(failing), broker)
 
-		_ = p.RefreshInfo(ctx, model.KindArtistArtwork, "ar-1")
+		Expect(p.RefreshInfo(ctx, model.KindArtistArtwork, "ar-1")).To(MatchError(errDBDown))
 
 		Expect(broker.sent()).To(BeEmpty())
 	})

@@ -17,7 +17,7 @@ var _ = Describe("PodcastFundingRepository", func() {
 	BeforeEach(func() {
 		ctx = log.NewContext(context.TODO())
 		ctx = request.WithUser(ctx, adminUser)
-		repo = NewPodcastFundingRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).PodcastFunding()
 	})
 
 	Describe("SaveForChannel and GetByChannel", func() {

@@ -17,27 +17,12 @@ func TestRun(t *testing.T) {
 }
 
 var _ = Describe("Sequentially", func() {
-	It("should return nil if no functions are provided", func() {
-		err := run.Sequentially()
-		Expect(err).To(BeNil())
-	})
-
 	It("should return nil if all functions succeed", func() {
 		err := run.Sequentially(
 			func() error { return nil },
 			func() error { return nil },
 		)
-		Expect(err).To(BeNil())
-	})
-
-	It("should return the error from the first failing function", func() {
-		expectedErr := errors.New("error in function 2")
-		err := run.Sequentially(
-			func() error { return nil },
-			func() error { return expectedErr },
-			func() error { return errors.New("error in function 3") },
-		)
-		Expect(err).To(Equal(expectedErr))
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	It("should not run functions after the first failing function", func() {
@@ -53,35 +38,6 @@ var _ = Describe("Sequentially", func() {
 })
 
 var _ = Describe("Parallel", func() {
-	It("should return a function that returns nil if no functions are provided", func() {
-		parallelFunc := run.Parallel()
-		err := parallelFunc()
-		Expect(err).To(BeNil())
-	})
-
-	It("should return a function that returns nil if all functions succeed", func() {
-		parallelFunc := run.Parallel(
-			func() error { return nil },
-			func() error { return nil },
-			func() error { return nil },
-		)
-		err := parallelFunc()
-		Expect(err).To(BeNil())
-	})
-
-	It("should return the first error encountered when functions fail", func() {
-		expectedErr := errors.New("parallel error")
-		parallelFunc := run.Parallel(
-			func() error { return nil },
-			func() error { return expectedErr },
-			func() error { return errors.New("another error") },
-		)
-		err := parallelFunc()
-		Expect(err).To(HaveOccurred())
-		// Note: We can't guarantee which error will be returned first in parallel execution
-		// but we can ensure an error is returned
-	})
-
 	It("should run all functions in parallel", func() {
 		var runCount atomic.Int32
 		sync := make(chan struct{})

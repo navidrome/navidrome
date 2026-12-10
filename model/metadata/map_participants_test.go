@@ -5,7 +5,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/metadata"
@@ -38,7 +37,7 @@ var _ = Describe("Participants", func() {
 	var toMediaFile = func(tags model.RawTags) model.MediaFile {
 		props.Tags = tags
 		md = metadata.New("filepath", props)
-		return md.ToMediaFile(model.Library{ID: 1}, "folderID")
+		return md.ToMediaFile(GinkgoT().Context(), model.Library{ID: 1}, "folderID")
 	}
 
 	Describe("ARTIST(S) tags", func() {
@@ -60,11 +59,13 @@ var _ = Describe("Participants", func() {
 				Expect(participants).To(HaveLen(2)) // ARTIST and ALBUMARTIST
 
 				artist := participants[model.RoleArtist][0]
-				Expect(artist.ID).ToNot(BeEmpty())
+				Expect(artist.ID).To(Equal(consts.UnknownArtistID))
 				Expect(artist.Name).To(Equal("[Unknown Artist]"))
 				Expect(artist.OrderArtistName).To(Equal("[unknown artist]"))
 				Expect(artist.SortArtistName).To(BeEmpty())
 				Expect(artist.MbzArtistID).To(BeEmpty())
+
+				Expect(participants[model.RoleAlbumArtist][0].ID).To(Equal(consts.UnknownArtistID))
 			})
 		})
 
@@ -454,7 +455,7 @@ var _ = Describe("Participants", func() {
 					))
 
 					albumArtist := participants[model.RoleAlbumArtist][0]
-					Expect(albumArtist.ID).ToNot(BeEmpty())
+					Expect(albumArtist.ID).To(Equal(consts.VariousArtistsID))
 					Expect(albumArtist.Name).To(Equal("Various Artists"))
 					Expect(albumArtist.OrderArtistName).To(Equal("various artists"))
 					Expect(albumArtist.SortArtistName).To(BeEmpty())
@@ -837,13 +838,10 @@ var _ = Describe("Participants", func() {
 	})
 
 	Describe("Artist split exceptions", func() {
-		BeforeEach(func() {
-			DeferCleanup(configtest.SetupConfig())
-		})
 
 		It("does not split a whitelisted artist name on the default separators", func() {
 			// " feat. " is a default artists separator (mappings.yaml)
-			conf.Server.Scanner.ArtistSplitExceptions = []string{"Someone feat. Else"}
+			conf.Update(func(c *conf.Options) { c.Scanner.ArtistSplitExceptions = []string{"Someone feat. Else"} })
 			mf = toMediaFile(model.RawTags{
 				"ARTIST": {"Artist Name feat. Someone feat. Else"},
 			})
@@ -856,7 +854,7 @@ var _ = Describe("Participants", func() {
 
 		It("does not split a whitelisted name in role tags", func() {
 			// "/" is a default roles separator (mappings.yaml)
-			conf.Server.Scanner.ArtistSplitExceptions = []string{"AC/DC"}
+			conf.Update(func(c *conf.Options) { c.Scanner.ArtistSplitExceptions = []string{"AC/DC"} })
 			mf = toMediaFile(model.RawTags{
 				"COMPOSER": {"AC/DC/John Doe"},
 			})
@@ -868,7 +866,7 @@ var _ = Describe("Participants", func() {
 		})
 
 		It("splits normally when the exception does not match", func() {
-			conf.Server.Scanner.ArtistSplitExceptions = []string{"Iron and Wine"}
+			conf.Update(func(c *conf.Options) { c.Scanner.ArtistSplitExceptions = []string{"Iron and Wine"} })
 			mf = toMediaFile(model.RawTags{
 				"ARTIST": {"Artist Name feat. Someone Else"},
 			})
@@ -880,7 +878,7 @@ var _ = Describe("Participants", func() {
 		})
 
 		It("does not split a whitelisted name in performer tags", func() {
-			conf.Server.Scanner.ArtistSplitExceptions = []string{"AC/DC"}
+			conf.Update(func(c *conf.Options) { c.Scanner.ArtistSplitExceptions = []string{"AC/DC"} })
 			mf = toMediaFile(model.RawTags{
 				"PERFORMER:GUITAR": {"AC/DC/Brian Johnson"},
 			})

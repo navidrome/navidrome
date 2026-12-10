@@ -56,7 +56,7 @@ type wsConnection struct {
 // webSocketServiceImpl implements host.WebSocketService.
 // It provides plugins with WebSocket communication capabilities.
 type webSocketServiceImpl struct {
-	baseCtx       context.Context //nolint:containedctx // bounds the read loops, which outlive the Connect() call
+	baseCtx       context.Context //nolint:containedctx // bounds the callbacks of the read loops, which outlive the Connect() call
 	pluginName    string
 	manager       *Manager
 	requiredHosts []string
@@ -85,7 +85,7 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 
 	// Validate scheme
 	if parsedURL.Scheme != "ws" && parsedURL.Scheme != "wss" {
-		return "", fmt.Errorf("invalid URL scheme: must be ws:// or wss://")
+		return "", errors.New("invalid URL scheme: must be ws:// or wss://")
 	}
 
 	// Validate host against allowed hosts
@@ -136,10 +136,8 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 
 	// Start read goroutine with the service's base context instead of the
 	// caller's ctx, because the readLoop must outlive the Connect() call.
-	// Connections are closed by Close() when the plugin is unloaded, which ends
-	// the readLoop; the base context is a backstop that also ends it on server
-	// shutdown (it is never cancelled in one-shot CLI runs).
-	go s.readLoop(s.baseCtx, connectionID, wsConn)
+	// Close() ends the readLoop when the plugin is unloaded; the base context only bounds the callbacks.
+	go s.readLoop(s.baseCtx, connectionID, wsConn) //nolint:contextcheck // the read loop outlives Connect
 
 	log.Debug(ctx, "WebSocket connected", "plugin", s.pluginName, "connectionID", connectionID, "url", urlStr)
 	return connectionID, nil

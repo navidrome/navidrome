@@ -1,8 +1,8 @@
 package e2e
 
 import (
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
 	. "github.com/onsi/ginkgo/v2"
@@ -15,18 +15,18 @@ var _ = Describe("Sharing Endpoints", Ordered, func() {
 	var songID string
 
 	BeforeAll(func() {
-		conf.Server.EnableSharing = true
+		conf.Update(func(c *conf.Options) { c.EnableSharing = true })
 		setupTestDB()
 
 		albums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-			Filters: squirrel.Eq{"album.name": "Abbey Road"},
+			Filters: sqlb.Eq{"album.name": "Abbey Road"},
 		})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(albums).ToNot(BeEmpty())
 		albumID = albums[0].ID
 
 		songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-			Filters: squirrel.Eq{"title": "Come Together"},
+			Filters: sqlb.Eq{"title": "Come Together"},
 		})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(songs).ToNot(BeEmpty())
@@ -82,13 +82,9 @@ var _ = Describe("Sharing Endpoints", Ordered, func() {
 
 	It("deleteShare removes it", func() {
 		resp := doReq("deleteShare", "id", shareID)
-
 		Expect(resp.Status).To(Equal(responses.StatusOK))
-	})
 
-	It("getShares returns empty after deletion", func() {
-		resp := doReq("getShares")
-
+		resp = doReq("getShares")
 		Expect(resp.Status).To(Equal(responses.StatusOK))
 		Expect(resp.Shares).ToNot(BeNil())
 		Expect(resp.Shares.Share).To(BeEmpty())
@@ -133,14 +129,14 @@ var _ = Describe("Sharing Cross-User Isolation", Ordered, func() {
 	var albumID string
 
 	BeforeAll(func() {
-		conf.Server.EnableSharing = true
+		conf.Update(func(c *conf.Options) { c.EnableSharing = true })
 		setupTestDB()
 
 		userA = createUser("share-user-a", "share-user-a", "Share User A", false)
 		userB = createUser("share-user-b", "share-user-b", "Share User B", false)
 
 		albums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-			Filters: squirrel.Eq{"album.name": "Abbey Road"},
+			Filters: sqlb.Eq{"album.name": "Abbey Road"},
 		})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(albums).ToNot(BeEmpty())
@@ -210,9 +206,9 @@ var _ = Describe("Sharing Downloadable Default", func() {
 	var albumID string
 
 	BeforeEach(func() {
-		conf.Server.EnableSharing = true
+		conf.Update(func(c *conf.Options) { c.EnableSharing = true })
 		setupTestDB()
-		conf.Server.EnableDownloads = true
+		conf.Update(func(c *conf.Options) { c.EnableDownloads = true })
 		albumID = albumIDByName("Abbey Road")
 	})
 
@@ -228,8 +224,10 @@ var _ = Describe("Sharing Downloadable Default", func() {
 
 	DescribeTable("createShare resolves downloadable",
 		func(defaultDownloadable, enableDownloads bool, params []string, expected bool) {
-			conf.Server.DefaultDownloadableShare = defaultDownloadable
-			conf.Server.EnableDownloads = enableDownloads
+			conf.Update(func(c *conf.Options) {
+				c.DefaultDownloadableShare = defaultDownloadable
+				c.EnableDownloads = enableDownloads
+			})
 
 			Expect(createShare(params...).Downloadable).To(Equal(expected))
 		},
@@ -241,7 +239,7 @@ var _ = Describe("Sharing Downloadable Default", func() {
 	)
 
 	It("updateShare keeps the current downloadable when the param is absent", func() {
-		conf.Server.DefaultDownloadableShare = true
+		conf.Update(func(c *conf.Options) { c.DefaultDownloadableShare = true })
 		share := createShare()
 		Expect(share.Downloadable).To(BeTrue())
 
@@ -255,7 +253,7 @@ var _ = Describe("Sharing Downloadable Default", func() {
 	})
 
 	It("updateShare applies an explicit downloadable and keeps the description", func() {
-		conf.Server.DefaultDownloadableShare = true
+		conf.Update(func(c *conf.Options) { c.DefaultDownloadableShare = true })
 		share := createShare("description", "Keep me")
 
 		resp := doReq("updateShare", "id", share.ID, "downloadable", "false")

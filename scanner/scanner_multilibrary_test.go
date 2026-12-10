@@ -3,35 +3,33 @@ package scanner_test
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"testing/fstest"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/metrics"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/scanner"
 	"github.com/navidrome/navidrome/server/events"
-	"github.com/navidrome/navidrome/tests"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("Scanner - Multi-Library", Ordered, func() {
+var _ = Describe("Scanner - Multi-Library", func() {
 	var ctx context.Context
 	var lib1, lib2 model.Library
-	var ds *tests.MockDataStore
+	var ds model.DataStore
+	var spy *scannerSpy
 	var s model.Scanner
 
 	createFS := func(path string, files fstest.MapFS) storagetest.FakeFS {
@@ -41,31 +39,19 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 		return fs
 	}
 
-	BeforeAll(func() {
-		tests.SkipOnWindows("SQLite file lock blocks TempDir cleanup (#TBD-path-sep-scanner)")
-		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "123", IsAdmin: true})
-		tmpDir := GinkgoT().TempDir()
-		conf.Server.DbPath = filepath.Join(tmpDir, "test-scanner-multilibrary.db?_journal_mode=WAL")
-		log.Warn("Using DB at " + conf.Server.DbPath)
-		db.Db().SetMaxOpenConns(1)
-	})
-
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.MusicFolder = "default:///music" // Use a distinct schema for the default library
-		conf.Server.DevExternalScanner = false
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "123", IsAdmin: true})
+		conf.Update(func(c *conf.Options) { c.DevExternalScanner = false })
 
-		// Register an empty fake storage for the default library
-		emptyFS := storagetest.FakeFS{}
-		emptyFS.SetFiles(fstest.MapFS{})
-		storagetest.Register("default", &emptyFS)
+		// Storage registrations are global, so start every library empty, whatever earlier specs registered.
+		for _, scheme := range []string{"default", "rock", "jazz"} {
+			_ = createFS(scheme, fstest.MapFS{})
+		}
 
-		db.Init(ctx)
-		DeferCleanup(func() {
-			Expect(tests.ClearDB()).To(Succeed())
+		spy = &scannerSpy{}
+		ds = persistencetest.Overlay(persistence.New(db.Db()), func(ds model.DataStore) model.DataStore {
+			return &scannerSpyDS{DataStore: ds, spy: spy}
 		})
-
-		ds = &tests.MockDataStore{RealDS: persistence.New(db.Db())}
 
 		// Create the admin user in the database to match the context
 		adminUser := model.User{
@@ -76,6 +62,8 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 			NewPassword: "password",
 		}
 		Expect(ds.User().Put(ctx, &adminUser)).To(Succeed())
+		// Use a distinct schema for the default library
+		persistencetest.SetLibraries(ctx, ds, "default:///music")
 
 		s = scanner.New(ctx, ds, events.NoopBroker(),
 			playlists.NewPlaylists(ds, artwork.NewUploader(ds)), metrics.NewNoopInstance())
@@ -118,220 +106,59 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 		})
 
 		When("scanning both libraries", func() {
-			It("should import files with correct library_id", func() {
+			It("should import files, albums and folders with the correct library_id and stats", func() {
 				Expect(runScanner(ctx, true)).To(Succeed())
 
-				// Check Rock library media files
-				rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID},
-					Sort:    "title",
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(rockFiles).To(HaveLen(4))
+				for _, c := range []struct {
+					lib    model.Library
+					titles []string
+					albums []string
+				}{
+					{lib1, []string{"Come Together", "Something", "Black Dog", "Rock and Roll"}, []string{"Abbey Road", "IV"}},
+					{lib2, []string{"So What", "Freddie Freeloader", "Giant Steps", "Cousin Mary"}, []string{"Giant Steps", "Kind of Blue"}},
+				} {
+					files, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": c.lib.ID}})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(slice.Map(files, func(f model.MediaFile) string { return f.Title })).To(ConsistOf(c.titles))
+					Expect(files).To(HaveEach(HaveField("LibraryID", c.lib.ID)))
 
-				rockTitles := slice.Map(rockFiles, func(f model.MediaFile) string { return f.Title })
-				Expect(rockTitles).To(ContainElements("Come Together", "Something", "Black Dog", "Rock and Roll"))
+					albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": c.lib.ID}, Sort: "name"})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(slice.Map(albums, func(a model.Album) string { return a.Name })).To(Equal(c.albums))
+					Expect(albums).To(HaveEach(SatisfyAll(HaveField("LibraryID", c.lib.ID), HaveField("SongCount", 2))))
 
-				// Verify all rock files have correct library_id
-				for _, mf := range rockFiles {
-					Expect(mf.LibraryID).To(Equal(lib1.ID), "Rock file %s should have library_id %d", mf.Title, lib1.ID)
-				}
+					folders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": c.lib.ID}})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(folders).To(HaveLen(5))
+					Expect(folders).To(HaveEach(HaveField("LibraryID", c.lib.ID)))
 
-				// Check Jazz library media files
-				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
-					Sort:    "title",
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(jazzFiles).To(HaveLen(4))
-
-				jazzTitles := slice.Map(jazzFiles, func(f model.MediaFile) string { return f.Title })
-				Expect(jazzTitles).To(ContainElements("So What", "Freddie Freeloader", "Giant Steps", "Cousin Mary"))
-
-				// Verify all jazz files have correct library_id
-				for _, mf := range jazzFiles {
-					Expect(mf.LibraryID).To(Equal(lib2.ID), "Jazz file %s should have library_id %d", mf.Title, lib2.ID)
-				}
-			})
-
-			It("should create albums with correct library_id", func() {
-				Expect(runScanner(ctx, true)).To(Succeed())
-
-				// Check Rock library albums
-				rockAlbums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID},
-					Sort:    "name",
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(rockAlbums).To(HaveLen(2))
-				Expect(rockAlbums[0].Name).To(Equal("Abbey Road"))
-				Expect(rockAlbums[0].LibraryID).To(Equal(lib1.ID))
-				Expect(rockAlbums[0].SongCount).To(Equal(2))
-				Expect(rockAlbums[1].Name).To(Equal("IV"))
-				Expect(rockAlbums[1].LibraryID).To(Equal(lib1.ID))
-				Expect(rockAlbums[1].SongCount).To(Equal(2))
-
-				// Check Jazz library albums
-				jazzAlbums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
-					Sort:    "name",
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(jazzAlbums).To(HaveLen(2))
-				Expect(jazzAlbums[0].Name).To(Equal("Giant Steps"))
-				Expect(jazzAlbums[0].LibraryID).To(Equal(lib2.ID))
-				Expect(jazzAlbums[0].SongCount).To(Equal(2))
-				Expect(jazzAlbums[1].Name).To(Equal("Kind of Blue"))
-				Expect(jazzAlbums[1].LibraryID).To(Equal(lib2.ID))
-				Expect(jazzAlbums[1].SongCount).To(Equal(2))
-			})
-
-			It("should create folders with correct library_id", func() {
-				Expect(runScanner(ctx, true)).To(Succeed())
-
-				// Check Rock library folders
-				rockFolders, err := ds.Folder().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(rockFolders).To(HaveLen(5)) // ., The Beatles, Led Zeppelin, Abbey Road, IV
-
-				for _, folder := range rockFolders {
-					Expect(folder.LibraryID).To(Equal(lib1.ID), "Rock folder %s should have library_id %d", folder.Name, lib1.ID)
-				}
-
-				// Check Jazz library folders
-				jazzFolders, err := ds.Folder().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(jazzFolders).To(HaveLen(5)) // ., Miles Davis, John Coltrane, Kind of Blue, Giant Steps
-
-				for _, folder := range jazzFolders {
-					Expect(folder.LibraryID).To(Equal(lib2.ID), "Jazz folder %s should have library_id %d", folder.Name, lib2.ID)
+					l, err := ds.Library().Get(ctx, c.lib.ID)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(l.TotalSongs).To(Equal(4))
+					Expect(l.TotalAlbums).To(Equal(2))
+					Expect(l.TotalArtists).To(Equal(3)) // two album artists + [Unknown Artist]
+					Expect(l.TotalFolders).To(Equal(2)) // only folders with audio files
 				}
 			})
 
 			It("should create library-artist associations correctly", func() {
 				Expect(runScanner(ctx, true)).To(Succeed())
 
-				// Check library-artist associations
-
-				// Get all artists and check library associations
-				allArtists, err := ds.Artist().GetAll(ctx)
-				Expect(err).ToNot(HaveOccurred())
-
-				rockArtistNames := []string{}
-				jazzArtistNames := []string{}
-
-				for _, artist := range allArtists {
-					// Check if artist is associated with rock library
-					var count int64
-					err := db.Db().QueryRow(
-						"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
-						lib1.ID, artist.ID,
-					).Scan(&count)
+				artistsIn := func(libID int) []string {
+					rows, err := db.Db().QueryContext(ctx,
+						"SELECT a.name FROM library_artist la JOIN artist a ON a.id = la.artist_id WHERE la.library_id = ?", libID)
 					Expect(err).ToNot(HaveOccurred())
-					if count > 0 {
-						rockArtistNames = append(rockArtistNames, artist.Name)
+					defer rows.Close()
+					var names []string
+					for rows.Next() {
+						var n string
+						Expect(rows.Scan(&n)).To(Succeed())
+						names = append(names, n)
 					}
-
-					// Check if artist is associated with jazz library
-					err = db.Db().QueryRow(
-						"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
-						lib2.ID, artist.ID,
-					).Scan(&count)
-					Expect(err).ToNot(HaveOccurred())
-					if count > 0 {
-						jazzArtistNames = append(jazzArtistNames, artist.Name)
-					}
+					return names
 				}
-
-				Expect(rockArtistNames).To(ContainElements("The Beatles", "Led Zeppelin"))
-				Expect(jazzArtistNames).To(ContainElements("Miles Davis", "John Coltrane"))
-
-				// Artists should not be shared between libraries (except [Unknown Artist])
-				for _, name := range rockArtistNames {
-					if name != "[Unknown Artist]" {
-						Expect(jazzArtistNames).ToNot(ContainElement(name))
-					}
-				}
-			})
-
-			It("should update library statistics correctly", func() {
-				Expect(runScanner(ctx, true)).To(Succeed())
-
-				// Check Rock library stats
-				rockLib, err := ds.Library().Get(ctx, lib1.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(rockLib.TotalSongs).To(Equal(4))
-				Expect(rockLib.TotalAlbums).To(Equal(2))
-
-				Expect(rockLib.TotalArtists).To(Equal(3)) // The Beatles, Led Zeppelin, [Unknown Artist]
-				Expect(rockLib.TotalFolders).To(Equal(2)) // Abbey Road, IV (only folders with audio files)
-
-				// Check Jazz library stats
-				jazzLib, err := ds.Library().Get(ctx, lib2.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(jazzLib.TotalSongs).To(Equal(4))
-				Expect(jazzLib.TotalAlbums).To(Equal(2))
-				Expect(jazzLib.TotalArtists).To(Equal(3)) // Miles Davis, John Coltrane, [Unknown Artist]
-				Expect(jazzLib.TotalFolders).To(Equal(2)) // Kind of Blue, Giant Steps (only folders with audio files)
-			})
-		})
-
-		When("libraries have different content", func() {
-			It("should maintain separate statistics per library", func() {
-				Expect(runScanner(ctx, true)).To(Succeed())
-
-				// Verify rock library stats
-				rockLib, err := ds.Library().Get(ctx, lib1.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(rockLib.TotalSongs).To(Equal(4))
-				Expect(rockLib.TotalAlbums).To(Equal(2))
-
-				// Verify jazz library stats
-				jazzLib, err := ds.Library().Get(ctx, lib2.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(jazzLib.TotalSongs).To(Equal(4))
-				Expect(jazzLib.TotalAlbums).To(Equal(2))
-
-				// Verify that libraries don't interfere with each other
-				rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(rockFiles).To(HaveLen(4))
-
-				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(jazzFiles).To(HaveLen(4))
-			})
-		})
-
-		When("verifying library isolation", func() {
-			It("should keep library data completely separate", func() {
-				Expect(runScanner(ctx, true)).To(Succeed())
-
-				// Verify that rock library only contains rock content
-				rockAlbums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				rockAlbumNames := slice.Map(rockAlbums, func(a model.Album) string { return a.Name })
-				Expect(rockAlbumNames).To(ContainElements("Abbey Road", "IV"))
-				Expect(rockAlbumNames).ToNot(ContainElements("Kind of Blue", "Giant Steps"))
-
-				// Verify that jazz library only contains jazz content
-				jazzAlbums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				jazzAlbumNames := slice.Map(jazzAlbums, func(a model.Album) string { return a.Name })
-				Expect(jazzAlbumNames).To(ContainElements("Kind of Blue", "Giant Steps"))
-				Expect(jazzAlbumNames).ToNot(ContainElements("Abbey Road", "IV"))
+				Expect(artistsIn(lib1.ID)).To(ConsistOf("The Beatles", "Led Zeppelin", "[Unknown Artist]"))
+				Expect(artistsIn(lib2.ID)).To(ConsistOf("Miles Davis", "John Coltrane", "[Unknown Artist]"))
 			})
 		})
 
@@ -366,14 +193,14 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Get Jeff Beck artist ID
 				jeffArtists, err := ds.Artist().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"name": "Jeff Beck"},
+					Filters: sqlb.Eq{"name": "Jeff Beck"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(jeffArtists).To(HaveLen(1))
 				jeffID := jeffArtists[0].ID
 
 				// Check rock library association
-				err = db.Db().QueryRow(
+				err = db.Db().QueryRowContext(ctx,
 					"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 					lib1.ID, jeffID,
 				).Scan(&rockCount)
@@ -381,7 +208,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 				Expect(rockCount).To(Equal(int64(1)))
 
 				// Check jazz library association
-				err = db.Db().QueryRow(
+				err = db.Db().QueryRowContext(ctx,
 					"SELECT COUNT(*) FROM library_artist WHERE library_id = ? AND artist_id = ?",
 					lib2.ID, jeffID,
 				).Scan(&jazzCount)
@@ -390,14 +217,14 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Verify Jeff Beck albums are in correct libraries
 				rockAlbums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID, "album_artist": "Jeff Beck"},
+					Filters: sqlb.Eq{"library_id": lib1.ID, "album_artist": "Jeff Beck"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(rockAlbums).To(HaveLen(1))
 				Expect(rockAlbums[0].Name).To(Equal("Truth"))
 
 				jazzAlbums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID, "album_artist": "Jeff Beck"},
+					Filters: sqlb.Eq{"library_id": lib2.ID, "album_artist": "Jeff Beck"},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(jazzAlbums).To(HaveLen(1))
@@ -427,13 +254,13 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 			// Verify initial state
 			rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"library_id": lib1.ID},
+				Filters: sqlb.Eq{"library_id": lib1.ID},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(rockFiles).To(HaveLen(1))
 
 			jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"library_id": lib2.ID},
+				Filters: sqlb.Eq{"library_id": lib2.ID},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(jazzFiles).To(HaveLen(1))
@@ -443,13 +270,13 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 			// Verify counts remain the same
 			rockFiles, err = ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"library_id": lib1.ID},
+				Filters: sqlb.Eq{"library_id": lib1.ID},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(rockFiles).To(HaveLen(1))
 
 			jazzFiles, err = ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"library_id": lib2.ID},
+				Filters: sqlb.Eq{"library_id": lib2.ID},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(jazzFiles).To(HaveLen(1))
@@ -486,9 +313,9 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 			// Check that only the rock library file is marked as missing
 			missingRockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.And{
-					squirrel.Eq{"library_id": lib1.ID},
-					squirrel.Eq{"missing": true},
+				Filters: sqlb.And{
+					sqlb.Eq{"library_id": lib1.ID},
+					sqlb.Eq{"missing": true},
 				},
 			})
 			Expect(err).ToNot(HaveOccurred())
@@ -497,19 +324,19 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 			// Check that jazz library files are not affected
 			missingJazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.And{
-					squirrel.Eq{"library_id": lib2.ID},
-					squirrel.Eq{"missing": true},
+				Filters: sqlb.And{
+					sqlb.Eq{"library_id": lib2.ID},
+					sqlb.Eq{"missing": true},
 				},
 			})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(missingJazzFiles).To(HaveLen(0))
+			Expect(missingJazzFiles).To(BeEmpty())
 
 			// Verify non-missing files
 			presentRockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.And{
-					squirrel.Eq{"library_id": lib1.ID},
-					squirrel.Eq{"missing": false},
+				Filters: sqlb.And{
+					sqlb.Eq{"library_id": lib1.ID},
+					sqlb.Eq{"missing": false},
 				},
 			})
 			Expect(err).ToNot(HaveOccurred())
@@ -549,7 +376,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Jazz library should have been scanned successfully
 				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
+					Filters: sqlb.Eq{"library_id": lib2.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(jazzFiles).To(HaveLen(2))
@@ -558,7 +385,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Rock library may have partial content (depending on scanner implementation)
 				rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID},
+					Filters: sqlb.Eq{"library_id": lib1.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				// No specific expectation - some files may have been imported despite errors
@@ -587,7 +414,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Jazz library should be completely unaffected
 				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
+					Filters: sqlb.Eq{"library_id": lib2.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(jazzFiles).To(HaveLen(2))
@@ -620,42 +447,15 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 				})
 			})
 
-			It("should propagate database errors and stop scanning", func() {
-				// Install mock repo that injects DB error
-				mfRepo := &mockMediaFileRepo{
-					MediaFileRepository:        ds.RealDS.MediaFile(),
-					GetMissingAndMatchingError: errors.New("database connection failed"),
-				}
-				ds.MockedMediaFile = mfRepo
+			It("should propagate database errors and record them in scanner properties", func() {
+				spy.getMissingAndMatchingErr = errors.New("database connection failed")
 
-				// Scan should return the database error
 				Expect(runScanner(ctx, false)).To(MatchError(ContainSubstring("database connection failed")))
 
-				// Error should be recorded in scanner properties
 				lastError, err := ds.Property().DefaultGet(ctx, consts.LastScanErrorKey, "")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(lastError).To(ContainSubstring("database connection failed"))
-			})
-
-			It("should preserve error information in scanner properties", func() {
-				// Install mock repo that injects DB error
-				mfRepo := &mockMediaFileRepo{
-					MediaFileRepository:        ds.RealDS.MediaFile(),
-					GetMissingAndMatchingError: errors.New("critical database error"),
-				}
-				ds.MockedMediaFile = mfRepo
-
-				// Attempt scan (should fail)
-				Expect(runScanner(ctx, false)).To(HaveOccurred())
-
-				// Check that error is recorded in scanner properties
-				lastError, err := ds.Property().DefaultGet(ctx, consts.LastScanErrorKey, "")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(lastError).To(ContainSubstring("critical database error"))
-
-				// Scan type should still be recorded
-				scanType, _ := ds.Property().DefaultGet(ctx, consts.LastScanTypeKey, "")
-				Expect(scanType).To(BeElementOf("incremental", "quick"))
+				Expect(ds.Property().DefaultGet(ctx, consts.LastScanTypeKey, "")).To(Equal("quick"))
 			})
 		})
 
@@ -688,7 +488,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Jazz library should scan completely successfully
 				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
+					Filters: sqlb.Eq{"library_id": lib2.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(jazzFiles).To(HaveLen(1))
@@ -702,7 +502,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Rock library may have partial content (depending on scanner implementation)
 				rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID},
+					Filters: sqlb.Eq{"library_id": lib1.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				// No specific expectation - some files may have been imported despite errors
@@ -725,7 +525,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Verify that the working parts completed successfully
 				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
+					Filters: sqlb.Eq{"library_id": lib2.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(jazzFiles).To(HaveLen(1))
@@ -781,14 +581,14 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 
 				// Verify both libraries now have content (at least jazz should work)
 				rockFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib1.ID},
+					Filters: sqlb.Eq{"library_id": lib1.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				// The scanner should recover and import both rock files
-				Expect(len(rockFiles)).To(Equal(2))
+				Expect(rockFiles).To(HaveLen(2))
 
 				jazzFiles, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-					Filters: squirrel.Eq{"library_id": lib2.ID},
+					Filters: sqlb.Eq{"library_id": lib2.ID},
 				})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(jazzFiles).To(HaveLen(1))
@@ -834,15 +634,83 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(lastError).To(BeEmpty())
 		})
+
+		Describe("scan durations", func() {
+			const unchanged = "1h0m0s"
+			full := func() { Expect(runScanner(ctx, true)).To(Succeed()) }
+			quick := func() { Expect(runScanner(ctx, false)).To(Succeed()) }
+			selective := func(fullScan bool) func() {
+				return func() {
+					_, err := s.ScanFolders(ctx, fullScan, []model.ScanTarget{{LibraryID: lib1.ID, FolderPath: "AC-DC"}})
+					Expect(err).ToNot(HaveOccurred())
+				}
+			}
+			interrupted := func(fullScan bool) func() {
+				return func() {
+					_, err := db.Db().ExecContext(ctx,
+						"UPDATE library SET last_scan_started_at = ?, full_scan_in_progress = ? WHERE id = ?",
+						time.Now().Add(-time.Hour), fullScan, lib1.ID)
+					Expect(err).ToNot(HaveOccurred())
+				}
+			}
+			brokenLibrary := func() {
+				broken := model.Library{Name: "Broken", Path: "unregistered:///music"}
+				Expect(ds.Library().Put(ctx, &broken)).To(Succeed())
+			}
+
+			BeforeEach(func() {
+				rock := template(_t{"albumartist": "AC/DC", "album": "Back in Black", "year": 1980, "genre": "Rock"})
+				_ = createFS("rock", fstest.MapFS{
+					"AC-DC/Back in Black/01 - Hells Bells.mp3": rock(track(1, "Hells Bells")),
+				})
+			})
+
+			DescribeTable("which duration a scan saves",
+				func(setup, scan func(), savedKey string) {
+					if setup != nil {
+						setup()
+					}
+					for _, key := range []string{consts.LastFullScanDurationKey, consts.LastQuickScanDurationKey} {
+						Expect(ds.Property().Put(ctx, key, unchanged)).To(Succeed())
+					}
+
+					scan()
+
+					for _, key := range []string{consts.LastFullScanDurationKey, consts.LastQuickScanDurationKey} {
+						value, _ := ds.Property().DefaultGet(ctx, key, "")
+						if key != savedKey {
+							Expect(value).To(Equal(unchanged), key)
+							continue
+						}
+						duration, err := time.ParseDuration(value)
+						Expect(err).ToNot(HaveOccurred(), key)
+						Expect(duration).To(BeNumerically("<", time.Hour), key)
+					}
+				},
+				Entry("a full scan saves the full duration", nil, full, consts.LastFullScanDurationKey),
+				Entry("a quick scan saves the quick duration", nil, quick, consts.LastQuickScanDurationKey),
+				Entry("a selective full scan saves neither", nil, selective(true), ""),
+				Entry("a selective quick scan saves neither", nil, selective(false), ""),
+				Entry("a full scan that resumes an interrupted scan saves neither", interrupted(true), full, ""),
+				Entry("a quick scan that resumes an interrupted full scan saves neither", interrupted(true), quick, ""),
+				Entry("a quick scan that resumes an interrupted quick scan saves neither", interrupted(false), quick, ""),
+				Entry("a full scan with a library that fails saves neither", brokenLibrary, func() { _ = runScanner(ctx, true) }, ""),
+				Entry("a quick scan with a library that fails saves neither", brokenLibrary, func() { _ = runScanner(ctx, false) }, ""),
+				Entry("a quick scan with a library that cannot start saves neither",
+					func() { spy.failLibraryGetID = lib2.ID }, quick, ""),
+				Entry("a quick scan that rescans a library after a PID change saves neither", func() {
+					full()
+					lib2.PIDAlbum = "folder"
+					Expect(ds.Library().Put(ctx, &lib2)).To(Succeed())
+				}, quick, ""),
+			)
+		})
 	})
 
 	Context("Per-library PID config", func() {
 		albumsOf := func(libID int) model.Albums {
-			// The mock datastore's GC is a no-op, so run the real one to purge the albums left
-			// empty by a regroup, as the scanner does in production
-			Expect(ds.RealDS.GC(ctx)).To(Succeed())
 			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"library_id": libID, "missing": false},
+				Filters: sqlb.Eq{"library_id": libID, "missing": false},
 				Sort:    "name",
 			})
 			Expect(err).ToNot(HaveOccurred())
@@ -850,14 +718,14 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 		}
 		trackByTitle := func(libID int, title string) model.MediaFile {
 			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{
-				Filters: squirrel.Eq{"library_id": libID, "title": title},
+				Filters: sqlb.Eq{"library_id": libID, "title": title},
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(mfs).To(HaveLen(1))
 			return mfs[0]
 		}
 		rockTitles := func() []string {
-			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"library_id": lib1.ID}})
+			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": lib1.ID}})
 			Expect(err).ToNot(HaveOccurred())
 			return slice.Map(mfs, func(mf model.MediaFile) string { return mf.Title })
 		}
@@ -931,7 +799,7 @@ var _ = Describe("Scanner - Multi-Library", Ordered, func() {
 			changeRockInDB()
 			changeBlueTrainInDB()
 
-			conf.Server.PID.Album = "album"
+			conf.Update(func(c *conf.Options) { c.PID.Album = "album" })
 			Expect(runScanner(ctx, false)).To(Succeed())
 
 			// Rock follows the global config, so it was rescanned in full and its title restored

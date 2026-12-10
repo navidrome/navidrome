@@ -11,10 +11,10 @@ var (
 	ErrTokenStale   = errors.New("transcode token is stale: media file has changed")
 )
 
-// TranscodeOptions controls optional behavior of MakeTranscodeDecision.
+// TranscodeOptions controls optional behavior of MakeDecision.
 type TranscodeOptions struct {
-	// SkipProbe prevents MakeTranscodeDecision from running ffprobe on the media file.
-	// When true, source stream details are derived from tag metadata only.
+	// SkipProbe prevents MakeDecision from running ffprobe on the media file.
+	// Source details then come from probe data already stored, or from tag metadata.
 	SkipProbe bool
 }
 
@@ -38,6 +38,9 @@ type ClientInfo struct {
 	DirectPlayProfiles         []DirectPlayProfile
 	TranscodingProfiles        []Profile
 	CodecProfiles              []CodecProfile
+	// AllowLossyToLossless is set when a format was requested by name rather than
+	// negotiated from a preference list, where it would only inflate lossy files.
+	AllowLossyToLossless bool
 }
 
 // CapBitrate lowers the client's declared audio bitrate limits to maxKbps,

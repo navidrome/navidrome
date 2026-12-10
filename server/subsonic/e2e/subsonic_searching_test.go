@@ -3,7 +3,6 @@ package e2e
 import (
 	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -69,9 +68,9 @@ var _ = Describe("Search Endpoints", func() {
 				"artistCount", "1", "albumCount", "1", "songCount", "1")
 
 			Expect(resp.SearchResult2).ToNot(BeNil())
-			Expect(len(resp.SearchResult2.Artist)).To(BeNumerically("<=", 1))
-			Expect(len(resp.SearchResult2.Album)).To(BeNumerically("<=", 1))
-			Expect(len(resp.SearchResult2.Song)).To(BeNumerically("<=", 1))
+			Expect(resp.SearchResult2.Artist).To(HaveLen(BeNumerically("<=", 1)))
+			Expect(resp.SearchResult2.Album).To(HaveLen(BeNumerically("<=", 1)))
+			Expect(resp.SearchResult2.Song).To(HaveLen(BeNumerically("<=", 1)))
 		})
 
 		It("supports offset parameters", func() {
@@ -84,7 +83,7 @@ var _ = Describe("Search Endpoints", func() {
 				resp2 := doReq("search2", "query", "Beatles", "songOffset", "1", "songCount", "500")
 
 				Expect(resp2.SearchResult2).ToNot(BeNil())
-				Expect(len(resp2.SearchResult2.Song)).To(Equal(len(allSongs) - 1))
+				Expect(resp2.SearchResult2.Song).To(HaveLen(len(allSongs) - 1))
 			}
 		})
 
@@ -104,7 +103,6 @@ var _ = Describe("Search Endpoints", func() {
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.SearchResult3).ToNot(BeNil())
-			// Verify ID3 format: Artist should be ArtistID3 with Name and AlbumCount
 			Expect(resp.SearchResult3.Artist).ToNot(BeEmpty())
 			Expect(resp.SearchResult3.Artist[0].Name).ToNot(BeEmpty())
 			Expect(resp.SearchResult3.Artist[0].Id).ToNot(BeEmpty())
@@ -187,13 +185,14 @@ var _ = Describe("Search Endpoints", func() {
 				Expect(resp.SearchResult3.Album[0].Name).To(Equal("Abbey Road"))
 			})
 
-			It("finds artists by mbz_artist_id", func() {
+			It("finds artists by mbz_artist_id, without matching songs", func() {
 				resp := doReq("search3", "query", mbidBeatlesArtist)
 
 				Expect(resp.Status).To(Equal(responses.StatusOK))
 				Expect(resp.SearchResult3).ToNot(BeNil())
 				Expect(resp.SearchResult3.Artist).To(HaveLen(1))
 				Expect(resp.SearchResult3.Artist[0].Name).To(Equal("The Beatles"))
+				Expect(resp.SearchResult3.Song).To(BeEmpty())
 			})
 
 			It("returns empty results for non-matching UUID", func() {
@@ -204,18 +203,6 @@ var _ = Describe("Search Endpoints", func() {
 				Expect(resp.SearchResult3).ToNot(BeNil())
 				Expect(resp.SearchResult3.Artist).To(BeEmpty())
 				Expect(resp.SearchResult3.Album).To(BeEmpty())
-				Expect(resp.SearchResult3.Song).To(BeEmpty())
-			})
-
-			It("does not return songs for artist MBID", func() {
-				// media_file MBID search only checks mbz_recording_id and mbz_release_track_id,
-				// so an artist MBID should return only the artist, not songs
-				resp := doReq("search3", "query", mbidBeatlesArtist)
-
-				Expect(resp.Status).To(Equal(responses.StatusOK))
-				Expect(resp.SearchResult3).ToNot(BeNil())
-				Expect(resp.SearchResult3.Artist).To(HaveLen(1))
-				Expect(resp.SearchResult3.Artist[0].Name).To(Equal("The Beatles"))
 				Expect(resp.SearchResult3.Song).To(BeEmpty())
 			})
 		})
@@ -230,20 +217,13 @@ var _ = Describe("Search Endpoints", func() {
 				Expect(resp.SearchResult3.Song[0].Title).To(Equal("プラチナ・ジェット"))
 			})
 
-			It("finds artists by CJK name", func() {
+			It("finds artists and their albums by CJK name", func() {
 				resp := doReq("search3", "query", "シートベルツ")
 
 				Expect(resp.Status).To(Equal(responses.StatusOK))
 				Expect(resp.SearchResult3).ToNot(BeNil())
 				Expect(resp.SearchResult3.Artist).To(HaveLen(1))
 				Expect(resp.SearchResult3.Artist[0].Name).To(Equal("シートベルツ"))
-			})
-
-			It("finds albums by CJK artist name", func() {
-				resp := doReq("search3", "query", "シートベルツ")
-
-				Expect(resp.Status).To(Equal(responses.StatusOK))
-				Expect(resp.SearchResult3).ToNot(BeNil())
 				Expect(resp.SearchResult3.Album).To(HaveLen(1))
 				Expect(resp.SearchResult3.Album[0].Name).To(Equal("COWBOY BEBOP"))
 			})
@@ -251,8 +231,7 @@ var _ = Describe("Search Endpoints", func() {
 
 		Describe("Legacy backend", func() {
 			It("returns results using legacy LIKE-based search when configured", func() {
-				DeferCleanup(configtest.SetupConfig())
-				conf.Server.Search.Backend = "legacy"
+				conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
 
 				resp := doReq("search3", "query", "Beatles")
 

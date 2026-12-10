@@ -19,7 +19,7 @@ var _ = Describe("PodcastChannelRepository", func() {
 		ctx := log.NewContext(context.TODO())
 		adminCtx = request.WithUser(ctx, adminUser)
 		userCtx = request.WithUser(ctx, regularUser)
-		repo = NewPodcastChannelRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).PodcastChannel()
 	})
 
 	Describe("Get", func() {

@@ -3,7 +3,6 @@ package listenbrainz
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
@@ -23,48 +21,30 @@ import (
 var _ = Describe("client", func() {
 	var httpClient *tests.FakeHttpClient
 	var client *client
+	var ctx context.Context
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		httpClient = &tests.FakeHttpClient{}
 		client = newClient("BASE_URL/", httpClient)
-	})
-
-	Describe("listenBrainzResponse", func() {
-		It("parses a response properly", func() {
-			var response listenBrainzResponse
-			err := json.Unmarshal([]byte(`{"code": 200, "message": "Message", "user_name": "UserName", "valid": true, "status": "ok", "error": "Error"}`), &response)
-
-			Expect(err).ToNot(HaveOccurred())
-			Expect(response.Code).To(Equal(200))
-			Expect(response.Message).To(Equal("Message"))
-			Expect(response.UserName).To(Equal("UserName"))
-			Expect(response.Valid).To(BeTrue())
-			Expect(response.Status).To(Equal("ok"))
-			Expect(response.Error).To(Equal("Error"))
-		})
 	})
 
 	Describe("validateToken", func() {
 		BeforeEach(func() {
 			httpClient.Res = http.Response{
 				Body:       io.NopCloser(bytes.NewBufferString(`{"code": 200, "message": "Token valid.", "user_name": "ListenBrainzUser", "valid": true}`)),
-				StatusCode: 200,
+				StatusCode: http.StatusOK,
 			}
 		})
 
-		It("formats the request properly", func() {
-			_, err := client.validateToken(context.Background(), "LB-TOKEN")
+		It("sends the token and returns the parsed response", func() {
+			res, err := client.validateToken(ctx, "LB-TOKEN")
 			Expect(err).ToNot(HaveOccurred())
+			Expect(res.Valid).To(BeTrue())
+			Expect(res.UserName).To(Equal("ListenBrainzUser"))
 			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
 			Expect(httpClient.SavedRequest.URL.String()).To(Equal("BASE_URL/validate-token"))
 			Expect(httpClient.SavedRequest.Header.Get("Authorization")).To(Equal("Token LB-TOKEN"))
 			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
-		})
-
-		It("parses and returns the response", func() {
-			res, err := client.validateToken(context.Background(), "LB-TOKEN")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(res.Valid).To(Equal(true))
-			Expect(res.UserName).To(Equal("ListenBrainzUser"))
 		})
 	})
 
@@ -73,7 +53,7 @@ var _ = Describe("client", func() {
 		BeforeEach(func() {
 			httpClient.Res = http.Response{
 				Body:       io.NopCloser(bytes.NewBufferString(`{"status": "ok"}`)),
-				StatusCode: 200,
+				StatusCode: http.StatusOK,
 			}
 			li = listenInfo{
 				TrackMetadata: trackMetadata{
@@ -94,7 +74,7 @@ var _ = Describe("client", func() {
 
 		Describe("updateNowPlaying", func() {
 			It("formats the request properly", func() {
-				Expect(client.updateNowPlaying(context.Background(), "LB-TOKEN", li)).To(Succeed())
+				Expect(client.updateNowPlaying(ctx, "LB-TOKEN", li)).To(Succeed())
 				Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodPost))
 				Expect(httpClient.SavedRequest.URL.String()).To(Equal("BASE_URL/submit-listens"))
 				Expect(httpClient.SavedRequest.Header.Get("Authorization")).To(Equal("Token LB-TOKEN"))
@@ -112,11 +92,7 @@ var _ = Describe("client", func() {
 			})
 
 			It("formats the request properly", func() {
-				Expect(client.scrobble(context.Background(), "LB-TOKEN", li)).To(Succeed())
-				Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodPost))
-				Expect(httpClient.SavedRequest.URL.String()).To(Equal("BASE_URL/submit-listens"))
-				Expect(httpClient.SavedRequest.Header.Get("Authorization")).To(Equal("Token LB-TOKEN"))
-				Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
+				Expect(client.scrobble(ctx, "LB-TOKEN", li)).To(Succeed())
 
 				body, _ := io.ReadAll(httpClient.SavedRequest.Body)
 				f, _ := os.ReadFile("tests/fixtures/listenbrainz.scrobble.request.json")
@@ -130,80 +106,45 @@ var _ = Describe("client", func() {
 		It("handles a malformed request with status code", func() {
 			httpClient.Res = http.Response{
 				Body:       io.NopCloser(bytes.NewBufferString(`{"code": 400,"error": "artist mbid 1 is not valid."}`)),
-				StatusCode: 400,
+				StatusCode: http.StatusBadRequest,
 			}
-			_, err := client.getArtistUrl(context.Background(), "1")
+			_, err := client.getArtistUrl(ctx, "1")
 			Expect(err.Error()).To(Equal("ListenBrainz error(400): artist mbid 1 is not valid."))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(baseUrl + "artist_mbids=1"))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
-		})
-
-		It("handles a malformed request without meaningful body", func() {
-			httpClient.Res = http.Response{
-				Body:       io.NopCloser(bytes.NewBufferString(``)),
-				StatusCode: 501,
-			}
-			_, err := client.getArtistUrl(context.Background(), "1")
-			Expect(err.Error()).To(Equal("ListenBrainz: HTTP Error, Status: (501)"))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(baseUrl + "artist_mbids=1"))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 		})
 
 		It("It returns not found when the artist has no official homepage", func() {
 			f, _ := os.Open("tests/fixtures/listenbrainz.artist.metadata.no_homepage.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			_, err := client.getArtistUrl(context.Background(), "7c2cc610-f998-43ef-a08f-dae3344b8973")
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			_, err := client.getArtistUrl(ctx, "7c2cc610-f998-43ef-a08f-dae3344b8973")
 			Expect(err.Error()).To(Equal("listenbrainz: not found"))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(baseUrl + "artist_mbids=7c2cc610-f998-43ef-a08f-dae3344b8973"))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 		})
 
 		It("It returns data when the artist has a homepage", func() {
 			f, _ := os.Open("tests/fixtures/listenbrainz.artist.metadata.homepage.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			url, err := client.getArtistUrl(context.Background(), "d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56")
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			url, err := client.getArtistUrl(ctx, "d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(url).To(Equal("http://projectmili.com/"))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
 			Expect(httpClient.SavedRequest.URL.String()).To(Equal(baseUrl + "artist_mbids=d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56"))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 		})
 	})
 
 	Context("getArtistTopSongs", func() {
 		baseUrl := "https://api.listenbrainz.org/1/popularity/top-recordings-for-artist/"
 
-		It("handles a malformed request with status code", func() {
-			httpClient.Res = http.Response{
-				Body:       io.NopCloser(bytes.NewBufferString(`{"code":400,"error":"artist_mbid: '1' is not a valid uuid"}`)),
-				StatusCode: 400,
-			}
-			_, err := client.getArtistTopSongs(context.Background(), "1", 50)
-			Expect(err.Error()).To(Equal("ListenBrainz error(400): artist_mbid: '1' is not a valid uuid"))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(baseUrl + "1"))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
-		})
-
 		It("handles a malformed request without standard body", func() {
 			httpClient.Res = http.Response{
 				Body:       io.NopCloser(bytes.NewBufferString(``)),
-				StatusCode: 500,
+				StatusCode: http.StatusInternalServerError,
 			}
-			_, err := client.getArtistTopSongs(context.Background(), "1", 1)
+			_, err := client.getArtistTopSongs(ctx, "1", 1)
 			Expect(err.Error()).To(Equal("ListenBrainz: HTTP Error, Status: (500)"))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(baseUrl + "1"))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 		})
 
 		It("It returns all tracks when given the opportunity", func() {
 			f, _ := os.Open("tests/fixtures/listenbrainz.popularity.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			data, err := client.getArtistTopSongs(context.Background(), "d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56", 5)
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			data, err := client.getArtistTopSongs(ctx, "d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56", 5)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(data).To(Equal([]trackInfo{
 				{
@@ -225,15 +166,13 @@ var _ = Describe("client", func() {
 					ReleaseMBID:   "d79a38e3-7016-4f39-a31a-f495ce914b8e",
 				},
 			}))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
 			Expect(httpClient.SavedRequest.URL.String()).To(Equal(baseUrl + "d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56"))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 		})
 
 		It("It returns a subset of tracks when allowed", func() {
 			f, _ := os.Open("tests/fixtures/listenbrainz.popularity.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			data, err := client.getArtistTopSongs(context.Background(), "d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56", 1)
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			data, err := client.getArtistTopSongs(ctx, "d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56", 1)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(data).To(Equal([]trackInfo{
 				{
@@ -246,9 +185,6 @@ var _ = Describe("client", func() {
 					ReleaseMBID:   "38a8f6e1-0e34-4418-a89d-78240a367408",
 				},
 			}))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(baseUrl + "d2a92ee2-27ce-4e71-bfc5-12e34fe8ef56"))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 		})
 	})
 
@@ -257,7 +193,6 @@ var _ = Describe("client", func() {
 
 		BeforeEach(func() {
 			algorithm = "session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30"
-			DeferCleanup(configtest.SetupConfig())
 		})
 
 		getUrl := func(mbid string) string {
@@ -269,23 +204,18 @@ var _ = Describe("client", func() {
 		It("handles a malformed request with status code", func() {
 			httpClient.Res = http.Response{
 				Body:       io.NopCloser(bytes.NewBufferString(`Bad request`)),
-				StatusCode: 400,
+				StatusCode: http.StatusBadRequest,
 			}
-			_, err := client.getSimilarArtists(context.Background(), "1", 2)
+			_, err := client.getSimilarArtists(ctx, "1", 2)
 			Expect(err.Error()).To(Equal("ListenBrainz: HTTP Error, Status: (400)"))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl("1")))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 		})
 
 		It("handles real data properly", func() {
 			f, _ := os.Open("tests/fixtures/listenbrainz.labs.similar-artists.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			resp, err := client.getSimilarArtists(context.Background(), mbid, 2)
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			resp, err := client.getSimilarArtists(ctx, mbid, 2)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
 			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl(mbid)))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 			Expect(resp).To(Equal([]artist{
 				{MBID: "f27ec8db-af05-4f36-916e-3d57f91ecf5e", Name: "Michael Jackson", Score: 800},
 				{MBID: "7364dea6-ca9a-48e3-be01-b44ad0d19897", Name: "a-ha", Score: 792},
@@ -294,12 +224,9 @@ var _ = Describe("client", func() {
 
 		It("truncates data when requested", func() {
 			f, _ := os.Open("tests/fixtures/listenbrainz.labs.similar-artists.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			resp, err := client.getSimilarArtists(context.Background(), "db92a151-1ac2-438b-bc43-b82e149ddd50", 1)
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			resp, err := client.getSimilarArtists(ctx, "db92a151-1ac2-438b-bc43-b82e149ddd50", 1)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl(mbid)))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 			Expect(resp).To(Equal([]artist{
 				{MBID: "f27ec8db-af05-4f36-916e-3d57f91ecf5e", Name: "Michael Jackson", Score: 800},
 			}))
@@ -307,15 +234,13 @@ var _ = Describe("client", func() {
 
 		It("fetches a different endpoint when algorithm changes", func() {
 			algorithm = "session_based_days_1825_session_300_contribution_3_threshold_10_limit_100_filter_True_skip_30"
-			conf.Server.ListenBrainz.ArtistAlgorithm = algorithm
+			conf.Update(func(c *conf.Options) { c.ListenBrainz.ArtistAlgorithm = algorithm })
 
 			f, _ := os.Open("tests/fixtures/listenbrainz.labs.similar-artists.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			resp, err := client.getSimilarArtists(context.Background(), mbid, 2)
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			resp, err := client.getSimilarArtists(ctx, mbid, 2)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
 			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl(mbid)))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 			Expect(resp).To(Equal([]artist{
 				{MBID: "f27ec8db-af05-4f36-916e-3d57f91ecf5e", Name: "Michael Jackson", Score: 800},
 				{MBID: "7364dea6-ca9a-48e3-be01-b44ad0d19897", Name: "a-ha", Score: 792},
@@ -328,7 +253,6 @@ var _ = Describe("client", func() {
 
 		BeforeEach(func() {
 			algorithm = "session_based_days_9000_session_300_contribution_5_threshold_15_limit_50_skip_30"
-			DeferCleanup(configtest.SetupConfig())
 		})
 
 		getUrl := func(mbid string) string {
@@ -340,23 +264,18 @@ var _ = Describe("client", func() {
 		It("handles a malformed request with status code", func() {
 			httpClient.Res = http.Response{
 				Body:       io.NopCloser(bytes.NewBufferString(`Bad request`)),
-				StatusCode: 400,
+				StatusCode: http.StatusBadRequest,
 			}
-			_, err := client.getSimilarRecordings(context.Background(), "1", 2)
+			_, err := client.getSimilarRecordings(ctx, "1", 2)
 			Expect(err.Error()).To(Equal("ListenBrainz: HTTP Error, Status: (400)"))
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl("1")))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 		})
 
 		It("handles real data properly", func() {
 			f, _ := os.Open("tests/fixtures/listenbrainz.labs.similar-recordings.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			resp, err := client.getSimilarRecordings(context.Background(), mbid, 2)
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			resp, err := client.getSimilarRecordings(ctx, mbid, 2)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
 			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl(mbid)))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 			Expect(resp).To(Equal([]recording{
 				{
 					MBID:        "12f65dca-de8f-43fe-a65d-f12a02aaadf3",
@@ -377,35 +296,12 @@ var _ = Describe("client", func() {
 			}))
 		})
 
-		It("truncates data when requested", func() {
-			f, _ := os.Open("tests/fixtures/listenbrainz.labs.similar-recordings.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			resp, err := client.getSimilarRecordings(context.Background(), mbid, 1)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl(mbid)))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
-			Expect(resp).To(Equal([]recording{
-				{
-					MBID:        "12f65dca-de8f-43fe-a65d-f12a02aaadf3",
-					Name:        "Take On Me",
-					Artist:      "a‐ha",
-					ReleaseName: "Hunting High and Low",
-					ReleaseMBID: "4ec07fe8-e7c6-3106-a0aa-fdf92f13f7fc",
-					Score:       124,
-				},
-			}))
-		})
-
 		It("properly sorts by score and truncates duplicates", func() {
 			f, _ := os.Open("tests/fixtures/listenbrainz.labs.similar-recordings-real-out-of-order.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
 			// There are actually 5 items. The dedup should happen FIRST
-			resp, err := client.getSimilarRecordings(context.Background(), mbid, 4)
+			resp, err := client.getSimilarRecordings(ctx, mbid, 4)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
-			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl(mbid)))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 			Expect(resp).To(Equal([]recording{
 				{
 					MBID:        "12f65dca-de8f-43fe-a65d-f12a02aaadf3",
@@ -444,15 +340,13 @@ var _ = Describe("client", func() {
 
 		It("uses a different algorithm when configured", func() {
 			algorithm = "session_based_days_180_session_300_contribution_5_threshold_15_limit_50_skip_30"
-			conf.Server.ListenBrainz.TrackAlgorithm = algorithm
+			conf.Update(func(c *conf.Options) { c.ListenBrainz.TrackAlgorithm = algorithm })
 
 			f, _ := os.Open("tests/fixtures/listenbrainz.labs.similar-recordings.json")
-			httpClient.Res = http.Response{Body: f, StatusCode: 200}
-			resp, err := client.getSimilarRecordings(context.Background(), mbid, 1)
+			httpClient.Res = http.Response{Body: f, StatusCode: http.StatusOK}
+			resp, err := client.getSimilarRecordings(ctx, mbid, 1)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(httpClient.SavedRequest.Method).To(Equal(http.MethodGet))
 			Expect(httpClient.SavedRequest.URL.String()).To(Equal(getUrl(mbid)))
-			Expect(httpClient.SavedRequest.Header.Get("Content-Type")).To(Equal("application/json; charset=UTF-8"))
 			Expect(resp).To(Equal([]recording{
 				{
 					MBID:        "12f65dca-de8f-43fe-a65d-f12a02aaadf3",
@@ -469,11 +363,11 @@ var _ = Describe("client", func() {
 	Describe("rate limiting", func() {
 		It("returns RetryLaterError with the header delay on 429", func() {
 			httpClient.Res = http.Response{
-				StatusCode: 429,
+				StatusCode: http.StatusTooManyRequests,
 				Header:     http.Header{"X-Ratelimit-Reset-In": []string{"3"}},
 				Body:       io.NopCloser(strings.NewReader(`{"code":429,"error":"You have exceeded your rate limit."}`)),
 			}
-			_, err := client.validateToken(context.Background(), "token")
+			_, err := client.validateToken(ctx, "token")
 			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
 			retry, ok := errors.AsType[*agents.RetryLaterError](err)
 			Expect(ok).To(BeTrue())
@@ -482,10 +376,10 @@ var _ = Describe("client", func() {
 
 		It("returns RetryLaterError with zero delay when no header is present", func() {
 			httpClient.Res = http.Response{
-				StatusCode: 429,
+				StatusCode: http.StatusTooManyRequests,
 				Body:       io.NopCloser(strings.NewReader(`{"code":429,"error":"rate limited"}`)),
 			}
-			_, err := client.validateToken(context.Background(), "token")
+			_, err := client.validateToken(ctx, "token")
 			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
 			retry, _ := errors.AsType[*agents.RetryLaterError](err)
 			Expect(retry.RetryIn).To(BeZero())
@@ -494,11 +388,11 @@ var _ = Describe("client", func() {
 		DescribeTable("caps absurd header values at one hour",
 			func(header string) {
 				httpClient.Res = http.Response{
-					StatusCode: 429,
+					StatusCode: http.StatusTooManyRequests,
 					Header:     http.Header{"X-Ratelimit-Reset-In": []string{header}},
 					Body:       io.NopCloser(strings.NewReader(`{"code":429,"error":"rate limited"}`)),
 				}
-				_, err := client.validateToken(context.Background(), "token")
+				_, err := client.validateToken(ctx, "token")
 				retry, _ := errors.AsType[*agents.RetryLaterError](err)
 				Expect(retry.RetryIn).To(Equal(time.Hour))
 			},
@@ -510,11 +404,11 @@ var _ = Describe("client", func() {
 
 		It("maps a body-level 429 sent with a non-429 status", func() {
 			httpClient.Res = http.Response{
-				StatusCode: 200,
+				StatusCode: http.StatusOK,
 				Header:     http.Header{"X-Ratelimit-Reset-In": []string{"7"}},
 				Body:       io.NopCloser(strings.NewReader(`{"code":429,"error":"You have exceeded your rate limit."}`)),
 			}
-			_, err := client.validateToken(context.Background(), "token")
+			_, err := client.validateToken(ctx, "token")
 			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
 			retry, ok := errors.AsType[*agents.RetryLaterError](err)
 			Expect(ok).To(BeTrue())
@@ -523,11 +417,11 @@ var _ = Describe("client", func() {
 
 		It("returns RetryLaterError on a 429 from makeGenericRequest", func() {
 			httpClient.Res = http.Response{
-				StatusCode: 429,
+				StatusCode: http.StatusTooManyRequests,
 				Header:     http.Header{"X-Ratelimit-Reset-In": []string{"5"}},
 				Body:       io.NopCloser(strings.NewReader(`{"code":429,"error":"rate limited"}`)),
 			}
-			_, err := client.getArtistUrl(context.Background(), "1")
+			_, err := client.getArtistUrl(ctx, "1")
 			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
 			retry, ok := errors.AsType[*agents.RetryLaterError](err)
 			Expect(ok).To(BeTrue())

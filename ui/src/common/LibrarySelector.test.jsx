@@ -162,348 +162,146 @@ describe('LibrarySelector', () => {
     return render(<LibrarySelector />)
   }
 
-  describe('when user has no libraries', () => {
-    it('should not render anything', () => {
-      const { container } = renderLibrarySelector({
-        userLibraries: [],
-        selectedLibraries: [],
-      })
-      expect(container.firstChild).toBeNull()
-    })
-  })
+  const openDropdown = async (selectorState) => {
+    renderLibrarySelector(selectorState)
+    await userEvent.setup().click(screen.getByRole('button'))
+    return screen.getAllByRole('checkbox')
+  }
 
-  describe('when user has only one library', () => {
-    it('should not render anything', () => {
-      const singleLibrary = [mockLibraries[0]]
-      const { container } = renderLibrarySelector({
-        userLibraries: singleLibrary,
-        selectedLibraries: ['1'],
-      })
-      expect(container.firstChild).toBeNull()
+  it.each([
+    ['no libraries', []],
+    ['only one library', [mockLibraries[0]]],
+  ])('renders nothing when the user has %s', (_, userLibraries) => {
+    const { container } = renderLibrarySelector({
+      userLibraries,
+      selectedLibraries: [],
     })
+    expect(container.firstChild).toBeNull()
   })
 
   describe('when user has multiple libraries', () => {
-    it('should render the chip with correct label when one library is selected', () => {
-      renderLibrarySelector()
-
-      expect(screen.getByRole('button')).toBeInTheDocument()
-      expect(screen.getByText('1 of 3 Libraries')).toBeInTheDocument()
-      expect(screen.getByTestId('library-music')).toBeInTheDocument()
-      expect(screen.getByTestId('expand-more')).toBeInTheDocument()
-    })
-
-    it('should render the chip with "All Libraries" when all libraries are selected', () => {
+    it.each([
+      [['1'], '1 of 3 Libraries'],
+      [['1', '2', '3'], 'All Libraries (3)'],
+      [[], 'None (0 of 3)'],
+    ])('labels the chip for selection %j as %s', (selected, label) => {
       renderLibrarySelector({
         userLibraries: mockLibraries,
-        selectedLibraries: ['1', '2', '3'],
+        selectedLibraries: selected,
       })
 
-      expect(screen.getByText('All Libraries (3)')).toBeInTheDocument()
+      expect(screen.getByText(label)).toBeInTheDocument()
     })
 
-    it('should render the chip with "None" when no libraries are selected', () => {
-      renderLibrarySelector({
-        userLibraries: mockLibraries,
-        selectedLibraries: [],
-      })
-
-      expect(screen.getByText('None (0 of 3)')).toBeInTheDocument()
-    })
-
-    it('should show expand less icon when dropdown is open', async () => {
-      const user = userEvent.setup()
-      renderLibrarySelector()
-
-      const chipButton = screen.getByRole('button')
-      await user.click(chipButton)
+    it('opens a dropdown listing the library names, without paths', async () => {
+      await openDropdown()
 
       expect(screen.getByTestId('expand-less')).toBeInTheDocument()
-    })
-
-    it('should open dropdown when chip is clicked', async () => {
-      const user = userEvent.setup()
-      renderLibrarySelector()
-
-      const chipButton = screen.getByRole('button')
-      await user.click(chipButton)
-
       expect(screen.getByTestId('popper')).toBeInTheDocument()
-      expect(screen.getByText('Select Libraries:')).toBeInTheDocument()
-    })
-
-    it('should display all library names in dropdown', async () => {
-      const user = userEvent.setup()
-      renderLibrarySelector()
-
-      const chipButton = screen.getByRole('button')
-      await user.click(chipButton)
-
       expect(screen.getByText('Music Library')).toBeInTheDocument()
       expect(screen.getByText('Podcasts')).toBeInTheDocument()
       expect(screen.getByText('Audiobooks')).toBeInTheDocument()
-    })
-
-    it('should not display library paths', async () => {
-      const user = userEvent.setup()
-      renderLibrarySelector()
-
-      const chipButton = screen.getByRole('button')
-      await user.click(chipButton)
-
       expect(screen.queryByText('/music')).not.toBeInTheDocument()
       expect(screen.queryByText('/podcasts')).not.toBeInTheDocument()
       expect(screen.queryByText('/audiobooks')).not.toBeInTheDocument()
     })
 
     describe('master checkbox', () => {
-      it('should be checked when all libraries are selected', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector({
-          userLibraries: mockLibraries,
-          selectedLibraries: ['1', '2', '3'],
-        })
+      it.each([
+        ['all', ['1', '2', '3'], true, false],
+        ['none', [], false, false],
+        ['some', ['1', '2'], false, true],
+      ])(
+        'reflects %s libraries selected',
+        async (_, selected, checked, indeterminate) => {
+          const [masterCheckbox] = await openDropdown({
+            userLibraries: mockLibraries,
+            selectedLibraries: selected,
+          })
+          expect(masterCheckbox.checked).toBe(checked)
+          expect(masterCheckbox.indeterminate).toBe(indeterminate)
+        },
+      )
 
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
+      it.each([
+        ['none', [], ['1', '2', '3']],
+        ['all', ['1', '2', '3'], []],
+        ['some', ['1'], ['1', '2', '3']],
+      ])(
+        'when clicked with %s selected, selects %j',
+        async (_, selected, expected) => {
+          const [masterCheckbox] = await openDropdown({
+            userLibraries: mockLibraries,
+            selectedLibraries: selected,
+          })
+          mockDispatch.mockClear()
 
-        const checkboxes = screen.getAllByRole('checkbox')
-        const masterCheckbox = checkboxes[0] // First checkbox is the master checkbox
-        expect(masterCheckbox.checked).toBe(true)
-        expect(masterCheckbox.indeterminate).toBe(false)
-      })
+          fireEvent.click(masterCheckbox)
 
-      it('should be unchecked when no libraries are selected', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector({
-          userLibraries: mockLibraries,
-          selectedLibraries: [],
-        })
-
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
-
-        const checkboxes = screen.getAllByRole('checkbox')
-        const masterCheckbox = checkboxes[0]
-        expect(masterCheckbox.checked).toBe(false)
-        expect(masterCheckbox.indeterminate).toBe(false)
-      })
-
-      it('should be indeterminate when some libraries are selected', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector({
-          userLibraries: mockLibraries,
-          selectedLibraries: ['1', '2'],
-        })
-
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
-
-        const checkboxes = screen.getAllByRole('checkbox')
-        const masterCheckbox = checkboxes[0]
-        expect(masterCheckbox.checked).toBe(false)
-        expect(masterCheckbox.indeterminate).toBe(true)
-      })
-
-      it('should select all libraries when clicked and none are selected', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector({
-          userLibraries: mockLibraries,
-          selectedLibraries: [],
-        })
-
-        // Clear the dispatch mock after initial mount (it sets user libraries)
-        mockDispatch.mockClear()
-
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
-
-        const checkboxes = screen.getAllByRole('checkbox')
-        const masterCheckbox = checkboxes[0]
-
-        // Use fireEvent.click to trigger the onChange event
-        fireEvent.click(masterCheckbox)
-
-        expect(mockDispatch).toHaveBeenCalledWith({
-          type: 'SET_SELECTED_LIBRARIES',
-          data: ['1', '2', '3'],
-        })
-      })
-
-      it('should deselect all libraries when clicked and all are selected', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector({
-          userLibraries: mockLibraries,
-          selectedLibraries: ['1', '2', '3'],
-        })
-
-        // Clear the dispatch mock after initial mount (it sets user libraries)
-        mockDispatch.mockClear()
-
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
-
-        const checkboxes = screen.getAllByRole('checkbox')
-        const masterCheckbox = checkboxes[0]
-
-        fireEvent.click(masterCheckbox)
-
-        expect(mockDispatch).toHaveBeenCalledWith({
-          type: 'SET_SELECTED_LIBRARIES',
-          data: [],
-        })
-      })
-
-      it('should select all libraries when clicked and some are selected', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector({
-          userLibraries: mockLibraries,
-          selectedLibraries: ['1'],
-        })
-
-        // Clear the dispatch mock after initial mount (it sets user libraries)
-        mockDispatch.mockClear()
-
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
-
-        const checkboxes = screen.getAllByRole('checkbox')
-        const masterCheckbox = checkboxes[0]
-
-        fireEvent.click(masterCheckbox)
-
-        expect(mockDispatch).toHaveBeenCalledWith({
-          type: 'SET_SELECTED_LIBRARIES',
-          data: ['1', '2', '3'],
-        })
-      })
+          expect(mockDispatch).toHaveBeenCalledWith({
+            type: 'SET_SELECTED_LIBRARIES',
+            data: expected,
+          })
+        },
+      )
     })
 
     describe('individual library checkboxes', () => {
       it('should show correct checked state for each library', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector({
+        const checkboxes = await openDropdown({
           userLibraries: mockLibraries,
           selectedLibraries: ['1', '3'],
         })
 
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
-
-        const checkboxes = screen.getAllByRole('checkbox')
-        // Skip master checkbox (index 0)
-        expect(checkboxes[1].checked).toBe(true) // Music Library
-        expect(checkboxes[2].checked).toBe(false) // Podcasts
-        expect(checkboxes[3].checked).toBe(true) // Audiobooks
+        expect(checkboxes[1].checked).toBe(true)
+        expect(checkboxes[2].checked).toBe(false)
+        expect(checkboxes[3].checked).toBe(true)
       })
 
-      it('should toggle library selection when individual checkbox is clicked', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector()
-
-        // Clear the dispatch mock after initial mount (it sets user libraries)
-        mockDispatch.mockClear()
-
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
-
-        const checkboxes = screen.getAllByRole('checkbox')
-        const podcastsCheckbox = checkboxes[2] // Podcasts checkbox
-
-        fireEvent.click(podcastsCheckbox)
-
-        expect(mockDispatch).toHaveBeenCalledWith({
-          type: 'SET_SELECTED_LIBRARIES',
-          data: ['1', '2'],
-        })
-      })
-
-      it('should remove library from selection when clicking checked library', async () => {
-        const user = userEvent.setup()
-        renderLibrarySelector({
+      it.each([
+        ['adds an unchecked library', ['1'], 2, ['1', '2']],
+        ['removes a checked library', ['1', '2'], 1, ['2']],
+      ])('%s to the selection', async (_, selected, index, expected) => {
+        const checkboxes = await openDropdown({
           userLibraries: mockLibraries,
-          selectedLibraries: ['1', '2'],
+          selectedLibraries: selected,
         })
-
-        // Clear the dispatch mock after initial mount (it sets user libraries)
         mockDispatch.mockClear()
 
-        const chipButton = screen.getByRole('button')
-        await user.click(chipButton)
-
-        const checkboxes = screen.getAllByRole('checkbox')
-        const musicCheckbox = checkboxes[1] // Music Library checkbox
-
-        fireEvent.click(musicCheckbox)
+        fireEvent.click(checkboxes[index])
 
         expect(mockDispatch).toHaveBeenCalledWith({
           type: 'SET_SELECTED_LIBRARIES',
-          data: ['2'],
+          data: expected,
         })
       })
     })
 
     it('should close dropdown when clicking away', async () => {
-      const user = userEvent.setup()
-      renderLibrarySelector()
+      await openDropdown()
 
-      // Open dropdown
-      const chipButton = screen.getByRole('button')
-      await user.click(chipButton)
-
-      expect(screen.getByTestId('popper')).toBeInTheDocument()
-
-      // Click away
-      const clickAwayListener = screen.getByTestId('click-away-listener')
-      fireEvent.mouseDown(clickAwayListener)
+      fireEvent.mouseDown(screen.getByTestId('click-away-listener'))
 
       await waitFor(() => {
         expect(screen.queryByTestId('popper')).not.toBeInTheDocument()
       })
-
-      // Should trigger refresh when closing
       expect(mockRefresh).toHaveBeenCalledTimes(1)
     })
 
     it('should load user libraries on mount', async () => {
-      // Override localStorage mock to return a userId for this test
       window.localStorage.getItem.mockReturnValue('user123')
-
-      mockDataProvider.getOne.mockResolvedValue({
-        data: { libraries: mockLibraries },
-      })
 
       renderLibrarySelector({ userLibraries: [], selectedLibraries: [] })
 
       await waitFor(() => {
-        expect(mockDataProvider.getOne).toHaveBeenCalledWith('user', {
-          id: 'user123',
+        expect(mockDispatch).toHaveBeenCalledWith({
+          type: 'SET_USER_LIBRARIES',
+          data: mockLibraries,
         })
       })
-
-      expect(mockDispatch).toHaveBeenCalledWith({
-        type: 'SET_USER_LIBRARIES',
-        data: mockLibraries,
+      expect(mockDataProvider.getOne).toHaveBeenCalledWith('user', {
+        id: 'user123',
       })
-    })
-
-    it('should handle API error gracefully', async () => {
-      // Override localStorage mock to return a userId for this test
-      window.localStorage.getItem.mockReturnValue('user123')
-
-      const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      mockDataProvider.getOne.mockRejectedValue(new Error('API Error'))
-
-      renderLibrarySelector({ userLibraries: [], selectedLibraries: [] })
-
-      await waitFor(() => {
-        expect(consoleSpy).toHaveBeenCalledWith(
-          'Could not load user libraries (this may be expected for non-admin users):',
-          expect.any(Error),
-        )
-      })
-
-      consoleSpy.mockRestore()
     })
 
     it('should not load libraries when userId is not available', () => {

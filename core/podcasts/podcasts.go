@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -38,16 +39,80 @@ type podcastService struct {
 	ds      model.DataStore
 	ff      ffmpeg.FFmpeg
 	broker  events.Broker
+
+	// Active downloads per channel, so DeleteChannel can cancel and wait for them.
+	dlMu     sync.Mutex
+	dlCancel map[string]map[string]context.CancelFunc // channelID -> episodeID -> cancel
+	dlWG     map[string]*sync.WaitGroup               // channelID -> running downloads
+	deleting map[string]bool                          // channels being deleted
+	bg       sync.WaitGroup                           // all running download goroutines
 }
 
 func NewPodcastService(rootCtx context.Context, ds model.DataStore, ff ffmpeg.FFmpeg, broker events.Broker) Podcasts {
-	return &podcastService{rootCtx: rootCtx, ds: ds, ff: ff, broker: broker}
+	return &podcastService{
+		rootCtx: rootCtx, ds: ds, ff: ff, broker: broker,
+		dlCancel: map[string]map[string]context.CancelFunc{},
+		dlWG:     map[string]*sync.WaitGroup{},
+		deleting: map[string]bool{},
+	}
+}
+
+// startDownload registers a cancellable download for the episode. It returns
+// false when the channel is being deleted. The returned func must be called
+// when the download goroutine ends.
+func (s *podcastService) startDownload(chID, epID string) (context.Context, func(), bool) {
+	s.dlMu.Lock()
+	defer s.dlMu.Unlock()
+	if s.deleting[chID] {
+		return nil, nil, false
+	}
+	if s.dlCancel[chID] == nil {
+		s.dlCancel[chID] = map[string]context.CancelFunc{}
+		s.dlWG[chID] = &sync.WaitGroup{}
+	}
+	ctx, cancel := context.WithCancel(s.rootCtx)
+	s.dlCancel[chID][epID] = cancel
+	wg := s.dlWG[chID]
+	wg.Add(1)
+	s.bg.Add(1)
+	return ctx, func() {
+		cancel()
+		s.dlMu.Lock()
+		delete(s.dlCancel[chID], epID)
+		if len(s.dlCancel[chID]) == 0 {
+			delete(s.dlCancel, chID)
+			delete(s.dlWG, chID)
+		}
+		s.dlMu.Unlock()
+		wg.Done()
+		s.bg.Done()
+	}, true
+}
+
+// stopChannelDownloads blocks new downloads for the channel, cancels the running
+// ones and waits for them to finish. The returned func lifts the block.
+func (s *podcastService) stopChannelDownloads(chID string) func() {
+	s.dlMu.Lock()
+	s.deleting[chID] = true
+	for _, cancel := range s.dlCancel[chID] {
+		cancel()
+	}
+	wg := s.dlWG[chID]
+	s.dlMu.Unlock()
+	if wg != nil {
+		wg.Wait()
+	}
+	return func() {
+		s.dlMu.Lock()
+		delete(s.deleting, chID)
+		s.dlMu.Unlock()
+	}
 }
 
 // podcastsDir is where downloaded episodes live and the root of the podcast
 // virtual library.
 func podcastsDir() string {
-	return filepath.Join(conf.Server.DataFolder.String(), "podcasts")
+	return filepath.Join(conf.Server().DataFolder.String(), "podcasts")
 }
 
 // podcastLibraryID returns the ID of the podcast virtual library, creating it
@@ -62,12 +127,20 @@ func (s *podcastService) podcastLibraryID(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	root := podcastsDir()
+	// Reuse only a library rooted at the podcasts dir: an unrelated library that
+	// happens to be named "Podcasts" would resolve episode paths under the wrong root.
+	taken := map[string]bool{}
 	for _, lib := range libs {
-		if lib.Name == podcastLibraryName {
+		if filepath.Clean(lib.Path) == filepath.Clean(root) {
 			return lib.ID, nil
 		}
+		taken[lib.Name] = true
 	}
-	root := podcastsDir()
+	libName := podcastLibraryName
+	for i := 2; taken[libName]; i++ {
+		libName = fmt.Sprintf("%s (%d)", podcastLibraryName, i)
+	}
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return 0, fmt.Errorf("creating podcasts dir: %w", err)
 	}
@@ -78,7 +151,7 @@ func (s *podcastService) podcastLibraryID(ctx context.Context) (int, error) {
 		}
 	}
 	lib := &model.Library{
-		Name:            podcastLibraryName,
+		Name:            libName,
 		Path:            root,
 		DefaultNewUsers: true, // users created later get access automatically
 	}
@@ -309,13 +382,22 @@ func (s *podcastService) DownloadEpisode(ctx context.Context, id string) error {
 		return err
 	}
 
+	dlCtx, done, ok := s.startDownload(ch.ID, ep.ID)
+	if !ok {
+		return fmt.Errorf("podcast channel %s is being deleted", ch.ID)
+	}
+
 	ep.Status = model.PodcastStatusDownloading
 	ep.UpdatedAt = time.Now()
 	if err := s.ds.PodcastEpisode().Update(ctx, ep); err != nil {
+		done()
 		return err
 	}
 
-	go s.doDownload(s.rootCtx, ep, ch)
+	go func() {
+		defer done()
+		s.doDownload(dlCtx, ep, ch)
+	}()
 	return nil
 }
 
@@ -423,42 +505,44 @@ func (s *podcastService) doDownload(ctx context.Context, ep *model.PodcastEpisod
 	// Use the podcast virtual library (rooted at DataFolder/podcasts); store relative path.
 	libID, libErr := s.podcastLibraryID(ctx)
 	if libErr != nil {
-		log.Warn(ctx, "Failed to get podcast library, streaming may not work", "episode", ep.ID, libErr)
-	} else {
-		relPath := strings.TrimPrefix(dest, podcastsDir()+string(filepath.Separator))
-		now := time.Now()
-		tags := model.Tags{}
-		tags.Add("genre", "Podcast")
-		// Reuse the existing MediaFile on re-download so Put updates it instead of
-		// leaving a duplicate track behind.
-		mfID := ep.StreamID
-		if mfID == "" {
-			mfID = id.NewRandom()
-		}
-		mf := &model.MediaFile{
-			ID:          mfID,
-			LibraryID:   libID,
-			Path:        relPath,
-			Title:       ep.Title,
-			Album:       ch.Title,
-			AlbumID:     ch.ID,
-			Artist:      "",
-			AlbumArtist: ch.Title,
-			Genre:       "Podcast",
-			Tags:        tags,
-			Duration:    float32(ep.Duration),
-			Size:        size,
-			BitRate:     ep.BitRate,
-			Suffix:      suffix,
-			CreatedAt:   now,
-			UpdatedAt:   now,
-		}
-		if putErr := s.ds.MediaFile().Put(ctx, mf); putErr != nil {
-			log.Warn(ctx, "Failed to register podcast episode as MediaFile", "episode", ep.ID, putErr)
-		} else {
-			ep.StreamID = mf.ID
-		}
+		_ = os.Remove(dest)
+		s.setEpisodeError(ctx, ep, fmt.Errorf("getting podcast library: %w", libErr))
+		return
 	}
+	relPath := strings.TrimPrefix(dest, podcastsDir()+string(filepath.Separator))
+	now := time.Now()
+	tags := model.Tags{}
+	tags.Add("genre", "Podcast")
+	// Reuse the existing MediaFile on re-download so Put updates it instead of
+	// leaving a duplicate track behind.
+	mfID := ep.StreamID
+	if mfID == "" {
+		mfID = id.NewRandom()
+	}
+	mf := &model.MediaFile{
+		ID:          mfID,
+		LibraryID:   libID,
+		Path:        relPath,
+		Title:       ep.Title,
+		Album:       ch.Title,
+		AlbumID:     ch.ID,
+		Artist:      "",
+		AlbumArtist: ch.Title,
+		Genre:       "Podcast",
+		Tags:        tags,
+		Duration:    float32(ep.Duration),
+		Size:        size,
+		BitRate:     ep.BitRate,
+		Suffix:      suffix,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if putErr := s.ds.MediaFile().Put(ctx, mf); putErr != nil {
+		_ = os.Remove(dest)
+		s.setEpisodeError(ctx, ep, fmt.Errorf("registering media file: %w", putErr))
+		return
+	}
+	ep.StreamID = mf.ID
 
 	// Probe actual duration and bitrate from the downloaded file
 	if s.ff != nil && s.ff.IsProbeAvailable() {
@@ -482,6 +566,13 @@ func (s *podcastService) doDownload(ctx context.Context, ep *model.PodcastEpisod
 	ep.UpdatedAt = time.Now()
 	if err := s.ds.PodcastEpisode().Update(ctx, ep); err != nil {
 		log.Error(ctx, "Failed to update episode after download", "episode", ep.ID, err)
+		if ep.StreamID != "" {
+			_ = s.ds.MediaFile().Delete(ctx, ep.StreamID)
+			ep.StreamID = ""
+		}
+		_ = os.Remove(dest)
+		s.setEpisodeError(ctx, ep, fmt.Errorf("saving completed episode: %w", err))
+		return
 	}
 	if s.broker != nil {
 		s.broker.SendBroadcastMessage(ctx, &events.PodcastEpisodeProgress{
@@ -496,6 +587,7 @@ func (s *podcastService) doDownload(ctx context.Context, ep *model.PodcastEpisod
 }
 
 func (s *podcastService) setEpisodeError(ctx context.Context, ep *model.PodcastEpisode, err error) {
+	ctx = context.WithoutCancel(ctx) // still record the failure when the download was cancelled
 	ep.Status = model.PodcastStatusError
 	ep.ErrorMessage = err.Error()
 	ep.UpdatedAt = time.Now()
@@ -570,6 +662,11 @@ func (s *podcastService) DeleteEpisode(ctx context.Context, id string) error {
 }
 
 func (s *podcastService) DeleteChannel(ctx context.Context, id string) error {
+	// Stop in-flight downloads first so none can create files or MediaFiles
+	// after the records are gone; episodes are read only afterwards.
+	resume := s.stopChannelDownloads(id)
+	defer resume()
+
 	episodes, err := s.ds.PodcastEpisode().GetByChannel(ctx, id)
 	if err != nil {
 		return err
@@ -581,7 +678,7 @@ func (s *podcastService) DeleteChannel(ctx context.Context, id string) error {
 	}
 	// The channel-/episode-scoped detail tables have no FK cascade, and the
 	// registered MediaFiles are not FK-linked either, so clean them up here.
-	return s.ds.WithTx(func(tx model.DataStore) error {
+	err = s.ds.WithTx(func(tx model.DataStore) error {
 		for _, ep := range episodes {
 			if ep.StreamID != "" {
 				if err := tx.MediaFile().Delete(ctx, ep.StreamID); err != nil {
@@ -612,6 +709,10 @@ func (s *podcastService) DeleteChannel(ctx context.Context, id string) error {
 		}
 		return tx.PodcastChannel().Delete(ctx, id)
 	})
+	if err == nil {
+		_ = os.RemoveAll(filepath.Join(podcastsDir(), id))
+	}
+	return err
 }
 
 // progressWriter wraps an io.Writer and periodically saves download progress to DB.
