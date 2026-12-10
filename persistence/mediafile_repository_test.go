@@ -256,6 +256,7 @@ var _ = Describe("MediaRepository", func() {
 				_ = alr.SetRating(ctx, 0, albumSgtPeppers.ID)
 				_ = alr.SetRating(ctx, 0, albumAbbeyRoad.ID)
 				_ = mr.SetRating(ctx, 0, songComeTogether.ID)
+				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": []string{albumSgtPeppers.ID, albumAbbeyRoad.ID, songComeTogether.ID}}).Exec(ctx, testDB())
 			})
 
 			c := criteria.Criteria{Expression: criteria.All{
