@@ -1,0 +1,107 @@
+package apiv1
+
+import (
+	"context"
+	"net/http"
+	"slices"
+
+	"github.com/navidrome/navidrome/utils/slice"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
+
+var _ = Describe("GET /fields", func() {
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	fields := func(bearer string) map[string]Field {
+		GinkgoHelper()
+		w := api.call(http.MethodGet, "/api/v1/fields?entity=track", bearer, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var fl FieldList
+		decodeJSON(w, &fl)
+		Expect(slices.IsSorted(slice.Map(fl.Items, func(f Field) string { return f.Name }))).To(BeTrue())
+		byName := make(map[string]Field, len(fl.Items))
+		for _, f := range fl.Items {
+			byName[f.Name] = f
+		}
+		return byName
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+	})
+
+	It("lists base fields and extras, with what each allows", func() {
+		f := fields(grant)
+		Expect(f).To(ContainMap(map[string]any{
+			"title": Field{
+				Name: "title", Type: FieldTypeString, Base: true, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
+					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"id":            Field{Name: "id", Type: FieldTypeString, Base: true, Operators: []FilterOperator{}},
+			"displayArtist": Field{Name: "displayArtist", Type: FieldTypeString, Base: true, Sortable: true, Operators: []FilterOperator{}},
+			"addedAt": Field{
+				Name: "addedAt", Type: FieldTypeDateTime, Base: true, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
+			},
+			"audio.bitRate": Field{
+				Name: "audio.bitRate", Type: FieldTypeInteger, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte,
+					FilterOperatorLt, FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"library.id": Field{
+				Name: "library.id", Type: FieldTypeString, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"musicBrainz.recordingId": Field{
+				Name: "musicBrainz.recordingId", Type: FieldTypeUuid, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"participants.composer.name": Field{
+				Name: "participants.composer.name", Type: FieldTypeString, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
+					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"participants.releaseartist.id": Field{
+				Name: "participants.releaseartist.id", Type: FieldTypeString, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"participants.performer.subRole": Field{
+				Name: "participants.performer.subRole", Type: FieldTypeString, Operators: []FilterOperator{},
+			},
+			"compilation":          HaveField("Type", FieldTypeBoolean),
+			"replayGain.trackGain": HaveField("Type", FieldTypeNumber),
+			"dates.releaseDate":    HaveField("Type", FieldTypeDate),
+			"artists.name":         SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue())),
+		}))
+		Expect(f).ToNot(HaveKey("release"))
+		Expect(f).ToNot(HaveKey("participants.maincredit.name"))
+		Expect(f).ToNot(HaveKey("participants.*.name"))
+		Expect(f).ToNot(HaveKey("tags"))
+	})
+
+	It("lists every mapped tag, even with no track carrying it", func() {
+		f := fields(grant)
+		Expect(f).To(HaveKeyWithValue("tags.mood", Field{
+			Name: "tags.mood", Type: FieldTypeString, Sortable: true, Filterable: true,
+			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
+				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
+		}))
+		Expect(f).To(HaveKeyWithValue("tags.musicbrainz_workid", HaveField("Type", FieldTypeUuid)))
+		Expect(f).To(HaveKey("tags.grouping"))
+		Expect(f).ToNot(HaveKey("tags.title"))
+	})
+
+	It("lists every field in one response, past the default page size", func() {
+		Expect(len(fields(grant))).To(BeNumerically(">", defaultPageSize))
+	})
+
+	It("rejects an unknown entity", func() {
+		expectValidationError(api.call(http.MethodGet, "/api/v1/fields?entity=nosuch", grant, nil), "entity")
+	})
+})

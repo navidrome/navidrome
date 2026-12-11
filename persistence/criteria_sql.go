@@ -40,6 +40,8 @@ type smartPlaylistField struct {
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
+	// members selects the ids of the tracks linked to any of ids, for a field kept in a join table.
+	members func(ids []string) sqlb.SelectBuilder
 }
 
 type smartPlaylistCriteria struct {
@@ -62,6 +64,7 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 }
 
 var smartPlaylistFields = map[string]smartPlaylistField{
+	"id":                   {expr: "media_file.id"},
 	"title":                {expr: "media_file.title", sortKey: "title"},
 	"album":                {expr: "media_file.album", sortKey: "album"},
 	"artist":               {sortKey: "artist"},
@@ -134,7 +137,19 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"rgtrackgain":          {expr: "media_file.rg_track_gain"},
 	"rgtrackpeak":          {expr: "media_file.rg_track_peak"},
 	"library_id":           {expr: "media_file.library_id"},
+	"album_id":             {expr: "media_file.album_id"},
+	"genre_id":             {members: SongFilters.withGenres},
 	"random":               {order: "random()"},
+}
+
+func init() {
+	for _, role := range model.AllRoles {
+		smartPlaylistFields[role.String()+"_id"] = smartPlaylistField{members: songsWithArtistRole(role)}
+	}
+}
+
+func songsWithArtistRole(role model.Role) func([]string) sqlb.SelectBuilder {
+	return func(ids []string) sqlb.SelectBuilder { return SongFilters.withArtists(ids, []model.Role{role}) }
 }
 
 // normalizedAlbumPlayCount matches the count the album list reports. The CAST keeps INTEGER
@@ -147,6 +162,9 @@ func smartPlaylistFieldFor(name string) (smartPlaylistField, bool) {
 	if ok && name == "albumplaycount" && conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized {
 		field.expr = normalizedAlbumPlayCount
 		field.joinType |= smartPlaylistJoinAlbum
+	}
+	if name == "dateadded" {
+		field.expr = recentlyAddedColumn("media_file")
 	}
 	return field, ok
 }
@@ -181,8 +199,14 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, 
 		}
 		return mergeJsonConds(or), nil
 	case criteria.Is:
+		if expr, ok := memberExpr(e, false); ok {
+			return expr, nil
+		}
 		return comparisonExpr(e, cmpEq)
 	case criteria.IsNot:
+		if expr, ok := memberExpr(e, true); ok {
+			return expr, nil
+		}
 		return isNotExpr(e)
 	case criteria.Gt:
 		return comparisonExpr(e, cmpGt)
@@ -217,6 +241,19 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, 
 	default:
 		return nil, fmt.Errorf("unknown criteria expression type %T", expr)
 	}
+}
+
+// memberExpr matches the tracks linked to any of the values of a field with members.
+func memberExpr(values map[string]any, negate bool) (sqlb.Sqlizer, bool) {
+	_, value, info, ok := singleField(values)
+	if !ok {
+		return nil, false
+	}
+	f, _ := smartPlaylistFieldFor(info.Name())
+	if f.members == nil {
+		return nil, false
+	}
+	return sqlb.Expr("media_file.id "+gg.If[sqlb.SQL](negate, "NOT IN", "IN")+" (?)", f.members(restValues(value))), true
 }
 
 func isNotExpr(values map[string]any) (sqlb.Sqlizer, error) {
@@ -275,40 +312,37 @@ func missingExpr(values map[string]any, checkAbsence bool) (sqlb.Sqlizer, error)
 }
 
 func likeExpr(values map[string]any, pattern string, negate bool) (sqlb.Sqlizer, error) {
+	like := func(v any) string { return fmt.Sprintf(pattern, likeEscaper.Replace(fmt.Sprint(v))) }
 	if _, value, info, ok := singleField(values); ok {
 		if info.IsTag || info.IsRole {
-			return jsonExpr(info, sqlb.Like{"value": fmt.Sprintf(pattern, value)}, negate), nil
+			return jsonExpr(info, likeCond("value", like(value), false), negate), nil
 		}
 		// LIKE can't use the column index, so annotation fields keep the COALESCE form: a NULL
 		// column never matches LIKE, which would silently drop missing-annotation rows the original
 		// COALESCE form included.
 		if f, isAnnotation := annotationField(info); isAnnotation {
-			return likeCond(f.coalesced(), fmt.Sprintf(pattern, value), negate), nil
+			return likeCond(f.coalesced(), like(value), negate), nil
 		}
 	}
 	fields, err := sqlFields(values)
 	if err != nil {
 		return nil, err
 	}
-	if negate {
-		lk := sqlb.NotLike{}
-		for field, value := range fields {
-			lk[field] = fmt.Sprintf(pattern, value)
-		}
-		return lk, nil
+	conds := sqlb.And{}
+	for _, field := range slices.Sorted(maps.Keys(fields)) {
+		conds = append(conds, likeCond(field, like(fields[field]), negate))
 	}
-	lk := sqlb.Like{}
-	for field, value := range fields {
-		lk[field] = fmt.Sprintf(pattern, value)
+	if len(conds) == 1 {
+		return conds[0], nil
 	}
-	return lk, nil
+	return conds, nil
 }
 
+// likeEscaper makes a value's % and _ match literally, under likeCond's ESCAPE clause.
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
 func likeCond(col sqlb.SQL, pattern string, negate bool) sqlb.Sqlizer {
-	if negate {
-		return sqlb.NotLike{col: pattern}
-	}
-	return sqlb.Like{col: pattern}
+	return sqlb.Expr(col+gg.If[sqlb.SQL](negate, " NOT LIKE", " LIKE")+` ? ESCAPE '\'`, pattern)
 }
 
 func rangeExpr(values map[string]any) (sqlb.Sqlizer, error) {
@@ -316,14 +350,13 @@ func rangeExpr(values map[string]any) (sqlb.Sqlizer, error) {
 	if !ok {
 		return nil, fmt.Errorf("invalid field in criteria: %s", field)
 	}
-	if info.IsTag || info.IsRole {
-		// Tags/roles are multi-valued JSON, so splitting a range into two independent EXISTS
-		// subqueries would let different values satisfy each bound. Ranges are unsupported there.
-		return nil, fmt.Errorf("range operator not supported for tag/role field: %s", field)
-	}
 	s := reflect.ValueOf(value)
 	if s.Kind() != reflect.Slice || s.Len() != 2 {
 		return nil, fmt.Errorf("range criteria for %q must be a [min, max] pair, got: %v", field, value)
+	}
+	if info.IsTag || info.IsRole {
+		// One EXISTS holds both bounds, so a single value of the multi-valued tag must satisfy both.
+		return jsonExpr(info, sqlb.And{sqlb.GtOrEq{"value": s.Index(0).Interface()}, sqlb.LtOrEq{"value": s.Index(1).Interface()}}, false), nil
 	}
 	low, err := comparisonExpr(map[string]any{field: s.Index(0).Interface()}, cmpGe)
 	if err != nil {
@@ -856,6 +889,19 @@ func (c smartPlaylistCriteria) expressionJoins() smartPlaylistJoinType {
 	return joins
 }
 
+// names reports whether any expression of the criteria reads the field.
+func (c smartPlaylistCriteria) names(field string) bool {
+	var named bool
+	_ = criteria.Walk(c.Expression, func(expr criteria.Expression) error {
+		for name := range criteria.Fields(expr) {
+			info, ok := criteria.LookupField(name)
+			named = named || ok && info.Name() == field
+		}
+		return nil
+	})
+	return named
+}
+
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
 	for _, name := range c.SortFieldNames() {
@@ -881,6 +927,11 @@ func (c smartPlaylistCriteria) applyJoins(sq sqlb.SelectBuilder, joins smartPlay
 		"annotation.item_id = media_file.id"+
 		" AND annotation.item_type = 'media_file'"+
 		" AND annotation.user_id = ?)", userID)
+	return applyRelatedJoins(sq, joins, userID)
+}
+
+// applyRelatedJoins adds the album and artist joins, for a query that already joins the track's annotation.
+func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userID string) sqlb.SelectBuilder {
 	if joins.has(smartPlaylistJoinAlbumAnnotation) {
 		sq = sq.LeftJoin("annotation AS album_annotation ON ("+
 			"album_annotation.item_id = media_file.album_id"+
@@ -897,6 +948,17 @@ func (c smartPlaylistCriteria) applyJoins(sq sqlb.SelectBuilder, joins smartPlay
 		sq = sq.LeftJoin("album ON album.id = media_file.album_id")
 	}
 	return sq
+}
+
+// applyOrder ends with rowid so every order is total: every index ends with rowid, so ties need no second sort.
+// A seeded random uses SEEDHASH, which unlike random() gives the same order on every page.
+func (c smartPlaylistCriteria) applyOrder(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
+	if fields := c.OrderByFields(); c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
+		sq = sq.OrderByClause("SEEDHASH(?, media_file.id)", c.Seed)
+	} else {
+		sq = sq.OrderBy(c.orderBy())
+	}
+	return sq.OrderBy("media_file.rowid asc")
 }
 
 func (c smartPlaylistCriteria) orderBy() sqlb.SQL {

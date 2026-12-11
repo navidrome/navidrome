@@ -1,0 +1,788 @@
+{
+  "languageName": "ភាសាខ្មែរ",
+  "resources": {
+    "song": {
+      "name": "បទចម្រៀង |||| បទចម្រៀង",
+      "fields": {
+        "albumArtist": "សិល្បករនៃអាល់ប៊ុម",
+        "duration": "រយៈពេល",
+        "trackNumber": "#",
+        "playCount": "ចំនួនបានចាក់",
+        "title": "ចំណងជើង",
+        "artist": "សិល្បករ",
+        "album": "អាល់ប៊ុម",
+        "path": "ទីតាំងឯកសារ",
+        "genre": "ប្រភេទតន្ត្រី",
+        "compilation": "អាល់ប៊ុមចងក្រង",
+        "year": "ឆ្នាំ",
+        "size": "ទំហំឯកសារ",
+        "updatedAt": "បានកែប្រែនៅ",
+        "bitRate": "Bit Rate",
+        "discSubtitle": "ចំណងជើងឌីស",
+        "starred": "ចំណូលចិត្ត",
+        "comment": "កំណត់សម្គាល់",
+        "rating": "ការវាយតម្លៃ",
+        "quality": "គុណភាព",
+        "bpm": "BPM",
+        "playDate": "ចាក់ចុងក្រោយ",
+        "channels": "ចំនួនឆានែលសំឡេង",
+        "createdAt": "ថ្ងៃបញ្ចូល",
+        "grouping": "ចំណាត់ក្រុម",
+        "mood": "បែបអារម្មណ៍",
+        "participants": "អ្នកចូលរួមផ្សេងទៀត",
+        "tags": "ស្លាកព័ត៌មានបន្ថែម",
+        "mappedTags": "ព័ត៌មានដែលបានរៀបចំ",
+        "rawTags": "ព័ត៌មានដើម",
+        "bitDepth": "កម្រិតលម្អិត",
+        "sampleRate": "ប្រេកង់វាស់សំឡេង",
+        "missing": "បាត់",
+        "libraryName": "បណ្ណាល័យតន្ត្រី",
+        "composer": "អ្នកនិពន្ធបទភ្លេង",
+        "disc": "ឌីសទី %{discNumber}",
+        "albumGain": "កម្រិតសម្រួលសំឡេងអាល់ប៊ុម",
+        "trackGain": "កម្រិតសម្រួលសំឡេងបទ"
+      },
+      "actions": {
+        "addToQueue": "ចាក់នៅពេលក្រោយ",
+        "playNow": "ចាក់ឥឡូវ",
+        "addToPlaylist": "បន្ថែមទៅបញ្ជីចម្រៀង",
+        "shuffleAll": "ចាក់ចម្រុះបទទាំងអស់",
+        "download": "ទាញយក",
+        "playNext": "ចាក់បន្ទាប់",
+        "info": "មើលព័ត៌មាន",
+        "showInPlaylist": "បង្ហាញក្នុងបញ្ជីចាក់",
+        "instantMix": "ចាក់បទស្រដៀងគ្នា"
+      }
+    },
+    "album": {
+      "name": "អាល់ប៊ុម |||| អាល់ប៊ុម",
+      "fields": {
+        "albumArtist": "សិល្បករនៃអាល់ប៊ុម",
+        "artist": "សិល្បករ",
+        "duration": "រយៈពេល",
+        "songCount": "បទចម្រៀង",
+        "playCount": "ចំនួនបានចាក់",
+        "name": "ឈ្មោះ",
+        "genre": "ប្រភេទតន្ត្រី",
+        "compilation": "អាល់ប៊ុមចងក្រង",
+        "year": "ឆ្នាំ",
+        "updatedAt": "បានកែប្រែនៅ",
+        "comment": "កំណត់សម្គាល់",
+        "rating": "ការវាយតម្លៃ",
+        "createdAt": "ថ្ងៃបញ្ចូល",
+        "size": "ទំហំ",
+        "originalDate": "កាលបរិច្ឆេទចេញផ្សាយដើម",
+        "releaseDate": "កាលបរិច្ឆេទចេញផ្សាយ",
+        "releases": "កំណែចេញផ្សាយ |||| កំណែចេញផ្សាយ",
+        "released": "បានចេញផ្សាយ",
+        "recordLabel": "ផលិតកម្ម",
+        "catalogNum": "លេខកាតាឡុក",
+        "releaseType": "ប្រភេទ",
+        "grouping": "ចំណាត់ក្រុម",
+        "media": "ប្រភេទមេឌៀ",
+        "mood": "បែបអារម្មណ៍",
+        "date": "ថ្ងៃថតសំឡេង",
+        "missing": "បាត់",
+        "libraryName": "បណ្ណាល័យតន្ត្រី",
+        "played": "បានចាក់"
+      },
+      "actions": {
+        "playAll": "ចាក់",
+        "playNext": "ចាក់បន្ទាប់",
+        "addToQueue": "ចាក់ពេលក្រោយ",
+        "shuffle": "ចាក់បទចម្រុះ",
+        "addToPlaylist": "បញ្ចូលទៅបញ្ជីចម្រៀង",
+        "download": "ទាញយក",
+        "info": "មើលព័ត៌មាន",
+        "share": "ចែករំលែក",
+        "refresh": "ធ្វើបច្ចុប្បន្នភាពព័ត៌មានឯកសារ"
+      },
+      "lists": {
+        "all": "ទាំងអស់",
+        "random": "ដោយចៃដន្យ",
+        "recentlyAdded": "ទើបតែបន្ថែមថ្មីៗ",
+        "recentlyPlayed": "ទើបតែចាក់ថ្មីៗ",
+        "mostPlayed": "ចាក់ញឹកញាប់បំផុត",
+        "starred": "ចំណូលចិត្ត",
+        "topRated": "មានផ្កាយខ្ពស់បំផុត"
+      }
+    },
+    "artist": {
+      "name": "សិល្បករ |||| សិល្បករ",
+      "fields": {
+        "name": "ឈ្មោះ",
+        "albumCount": "ចំនួនអាល់ប៊ុម",
+        "songCount": "ចំនួនបទចម្រៀង",
+        "playCount": "ចំនួនបានចាក់",
+        "rating": "ការវាយតម្លៃ",
+        "genre": "ប្រភេទតន្ត្រី",
+        "size": "ទំហំ",
+        "role": "តួនាទី",
+        "missing": "បាត់"
+      },
+      "roles": {
+        "albumartist": "សិល្បករអាល់ប៊ុម |||| សិល្បករអាល់ប៊ុម",
+        "artist": "សិល្បករ |||| សិល្បករ",
+        "composer": "អ្នកនិពន្ធបទភ្លេង |||| អ្នកនិពន្ធបទភ្លេង",
+        "conductor": "អ្នកដឹកនាំវង់តន្ត្រី |||| អ្នកដឹកនាំវង់តន្ត្រី",
+        "lyricist": "អ្នកនិពន្ធទំនុកច្រៀង |||| អ្នកនិពន្ធទំនុកច្រៀង",
+        "arranger": "អ្នកសម្រួលបទភ្លេង |||| អ្នកសម្រួលបទភ្លេង",
+        "producer": "អ្នកផលិតតន្ត្រី |||| អ្នកផលិតតន្ត្រី",
+        "director": "អ្នកដឹកនាំ |||| អ្នកដឹកនាំ",
+        "engineer": "វិស្វករសំឡេង |||| វិស្វករសំឡេង",
+        "mixer": "អ្នកលាយសំឡេង |||| អ្នកលាយសំឡេង",
+        "remixer": "អ្នកលាយបទភ្លេងឡើងវិញ |||| អ្នកលាយបទភ្លេងឡើងវិញ",
+        "djmixer": "អ្នក DJ Mix |||| អ្នក DJ Mix",
+        "performer": "អ្នកសម្តែង |||| អ្នកសម្តែង",
+        "maincredit": "សិល្បករអាល់ប៊ុម ឬសិល្បករ |||| សិល្បករអាល់ប៊ុម ឬសិល្បករ"
+      },
+      "actions": {
+        "shuffle": "ចាក់បទទាំងអស់ជាចម្រុះ",
+        "radio": "វិទ្យុ",
+        "topSongs": "បទចម្រៀងពេញនិយម"
+      }
+    },
+    "user": {
+      "name": "អ្នកប្រើ |||| អ្នកប្រើ",
+      "fields": {
+        "userName": "ឈ្មោះអ្នកប្រើ",
+        "isAdmin": "ជា Admin",
+        "lastLoginAt": "ចូលគណនីចុងក្រោយ",
+        "updatedAt": "បានកែប្រែនៅ",
+        "name": "ឈ្មោះ",
+        "password": "ពាក្យសម្ងាត់",
+        "createdAt": "បានបង្កើតនៅ",
+        "changePassword": "ប្ដូរពាក្យសម្ងាត់?",
+        "currentPassword": "ពាក្យសម្ងាត់បច្ចុប្បន្ន",
+        "newPassword": "ពាក្យសម្ងាត់ថ្មី",
+        "token": "Token",
+        "lastAccessAt": "ចូលប្រើចុងក្រោយ",
+        "libraries": "បណ្ណាល័យតន្ត្រី",
+        "scrobbleFilter": "ជម្រុះប្រវត្តិនៃការស្តាប់ដែលត្រូវផ្ញើ"
+      },
+      "helperTexts": {
+        "name": "ការប្ដូរឈ្មោះរបស់អ្នកនឹងបង្ហាញនៅពេលចូលគណនីលើកក្រោយ",
+        "libraries": "ជ្រើសរើសបណ្ណាល័យសម្រាប់អ្នកប្រើនេះ ឬទុកឱ្យទំនេរដើម្បីប្រើបណ្ណាល័យលំនាំដើម",
+        "scrobbleFilter": "បទចម្រៀងដែលស្របលក្ខខណ្ឌទាំងនេះ នឹងមិនផ្ញើទៅ Last.fm, ListenBrainz ឬកម្មវិធីបន្ថែមសម្រាប់កត់ត្រាការស្តាប់ឡើយ។ លក្ខខណ្ឌតាមទម្រង់ JSON និងដំណើរការរបស់វាគឺដូចគ្នានឹងបញ្ជីចម្រៀងស្វ័យប្រវត្តិ។ ឧទាហរណ៍៖ {\"all\":[{\"lt\":{\"rating\":4}}]}។ ទុកចន្លោះនេះឱ្យនៅទទេ ប្រសិនបើអ្នកចង់កត់ត្រាការស្តាប់គ្រប់បទ។ ចំនួនដងដែលបានចាក់បទនៅក្នុង Navidrome នឹងមិនរងផលប៉ះពាល់ឡើយ។",
+        "librariesEdit": "ជ្រើសរើសបណ្ណាល័យដែលអ្នកប្រើនេះអាចចូលប្រើបាន"
+      },
+      "notifications": {
+        "created": "បានបង្កើតអ្នកប្រើ",
+        "updated": "បានកែប្រែព័ត៌មានអ្នកប្រើ",
+        "deleted": "បានលុបអ្នកប្រើ"
+      },
+      "message": {
+        "listenBrainzToken": "បញ្ចូល Token នៃគណនី ListenBrainz របស់អ្នក។",
+        "clickHereForToken": "ចុចទីនេះដើម្បីយក Token របស់អ្នក",
+        "selectAllLibraries": "ជ្រើសរើសបណ្ណាល័យទាំងអស់",
+        "adminAutoLibraries": "Admin អាចចូលប្រើបណ្ណាល័យទាំងអស់ដោយស្វ័យប្រវត្តិ"
+      },
+      "validation": {
+        "librariesRequired": "ត្រូវជ្រើសរើសបណ្ណាល័យយ៉ាងតិចមួយសម្រាប់អ្នកប្រើដែលមិនមែនជាអ្នកគ្រប់គ្រង",
+        "invalidScrobbleFilter": "ត្រូវតែស្របតាមលក្ខខណ្ឌនៃបញ្ជីចម្រៀងស្វ័យប្រវត្តិ។ មិនអាចកំណត់ចំនួនបទ រំលងបទ ឬកំណត់ពេលធ្វើបច្ចុប្បន្នភាពបានទេ។"
+      }
+    },
+    "player": {
+      "name": "កម្មវិធីចាក់តន្ត្រី |||| កម្មវិធីចាក់តន្ត្រី",
+      "fields": {
+        "name": "ឈ្មោះ",
+        "transcodingId": "ទម្រង់សំឡេង",
+        "maxBitRate": "Bit Rate អតិបរមា",
+        "client": "កម្មវិធីដែលភ្ជាប់",
+        "userName": "ឈ្មោះអ្នកប្រើ",
+        "lastSeen": "ចូលប្រើចុងក្រោយនៅ",
+        "reportRealPath": "បង្ហាញទីតាំងពិតនៃឯកសារ",
+        "scrobbleEnabled": "ផ្ញើប្រវត្តិនៃការស្តាប់ទៅសេវាកម្មខាងក្រៅ",
+        "hasApiKey": "API key"
+      },
+      "menuName": "កម្មវិធីចាក់តន្ត្រី និង API keys",
+      "actions": {
+        "generateApiKey": "បង្កើត API key",
+        "regenerateApiKey": "បង្កើតឡើងវិញ",
+        "revokeApiKey": "ដកសិទ្ធិប្រើប្រាស់",
+        "copyApiKey": "ចម្លង"
+      },
+      "message": {
+        "apiKeyActive": "កម្មវិធីចាក់នេះមាន API key។ ប្រើវាជា API key ក្នុងកម្មវិធីរបស់អ្នក ឬជាពាក្យសម្ងាត់ ប្រសិនបើកម្មវិធីនោះមិនប្រើ Token សម្រាប់ផ្ទៀងផ្ទាត់អត្តសញ្ញាណ។",
+        "apiKeyNone": "មិនមាន API key ទេ។ បង្កើតមួយដើម្បីភ្ជាប់កម្មវិធីណាមួយទៅនឹងកម្មវិធីចាក់នេះ។",
+        "apiKeyNoneOther": "មិនមាន API key ទេ។",
+        "apiKeyPending": "ចម្លង key នេះឥឡូវនេះ។ វានឹងត្រូវបានរក្សាទុកនៅពេលអ្នកចុច រក្សាទុក ហើយនឹងមិនបង្ហាញម្ដងទៀតទេ។",
+        "apiKeyRevokePending": "API key នឹងត្រូវបានលុបនៅពេលអ្នករក្សាទុក។",
+        "deleteWithKeyTitle": "លុបកម្មវិធីចាក់តន្ត្រី",
+        "deleteWithKeyContent": "កម្មវិធីចាក់នេះមាន API key។ កម្មវិធីដែលប្រើ key នេះនឹងលែងដំណើរការ។"
+      },
+      "notifications": {
+        "apiKeyCopied": "បានចម្លង API key ទុកក្នុង Clipboard"
+      },
+      "validation": {
+        "apiKeyFormat": "ទម្រង់ API key មិនត្រឹមត្រូវ"
+      }
+    },
+    "transcoding": {
+      "name": "ការបម្លែងទម្រង់សម្លេង |||| ការបម្លែងទម្រង់សម្លេង",
+      "fields": {
+        "name": "ឈ្មោះ",
+        "targetFormat": "ទម្រង់ដែលត្រូវបម្លែងទៅ",
+        "defaultBitRate": "Bit Rate ដើម",
+        "command": "Command"
+      },
+      "choices": {
+        "noDefaultBitRate": "គ្មាន"
+      }
+    },
+    "playlist": {
+      "name": "បញ្ជីចម្រៀង |||| បញ្ជីចម្រៀង",
+      "fields": {
+        "name": "ឈ្មោះ",
+        "duration": "រយៈពេល",
+        "ownerName": "ម្ចាស់",
+        "public": "សាធារណៈ",
+        "updatedAt": "បានកែប្រែនៅ",
+        "createdAt": "បានបង្កើតនៅ",
+        "songCount": "ចំនួនបទ",
+        "comment": "កំណត់សម្គាល់",
+        "sync": "បញ្ចូលដោយស្វ័យប្រវត្តិ",
+        "path": "បញ្ចូលពី",
+        "starred": "ចំណូលចិត្ត"
+      },
+      "actions": {
+        "selectPlaylist": "ជ្រើសរើសបញ្ជីចម្រៀង៖",
+        "addNewPlaylist": "បង្កើត «%{name}»",
+        "export": "នាំចេញ",
+        "makePublic": "កំណត់ជាសាធារណៈ",
+        "makePrivate": "កំណត់ជាឯកជន",
+        "saveQueue": "រក្សាទុកបញ្ជីបទដែលត្រូវចាក់ជាបញ្ជីចម្រៀង",
+        "searchOrCreate": "ស្វែងរកបញ្ជីចាក់ ឬវាយឈ្មោះដើម្បីបង្កើតថ្មី...",
+        "pressEnterToCreate": "ចុច Enter ដើម្បីបង្កើតបញ្ជីចាក់ថ្មី",
+        "removeFromSelection": "ដកចេញ"
+      },
+      "message": {
+        "duplicate_song": "បន្ថែមបទចម្រៀងស្ទួនគ្នា",
+        "song_exist": "មានបទចម្រៀងស្ទួនគ្នាកំពុងត្រូវបានបន្ថែមទៅបញ្ជីចម្រៀង។ តើអ្នកចង់បន្ថែមបទស្ទួនទាំងនោះចូល ឬរំលង?",
+        "noPlaylistsFound": "រកមិនឃើញបញ្ជីចាក់",
+        "noPlaylists": "មិនមានបញ្ជីចាក់ទេ"
+      }
+    },
+    "radio": {
+      "name": "វិទ្យុ |||| វិទ្យុ",
+      "fields": {
+        "name": "ឈ្មោះ",
+        "streamUrl": "URL សម្រាប់ផ្សាយសំឡេង",
+        "homePageUrl": "URL នៃគេហទំព័រដើម",
+        "updatedAt": "បានកែប្រែនៅ",
+        "createdAt": "បានបង្កើតនៅ"
+      },
+      "actions": {
+        "playNow": "ចាក់ឥឡូវ"
+      }
+    },
+    "share": {
+      "name": "ចែករំលែក |||| ចែករំលែក",
+      "fields": {
+        "username": "ចែករំលែកដោយ",
+        "url": "URL",
+        "description": "ព័ត៌មានបន្ថែម",
+        "contents": "មាតិកា",
+        "expiresAt": "ផុតកំណត់នៅ",
+        "lastVisitedAt": "បានចូលមើលចុងក្រោយ",
+        "visitCount": "ចំនួនដែលបានចូលមើល",
+        "format": "ទម្រង់ឯកសារ",
+        "maxBitRate": "Bit Rate អតិបរមា",
+        "updatedAt": "បានកែប្រែនៅ",
+        "createdAt": "បានបង្កើតនៅ",
+        "downloadable": "អនុញ្ញាតឱ្យទាញយក?"
+      }
+    },
+    "missing": {
+      "name": "ឯកសារដែលបាត់ |||| ឯកសារដែលបាត់",
+      "fields": {
+        "path": "ទីតាំងឯកសារ",
+        "size": "ទំហំ",
+        "updatedAt": "បានបាត់នៅ",
+        "libraryName": "បណ្ណាល័យតន្ត្រី"
+      },
+      "actions": {
+        "remove": "ដកចេញ",
+        "remove_all": "ដកចេញទាំងអស់"
+      },
+      "notifications": {
+        "removed": "បានដកឯកសារដែលបាត់ចេញ"
+      },
+      "empty": "មិនមានឯកសារដែលបាត់ទេ"
+    },
+    "library": {
+      "name": "បណ្ណាល័យតន្ត្រី |||| បណ្ណាល័យតន្ត្រី",
+      "fields": {
+        "name": "ឈ្មោះ",
+        "path": "ទីតាំងឯកសារ",
+        "remotePath": "ទីតាំងពីចម្ងាយ",
+        "lastScanAt": "ស្កេនចុងក្រោយ",
+        "songCount": "បទចម្រៀង",
+        "albumCount": "អាល់ប៊ុម",
+        "artistCount": "សិល្បករ",
+        "totalSongs": "បទចម្រៀង",
+        "totalAlbums": "អាល់ប៊ុម",
+        "totalArtists": "សិល្បករ",
+        "totalFolders": "ថតឯកសារ",
+        "totalFiles": "ឯកសារ",
+        "totalMissingFiles": "ឯកសារដែលបាត់",
+        "totalSize": "ទំហំសរុប",
+        "totalDuration": "រយៈពេលសរុប",
+        "defaultNewUsers": "លំនាំដើមសម្រាប់អ្នកប្រើថ្មី",
+        "createdAt": "បានបង្កើតនៅ",
+        "updatedAt": "បានកែប្រែនៅ",
+        "pidAlbum": "",
+        "pidTrack": ""
+      },
+      "sections": {
+        "basic": "ព័ត៌មានទូទៅ",
+        "statistics": "ស្ថិតិ",
+        "pid": ""
+      },
+      "actions": {
+        "scan": "ស្កេនបណ្ណាល័យ",
+        "manageUsers": "គ្រប់គ្រងសិទ្ធិអ្នកប្រើ",
+        "viewDetails": "មើលព័ត៌មានលម្អិត",
+        "quickScan": "ស្កេនរហ័ស",
+        "fullScan": "ស្កេនទាំងអស់"
+      },
+      "notifications": {
+        "created": "បានបង្កើតបណ្ណាល័យដោយជោគជ័យ",
+        "updated": "បានកែប្រែបណ្ណាល័យដោយជោគជ័យ",
+        "deleted": "បានលុបបណ្ណាល័យដោយជោគជ័យ",
+        "scanStarted": "បានចាប់ផ្ដើមស្កេនបណ្ណាល័យ",
+        "scanCompleted": "បានស្កេនបណ្ណាល័យរួចរាល់",
+        "quickScanStarted": "បានចាប់ផ្ដើមស្កេនរហ័ស",
+        "fullScanStarted": "បានចាប់ផ្ដើមស្កេនទាំងអស់",
+        "scanError": "មានបញ្ហាក្នុងការចាប់ផ្ដើមស្កេន។ សូមពិនិត្យ Log"
+      },
+      "validation": {
+        "nameRequired": "ត្រូវបញ្ចូលឈ្មោះបណ្ណាល័យ",
+        "pathRequired": "ត្រូវបញ្ចូលទីតាំងបណ្ណាល័យ",
+        "pathNotDirectory": "ទីតាំងបណ្ណាល័យត្រូវតែជាថតឯកសារ",
+        "pathNotFound": "រកមិនឃើញទីតាំងបណ្ណាល័យ",
+        "pathNotAccessible": "មិនអាចចូលប្រើទីតាំងបណ្ណាល័យបាន",
+        "pathInvalid": "ទីតាំងបណ្ណាល័យមិនត្រឹមត្រូវ"
+      },
+      "messages": {
+        "deleteConfirm": "តើអ្នកប្រាកដថាចង់លុបបណ្ណាល័យនេះមែនទេ? ទិន្នន័យពាក់ព័ន្ធទាំងអស់ និងសិទ្ធិចូលប្រើរបស់អ្នកប្រើនឹងត្រូវបានដកចេញ។",
+        "scanInProgress": "កំពុងស្កេន...",
+        "noLibrariesAssigned": "មិនមានបណ្ណាល័យដែលបានកំណត់សម្រាប់អ្នកប្រើនេះទេ",
+        "pidChangeTitle": "",
+        "pidChangeConfirm": ""
+      },
+      "pid": {
+        "global": "ប្រើការកំណត់រួម (%{value})",
+        "folder": "តាមថតឯកសារ (មួយអាល់ប៊ុមក្នុងមួយថត)",
+        "custom": "កំណត់ដោយខ្លួនឯង",
+        "spec": "",
+        "help": "",
+        "docs": ""
+      }
+    },
+    "plugin": {
+      "name": "កម្មវិធីបន្ថែម |||| កម្មវិធីបន្ថែម",
+      "fields": {
+        "id": "ID",
+        "name": "ឈ្មោះ",
+        "description": "ព័ត៌មានបន្ថែម",
+        "version": "កំណែ",
+        "author": "អ្នកបង្កើត",
+        "website": "គេហទំព័រ",
+        "permissions": "សិទ្ធិ",
+        "enabled": "បានបើក",
+        "status": "ស្ថានភាព",
+        "path": "ទីតាំងឯកសារ",
+        "lastError": "កំហុស",
+        "hasError": "កំហុស",
+        "updatedAt": "បានកែប្រែនៅ",
+        "createdAt": "បានដំឡើងនៅ",
+        "configKey": "ឈ្មោះ (Key)",
+        "configValue": "តម្លៃ",
+        "allUsers": "អនុញ្ញាតអ្នកប្រើទាំងអស់",
+        "selectedUsers": "អ្នកប្រើដែលបានជ្រើសរើស",
+        "allLibraries": "អនុញ្ញាតបណ្ណាល័យទាំងអស់",
+        "selectedLibraries": "បណ្ណាល័យដែលបានជ្រើសរើស",
+        "allowWriteAccess": "អនុញ្ញាតឱ្យកែប្រែឯកសារ"
+      },
+      "sections": {
+        "status": "ស្ថានភាព",
+        "info": "ព័ត៌មានកម្មវិធីបន្ថែម",
+        "configuration": "ការកំណត់",
+        "manifest": "ព័ត៌មានលម្អិត",
+        "usersPermission": "សិទ្ធិអ្នកប្រើ",
+        "libraryPermission": "សិទ្ធិចូលប្រើបណ្ណាល័យ"
+      },
+      "status": {
+        "enabled": "បានបើក",
+        "disabled": "បានបិទ"
+      },
+      "actions": {
+        "enable": "បើក",
+        "disable": "បិទ",
+        "disabledDueToError": "សូមដោះស្រាយកំហុសមុននឹងបើក",
+        "disabledUsersRequired": "សូមជ្រើសរើសអ្នកប្រើមុនពេលបើក",
+        "disabledLibrariesRequired": "សូមជ្រើសរើសបណ្ណាល័យមុនពេលបើក",
+        "addConfig": "បន្ថែមការកំណត់",
+        "rescan": "ស្កេនឡើងវិញ"
+      },
+      "notifications": {
+        "enabled": "បានបើកកម្មវិធីបន្ថែម",
+        "disabled": "បានបិទកម្មវិធីបន្ថែម",
+        "updated": "បានកែកម្មវិធីបន្ថែម",
+        "error": "មានបញ្ហាក្នុងការកែកម្មវិធីបន្ថែម"
+      },
+      "validation": {
+        "invalidJson": "ការកំណត់ត្រូវតែមានទម្រង់ JSON ត្រឹមត្រូវ"
+      },
+      "messages": {
+        "configHelp": "កំណត់កម្មវិធីបន្ថែមដោយប្រើគូឈ្មោះ និងតម្លៃ (key-value)។ កុំប៉ះបើមិនត្រូវការការកំណត់។",
+        "clickPermissions": "ចុចលើសិទ្ធិណាមួយដើម្បីមើលព័ត៌មានលម្អិត",
+        "noConfig": "មិនទាន់មានការកំណត់",
+        "allUsersHelp": "ការបើកមុខងារនេះនឹងអនុញ្ញាតឱ្យកម្មវិធីបន្ថែមចូលប្រើព័ត៌មានអ្នកប្រើទាំងអស់រាប់ទាំងអ្នកប្រើដែលបង្កើតនៅពេលក្រោយ។",
+        "noUsers": "មិនបានជ្រើសរើសអ្នកប្រើ",
+        "permissionReason": "មូលហេតុ",
+        "usersRequired": "កម្មវិធីបន្ថែមនេះត្រូវការសិទ្ធិប្រើប្រាស់ព័ត៌មានរបស់អ្នកប្រើ។ សូមកំណត់ថាតើព័ត៌មានរបស់អ្នកប្រើណាខ្លះអាចឱ្យកម្មវិធីនេះប្រើប្រាស់បាន ឬបើក «អនុញ្ញាតអ្នកប្រើទាំងអស់»។",
+        "allLibrariesHelp": "ការបើកមុខងារនេះនឹងអនុញ្ញាតឱ្យកម្មវិធីបន្ថែមប្រើប្រាស់បណ្ដុំតន្ត្រីទាំងអស់ សូម្បីតែបណ្ដុំដែលបង្កើតនៅពេលក្រោយ។",
+        "noLibraries": "មិនទាន់បានជ្រើសរើសបណ្ដុំតន្ត្រីណាមួយ",
+        "librariesRequired": "កម្មវិធីបន្ថែមនេះត្រូវការព័ត៌មានអំពីបណ្ដុំតន្ត្រី។ សូមជ្រើសរើសបណ្ដុំតន្ត្រីដែលអ្នកអនុញ្ញាតឱ្យកម្មវិធីនេះប្រើប្រាស់ព័ត៌មាន ឬបើក «អនុញ្ញាតបណ្ដុំតន្ត្រីទាំងអស់»។",
+        "requiredHosts": "អាសយដ្ឋានដែលត្រូវភ្ជាប់",
+        "configValidationError": "ការកំណត់មិនត្រឹមត្រូវ៖",
+        "schemaRenderError": "មិនអាចបង្ហាញផ្ទាំងកំណត់បានទេ។ ទម្រង់កំណត់របស់កម្មវិធីបន្ថែមអាចមានកំហុស។",
+        "allowWriteAccessHelp": "ការបើកមុខងារនេះនឹងអនុញ្ញាតឱ្យកម្មវិធីបន្ថែមកែប្រែឯកសារនៅក្នុងថតបណ្ណាល័យ។",
+        "idHelp": "ID របស់កម្មវិធីបន្ថែមនេះកំណត់តាមឈ្មោះឯកសាររបស់វា។ ប្រើ ID នេះនៅពេលកំណត់កម្មវិធីបន្ថែមដែលត្រូវប្រើ ដូចជា Agents ជាដើម។"
+      },
+      "placeholders": {
+        "configKey": "ឈ្មោះ (Key)",
+        "configValue": "តម្លៃ"
+      }
+    }
+  },
+  "ra": {
+    "auth": {
+      "welcome1": "អរគុណដែលបានដំឡើង Navidrome!",
+      "welcome2": "ជាដំបូង, សូមបង្កើតគណនី Admin",
+      "confirmPassword": "បញ្ជាក់ពាក្យសម្ងាត់",
+      "buttonCreateAdmin": "បង្កើតគណនី Admin",
+      "auth_check_error": "សូម​ login ដើម្បីបន្ត",
+      "user_menu": "គណនីផ្ទាល់ខ្លួន",
+      "username": "ឈ្មោះអ្នកប្រើ",
+      "password": "ពាក្យសម្ងាត់",
+      "sign_in": "ចូលគណនី",
+      "sign_in_error": "ការផ្ទៀងផ្ទាត់បរាជ័យ សូមព្យាយាមម្ដងទៀត",
+      "logout": "ចេញពីគណនី",
+      "insightsCollectionNote": "យើងប្រមូលទិន្នន័យប្រើប្រាស់ដោយអនាមិករបស់អ្នកដើម្បីជួយឱ្យ Navidrome កាន់តែប្រសើរឡើង។ ចុច [ទីនេះ] ដើម្បីស្វែងយល់បន្ថែម ឬបិទការប្រមូលទិន្នន័យនេះតាមបំណង។"
+    },
+    "validation": {
+      "invalidChars": "ប្រើតែអក្សរ និងលេខប៉ុណ្ណោះ",
+      "passwordDoesNotMatch": "ពាក្យសម្ងាត់មិនដូចគ្នា",
+      "required": "តម្រូវឱ្យបំពេញ",
+      "minLength": "ត្រូវមានយ៉ាងតិច %{min} តួអក្សរ",
+      "maxLength": "មិនត្រូវលើសពី %{max} តួអក្សរ",
+      "minValue": "ត្រូវមានយ៉ាងតិច %{min}",
+      "maxValue": "មិនត្រូវលើសពី %{max}",
+      "number": "ត្រូវតែជាលេខ",
+      "email": "ត្រូវតែជា email ត្រឹមត្រូវ",
+      "oneOf": "ត្រូវតែជាជម្រើសមួយក្នុងចំណោម៖ %{options}",
+      "regex": "ត្រូវតែត្រូវតាមទម្រង់ (regexp)៖ %{pattern}",
+      "unique": "មិនត្រូវស្ទួន",
+      "url": "ត្រូវតែជា URL ត្រឹមត្រូវ"
+    },
+    "action": {
+      "add_filter": "ជម្រុះ",
+      "add": "បន្ថែម",
+      "back": "ត្រឡប់ក្រោយ",
+      "bulk_actions": "បានជ្រើសរើស 1 ធាតុ |||| បានជ្រើសរើស %{smart_count} ធាតុ",
+      "cancel": "បញ្ឈប់",
+      "clear_input_value": "លុប",
+      "clone": "ចម្លង",
+      "confirm": "យល់ព្រម",
+      "create": "បង្កើត",
+      "delete": "លុប",
+      "edit": "កែប្រែ",
+      "export": "នាំចេញ",
+      "list": "បញ្ជី",
+      "refresh": "ធ្វើបច្ចុប្បន្នភាព",
+      "remove_filter": "ដកលក្ខខណ្ឌនេះចេញ",
+      "remove": "ដកចេញ",
+      "save": "រក្សាទុក",
+      "search": "ស្វែងរក",
+      "show": "បង្ហាញ",
+      "sort": "តម្រៀប",
+      "undo": "មិនធ្វើវិញ",
+      "expand": "ពង្រីក",
+      "close": "បិទ",
+      "open_menu": "បើកម៉ឺនុយ",
+      "close_menu": "បិទម៉ឺនុយ",
+      "unselect": "មិនជ្រើសរើស",
+      "skip": "រំលង",
+      "bulk_actions_mobile": "1 |||| %{smart_count}",
+      "share": "ចែករំលែក",
+      "download": "ទាញយក"
+    },
+    "boolean": {
+      "true": "មាន",
+      "false": "គ្មាន"
+    },
+    "page": {
+      "create": "បង្កើត %{name}",
+      "dashboard": "ផ្ទាំងគ្រប់គ្រង",
+      "edit": "%{name} #%{id}",
+      "error": "មានបញ្ហាកើតឡើង",
+      "list": "%{name}",
+      "loading": "កំពុងផ្ទុក",
+      "not_found": "រកមិនឃើញ",
+      "show": "%{name} #%{id}",
+      "empty": "មិនទាន់មាន %{name} ទេ។",
+      "invite": "តើអ្នកចង់បន្ថែមទេ?"
+    },
+    "input": {
+      "file": {
+        "upload_several": "អូសឯកសារមកទីនេះដើម្បីបង្ហោះវា ឬចុចដើម្បីជ្រើសរើសឯកសារ។",
+        "upload_single": "អូសឯកសារមកទីនេះដើម្បីបង្ហោះវា ឬចុចដើម្បីជ្រើសរើសឯកសារ។"
+      },
+      "image": {
+        "upload_several": "អូសរូបភាពមកទីនេះដើម្បីបង្ហោះវា ឬចុចដើម្បីជ្រើសរើសរូបភាព។",
+        "upload_single": "អូសរូបភាពមកទីនេះដើម្បីបង្ហោះវា ឬចុចដើម្បីជ្រើសរើសរូបភាព។"
+      },
+      "references": {
+        "all_missing": "",
+        "many_missing": "",
+        "single_missing": ""
+      },
+      "password": {
+        "toggle_visible": "លាក់ពាក្យសម្ងាត់",
+        "toggle_hidden": "បង្ហាញពាក្យសម្ងាត់"
+      }
+    },
+    "message": {
+      "about": "អំពី",
+      "are_you_sure": "តើអ្នកប្រាកដទេ?",
+      "bulk_delete_content": "ប្រាកដថាចង់លុប %{name} នេះមែនទេ? |||| ប្រាកដថាចង់លុបធាតុទាំង %{smart_count} នេះមែនទេ?",
+      "bulk_delete_title": "លុប %{name} |||| លុប %{name} ចំនួន %{smart_count}",
+      "delete_content": "ប្រាកដថាចង់លុបធាតុនេះ?",
+      "delete_title": "លុប %{name} #%{id}",
+      "details": "ព័ត៌មានលម្អិត",
+      "error": "មានបញ្ហានៅក្នុងកម្មវិធី ដូច្នេះមិនអាចបំពេញសំណើរបស់អ្នកបានទេ។",
+      "invalid_form": "ទិន្នន័យមិនត្រឹមត្រូវទេ។ សូមពិនិត្យរកកំហុស",
+      "loading": "ទំព័រកំពុងផ្ទុក សូមរង់ចាំបន្តិច",
+      "no": "ទេ",
+      "not_found": "អ្នកប្រហែលប្រើ URL ខុស ឬបានចូលតាម link ដែលមិនត្រឹមត្រូវ។",
+      "yes": "យល់ព្រម",
+      "unsaved_changes": "ការកែប្រែមួយចំនួនមិនទាន់បានរក្សាទុកទេ។ តើអ្នកចង់បោះបង់ការកែប្រែទាំងនោះទេ?"
+    },
+    "navigation": {
+      "no_results": "គ្មានលទ្ធផល",
+      "no_more_results": "មិនមានទំព័រលេខ %{page} ទេ។ សូមសាកល្បងទំព័រមុន។",
+      "page_out_of_boundaries": "មិនមានទំព័រលេខ %{page}",
+      "page_out_from_end": "មិនអាចទៅហួសទំព័រចុងក្រោយបានទេ",
+      "page_out_from_begin": "មិនអាចទៅមុនទំព័រទី 1 បានទេ",
+      "page_range_info": "%{offsetBegin}-%{offsetEnd} នៃ %{total}",
+      "page_rows_per_page": "ចំនួនធាតុក្នុងមួយទំព័រ៖",
+      "next": "បន្ទាប់",
+      "prev": "មុន",
+      "skip_nav": "រំលងទៅមាតិកា"
+    },
+    "notification": {
+      "updated": "បានកែប្រែធាតុ |||| បានកែប្រែធាតុចំនួន %{smart_count}",
+      "created": "បានបង្កើតធាតុ",
+      "deleted": "បានលុបធាតុ |||| បានលុបធាតុចំនួន %{smart_count}",
+      "bad_item": "ធាតុមិនត្រឹមត្រូវ",
+      "item_doesnt_exist": "មិនមានធាតុនេះទេ",
+      "http_error": "មានបញ្ហាក្នុងការតភ្ជាប់ទៅ Server",
+      "data_provider_error": "dataProvider មានបញ្ហា។ សូមពិនិត្យ Console សម្រាប់ព័ត៌មានលម្អិត។",
+      "i18n_error": "មិនអាចបង្ហាញភាសាដែលបានជ្រើសរើសបានទេ",
+      "canceled": "បានបោះបង់",
+      "logged_out": "ការចូលប្រើរបស់អ្នកបានផុតកំណត់ សូមចូលគណនីម្ដងទៀត។",
+      "new_version": "មានកំណែថ្មី! សូមបើកទំព័រនេះឡើងវិញ។"
+    },
+    "toggleFieldsMenu": {
+      "columnsToDisplay": "ជួរឈរដែលត្រូវបង្ហាញ",
+      "layout": "ទម្រង់បង្ហាញ",
+      "grid": "ក្រឡា",
+      "table": "តារាង"
+    }
+  },
+  "message": {
+    "note": "ចំណាំ",
+    "transcodingDisabled": "ដើម្បីសុវត្ថិភាព អ្នកមិនអាចកែប្រែការកំណត់សម្រាប់បម្លែងទម្រង់សំឡេងតាម Browser បានទេ។ ប្រសិនបើអ្នកចង់កែប្រែ ឬបន្ថែមជម្រើសសម្រាប់បម្លែងទម្រង់សំឡេង សូម restart server ដោយប្រើ configuration option %{config}។",
+    "transcodingEnabled": "Navidrome កំពុងដំណើរការជាមួយ %{config} ដែលអនុញ្ញាតឱ្យអ្នកអាចប្រើ system command តាមរយៈការកំណត់បម្លែងទម្រង់សំឡេងនៅក្នុង Browser។ ដើម្បីសុវត្ថិភាព យើងណែនាំឱ្យបិទវា ហើយបើកវាតែនៅពេលដែលអ្នកត្រូវការកែប្រែការកំណត់បម្លែងទម្រង់សំឡេងប៉ុណ្ណោះ។",
+    "songsAddedToPlaylist": "បានបន្ថែមចម្រៀង 1 បទទៅបញ្ជី |||| បានបន្ថែមចម្រៀង %{smart_count} បទទៅបញ្ជី",
+    "noPlaylistsAvailable": "មិនមានបញ្ជីចម្រៀងទេ",
+    "delete_user_title": "លុបអ្នកប្រើ «%{name}»",
+    "delete_user_content": "ប្រាកដថាចង់លុបអ្នកប្រើនេះ និងទិន្នន័យទាំងអស់របស់គេ (រួមទាំងបញ្ជីចាក់ និងការកំណត់ផ្ទាល់ខ្លួនគេ) ទេ?",
+    "notifications_blocked": "អ្នកបានបិទការជូនដំណឹងសម្រាប់គេហទំព័រនេះក្នុង Browser រករបស់អ្នក",
+    "notifications_not_available": "មិនអាចប្រើមុខងារជូនដំណឹងក្រៅកម្មវិធីបានទេ ដោយសារ Browser គ្មានមុខងារនេះ ឬអ្នកមិនបានប្រើ HTTPS",
+    "lastfmLinkSuccess": "បានភ្ជាប់ Last.fm ដោយជោគជ័យ និងបើកមុខងារកត់ត្រាការស្ដាប់",
+    "lastfmLinkFailure": "មិនអាចភ្ជាប់ជាមួយ Last.fm បានទេ",
+    "lastfmUnlinkSuccess": "បានផ្ដាច់ Last.fm និងបិទមុខងារកត់ត្រាការស្ដាប់",
+    "lastfmUnlinkFailure": "មិនអាចផ្ដាច់ Last.fm បានទេ",
+    "openIn": {
+      "lastfm": "បើកក្នុង Last.fm",
+      "musicbrainz": "បើកក្នុង MusicBrainz"
+    },
+    "lastfmLink": "អានបន្ថែម...",
+    "listenBrainzLinkSuccess": "បានភ្ជាប់ ListenBrainz ដោយជោគជ័យ និងបើកមុខងារកត់ត្រាការស្តាប់ក្រោមឈ្មោះអ្នកប្រើ៖ %{user}",
+    "listenBrainzLinkFailure": "មិនអាចភ្ជាប់ ListenBrainz បានទេ៖ %{error}",
+    "listenBrainzUnlinkSuccess": "បានផ្តាច់ពី ListenBrainz និងបិទមុខងារកត់ត្រាការស្តាប់",
+    "listenBrainzUnlinkFailure": "មិនអាចផ្ដាច់ ListenBrainz បានទេ",
+    "downloadOriginalFormat": "ទាញយកក្រោមទម្រង់ដើម",
+    "shareOriginalFormat": "ចែករំលែកក្រោមទម្រង់ដើម",
+    "shareDialogTitle": "ចែករំលែក %{resource} «%{name}»",
+    "shareBatchDialogTitle": "ចែករំលែក %{resource} ចំនួន 1 |||| ចែករំលែក %{resource} ចំនួន %{smart_count}",
+    "shareSuccess": "បានចម្លង URL ទៅ Clipboard៖ %{url}",
+    "shareFailure": "មានបញ្ហាក្នុងការចម្លង URL %{url} ទៅ Clipboard",
+    "downloadDialogTitle": "ទាញយក %{resource} «%{name}» (%{size})",
+    "shareCopyToClipboard": "ចុច Ctrl+C ដើម្បីចម្លង រួចចុច Enter",
+    "remove_missing_title": "ដកឯកសារដែលបាត់ចេញ",
+    "remove_missing_content": "ប្រាកដថាចង់ដកឯកសារដែលបាត់ទាំងនេះចេញពី​ Database មែនទេ? ព័ត៌មានពាក់ព័ន្ធទាំងអស់នឹងត្រូវបានលុបជាអចិន្ត្រៃយ៍។",
+    "remove_all_missing_title": "ដកឯកសារដែលបាត់ចេញទាំងអស់",
+    "remove_all_missing_content": "ប្រាកដថាចង់ដកឯកសារដែលបាត់ទាំងស្រុងចេញពី​ Database មែនទេ? ព័ត៌មានពាក់ព័ន្ធទាំងអស់នឹងត្រូវបានលុបជាអចិន្ត្រៃយ៍។",
+    "noSimilarSongsFound": "គ្មានបទចម្រៀងស្រដៀងគ្នា",
+    "noTopSongsFound": "គ្មានបទចម្រៀងពេញនិយម",
+    "startingInstantMix": "កំពុងចាប់ផ្តើមចាក់បទស្រដៀងគ្នា",
+    "uploadCover": "បញ្ចូលរូបភាពតំណាង",
+    "removeCover": "ដករូបភាពតំណាងចេញ",
+    "coverUploaded": "បានប្ដូររូបភាពតំណាង",
+    "coverRemoved": "បានដករូបភាពតំណាងចេញ",
+    "coverUploadError": "មិនអាចបញ្ចូលរូបភាពតំណាង",
+    "coverRemoveError": "មិនអាចដករូបភាពតំណាងចេញ",
+    "metadataRefreshStarted": "កំពុងធ្វើបច្ចុប្បន្នភាពព័ត៌មានឯកសារនៅផ្ទៃខាងក្រោយ",
+    "quickConnectApproved": "%{app} នៅលើ %{device} បានចូលគណនីរួចហើយ",
+    "quickConnectInvalidCode": "លេខកូដមិនត្រឹមត្រូវ ឬបានផុតកំណត់",
+    "quickConnectError": "មិនអាចអនុញ្ញាតឱ្យចូលគណនីបានទេ"
+  },
+  "menu": {
+    "library": "បណ្ដុំតន្ត្រី",
+    "settings": "ការកំណត់",
+    "version": "កំណែ",
+    "theme": "រចនាបថ",
+    "personal": {
+      "name": "ផ្ទាល់ខ្លួន",
+      "options": {
+        "theme": "រចនាបថ",
+        "language": "ភាសា",
+        "defaultView": "ទិដ្ឋភាពលំនាំដើម",
+        "desktop_notifications": "ការជូនដំណឹងក្រៅកម្មវិធី",
+        "lastfmScrobbling": "ផ្ញើប្រវត្តិនៃការស្តាប់ទៅ Last.fm",
+        "listenBrainzScrobbling": "កត់ត្រាការស្តាប់តាមរយៈ ListenBrainz",
+        "replaygain": "ប្រើ ReplayGain",
+        "preAmp": "កម្រិតសំឡេង ReplayGain (dB)",
+        "gain": {
+          "none": "បិទ",
+          "album": "តាមអាល់ប៊ុម",
+          "track": "តាមចម្រៀង"
+        },
+        "lastfmNotConfigured": "មិនទាន់បានកំណត់ API key របស់ Last.fm",
+        "dateFormat": "ទម្រង់កាលបរិច្ឆេទ",
+        "dateFormats": {
+          "language": "តាមភាសា",
+          "browser": "តាមកម្មវិធីរុករក"
+        }
+      }
+    },
+    "albumList": "អាល់ប៊ុម",
+    "about": "អំពីកម្មវិធី",
+    "playlists": "បញ្ជីចម្រៀង",
+    "sharedPlaylists": "បញ្ជីចម្រៀងដែលបានចែករំលែក",
+    "librarySelector": {
+      "allLibraries": "បណ្ណាល័យទាំងអស់ (%{count})",
+      "multipleLibraries": "បណ្ណាល័យ %{selected} ក្នុងចំណោម %{total}",
+      "selectLibraries": "ជ្រើសរើសបណ្ណាល័យ",
+      "none": "គ្មាន"
+    },
+    "onlyFavourites": "បង្ហាញតែអ្វីដែលចូលចិត្ត",
+    "quickConnect": {
+      "name": "ភ្ជាប់រហ័ស",
+      "code": "លេខកូដ",
+      "help": "បញ្ចូលលេខកូដដែលបង្ហាញក្នុងកម្មវិធី Jellyfin ដើម្បីចូលគណនីរបស់អ្នក",
+      "confirm": "អនុញ្ញាតឱ្យ %{app} %{version} នៅលើ %{device} ចូលគណនីរបស់អ្នក?",
+      "continue": "បន្ត",
+      "approve": "អនុញ្ញាត"
+    }
+  },
+  "player": {
+    "playListsText": "បទដែលត្រូវចាក់",
+    "openText": "បើក",
+    "closeText": "បិទ",
+    "notContentText": "មិនមានតន្ត្រី",
+    "clickToPlayText": "ចុចដើម្បីចាក់",
+    "clickToPauseText": "ចុចដើម្បីផ្អាក",
+    "nextTrackText": "បទបន្ទាប់",
+    "previousTrackText": "បទមុន",
+    "reloadText": "លោតឡើងវិញ",
+    "volumeText": "កម្រិតសំឡេង",
+    "toggleLyricText": "បង្ហាញ/លាក់ទំនុកច្រៀង",
+    "toggleMiniModeText": "បង្រួម",
+    "destroyText": "",
+    "downloadText": "ទាញយក",
+    "removeAudioListsText": "",
+    "clickToDeleteText": "ចុចដើម្បីលុប %{name}",
+    "emptyLyricText": "មិនមានទំនុកច្រៀង",
+    "playModeText": {
+      "order": "ចាក់តាមលំដាប់",
+      "orderLoop": "ចាក់ឡើងវិញ",
+      "singleLoop": "ចាក់បទដដែលឡើងវិញ",
+      "shufflePlay": "ចម្រុះ"
+    }
+  },
+  "about": {
+    "links": {
+      "homepage": "ទំព័រដើម",
+      "source": "កូដដើម",
+      "featureRequests": "ស្នើមុខងារថ្មី",
+      "lastInsightsCollection": "ការប្រមូលទិន្នន័យប្រើប្រាស់ចុងក្រោយ",
+      "insights": {
+        "disabled": "បានបិទ",
+        "waiting": "កំពុងរង់ចាំ"
+      }
+    },
+    "tabs": {
+      "about": "អំពីកម្មវិធី",
+      "config": "ការកំណត់ប្រព័ន្ធ"
+    },
+    "config": {
+      "configName": "ឈ្មោះការកំណត់",
+      "environmentVariable": "អថេរបរិស្ថាន",
+      "currentValue": "តម្លៃ",
+      "configurationFile": "ឯកសារកំណត់ប្រព័ន្ធ",
+      "exportToml": "នាំចេញការកំណត់ (TOML)",
+      "exportSuccess": "បានចម្លងការកំណត់ជាទម្រង់ TOML ទៅ Clipboard",
+      "exportFailed": "មិនអាចចម្លងការកំណត់",
+      "devFlagsHeader": "Development Flags (អាចនឹងផ្លាសផ្តូរ ឬដកចោលពេលក្រោយ)",
+      "devFlagsComment": "ទាំងនេះជារបស់សាកល្បង ហើយប្រហែលនឹងដកចេញនៅកំណែក្រោយៗ",
+      "downloadToml": "ទាញយកការកំណត់ (TOML)"
+    }
+  },
+  "activity": {
+    "title": "សកម្មភាព",
+    "totalScanned": "សរុបថតឯកសារដែលបានស្កេន",
+    "quickScan": "រហ័ស",
+    "fullScan": "ទាំងស្រុង",
+    "serverUptime": "រយៈពេលដំណើរការ Server",
+    "serverDown": "ដាច់ការតភ្ជាប់",
+    "scanType": "ការស្កេនចុងក្រោយ",
+    "status": "ស្កេនមានបញ្ហា",
+    "elapsedTime": "រយៈពេលដែលបានកន្លងផុត",
+    "selectiveScan": "តាមជម្រើស"
+  },
+  "help": {
+    "title": "គ្រាប់ចុចរហ័ស Navidrome",
+    "hotkeys": {
+      "show_help": "បង្ហាញជំនួយនេះ",
+      "toggle_menu": "បង្ហាញ/លាក់ម៉ឺនុយចំហៀង",
+      "toggle_play": "ចាក់ / ផ្អាក",
+      "prev_song": "បទមុន",
+      "next_song": "បទបន្ទាប់",
+      "vol_up": "ដំឡើងសំឡេង",
+      "vol_down": "បន្ថយសំឡេង",
+      "toggle_love": "បន្ថែមបទនេះទៅចំណូលចិត្ត",
+      "current_song": "ទៅកាន់បទដែលកំពុងចាក់"
+    }
+  },
+  "nowPlaying": {
+    "title": "កំពុងចាក់",
+    "empty": "គ្មានបទកំពុងចាក់ទេ",
+    "minutesAgo": "%{smart_count} នាទីមុន |||| %{smart_count} នាទីមុន"
+  }
+}

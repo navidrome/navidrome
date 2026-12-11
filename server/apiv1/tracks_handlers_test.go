@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
@@ -78,7 +81,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 			"release": BeNil(),
 			"artists": []any{map[string]any{"id": "ar1", "name": "Artist One"}},
 		}))
-		for _, extra := range []string{"tags", "participants", "file", "audio", "library", "genres", "discSubtitle", "displayReleaseArtist", "explicitStatus"} {
+		for _, extra := range []string{"tags", "participants", "file", "audio", "library", "genres", "discSubtitle", "displayReleaseArtist", "explicitStatus", "missing"} {
 			Expect(b).ToNot(HaveKey(extra))
 		}
 	})
@@ -181,9 +184,13 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Entry("empty tag", "tags."),
 	)
 
-	It("answers 404 for a missing file", func() {
-		w := api.call(http.MethodGet, "/api/v1/tracks/t2", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
+	It("returns a missing file, which include=missing flags", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks/t2?include=missing", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		Expect(trackItem(w)).To(HaveKeyWithValue("missing", true))
+
+		w = api.call(http.MethodGet, "/api/v1/tracks/t1?include=missing", grant, nil)
+		Expect(trackItem(w)).To(HaveKeyWithValue("missing", false))
 	})
 
 	It("answers 404 for a track in a library the user cannot access", func() {
@@ -257,6 +264,12 @@ var _ = Describe("GET /tracks", func() {
 		next := list("sort=title&limit=2&offset=2")
 		Expect(next.Total).To(Equal(25))
 		Expect(trackIDs(next.Items)).To(Equal([]string{"t05", "t01"}))
+		last := list("sort=title&limit=2&offset=24")
+		Expect(last.Total).To(Equal(25))
+		Expect(last.Items).To(HaveLen(1))
+		past := list("sort=title&limit=2&offset=30")
+		Expect(past.Total).To(Equal(25))
+		Expect(past.Items).To(BeEmpty())
 	})
 
 	It("defaults to title order and a page of 100", func() {
@@ -338,6 +351,14 @@ var _ = Describe("GET /tracks", func() {
 			mf.AlbumArtist = []string{"x", "y", "z"}[r]
 			mf.OrderAlbumArtistName = mf.AlbumArtist
 		}),
+		Entry("artists.name", "artists.name", func(mf *model.MediaFile, r int) {
+			mf.Artist = []string{"x", "y", "z"}[r]
+			mf.OrderArtistName = mf.Artist
+		}),
+		Entry("releaseArtists.name", "releaseArtists.name", func(mf *model.MediaFile, r int) {
+			mf.AlbumArtist = []string{"x", "y", "z"}[r]
+			mf.OrderAlbumArtistName = mf.AlbumArtist
+		}),
 		Entry("trackNumber", "trackNumber", func(mf *model.MediaFile, r int) { mf.TrackNumber = r + 1 }),
 		Entry("discNumber", "discNumber", func(mf *model.MediaFile, r int) { mf.DiscNumber = r + 1 }),
 		Entry("year", "year", func(mf *model.MediaFile, r int) { mf.Year = 2000 + r }),
@@ -381,6 +402,13 @@ var _ = Describe("GET /tracks", func() {
 		Expect(list("limit=100").Total).To(Equal(25))
 	})
 
+	It("lists missing files when a filter names missing", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "gone", Title: "Gone", Missing: true})
+		Expect(trackIDs(list("filter=missing:true").Items)).To(Equal([]string{"gone"}))
+		Expect(list("filter=missing:false&limit=100").Total).To(Equal(25))
+		Expect(list("filter=missing:true&filter=missing:false&limit=100").Total).To(Equal(26))
+	})
+
 	It("adds requested extras to every item", func() {
 		w := api.call(http.MethodGet, "/api/v1/tracks?include=tags.mood&limit=4", grant, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
@@ -389,5 +417,229 @@ var _ = Describe("GET /tracks", func() {
 		Expect(items).To(HaveEach(HaveKey("tags")))
 		Expect(items[0]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"calm"}})) // t20
 		Expect(items[2]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{}}))       // t05
+	})
+})
+
+var _ = Describe("GET /tracks filters", func() {
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	filtered := func(filters ...string) []string {
+		GinkgoHelper()
+		w := api.call(http.MethodGet, "/api/v1/tracks?"+url.Values{"filter": filters}.Encode(), grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		Expect(tl.Total).To(Equal(len(tl.Items)))
+		return slice.Map(tl.Items, func(t Track) string { return t.Id })
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
+		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, model.Artist{ID: "ann", Name: "Ann"}, model.Artist{ID: "bob", Name: "Bob"})
+		// Custom tags, as a config would map them.
+		mappings := model.TagMappings()
+		mappings["apiv1rank"] = model.TagConf{Type: model.TagTypeInteger}
+		mappings["apiv1day"] = model.TagConf{Type: model.TagTypeDate}
+		DeferCleanup(func() { delete(mappings, "apiv1rank"); delete(mappings, "apiv1day") })
+		criteria.AddNumericTags([]string{"apiv1rank"})
+		criteria.AddTagNames([]string{"apiv1day"})
+		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, model.NewTag("genre", "Rock"), model.NewTag("genre", "Jazz"))).To(Succeed())
+		ann := model.Participants{model.RoleArtist: {{ID: "ann", Name: "Ann"}}}
+		day := func(d int) time.Time { return time.Date(2020, 1, d, 0, 0, 0, 0, time.UTC) }
+		// Title order: f1, f4, f2, f3. f4 is in library 2.
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "f1", Title: "Alpha", OrderTitle: "alpha", Year: 1990, CreatedAt: day(1), AlbumID: "al1", Participants: ann,
+				Tags: model.Tags{"mood": {"calm"}, "genre": {"Rock"}, "apiv1rank": {"1"}, "apiv1day": {"2001"},
+					"musicbrainz_workid": {"0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e"}},
+				MbzRecordingID: "0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", ExplicitStatus: "e", RGTrackGain: new(0.0), ReleaseDate: "2001"},
+			model.MediaFile{ID: "f2", Title: "Beta", OrderTitle: "beta", Year: 2000, CreatedAt: day(5), Compilation: true, AlbumID: "al2", Duration: 123.45,
+				Participants: model.Participants{model.RoleArtist: {{ID: "bob", Name: "Bob"}}, model.RoleAlbumArtist: {{ID: "ann", Name: "Ann"}},
+					model.RoleComposer: {{ID: "bob", Name: "Bob"}}},
+				Tags:           model.Tags{"mood": {"happy"}, "genre": {"Jazz"}, "apiv1rank": {"3"}, "apiv1day": {"2001-05"}},
+				ExplicitStatus: "c", RGTrackGain: new(-3.5), ReleaseDate: "2001-05"},
+			model.MediaFile{ID: "f3", Title: "Gamma", OrderTitle: "gamma", Year: 2010, CreatedAt: day(9), AlbumID: "al1",
+				Participants: model.Participants{model.RoleArtist: {{ID: "ann", Name: "Ann"}}, model.RoleComposer: {{ID: "ann", Name: "Ann"}}},
+				Tags:         model.Tags{"mood": {"calm"}, "genre": {"Rock", "Jazz"}, "apiv1rank": {"5"}, "apiv1day": {"2001-05-12"}}},
+			model.MediaFile{ID: "f4", Title: "Alphabet", OrderTitle: "alphabet", Year: 2000, CreatedAt: day(5), LibraryID: 2,
+				Tags: model.Tags{"mood": {"calm"}, "apiv1rank": {"1", "5"}}},
+		)
+	})
+
+	DescribeTable("filters by each operator of each type",
+		func(filter string, want ...string) {
+			Expect(filtered(filter)).To(Equal(want))
+		},
+		Entry("string eq, exact case", "title:eq:Alpha", "f1"),
+		Entry("bare value is eq", "title:Alpha", "f1"),
+		Entry("string ne", "title:ne:Alpha", "f4", "f2", "f3"),
+		Entry("string contains", "title:contains:PHA", "f1", "f4"),
+		Entry("string startsWith", "title:startsWith:al", "f1", "f4"),
+		Entry("string endsWith", "title:endsWith:a", "f1", "f2", "f3"),
+		Entry("string in", "title:in:Alpha,Gamma", "f1", "f3"),
+		Entry("string notIn", "title:notIn:Alpha,Gamma", "f4", "f2"),
+		Entry("number eq", "year:2000", "f4", "f2"),
+		Entry("number ne", "year:ne:2000", "f1", "f3"),
+		Entry("number gt", "year:gt:2000", "f3"),
+		Entry("number gte", "year:gte:2000", "f4", "f2", "f3"),
+		Entry("number lt", "year:lt:2000", "f1"),
+		Entry("number lte", "year:lte:2000", "f1", "f4", "f2"),
+		Entry("number in", "year:in:1990,2010", "f1", "f3"),
+		Entry("number notIn", "year:notIn:1990,2010", "f4", "f2"),
+		Entry("number between, both ends included", "year:between:1990,2000", "f1", "f4", "f2"),
+		Entry("float eq matches the value the response shows", "duration:123.45", "f2"),
+		Entry("float between includes its low end", "duration:between:123.45,200", "f2"),
+		Entry("date before", "addedAt:before:2020-01-07", "f1", "f4", "f2"),
+		Entry("date after, as a timestamp", "addedAt:after:2020-01-07T12:00:00Z", "f3"),
+		Entry("date between", "addedAt:between:2020-01-02,2020-01-10", "f4", "f2", "f3"),
+		Entry("boolean eq", "compilation:true", "f2"),
+		Entry("boolean eq false", "compilation:eq:false", "f1", "f4", "f3"),
+		Entry("tag", "tags.mood:calm", "f1", "f4", "f3"),
+		Entry("tag ne: no value matches", "tags.mood:ne:calm", "f2"),
+		Entry("numeric tag gte", "tags.apiv1rank:gte:3", "f4", "f2", "f3"),
+		Entry("numeric tag between needs one value within both ends", "tags.apiv1rank:between:2,4", "f2"),
+		Entry("date tag eq", "tags.apiv1day:2001-05", "f2"),
+		Entry("date tag before, a shorter date first", "tags.apiv1day:before:2001-05-12", "f1", "f2"),
+		Entry("date tag between", "tags.apiv1day:between:2001-05,2001-12", "f2", "f3"),
+		Entry("uuid, in any case", "musicBrainz.recordingId:0B6A1F7E-5E4A-4C42-9C1E-6F1D2B3C4D5E", "f1"),
+		Entry("explicit status, as the response sends it", "explicitStatus:explicit", "f1"),
+		Entry("explicit status notIn, leaving out tracks with none", "explicitStatus:notIn:clean", "f1"),
+		Entry("replay gain of zero, a real value", "replayGain.trackGain:0", "f1"),
+		Entry("replay gain lt", "replayGain.trackGain:lt:0", "f2"),
+		Entry("release date before", "dates.releaseDate:before:2001-05", "f1"),
+		Entry("release date ne, leaving out tracks with none", "dates.releaseDate:ne:2001", "f2"),
+		Entry("participant name", "participants.composer.name:Bob", "f2"),
+		Entry("participant id", "participants.composer.id:ann", "f3"),
+		Entry("participant id notIn", "participants.composer.id:notIn:bob", "f1", "f4", "f3"),
+		Entry("release artist participant id", "participants.releaseartist.id:ann", "f2"),
+		Entry("uuid tag, in any case", "tags.musicbrainz_workid:0B6A1F7E-5E4A-4C42-9C1E-6F1D2B3C4D5E", "f1"),
+		Entry("genre in", "genres.name:in:Jazz", "f2", "f3"),
+		Entry("artist name", "artists.name:Ann", "f1", "f3"),
+		Entry("artist name contains", "artists.name:contains:o", "f2"),
+		Entry("release id", "release.id:al1", "f1", "f3"),
+		Entry("artist id", "artists.id:ann", "f1", "f3"),
+		Entry("artist id notIn, keeping tracks with no artist", "artists.id:notIn:ann", "f4", "f2"),
+		Entry("release artist id", "releaseArtists.id:ann", "f2"),
+		Entry("genre id", "genres.id:"+model.NewTag("genre", "Jazz").ID, "f2", "f3"),
+		Entry("genre id ne", "genres.id:ne:"+model.NewTag("genre", "Jazz").ID, "f1", "f4"),
+		Entry("library", "library.id:2", "f4"),
+	)
+
+	It("never matches a field the track has no value for, as the response sends it null", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "f5", Title: "Zeta", OrderTitle: "zeta"})
+		Expect(filtered("year:lt:1995")).To(Equal([]string{"f1"}))
+		Expect(filtered("year:ne:2000")).To(Equal([]string{"f1", "f3"}))
+		Expect(filtered("discSubtitle:ne:x")).To(BeEmpty())
+	})
+
+	It("filters addedAt by the timestamp RecentlyAddedBy picks, as the response does", func() {
+		conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "f5", Title: "Zeta", OrderTitle: "zeta",
+			CreatedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2020, 1, 20, 0, 0, 0, 0, time.UTC)})
+		Expect(filtered("addedAt:after:2020-01-15")).To(Equal([]string{"f5"}))
+	})
+
+	It("never matches the [Unknown Album] and [Unknown Artist] placeholders, which the response hides", func() {
+		unknownArtist := model.Artist{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
+		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, unknownArtist)
+		unknown := model.ParticipantList{{Artist: unknownArtist}}
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "f5", Title: "Zeta", OrderTitle: "zeta",
+			Album: consts.UnknownAlbum, AlbumID: "unknown",
+			Participants: model.Participants{model.RoleArtist: unknown, model.RoleAlbumArtist: unknown}})
+		Expect(filtered("release.name:ne:Foo")).To(Equal([]string{"f1", "f4", "f2", "f3"}))
+		Expect(filtered("release.id:unknown")).To(BeEmpty())
+		Expect(filtered("artists.name:" + consts.UnknownArtist)).To(BeEmpty())
+		Expect(filtered("releaseArtists.name:ne:Ann")).To(Equal([]string{"f1", "f4", "f3"}))
+		Expect(filtered("participants.artist.name:" + consts.UnknownArtist)).To(BeEmpty())
+		Expect(filtered("participants.releaseartist.id:" + consts.UnknownArtistID)).To(BeEmpty())
+	})
+
+	It("matches % and _ literally in contains, startsWith and endsWith", func() {
+		Expect(filtered("title:contains:_")).To(BeEmpty())
+		Expect(filtered("title:startsWith:Al%")).To(BeEmpty())
+		Expect(filtered("title:endsWith:%a")).To(BeEmpty())
+	})
+
+	It("matches any filter on the same field, and all fields", func() {
+		Expect(filtered("year:1990", "year:2010")).To(Equal([]string{"f1", "f3"}))
+		Expect(filtered("tags.mood:calm", "year:gte:2000")).To(Equal([]string{"f4", "f3"}))
+		Expect(filtered("title:startsWith:Al", "title:Gamma", "year:lt:2005")).To(Equal([]string{"f1", "f4"}))
+	})
+
+	It("matches a value with a comma, escaped in a list and as is in eq", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "f5", Title: "cold outside, warm room", OrderTitle: "cold outside, warm room"})
+		Expect(filtered("title:cold outside, warm room")).To(Equal([]string{"f5"}))
+		Expect(filtered(`title:in:cold outside\, warm room,Alpha`)).To(Equal([]string{"f1", "f5"}))
+		Expect(filtered(`title:notIn:cold outside\, warm room,Alpha`)).To(Equal([]string{"f4", "f2", "f3"}))
+	})
+
+	It("sorts by the first artist in a role", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks?filter=participants.composer.id:in:ann,bob&sort=participants.composer.name", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		Expect(slice.Map(tl.Items, func(t Track) string { return t.Id })).To(Equal([]string{"f3", "f2"}))
+	})
+
+	It("composes with ids, sort and paging", func() {
+		w := api.call(http.MethodGet, "/api/v1/tracks?ids=f1,f2,f3&filter=year:gte:2000&sort=-title&limit=1", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		Expect(tl.Total).To(Equal(2))
+		Expect(slice.Map(tl.Items, func(t Track) string { return t.Id })).To(Equal([]string{"f3"}))
+	})
+
+	It("never returns tracks from libraries the user cannot access", func() {
+		grant = defaultLibraryUserGrant(ctx, api)
+		Expect(filtered("title:startsWith:Al")).To(Equal([]string{"f1"}))
+		Expect(filtered("library.id:2")).To(BeEmpty())
+		Expect(filtered("library.id:ne:1")).To(BeEmpty())
+	})
+
+	DescribeTable("rejects a bad filter with a 400 on field filter",
+		func(filter, message string) {
+			w := api.call(http.MethodGet, "/api/v1/tracks?"+url.Values{"filter": {filter}}.Encode(), grant, nil)
+			expectValidationError(w, "filter")
+			Expect((*decodeProblem(w).Errors)[0].Message).To(ContainSubstring(message))
+		},
+		Entry("no operator or value", "title", "expected field:operator:value"),
+		Entry("unknown field", "nosuch:1", "unknown field"),
+		Entry("sortable but not filterable", "displayArtist:Ann", "unknown field"),
+		Entry("column under tags", "tags.comment:x", "unknown field"),
+		Entry("model name", "album:x", "unknown field"),
+		Entry("unknown operator", "year:within:1990", `unknown operator "within"`),
+		Entry("between without two values", "year:between:1990", "two values"),
+		Entry("between on text", "title:between:a,b", "title does not allow between"),
+		Entry("between on an id", "release.id:between:a,b", "release.id does not allow between"),
+		Entry("operator the type does not allow", "title:gt:a", "title does not allow gt"),
+		Entry("eq on a date", "addedAt:2020-01-01", "addedAt does not allow eq"),
+		Entry("operator the field's mark leaves out", "library.id:contains:1", "library.id does not allow contains"),
+		Entry("bad number", "duration:abc", "not a number"),
+		Entry("decimal for an integer", "year:2000.5", "not an integer"),
+		Entry("stored explicit status", "explicitStatus:e", "not explicit or clean"),
+		Entry("stored explicit status in a list", "explicitStatus:in:explicit,c", "not explicit or clean"),
+		Entry("role no track has", "participants.maincredit.name:x", "unknown field"),
+		Entry("participant sub-role", "participants.performer.subRole:x", "unknown field"),
+		Entry("participant id contains", "participants.composer.id:contains:a", "does not allow contains"),
+		Entry("bad uuid", "musicBrainz.recordingId:rec-1", "not a UUID"),
+		Entry("bad date", "tags.apiv1day:2001-13", "not a date, as YYYY"),
+		Entry("bad number in a list", "year:in:1990,x", "not an integer"),
+		Entry("backslash before another character", `title:in:a\b`, `\ must come before`),
+		Entry("backslash at the end", `title:in:a\`, `\ must come before`),
+		Entry("bad boolean", "compilation:yes", "not true or false"),
+		Entry("bad timestamp", "addedAt:after:yesterday", "not a date or an RFC 3339 timestamp"),
+	)
+
+	It("rejects more than 32 filters", func() {
+		filters := make([]string, 33)
+		for i := range filters {
+			filters[i] = "year:2000"
+		}
+		expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+url.Values{"filter": filters}.Encode(), grant, nil), "filter")
 	})
 })

@@ -71,11 +71,11 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		// LIKE operators can't use the column index, so annotation fields keep the COALESCE form to
 		// match missing-annotation rows exactly as before (a NULL column never matches LIKE).
 		Entry("contains annotation keeps coalesce", criteria.Contains{"playCount": 0},
-			"COALESCE(annotation.play_count, 0) LIKE ?", "%0%"),
+			"COALESCE(annotation.play_count, 0) LIKE ? ESCAPE '\\'", "%0%"),
 		Entry("starts with annotation keeps coalesce", criteria.StartsWith{"rating": 5},
-			"COALESCE(annotation.rating, 0) LIKE ?", "5%"),
+			"COALESCE(annotation.rating, 0) LIKE ? ESCAPE '\\'", "5%"),
 		Entry("not contains annotation keeps coalesce", criteria.NotContains{"playCount": 0},
-			"COALESCE(annotation.play_count, 0) NOT LIKE ?", "%0%"),
+			"COALESCE(annotation.play_count, 0) NOT LIKE ? ESCAPE '\\'", "%0%"),
 		// Bool annotation fields only have a clean index-friendly form for equality; ordering
 		// comparators keep the COALESCE form so the missing-row default is honored exactly.
 		Entry("gt bool keeps coalesce", criteria.Gt{"loved": false},
@@ -84,10 +84,14 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		// numeric list case) — otherwise a NULL column would diverge from the original.
 		Entry("is bool list keeps coalesce", criteria.Is{"loved": []any{true}},
 			"COALESCE(annotation.starred, false) IN (?)", true),
-		Entry("tag not contains", criteria.NotContains{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value LIKE ?)", "%Rock%"),
+		Entry("contains matches % and _ literally", criteria.Contains{"title": `50%_off\`},
+			"media_file.title LIKE ? ESCAPE '\\'", `%50\%\_off\\%`),
+		Entry("tag not contains", criteria.NotContains{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value LIKE ? ESCAPE '\\')", "%Rock%"),
 		Entry("numeric tag", criteria.Lt{"rate": 6}, "exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and CAST(value AS REAL) < ?)", 6),
+		Entry("numeric tag range, one value within both bounds", criteria.InTheRange{"rate": []int{1, 5}},
+			"exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and (CAST(value AS REAL) >= ? AND CAST(value AS REAL) <= ?))", 1, 5),
 		Entry("tag alias", criteria.Is{"albumtype": "album"}, "exists (select 1 from json_tree(media_file.tags, '$.releasetype') where key='value' and value = ?)", "album"),
-		Entry("role not contains", criteria.NotContains{"artist": "u2"}, "not exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name LIKE ?)", "artist", "%u2%"),
+		Entry("role not contains", criteria.NotContains{"artist": "u2"}, "not exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name LIKE ? ESCAPE '\\')", "artist", "%u2%"),
 		// isMissing — roles
 		Entry("isMissing role [true]", criteria.IsMissing{"artist": true},
 			"not exists (select 1 from media_file_artists mfa where mfa.media_file_id = media_file.id and mfa.role = ?)", "artist"),
@@ -159,11 +163,6 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			criteria.Criteria{Expression: criteria.InPlaylist{"path": ""}},
 			withSmartPlaylistOwner(model.User{ID: "owner-id", IsAdmin: false})).where()
 		Expect(err).To(MatchError(ContainSubstring("playlist id or path not given")))
-	})
-
-	It("returns an error for a range over a tag/role field", func() {
-		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.InTheRange{"rate": []int{1, 5}}}).where()
-		Expect(err).To(MatchError(ContainSubstring("range operator not supported for tag/role field")))
 	})
 
 	It("returns a clear error for a malformed range value", func() {
@@ -292,7 +291,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 
 			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(BeEquivalentTo("(exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and (artist.name LIKE ? OR artist.name LIKE ? OR artist.name LIKE ?)))"))
+			Expect(sql).To(BeEquivalentTo("(exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and (artist.name LIKE ? ESCAPE '\\' OR artist.name LIKE ? ESCAPE '\\' OR artist.name LIKE ? ESCAPE '\\')))"))
 			Expect(args).To(HaveExactElements("artist", "%Beatles%", "%Kraftwerk%", "%Pink Floyd%"))
 		})
 
@@ -354,8 +353,8 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 
 			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(ContainSubstring("media_file.title LIKE ?"))
-			Expect(sql).To(ContainSubstring("artist.name LIKE ? OR artist.name LIKE ?"))
+			Expect(sql).To(ContainSubstring("media_file.title LIKE ? ESCAPE '\\'"))
+			Expect(sql).To(ContainSubstring("artist.name LIKE ? ESCAPE '\\' OR artist.name LIKE ? ESCAPE '\\'"))
 			Expect(args).To(HaveExactElements("%Love%", "artist", "%Beatles%", "%Kraftwerk%"))
 		})
 
@@ -370,7 +369,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 
 			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? OR value LIKE ? OR value LIKE ?)))"))
+			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\')))"))
 			Expect(args).To(HaveExactElements("%Rock%", "%Metal%", "%Punk%"))
 		})
 
@@ -388,8 +387,8 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(err).ToNot(HaveOccurred())
 			// Two merged EXISTS: one for roles, one for tags
 			Expect(strings.Count(string(sql), "exists")).To(Equal(2))
-			Expect(sql).To(ContainSubstring("artist.name LIKE ? OR artist.name LIKE ?"))
-			Expect(sql).To(ContainSubstring("value LIKE ? OR value LIKE ?"))
+			Expect(sql).To(ContainSubstring("artist.name LIKE ? ESCAPE '\\' OR artist.name LIKE ? ESCAPE '\\'"))
+			Expect(sql).To(ContainSubstring("value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\'"))
 			Expect(args).To(HaveLen(2 + 2 + 1)) // 2 tag patterns + 2 role patterns + 1 role name
 		})
 
@@ -420,7 +419,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(strings.Count(string(sql), "not exists")).To(Equal(1))
-			Expect(sql).To(ContainSubstring("value LIKE ? OR value LIKE ?"))
+			Expect(sql).To(ContainSubstring("value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\'"))
 			Expect(args).To(HaveExactElements("%Rock%", "%Metal%"))
 		})
 

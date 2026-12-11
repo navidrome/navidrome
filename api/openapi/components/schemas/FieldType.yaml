@@ -1,0 +1,7 @@
+type: string
+description: |
+  The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
+  is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
+  `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
+  as a UUID. New types may be added.
+enum: [string, integer, number, date, dateTime, boolean, uuid]

@@ -41,7 +41,11 @@ func (f itemFilters) withArtists(artistIDs []string, roles []model.Role) SelectB
 
 // ByGenreIDs matches items tagged with any of the given genre tag ids.
 func (f itemFilters) ByGenreIDs(tagIDs ...string) Sqlizer {
-	return Expr(f.table+".id IN (?)", Select(f.table+"_id").From(f.table+"_tags").Where(Eq{"tag_id": tagIDs}))
+	return Expr(f.table+".id IN (?)", f.withGenres(tagIDs))
+}
+
+func (f itemFilters) withGenres(tagIDs []string) SelectBuilder {
+	return Select(f.table + "_id").From(f.table + "_tags").Where(Eq{"tag_id": tagIDs})
 }
 
 // ByGenreName matches by genre name (Subsonic passes a name, not an id), resolved through the tag

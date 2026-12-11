@@ -26,37 +26,13 @@
     {
       "name": "tracks",
       "description": "Tracks, one per audio file."
+    },
+    {
+      "name": "fields",
+      "description": "What each entity's lists can include, sort and filter by."
     }
   ],
   "paths": {
-    "/server": {
-      "get": {
-        "operationId": "getServerInfo",
-        "x-module": "core",
-        "x-stability-level": "alpha",
-        "tags": [
-          "server"
-        ],
-        "security": [],
-        "summary": "Describe the server",
-        "description": "Returns the public server description. No authentication required.\nCapability modules are listed by `GET /capabilities`.\n",
-        "responses": {
-          "200": {
-            "description": "Server description.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ServerInfo"
-                }
-              }
-            }
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
     "/capabilities": {
       "get": {
         "operationId": "getCapabilities",
@@ -85,6 +61,99 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/server": {
+      "get": {
+        "operationId": "getServerInfo",
+        "x-module": "core",
+        "x-stability-level": "alpha",
+        "tags": [
+          "server"
+        ],
+        "security": [],
+        "summary": "Describe the server",
+        "description": "Returns the public server description. No authentication required.\nCapability modules are listed by `GET /capabilities`.\n",
+        "responses": {
+          "200": {
+            "description": "Server description.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/tracks": {
+      "get": {
+        "operationId": "listTracks",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "tracks"
+        ],
+        "summary": "List tracks",
+        "description": "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/sort"
+          },
+          {
+            "$ref": "#/components/parameters/seed"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "$ref": "#/components/parameters/filter"
+          },
+          {
+            "$ref": "#/components/parameters/include"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tracks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -176,17 +245,18 @@
         }
       }
     },
-    "/tracks": {
+    "/fields": {
       "get": {
-        "operationId": "listTracks",
+        "operationId": "listFields",
         "x-module": "core",
         "x-scope": "read",
         "x-stability-level": "alpha",
+        "x-unpaged": true,
         "tags": [
-          "tracks"
+          "fields"
         ],
-        "summary": "List tracks",
-        "description": "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are not listed.",
+        "summary": "List the fields of an entity",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the server maps, even when no track has it. The list is not paged:\nits size depends on the server's tag mappings, not on the library.\n",
         "security": [
           {
             "bearerAuth": []
@@ -194,31 +264,25 @@
         ],
         "parameters": [
           {
-            "$ref": "#/components/parameters/offset"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/sort"
-          },
-          {
-            "$ref": "#/components/parameters/seed"
-          },
-          {
-            "$ref": "#/components/parameters/ids"
-          },
-          {
-            "$ref": "#/components/parameters/include"
+            "name": "entity",
+            "in": "query",
+            "required": true,
+            "description": "The entity whose fields to list.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "track"
+              ]
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "A page of tracks.",
+            "description": "All of the entity's fields.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TrackList"
+                  "$ref": "#/components/schemas/FieldList"
                 }
               }
             }
@@ -332,7 +396,7 @@
           "tracks"
         ],
         "summary": "Get a track",
-        "description": "One track, with the extras named in `include`. A track in a library the caller cannot access, or whose file is missing, answers 404.",
+        "description": "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.",
         "security": [
           {
             "bearerAuth": []
@@ -1086,7 +1150,7 @@
       },
       "Track": {
         "type": "object",
-        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by.\n",
+        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list\nof operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`\nmaps each to `true` or its operators. On a map of objects (`participants`), they name the members of each\nentry, as in `participants.\u003crole\u003e.name`.\n",
         "required": [
           "id",
           "title",
@@ -1108,6 +1172,7 @@
           "title": {
             "type": "string",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Track title. Falls back to the file name when the file has no title tag."
           },
           "release": {
@@ -1116,6 +1181,15 @@
             "x-sortable": [
               "name"
             ],
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
+              "name": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/EntityRef"
@@ -1130,7 +1204,19 @@
           },
           "artists": {
             "type": "array",
-            "description": "Track artists, in tag order. Empty when the file has no artist tag.",
+            "x-sortable": [
+              "name"
+            ],
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
+              "name": true
+            },
+            "description": "Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -1143,7 +1229,19 @@
           },
           "releaseArtists": {
             "type": "array",
-            "description": "Release artists, in tag order. Empty when the track has no release artist.",
+            "x-sortable": [
+              "name"
+            ],
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
+              "name": true
+            },
+            "description": "Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -1152,27 +1250,40 @@
             "type": "integer",
             "nullable": true,
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Track number within its disc. Null when the file has none."
           },
           "discNumber": {
             "type": "integer",
             "nullable": true,
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Disc number within the release. Null when the file has none."
           },
           "discSubtitle": {
             "type": "string",
             "nullable": true,
+            "x-filterable": true,
             "description": "Subtitle of the track's disc. Null when the file has none."
           },
           "year": {
             "type": "integer",
             "nullable": true,
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
           },
           "genres": {
             "type": "array",
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
+              "name": true
+            },
             "description": "Genres from the file's tags. Empty when it has none.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1182,16 +1293,29 @@
             "type": "number",
             "format": "float",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Duration in seconds."
           },
           "compilation": {
             "type": "boolean",
+            "x-filterable": true,
             "description": "Whether the track is part of a compilation."
+          },
+          "missing": {
+            "type": "boolean",
+            "x-filterable": true,
+            "description": "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
           },
           "explicitStatus": {
             "type": "string",
             "nullable": true,
             "description": "Explicit-content advisory from the file's tags. Null when the file has none. Open enum.",
+            "x-filterable": [
+              "eq",
+              "ne",
+              "in",
+              "notIn"
+            ],
             "enum": [
               "explicit",
               "clean"
@@ -1201,18 +1325,21 @@
             "type": "string",
             "format": "date-time",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
           },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "When the file was last modified."
           },
           "tags": {
             "type": "object",
             "x-module": "custom-tags",
             "x-sortable": true,
+            "x-filterable": true,
             "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\n",
             "additionalProperties": {
               "type": "array",
@@ -1223,7 +1350,19 @@
           },
           "participants": {
             "type": "object",
-            "description": "Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`.\n",
+            "description": "Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`. `participants.\u003crole\u003e.name` sorts by the role's first\nartist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and\nfilter the same way: `participants.artist.name` matches the same tracks as `artists.name`.\n",
+            "x-sortable": [
+              "name"
+            ],
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ],
+              "name": true
+            },
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -1233,6 +1372,12 @@
           },
           "replayGain": {
             "description": "ReplayGain values.",
+            "x-filterable": {
+              "trackGain": true,
+              "trackPeak": true,
+              "albumGain": true,
+              "albumPeak": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackReplayGain"
@@ -1241,6 +1386,12 @@
           },
           "musicBrainz": {
             "description": "MusicBrainz identifiers.",
+            "x-filterable": {
+              "recordingId": true,
+              "releaseTrackId": true,
+              "albumId": true,
+              "releaseGroupId": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackMusicBrainz"
@@ -1252,6 +1403,13 @@
             "x-sortable": [
               "bitRate"
             ],
+            "x-filterable": {
+              "codec": true,
+              "bitRate": true,
+              "sampleRate": true,
+              "bitDepth": true,
+              "channels": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackAudio"
@@ -1260,6 +1418,11 @@
           },
           "dates": {
             "description": "Dates from the file's tags.",
+            "x-filterable": {
+              "recordingDate": true,
+              "originalDate": true,
+              "releaseDate": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackDates"
@@ -1268,6 +1431,14 @@
           },
           "library": {
             "description": "The library holding the track.",
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ]
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackLibrary"
@@ -1280,6 +1451,11 @@
               "suffix",
               "size"
             ],
+            "x-filterable": {
+              "suffix": true,
+              "size": true,
+              "path": true
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackFile"
@@ -1366,28 +1542,33 @@
         "properties": {
           "recordingId": {
             "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "MusicBrainz recording id."
           },
           "releaseTrackId": {
             "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "MusicBrainz release track id."
           },
           "albumId": {
             "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "MusicBrainz release id."
           },
           "releaseGroupId": {
             "type": "string",
+            "format": "uuid",
             "nullable": true,
             "description": "MusicBrainz release group id."
           },
           "artistIds": {
             "type": "object",
             "additionalProperties": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
             "description": "MusicBrainz artist id of each of the track's artists, release artists and other participants that has one, keyed by its `id` in `artists`, `releaseArtists` and `participants`."
           }
@@ -1430,16 +1611,19 @@
         "properties": {
           "recordingDate": {
             "type": "string",
+            "format": "partial-date",
             "nullable": true,
             "description": "Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here."
           },
           "originalDate": {
             "type": "string",
+            "format": "partial-date",
             "nullable": true,
             "description": "Original release date."
           },
           "releaseDate": {
             "type": "string",
+            "format": "partial-date",
             "nullable": true,
             "description": "Release date of this edition."
           }
@@ -1481,6 +1665,95 @@
             "description": "File size in bytes."
           }
         }
+      },
+      "FieldList": {
+        "type": "object",
+        "description": "All of an entity's fields.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "The fields, sorted by name.",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            }
+          }
+        }
+      },
+      "Field": {
+        "type": "object",
+        "description": "A field of an entity, by the name `include`, `sort` and `filter` use for it.",
+        "required": [
+          "name",
+          "type",
+          "operators",
+          "sortable",
+          "filterable",
+          "base"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Dotted path of the field in the entity, for example `release.name` or `tags.mood`."
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "operators": {
+            "type": "array",
+            "description": "Filter operators the field allows. Empty when it is not filterable.",
+            "items": {
+              "$ref": "#/components/schemas/FilterOperator"
+            }
+          },
+          "sortable": {
+            "type": "boolean",
+            "description": "Whether `sort` accepts the field."
+          },
+          "filterable": {
+            "type": "boolean",
+            "description": "Whether `filter` accepts the field."
+          },
+          "base": {
+            "type": "boolean",
+            "description": "Whether every item carries the field. Other fields are sent only when named in `include`."
+          }
+        }
+      },
+      "FieldType": {
+        "type": "string",
+        "description": "The type of a field's values, which decides its filter operators and the form of a filter value: `string` as\nis, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,\n`dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`\nas a UUID. New types may be added.\n",
+        "enum": [
+          "string",
+          "integer",
+          "number",
+          "date",
+          "dateTime",
+          "boolean",
+          "uuid"
+        ]
+      },
+      "FilterOperator": {
+        "type": "string",
+        "description": "A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`\nlists each field's operators. New operators may be added.\n",
+        "enum": [
+          "eq",
+          "ne",
+          "gt",
+          "gte",
+          "lt",
+          "lte",
+          "between",
+          "contains",
+          "startsWith",
+          "endsWith",
+          "in",
+          "notIn",
+          "before",
+          "after"
+        ]
       }
     },
     "responses": {
@@ -1618,7 +1891,7 @@
       "sort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayReleaseArtist`, `trackNumber`, `discNumber`, `year`, `duration`, `audio.bitRate`, `file.size`,\n`file.suffix`, `addedAt`, `updatedAt`, and `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server maps),\nfor example `sort=tags.mood,-year`. A key does not need to be in `include`.\n`title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,\n`duration`, `audio.bitRate`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.\u003cname\u003e` for a single tag (a\nlowercase tag name the server maps), and `participants.\u003crole\u003e.name` for the first artist in a role, for example\n`sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort\nthe same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as\n`displayReleaseArtist`.\n`title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -1648,6 +1921,26 @@
           "items": {
             "type": "string",
             "maxLength": 64
+          }
+        }
+      },
+      "filter": {
+        "name": "filter",
+        "in": "query",
+        "description": "A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in\n`filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on\nthe same field match when any of them does, so use `between` for a range and `notIn` to leave out several\nvalues. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign\nas `%25`.\n\nWhen the part after the field is not an operator followed by `:`, the operator is `eq` and the value is\neverything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name\nand `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in\n`title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a\ncomma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write\na comma inside a value as `\\,` and a backslash as `\\\\`, as in `title:notIn:cold outside\\, warm room,Alpha`.\n\nThe field is a dotted path as in `sort`, `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server\nmaps), or `participants.\u003crole\u003e.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the\nfield's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer\ndates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a\n`uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`\nand `_` literally. A number or text field the response sends\nas null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves\nout as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a\n`validation` problem on field `filter`.\n",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "schema": {
+          "type": "array",
+          "example": [
+            "year:gte:2000",
+            "tags.mood:calm"
+          ],
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "maxLength": 1024
           }
         }
       },

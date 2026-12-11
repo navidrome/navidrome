@@ -44,14 +44,18 @@ func naturalSort(col sqlb.SQL) sqlb.SQL {
 
 // recentlyAddedSort orders album and media_file rows by the RecentlyAddedBy timestamp, with id as tiebreaker.
 func recentlyAddedSort(table sqlb.SQL) sqlb.SQL {
-	var col sqlb.SQL = "created_at"
+	return recentlyAddedColumn(table) + ", " + table + ".id"
+}
+
+// recentlyAddedColumn is the table's column for the RecentlyAddedBy timestamp.
+func recentlyAddedColumn(table sqlb.SQL) sqlb.SQL {
 	switch conf.Server().RecentlyAddedBy {
 	case consts.RecentlyAddedByModTime:
-		col = "updated_at"
+		return table + ".updated_at"
 	case consts.RecentlyAddedByBirth:
-		col = "birth_time"
+		return table + ".birth_time"
 	}
-	return table + "." + col + ", " + table + ".id"
+	return table + ".created_at"
 }
 
 // mapSortOrder replaces every order_* column in order with a collated expression. With PreferSortTags,
