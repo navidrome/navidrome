@@ -72,7 +72,7 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	return ListTracks200JSONResponse{Items: items, Total: int(total), Offset: c.Offset, Limit: c.Limit, Seed: nullable(c.Seed)}, nil
 }
 
-// trackIncludes parses the include param, leaving library.path out for non-admins.
+// trackIncludes parses the include param. library.path reveals the server's filesystem layout, so only admins get it.
 func (rt *Router) trackIncludes(ctx context.Context, raw *[]string) (includeSet, error) {
 	inc, err := rt.tracks.parseIncludes(gg.V(raw))
 	if err != nil {

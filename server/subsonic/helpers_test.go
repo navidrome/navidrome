@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"time"
 
 	"github.com/go-chi/jwtauth/v5"
@@ -278,9 +279,9 @@ var _ = Describe("helpers", func() {
 
 				Expect(childFromMediaFile(ctx, mf).Path).To(Equal(expected))
 			},
-			Entry("regular user, enabled, player opted in", true, false, true, "/music/artist/album/song.mp3"),
+			Entry("regular user, enabled, player opted in", true, false, true, filepath.FromSlash("/music/artist/album/song.mp3")),
 			Entry("regular user, disabled, player opted in", false, false, true, "/Test Album/05 - Test Song.mp3"),
-			Entry("admin, disabled, player opted in", false, true, true, "/music/artist/album/song.mp3"),
+			Entry("admin, disabled, player opted in", false, true, true, filepath.FromSlash("/music/artist/album/song.mp3")),
 			Entry("admin, enabled, player not opted in", true, true, false, "/Test Album/05 - Test Song.mp3"),
 		)
 
@@ -292,7 +293,7 @@ var _ = Describe("helpers", func() {
 			ctx = request.WithUser(ctx, model.User{ID: "u1"})
 			ctx = request.WithPlayer(ctx, model.Player{Client: "my-plugin", ReportRealPath: true})
 
-			Expect(childFromMediaFile(ctx, mf).Path).To(Equal("/music/artist/album/song.mp3"))
+			Expect(childFromMediaFile(ctx, mf).Path).To(Equal(filepath.FromSlash("/music/artist/album/song.mp3")))
 		})
 	})
 
