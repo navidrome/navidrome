@@ -604,14 +604,14 @@ func (r *mediaFileRepository) Read(ctx context.Context, id string) (*model.Media
 	if err != nil {
 		return nil, err
 	}
-	hideLibraryPath(ctx, &mf.LibraryPath)
+	hideServerPath(ctx, &mf.LibraryPath)
 	return mf, nil
 }
 
 func (r *mediaFileRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.MediaFile, error) {
 	mfs, err := r.GetAll(ctx, r.parseRestOptions(ctx, options...))
 	for i := range mfs {
-		hideLibraryPath(ctx, &mfs[i].LibraryPath)
+		hideServerPath(ctx, &mfs[i].LibraryPath)
 	}
 	return mfs, err
 }

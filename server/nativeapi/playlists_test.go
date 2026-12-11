@@ -319,14 +319,16 @@ var _ = Describe("Playlist Tracks Endpoint", func() {
 })
 
 var _ = Describe("handleExportPlaylist", func() {
-	export := func(name string) *httptest.ResponseRecorder {
+	exportAs := func(user model.User, pl *model.Playlist) *httptest.ResponseRecorder {
 		r := chi.NewRouter()
-		r.Get("/playlist/{playlistId}", handleExportPlaylist(&mockPlaylistsService{
-			playlist: &model.Playlist{ID: "pls-1", Name: name},
-		}))
+		r.Get("/playlist/{playlistId}", handleExportPlaylist(&mockPlaylistsService{playlist: pl}))
+		ctx := request.WithUser(GinkgoT().Context(), user)
 		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "/playlist/pls-1", nil))
+		r.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/playlist/pls-1", nil))
 		return w
+	}
+	export := func(name string) *httptest.ResponseRecorder {
+		return exportAs(model.User{ID: "u1"}, &model.Playlist{ID: "pls-1", Name: name})
 	}
 
 	It("names the download after the playlist", func() {
@@ -347,6 +349,19 @@ var _ = Describe("handleExportPlaylist", func() {
 
 		Expect(w.Header().Get("Content-Disposition")).To(Equal(`attachment; filename="download.m3u"; filename*=utf-8''%D0%9A%D0%B8%D0%BD%D0%BE.m3u`))
 	})
+
+	DescribeTable("writes full file paths only for admins",
+		func(isAdmin bool, expected string) {
+			pl := &model.Playlist{ID: "pls-1", Name: "Mix"}
+			pl.AddMediaFiles(model.MediaFiles{{ID: "1", LibraryPath: "/music", Path: "artist/song.mp3", Title: "Song"}})
+			w := exportAs(model.User{ID: "u1", IsAdmin: isAdmin}, pl)
+
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(strings.Split(w.Body.String(), "\n")).To(ContainElement(expected))
+		},
+		Entry("regular user", false, "artist/song.mp3"),
+		Entry("admin", true, filepath.FromSlash("/music/artist/song.mp3")),
+	)
 })
 
 var _ = Describe("createPlaylistFromM3U", func() {
@@ -356,11 +371,13 @@ var _ = Describe("createPlaylistFromM3U", func() {
 			return nil, err
 		}
 		pl := &model.Playlist{Name: "Uploaded"}
-		pl.AddMediaFiles(model.MediaFiles{{ID: "1", Path: "/music/song.mp3", Title: "Song"}})
+		pl.AddMediaFiles(model.MediaFiles{{ID: "1", LibraryPath: "/music", Path: "song.mp3", Title: "Song"}})
 		return pl, nil
 	}
-	upload := func(svc *mockPlaylistsService, body io.Reader) *httptest.ResponseRecorder {
-		req := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, "/playlist", body)
+	admin := model.User{ID: "u1", IsAdmin: true}
+	upload := func(user model.User, svc *mockPlaylistsService, body io.Reader) *httptest.ResponseRecorder {
+		ctx := request.WithUser(GinkgoT().Context(), user)
+		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/playlist", body)
 		req.Header.Set("Content-Type", "audio/x-mpegurl")
 		w := httptest.NewRecorder()
 		createPlaylistFromM3U(svc).ServeHTTP(w, req)
@@ -368,23 +385,31 @@ var _ = Describe("createPlaylistFromM3U", func() {
 	}
 
 	It("creates the playlist and returns it as M3U", func() {
-		w := upload(&mockPlaylistsService{importM3UFn: drainingImport}, strings.NewReader("/music/song.mp3\n"))
+		w := upload(admin, &mockPlaylistsService{importM3UFn: drainingImport}, strings.NewReader("/music/song.mp3\n"))
 
 		Expect(w.Code).To(Equal(http.StatusCreated))
 		Expect(w.Body.String()).To(ContainSubstring(filepath.FromSlash("/music/song.mp3")))
 	})
 
+	It("returns only the library-relative paths to a regular user", func() {
+		w := upload(model.User{ID: "u2"}, &mockPlaylistsService{importM3UFn: drainingImport}, strings.NewReader("/music/song.mp3\n"))
+
+		Expect(w.Code).To(Equal(http.StatusCreated))
+		Expect(strings.Split(w.Body.String(), "\n")).To(ContainElement("song.mp3"))
+		Expect(w.Body.String()).ToNot(ContainSubstring("/music"))
+	})
+
 	It("reads an upload larger than 32 MiB when the track limit is raised", func() {
 		conf.Update(func(c *conf.Options) { c.DevMaxPlaylistTracksPerRequest = 100_000 })
 		body := strings.NewReader(strings.Repeat("x", 32<<20+1))
-		w := upload(&mockPlaylistsService{importM3UFn: drainingImport}, body)
+		w := upload(admin, &mockPlaylistsService{importM3UFn: drainingImport}, body)
 
 		Expect(w.Code).To(Equal(http.StatusCreated))
 	})
 
 	It("rejects a body larger than the upload limit", func() {
 		body := strings.NewReader(strings.Repeat("x", int(maxM3UUploadSize())+1))
-		w := upload(&mockPlaylistsService{importM3UFn: drainingImport}, body)
+		w := upload(admin, &mockPlaylistsService{importM3UFn: drainingImport}, body)
 
 		Expect(w.Code).To(Equal(http.StatusRequestEntityTooLarge))
 	})
