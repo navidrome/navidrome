@@ -16,7 +16,6 @@ import (
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/utils/req"
 	"github.com/navidrome/navidrome/utils/str"
@@ -99,9 +98,8 @@ func createPlaylistFromM3U(pls playlists.Playlists) http.HandlerFunc {
 			writePlaylistError(w, err, http.StatusInternalServerError)
 			return
 		}
-		user, _ := request.UserFrom(ctx)
 		w.WriteHeader(http.StatusCreated)
-		_, err = w.Write([]byte(pl.ToM3U8(user.IsAdmin)))
+		_, err = w.Write([]byte(pl.ToM3U8()))
 		if err != nil {
 			log.Error(ctx, "Error sending m3u contents", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -130,8 +128,7 @@ func handleExportPlaylist(pls playlists.Playlists) http.HandlerFunc {
 		w.Header().Set("Content-Type", "audio/x-mpegurl")
 		w.Header().Set("Content-Disposition", str.ContentDispositionAttachment(playlist.Name+".m3u"))
 
-		user, _ := request.UserFrom(ctx)
-		_, err = w.Write([]byte(playlist.ToM3U8(user.IsAdmin)))
+		_, err = w.Write([]byte(playlist.ToM3U8()))
 		if err != nil {
 			log.Error(ctx, "Error sending playlist", "name", playlist.Name)
 			return

@@ -142,7 +142,7 @@ func findPlaylist(ctx context.Context, ds model.DataStore, nameOrID string) *mod
 func runExporter(ctx context.Context) {
 	ds, ctx := getAdminContext(ctx)
 	playlist := findPlaylist(ctx, ds, playlistID)
-	writePlaylist(playlist.ToM3U8(true), os.Stdout, outputFile)
+	writePlaylist(playlist.ToM3U8(), os.Stdout, outputFile)
 }
 
 func writePlaylist(m3u string, out io.Writer, file string) {
@@ -160,7 +160,7 @@ func runExport(ctx context.Context) {
 
 	if playlistID != "" && outputFile == "" {
 		playlist := findPlaylist(ctx, ds, playlistID)
-		writePlaylist(playlist.ToM3U8(true), os.Stdout, outputFile)
+		writePlaylist(playlist.ToM3U8(), os.Stdout, outputFile)
 		return
 	}
 
@@ -177,7 +177,7 @@ func runExport(ctx context.Context) {
 		pls := findPlaylist(ctx, ds, playlistID)
 		filename := str.SanitizeFilename(pls.Name) + ".m3u"
 		path := filepath.Join(outputFile, filename)
-		err := os.WriteFile(path, []byte(pls.ToM3U8(true)), 0600)
+		err := os.WriteFile(path, []byte(pls.ToM3U8()), 0600)
 		if err != nil {
 			log.Fatal("Error writing playlist", "file", path, err)
 		}
@@ -211,7 +211,7 @@ func runExport(ctx context.Context) {
 		}
 
 		path := filepath.Join(outputFile, filename)
-		err = os.WriteFile(path, []byte(plsWithTracks.ToM3U8(true)), 0600)
+		err = os.WriteFile(path, []byte(plsWithTracks.ToM3U8()), 0600)
 		if err != nil {
 			log.Error("Error writing playlist", "file", path, err)
 			continue

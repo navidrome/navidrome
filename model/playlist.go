@@ -102,8 +102,8 @@ func (pls *Playlist) RemoveTracks(idxToRemove []int) {
 }
 
 // ToM3U8 exports the playlist to the Extended M3U8 format
-func (pls *Playlist) ToM3U8(absolutePaths bool) string {
-	return pls.MediaFiles().ToM3U8(pls.Name, absolutePaths)
+func (pls *Playlist) ToM3U8() string {
+	return pls.MediaFiles().ToM3U8(pls.Name, true)
 }
 
 func (pls *Playlist) AddMediaFilesByID(mediaFileIds []string) {
