@@ -25,6 +25,7 @@ var ErrUnavailable = errors.New("artwork unavailable")
 var errStaleSource = errors.New("artwork: source file changed since resolution")
 
 // errDangling is the ErrUnavailable of a found row whose bytes cannot be served until it is re-resolved.
+// Callers then read the art live, as for an item with no row, instead of serving a placeholder.
 var errDangling = fmt.Errorf("%w: re-resolving", ErrUnavailable)
 
 // Image is one servable artwork response.
@@ -132,7 +133,11 @@ func (s *service) serveEntity(ctx context.Context, artID model.ArtworkID, size i
 		// Settled absent: a view does not retry it, only a scan change, a refresh or a reprocess does.
 		return nil, ErrUnavailable
 	default:
-		return s.serveHash(ctx, artID, ia, size, square)
+		img, err := s.serveHash(ctx, artID, ia, size, square)
+		if errors.Is(err, errDangling) {
+			return s.provisional(ctx, artID, size, square)
+		}
+		return img, err
 	}
 }
 
@@ -281,7 +286,6 @@ func (s *service) serveMediaFile(ctx context.Context, artID model.ArtworkID, siz
 		if !errors.Is(err, errDangling) {
 			return img, err
 		}
-		// A renamed or retagged track's row waits on the worker: read the file meanwhile, not a placeholder.
 		liveRead = true
 	case err != nil && !liveRead:
 		return nil, err

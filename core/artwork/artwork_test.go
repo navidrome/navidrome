@@ -174,7 +174,7 @@ var _ = Describe("Artwork", func() {
 
 			_, err := svc.Get(ctx, tests.MustParseArtworkID("al-alni"), 0, false)
 			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("al", "alni")).To(Equal(model.ArtworkPriorityScan))
+			Expect(queuedPriority("al", "alni")).To(Equal(model.ArtworkPriorityBump))
 		})
 
 		It("refuses a non-image file-backed row even when a resized copy is already cached", func() {
@@ -205,10 +205,10 @@ var _ = Describe("Artwork", func() {
 
 			_, err = svc.Get(ctx, tests.MustParseArtworkID("al-alnic"), 100, false)
 			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("al", "alnic")).To(Equal(model.ArtworkPriorityScan))
+			Expect(queuedPriority("al", "alnic")).To(Equal(model.ArtworkPriorityBump))
 		})
 
-		It("treats a full-size mtime mismatch as dangling: unavailable, re-enqueued at Scan, state untouched", func() {
+		It("treats a full-size mtime mismatch as dangling: unavailable, re-enqueued, state untouched", func() {
 			dir := GinkgoT().TempDir()
 			imgPath := filepath.Join(dir, "cover.jpg")
 			Expect(os.WriteFile(imgPath, coverBytes, 0600)).To(Succeed())
@@ -221,7 +221,7 @@ var _ = Describe("Artwork", func() {
 
 			_, err := svc.Get(ctx, tests.MustParseArtworkID("al-al3"), 0, false)
 			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("al", "al3")).To(Equal(model.ArtworkPriorityScan))
+			Expect(queuedPriority("al", "al3")).To(Equal(model.ArtworkPriorityBump))
 			ia, err := artRepo.GetItemArtwork(ctx, model.KindAlbumArtwork, "al3", model.ImageTypePrimary)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ia.Hash).To(Equal("bbbbbbbbbbbbbbbb"))
@@ -240,7 +240,7 @@ var _ = Describe("Artwork", func() {
 
 			_, err := svc.Get(ctx, tests.MustParseArtworkID("al-al3b"), 100, false)
 			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("al", "al3b")).To(Equal(model.ArtworkPriorityScan))
+			Expect(queuedPriority("al", "al3b")).To(Equal(model.ArtworkPriorityBump))
 		})
 
 		// State rows outlive a deleted entity until the next prune.
