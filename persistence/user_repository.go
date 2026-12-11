@@ -210,7 +210,14 @@ func (r *userRepository) Read(ctx context.Context, id string) (*model.User, erro
 	if !usr.IsAdmin && usr.ID != id {
 		return nil, rest.ErrPermissionDenied
 	}
-	return r.Get(ctx, id)
+	u, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for i := range u.Libraries {
+		hideLibraryPath(ctx, &u.Libraries[i].Path)
+	}
+	return u, nil
 }
 
 func (r *userRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.User, error) {

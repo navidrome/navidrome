@@ -199,6 +199,17 @@ var _ = Describe("Song Endpoints", func() {
 				Expect(response.Artist).To(Equal("Test Artist 1"))
 			})
 
+			It("does not send the library's server path", func() {
+				req := createAuthenticatedRequest("GET", "/song/song-1", nil)
+				router.ServeHTTP(w, req)
+
+				Expect(w.Code).To(Equal(http.StatusOK))
+				var response map[string]any
+				Expect(json.Unmarshal(w.Body.Bytes(), &response)).To(Succeed())
+				Expect(response).To(HaveKeyWithValue("libraryId", BeNumerically("==", model.DefaultLibraryID)))
+				Expect(response).ToNot(HaveKey("libraryPath"))
+			})
+
 			It("returns 404 for non-existent song", func() {
 				req := createAuthenticatedRequest("GET", "/song/non-existent", nil)
 				router.ServeHTTP(w, req)
@@ -328,6 +339,22 @@ var _ = Describe("Song Endpoints", func() {
 		router.ServeHTTP(w, req)
 
 		Expect(w.Code).To(Equal(http.StatusOK))
+	})
+
+	It("sends the library path to admins", func() {
+		adminUser := model.User{ID: "admin-1", UserName: "admin", NewPassword: "adminpass", IsAdmin: true}
+		putUsers(ctx, ds, &adminUser)
+		token, err := auth.CreateToken(&adminUser)
+		Expect(err).ToNot(HaveOccurred())
+
+		req := createUnauthenticatedRequest("GET", "/song/song-1", nil)
+		req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
+		router.ServeHTTP(w, req)
+
+		Expect(w.Code).To(Equal(http.StatusOK))
+		var response model.MediaFile
+		Expect(json.Unmarshal(w.Body.Bytes(), &response)).To(Succeed())
+		Expect(response.LibraryPath).ToNot(BeEmpty())
 	})
 
 	It("rejects requests with invalid JWT tokens", func() {
