@@ -129,7 +129,8 @@ func zeroTimeComparison(key, op SQL, val any) (SQL, bool) {
 		return key + " IS NULL", true
 	}
 	if op == ">" {
-		return key + " IS NOT NULL", true
+		// A range test, unlike IS NOT NULL, lets SQLite turn a LEFT JOIN on key's table into an inner join.
+		return key + " >= -9223372036854775808", true
 	}
 	return sqlTrue, op == ">="
 }

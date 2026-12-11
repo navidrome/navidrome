@@ -108,6 +108,29 @@ var _ = Describe("Time columns", func() {
 		Entry("LtOrEq", sqlb.LtOrEq{"at": time.Time{}}, []string{"zero"}),
 	)
 
+	It("lets SQLite run a LEFT JOIN filtered by a set time as an inner join", func() {
+		_, err := db.ExecContext(ctx, `CREATE TABLE plays (owner TEXT, times_id TEXT, at INTEGER, PRIMARY KEY (owner, times_id))`)
+		Expect(err).ToNot(HaveOccurred())
+		query, args, err := sqlb.Select("times.id").From("times").
+			LeftJoin("plays ON plays.times_id = times.id AND plays.owner = 'u'").
+			Where(sqlb.Eq{"times.maybe_at": 1}).
+			Where(sqlb.Gt{"plays.at": time.Time{}}).ToSQL()
+		Expect(err).ToNot(HaveOccurred())
+
+		rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+string(query), args...)
+		Expect(err).ToNot(HaveOccurred())
+		defer rows.Close()
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			Expect(rows.Scan(&id, &parent, &unused, &detail)).To(Succeed())
+			plan = append(plan, detail)
+		}
+		Expect(rows.Err()).To(Succeed())
+		Expect(plan).ToNot(ContainElement(HavePrefix("SCAN times")), "plan: %v", plan)
+	})
+
 	It("reads an aggregate of a time column, as a struct field and as a value", func() {
 		older := time.Date(1990, 5, 6, 7, 8, 9, 0, time.UTC)
 		newer := time.Date(2020, 5, 6, 7, 8, 9, 0, time.UTC)
