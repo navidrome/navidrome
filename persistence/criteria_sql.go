@@ -415,11 +415,18 @@ func startOfPeriod(numDays int64, from time.Time) time.Time {
 // as when timestamps were stored as local text. A year or month is the start of its first day.
 var criteriaTimeLayouts = []string{"2006", "2006-01", time.DateOnly, time.DateTime, "2006-01-02T15:04:05", time.RFC3339, "2006-01-02 15:04:05Z07:00"}
 
-// criteriaTime reads a timestamp field's text value as the instant it names. Text in no known form is an
-// error: compared with the stored number, it would match every row or none.
+// criteriaTime reads a timestamp field's text value, or each one in a list, as the instant it names. Text in no
+// known form is an error: compared with the stored number, it would match every row or none.
 func criteriaTime(value any) (any, error) {
-	s, ok := value.(string)
-	if !ok {
+	var s string
+	switch v := value.(type) {
+	case []any:
+		return criteriaTimes(v)
+	case []string:
+		return criteriaTimes(v)
+	case string:
+		s = v
+	default:
 		return value, nil
 	}
 	for _, layout := range criteriaTimeLayouts {
@@ -428,6 +435,18 @@ func criteriaTime(value any) (any, error) {
 		}
 	}
 	return nil, fmt.Errorf("invalid date %q: use YYYY, YYYY-MM, YYYY-MM-DD, YYYY-MM-DD HH:MM:SS or RFC 3339", s)
+}
+
+func criteriaTimes[T any](values []T) ([]any, error) {
+	out := make([]any, len(values))
+	for i, v := range values {
+		t, err := criteriaTime(v)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = t
+	}
+	return out, nil
 }
 
 // instantValues is values with each timestamp field's value read by criteriaTime.
