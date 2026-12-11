@@ -31,4 +31,14 @@ var _ = Describe("Broker", func() {
 		Entry("same username, no clientUniqueId", "", "janedoe", true),
 		Entry("different username, no clientUniqueId", "", "johndoe", true),
 	)
+
+	DescribeTable("shouldSend an event marked for admins",
+		func(isAdmin bool, expected bool) {
+			c := client{username: "janedoe", isAdmin: isAdmin}
+			var b broker
+			Expect(b.shouldSend(message{senderCtx: broadcastToAll(ToAdmins(ctx))}, c)).To(Equal(expected))
+		},
+		Entry("to an admin", true, true),
+		Entry("not to a regular user", false, false),
+	)
 })
