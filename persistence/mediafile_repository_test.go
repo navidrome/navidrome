@@ -22,6 +22,7 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 )
 
 var _ = Describe("MediaRepository", func() {
@@ -32,6 +33,21 @@ var _ = Describe("MediaRepository", func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
 		mr = newSQLStore(testDB()).MediaFile()
 	})
+
+	DescribeTable("Read and ReadAll send the library path only to admins",
+		func(user model.User, matcher types.GomegaMatcher) {
+			userCtx := request.WithUser(ctx, user)
+			mf, err := mr.Read(userCtx, songDayInALife.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(mf.LibraryPath).To(matcher)
+
+			all, err := mr.ReadAll(userCtx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(HaveEach(HaveField("LibraryPath", matcher)))
+		},
+		Entry("regular user", regularUser, BeEmpty()),
+		Entry("admin", adminUser, Not(BeEmpty())),
+	)
 
 	Describe("GetAlbumIDsByFolder", func() {
 		var lib model.Library

@@ -90,6 +90,7 @@ type Options struct {
 	EnableFavourites                bool
 	EnableStarRating                bool
 	EnableUserEditing               bool
+	EnableReportRealPaths           bool
 	EnableArtworkUpload             bool
 	MaxImageUploadSize              string
 	MaxImageSize                    string
@@ -1121,6 +1122,7 @@ func setViperDefaults() {
 	viper.SetDefault("enablefavourites", true)
 	viper.SetDefault("enablestarrating", true)
 	viper.SetDefault("enableuserediting", true)
+	viper.SetDefault("enablereportrealpaths", true)
 	viper.SetDefault("defaulttheme", "Dark")
 	viper.SetDefault("defaultlanguage", "")
 	viper.SetDefault("defaultuivolume", consts.DefaultUIVolume)

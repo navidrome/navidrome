@@ -18,6 +18,7 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 )
 
 // rawColumn returns a column exactly as stored, bypassing go-sqlite3's decoding of
@@ -38,6 +39,21 @@ var _ = Describe("AlbumRepository", func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe"})
 		albumRepo = newSQLStore(testDB()).Album().(*albumRepository)
 	})
+
+	DescribeTable("Read and ReadAll send the library path only to admins",
+		func(user model.User, matcher types.GomegaMatcher) {
+			userCtx := request.WithUser(ctx, user)
+			al, err := albumRepo.Read(userCtx, albumSgtPeppers.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(al.LibraryPath).To(matcher)
+
+			all, err := albumRepo.ReadAll(userCtx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(HaveEach(HaveField("LibraryPath", matcher)))
+		},
+		Entry("regular user", regularUser, BeEmpty()),
+		Entry("admin", adminUser, Not(BeEmpty())),
+	)
 
 	Describe("natural sorting", func() {
 		var ids []string

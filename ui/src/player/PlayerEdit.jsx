@@ -43,7 +43,7 @@ const PlayerEditToolbar = (props) => (
 const PlayerEdit = (props) => (
   <Edit title={<PlayerTitle />} mutationMode="pessimistic" {...props}>
     <SimpleForm variant={'outlined'} toolbar={<PlayerEditToolbar />}>
-      {playerInputs()}
+      {playerInputs(props.permissions)}
       <ReadOnlyTextField source="client" />
       <ReadOnlyTextField source="userName" />
       <ApiKeyInput source="apiKey" />

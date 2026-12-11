@@ -598,7 +598,7 @@ type TrackLibrary struct {
 	// Name Library name.
 	Name *string `json:"name,omitempty"`
 
-	// Path Absolute path of the library's root on the server. Join it with `file.path` to get the file's location.
+	// Path Absolute path of the library's root on the server, sent only to admins. Join it with `file.path` to get the file's location.
 	Path *string `json:"path,omitempty"`
 }
 

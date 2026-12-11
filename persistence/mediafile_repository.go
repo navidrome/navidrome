@@ -600,11 +600,20 @@ func (r *mediaFileRepository) Count(ctx context.Context, options ...rest.QueryOp
 }
 
 func (r *mediaFileRepository) Read(ctx context.Context, id string) (*model.MediaFile, error) {
-	return r.Get(ctx, id)
+	mf, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	hideLibraryPath(ctx, &mf.LibraryPath)
+	return mf, nil
 }
 
 func (r *mediaFileRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.MediaFile, error) {
-	return r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	mfs, err := r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	for i := range mfs {
+		hideLibraryPath(ctx, &mfs[i].LibraryPath)
+	}
+	return mfs, err
 }
 
 var _ model.MediaFileRepository = (*mediaFileRepository)(nil)

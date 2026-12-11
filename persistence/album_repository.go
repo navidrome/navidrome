@@ -443,11 +443,20 @@ func (r *albumRepository) Count(ctx context.Context, options ...rest.QueryOption
 }
 
 func (r *albumRepository) Read(ctx context.Context, id string) (*model.Album, error) {
-	return r.Get(ctx, id)
+	al, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	hideLibraryPath(ctx, &al.LibraryPath)
+	return al, nil
 }
 
 func (r *albumRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Album, error) {
-	return r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	albums, err := r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	for i := range albums {
+		hideLibraryPath(ctx, &albums[i].LibraryPath)
+	}
+	return albums, err
 }
 
 var _ model.AlbumRepository = (*albumRepository)(nil)

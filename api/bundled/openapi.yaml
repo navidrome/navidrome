@@ -1123,7 +1123,7 @@ components:
           description: Library name.
         path:
           type: string
-          description: Absolute path of the library's root on the server. Join it with `file.path` to get the file's location.
+          description: Absolute path of the library's root on the server, sent only to admins. Join it with `file.path` to get the file's location.
     TrackFile:
       type: object
       description: The file holding the track. Each member is sent only when asked.
