@@ -312,6 +312,11 @@ func missingExpr(values map[string]any, checkAbsence bool) (sqlb.Sqlizer, error)
 }
 
 func likeExpr(values map[string]any, pattern string, negate bool) (sqlb.Sqlizer, error) {
+	for field := range values {
+		if info, ok := criteria.LookupField(field); ok && info.Timestamp {
+			return nil, fmt.Errorf("text matching is not supported for date field: %s", field)
+		}
+	}
 	like := func(v any) string { return fmt.Sprintf(pattern, likeEscaper.Replace(fmt.Sprint(v))) }
 	if _, value, info, ok := singleField(values); ok {
 		if info.IsTag || info.IsRole {
@@ -400,19 +405,38 @@ func startOfPeriod(numDays int64, from time.Time) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, from.Location())
 }
 
-// criteriaTime reads a timestamp field's value: a YYYY-MM-DD date is its local midnight, as when
-// timestamps were stored as local text, and an RFC 3339 value is that instant. Others pass as is.
-func criteriaTime(value any) any {
+// criteriaTimeLayouts are the forms a timestamp field's value can take. A form without a zone is local time,
+// as when timestamps were stored as local text.
+var criteriaTimeLayouts = []string{time.DateOnly, time.DateTime, "2006-01-02T15:04:05", time.RFC3339, "2006-01-02 15:04:05Z07:00"}
+
+// criteriaTime reads a timestamp field's text value as the instant it names. Text in no known form is an
+// error: compared with the stored number, it would match every row or none.
+func criteriaTime(value any) (any, error) {
 	s, ok := value.(string)
 	if !ok {
-		return value
+		return value, nil
 	}
-	for _, layout := range []string{time.DateOnly, time.RFC3339} {
+	for _, layout := range criteriaTimeLayouts {
 		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
-			return t
+			return t, nil
 		}
 	}
-	return value
+	return nil, fmt.Errorf("invalid date %q: use YYYY-MM-DD, YYYY-MM-DD HH:MM:SS or RFC 3339", s)
+}
+
+// instantValues is values with each timestamp field's value read by criteriaTime.
+func instantValues(values map[string]any) (map[string]any, error) {
+	out := maps.Clone(values)
+	for field, value := range values {
+		if info, ok := criteria.LookupField(field); ok && info.Timestamp {
+			t, err := criteriaTime(value)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", field, err)
+			}
+			out[field] = t
+		}
+	}
+	return out, nil
 }
 
 func (c smartPlaylistCriteria) inList(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
@@ -737,9 +761,6 @@ func sqlFields(values map[string]any) (map[sqlb.SQL]any, error) {
 		if !ok || sqlField == "" {
 			return nil, fmt.Errorf("invalid field in criteria: %s", field)
 		}
-		if info.Timestamp {
-			value = criteriaTime(value)
-		}
 		fields[sqlField] = value
 	}
 	return fields, nil
@@ -798,6 +819,10 @@ func (f smartPlaylistField) coalesced() sqlb.SQL {
 }
 
 func comparisonExpr(values map[string]any, cmp comparator) (sqlb.Sqlizer, error) {
+	values, err := instantValues(values)
+	if err != nil {
+		return nil, err
+	}
 	if _, value, info, ok := singleField(values); ok {
 		if info.IsTag || info.IsRole {
 			return jsonExpr(info, cmp.build(map[sqlb.SQL]any{"value": value}), false), nil
