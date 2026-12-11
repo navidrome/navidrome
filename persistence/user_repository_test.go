@@ -774,6 +774,51 @@ var _ = Describe("UserRepository", func() {
 				Expect(libIDs(libraries)).To(ConsistOf(allLibIDs))
 			})
 		})
+
+		Context("library order", func() {
+			var sortedNames []string
+
+			// knownNames drops libraries other specs may have left behind.
+			knownNames := func(libs model.Libraries) []string {
+				var names []string
+				for _, l := range libs {
+					if slices.Contains(sortedNames, l.Name) {
+						names = append(names, l.Name)
+					}
+				}
+				return names
+			}
+
+			BeforeEach(func() {
+				beta := model.Library{Name: "beta", Path: "/field/test/beta"}
+				alpha := model.Library{Name: "Alpha", Path: "/field/test/alpha"}
+				Expect(libRepo.Put(ctx, &beta)).To(Succeed())
+				Expect(libRepo.Put(ctx, &alpha)).To(Succeed())
+				DeferCleanup(func() {
+					ids := []int{beta.ID, alpha.ID}
+					_, _ = repo.(*userRepository).executeSQL(ctx, sqlb.Delete("user_library").Where(sqlb.Eq{"library_id": ids}))
+					_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": ids})
+				})
+				Expect(repo.SetUserLibraries(ctx, testUser.ID, []int{beta.ID, alpha.ID, library1.ID})).To(Succeed())
+				sortedNames = []string{"Alpha", "beta", "Field Test Library 1", "Field Test Library 2", "Music Library"}
+			})
+
+			It("lists a regular user's libraries by name, ignoring case", func() {
+				user, err := repo.Get(ctx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(knownNames(user.Libraries)).To(Equal([]string{"Alpha", "beta", "Field Test Library 1"}))
+
+				libraries, err := repo.GetUserLibraries(ctx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(knownNames(libraries)).To(Equal([]string{"Alpha", "beta", "Field Test Library 1"}))
+			})
+
+			It("lists an admin's libraries by name, ignoring case", func() {
+				user, err := repo.FindByUsername(ctx, adminUser.UserName)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(knownNames(user.Libraries)).To(Equal(sortedNames))
+			})
+		})
 	})
 
 	Describe("validateScrobbleFilter", func() {
