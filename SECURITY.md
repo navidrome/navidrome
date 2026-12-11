@@ -74,7 +74,7 @@ The header is only honored from peers listed in `ExtAuth.TrustedSources`. Anyone
 
 Claims: an API response, error message, event or export shows a path on the server, such as the music folder, a file's location, or the data folder.
 
-Navidrome hides real server paths from regular users where it can, as hardening, not as a security boundary. A path alone gives no access to files, accounts or data. Paths inside a library, such as `Artist/Album/01 - Song.flac`, are visible to every user who can see the song, the same as in folder browsing. If a full server path still reaches a regular user and gives nothing more, open a regular issue. If it helps another attack, such as reading files outside the library, report that attack.
+Navidrome hides real server paths from regular users where it can, as hardening, not as a security boundary. A path alone gives no access to files, accounts or data. Paths inside a library, such as `Artist/Album/01 - Song.flac`, are visible to every user who can see the song. If a path helps another attack, such as reading files outside the library, report that attack.
 
 ### Dependency scanner findings
 
