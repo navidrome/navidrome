@@ -412,8 +412,8 @@ func startOfPeriod(numDays int64, from time.Time) time.Time {
 }
 
 // criteriaTimeLayouts are the forms a timestamp field's value can take. A form without a zone is local time,
-// as when timestamps were stored as local text.
-var criteriaTimeLayouts = []string{time.DateOnly, time.DateTime, "2006-01-02T15:04:05", time.RFC3339, "2006-01-02 15:04:05Z07:00"}
+// as when timestamps were stored as local text. A year or month is the start of its first day.
+var criteriaTimeLayouts = []string{"2006", "2006-01", time.DateOnly, time.DateTime, "2006-01-02T15:04:05", time.RFC3339, "2006-01-02 15:04:05Z07:00"}
 
 // criteriaTime reads a timestamp field's text value as the instant it names. Text in no known form is an
 // error: compared with the stored number, it would match every row or none.
@@ -427,7 +427,7 @@ func criteriaTime(value any) (any, error) {
 			return t, nil
 		}
 	}
-	return nil, fmt.Errorf("invalid date %q: use YYYY-MM-DD, YYYY-MM-DD HH:MM:SS or RFC 3339", s)
+	return nil, fmt.Errorf("invalid date %q: use YYYY, YYYY-MM, YYYY-MM-DD, YYYY-MM-DD HH:MM:SS or RFC 3339", s)
 }
 
 // instantValues is values with each timestamp field's value read by criteriaTime.
