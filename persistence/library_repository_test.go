@@ -39,6 +39,7 @@ var _ = Describe("LibraryRepository", func() {
 		}
 
 		BeforeEach(func() {
+			// Other test files can leave libraries behind, and these specs check the full list.
 			_, err := sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, conn)
 			Expect(err).ToNot(HaveOccurred())
 			for i, name := range []string{"beta", "Zeta", "Alpha", "000-gamma"} {

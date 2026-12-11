@@ -776,17 +776,8 @@ var _ = Describe("UserRepository", func() {
 		})
 
 		Context("library order", func() {
-			var sortedNames []string
-
-			// knownNames drops libraries other specs may have left behind.
-			knownNames := func(libs model.Libraries) []string {
-				var names []string
-				for _, l := range libs {
-					if slices.Contains(sortedNames, l.Name) {
-						names = append(names, l.Name)
-					}
-				}
-				return names
+			names := func(libs model.Libraries) []string {
+				return slice.Map(libs, func(l model.Library) string { return l.Name })
 			}
 
 			BeforeEach(func() {
@@ -800,23 +791,26 @@ var _ = Describe("UserRepository", func() {
 					_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": ids})
 				})
 				Expect(repo.SetUserLibraries(ctx, testUser.ID, []int{beta.ID, alpha.ID, library1.ID})).To(Succeed())
-				sortedNames = []string{"Alpha", "beta", "Field Test Library 1", "Field Test Library 2", "Music Library"}
 			})
 
 			It("lists a regular user's libraries by name, ignoring case", func() {
 				user, err := repo.Get(ctx, testUser.ID)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(knownNames(user.Libraries)).To(Equal([]string{"Alpha", "beta", "Field Test Library 1"}))
+				want := []string{"Alpha", "beta", "Field Test Library 1"}
+				Expect(names(user.Libraries)).To(Equal(want))
 
 				libraries, err := repo.GetUserLibraries(ctx, testUser.ID)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(knownNames(libraries)).To(Equal([]string{"Alpha", "beta", "Field Test Library 1"}))
+				Expect(names(libraries)).To(Equal(want))
 			})
 
 			It("lists an admin's libraries by name, ignoring case", func() {
 				user, err := repo.FindByUsername(ctx, adminUser.UserName)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(knownNames(user.Libraries)).To(Equal(sortedNames))
+				want := []string{"Alpha", "beta", "Field Test Library 1", "Field Test Library 2", "Music Library"}
+				// Drop libraries other specs may have left behind.
+				got := slices.DeleteFunc(names(user.Libraries), func(n string) bool { return !slices.Contains(want, n) })
+				Expect(got).To(Equal(want))
 			})
 		})
 	})
