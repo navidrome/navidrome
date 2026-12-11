@@ -47,8 +47,10 @@ const zeroText = "'0001-01-01 00:00:00+00:00'"
 // textToMillis is the instant the driver decoded from a text timestamp, in truncated Unix milliseconds: zoneless
 // text is UTC, and text it decoded as the zero time (sentinels, unparseable values) is NULL, an empty time.
 func textToMillis(col string) string {
-	sec := "unixepoch(" + col + ")" // truncates the fraction
 	frac := "substr(" + col + ", 21)"
+	// The fraction is cut before unixepoch, because older SQLite versions round .9995 up to the next second.
+	zone := "CASE WHEN substr(" + col + ", 20, 1) = '.' THEN ltrim(" + frac + ", '0123456789') ELSE substr(" + col + ", 20) END"
+	sec := "unixepoch(substr(" + col + ", 1, 19) || " + zone + ")"
 	digits := "substr(" + frac + ", 1, length(" + frac + ") - length(ltrim(" + frac + ", '0123456789')))"
 	ms := "CASE WHEN substr(" + col + ", 20, 1) = '.' THEN CAST(substr(" + digits + " || '000', 1, 3) AS INTEGER) ELSE 0 END"
 	return "CASE WHEN " + col + " GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' AND " + sec + " > -62135596800" +
