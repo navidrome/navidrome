@@ -389,7 +389,13 @@ func periodExpr(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
 	if err != nil {
 		return nil, err
 	}
-	firstDate := startOfPeriod(days, time.Now())
+	start := startOfPeriod(days, time.Now())
+	var firstDate any = start
+	for name := range values {
+		if info, ok := criteria.LookupField(name); !ok || !info.Timestamp {
+			firstDate = start.Format(time.DateOnly)
+		}
+	}
 	if negate {
 		return sqlb.Or{
 			sqlb.Lt{field: firstDate},

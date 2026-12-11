@@ -129,6 +129,10 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Entry("in the last days given as text", criteria.InTheLast{"lastplayed": "30"}, "annotation.play_date >= ?", BeAssignableToTypeOf(time.Time{})),
 		Entry("not in the last days", criteria.NotInTheLast{"lastplayed": 30},
 			"(annotation.play_date < ? OR annotation.play_date IS NULL)", BeAssignableToTypeOf(time.Time{})),
+		Entry("in the last days on a text date field", criteria.InTheLast{"releasedate": 30},
+			"media_file.release_date >= ?", MatchRegexp(`^\d{4}-\d{2}-\d{2}$`)),
+		Entry("not in the last days on a text date field", criteria.NotInTheLast{"originaldate": 30},
+			"(media_file.original_date < ? OR media_file.original_date IS NULL)", MatchRegexp(`^\d{4}-\d{2}-\d{2}$`)),
 	)
 
 	Describe("startOfPeriod", func() {
