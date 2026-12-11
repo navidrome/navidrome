@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 )
 
 const (
@@ -109,10 +110,29 @@ func comparison(m map[SQL]any, op SQL) (SQL, []any, error) {
 		if isList(val) {
 			return "", nil, fmt.Errorf("cannot use array or slice with %s", op)
 		}
+		if cond, ok := zeroTimeComparison(key, op, val); ok {
+			parts = append(parts, cond)
+			continue
+		}
 		parts = append(parts, key+" "+op+" ?")
 		args = append(args, val)
 	}
 	return Join(parts, " AND "), args, nil
+}
+
+// zeroTimeComparison answers a comparison with the zero time, stored as NULL, as if empty values held it.
+func zeroTimeComparison(key, op SQL, val any) (SQL, bool) {
+	if t, ok := asTime(val); !ok || !t.IsZero() {
+		return "", false
+	}
+	if op == "<=" {
+		return key + " IS NULL", true
+	}
+	if op == ">" {
+		// A range test, unlike IS NOT NULL, lets SQLite turn a LEFT JOIN on key's table into an inner join.
+		return key + " >= -9223372036854775808", true
+	}
+	return sqlTrue, op == ">="
 }
 
 func conjunction(conds []Sqlizer, sep string, empty SQL) (SQL, []any, error) {
@@ -137,7 +157,8 @@ func conjunction(conds []Sqlizer, sep string, empty SQL) (SQL, []any, error) {
 	return SQL("(" + strings.Join(parts, sep) + ")"), args, nil
 }
 
-// resolveValue unwraps driver.Valuer values and pointers, so a nil pointer matches NULL.
+// resolveValue unwraps driver.Valuer values and pointers, so a nil pointer matches NULL, as does the zero
+// time, which is stored as NULL.
 func resolveValue(val any) (any, error) {
 	val, err := valuerValue(val)
 	if err != nil {
@@ -147,7 +168,10 @@ func resolveValue(val any) (any, error) {
 		if r.IsNil() {
 			return nil, nil
 		}
-		return r.Elem().Interface(), nil
+		val = r.Elem().Interface()
+	}
+	if t, ok := val.(time.Time); ok && t.IsZero() {
+		return nil, nil
 	}
 	return val, nil
 }

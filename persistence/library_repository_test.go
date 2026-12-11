@@ -266,6 +266,12 @@ var _ = Describe("LibraryRepository", func() {
 			Entry("sets FullScanInProgress to false for quick scan", false, false),
 		)
 
+		It("makes ScanInProgress report the scan", func() {
+			Expect(repo.ScanBegin(ctx, lib.ID, false)).To(Succeed())
+
+			Expect(repo.ScanInProgress(ctx)).To(BeTrue())
+		})
+
 		Context("ScanEnd", func() {
 			BeforeEach(func() {
 				err := repo.ScanBegin(ctx, lib.ID, true)

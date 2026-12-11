@@ -39,7 +39,7 @@ func (r *artworkQueueRepository) Get(ctx context.Context, kind model.Kind, id, i
 // row's spent retry budget) and clears trace (so explain does not show a prior failure at attempts 0).
 func (r *artworkQueueRepository) Enqueue(ctx context.Context, items ...model.ArtworkQueueItem) error {
 	return r.enqueue(ctx, `ON CONFLICT (item_kind, item_id, image_type) DO UPDATE SET
-		priority = MAX(priority, excluded.priority), retry_at = excluded.retry_at,
+		priority = MAX(priority, excluded.priority), retry_at = `+restartedRetryAt+`,
 		attempts = 0, enqueued_at = excluded.enqueued_at, trace = '[]'`, items)
 }
 
@@ -49,7 +49,8 @@ func (r *artworkQueueRepository) RestartIfQueued(ctx context.Context, kind model
 	now := time.Now()
 	for chunk := range slices.Chunk(ids, artworkBatchSize) {
 		upd := Update(r.tableName).
-			Set("retry_at", now).Set("attempts", 0).Set("enqueued_at", now).Set("trace", "[]").
+			Set("retry_at", Expr(restartedRetryAt)).
+			Set("attempts", 0).Set("enqueued_at", now).Set("trace", "[]").
 			Where(Eq{"item_kind": kind.Prefix(), "item_id": chunk})
 		if _, err := r.executeSQL(ctx, upd); err != nil {
 			return err
@@ -57,6 +58,13 @@ func (r *artworkQueueRepository) RestartIfQueued(ctx context.Context, kind model
 	}
 	return nil
 }
+
+// dbNowMillis is SQLite's clock in Unix milliseconds, read when the statement runs, not when Go built it.
+const dbNowMillis SQL = "(CAST(strftime('%s', 'now') AS INTEGER) * 1000 + CAST(substr(strftime('%f', 'now'), 4) AS INTEGER))"
+
+// restartedRetryAt is the time the reset runs, or 1 ms after it when retry_at is not yet in the past. A worker
+// only holds a retry_at it dequeued before then, so the token changes even after a wait for the write lock.
+const restartedRetryAt SQL = "CASE WHEN retry_at >= " + dbNowMillis + " THEN " + dbNowMillis + " + 1 ELSE " + dbNowMillis + " END"
 
 func (r *artworkQueueRepository) EnqueuePreservingBackoff(ctx context.Context, items ...model.ArtworkQueueItem) error {
 	return r.enqueue(ctx, `ON CONFLICT (item_kind, item_id, image_type) DO UPDATE SET

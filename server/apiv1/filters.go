@@ -279,8 +279,7 @@ func parseFilterScalar(t FieldType, raw string) (any, error) {
 	case FieldTypeDateTime:
 		for _, layout := range []string{time.DateOnly, time.RFC3339} {
 			if d, err := time.Parse(layout, raw); err == nil {
-				// The database compares timestamps as text, and stores them in the server's zone.
-				return d.In(time.Local), nil
+				return d, nil
 			}
 		}
 		return nil, fmt.Errorf("%q is not a date or an RFC 3339 timestamp", raw)

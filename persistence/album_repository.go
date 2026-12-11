@@ -311,19 +311,15 @@ func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]in
 }
 
 func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID string, columns ...string) error {
-	// Cast values to text so go-sqlite3 does not decode datetime columns as time.Time
-	// and reformat them as RFC3339 when written back.
 	cols := make([]SQL, len(columns))
-	sel := make([]SQL, len(columns))
 	for i, c := range columns {
 		col, err := Ident(c)
 		if err != nil {
 			return err
 		}
 		cols[i] = col
-		sel[i] = "cast(" + col + " as text) as " + col
 	}
-	from, err := r.queryOneMap(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}))
+	from, err := r.queryOneMap(ctx, Select(cols...).From(r.tableName).Where(Eq{"id": fromID}))
 	if err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}
@@ -331,7 +327,7 @@ func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID strin
 	for _, col := range cols {
 		v := from[string(col)]
 		// A zero recently-added timestamp would propagate forward on every metadata-driven album ID change.
-		if (col == "created_at" || col == "birth_time") && (!v.Valid || v.String == "" || strings.HasPrefix(v.String, "0001-") || strings.HasPrefix(v.String, "0000-")) {
+		if (col == "created_at" || col == "birth_time") && !v.Valid {
 			continue
 		}
 		to[col] = v
@@ -381,7 +377,7 @@ func (r *albumRepository) GetTouchedAlbums(ctx context.Context, libID int) (mode
 	query := r.selectAlbum(ctx).
 		Where(And{
 			Eq{"library.id": libID},
-			Expr("album.imported_at > library.last_scan_at"),
+			Expr("album.imported_at > " + lastScanOrNever("library.last_scan_at")),
 		})
 	return r.queryCursor[dbAlbum](ctx, query)
 }

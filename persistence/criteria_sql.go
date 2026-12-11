@@ -312,6 +312,11 @@ func missingExpr(values map[string]any, checkAbsence bool) (sqlb.Sqlizer, error)
 }
 
 func likeExpr(values map[string]any, pattern string, negate bool) (sqlb.Sqlizer, error) {
+	for field := range values {
+		if info, ok := criteria.LookupField(field); ok && info.Timestamp {
+			return nil, fmt.Errorf("text matching is not supported for date field: %s", field)
+		}
+	}
 	like := func(v any) string { return fmt.Sprintf(pattern, likeEscaper.Replace(fmt.Sprint(v))) }
 	if _, value, info, ok := singleField(values); ok {
 		if info.IsTag || info.IsRole {
@@ -384,18 +389,79 @@ func periodExpr(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
 	if err != nil {
 		return nil, err
 	}
-	firstDate := startOfPeriod(days, time.Now())
+	start := startOfPeriod(days, time.Now())
+	var firstDate any = start
+	for name := range values {
+		if info, ok := criteria.LookupField(name); !ok || !info.Timestamp {
+			firstDate = start.Format(time.DateOnly)
+		}
+	}
 	if negate {
 		return sqlb.Or{
 			sqlb.Lt{field: firstDate},
 			sqlb.Eq{field: nil},
 		}, nil
 	}
-	return sqlb.Gt{field: firstDate}, nil
+	return sqlb.GtOrEq{field: firstDate}, nil
 }
 
-func startOfPeriod(numDays int64, from time.Time) string {
-	return from.Add(time.Duration(-24*numDays) * time.Hour).Format("2006-01-02")
+// startOfPeriod is the local midnight numDays calendar days before from, so a period counts whole days.
+func startOfPeriod(numDays int64, from time.Time) time.Time {
+	y, m, d := from.AddDate(0, 0, -int(numDays)).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, from.Location())
+}
+
+// criteriaTimeLayouts are the forms a timestamp field's value can take. A form without a zone is local time,
+// as when timestamps were stored as local text. A year or month is the start of its first day.
+var criteriaTimeLayouts = []string{"2006", "2006-01", time.DateOnly, time.DateTime, "2006-01-02T15:04:05", time.RFC3339, "2006-01-02 15:04:05Z07:00"}
+
+// criteriaTime reads a timestamp field's text value, or each one in a list, as the instant it names. Text in no
+// known form is an error: compared with the stored number, it would match every row or none.
+func criteriaTime(value any) (any, error) {
+	var s string
+	switch v := value.(type) {
+	case []any:
+		return criteriaTimes(v)
+	case []string:
+		return criteriaTimes(v)
+	case string:
+		s = v
+	default:
+		return value, nil
+	}
+	for _, layout := range criteriaTimeLayouts {
+		if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+			return t, nil
+		}
+	}
+	return nil, fmt.Errorf("invalid date %q: use YYYY, YYYY-MM, YYYY-MM-DD, YYYY-MM-DD HH:MM:SS or RFC 3339", s)
+}
+
+func criteriaTimes[T any](values []T) ([]any, error) {
+	out := make([]any, len(values))
+	for i, v := range values {
+		t, err := criteriaTime(v)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = t
+	}
+	return out, nil
+}
+
+// instantValues is values with each timestamp field's value read by criteriaTime.
+func instantValues(values map[string]any) (map[string]any, error) {
+	out := maps.Clone(values)
+	for field, value := range values {
+		if info, ok := criteria.LookupField(field); ok && info.Timestamp {
+			t, err := criteriaTime(value)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", field, err)
+			}
+			out[field] = t
+		}
+	}
+	return out, nil
 }
 
 func (c smartPlaylistCriteria) inList(values map[string]any, negate bool) (sqlb.Sqlizer, error) {
@@ -778,6 +844,10 @@ func (f smartPlaylistField) coalesced() sqlb.SQL {
 }
 
 func comparisonExpr(values map[string]any, cmp comparator) (sqlb.Sqlizer, error) {
+	values, err := instantValues(values)
+	if err != nil {
+		return nil, err
+	}
 	if _, value, info, ok := singleField(values); ok {
 		if info.IsTag || info.IsRole {
 			return jsonExpr(info, cmp.build(map[sqlb.SQL]any{"value": value}), false), nil

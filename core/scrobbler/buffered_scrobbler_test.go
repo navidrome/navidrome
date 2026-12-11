@@ -36,7 +36,7 @@ var _ = Describe("BufferedScrobbler", func() {
 
 	It("delivers buffered scrobbles with the user restored in the context", func() {
 		track := model.MediaFile{ID: "123", Title: "Test Track"}
-		now := time.Now()
+		now := time.Now().Truncate(time.Millisecond) // as stored
 		scrobble := Scrobble{MediaFile: track, TimeStamp: now}
 		Expect(buffer.Length(ctx)).To(Equal(int64(0)))
 		Expect(scr.ScrobbleCalled.Load()).To(BeFalse())

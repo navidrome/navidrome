@@ -448,7 +448,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	} else {
 		// Only refresh artists with updated timestamps
 		sq := Select("DISTINCT id").From("artist").
-			Where(Expr("updated_at > (SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)"))
+			Where(Expr("updated_at > " + lastScanOrNever("(SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)")))
 		if allTouchedArtistIDs, err = sq.Column[string](ctx, r.db); err != nil {
 			return 0, fmt.Errorf("fetching touched artist IDs: %w", err)
 		}

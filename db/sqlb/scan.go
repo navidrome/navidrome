@@ -23,7 +23,7 @@ func scanInto[T any](rows *sql.Rows, row *T, fields []*fieldInfo) error {
 		if fi == nil {
 			refs[i] = new(sql.NullString)
 		} else {
-			refs[i] = fi.field(elem).Addr().Interface()
+			refs[i] = scanTarget(fi.field(elem).Addr().Interface())
 		}
 	}
 	if err := rows.Scan(refs...); err != nil {

@@ -1340,6 +1340,26 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(orphanIDs).ToNot(ContainElement(emptyArtist.ID))
 		})
 
+		It("refreshes every artist while a library was never scanned", func() {
+			lib := model.Library{Name: "Never Scanned Artists", Path: "/music/never-scanned-artists"}
+			Expect(newSQLStore(repo.db).Library().Put(ctx, &lib)).To(Succeed())
+			emptyArtist := model.Artist{ID: "refresh-never-scanned", Name: "Never Scanned Artist"}
+			Expect(repo.Put(ctx, &emptyArtist)).To(Succeed())
+			_, err := repo.executeSQL(ctx, sqlb.Insert("library_artist").
+				SetMap(map[sqlb.SQL]any{"library_id": 1, "artist_id": emptyArtist.ID, "stats": "{}"}))
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() {
+				_, _ = repo.executeSQL(ctx, sqlb.Delete("library_artist").Where(sqlb.Eq{"artist_id": emptyArtist.ID}))
+				_ = repo.delete(ctx, sqlb.Eq{"id": emptyArtist.ID})
+				_, _ = repo.executeSQL(ctx, sqlb.Delete("library").Where(sqlb.Eq{"id": lib.ID}))
+			})
+
+			_, err = repo.RefreshStats(ctx, false)
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(missing(emptyArtist.ID)).To(BeTrue())
+		})
+
 		It("heals a pre-existing orphan (no library_artist row) on a full refresh", func() {
 			// A legacy orphan left by an older version: non-missing, with no library_artist row at
 			// all. The cleanup deletes nothing for it, so a full refresh (allArtists) must still
