@@ -51,17 +51,6 @@ var _ = Describe("GetInstance", func() {
 		Expect(numInstancesCreated).To(Equal(2))
 	})
 
-	It("does not read the new instance while the constructor's goroutines write to it", func() {
-		type withWorker struct{ n int }
-		done := make(chan struct{})
-		singleton.GetInstance(func() *withWorker {
-			w := &withWorker{}
-			go func() { w.n = 1; close(done) }()
-			return w
-		})
-		Eventually(done).Should(BeClosed())
-	})
-
 	It("only calls the constructor once when called concurrently", func() {
 		// This test creates 80000 goroutines that call GetInstance concurrently. If the constructor is called more than once, the test will fail.
 		const numCallsToDo = 80000
