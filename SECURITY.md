@@ -70,6 +70,12 @@ Claims: a forged `Remote-User` (or the configured `ExtAuth.UserHeader`) header l
 
 The header is only honored from peers listed in `ExtAuth.TrustedSources`. Anyone who can send requests through a trusted proxy controls every login anyway. Setting `ExtAuth.TrustedSources` to a range like `0.0.0.0/0` turns the check off. See [Externalized authentication](https://www.navidrome.org/docs/usage/admin/security/#externalized-authentication).
 
+### Server file paths
+
+Claims: an API response, error message, event or export shows a path on the server, such as the music folder, a file's location, or the data folder.
+
+Navidrome hides real server paths from regular users where it can, as hardening, not as a security boundary. A path alone gives no access to files, accounts or data. Paths inside a library, such as `Artist/Album/01 - Song.flac`, are visible to every user who can see the song, the same as in folder browsing. If a full server path still reaches a regular user and gives nothing more, open a regular issue. If it helps another attack, such as reading files outside the library, report that attack.
+
 ### Dependency scanner findings
 
 Claims: a scanner (Trivy, Grype, Dependabot, Dynatrace, and so on) lists a CVE in a Go module or in the Docker base image.
