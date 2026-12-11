@@ -283,11 +283,7 @@ func (s *service) serveMediaFile(ctx context.Context, artID model.ArtworkID, siz
 		}
 		// A renamed or retagged track's row waits on the worker: read the file meanwhile, not a placeholder.
 		liveRead = true
-	case err == nil:
-		// absent row: fall through
-	case liveRead:
-		// no row: fall through
-	default:
+	case err != nil && !liveRead:
 		return nil, err
 	}
 
@@ -295,7 +291,7 @@ func (s *service) serveMediaFile(ctx context.Context, artID model.ArtworkID, siz
 	if err != nil {
 		return nil, err
 	}
-	if liveRead && conf.Server().EnableMediaFileCoverArt && mf.HasCoverArt {
+	if liveRead && mf.HasCoverArt {
 		return s.provisionalEmbedded(ctx, artID, *mf, size, square)
 	}
 	// Mirror MediaFile.CoverArtID: a track defers to its disc art, which falls back to the album.

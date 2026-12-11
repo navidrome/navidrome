@@ -305,13 +305,8 @@ func (p *phaseMissingTracks) moveMatched(target, missing model.MediaFile) error 
 			return fmt.Errorf("delete discarded track: %w", err)
 		}
 
-		// The track's artwork state still reads from the old path, so it returns to unresolved.
-		if err := tx.Artwork().DeleteForItems(ctx, model.KindMediaFileArtwork, []string{missing.ID}); err != nil {
-			log.Warn(ctx, "Scanner: could not invalidate moved track artwork", "id", missing.ID, err)
-		}
-		if err := tx.ArtworkQueue().RestartIfQueued(ctx, model.KindMediaFileArtwork, missing.ID); err != nil {
-			log.Warn(ctx, "Scanner: could not restart queued moved track artwork", "id", missing.ID, err)
-		}
+		// The track's artwork state still reads from the old path.
+		invalidateTrackArtwork(ctx, tx, missing.ID)
 
 		if reassignAlbum {
 			// Reassign direct album annotations (starred, rating)

@@ -351,10 +351,7 @@ var _ = Describe("Artwork", func() {
 			persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{
 				ID: "mfmv", AlbumID: "almv", HasCoverArt: true, Path: fixtureAlbumDir + "/test.mp3",
 			})
-			hash, err := hashImage(bytes.NewReader(coverBytes))
-			Expect(err).ToNot(HaveOccurred())
-			Expect(store.Write(hash, "image/jpeg", bytes.NewReader(coverBytes))).To(Succeed())
-			Expect(artRepo.PutImage(ctx, &model.Artwork{Hash: hash, Mime: "image/jpeg"})).To(Succeed())
+			hash := seedFoundStore("mf", "mfmv", coverBytes)
 			Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
 				ItemKind: "mf", ItemID: "mfmv", Hash: hash, Source: "embedded",
 				SourcePath: filepath.Join(GinkgoT().TempDir(), "renamed-away.mp3"), RefMtime: 1,
