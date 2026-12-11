@@ -13,6 +13,7 @@ type MockScanner struct {
 	scanAllCalls     []ScanAllCall
 	scanFoldersCalls []ScanFoldersCall
 	scanningStatus   bool
+	lastError        string
 }
 
 type ScanAllCall struct {
@@ -65,7 +66,8 @@ func (m *MockScanner) Status(_ context.Context) (*model.ScannerStatus, error) {
 	defer m.mu.Unlock()
 
 	return &model.ScannerStatus{
-		Scanning: m.scanningStatus,
+		Scanning:  m.scanningStatus,
+		LastError: m.lastError,
 	}, nil
 }
 
@@ -104,6 +106,12 @@ func (m *MockScanner) Reset() {
 	defer m.mu.Unlock()
 	m.scanAllCalls = make([]ScanAllCall, 0)
 	m.scanFoldersCalls = make([]ScanFoldersCall, 0)
+}
+
+func (m *MockScanner) SetLastError(lastError string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lastError = lastError
 }
 
 func (m *MockScanner) SetScanning(scanning bool) {

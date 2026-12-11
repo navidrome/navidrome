@@ -215,7 +215,7 @@ func (r *userRepository) Read(ctx context.Context, id string) (*model.User, erro
 		return nil, err
 	}
 	for i := range u.Libraries {
-		hideLibraryPath(ctx, &u.Libraries[i].Path)
+		hideServerPath(ctx, &u.Libraries[i].Path)
 	}
 	return u, nil
 }

@@ -357,6 +357,42 @@ var _ = Describe("PlaylistRepository", func() {
 		})
 	})
 
+	Describe("the playlist file path", func() {
+		var synced model.Playlist
+
+		BeforeEach(func() {
+			synced = model.Playlist{Name: "Synced", OwnerID: adminUser.ID, Public: true, Path: "/music/mix.m3u", Sync: true}
+			synced.AddMediaFilesByID([]string{songRadioactivity.ID})
+			Expect(repo.Put(ctx, &synced)).To(Succeed())
+			DeferCleanup(func() { _ = repo.Delete(ctx, synced.ID) })
+		})
+
+		DescribeTable("is sent only to admins",
+			func(user model.User, expected string) {
+				userCtx := request.WithUser(ctx, user)
+				pls, err := repo.Read(userCtx, synced.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(pls.Path).To(Equal(expected))
+
+				all, err := repo.ReadAll(userCtx)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(all).To(ContainElement(And(HaveField("ID", synced.ID), HaveField("Path", expected))))
+
+				forTrack, err := repo.GetPlaylists(userCtx, songRadioactivity.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(forTrack).To(ContainElement(And(HaveField("ID", synced.ID), HaveField("Path", expected))))
+			},
+			Entry("regular user", regularUser, ""),
+			Entry("admin", adminUser, "/music/mix.m3u"),
+		)
+
+		It("is not a filter", func() {
+			all, err := repo.ReadAll(request.WithUser(ctx, regularUser), rest.QueryOptions{Filters: map[string]any{"path": "/nomatch/"}})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(ContainElement(HaveField("ID", synced.ID)))
+		})
+	})
+
 	Describe("GetPlaylists", func() {
 		It("returns playlists for a track", func() {
 			pls, err := repo.GetPlaylists(ctx, songRadioactivity.ID)

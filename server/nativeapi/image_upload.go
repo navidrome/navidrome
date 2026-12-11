@@ -66,7 +66,7 @@ func handleImageUpload(saveFn func(ctx context.Context, reader io.Reader, ext st
 		if seeker, ok := file.(io.Seeker); ok {
 			if _, err := seeker.Seek(0, io.SeekStart); err != nil {
 				log.Error(ctx, "Error seeking file", err)
-				http.Error(w, err.Error(), http.StatusInternalServerError)
+				http.Error(w, "error reading image", http.StatusInternalServerError)
 				return
 			}
 		}
@@ -89,7 +89,7 @@ func handleImageUpload(saveFn func(ctx context.Context, reader io.Reader, ext st
 				return
 			}
 			log.Error(ctx, "Error saving image", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "error saving image", http.StatusInternalServerError)
 			return
 		}
 		_, _ = fmt.Fprintf(w, `{"status":"ok"}`)
@@ -112,7 +112,7 @@ func handleImageDelete(deleteFn func(ctx context.Context) error) http.HandlerFun
 				return
 			}
 			log.Error(ctx, "Error removing image", err)
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+			http.Error(w, "error removing image", http.StatusInternalServerError)
 			return
 		}
 		_, _ = fmt.Fprintf(w, `{"status":"ok"}`)

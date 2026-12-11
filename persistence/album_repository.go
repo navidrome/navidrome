@@ -447,14 +447,14 @@ func (r *albumRepository) Read(ctx context.Context, id string) (*model.Album, er
 	if err != nil {
 		return nil, err
 	}
-	hideLibraryPath(ctx, &al.LibraryPath)
+	hideServerPath(ctx, &al.LibraryPath)
 	return al, nil
 }
 
 func (r *albumRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Album, error) {
 	albums, err := r.GetAll(ctx, r.parseRestOptions(ctx, options...))
 	for i := range albums {
-		hideLibraryPath(ctx, &albums[i].LibraryPath)
+		hideServerPath(ctx, &albums[i].LibraryPath)
 	}
 	return albums, err
 }

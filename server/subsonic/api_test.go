@@ -155,7 +155,7 @@ var _ = Describe("sendResponse", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(wrapper.Subsonic.Status).To(Equal(responses.StatusFailed))
 			Expect(wrapper.Subsonic.Version).To(Equal(payload.Version))
-			Expect(wrapper.Subsonic.Error.Message).To(ContainSubstring("json: unsupported value: +Inf"))
+			Expect(wrapper.Subsonic.Error.Message).To(Equal("Internal Server Error"))
 		})
 	})
 
@@ -196,7 +196,7 @@ var _ = Describe("sendResponse", func() {
 var _ = Describe("mapToSubsonicError", func() {
 	DescribeTable("maps repository errors to the correct Subsonic error code",
 		func(err error, expectedCode int32) {
-			subErr := mapToSubsonicError(err)
+			subErr := mapToSubsonicError(GinkgoT().Context(), err)
 			Expect(subErr.code).To(Equal(expectedCode))
 		},
 		Entry("rest.ErrPermissionDenied -> not authorized (50)",
@@ -212,4 +212,9 @@ var _ = Describe("mapToSubsonicError", func() {
 		Entry("unknown error -> generic (0)",
 			errors.New("boom"), responses.ErrorGeneric),
 	)
+
+	It("does not send the text of an unknown error", func() {
+		subErr := mapToSubsonicError(GinkgoT().Context(), errors.New("open /mnt/music/song.flac: no such file or directory"))
+		Expect(subErr.Error()).ToNot(ContainSubstring("/mnt/music"))
+	})
 })

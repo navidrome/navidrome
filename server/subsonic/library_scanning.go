@@ -20,6 +20,9 @@ func (api *Router) GetScanStatus(r *http.Request) (*responses.Subsonic, error) {
 		log.Error(ctx, "Error retrieving Scanner status", err)
 		return nil, newError(responses.ErrorGeneric, "Internal Error")
 	}
+	if !getUser(ctx).IsAdmin {
+		status.LastError = "" // It can hold server paths
+	}
 	response := newResponse()
 	response.ScanStatus = &responses.ScanStatus{
 		Scanning:    status.Scanning,
