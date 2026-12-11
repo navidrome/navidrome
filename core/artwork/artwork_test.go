@@ -266,6 +266,21 @@ var _ = Describe("Artwork", func() {
 	})
 
 	Describe("provisional read-through", func() {
+		It("reads an album's art live while its found row points at a file that is gone", func() {
+			fid := putFolder(ctx, ds, fixtureAlbumDir, "cover.jpg")
+			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "almv", Name: "Album", FolderIDs: []string{fid}})
+			hash := seedFoundStore("al", "almv", coverBytes)
+			Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
+				ItemKind: "al", ItemID: "almv", Hash: hash, Source: "embedded",
+				SourcePath: filepath.Join(GinkgoT().TempDir(), "renamed-away.mp3"), RefMtime: 1,
+			})).To(Succeed())
+
+			img, err := svc.Get(ctx, tests.MustParseArtworkID("al-almv"), 0, false)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(readAll(img)).To(Equal(coverBytes))
+			Expect(queued(ctx, ds, "al", "almv")).ToNot(BeNil(), "the stale row is still re-resolved")
+		})
+
 		It("serves local folder art, enqueues a Bump, and writes no state row", func() {
 			fid := putFolder(ctx, ds, fixtureAlbumDir, "cover.jpg")
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al5", Name: "Album", FolderIDs: []string{fid}})
