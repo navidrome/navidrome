@@ -193,6 +193,18 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Expect(trackItem(w)).To(HaveKeyWithValue("missing", false))
 	})
 
+	It("hides the library's server path from a regular user", func() {
+		userGrant := defaultLibraryUserGrant(ctx, api)
+
+		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=library", userGrant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		Expect(trackItem(w)).To(HaveKeyWithValue("library", map[string]any{"id": "1", "name": "Music Library"}))
+
+		w = api.call(http.MethodGet, "/api/v1/tracks?include=library.path", userGrant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		Expect(bodyMap(w)["items"]).To(HaveEach(HaveKeyWithValue("library", BeEmpty())))
+	})
+
 	It("answers 404 for a track in a library the user cannot access", func() {
 		userGrant := defaultLibraryUserGrant(ctx, api)
 

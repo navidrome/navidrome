@@ -18,7 +18,6 @@ type Album struct {
 
 	ID            string `db:"id" json:"id"`
 	LibraryID     int    `db:"library_id" json:"libraryId"`
-	LibraryPath   string `db:",readonly" json:"libraryPath" hash:"ignore"`
 	LibraryName   string `db:",readonly" json:"libraryName" hash:"ignore"`
 	Name          string `db:"name" json:"name"`
 	EmbedArtPath  string `db:"embed_art_path" json:"-"`

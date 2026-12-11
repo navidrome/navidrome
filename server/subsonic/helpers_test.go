@@ -267,6 +267,22 @@ var _ = Describe("helpers", func() {
 				Expect(child.Artist).To(Equal("Test Artist"))
 			})
 		})
+
+		DescribeTable("reports the real path only when allowed",
+			func(enabled, isAdmin, reportRealPath bool, expected string) {
+				conf.Update(func(c *conf.Options) { c.EnableReportRealPaths = enabled })
+				mf.LibraryPath = "/music"
+				mf.Path = "artist/album/song.mp3"
+				ctx = request.WithUser(ctx, model.User{ID: "u1", IsAdmin: isAdmin})
+				ctx = request.WithPlayer(ctx, model.Player{Client: "client", ReportRealPath: reportRealPath})
+
+				Expect(childFromMediaFile(ctx, mf).Path).To(Equal(expected))
+			},
+			Entry("regular user, enabled, player opted in", true, false, true, "/music/artist/album/song.mp3"),
+			Entry("regular user, disabled, player opted in", false, false, true, "/Test Album/05 - Test Song.mp3"),
+			Entry("admin, disabled, player opted in", false, true, true, "/music/artist/album/song.mp3"),
+			Entry("admin, enabled, player not opted in", true, true, false, "/Test Album/05 - Test Song.mp3"),
+		)
 	})
 
 	Describe("artwork coverArt emission", func() {

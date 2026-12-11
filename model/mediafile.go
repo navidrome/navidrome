@@ -37,7 +37,7 @@ type MediaFile struct {
 	ID          string `db:"id" json:"id" hash:"ignore"`
 	PID         string `db:"pid" json:"-" hash:"ignore"`
 	LibraryID   int    `db:"library_id" json:"libraryId" hash:"ignore"`
-	LibraryPath string `db:",readonly" json:"libraryPath" hash:"ignore"`
+	LibraryPath string `db:",readonly" json:"-" hash:"ignore"`
 	LibraryName string `db:",readonly" json:"libraryName" hash:"ignore"`
 	FolderID    string `db:"folder_id" json:"folderId" hash:"ignore"`
 	Path        string `db:"path" json:"path" hash:"ignore"`

@@ -10,13 +10,14 @@ import (
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/random"
 	"github.com/navidrome/navidrome/utils/slice"
 )
 
 func (rt *Router) GetTrack(ctx context.Context, req GetTrackRequestObject) (GetTrackResponseObject, error) {
-	inc, err := rt.tracks.parseIncludes(gg.V(req.Params.Include))
+	inc, err := rt.trackIncludes(ctx, req.Params.Include)
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +33,7 @@ func (rt *Router) GetTrack(ctx context.Context, req GetTrackRequestObject) (GetT
 }
 
 func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (ListTracksResponseObject, error) {
-	inc, err := rt.tracks.parseIncludes(gg.V(req.Params.Include))
+	inc, err := rt.trackIncludes(ctx, req.Params.Include)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +70,23 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	}
 	items := slice.Map(mfs, func(mf model.MediaFile) Track { return toTrack(mf, inc, mbids) })
 	return ListTracks200JSONResponse{Items: items, Total: int(total), Offset: c.Offset, Limit: c.Limit, Seed: nullable(c.Seed)}, nil
+}
+
+// trackIncludes parses the include param, leaving library.path out for non-admins.
+func (rt *Router) trackIncludes(ctx context.Context, raw *[]string) (includeSet, error) {
+	inc, err := rt.tracks.parseIncludes(gg.V(raw))
+	if err != nil {
+		return nil, err
+	}
+	if user, _ := request.UserFrom(ctx); !user.IsAdmin && inc.has("library") {
+		members := inc["library"]
+		if members == nil {
+			members = maps.Clone(rt.tracks.extras["library"])
+		}
+		delete(members, "path")
+		inc["library"] = members
+	}
+	return inc, nil
 }
 
 // mbzArtistIDs reads the MusicBrainz ids of every participant in mfs with one query, since the track rows don't store them.

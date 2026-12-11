@@ -219,7 +219,7 @@ func (r *albumRepository) UpdateExternalInfo(ctx context.Context, al *model.Albu
 }
 
 func (r *albumRepository) selectAlbum(ctx context.Context, options ...model.QueryOptions) SelectBuilder {
-	sql := r.newSelect(ctx, options...).Columns("album.*", "library.path as library_path", "library.name as library_name").
+	sql := r.newSelect(ctx, options...).Columns("album.*", "library.name as library_name").
 		LeftJoin("library on album.library_id = library.id")
 	sql = r.withAnnotation(ctx, sql, "album.id")
 	return r.applyLibraryFilter(ctx, sql)

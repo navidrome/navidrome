@@ -716,6 +716,27 @@ var _ = Describe("UserRepository", func() {
 			Expect(user.Libraries[0].ID).To(Equal(1))
 		})
 
+		Describe("Read", func() {
+			It("hides the library server paths from a regular user", func() {
+				userCtx := request.WithUser(ctx, testUser)
+				user, err := repo.(*userRepository).Read(userCtx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(user.Libraries).To(HaveLen(2))
+				for _, lib := range user.Libraries {
+					Expect(lib.Name).ToNot(BeEmpty())
+					Expect(lib.Path).To(BeEmpty())
+				}
+			})
+
+			It("keeps the library server paths for an admin", func() {
+				adminCtx := request.WithUser(ctx, model.User{ID: "some-admin", IsAdmin: true})
+				user, err := repo.(*userRepository).Read(adminCtx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				lib := user.Libraries[slices.IndexFunc(user.Libraries, func(l model.Library) bool { return l.ID == library1.ID })]
+				Expect(lib.Path).To(Equal("/field/test/path1"))
+			})
+		})
+
 		Context("admin without user_library rows", func() {
 			var admin model.User
 			var allLibIDs []int

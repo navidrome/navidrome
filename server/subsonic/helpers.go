@@ -223,7 +223,7 @@ func childFromMediaFile(ctx context.Context, mf model.MediaFile) responses.Child
 	child.CoverArt = coverArtOrEmpty(mf.CoverArtID(), mf.ImageAbsent)
 	child.ContentType = mf.ContentType()
 
-	if ok && player.ReportRealPath {
+	if ok && player.ReportRealPath && canSeeRealPaths(ctx) {
 		child.Path = mf.AbsolutePath()
 	} else {
 		child.Path = fakePath(mf)
@@ -318,6 +318,10 @@ func artistRefs(participants model.ParticipantList) []responses.ArtistID3Ref {
 			Name: p.Name,
 		}
 	})
+}
+
+func canSeeRealPaths(ctx context.Context) bool {
+	return conf.Server().EnableReportRealPaths || getUser(ctx).IsAdmin
 }
 
 func fakePath(mf model.MediaFile) string {
