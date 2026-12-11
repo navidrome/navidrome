@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/tests"
@@ -40,7 +41,7 @@ var _ = Describe("Prune", func() {
 	// PutImage refreshes created_at, so fixtures are aged directly.
 	ageArtwork := func(h string, t time.Time) {
 		GinkgoHelper()
-		_, err := db.Db().ExecContext(ctx, "UPDATE artwork SET created_at = ? WHERE hash = ?", t, h)
+		_, err := sqlb.Expr("UPDATE artwork SET created_at = ? WHERE hash = ?", t, h).Exec(ctx, db.Db())
 		Expect(err).ToNot(HaveOccurred())
 	}
 

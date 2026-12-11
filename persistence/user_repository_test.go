@@ -107,7 +107,7 @@ var _ = Describe("UserRepository", func() {
 		It("reads back a user row inserted without scrobble_filter", func() {
 			// Guards the column's NOT NULL DEFAULT '': rows predating the migration must stay scannable
 			_, err := sqlb.Expr("insert into user (id, user_name, name, email, password, created_at, updated_at) "+
-				"values ('u-rawsql', 'u-rawsql', 'Raw', '', '', datetime('now'), datetime('now'))").Exec(ctx, testDB())
+				"values ('u-rawsql', 'u-rawsql', 'Raw', '', '', ?, ?)", time.Now(), time.Now()).Exec(ctx, testDB())
 			Expect(err).ToNot(HaveOccurred())
 
 			saved, err := repo.Get(ctx, "u-rawsql")

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -211,7 +212,7 @@ var _ = Describe("Maintenance", func() {
 			It("skips the album without updating it", func() {
 				persistencetest.PutAlbums(ctx, ds, model.Album{ID: "album1", Name: "Empty Album", SongCount: 1})
 				lastUpdate := time.Now().Add(-time.Hour).Truncate(time.Second)
-				_, err := db.Db().ExecContext(ctx, "UPDATE album SET updated_at = ? WHERE id = ?", lastUpdate, "album1")
+				_, err := sqlb.Expr("UPDATE album SET updated_at = ? WHERE id = ?", lastUpdate, "album1").Exec(ctx, db.Db())
 				Expect(err).ToNot(HaveOccurred())
 
 				Expect(service.(*maintenanceService).refreshAlbums(ctx, []string{"album1"})).To(Succeed())
