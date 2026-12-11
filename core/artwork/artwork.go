@@ -24,6 +24,9 @@ var ErrUnavailable = errors.New("artwork unavailable")
 // errStaleSource means the backing file's mtime no longer matches RefMtime, so the stored hash may be stale.
 var errStaleSource = errors.New("artwork: source file changed since resolution")
 
+// errDangling is the ErrUnavailable of a found row whose bytes cannot be served until it is re-resolved.
+var errDangling = fmt.Errorf("%w: re-resolving", ErrUnavailable)
+
 // Image is one servable artwork response.
 type Image struct {
 	io.ReadCloser
@@ -271,23 +274,28 @@ func (s *service) serveMediaFile(ctx context.Context, artID model.ArtworkID, siz
 		return s.Get(ctx, mf.DiscCoverArtID(), size, square)
 	}
 	ia, err := s.ds.Artwork().GetItemArtwork(ctx, model.KindMediaFileArtwork, artID.ID, model.ImageTypePrimary)
+	liveRead := errors.Is(err, model.ErrNotFound)
 	switch {
 	case err == nil && ia.Hash != "":
-		return s.serveHash(ctx, artID, ia, size, square)
+		img, err := s.serveHash(ctx, artID, ia, size, square)
+		if !errors.Is(err, errDangling) {
+			return img, err
+		}
+		// A renamed or retagged track's row waits on the worker: read the file meanwhile, not a placeholder.
+		liveRead = true
 	case err == nil:
 		// absent row: fall through
-	case errors.Is(err, model.ErrNotFound):
+	case liveRead:
 		// no row: fall through
 	default:
 		return nil, err
 	}
-	noRow := errors.Is(err, model.ErrNotFound)
 
 	mf, err := s.ds.MediaFile().Get(ctx, artID.ID)
 	if err != nil {
 		return nil, err
 	}
-	if noRow && conf.Server().EnableMediaFileCoverArt && mf.HasCoverArt {
+	if liveRead && conf.Server().EnableMediaFileCoverArt && mf.HasCoverArt {
 		return s.provisionalEmbedded(ctx, artID, *mf, size, square)
 	}
 	// Mirror MediaFile.CoverArtID: a track defers to its disc art, which falls back to the album.
@@ -338,7 +346,7 @@ func (s *service) serveDisc(ctx context.Context, artID model.ArtworkID, size int
 func (s *service) dangling(ctx context.Context, artID model.ArtworkID) (*Image, error) {
 	log.Debug(ctx, "Artwork: State row points at bytes we cannot serve, re-resolving", "artID", artID)
 	s.enqueue(ctx, artID, model.ArtworkPriorityScan)
-	return nil, ErrUnavailable
+	return nil, errDangling
 }
 
 func (s *service) enqueue(ctx context.Context, artID model.ArtworkID, priority int) {
