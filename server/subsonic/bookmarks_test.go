@@ -46,7 +46,7 @@ var _ = Describe("Bookmarks", func() {
 			_, err := router.CreateBookmark(r)
 
 			Expect(err).To(HaveOccurred())
-			Expect(mapToSubsonicError(err).code).To(Equal(responses.ErrorDataNotFound))
+			Expect(mapToSubsonicError(GinkgoT().Context(), err).code).To(Equal(responses.ErrorDataNotFound))
 			Expect(bookmarkedIDs()).To(BeEmpty())
 		})
 

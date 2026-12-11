@@ -385,8 +385,9 @@ func (s *controller) trackProgress(ctx context.Context, progress <-chan *Progres
 	return warnings, errors.Join(errs...)
 }
 
+// sendMessage sends status only to admins: its error can hold server paths.
 func (s *controller) sendMessage(ctx context.Context, status *events.ScanStatus) {
-	s.broker.SendBroadcastMessage(ctx, status)
+	s.broker.SendBroadcastMessage(events.ToAdmins(ctx), status)
 }
 
 // GetInstance returns the scanner singleton: Status reads the progress counters of the controller
