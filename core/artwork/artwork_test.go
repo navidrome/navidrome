@@ -346,6 +346,29 @@ var _ = Describe("Artwork", func() {
 			Expect(err).To(MatchError(model.ErrNotFound))
 		})
 
+		It("reads embedded art live while a found row points at a file that is gone", func() {
+			conf.Update(func(c *conf.Options) { c.EnableMediaFileCoverArt = true })
+			persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{
+				ID: "mfmv", AlbumID: "almv", HasCoverArt: true, Path: fixtureAlbumDir + "/test.mp3",
+			})
+			hash, err := hashImage(bytes.NewReader(coverBytes))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(store.Write(hash, "image/jpeg", bytes.NewReader(coverBytes))).To(Succeed())
+			Expect(artRepo.PutImage(ctx, &model.Artwork{Hash: hash, Mime: "image/jpeg"})).To(Succeed())
+			Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
+				ItemKind: "mf", ItemID: "mfmv", Hash: hash, Source: "embedded",
+				SourcePath: filepath.Join(GinkgoT().TempDir(), "renamed-away.mp3"), RefMtime: 1,
+			})).To(Succeed())
+
+			img, err := svc.Get(ctx, tests.MustParseArtworkID("mf-mfmv"), 100, false)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(img.Placeholder).To(BeFalse())
+			cfg, _, err := image.DecodeConfig(bytes.NewReader(readAll(img)))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(cfg.Width).To(Equal(100))
+			Expect(queued(ctx, ds, "mf", "mfmv")).ToNot(BeNil(), "the stale row is still re-resolved")
+		})
+
 		It("delegates a multi-disc track to its disc art, not straight to the album", func() {
 			fid := putFolder(ctx, ds, fixtureAlbumDir, "cover.jpg")
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "aldd", Name: "Album", FolderIDs: []string{fid}, Discs: model.Discs{1: "One", 2: "Two"}})
