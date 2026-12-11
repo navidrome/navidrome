@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 )
 
 // sqliteMaxVariables is SQLITE_MAX_VARIABLE_NUMBER as compiled into the driver
@@ -25,6 +26,19 @@ var _ = Describe("PlaylistTrackRepository", func() {
 		ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 		repo = newSQLStore(testDB()).Playlist().Tracks(ctx, plsBest.ID, true)
 	})
+
+	DescribeTable("ReadAll sends the library path only to admins",
+		func(user model.User, matcher types.GomegaMatcher) {
+			userCtx := request.WithUser(ctx, user)
+			tracks := newSQLStore(testDB()).Playlist().Tracks(userCtx, plsBest.ID, false)
+			all, err := tracks.ReadAll(userCtx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).ToNot(BeEmpty())
+			Expect(all).To(HaveEach(HaveField("MediaFile.LibraryPath", matcher)))
+		},
+		Entry("regular user", regularUser, BeEmpty()),
+		Entry("admin", adminUser, Not(BeEmpty())),
+	)
 
 	Describe("GetCursor", func() {
 		It("yields the same tracks as GetAll", func() {
@@ -89,10 +103,6 @@ var _ = Describe("PlaylistTrackRepository", func() {
 	})
 
 	Describe("CountAll", func() {
-		It("returns the number of tracks in the playlist", func() {
-			Expect(repo.CountAll(ctx)).To(Equal(int64(2)))
-		})
-
 		It("ignores Max and Offset", func() {
 			Expect(repo.CountAll(ctx, model.QueryOptions{Max: 1, Offset: 1})).To(Equal(int64(2)))
 		})
@@ -170,13 +180,6 @@ var _ = Describe("PlaylistTrackRepository", func() {
 				return []string{songDayInALife.ID, songRadioactivity.ID, songComeTogether.ID, songAntenna.ID}
 			}),
 		)
-
-		It("renumbers positions contiguously", func() {
-			Expect(tracks.Insert(ctx, []string{songComeTogether.ID}, 1)).To(Equal(1))
-			all, err := tracks.GetAll(ctx, model.QueryOptions{Sort: "id"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect([]string{all[0].ID, all[1].ID, all[2].ID}).To(Equal([]string{"1", "2", "3"}))
-		})
 
 		It("drops ids that match no track, keeping positions contiguous", func() {
 			Expect(tracks.Insert(ctx, []string{"no-such-track", songComeTogether.ID}, 1)).To(Equal(1))

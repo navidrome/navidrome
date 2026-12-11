@@ -140,8 +140,8 @@ func (ffs *FakeFS) UpdateTags(filePath string, newTags map[string]any, when ...t
 	ffs.Touch(filePath, when...)
 }
 
-// createDirTimestamps loops through all entries and create/updates directories entries in the map with the
-// latest ModTime from any children of that directory.
+// createDirTimestamps adds the missing directory entries. A directory with no ModTime gets the one of any of
+// its children, not always the latest.
 func (ffs *FakeFS) createDirTimestamps() bool {
 	var changed bool
 	for filePath, file := range ffs.MapFS {

@@ -22,7 +22,7 @@ import (
 func init() {
 	conf.AddHook(func() {
 		// gen2brain/webp picks native vs WASM in its own init(), with no way to switch at
-		// runtime: 32-bit builds need the "nodynamic" tag (see Dockerfile) to force WASM.
+		// runtime: 32-bit builds need the "nodynamic" tag (see release/build-tags.sh) to force WASM.
 		if err := webp.Dynamic(); err != nil {
 			log.Debug("Artwork: Using WASM WebP encoder/decoder", "reason", err)
 		} else {
@@ -55,7 +55,7 @@ func resizeImageData(ctx context.Context, ffm ffmpeg.FFmpeg, data []byte, size i
 			log.Warn(ctx, "Artwork: Could not convert animated GIF, falling back to static", err)
 		}
 	} else if isAnimatedWebP(data) || isAnimatedPNG(data) {
-		// Animated WebP/APNG: return original as-is (ffmpeg can't re-encode these)
+		// The static resize would keep only the first frame.
 		return bytes.NewReader(data), 0, nil
 	}
 

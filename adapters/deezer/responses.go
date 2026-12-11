@@ -49,6 +49,12 @@ type Track struct {
 	Contributors []Artist `json:"contributors"`
 }
 
+type SearchAlbumResults struct {
+	Data  []Album `json:"data"`
+	Total int     `json:"total"`
+	Next  string  `json:"next"`
+}
+
 type Album struct {
 	ID          int    `json:"id"`
 	Title       string `json:"title"`
@@ -57,6 +63,7 @@ type Album struct {
 	CoverMedium string `json:"cover_medium"`
 	CoverBig    string `json:"cover_big"`
 	CoverXl     string `json:"cover_xl"`
+	Artist      Artist `json:"artist"`
 	Tracklist   string `json:"tracklist"`
 	Type        string `json:"type"`
 }

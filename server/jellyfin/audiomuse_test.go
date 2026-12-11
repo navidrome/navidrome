@@ -174,8 +174,7 @@ var _ = Describe("AudioMuse similar_tracks", func() {
 		Expect(fake.gotID).To(Equal(""))
 	})
 
-	// A malformed item_id degrades the same way as a missing one (200, empty array) rather than
-	// 404ing: every other failure on this endpoint already degrades gracefully.
+	// A malformed item_id gets 200 and an empty array, like a missing one or a provider error.
 	It("returns an empty array without calling the engine when item_id is malformed", func() {
 		w := call("item_id=not-a-valid-id", model.User{IsAdmin: true})
 		Expect(w.Code).To(Equal(200))

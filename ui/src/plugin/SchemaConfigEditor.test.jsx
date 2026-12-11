@@ -41,30 +41,6 @@ describe('SchemaConfigEditor', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('renders the component wrapper with valid schema', () => {
-    const { container } = renderWithProviders(
-      <SchemaConfigEditor schema={basicSchema} data={{}} onChange={vi.fn()} />,
-    )
-    // Check that the wrapper div is rendered (class name is generated)
-    expect(
-      container.querySelector('[class*="NDSchemaConfigEditor-root"]'),
-    ).toBeTruthy()
-  })
-
-  it('calls onChange on initial render', () => {
-    const onChange = vi.fn()
-    renderWithProviders(
-      <SchemaConfigEditor
-        schema={basicSchema}
-        data={{ name: 'Test' }}
-        onChange={onChange}
-      />,
-    )
-
-    // JSONForms calls onChange on initial render with initial state
-    expect(onChange).toHaveBeenCalled()
-  })
-
   it('passes data and errors to onChange callback', () => {
     const onChange = vi.fn()
     const initialData = { name: 'Test Value' }

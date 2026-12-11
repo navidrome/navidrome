@@ -10,13 +10,13 @@ import (
 	xdraw "golang.org/x/image/draw"
 )
 
-// maxInputSize is the algorithm's hard limit: larger inputs are rejected by every implementation.
+// maxInputSize is the algorithm's hard limit, so Encode downscales larger inputs.
 const maxInputSize = 100
 
 // term is one DCT coefficient's frequency pair, in the reference's triangular scan order.
 type term struct{ cx, cy int }
 
-// Encode returns the ThumbHash of img: 24 bytes when opaque, 25 with alpha. Output matches
+// Encode returns the ThumbHash of img: at most 24 bytes when opaque, 25 with alpha. Output matches
 // evanw/thumbhash except where a coefficient lands on a quantization tie, where a nibble may differ by 1.
 func Encode(img image.Image) ([]byte, error) {
 	rgba := toNRGBA(downscale(img))
@@ -230,8 +230,8 @@ func pack(w, h int, hasAlpha bool, lx, ly int,
 	return hash
 }
 
-// toNRGBA returns NRGBA, not RGBA: ThumbHash requires non-premultiplied RGB and the pipeline hands us a
-// premultiplied *image.RGBA, which draw.Draw un-premultiplies on the way in.
+// toNRGBA returns NRGBA, not RGBA: ThumbHash requires non-premultiplied RGB, and draw.Draw
+// un-premultiplies an *image.RGBA on the way in.
 func toNRGBA(img image.Image) *image.NRGBA {
 	// Conservative: a sub-image re-slices Pix so the loops would read it correctly too, but the
 	// copy costs nothing on the origin-anchored images the pipeline actually produces.

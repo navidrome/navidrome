@@ -224,8 +224,8 @@ pub fn cancel(task_id: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// ClearQueue removes all pending tasks from the named queue.
-/// Running tasks are not affected. Returns the number of tasks removed.
+/// ClearQueue cancels all pending tasks in the named queue.
+/// Running tasks are not affected. Returns the number of tasks cancelled.
 ///
 /// # Arguments
 /// * `queue_name` - String parameter.

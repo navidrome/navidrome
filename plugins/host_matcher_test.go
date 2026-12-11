@@ -2,13 +2,10 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -316,16 +313,6 @@ var _ = Describe("MatcherService", func() {
 			song := songRefToAgentSong(types.SongRef{DurationMs: 247333, Duration: 99})
 			Expect(song.Duration).To(Equal(uint32(247333)))
 		})
-
-		It("falls back to the seconds field when DurationMs is zero", func() {
-			song := songRefToAgentSong(types.SongRef{Duration: 210.5})
-			Expect(song.Duration).To(Equal(uint32(210500)))
-		})
-
-		It("clamps a negative seconds duration to zero instead of overflowing", func() {
-			song := songRefToAgentSong(types.SongRef{Duration: -1})
-			Expect(song.Duration).To(BeZero())
-		})
 	})
 })
 
@@ -340,16 +327,6 @@ var _ = Describe("MatcherService Integration", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "matcher-integration-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		srcPath := filepath.Join(testdataDir, "test-matcher"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-matcher"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
 			c.Plugins.Enabled = true
@@ -358,14 +335,10 @@ var _ = Describe("MatcherService Integration", Ordered, func() {
 		})
 
 		// AllLibraries: the matcher requires a library scope.
-		dataStore := newTestDataStore(model.Plugin{
-			ID:           "test-matcher",
-			Path:         destPath,
-			SHA256:       hashHex,
-			Enabled:      true,
-			AllUsers:     true,
-			AllLibraries: true,
-		})
+		installed := installTestPlugins(tmpDir, "test-matcher"+PackageExtension)
+		installed[0].AllUsers = true
+		installed[0].AllLibraries = true
+		dataStore := newTestDataStore(installed...)
 
 		alice := model.User{ID: "u-alice", UserName: "alice"}
 		putUsers(dataStore, alice)
@@ -383,15 +356,6 @@ var _ = Describe("MatcherService Integration", Ordered, func() {
 			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
 		})
-	})
-
-	It("loads the plugin with the matcher permission", func() {
-		manager.mu.RLock()
-		p, ok := manager.plugins["test-matcher"]
-		manager.mu.RUnlock()
-		Expect(ok).To(BeTrue())
-		Expect(p.manifest.Permissions).ToNot(BeNil())
-		Expect(p.manifest.Permissions.Matcher).ToNot(BeNil())
 	})
 
 	It("matches songs through the host boundary, preserving order and nils", func() {

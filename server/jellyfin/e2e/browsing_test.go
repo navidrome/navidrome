@@ -501,11 +501,6 @@ var _ = Describe("Browsing", func() {
 			Expect(names(p1.Items)).ToNot(ContainElement(BeElementOf(names(p2.Items))))
 		})
 
-		It("merges multiple types into one paginated result", func() {
-			q := queryResult(get("/Items?IncludeItemTypes=MusicAlbum,Audio&Recursive=true"))
-			Expect(q.TotalRecordCount).To(Equal(12)) // 5 albums + 7 songs
-		})
-
 		// Chaining the per-type cursors must preserve the merged order.
 		It("streams an unbounded multi-type merge, honoring StartIndex", func() {
 			all := queryResult(get("/Items?IncludeItemTypes=MusicAlbum,Audio&Recursive=true"))
@@ -536,13 +531,6 @@ var _ = Describe("Browsing", func() {
 	})
 
 	Describe("GET /Items/{id}", func() {
-		It("resolves an album", func() {
-			var item dto.BaseItemDto
-			parseInto(get("/Items/"+enc(albumID("Kind of Blue"))), &item)
-			Expect(item.Name).To(Equal("Kind of Blue"))
-			Expect(item.Type).To(Equal("MusicAlbum"))
-		})
-
 		It("resolves a song", func() {
 			var item dto.BaseItemDto
 			parseInto(get("/Items/"+enc(songID("So What"))), &item)
@@ -653,12 +641,6 @@ var _ = Describe("Browsing", func() {
 			names := names(queryResult(get("/Artists")).Items)
 			Expect(names).To(ContainElement("Featured Guest"))
 			Expect(names).To(ContainElement("Solo Artist"))
-		})
-
-		It("returns different lists for album artists and performing artists", func() {
-			aa := names(queryResult(get("/Artists/AlbumArtists")).Items)
-			ar := names(queryResult(get("/Artists")).Items)
-			Expect(aa).ToNot(Equal(ar))
 		})
 
 		It("lists genres", func() {

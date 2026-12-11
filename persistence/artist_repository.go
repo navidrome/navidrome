@@ -177,8 +177,7 @@ func artistLibraryIdFilter(_ SQL, value any) Sqlizer {
 // applyLibraryFilterToArtistQuery applies library filtering to artist queries through the library_artist junction table
 func (r *artistRepository) applyLibraryFilterToArtistQuery(ctx context.Context, query SelectBuilder) SelectBuilder {
 	user := loggedUser(ctx)
-	// Join with library_artist first to ensure only artists with content in libraries are included
-	// Exclude artists with empty stats (no actual content in the library)
+	// Join with library_artist first to ensure only artists linked to a library are included
 	query = query.Join("library_artist on library_artist.artist_id = artist.id")
 	//query = query.Join("library_artist on library_artist.artist_id = artist.id AND library_artist.stats != '{}'")
 
@@ -278,7 +277,15 @@ func (r *artistRepository) hydrateArtwork(ctx context.Context, artists model.Art
 }
 
 func (r *artistRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.ArtistCursor, error) {
-	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
+	getAll := r.GetAll
+	if len(options) > 0 && options[0].Filters != nil {
+		// Filters on library_artist also scope the stats aggregated over its rows, so chunks keep them.
+		filters := options[0].Filters
+		getAll = func(ctx context.Context, opts ...model.QueryOptions) (model.Artists, error) {
+			return r.GetAll(ctx, opts[0].Where(filters))
+		}
+	}
+	return r.cursorByIDs(ctx, options, r.getAllIDs, getAll)
 }
 
 func (r *artistRepository) getIndexKey(a model.Artist) string {
@@ -426,9 +433,8 @@ on conflict (user_id, item_id, item_type) do update
 	return r.executeSQL(ctx, query)
 }
 
-// RefreshStats updates the stats field for artists whose associated media files were updated after the oldest recorded library scan time.
-// When allArtists is true, it refreshes stats for all artists. It processes artists in batches to handle potentially large updates.
-// This method now calculates per-library statistics and stores them in the library_artist junction table.
+// RefreshStats recalculates the per-library stats in library_artist, in batches, for the artists updated
+// after the oldest library scan time, or for every artist when allArtists is true.
 func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (int64, error) {
 	var allTouchedArtistIDs []string
 	var err error

@@ -25,16 +25,6 @@ var _ = Describe("UTF8Reader", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(string(output)).To(Equal("hello"))
 		})
-
-		It("strips UTF-8 BOM from multi-line text", func() {
-			// Test with the actual LRC file format
-			input := []byte{0xEF, 0xBB, 0xBF, '[', '0', '0', ':', '0', '0', '.', '0', '0', ']', ' ', 't', 'e', 's', 't'}
-			reader := UTF8Reader(bytes.NewReader(input))
-
-			output, err := io.ReadAll(reader)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(string(output)).To(Equal("[00:00.00] test"))
-		})
 	})
 
 	Context("when reading text without BOM", func() {

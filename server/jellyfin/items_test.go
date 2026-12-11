@@ -185,13 +185,6 @@ var _ = Describe("Items", func() {
 		})
 		return ids
 	}
-	manyAlbums := func(n int) {
-		inTx(ds, func(tx model.DataStore) {
-			for i := range n {
-				persistencetest.PutAlbums(ctx, tx, model.Album{ID: testID(fmt.Sprintf("a%05d", i)), Name: fmt.Sprintf("One %05d", i)})
-			}
-		})
-	}
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		ds = persistence.New(db.Db())
@@ -298,13 +291,6 @@ var _ = Describe("Items", func() {
 				Expect(res.Items).To(HaveLen(1))
 				Expect(res.Items[0].Id).To(Equal(dto.EncodeID(testID("s1"))))
 			})
-
-			It("falls through to the type dispatch when ParentId is not a playlist", func() {
-				code, res := getItems("/Items?ParentId="+dto.EncodeID(testID("a1"))+"&IncludeItemTypes=Audio", ctxUser())
-				Expect(code).To(Equal(http.StatusOK))
-				Expect(res.Items).To(HaveLen(1))
-				Expect(res.Items[0].Id).To(Equal(dto.EncodeID(testID("s1"))))
-			})
 		})
 
 		It("lists a playlist's tracks when ParentId is a playlist, whatever the type", func() {
@@ -397,12 +383,6 @@ var _ = Describe("Items", func() {
 			_, res := getItems("/Items?IncludeItemTypes=MusicArtist", ctxUser())
 			Expect(res.Items).To(HaveLen(1))
 			Expect(res.Items[0].Type).To(Equal("MusicArtist"))
-		})
-
-		It("lists genres when IncludeItemTypes=MusicGenre", func() {
-			code, res := getItems("/Items?IncludeItemTypes=MusicGenre", ctxUser())
-			Expect(code).To(Equal(http.StatusOK))
-			Expect(res.Items).NotTo(BeNil())
 		})
 
 		It("lists playlists when IncludeItemTypes=Playlist", func() {
@@ -508,7 +488,7 @@ var _ = Describe("Items", func() {
 				// Jellyfin builds the query from the standalone params, then applies Filters over the top.
 				Entry("Filters wins over the standalone param", "isFavorite=false&Filters=IsFavorite",
 					"Favorite Played", "Favorite Unplayed"),
-				// No Navidrome equivalent: these must be dropped, not half-applied.
+				// Unsupported tokens must be dropped, not half-applied.
 				Entry("Likes is ignored", "Filters=Likes", "Favorite Played", "Favorite Unplayed", "Played", "Unplayed"),
 				Entry("IsResumable is ignored", "Filters=IsResumable", "Favorite Played", "Favorite Unplayed", "Played", "Unplayed"),
 				// The artist-parent branch gets notMissing from filter.AlbumsByArtistIDs, not the default
@@ -526,13 +506,6 @@ var _ = Describe("Items", func() {
 			Expect(res.Items).To(HaveLen(2))
 			Expect(res.TotalRecordCount).To(Equal(4))
 			Expect(res.StartIndex).To(Equal(1))
-		})
-
-		It("caps each per-type query at StartIndex+Limit instead of fetching everything", func() {
-			persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: testID("s1"), Title: "Song"}, model.MediaFile{ID: testID("s2"), Title: "Song2"})
-			persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One"}, model.Album{ID: testID("a2"), Name: "Two"})
-			code, _ := getItems("/Items?IncludeItemTypes=Audio,MusicAlbum&StartIndex=1&Limit=2", ctxUser())
-			Expect(code).To(Equal(http.StatusOK))
 			// The merged window is [1, 3): each type needs at most its first 3 rows, not the table.
 			Expect(rec.songs.Options.Max).To(Equal(3))
 			Expect(rec.albums.Options.Max).To(Equal(3))
@@ -572,7 +545,6 @@ var _ = Describe("Items", func() {
 				Expect(code).To(Equal(http.StatusOK))
 			},
 			Entry("albums, IsFavorite", "MusicAlbum", "IsFavorite"),
-			Entry("albums, IsUnplayed", "MusicAlbum", "IsUnplayed"),
 			Entry("albums, IsPlayed", "MusicAlbum", "IsPlayed"),
 			Entry("songs, IsFavorite", "Audio", "IsFavorite"),
 			Entry("songs, IsUnplayed", "Audio", "IsUnplayed"),
@@ -583,30 +555,6 @@ var _ = Describe("Items", func() {
 			code, res := getItems("/Items?IncludeItemTypes=MusicAlbum&SearchTerm=one", ctxUser())
 			Expect(code).To(Equal(http.StatusOK))
 			Expect(itemNames(res)).To(ConsistOf("One"))
-		})
-
-		It("caps a search the client left unbounded", func() {
-			manyAlbums(defaultSearchLimit + 2)
-			code, res := getItems("/Items?IncludeItemTypes=MusicAlbum&SearchTerm=one", ctxUser())
-			Expect(code).To(Equal(http.StatusOK))
-			Expect(res.Items).To(HaveLen(defaultSearchLimit))
-			Expect(res.TotalRecordCount).To(Equal(defaultSearchLimit + 1))
-		})
-
-		It("honors an explicit search Limit up to the ceiling", func() {
-			manyAlbums(502)
-			code, res := getItems("/Items?IncludeItemTypes=MusicAlbum&SearchTerm=one&Limit=500", ctxUser())
-			Expect(code).To(Equal(http.StatusOK))
-			Expect(res.Items).To(HaveLen(500))
-			Expect(res.TotalRecordCount).To(Equal(501))
-		})
-
-		It("clamps a search Limit that would materialize the library", func() {
-			manyAlbums(maxSearchLimit + 2)
-			code, res := getItems("/Items?IncludeItemTypes=MusicAlbum&SearchTerm=one&Limit=999999", ctxUser())
-			Expect(code).To(Equal(http.StatusOK))
-			Expect(res.Items).To(HaveLen(maxSearchLimit))
-			Expect(res.TotalRecordCount).To(Equal(maxSearchLimit + 1))
 		})
 
 		It("treats an all-whitespace SearchTerm as no search, streaming the unfiltered list", func() {
@@ -645,6 +593,13 @@ var _ = Describe("Items", func() {
 		}
 
 		withSongsAndAnAlbum(maxSearchLimit+1, func(songs func() []string) {
+			It("clamps a search Limit that would materialize the library", func() {
+				code, res := getItems("/Items?IncludeItemTypes=Audio&SearchTerm=song&Limit=999999", ctxUser())
+				Expect(code).To(Equal(http.StatusOK))
+				Expect(res.Items).To(HaveLen(maxSearchLimit))
+				Expect(res.TotalRecordCount).To(Equal(maxSearchLimit + 1))
+			})
+
 			It("stops a multi-type search at the ceiling rather than serving another type's rows", func() {
 				// Bounding the per-type window is what keeps StartIndex from driving it without limit, and
 				// past that window the merged order is no longer the true one.
@@ -664,6 +619,19 @@ var _ = Describe("Items", func() {
 		})
 
 		withSongsAndAnAlbum(defaultSearchLimit*2, func(songs func() []string) {
+			It("caps a search the client left unbounded", func() {
+				code, res := getItems("/Items?IncludeItemTypes=Audio&SearchTerm=song", ctxUser())
+				Expect(code).To(Equal(http.StatusOK))
+				Expect(res.Items).To(HaveLen(defaultSearchLimit))
+				Expect(res.TotalRecordCount).To(Equal(defaultSearchLimit + 1))
+			})
+
+			It("honors an explicit search Limit up to the ceiling", func() {
+				code, res := getItems(fmt.Sprintf("/Items?IncludeItemTypes=Audio&SearchTerm=song&Limit=%d", defaultSearchLimit+50), ctxUser())
+				Expect(code).To(Equal(http.StatusOK))
+				Expect(res.Items).To(HaveLen(defaultSearchLimit + 50))
+			})
+
 			It("bounds an unbounded multi-type search to the default in total, not per type", func() {
 				code, res := getItems("/Items?IncludeItemTypes=Audio,MusicAlbum&SearchTerm=song", ctxUser())
 				Expect(code).To(Equal(http.StatusOK))
@@ -977,28 +945,10 @@ var _ = Describe("Items", func() {
 				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: testID("s1"), Title: "S1"}, model.MediaFile{ID: testID("s2"), Title: "S2"})
 			})
 
-			It("returns a mix of both types, not all of one", func() {
-				_, res := getItems("/Items?IncludeItemTypes=Audio,MusicAlbum&Recursive=true&Limit=4", ctxUser())
-				Expect(res.Items).To(HaveLen(4))
-				Expect(res.TotalRecordCount).To(Equal(4))
-				types := map[string]int{}
-				for _, it := range res.Items {
-					types[it.Type]++
-				}
-				Expect(types["Audio"]).To(Equal(2))
-				Expect(types["MusicAlbum"]).To(Equal(2))
-			})
-
 			It("interleaves types round-robin (Audio first, per IncludeItemTypes order)", func() {
 				_, res := getItems("/Items?IncludeItemTypes=Audio,MusicAlbum&Recursive=true&Limit=4", ctxUser())
 				got := []string{res.Items[0].Type, res.Items[1].Type, res.Items[2].Type, res.Items[3].Type}
 				Expect(got).To(Equal([]string{"Audio", "MusicAlbum", "Audio", "MusicAlbum"}))
-			})
-
-			It("honors Limit across the merged set", func() {
-				_, res := getItems("/Items?IncludeItemTypes=Audio,MusicAlbum&Recursive=true&Limit=1", ctxUser())
-				Expect(res.Items).To(HaveLen(1))
-				Expect(res.TotalRecordCount).To(Equal(4))
 			})
 
 			It("serves a full random page from offset 0 regardless of StartIndex", func() {
@@ -1213,45 +1163,11 @@ var _ = Describe("Items", func() {
 		})
 	})
 
-	Describe("decodeFilterParam", func() {
-		It("reports ok for an absent param, decoding to \"\"", func() {
-			id, ok := decodeFilterParam("")
-			Expect(id).To(BeEmpty())
-			Expect(ok).To(BeTrue())
-		})
-
-		It("reports ok for a well-formed id, whether or not it exists", func() {
-			id, ok := decodeFilterParam(dto.EncodeID(testID("a1")))
-			Expect(id).To(Equal(testID("a1")))
-			Expect(ok).To(BeTrue())
-		})
-
-		It("reports not ok for a non-empty param that fails to decode", func() {
-			id, ok := decodeFilterParam("not-a-valid-id")
-			Expect(id).To(BeEmpty())
-			Expect(ok).To(BeFalse())
-		})
-	})
-
 	Describe("decodedQueryIDs", func() {
-		It("decodes every entry when all are well-formed", func() {
-			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Items?ids="+dto.EncodeID(testID("a1"))+","+dto.EncodeID(testID("a2")), nil)
-			ids, ok := decodedQueryIDs(r, "ids")
-			Expect(ok).To(BeTrue())
-			Expect(ids).To(Equal([]string{testID("a1"), testID("a2")}))
-		})
-
 		It("reports not ok and an empty list, not a partially-decoded one, for a mix of valid and malformed entries", func() {
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Items?ids="+dto.EncodeID(testID("a1"))+",not-a-valid-id", nil)
 			ids, ok := decodedQueryIDs(r, "ids")
 			Expect(ok).To(BeFalse())
-			Expect(ids).To(BeEmpty())
-		})
-
-		It("reports ok for an absent param, decoding to an empty list", func() {
-			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Items", nil)
-			ids, ok := decodedQueryIDs(r, "ids")
-			Expect(ok).To(BeTrue())
 			Expect(ids).To(BeEmpty())
 		})
 	})

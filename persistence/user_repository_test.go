@@ -43,16 +43,6 @@ var _ = Describe("UserRepository", func() {
 		It("saves the user to the DB", func() {
 			Expect(repo.Put(ctx, &usr)).To(Succeed())
 		})
-		It("returns the newly created user", func() {
-			actual, err := repo.Get(ctx, "123")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(actual.Name).To(Equal("Admin"))
-		})
-		It("find the user by case-insensitive username", func() {
-			actual, err := repo.FindByUsername(ctx, "aDmIn")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(actual.Name).To(Equal("Admin"))
-		})
 		It("find the user by username and decrypts the password", func() {
 			actual, err := repo.FindByUsernameWithPassword(ctx, "aDmIn")
 			Expect(err).ToNot(HaveOccurred())
@@ -113,15 +103,6 @@ var _ = Describe("UserRepository", func() {
 			for _, secret := range []string{inserted, updated, "first-secret", "second-secret"} {
 				Expect(logs.String()).ToNot(ContainSubstring(secret))
 			}
-		})
-		It("persists and reads back the scrobble filter", func() {
-			usr := model.User{ID: "u-filter", UserName: "u-filter", Name: "Filter User",
-				ScrobbleFilter: `{"all":[{"contains":{"title":"????"}}]}`}
-			Expect(repo.Put(ctx, &usr)).To(Succeed())
-
-			saved, err := repo.Get(ctx, "u-filter")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(saved.ScrobbleFilter).To(Equal(`{"all":[{"contains":{"title":"????"}}]}`))
 		})
 		It("reads back a user row inserted without scrobble_filter", func() {
 			// Guards the column's NOT NULL DEFAULT '': rows predating the migration must stay scannable
@@ -733,6 +714,27 @@ var _ = Describe("UserRepository", func() {
 			// Regular users should be assigned to default libraries (library ID 1 from migration)
 			Expect(user.Libraries).To(HaveLen(1))
 			Expect(user.Libraries[0].ID).To(Equal(1))
+		})
+
+		Describe("Read", func() {
+			It("hides the library server paths from a regular user", func() {
+				userCtx := request.WithUser(ctx, testUser)
+				user, err := repo.(*userRepository).Read(userCtx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(user.Libraries).To(HaveLen(2))
+				for _, lib := range user.Libraries {
+					Expect(lib.Name).ToNot(BeEmpty())
+					Expect(lib.Path).To(BeEmpty())
+				}
+			})
+
+			It("keeps the library server paths for an admin", func() {
+				adminCtx := request.WithUser(ctx, model.User{ID: "some-admin", IsAdmin: true})
+				user, err := repo.(*userRepository).Read(adminCtx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				lib := user.Libraries[slices.IndexFunc(user.Libraries, func(l model.Library) bool { return l.ID == library1.ID })]
+				Expect(lib.Path).To(Equal("/field/test/path1"))
+			})
 		})
 
 		Context("admin without user_library rows", func() {

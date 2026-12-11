@@ -35,13 +35,9 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 			artistID = artists[0].ID
 		})
 
-		It("stars a song by id", func() {
-			resp := doReq("star", "id", songID)
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
-
 		It("starred song appears in getStarred response", func() {
+			Expect(doReq("star", "id", songID).Status).To(Equal(responses.StatusOK))
+
 			resp := doReq("getStarred")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
@@ -108,13 +104,9 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 			albumID = albums[0].ID
 		})
 
-		It("sets rating on a song", func() {
-			resp := doReq("setRating", "id", songID, "rating", "4")
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
-
 		It("rated song has correct userRating in getSong", func() {
+			Expect(doReq("setRating", "id", songID, "rating", "4").Status).To(Equal(responses.StatusOK))
+
 			resp := doReq("getSong", "id", songID)
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
@@ -149,14 +141,16 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 	})
 
 	Describe("Scrobble", func() {
-		It("submits a scrobble for a song", func() {
+		It("submitted scrobble updates the song's play count and played date", func() {
 			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
 
-			resp := doReq("scrobble", "id", songs[0].ID, "submission", "true")
+			Expect(doReq("scrobble", "id", songs[0].ID, "submission", "true").Status).To(Equal(responses.StatusOK))
 
-			Expect(resp.Status).To(Equal(responses.StatusOK))
+			resp := doReq("getSong", "id", songs[0].ID)
+			Expect(resp.Song.PlayCount).To(Equal(songs[0].PlayCount + 1))
+			Expect(resp.Song.Played).ToNot(BeNil())
 		})
 
 		It("returns error when id is missing", func() {

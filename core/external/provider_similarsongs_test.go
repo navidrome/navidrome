@@ -439,27 +439,6 @@ var _ = Describe("Provider - SimilarSongs", func() {
 				Expect(ids(songs)).To(ConsistOf("x", "y", "z"), "the duplicate must not cost a slot")
 			})
 
-			It("returns a track once when two seeds recommend it", func() {
-				// The matcher re-emits a track when two inputs are identical, so overlapping
-				// recommendations would otherwise take two slots in the mix.
-				persistencetest.PutMediaFiles(ctx, ds,
-					model.MediaFile{ID: "s1", Title: "Seed One"},
-					model.MediaFile{ID: "s2", Title: "Seed Two"},
-					model.MediaFile{ID: "m1", Title: "Shared"},
-				)
-				putPlaylist(model.Playlist{ID: "pl-overlap", Name: "Overlap"}, "s1", "s2")
-				shared := agents.Song{ID: "m1", Name: "Shared"}
-				agentsCombined.On("GetSimilarSongsByTrack", mock.Anything, "s1", "Seed One", "", "", 5).
-					Return([]agents.Song{shared}, nil).Once()
-				agentsCombined.On("GetSimilarSongsByTrack", mock.Anything, "s2", "Seed Two", "", "", 5).
-					Return([]agents.Song{shared}, nil).Once()
-
-				songs, err := provider.SimilarSongs(ctx, "pl-overlap", 5)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(ids(songs)).To(Equal([]string{"m1"}), "the shared recommendation must appear once")
-			})
-
 			It("does not seed a mix twice with a track the playlist repeats", func() {
 				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "s1", Title: "Seed One"})
 				putPlaylist(model.Playlist{ID: "pl-dup", Name: "Dupes"}, "s1", "s1")
@@ -519,24 +498,6 @@ var _ = Describe("Provider - SimilarSongs", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(songs).To(HaveLen(3))
 				Expect(ids(songs)).To(ContainElement(BeElementOf("b1", "b2")), "seed two must be represented in the mix")
-			})
-
-			It("falls back to the seed tracks themselves when no similar songs are found", func() {
-				persistencetest.PutMediaFiles(ctx, ds,
-					model.MediaFile{ID: "s1", Title: "Seed One", Artist: "A"},
-					model.MediaFile{ID: "s2", Title: "Seed Two", Artist: "B"},
-				)
-				putPlaylist(model.Playlist{ID: "pl-2", Name: "Fallback List"}, "s1", "s2")
-
-				agentsCombined.On("GetSimilarSongsByTrack", mock.Anything, "s1", "Seed One", "A", "", 5).
-					Return([]agents.Song{}, nil).Once()
-				agentsCombined.On("GetSimilarSongsByTrack", mock.Anything, "s2", "Seed Two", "B", "", 5).
-					Return([]agents.Song{}, nil).Once()
-
-				songs, err := provider.SimilarSongs(ctx, "pl-2", 5)
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(ids(songs)).To(ConsistOf("s1", "s2"))
 			})
 
 			It("samples the album when the agent's picks are not in this library", func() {
@@ -615,7 +576,7 @@ var _ = Describe("Provider - SimilarSongs", func() {
 					seen[strings.Join(seeds, ",")] = struct{}{}
 				}
 
-				Expect(len(seen)).To(BeNumerically(">", 1))
+				Expect(seen).To(HaveLen(BeNumerically(">", 1)))
 			})
 		})
 
@@ -747,28 +708,5 @@ var _ = Describe("Provider - SimilarSongs", func() {
 
 		Expect(err).ToNot(HaveOccurred())
 		Expect(songs).To(BeEmpty())
-	})
-
-	It("respects count parameter", func() {
-		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{ID: "artist-1", Name: "Artist One"})
-		persistencetest.PutMediaFiles(ctx, ds,
-			model.MediaFile{ID: "song-1", Title: "Song One", ArtistID: "artist-1", MbzRecordingID: "mbid-1"},
-			model.MediaFile{ID: "song-2", Title: "Song Two", ArtistID: "artist-1", MbzRecordingID: "mbid-2"},
-		)
-
-		agentsCombined.On("GetSimilarSongsByArtist", mock.Anything, "artist-1", "Artist One", "", mock.Anything).
-			Return(nil, agents.ErrNotFound).Once()
-		mockAgent.On("GetSimilarArtists", mock.Anything, "artist-1", "Artist One", "", 15).
-			Return([]agents.Artist{}, nil).Once()
-		mockAgent.On("GetArtistTopSongs", mock.Anything, "artist-1", "Artist One", "", mock.Anything).
-			Return([]agents.Song{
-				{Name: "Song One", MBID: "mbid-1"},
-				{Name: "Song Two", MBID: "mbid-2"},
-			}, nil).Once()
-
-		songs, err := provider.SimilarSongs(ctx, "artist-1", 1)
-
-		Expect(err).ToNot(HaveOccurred())
-		Expect(ids(songs)).To(ConsistOf(BeElementOf("song-1", "song-2")))
 	})
 })

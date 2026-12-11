@@ -746,8 +746,8 @@ func artworkKindAndID(ctx context.Context, ds model.DataStore, arg string) (mode
 	return model.ArtworkID{Kind: kind, ID: arg}, nil
 }
 
-// explainAgents accounts for every configured agent: one the CLI cannot construct (a plugin, or a
-// built-in missing its credentials) never reaches the Chain, so the raw list alone overstates it.
+// explainAgents accounts for every configured agent: one that is not available (a plugin that failed to load, or
+// a built-in missing its credentials) never reaches the Chain, so the raw list alone overstates it.
 func explainAgents(configured string, available []string) string {
 	if strings.TrimSpace(configured) == "" {
 		return "(none)"

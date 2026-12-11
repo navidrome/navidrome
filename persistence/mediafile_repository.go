@@ -81,29 +81,35 @@ func (m *dbMediaFile) PostValues(args map[SQL]any) error {
 func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork model.ArtworkRepository) model.MediaFileRepository {
 	r := newRepository[model.MediaFile](db, "media_file", tableConfig{
 		filters: mediaFileRestFilters(),
-		sorts: map[string]SQL{
-			"title":          "order_title",
-			"artist":         "order_artist_name, order_album_name, release_date, disc_number, track_number",
-			"album_artist":   "order_album_artist_name, order_album_name, release_date, disc_number, track_number",
-			"album":          "order_album_name, album_id, disc_number, track_number, order_artist_name, " + naturalSort("media_file.title"),
-			"random":         "random",
-			"created_at":     "media_file.created_at",
-			"recently_added": recentlyAddedSort("media_file"),
-			"starred_at":     "starred, starred_at",
-			"rated_at":       "rating, rated_at",
-			"year":           "year",
-			"genre":          "genre",
-			"duration":       "duration",
-			"channels":       "channels",
-			"bpm":            "bpm",
-			"path":           "path",
-			"comment":        "comment",
-			"play_count":     "play_count",
-			"play_date":      "play_date",
-			"rating":         "rating",
-		},
+		sorts:   mediaFileSorts(),
 	})
 	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
+}
+
+// mediaFileSorts is shared by the track list and smart playlist sorts, and built per call since some entries
+// read the config. The keys smart playlists sort by qualify their columns, since playlist queries join album.
+func mediaFileSorts() map[string]SQL {
+	return map[string]SQL{
+		"title":          "order_title",
+		"artist":         "order_artist_name, order_album_name, media_file.release_date, media_file.disc_number, media_file.track_number",
+		"album_artist":   "order_album_artist_name, order_album_name, media_file.release_date, media_file.disc_number, media_file.track_number",
+		"album":          "order_album_name, media_file.album_id, media_file.disc_number, media_file.track_number, order_artist_name, " + naturalSort("media_file.title"),
+		"random":         "random",
+		"created_at":     "media_file.created_at",
+		"recently_added": recentlyAddedSort("media_file"),
+		"starred_at":     "starred, starred_at",
+		"rated_at":       "rating, rated_at",
+		"year":           "year",
+		"genre":          "genre",
+		"duration":       "duration",
+		"channels":       "channels",
+		"bpm":            "bpm",
+		"path":           "path",
+		"comment":        "comment",
+		"play_count":     "play_count",
+		"play_date":      "play_date",
+		"rating":         "rating",
+	}
 }
 
 var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
@@ -118,7 +124,6 @@ var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
 		"library_id": libraryIdFilter,
 		"path":       startsWithFilter("media_file.path"),
 	}
-	// Add all album tags as filters
 	for tag := range model.TagMappings() {
 		if _, exists := filters[string(tag)]; !exists {
 			filters[string(tag)] = tagIDFilter(string(tag))
@@ -221,6 +226,54 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 	}
 	r.hydrateArtwork(ctx, mfs)
 	return mfs, nil
+}
+
+func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.MediaFiles, error) {
+	usr := loggedUser(ctx)
+	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
+	sq, err := whereCriteria(r.selectMediaFile(ctx), cSQL)
+	if err != nil {
+		return nil, err
+	}
+	sq = cSQL.applyOrder(applyRelatedJoins(sq, cSQL.requiredJoins(), usr.ID))
+	if c.Limit > 0 {
+		sq = sq.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	}
+	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
+	if err != nil {
+		return nil, err
+	}
+	r.hydrateArtwork(ctx, mfs)
+	return mfs, nil
+}
+
+func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+	usr := loggedUser(ctx)
+	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
+	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL)
+	if err != nil {
+		return 0, err
+	}
+	// SQLite keeps an unused annotation join in an aggregate, probing it for every row.
+	if filtersNeedAnnotation(sq) {
+		sq = cSQL.applyExpressionJoins(sq, usr.ID)
+	} else {
+		sq = applyRelatedJoins(sq, cSQL.expressionJoins(), usr.ID)
+	}
+	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
+}
+
+// whereCriteria adds the criteria, and leaves out missing files unless the criteria name the missing field.
+func whereCriteria(sq SelectBuilder, cSQL smartPlaylistCriteria) (SelectBuilder, error) {
+	cond, err := cSQL.where()
+	if err != nil {
+		return sq, err
+	}
+	if cSQL.names("missing") {
+		return sq.Where(cond), nil
+	}
+	// The unary + stops SQLite from picking the (missing, library_id, ...) index, which can't return the sort order.
+	return sq.Where(And{Eq{"+media_file.missing": false}, cond}), nil
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {
@@ -328,39 +381,35 @@ func (r *mediaFileRepository) GetCursorWithArtwork(ctx context.Context, options 
 // Library-qualified paths search within the specified library, while unqualified paths
 // search across all libraries for backward compatibility.
 func (r *mediaFileRepository) FindByPaths(ctx context.Context, paths []string) (model.MediaFiles, error) {
-	// One IN list per library instead of one OR term per path: SQLite abandons the
-	// path index at just two OR-ed equality terms and scans the whole table.
-	byLibrary := map[int][]string{}
-	var unqualified []string
+	if len(paths) == 0 {
+		return model.MediaFiles{}, nil
+	}
 
+	candidates := slices.Clone(paths)
+	byLibrary := map[int][]string{}
 	for _, path := range paths {
 		// A numeric prefix is ambiguous: "1:foo.mp3" qualifies a library, but "1999: A Life/01.mp3"
 		// is a plain path. Search both ways rather than guessing.
 		if id, rest, ok := strings.Cut(path, ":"); ok {
 			if libraryID, err := strconv.Atoi(id); err == nil {
 				byLibrary[libraryID] = append(byLibrary[libraryID], rest)
+				candidates = append(candidates, rest)
 			}
 		}
-		unqualified = append(unqualified, path)
 	}
 
-	query := Or{}
+	match := Or{Eq{"path collate nocase": paths}}
 	for _, libraryID := range slices.Sorted(maps.Keys(byLibrary)) {
-		query = append(query, And{
+		match = append(match, And{
 			Eq{"path collate nocase": byLibrary[libraryID]},
 			Eq{"library_id": libraryID},
 		})
 	}
-	if len(unqualified) > 0 {
-		query = append(query, Eq{"path collate nocase": unqualified})
-	}
 
-	if len(query) == 0 {
-		return model.MediaFiles{}, nil
-	}
-
-	sel := r.applyLibraryFilter(ctx, r.newSelect(ctx).Columns("*").Where(query))
-	return r.queryModels[dbMediaFile](ctx, sel)
+	// candidates looks redundant, but SQLite ignores the path index and scans the whole table
+	// when "path collate nocase" is only inside an OR.
+	sel := r.newSelect(ctx).Columns("*").Where(Eq{"path collate nocase": candidates}).Where(match)
+	return r.queryModels[dbMediaFile](ctx, r.applyLibraryFilter(ctx, sel))
 }
 
 func (r *mediaFileRepository) Delete(ctx context.Context, id string) error {
@@ -449,8 +498,8 @@ func (r *mediaFileRepository) MarkMissingByFolder(ctx context.Context, missing b
 }
 
 // GetMissingAndMatching returns all mediafiles that are missing and their potential matches (comparing PIDs)
-// that were added/updated after the last scan started. The result is ordered by PID.
-// It does not need to load bookmarks, annotations and participants, as they are not used by the scanner.
+// that were added after the last scan started. The result is ordered by PID.
+// It does not need to load bookmarks and annotations, as they are not used by the scanner.
 func (r *mediaFileRepository) GetMissingAndMatching(ctx context.Context, libId int) (model.MediaFileCursor, error) {
 	subQ := r.newSelect(ctx).Columns("pid").
 		Where(And{
@@ -551,11 +600,20 @@ func (r *mediaFileRepository) Count(ctx context.Context, options ...rest.QueryOp
 }
 
 func (r *mediaFileRepository) Read(ctx context.Context, id string) (*model.MediaFile, error) {
-	return r.Get(ctx, id)
+	mf, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	hideLibraryPath(ctx, &mf.LibraryPath)
+	return mf, nil
 }
 
 func (r *mediaFileRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.MediaFile, error) {
-	return r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	mfs, err := r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	for i := range mfs {
+		hideLibraryPath(ctx, &mfs[i].LibraryPath)
+	}
+	return mfs, err
 }
 
 var _ model.MediaFileRepository = (*mediaFileRepository)(nil)

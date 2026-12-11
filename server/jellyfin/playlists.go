@@ -50,7 +50,7 @@ func maxPlaylistBody() int64 { return playlists.MaxRequestBytes(2<<20, 64) }
 
 // resolvePlaylistIDs decodes and expands client ids into track ids, answering 413 or 404 itself on failure.
 func (api *Router) resolvePlaylistIDs(w http.ResponseWriter, r *http.Request, guids []string) ([]string, bool) {
-	// Only an empty album or artist yields no track, so too many ids fail here, before any lookup.
+	// Only an empty container yields no track, so too many ids fail here, before any lookup.
 	if playlists.TooManyTracks(len(guids)) {
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
 		return nil, false

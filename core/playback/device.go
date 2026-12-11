@@ -61,7 +61,7 @@ func (pd *playbackDevice) getStatus() DeviceStatus {
 
 // NewPlaybackDevice creates a new playback device which implements all the basic Jukebox mode commands defined here:
 // http://www.subsonic.org/pages/api.jsp#jukeboxControl
-// Starts the trackSwitcher goroutine for the device.
+// The trackSwitcher goroutine only starts on the first Start call.
 func NewPlaybackDevice(ctx context.Context, playbackServer PlaybackServer, name string, deviceName string) *playbackDevice {
 	return &playbackDevice{
 		serviceCtx:           ctx,
@@ -89,7 +89,7 @@ func (pd *playbackDevice) Status(ctx context.Context) (DeviceStatus, error) {
 	return pd.getStatus(), nil
 }
 
-// Set is similar to a clear followed by a add, but will not change the currently playing track.
+// Set replaces the queue and stops playback. The Subsonic `set` action should keep the current track playing.
 func (pd *playbackDevice) Set(ctx context.Context, ids []string) (DeviceStatus, error) {
 	log.Debug(ctx, "Processing Set action", "ids", ids, "device", pd)
 

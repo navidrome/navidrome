@@ -1,0 +1,187 @@
+type: object
+description: |
+  A track: one audio file in a library. The required properties are always sent. The optional ones are
+  extras, sent only when named in `include`. An object extra sends only the members named, as in
+  `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+  sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
+  of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
+  maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+  entry, as in `participants.<role>.name`.
+required:
+  - id
+  - title
+  - release
+  - displayArtist
+  - artists
+  - trackNumber
+  - discNumber
+  - year
+  - duration
+  - addedAt
+  - updatedAt
+properties:
+  id:
+    type: string
+    description: Track id.
+  title:
+    type: string
+    x-sortable: true
+    x-filterable: true
+    description: Track title. Falls back to the file name when the file has no title tag.
+  release:
+    description: The release (album) the track belongs to. Null when the file has no album tag.
+    nullable: true
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    allOf:
+      - $ref: ./EntityRef.yaml
+  displayArtist:
+    type: string
+    nullable: true
+    x-sortable: true
+    description: "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
+  artists:
+    type: array
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    description: Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
+    items:
+      $ref: ./EntityRef.yaml
+  displayReleaseArtist:
+    type: string
+    nullable: true
+    x-sortable: true
+    description: Release artists as one display string. Null when the track has no release artist.
+  releaseArtists:
+    type: array
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    description: Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
+    items:
+      $ref: ./EntityRef.yaml
+  trackNumber:
+    type: integer
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    description: Track number within its disc. Null when the file has none.
+  discNumber:
+    type: integer
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    description: Disc number within the release. Null when the file has none.
+  discSubtitle:
+    type: string
+    nullable: true
+    x-filterable: true
+    description: Subtitle of the track's disc. Null when the file has none.
+  year:
+    type: integer
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
+  genres:
+    type: array
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    description: Genres from the file's tags. Empty when it has none.
+    items:
+      $ref: ./EntityRef.yaml
+  duration:
+    type: number
+    format: float
+    x-sortable: true
+    x-filterable: true
+    description: Duration in seconds.
+  compilation:
+    type: boolean
+    x-filterable: true
+    description: Whether the track is part of a compilation.
+  missing:
+    type: boolean
+    x-filterable: true
+    description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
+  explicitStatus:
+    type: string
+    nullable: true
+    description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
+    x-filterable: [eq, ne, in, notIn]
+    enum: [explicit, clean]
+  addedAt:
+    type: string
+    format: date-time
+    x-sortable: true
+    x-filterable: true
+    description: "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
+  updatedAt:
+    type: string
+    format: date-time
+    x-sortable: true
+    x-filterable: true
+    description: When the file was last modified.
+  tags:
+    type: object
+    x-module: custom-tags
+    x-sortable: true
+    x-filterable: true
+    description: |
+      Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
+      only the named tags, with an empty array for a tag the track does not have, for example
+      `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
+      repeated here, but `genre` is: `genres` sends the same genres with their ids.
+    additionalProperties:
+      type: array
+      items:
+        type: string
+  participants:
+    type: object
+    description: |
+      Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
+      `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
+      have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
+      artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
+      filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    additionalProperties:
+      type: array
+      items:
+        $ref: ./TrackParticipant.yaml
+  replayGain:
+    description: ReplayGain values.
+    x-filterable: {trackGain: true, trackPeak: true, albumGain: true, albumPeak: true}
+    allOf:
+      - $ref: ./TrackReplayGain.yaml
+  musicBrainz:
+    description: MusicBrainz identifiers.
+    x-filterable:
+      recordingId: true
+      releaseTrackId: true
+      albumId: true
+      releaseGroupId: true
+    allOf:
+      - $ref: ./TrackMusicBrainz.yaml
+  audio:
+    description: Properties of the audio stream.
+    x-sortable: [bitRate]
+    x-filterable: {codec: true, bitRate: true, sampleRate: true, bitDepth: true, channels: true}
+    allOf:
+      - $ref: ./TrackAudio.yaml
+  dates:
+    description: Dates from the file's tags.
+    x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
+    allOf:
+      - $ref: ./TrackDates.yaml
+  library:
+    description: The library holding the track.
+    x-filterable:
+      id: [eq, ne, in, notIn]
+    allOf:
+      - $ref: ./TrackLibrary.yaml
+  file:
+    description: The file holding the track.
+    x-sortable: [suffix, size]
+    x-filterable: {suffix: true, size: true, path: true}
+    allOf:
+      - $ref: ./TrackFile.yaml

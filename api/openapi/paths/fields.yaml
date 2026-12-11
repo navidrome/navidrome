@@ -1,0 +1,37 @@
+fields:
+  get:
+    operationId: listFields
+    x-module: core
+    x-scope: read
+    x-stability-level: alpha
+    x-unpaged: true
+    tags: [fields]
+    summary: List the fields of an entity
+    description: |
+      The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
+      path, and `tags.<name>` once for each tag the server maps, even when no track has it. The list is not paged:
+      its size depends on the server's tag mappings, not on the library.
+    security: [{bearerAuth: []}]
+    parameters:
+      - name: entity
+        in: query
+        required: true
+        description: The entity whose fields to list.
+        schema:
+          type: string
+          enum: [track]
+    responses:
+      '200':
+        description: All of the entity's fields.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/FieldList.yaml
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml

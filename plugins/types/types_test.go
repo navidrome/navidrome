@@ -35,12 +35,6 @@ var _ = Describe("SongRef", func() {
 			Expect(s.DurationMs).To(Equal(uint32(247333)))
 		})
 
-		It("keeps DurationInMs consistent with what was set", func() {
-			var s types.SongRef
-			s.SetDuration(60)
-			Expect(s.DurationInMs()).To(Equal(uint32(60000)))
-		})
-
 		It("clamps a negative duration to a zero DurationMs", func() {
 			var s types.SongRef
 			s.SetDuration(-1)

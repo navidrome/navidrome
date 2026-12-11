@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"path"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	ppl "github.com/google/go-pipeline/pkg/pipeline"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/log"
@@ -43,6 +47,27 @@ func (s *scanState) sendProgress(info *ProgressInfo) {
 
 func (s *scanState) isSelectiveScan() bool {
 	return len(s.targets) > 0
+}
+
+// walked reports whether the library-relative folder lies under a target of this run.
+func (s *scanState) walked(libID int, folder string) bool {
+	if !s.isSelectiveScan() {
+		return true
+	}
+	folder = filepath.ToSlash(folder)
+	for _, target := range s.targets[libID] {
+		target = path.Clean(filepath.ToSlash(target))
+		if target == "." || folder == target || strings.HasPrefix(folder, target+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// purgeMissing reports whether Scanner.PurgeMissing asks this run to delete what lost its file.
+func (s *scanState) purgeMissing() bool {
+	mode := conf.Server().Scanner.PurgeMissing
+	return mode == consts.PurgeMissingAlways || (mode == consts.PurgeMissingFull && s.fullScan)
 }
 
 func (s *scanState) sendWarning(msg string) {
@@ -181,7 +206,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 		// Refresh artist and tags stats
 		s.runRefreshStats(ctx, &state),
 
-		// Update last_scan_completed_at for all libraries
+		// Update last_scan_at for the scanned libraries
 		s.runUpdateLibraries(ctx, &state),
 	)
 	if err != nil {
@@ -212,7 +237,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 }
 
 // prepareLibrariesForScan initializes the scan for all libraries in the state.
-// It calls ScanBegin for libraries that haven't started scanning yet (LastScanStartedAt is zero),
+// It calls ScanBegin for libraries with no scan in progress (LastScanStartedAt is zero) or that need a PID rescan,
 // reloads them to get the updated state, and filters out any libraries that fail to initialize.
 func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanState) error {
 	var successfulLibs []model.Library

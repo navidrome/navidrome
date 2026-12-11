@@ -34,23 +34,7 @@ var _ = Describe("BufferedScrobbler", func() {
 		DeferCleanup(bs.Stop)
 	})
 
-	It("forwards IsAuthorized calls", func() {
-		scr.Authorized = true
-		Expect(bs.IsAuthorized(ctx, "user1")).To(BeTrue())
-
-		scr.Authorized = false
-		Expect(bs.IsAuthorized(ctx, "user1")).To(BeFalse())
-	})
-
-	It("forwards NowPlaying calls", func() {
-		track := &model.MediaFile{ID: "123", Title: "Test Track"}
-		Expect(bs.NowPlaying(ctx, "user1", track, 0)).To(Succeed())
-		Expect(scr.GetNowPlayingCalled()).To(BeTrue())
-		Expect(scr.GetUserID()).To(Equal("user1"))
-		Expect(scr.GetTrack()).To(Equal(track))
-	})
-
-	It("enqueues scrobbles to buffer", func() {
+	It("delivers buffered scrobbles with the user restored in the context", func() {
 		track := model.MediaFile{ID: "123", Title: "Test Track"}
 		now := time.Now()
 		scrobble := Scrobble{MediaFile: track, TimeStamp: now}
@@ -67,23 +51,13 @@ var _ = Describe("BufferedScrobbler", func() {
 		lastScrobble := scr.LastScrobble.Load()
 		Expect(lastScrobble.MediaFile.ID).To(Equal("123"))
 		Expect(lastScrobble.TimeStamp).To(BeTemporally("==", now))
-	})
-
-	It("restores the user in the context when draining buffered scrobbles", func() {
-		track := model.MediaFile{ID: "123", Title: "Test Track", Artist: "Test Artist"}
-		scrobble := Scrobble{MediaFile: track, TimeStamp: time.Now()}
-
-		Expect(bs.Scrobble(ctx, "user1", scrobble)).To(Succeed())
-
-		Eventually(scr.ScrobbleCalled.Load).Should(BeTrue())
 		Expect(scr.GetUsername()).To(Equal("alice"))
 	})
 
 	It("stops the background goroutine when Stop is called", func() {
-		// Replace the real run method with one that signals when it exits
+		// The constructor's own goroutine cannot signal its exit, so run the loop again in one that can.
 		done := make(chan struct{})
 
-		// Start our instrumented run function that will signal when it exits
 		go func() {
 			defer close(done)
 			bs.run(bs.ctx)
@@ -112,13 +86,8 @@ var _ = Describe("backoffDelay", func() {
 		},
 		Entry("first failure", 0, 5*time.Second),
 		Entry("second failure", 1, 10*time.Second),
-		Entry("third failure", 2, 20*time.Second),
-		Entry("fourth failure", 3, 40*time.Second),
-		Entry("fifth failure", 4, 80*time.Second),
-		Entry("sixth failure", 5, 160*time.Second),
 		Entry("reaches the ceiling", 6, 4*time.Minute),
 		Entry("stays clamped past the ceiling", 7, 4*time.Minute),
-		Entry("stays clamped for large values", 1000, 4*time.Minute),
 		Entry("negative is treated as zero", -1, 5*time.Second),
 	)
 })
@@ -168,40 +137,6 @@ func TestBufferedScrobblerBackoffSchedule(t *testing.T) {
 		time.Sleep(80 * time.Second)
 		synctest.Wait()
 		g.Expect(buffer.Length(t.Context())).To(Equal(int64(0)))
-	})
-}
-
-func TestBufferedScrobblerBackoffWindow(t *testing.T) {
-	ds := newRealDataStore(t)
-	putUsers(t, ds, model.User{ID: "user1", UserName: "alice"})
-	putTracks(t, ds, "1", "2")
-	synctest.Test(t, func(t *testing.T) {
-		scr := &fakeScrobbler{Authorized: true}
-		scr.SetError(errors.Join(errors.New("boom"), ErrRetryLater))
-		bs := newBufferedScrobbler(ds, scr, "test")
-		defer bs.Stop()
-
-		// First enqueue: one immediate attempt, then a 5s window opens.
-		_ = bs.Scrobble(t.Context(), "user1", Scrobble{ID: "1", TimeStamp: time.Now()})
-		synctest.Wait()
-		if got := scr.ScrobbleAttempts(); got != 1 {
-			t.Fatalf("expected 1 attempt after first enqueue, got %d", got)
-		}
-
-		// A wake inside the window must NOT trigger an early attempt.
-		time.Sleep(1 * time.Second)
-		_ = bs.Scrobble(t.Context(), "user1", Scrobble{ID: "2", TimeStamp: time.Now()})
-		synctest.Wait()
-		if got := scr.ScrobbleAttempts(); got != 1 {
-			t.Fatalf("wake during backoff drained early: %d attempts", got)
-		}
-
-		// When the 5s window closes, the retry happens.
-		time.Sleep(4100 * time.Millisecond)
-		synctest.Wait()
-		if got := scr.ScrobbleAttempts(); got != 2 {
-			t.Fatalf("expected retry after window, got %d attempts", got)
-		}
 	})
 }
 

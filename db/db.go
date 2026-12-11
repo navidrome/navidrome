@@ -71,6 +71,9 @@ func Db() *sql.DB {
 					if err := conn.RegisterFunc("SEEDEDRAND", hasher.HashFunc(), false); err != nil {
 						return err
 					}
+					if err := conn.RegisterFunc("SEEDHASH", hasher.SeedHash, true); err != nil {
+						return err
+					}
 					return conn.RegisterCollation(NaturalCollation, natural.CompareFold)
 				},
 			})

@@ -3,6 +3,7 @@ package apiv1
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"net/http"
 	"runtime/debug"
 	"slices"
@@ -21,11 +22,14 @@ const maxBodyBytes = 1 << 20
 
 type Router struct {
 	http.Handler
-	ds   model.DataStore
-	auth *apiauth.Service
+	ds     model.DataStore
+	auth   *apiauth.Service
+	tracks trackFields
+	fields []Field // the track catalog, fixed once the spec and tag mappings load
 }
 
 func New(ds model.DataStore) *Router {
+	useAPIJSONCodec()
 	rt := &Router{ds: ds, auth: apiauth.New(ds)}
 	rt.Handler = rt.routes()
 	return rt
@@ -47,6 +51,10 @@ func (rt *Router) routes() http.Handler {
 	if err != nil {
 		log.Fatal("API v1: the embedded OpenAPI spec breaks the security rules", err)
 	}
+	if rt.tracks, err = newTrackFields(doc); err != nil {
+		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", err)
+	}
+	rt.fields = rt.tracks.catalog(slices.Collect(maps.Keys(model.TagMappings())))
 	r.Use(referenceIDMiddleware, problemRecoverer, headAsGet(r), middleware.RequestSize(maxBodyBytes), g.handler)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		writeProblemStatus(w, req, http.StatusNotFound, ProblemCodeNotFound, "no such endpoint")

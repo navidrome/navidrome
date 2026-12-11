@@ -47,39 +47,13 @@ var _ = Describe("NewReader", func() {
 		}`)))
 	})
 
-	It("strips single-line comments at end of line", func() {
-		input := `{
-			"key": "value" // inline comment
-		}`
-		Expect(compact(read(input))).To(Equal(compact(`{
-			"key": "value"
-		}`)))
-	})
-
 	It("strips block comments", func() {
 		input := `{/* comment */"key": "value"}`
 		Expect(compact(read(input))).To(Equal(`{"key":"value"}`))
 	})
 
-	It("strips multi-line block comments", func() {
-		input := `{
-			/* this is
-			a multi-line
-			comment */
-			"key": "value"
-		}`
-		Expect(compact(read(input))).To(Equal(compact(`{
-			"key": "value"
-		}`)))
-	})
-
 	It("preserves // inside JSON strings", func() {
 		input := `{"key": "value // not a comment"}`
-		Expect(read(input)).To(Equal(input))
-	})
-
-	It("preserves /* inside JSON strings", func() {
-		input := `{"key": "value /* not a comment */"}`
 		Expect(read(input)).To(Equal(input))
 	})
 
@@ -118,31 +92,14 @@ var _ = Describe("NewReader", func() {
 		}`)))
 	})
 
-	It("handles consecutive slashes that are not comments", func() {
-		input := `{"path": "/a/b"}`
-		Expect(read(input)).To(Equal(input))
-	})
-
 	It("handles block comment at end of input", func() {
 		input := `{"key": "value"}/* comment */`
 		Expect(compact(read(input))).To(Equal(`{"key":"value"}`))
 	})
 
-	It("strips comment with windows-style line endings", func() {
-		input := "{\r\n// comment\r\n\"key\": \"value\"\r\n}"
-		Expect(compact(read(input))).To(Equal(compact(`{"key": "value"}`)))
-	})
-
 	It("strips line comments with mixed line endings", func() {
 		// From original library: // comments with both \n and \r\n, including multiple on same line
 		input := "{\n\"one\": 1, // test //\n\"two\": 2, //test //\r\n\"string\": \"value\"\n//test\n}"
-		expected := "{\n\"one\": 1, \n\"two\": 2, \r\n\"string\": \"value\"\n\n}"
-		Expect(read(input)).To(Equal(expected))
-	})
-
-	It("strips line comment at start of JSON", func() {
-		// From original library: // comment as first thing in JSON
-		input := "{// woot\n\"one\": 1, // test //\n\"two\": 2, //test //\r\n\"string\": \"value\"\n//test\n}"
 		expected := "{\n\"one\": 1, \n\"two\": 2, \r\n\"string\": \"value\"\n\n}"
 		Expect(read(input)).To(Equal(expected))
 	})

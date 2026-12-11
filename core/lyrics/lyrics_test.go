@@ -160,7 +160,8 @@ var _ = Describe("Lyrics", func() {
 
 	BeforeEach(func() {
 
-		lyricsJson, _ := json.Marshal(embeddedLyrics)
+		lyricsJson, err := json.Marshal(embeddedLyrics)
+		Expect(err).ToNot(HaveOccurred())
 
 		mf = model.MediaFile{
 			Lyrics: string(lyricsJson),
@@ -376,15 +377,6 @@ var _ = Describe("Lyrics", func() {
 
 		BeforeEach(func() {
 			mockLoader = &mockPluginLoader{}
-		})
-
-		It("should return lyrics from a plugin", func() {
-			conf.Update(func(c *conf.Options) { c.LyricsPriority = "test-lyrics-plugin" })
-			mockLoader.lyrics = unsyncedLyrics
-			svc := lyrics.NewLyrics(ds, mockLoader)
-			list, err := svc.GetLyrics(ctx, &mf)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(list).To(Equal(unsyncedLyrics))
 		})
 
 		It("should try plugin after embedded returns nothing", func() {

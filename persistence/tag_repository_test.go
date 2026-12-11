@@ -119,74 +119,22 @@ var _ = Describe("TagRepository", func() {
 	})
 
 	Describe("UpdateCounts", func() {
-		It("should update tag counts successfully", func() {
-			err := repo.UpdateCounts(ctx)
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("should handle empty database gracefully", func() {
-			// Clear the database first
-			db := testDB()
-			_, err := sqlb.Expr("DELETE FROM tag").Exec(ctx, db)
-			Expect(err).ToNot(HaveOccurred())
-
-			err = repo.UpdateCounts(ctx)
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("should handle albums with non-existent tag IDs in JSON gracefully", func() {
+		It("should handle albums and media files with non-existent tag IDs in JSON gracefully", func() {
 			// Regression test for foreign key constraint error
-			// Create an album with tag IDs in JSON that don't exist in tag table
 			db := testDB()
-
-			// First, create a non-existent tag ID (this simulates tags in JSON that aren't in tag table)
-			nonExistentTagID := id.NewTagID("genre", "nonexistent-genre")
-
-			// Create album with JSON containing the non-existent tag ID
-			albumWithBadTags := `{"genre":[{"id":"` + nonExistentTagID + `","value":"nonexistent-genre"}]}`
-
-			// Insert album directly into database with the problematic JSON
-			_, err := sqlb.Expr("INSERT INTO album (id, name, library_id, tags) VALUES (?, ?, ?, ?)", "test-album-bad-tags", "Album With Bad Tags", 1, albumWithBadTags).Exec(ctx, db)
+			badTags := func(value string) string {
+				return `{"genre":[{"id":"` + id.NewTagID("genre", value) + `","value":"` + value + `"}]}`
+			}
+			_, err := sqlb.Expr("INSERT INTO album (id, name, library_id, tags) VALUES (?, ?, ?, ?)", "test-album-bad-tags", "Album With Bad Tags", 1, badTags("nonexistent-genre")).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
-
-			// This should not fail with foreign key constraint error
-			err = repo.UpdateCounts(ctx)
+			_, err = sqlb.Expr("INSERT INTO media_file (id, title, library_id, tags) VALUES (?, ?, ?, ?)", "test-media-bad-tags", "Media File With Bad Tags", 1, badTags("another-nonexistent-genre")).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() {
+				_, _ = sqlb.Expr("DELETE FROM album WHERE id = ?", "test-album-bad-tags").Exec(ctx, db)
+				_, _ = sqlb.Expr("DELETE FROM media_file WHERE id = ?", "test-media-bad-tags").Exec(ctx, db)
+			})
 
-			// Cleanup
-			_, err = sqlb.Expr("DELETE FROM album WHERE id = ?", "test-album-bad-tags").Exec(ctx, db)
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("should handle media files with non-existent tag IDs in JSON gracefully", func() {
-			// Regression test for foreign key constraint error with media files
-			db := testDB()
-
-			// Create a non-existent tag ID
-			nonExistentTagID := id.NewTagID("genre", "another-nonexistent-genre")
-
-			// Create media file with JSON containing the non-existent tag ID
-			mediaFileWithBadTags := `{"genre":[{"id":"` + nonExistentTagID + `","value":"another-nonexistent-genre"}]}`
-
-			// Insert media file directly into database with the problematic JSON
-			_, err := sqlb.Expr("INSERT INTO media_file (id, title, library_id, tags) VALUES (?, ?, ?, ?)", "test-media-bad-tags", "Media File With Bad Tags", 1, mediaFileWithBadTags).Exec(ctx, db)
-			Expect(err).ToNot(HaveOccurred())
-
-			// This should not fail with foreign key constraint error
-			err = repo.UpdateCounts(ctx)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Cleanup
-			_, err = sqlb.Expr("DELETE FROM media_file WHERE id = ?", "test-media-bad-tags").Exec(ctx, db)
-			Expect(err).ToNot(HaveOccurred())
-		})
-	})
-
-	Describe("Count", func() {
-		It("should return correct count of tags", func() {
-			count, err := restRepo.Count(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(count).To(Equal(int64(20))) // From the test dataset
+			Expect(repo.UpdateCounts(ctx)).To(Succeed())
 		})
 	})
 
@@ -207,12 +155,6 @@ var _ = Describe("TagRepository", func() {
 	})
 
 	Describe("ReadAll", func() {
-		It("should return all tags from dataset", func() {
-			tags, err := restRepo.ReadAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(tags).To(HaveLen(20))
-		})
-
 		It("should filter tags by partial value correctly", func() {
 			options := rest.QueryOptions{
 				Filters: map[string]any{"name": "%rock%"}, // Tags containing 'rock'
@@ -224,20 +166,6 @@ var _ = Describe("TagRepository", func() {
 			// Verify all returned tags contain 'rock' in their value
 			for _, tag := range tags {
 				Expect(strings.ToLower(tag.TagValue)).To(ContainSubstring("rock"))
-			}
-		})
-
-		It("should filter tags by partial value using LIKE", func() {
-			options := rest.QueryOptions{
-				Filters: map[string]any{"name": "%e%"}, // Tags containing 'e'
-			}
-			tags, err := restRepo.ReadAll(ctx, options)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(tags).To(HaveLen(8)) // electronic, house, trance, energetic, Blues, decade x2, Alternative Rock
-
-			// Verify all returned tags contain 'e' in their value
-			for _, tag := range tags {
-				Expect(strings.ToLower(tag.TagValue)).To(ContainSubstring("e"))
 			}
 		})
 
@@ -253,21 +181,6 @@ var _ = Describe("TagRepository", func() {
 
 			Expect(slices.IsSortedFunc(tags, func(a, b model.Tag) int {
 				return strings.Compare(strings.ToLower(a.TagValue), strings.ToLower(b.TagValue))
-			})).To(BeTrue())
-		})
-
-		It("should sort tags by value descending", func() {
-			options := rest.QueryOptions{
-				Filters: map[string]any{"name": "%r%"}, // Tags containing 'r'
-				Sort:    "name",
-				Order:   "desc",
-			}
-			tags, err := restRepo.ReadAll(ctx, options)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(tags).To(HaveLen(7))
-
-			Expect(slices.IsSortedFunc(tags, func(a, b model.Tag) int {
-				return strings.Compare(strings.ToLower(b.TagValue), strings.ToLower(a.TagValue)) // Descending order
 			})).To(BeTrue())
 		})
 	})

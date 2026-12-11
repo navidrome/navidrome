@@ -55,7 +55,7 @@ func createPhaseFolders(ctx context.Context, state *scanState, ds model.DataStor
 type scanJob struct {
 	lib              model.Library
 	fs               storage.MusicFS
-	lastUpdates      map[string]model.FolderUpdateInfo // Holds last update info for all (DB) folders in this library
+	lastUpdates      map[string]model.FolderUpdateInfo // Update info of the DB folders in scope that the walk did not find yet
 	targetFolders    []string                          // Specific folders to scan (including all descendants)
 	prevAlbumPIDConf string                            // Album PID spec of the last finished scan, only when it differs from the current one
 	lyricsSuffixes   []string
@@ -158,7 +158,7 @@ func (p *phaseFolders) description() string {
 
 func (p *phaseFolders) producer() ppl.Producer[*folderEntry] {
 	return ppl.NewProducer(func(put func(entry *folderEntry)) error {
-		// TODO Parallelize multiple job when we have multiple libraries
+		// TODO Walk the libraries in parallel
 		var total int64
 		var totalChanged int64
 		for _, job := range p.jobs {
@@ -533,7 +533,7 @@ func (p *phaseFolders) finalize(err error) error {
 	}
 	return p.ds.WithTxRetry(p.ctx, func(ctx context.Context, tx model.DataStore) error {
 		for _, job := range p.jobs {
-			// Mark all folders that were not updated as missing
+			// The folders left in lastUpdates were not found by the walk, so mark them as missing
 			if len(job.lastUpdates) == 0 {
 				continue
 			}

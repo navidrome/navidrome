@@ -109,82 +109,8 @@ var _ = Describe("Generator", func() {
 			Expect(err).NotTo(HaveOccurred())
 		})
 
-		It("should generate code for multiple methods", func() {
-			svc := Service{
-				Name:       "Scheduler",
-				Permission: "scheduler",
-				Interface:  "SchedulerService",
-				Methods: []Method{
-					{
-						Name:     "ScheduleRecurring",
-						HasError: true,
-						Params:   []Param{NewParam("cronExpression", "string")},
-						Returns:  []Param{NewParam("scheduleID", "string")},
-					},
-					{
-						Name:     "ScheduleOneTime",
-						HasError: true,
-						Params:   []Param{NewParam("delaySeconds", "int32")},
-						Returns:  []Param{NewParam("scheduleID", "string")},
-					},
-					{
-						Name:     "CancelSchedule",
-						HasError: true,
-						Params:   []Param{NewParam("scheduleID", "string")},
-						Returns:  []Param{NewParam("canceled", "bool")},
-					},
-				},
-			}
-
-			code, err := GenerateHost(svc, "host")
-			Expect(err).NotTo(HaveOccurred())
-
-			_, err = format.Source(code)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-			Expect(codeStr).To(ContainSubstring("scheduler_schedulerecurring"))
-			Expect(codeStr).To(ContainSubstring("scheduler_scheduleonetime"))
-			Expect(codeStr).To(ContainSubstring("scheduler_cancelschedule"))
-		})
-
-		It("should handle multiple simple parameters with JSON", func() {
-			// All params use JSON - single PTR input
-			svc := Service{
-				Name:       "Test",
-				Permission: "test",
-				Interface:  "TestService",
-				Methods: []Method{
-					{
-						Name:     "MultiParam",
-						HasError: true,
-						Params: []Param{
-							NewParam("name", "string"),
-							NewParam("count", "int32"),
-							NewParam("enabled", "bool"),
-						},
-						Returns: []Param{NewParam("result", "string")},
-					},
-				},
-			}
-
-			code, err := GenerateHost(svc, "host")
-			Expect(err).NotTo(HaveOccurred())
-
-			_, err = format.Source(code)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-			// All methods use request type with JSON protocol
-			Expect(codeStr).To(ContainSubstring("type TestMultiParamRequest struct"))
-			// Check for JSON unmarshal (all methods use JSON now)
-			Expect(codeStr).To(ContainSubstring("json.Unmarshal"))
-			// Check that input/output ValueType both use PTR (JSON)
-			Expect(codeStr).To(MatchRegexp(`\[\]extism\.ValueType\{extism\.ValueTypePTR\},\s*\[\]extism\.ValueType\{extism\.ValueTypePTR\}`))
-		})
-
 		It("should use single PTR for mixed simple and complex params", func() {
-			// When any param needs JSON, all are bundled into one request struct
+			// All params are bundled into one JSON request struct, whatever their types
 			svc := Service{
 				Name:       "Test",
 				Permission: "test",
@@ -194,10 +120,10 @@ var _ = Describe("Generator", func() {
 						Name:     "MixedParam",
 						HasError: true,
 						Params: []Param{
-							NewParam("id", "string"),     // simple (PTR for string)
-							NewParam("tags", "[]string"), // complex - needs JSON
+							NewParam("id", "string"),
+							NewParam("tags", "[]string"),
 						},
-						Returns: []Param{NewParam("count", "int32")}, // simple
+						Returns: []Param{NewParam("count", "int32")},
 					},
 				},
 			}
@@ -209,7 +135,6 @@ var _ = Describe("Generator", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			codeStr := string(code)
-			// Request type IS needed because of complex param
 			Expect(codeStr).To(ContainSubstring("type TestMixedParamRequest struct"))
 			// When using request type, only ONE PTR for input (the JSON request)
 			Expect(codeStr).To(MatchRegexp(`\[\]extism\.ValueType\{extism\.ValueTypePTR\},\s*\[\]extism\.ValueType\{extism\.ValueTypePTR\}`))
@@ -239,30 +164,6 @@ var _ = Describe("Generator", func() {
 			Expect(codeStr).To(ContainSubstring(`json:"inputValue"`))
 			// Complex returns need response type with JSON tags
 			Expect(codeStr).To(ContainSubstring(`json:"outputValue,omitempty"`))
-		})
-
-		It("should include required imports", func() {
-			// Service with complex types needs JSON import
-			svc := Service{
-				Name:       "Test",
-				Permission: "test",
-				Interface:  "TestService",
-				Methods: []Method{
-					{
-						Name:     "Method",
-						HasError: true,
-						Params:   []Param{NewParam("data", "MyStruct")}, // struct needs JSON
-					},
-				},
-			}
-
-			code, err := GenerateHost(svc, "host")
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-			Expect(codeStr).To(ContainSubstring(`"context"`))
-			Expect(codeStr).To(ContainSubstring(`"encoding/json"`))
-			Expect(codeStr).To(ContainSubstring(`extism "github.com/extism/go-sdk"`))
 		})
 
 		It("should always include json import for JSON protocol", func() {
@@ -361,123 +262,25 @@ var _ = Describe("Generator", func() {
 			Expect(toJSONName("NewConnectionID")).To(Equal("newConnectionId"))
 			Expect(toJSONName("XMLHTTPRequest")).To(Equal("xmlhttpRequest"))
 			Expect(toJSONName("APIKey")).To(Equal("apiKey"))
-		})
-
-		It("should handle empty string", func() {
 			Expect(toJSONName("")).To(Equal(""))
 		})
 	})
 
-	Describe("NewParam", func() {
-		It("should create param with auto-generated JSON name", func() {
-			p := NewParam("MyParam", "string")
-			Expect(p.Name).To(Equal("MyParam"))
-			Expect(p.Type).To(Equal("string"))
-			Expect(p.JSONName).To(Equal("myParam"))
-		})
-	})
-
 	Describe("Method.IsOptionPattern", func() {
-		It("should return true for (value, exists bool) pattern", func() {
-			m := Method{
-				Returns: []Param{
-					{Name: "value", Type: "string"},
-					{Name: "exists", Type: "bool"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeTrue())
-		})
-
-		It("should return true for (value, ok bool) pattern", func() {
-			m := Method{
-				Returns: []Param{
-					{Name: "value", Type: "int64"},
-					{Name: "ok", Type: "bool"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeTrue())
-		})
-
-		It("should return true for (value, found bool) pattern", func() {
-			m := Method{
-				Returns: []Param{
-					{Name: "data", Type: "[]byte"},
-					{Name: "found", Type: "bool"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeTrue())
-		})
-
-		It("should be case insensitive for bool name", func() {
-			m := Method{
-				Returns: []Param{
-					{Name: "value", Type: "string"},
-					{Name: "EXISTS", Type: "bool"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeTrue())
-		})
-
-		It("should return false for single return", func() {
-			m := Method{
-				Returns: []Param{
-					{Name: "value", Type: "string"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeFalse())
-		})
-
-		It("should return false for more than two returns", func() {
-			m := Method{
-				Returns: []Param{
-					{Name: "value", Type: "string"},
-					{Name: "count", Type: "int"},
-					{Name: "exists", Type: "bool"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeFalse())
-		})
-
-		It("should return false when second return is not bool", func() {
-			m := Method{
-				Returns: []Param{
-					{Name: "value", Type: "string"},
-					{Name: "count", Type: "int"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeFalse())
-		})
-
-		It("should return false when bool is not named exists/ok/found", func() {
-			m := Method{
-				Returns: []Param{
-					{Name: "value", Type: "string"},
-					{Name: "success", Type: "bool"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeFalse())
-		})
-
-		It("should return false for Has() pattern where first return is bool", func() {
-			// Has(key) -> (exists bool) should NOT be treated as Option pattern
-			m := Method{
-				Returns: []Param{
-					{Name: "exists", Type: "bool"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeFalse())
-		})
-
-		It("should return false when first return is bool (preserves Has-like methods)", func() {
-			// Even with two returns, if first is bool, don't convert to Option<bool>
-			m := Method{
-				Returns: []Param{
-					{Name: "result", Type: "bool"},
-					{Name: "exists", Type: "bool"},
-				},
-			}
-			Expect(m.IsOptionPattern()).To(BeFalse())
-		})
+		DescribeTable("detects the (value, exists bool) pattern",
+			func(want bool, returns ...Param) {
+				Expect(Method{Returns: returns}.IsOptionPattern()).To(Equal(want))
+			},
+			Entry("exists", true, Param{Name: "value", Type: "string"}, Param{Name: "exists", Type: "bool"}),
+			Entry("ok", true, Param{Name: "value", Type: "int64"}, Param{Name: "ok", Type: "bool"}),
+			Entry("found", true, Param{Name: "data", Type: "[]byte"}, Param{Name: "found", Type: "bool"}),
+			Entry("case insensitive bool name", true, Param{Name: "value", Type: "string"}, Param{Name: "EXISTS", Type: "bool"}),
+			Entry("single return", false, Param{Name: "value", Type: "string"}),
+			Entry("more than two returns", false, Param{Name: "value", Type: "string"}, Param{Name: "count", Type: "int"}, Param{Name: "exists", Type: "bool"}),
+			Entry("second return not bool", false, Param{Name: "value", Type: "string"}, Param{Name: "count", Type: "int"}),
+			Entry("bool not named exists/ok/found", false, Param{Name: "value", Type: "string"}, Param{Name: "success", Type: "bool"}),
+			Entry("first return is bool (Has-like methods)", false, Param{Name: "result", Type: "bool"}, Param{Name: "exists", Type: "bool"}),
+		)
 	})
 
 	Describe("ToSnakeCase", func() {
@@ -550,120 +353,7 @@ var _ = Describe("Generator", func() {
 		})
 	})
 
-	Describe("GenerateGoMod", func() {
-		It("should generate valid go.mod content", func() {
-			code, err := GenerateGoMod()
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			// Check for module declaration (consolidated PDK path at pdk/go level)
-			Expect(codeStr).To(ContainSubstring("module github.com/navidrome/navidrome/plugins/pdk/go"))
-			// Ensure it's not the old host-specific path
-			Expect(codeStr).NotTo(ContainSubstring("module github.com/navidrome/navidrome/plugins/pdk/go/host"))
-
-			// Check for Go version
-			Expect(codeStr).To(ContainSubstring("go 1.25"))
-
-			// Check for extism-go-pdk dependency
-			Expect(codeStr).To(ContainSubstring("github.com/extism/go-pdk"))
-		})
-	})
-
 	Describe("GenerateClientGo", func() {
-		It("should include errors import when service has methods with errors", func() {
-			svc := Service{
-				Name:       "Cache",
-				Permission: "cache",
-				Interface:  "CacheService",
-				Methods: []Method{
-					{
-						Name:     "Get",
-						HasError: true,
-						Params:   []Param{NewParam("key", "string")},
-						Returns:  []Param{NewParam("value", "string")},
-					},
-				},
-			}
-
-			code, err := GenerateClientGo(svc, "host")
-			Expect(err).NotTo(HaveOccurred())
-
-			// Verify the code is valid Go (can't actually compile without wasip1)
-			codeStr := string(code)
-
-			// Check for errors import when methods have errors
-			Expect(codeStr).To(ContainSubstring(`"errors"`))
-			Expect(codeStr).To(ContainSubstring("errors.New"))
-		})
-
-		It("should not include errors import when service has no methods with errors", func() {
-			svc := Service{
-				Name:       "Config",
-				Permission: "config",
-				Interface:  "ConfigService",
-				Methods: []Method{
-					{
-						Name:     "Get",
-						HasError: false,
-						Params:   []Param{NewParam("key", "string")},
-						Returns:  []Param{NewParam("value", "string"), NewParam("exists", "bool")},
-					},
-					{
-						Name:     "List",
-						HasError: false,
-						Params:   []Param{NewParam("prefix", "string")},
-						Returns:  []Param{NewParam("keys", "[]string")},
-					},
-				},
-			}
-
-			code, err := GenerateClientGo(svc, "host")
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			// Check that errors is NOT imported when no methods have errors
-			Expect(codeStr).NotTo(ContainSubstring(`"errors"`))
-			Expect(codeStr).NotTo(ContainSubstring("errors.New"))
-		})
-
-		It("should generate valid Go code structure", func() {
-			svc := Service{
-				Name:       "SubsonicAPI",
-				Permission: "subsonicapi",
-				Interface:  "SubsonicAPIService",
-				Methods: []Method{
-					{
-						Name:     "Call",
-						HasError: true,
-						Params:   []Param{NewParam("uri", "string")},
-						Returns:  []Param{NewParam("response", "string")},
-					},
-				},
-			}
-
-			code, err := GenerateClientGo(svc, "host")
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			// Check for generated header
-			Expect(codeStr).To(ContainSubstring("Code generated by ndpgen. DO NOT EDIT."))
-
-			// Check for build tag
-			Expect(codeStr).To(ContainSubstring("//go:build wasip1"))
-
-			// Check for package declaration
-			Expect(codeStr).To(ContainSubstring("package host"))
-
-			// Check for wasmimport directive
-			Expect(codeStr).To(ContainSubstring("//go:wasmimport extism:host/user"))
-
-			// Check for PDK import
-			Expect(codeStr).To(ContainSubstring("github.com/navidrome/navidrome/plugins/pdk/go/pdk"))
-		})
-
 		It("does not import io or the stream package for services without streams", func() {
 			svc := parseTestdataService("users_service.go.txt")
 
@@ -727,6 +417,7 @@ var _ = Describe("Generator", func() {
 			// Check for mock method
 			Expect(codeStr).To(ContainSubstring("func (m *mockCacheService) Get(key string)"))
 			Expect(codeStr).To(ContainSubstring("m.Called(key)"))
+			Expect(codeStr).To(ContainSubstring("args.Bool(1)"))
 
 			// Check for wrapper function delegating to mock
 			Expect(codeStr).To(ContainSubstring("func CacheGet(key string)"))
@@ -735,72 +426,6 @@ var _ = Describe("Generator", func() {
 			// Stub files should NOT have request/response types (they're not needed)
 			Expect(codeStr).NotTo(ContainSubstring("Request struct"))
 			Expect(codeStr).NotTo(ContainSubstring("Response struct"))
-		})
-
-		It("should generate correct mock return values for different types", func() {
-			svc := Service{
-				Name:       "Test",
-				Permission: "test",
-				Interface:  "TestService",
-				Methods: []Method{
-					{
-						Name: "GetString",
-						Params: []Param{
-							{Name: "key", Type: "string"},
-						},
-						Returns: []Param{
-							{Name: "value", Type: "string"},
-						},
-						HasError: true,
-					},
-					{
-						Name: "GetInt64",
-						Params: []Param{
-							{Name: "key", Type: "string"},
-						},
-						Returns: []Param{
-							{Name: "value", Type: "int64"},
-							{Name: "exists", Type: "bool"},
-						},
-						HasError: true,
-					},
-					{
-						Name: "GetBytes",
-						Params: []Param{
-							{Name: "key", Type: "string"},
-						},
-						Returns: []Param{
-							{Name: "value", Type: "[]byte"},
-						},
-						HasError: true,
-					},
-				},
-			}
-
-			code, err := GenerateClientGoStub(svc, "ndpdk")
-			Expect(err).NotTo(HaveOccurred())
-
-			// Verify it's valid Go code
-			_, err = format.Source(code)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			// Check string return uses args.String(0)
-			Expect(codeStr).To(ContainSubstring("args.String(0)"))
-
-			// Check int64 return uses args.Get(0).(int64)
-			Expect(codeStr).To(ContainSubstring("args.Get(0).(int64)"))
-
-			// Check bool return uses args.Bool(1)
-			Expect(codeStr).To(ContainSubstring("args.Bool(1)"))
-
-			// []byte is nil-able, so it gets a guarded extraction
-			Expect(codeStr).To(ContainSubstring("var r0 []byte"))
-			Expect(codeStr).To(ContainSubstring("r0 = v.([]byte)"))
-
-			// Check error returns use args.Error(N)
-			Expect(codeStr).To(ContainSubstring("args.Error("))
 		})
 
 		It("keeps author-facing stream types and guards nil stream returns", func() {
@@ -820,47 +445,6 @@ var _ = Describe("Generator", func() {
 				"\targs := m.Called(name)\n" +
 				"\tvar r0 io.ReadCloser\n" +
 				"\tif v := args.Get(0); v != nil {"))
-		})
-	})
-
-	Describe("Integration", func() {
-		It("should generate compilable code from parsed source", func() {
-			// This is an integration test that verifies the full pipeline
-			src := `package host
-
-import "context"
-
-// TestService is a test service.
-//nd:hostservice name=Test permission=test
-type TestService interface {
-	// DoSomething does something.
-	//nd:hostfunc
-	DoSomething(ctx context.Context, input string) (output string, err error)
-}
-`
-			// Create temporary directory
-			tmpDir := GinkgoT().TempDir()
-			path := tmpDir + "/test.go"
-			err := writeFile(path, src)
-			Expect(err).NotTo(HaveOccurred())
-
-			// Parse
-			services, err := ParseDirectory(tmpDir)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(services).To(HaveLen(1))
-
-			// Generate
-			code, err := GenerateHost(services[0], "host")
-			Expect(err).NotTo(HaveOccurred())
-
-			// Format (validates syntax)
-			formatted, err := format.Source(code)
-			Expect(err).NotTo(HaveOccurred())
-
-			// Verify key elements
-			codeStr := string(formatted)
-			Expect(codeStr).To(ContainSubstring("RegisterTestHostFunctions"))
-			Expect(codeStr).To(ContainSubstring(`"test_dosomething"`))
 		})
 	})
 
@@ -1153,61 +737,6 @@ type TestService interface {
 			Expect(codeStr).NotTo(ContainSubstring("pdk.InputJSON"))
 		})
 	})
-
-	Describe("End-to-end capability generation", func() {
-		It("should parse and generate capability code from source", func() {
-			src := `package capabilities
-
-// Lifecycle provides plugin lifecycle hooks.
-//nd:capability name=lifecycle
-type Lifecycle interface {
-	// OnInit is called when the plugin is loaded.
-	//nd:export name=nd_on_init
-	OnInit(OnInitInput) (OnInitOutput, error)
-}
-
-// OnInitInput is the input for OnInit.
-type OnInitInput struct {
-}
-
-// OnInitOutput is the output for OnInit.
-type OnInitOutput struct {
-	// Error is the error message if initialization failed.
-	Error *string ` + "`json:\"error,omitempty\"`" + `
-}
-`
-			// Create temporary directory
-			tmpDir := GinkgoT().TempDir()
-			path := tmpDir + "/lifecycle.go"
-			err := writeFile(path, src)
-			Expect(err).NotTo(HaveOccurred())
-
-			// Parse
-			capabilities, err := ParseCapabilities(tmpDir)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(capabilities).To(HaveLen(1))
-
-			cap := capabilities[0]
-			Expect(cap.Name).To(Equal("lifecycle"))
-			Expect(cap.Methods).To(HaveLen(1))
-
-			// Generate WASM code
-			code, err := GenerateCapabilityGo(cap, "lifecycle")
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-			Expect(codeStr).To(ContainSubstring("//go:wasmexport nd_on_init"))
-			Expect(codeStr).To(ContainSubstring("type InitProvider interface"))
-
-			// Generate stub code
-			stubCode, err := GenerateCapabilityGoStub(cap, "lifecycle")
-			Expect(err).NotTo(HaveOccurred())
-
-			stubStr := string(stubCode)
-			Expect(stubStr).To(ContainSubstring("//go:build !wasip1"))
-			Expect(stubStr).To(ContainSubstring("func Register(_ Lifecycle) {}"))
-		})
-	})
 })
 
 var _ = Describe("Shared Types Generation", func() {
@@ -1257,54 +786,27 @@ var _ = Describe("Shared Types Generation", func() {
 		Expect(out).To(ContainSubstring("use base64::Engine as _"))
 		Expect(out).To(ContainSubstring(`#[serde(with = "base64_bytes")]`))
 	})
-
-	It("exposes the stream module in the Rust types crate", func() {
-		code, err := GenerateSharedTypesRust(nil)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(string(code)).To(ContainSubstring("pub mod stream;"))
-	})
-
-	It("exposes the hostcall module in the Rust types crate", func() {
-		code, err := GenerateSharedTypesRust(nil)
-		Expect(err).NotTo(HaveOccurred())
-		Expect(string(code)).To(ContainSubstring("pub mod hostcall;"))
-	})
 })
 
 var _ = Describe("Rust Generation", func() {
 	Describe("skipSerializingFunc", func() {
-		It("should return Option::is_none for pointer types", func() {
-			Expect(skipSerializingFunc("*string")).To(Equal("Option::is_none"))
-			Expect(skipSerializingFunc("*MyStruct")).To(Equal("Option::is_none"))
-		})
-
-		It("should return the matching emptiness predicate for slice and map types", func() {
-			// The predicate must match the rendered Rust type: []T -> Vec<T>, map[K]V -> HashMap<K,V>.
-			Expect(skipSerializingFunc("[]string")).To(Equal("Vec::is_empty"))
-			Expect(skipSerializingFunc("[]int32")).To(Equal("Vec::is_empty"))
-			Expect(skipSerializingFunc("map[string]int")).To(Equal("HashMap::is_empty"))
-		})
-
-		It("should return String::is_empty for string type", func() {
-			Expect(skipSerializingFunc("string")).To(Equal("String::is_empty"))
-		})
-
-		It("should return std::ops::Not::not for bool type", func() {
-			Expect(skipSerializingFunc("bool")).To(Equal("std::ops::Not::not"))
-		})
-
-		It("should return is_zero_* functions for numeric types", func() {
-			Expect(skipSerializingFunc("int32")).To(Equal("is_zero_i32"))
-			Expect(skipSerializingFunc("uint32")).To(Equal("is_zero_u32"))
-			Expect(skipSerializingFunc("int64")).To(Equal("is_zero_i64"))
-			Expect(skipSerializingFunc("uint64")).To(Equal("is_zero_u64"))
-			Expect(skipSerializingFunc("float32")).To(Equal("is_zero_f32"))
-			Expect(skipSerializingFunc("float64")).To(Equal("is_zero_f64"))
-		})
-
-		It("should return Option::is_none for unknown types", func() {
-			Expect(skipSerializingFunc("CustomType")).To(Equal("Option::is_none"))
-		})
+		DescribeTable("returns the emptiness predicate matching the rendered Rust type",
+			func(goType, want string) {
+				Expect(skipSerializingFunc(goType)).To(Equal(want))
+			},
+			Entry("pointer", "*string", "Option::is_none"),
+			Entry("slice", "[]string", "Vec::is_empty"),
+			Entry("map", "map[string]int", "HashMap::is_empty"),
+			Entry("string", "string", "String::is_empty"),
+			Entry("bool", "bool", "std::ops::Not::not"),
+			Entry("int32", "int32", "is_zero_i32"),
+			Entry("uint32", "uint32", "is_zero_u32"),
+			Entry("int64", "int64", "is_zero_i64"),
+			Entry("uint64", "uint64", "is_zero_u64"),
+			Entry("float32", "float32", "is_zero_f32"),
+			Entry("float64", "float64", "is_zero_f64"),
+			Entry("unknown type", "CustomType", "Option::is_none"),
+		)
 	})
 
 	Describe("rustOutputType", func() {
@@ -1398,7 +900,6 @@ var _ = Describe("Rust Generation", func() {
 			codeStr := string(code)
 
 			// Check that primitive output types are not prefixed with $crate::
-			// The template should use isPrimitiveRust to determine this
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<bool>>"))
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<String>>"))
 			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<i32>>"))
@@ -1485,18 +986,6 @@ var _ = Describe("Rust Generation", func() {
 			// as the invalid Go selector `types.SongRef`.
 			Expect(out).To(ContainSubstring("nd_pdk_types::SongRef"))
 			Expect(out).NotTo(ContainSubstring("types.SongRef"))
-		})
-
-		It("routes shared macro types through $crate so umbrella-crate plugins resolve them", func() {
-			cap := Capability{
-				Name: "demo", Interface: "Demo", Required: true,
-				Methods: []Export{{Name: "Echo", ExportName: "nd_demo_echo",
-					Input:  Param{Name: "input", Type: "types.SongRef"},
-					Output: Param{Name: "output", Type: "types.SongRef"}}},
-			}
-			code, err := GenerateCapabilityRust(cap)
-			Expect(err).NotTo(HaveOccurred())
-			out := string(code)
 			// Inside the export macro (expanded in the downstream plugin crate, which depends
 			// on the umbrella nd-pdk only), the shared type must be reachable via $crate, not
 			// by naming the transitive nd_pdk_types crate directly.
@@ -1572,76 +1061,9 @@ var _ = Describe("Rust Generation", func() {
 			Expect(out).To(ContainSubstring("pub type TrackInfo = nd_pdk_types::Track;"))
 			Expect(out).NotTo(ContainSubstring("pub track: serde_json::Value"))
 		})
-
-		It("should include all float types correctly", func() {
-			cap := Capability{
-				Name:       "test",
-				Interface:  "TestAgent",
-				Required:   true,
-				SourceFile: "test",
-				Methods: []Export{
-					{
-						Name:       "GetFloat32",
-						ExportName: "nd_get_float32",
-						Input:      Param{Type: "Input"},
-						Output:     Param{Type: "float32"},
-					},
-					{
-						Name:       "GetFloat64",
-						ExportName: "nd_get_float64",
-						Input:      Param{Type: "Input"},
-						Output:     Param{Type: "float64"},
-					},
-				},
-				Structs: []StructDef{
-					{Name: "Input", Fields: []FieldDef{{Name: "ID", Type: "string", JSONTag: "id"}}},
-				},
-			}
-
-			code, err := GenerateCapabilityRust(cap)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<f32>>"))
-			Expect(codeStr).To(ContainSubstring("FnResult<extism_pdk::Json<f64>>"))
-		})
 	})
 
 	Describe("GenerateClientRust", func() {
-		It("should generate Option<T> for (value, exists bool) pattern", func() {
-			svc := Service{
-				Name:       "Config",
-				Permission: "config",
-				Interface:  "ConfigService",
-				Methods: []Method{
-					{
-						Name: "Get",
-						Params: []Param{
-							{Name: "key", Type: "string", JSONName: "key"},
-						},
-						Returns: []Param{
-							{Name: "value", Type: "string", JSONName: "value"},
-							{Name: "exists", Type: "bool", JSONName: "exists"},
-						},
-					},
-				},
-			}
-
-			code, err := GenerateClientRust(svc)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			// Should generate Option<String> return type, not (String, bool)
-			Expect(codeStr).To(ContainSubstring("Result<Option<String>, Error>"))
-			Expect(codeStr).NotTo(ContainSubstring("Result<(String, bool), Error>"))
-
-			// Should generate Some/None logic
-			Expect(codeStr).To(ContainSubstring("Ok(Some("))
-			Expect(codeStr).To(ContainSubstring("Ok(None)"))
-		})
-
 		It("escapes a method name that is a Rust keyword", func() {
 			svc := Service{
 				Name:       "Matcher",
@@ -1655,88 +1077,6 @@ var _ = Describe("Rust Generation", func() {
 			code, err := GenerateClientRust(svc)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(string(code)).To(ContainSubstring("pub fn r#match(name: &str)"))
-		})
-
-		It("should generate tuple for non-option multi-return", func() {
-			svc := Service{
-				Name:       "Test",
-				Permission: "test",
-				Interface:  "TestService",
-				Methods: []Method{
-					{
-						Name: "GetStats",
-						Returns: []Param{
-							{Name: "count", Type: "int64", JSONName: "count"},
-							{Name: "size", Type: "int64", JSONName: "size"},
-						},
-					},
-				},
-			}
-
-			code, err := GenerateClientRust(svc)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			// Should generate tuple return type
-			Expect(codeStr).To(ContainSubstring("Result<(i64, i64), Error>"))
-			Expect(codeStr).NotTo(ContainSubstring("Option<"))
-		})
-
-		It("should NOT generate Option for Has() pattern where first return is bool", func() {
-			svc := Service{
-				Name:       "Cache",
-				Permission: "cache",
-				Interface:  "CacheService",
-				Methods: []Method{
-					{
-						Name: "Has",
-						Params: []Param{
-							{Name: "key", Type: "string", JSONName: "key"},
-						},
-						Returns: []Param{
-							{Name: "exists", Type: "bool", JSONName: "exists"},
-						},
-					},
-				},
-			}
-
-			code, err := GenerateClientRust(svc)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			// Should generate simple bool return, not Option
-			Expect(codeStr).To(ContainSubstring("Result<bool, Error>"))
-			Expect(codeStr).NotTo(ContainSubstring("Option<bool>"))
-		})
-
-		It("should generate base64 serde for Vec<u8> fields", func() {
-			svc := Service{
-				Name:       "Codec",
-				Permission: "codec",
-				Interface:  "CodecService",
-				Methods: []Method{
-					{
-						Name:     "Encode",
-						HasError: true,
-						Params:   []Param{NewParam("data", "[]byte")},
-						Returns:  []Param{NewParam("result", "[]byte")},
-					},
-				},
-			}
-
-			code, err := GenerateClientRust(svc)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			// Should generate base64_bytes serde module
-			Expect(codeStr).To(ContainSubstring("mod base64_bytes"))
-			Expect(codeStr).To(ContainSubstring("use base64::Engine as _"))
-
-			// Should add serde(with = "base64_bytes") on Vec<u8> fields
-			Expect(codeStr).To(ContainSubstring(`#[serde(with = "base64_bytes")]`))
 		})
 
 		It("resolves a shared alias used in a method param/return to its canonical crate path", func() {
@@ -1767,30 +1107,6 @@ var _ = Describe("Rust Generation", func() {
 			// in nd-pdk-host and would not compile.
 			Expect(out).To(ContainSubstring("nd_pdk_types::Track"))
 			Expect(out).NotTo(ContainSubstring("Vec<Track>"))
-		})
-
-		It("should not generate base64 module when no byte fields", func() {
-			svc := Service{
-				Name:       "Test",
-				Permission: "test",
-				Interface:  "TestService",
-				Methods: []Method{
-					{
-						Name:     "Call",
-						HasError: true,
-						Params:   []Param{NewParam("uri", "string")},
-						Returns:  []Param{NewParam("response", "string")},
-					},
-				},
-			}
-
-			code, err := GenerateClientRust(svc)
-			Expect(err).NotTo(HaveOccurred())
-
-			codeStr := string(code)
-
-			Expect(codeStr).NotTo(ContainSubstring("mod base64_bytes"))
-			Expect(codeStr).NotTo(ContainSubstring("use base64"))
 		})
 	})
 

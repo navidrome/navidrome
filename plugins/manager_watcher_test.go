@@ -2,13 +2,16 @@ package plugins
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/rjeczalik/notify"
 )
 
 var _ = Describe("Plugin Watcher", func() {
@@ -23,7 +26,7 @@ var _ = Describe("Plugin Watcher", func() {
 		BeforeAll(func() {
 			ctx = adminContext(GinkgoT().Context())
 
-			// Create manager for watcher lifecycle tests (no plugin preloaded - tests copy plugin as needed)
+			// Create manager for watcher lifecycle tests (tests copy the plugin as needed)
 			manager, tmpDir = createTestManager(nil)
 
 			// Remove the auto-loaded plugin so tests can control loading
@@ -146,6 +149,39 @@ var _ = Describe("Plugin Watcher", func() {
 		})
 	})
 
+	Describe("startWatcher", func() {
+		It("watches a symlinked plugins folder", func() {
+			tmp := GinkgoT().TempDir()
+			target := filepath.Join(tmp, "plugins")
+			Expect(os.Mkdir(target, 0755)).To(Succeed())
+			link := filepath.Join(tmp, "link")
+			Expect(os.Symlink(target, link)).To(Succeed())
+			conf.Update(func(c *conf.Options) { c.Plugins.Folder = conf.NewDir(link) })
+
+			m := &Manager{}
+			m.stopped.Store(true) // debounced processing would need a DataStore
+			Expect(m.startWatcher()).To(Succeed())
+			DeferCleanup(m.stopWatcher)
+
+			Expect(os.WriteFile(filepath.Join(link, "demo"+PackageExtension), []byte("x"), 0600)).To(Succeed())
+			Eventually(func() map[string]*time.Timer {
+				m.debounceMu.Lock()
+				defer m.debounceMu.Unlock()
+				return maps.Clone(m.debounceTimers)
+			}).WithTimeout(2 * time.Second).Should(HaveKey("demo"))
+		})
+
+		It("drops events still queued after the watcher stops", func() {
+			conf.Update(func(c *conf.Options) { c.Plugins.Folder = conf.NewDir(GinkgoT().TempDir()) })
+			m := &Manager{}
+			m.stopped.Store(true)
+			Expect(m.startWatcher()).To(Succeed())
+			m.stopWatcher()
+
+			Expect(func() { m.handleWatcherEvent(fakeEvent{path: "late" + PackageExtension}) }).NotTo(Panic())
+		})
+	})
+
 	Describe("determinePluginAction", func() {
 		var tmpDir string
 
@@ -173,3 +209,9 @@ var _ = Describe("Plugin Watcher", func() {
 		})
 	})
 })
+
+type fakeEvent struct{ path string }
+
+func (e fakeEvent) Event() notify.Event { return notify.Write }
+func (e fakeEvent) Path() string        { return e.path }
+func (e fakeEvent) Sys() any            { return nil }

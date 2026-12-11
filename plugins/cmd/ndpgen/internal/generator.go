@@ -219,9 +219,8 @@ func GenerateClientGo(svc Service, pkgName string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// GenerateClientGoStub generates stub code for non-WASM platforms.
-// These stubs provide type definitions and function signatures for IDE support,
-// but panic at runtime since host functions are only available in WASM plugins.
+// GenerateClientGoStub generates testify mocks for non-WASM platforms,
+// so plugin code compiles and can be unit tested natively.
 func GenerateClientGoStub(svc Service, pkgName string) ([]byte, error) {
 	tmplContent, err := templatesFS.ReadFile("templates/client_stub.go.tmpl")
 	if err != nil {
@@ -577,13 +576,6 @@ func rustConstType(goType string) string {
 	}
 }
 
-// rustOutputType converts a Go type to Rust for capability method signatures.
-// It handles pointer types specially - for capability outputs, pointers become the base type
-// (not Option<T>) because Rust's Result<T, Error> already provides optional semantics.
-//
-// TODO: Pointer to primitive types (e.g., *string, *int32) are not handled correctly.
-// Currently "*string" returns "string" instead of "String". This would generate invalid
-// Rust code. No current capability uses this pattern, but it should be fixed if needed.
 // rustMethodType returns the fully-qualified Rust type for a capability method
 // input/output as referenced inside the generated export macro. The macro expands
 // in the downstream plugin crate, which depends on the umbrella nd-pdk crate and
@@ -624,6 +616,13 @@ func rustTraitType(goType string, shared map[string]string) string {
 	return rustOutputType(goType)
 }
 
+// rustOutputType converts a Go type to Rust for capability method signatures.
+// It handles pointer types specially - for capability outputs, pointers become the base type
+// (not Option<T>) because Rust's Result<T, Error> already provides optional semantics.
+//
+// TODO: Pointer to primitive types (e.g., *string, *int32) are not handled correctly.
+// Currently "*string" returns "string" instead of "String". This would generate invalid
+// Rust code. No current capability uses this pattern, but it should be fixed if needed.
 func rustOutputType(goType string) string {
 	// Strip pointer prefix - capability outputs use Result<T, Error> for optionality
 	if strings.HasPrefix(goType, "*") {
@@ -914,7 +913,7 @@ func pdkArgListWithReceiver(params []PDKParam, typeName string) string {
 }
 
 // pdkMethodReceiver generates the receiver declaration for a method.
-// Example: "r *HTTPRequest" or "m Memory"
+// Example: "h *HTTPRequest" or "m Memory"
 func pdkMethodReceiver(receiver, typeName string) string {
 	receiverVar := strings.ToLower(typeName[:1])
 	if strings.HasPrefix(receiver, "*") {
@@ -923,7 +922,7 @@ func pdkMethodReceiver(receiver, typeName string) string {
 	return receiverVar + " " + typeName
 }
 
-// pdkMockReturns generates the mock return accessors for a function.
+// pdkMockReturnBody generates the mock return accessors for a function.
 func pdkMockReturnBody(returns []PDKReturn) string {
 	var b strings.Builder
 	var parts []string

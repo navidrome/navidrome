@@ -77,7 +77,7 @@ type Playlists interface {
 }
 
 // ImageUploadService is a local interface satisfied by artwork.Uploader.
-// Defined here to avoid an import cycle between core/artwork and core/playlists.
+// It keeps core/playlists from depending on core/artwork.
 type ImageUploadService interface {
 	SetImage(ctx context.Context, entityType string, entityID string, name string, oldPath string, reader io.Reader, ext string) (filename string, err error)
 	RemoveImage(ctx context.Context, path string) error
@@ -101,8 +101,10 @@ func InPath(folder model.Folder) bool {
 		return true
 	}
 	rel, _ := filepath.Rel(folder.LibraryPath, folder.AbsolutePath())
+	// doublestar splits only on / and treats \ as an escape, so normalize OS separators first.
+	rel = filepath.ToSlash(rel)
 	for path := range strings.SplitSeq(conf.Server().PlaylistsPath, string(filepath.ListSeparator)) {
-		if match, _ := doublestar.Match(path, rel); match {
+		if match, _ := doublestar.Match(conf.NormalizePlaylistsPattern(path), rel); match {
 			return true
 		}
 	}
@@ -265,7 +267,7 @@ func (s *playlists) checkWritable(ctx context.Context, id string) (*model.Playli
 	return pls, nil
 }
 
-// checkTracksEditable verifies the user owns the playlist and its tracks are editable.
+// checkTracksEditable verifies the current user can modify the playlist and its tracks are editable.
 func (s *playlists) checkTracksEditable(ctx context.Context, playlistID string) (*model.Playlist, error) {
 	pls, err := s.checkWritable(ctx, playlistID)
 	if err != nil {

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -26,10 +28,21 @@ var _ = Describe("deezerAgent", func() {
 	})
 
 	Describe("deezerConstructor", func() {
-		It("uses configured languages", func() {
-			conf.Update(func(c *conf.Options) { c.Deezer.Languages = []string{"pt", "en"} })
+		It("probes images without following the CDN's redirect to the placeholder", func() {
+			cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, emptyImagePath) {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				http.Redirect(w, r, "/images/artist/d41d8cd98f00b204e9800998ecf8427e/1000x1000.jpg", http.StatusFound)
+			}))
+			DeferCleanup(cdn.Close)
 			agent := deezerConstructor(struct{ model.DataStore }{}).(*deezerAgent)
-			Expect(agent.languages).To(Equal([]string{"pt", "en"}))
+
+			placeholder, err := agent.client.isPlaceholderImage(ctx, cdn.URL+"/images/artist/243a9b8bb06bcf8d2d3805f3c67be788/1000x1000.jpg")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(placeholder).To(BeTrue())
 		})
 	})
 
@@ -40,7 +53,7 @@ var _ = Describe("deezerAgent", func() {
 		BeforeEach(func() {
 			httpClient = &fakeHttpClient{}
 			agent = &deezerAgent{
-				client: newClient(httpClient),
+				client: newClient(httpClient, httpClient),
 			}
 		})
 
@@ -115,7 +128,7 @@ var _ = Describe("deezerAgent", func() {
 		BeforeEach(func() {
 			httpClient = &fakeHttpClient{}
 			agent = &deezerAgent{
-				client: newClient(httpClient),
+				client: newClient(httpClient, httpClient),
 			}
 		})
 
@@ -128,30 +141,153 @@ var _ = Describe("deezerAgent", func() {
 					 "picture_big":"https://cdn-images.dzcdn.net/images/artist/abc/500x500-000000-80-0-0.jpg"}
 				],"total":1}`)),
 			})
+			httpClient.mock("https://cdn-images.dzcdn.net/images/artist/abc/1000x1000-000000-80-0-0.jpg",
+				http.Response{StatusCode: http.StatusOK, Body: http.NoBody})
 
 			images, err := agent.GetArtistImages(ctx, "", "Queen", "")
 
 			Expect(err).ToNot(HaveOccurred())
-			Expect(images).To(HaveLen(2))
-			Expect(images[0].URL).To(ContainSubstring("1000x1000"))
+			Expect(images).To(Equal([]agents.ExternalImage{
+				{URL: "https://cdn-images.dzcdn.net/images/artist/abc/1000x1000-000000-80-0-0.jpg", Size: 1000},
+				{URL: "https://cdn-images.dzcdn.net/images/artist/abc/500x500-000000-80-0-0.jpg", Size: 500},
+			}))
 		})
 
-		It("returns ErrNotFound when the artist only has empty-id placeholder pictures", func() {
+		It("returns ErrNotFound when the CDN redirects the picture to its placeholder", func() {
+			// Deezer's real data for this artist: a non-empty image id that has no picture behind it.
 			httpClient.mock("https://api.deezer.com/search/artist", http.Response{
 				StatusCode: http.StatusOK,
 				Body: io.NopCloser(bytes.NewBufferString(`{"data":[
-					{"id":412,"name":"Queen","nb_fan":12744378,
-					 "picture_xl":"https://cdn-images.dzcdn.net/images/artist//1000x1000-000000-80-0-0.jpg",
-					 "picture_big":"https://cdn-images.dzcdn.net/images/artist//500x500-000000-80-0-0.jpg",
-					 "picture_medium":"https://cdn-images.dzcdn.net/images/artist//250x250-000000-80-0-0.jpg",
-					 "picture_small":"https://cdn-images.dzcdn.net/images/artist//56x56-000000-80-0-0.jpg"}
+					{"id":1,"name":"Adam Clayton","nb_fan":100,
+					 "picture_xl":"https://cdn-images.dzcdn.net/images/artist/243a9b8bb06bcf8d2d3805f3c67be788/1000x1000-000000-80-0-0.jpg",
+					 "picture_big":"https://cdn-images.dzcdn.net/images/artist/243a9b8bb06bcf8d2d3805f3c67be788/500x500-000000-80-0-0.jpg"}
 				],"total":1}`)),
 			})
+			httpClient.mock("https://cdn-images.dzcdn.net/images/artist/243a9b8bb06bcf8d2d3805f3c67be788/1000x1000-000000-80-0-0.jpg",
+				placeholderRedirect("artist"))
 
-			images, err := agent.GetArtistImages(ctx, "", "Queen", "")
+			images, err := agent.GetArtistImages(ctx, "", "Adam Clayton", "")
 
 			Expect(err).To(MatchError(agents.ErrNotFound))
 			Expect(images).To(BeEmpty())
+		})
+
+		It("returns ErrNotFound without probing when the picture has the empty image id", func() {
+			httpClient.mock("https://api.deezer.com/search/artist", http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(`{"data":[
+					{"id":1,"name":"Adam Clayton & Larry Mullen","nb_fan":100,
+					 "picture_xl":"https://cdn-images.dzcdn.net/images/artist//1000x1000-000000-80-0-0.jpg",
+					 "picture_big":"https://cdn-images.dzcdn.net/images/artist//500x500-000000-80-0-0.jpg"}
+				],"total":1}`)),
+			})
+
+			_, err := agent.GetArtistImages(ctx, "", "Adam Clayton & Larry Mullen", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+		})
+
+		It("returns ErrNotFound without probing when the artist has no picture URLs", func() {
+			httpClient.mock("https://api.deezer.com/search/artist", http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(bytes.NewBufferString(`{"data":[{"id":412,"name":"Queen","nb_fan":1}],"total":1}`)),
+			})
+
+			_, err := agent.GetArtistImages(ctx, "", "Queen", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+		})
+	})
+
+	Describe("GetAlbumImages", func() {
+		var agent *deezerAgent
+		var httpClient *fakeHttpClient
+		const coverID = "2f4a5ea6ffb6f1d6ee8b8c4b9cc0e6a5"
+		cover := func(size string) string {
+			return "https://cdn-images.dzcdn.net/images/cover/" + coverID + "/" + size + "-000000-80-0-0.jpg"
+		}
+		okComputer := `{"id":2,"title":"OK Computer","artist":{"id":399,"name":"Radiohead"},
+			"cover_xl":"` + cover("1000x1000") + `","cover_big":"` + cover("500x500") + `",
+			"cover_medium":"` + cover("250x250") + `","cover_small":"` + cover("56x56") + `"}`
+		mockSearch := func(albums ...string) {
+			httpClient.mock("https://api.deezer.com/search/album", http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(bytes.NewBufferString(`{"data":[` + strings.Join(albums, ",") + `]}`)),
+			})
+		}
+
+		BeforeEach(func() {
+			httpClient = &fakeHttpClient{}
+			agent = &deezerAgent{
+				client: newClient(httpClient, httpClient),
+			}
+		})
+
+		It("returns every cover size of the album whose title and artist match exactly", func() {
+			mockSearch(`{"id":1,"title":"OK Computer OKNOTOK 1997 2017","artist":{"id":399,"name":"Radiohead"},
+				"cover_xl":"https://cdn-images.dzcdn.net/images/cover/oknotok/1000x1000-000000-80-0-0.jpg"}`, okComputer)
+			httpClient.mock(cover("1000x1000"), http.Response{StatusCode: http.StatusOK, Body: http.NoBody})
+
+			images, err := agent.GetAlbumImages(ctx, "ok computer", "RADIOHEAD", "")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(images).To(Equal([]agents.ExternalImage{
+				{URL: cover("1000x1000"), Size: 1000},
+				{URL: cover("500x500"), Size: 500},
+				{URL: cover("250x250"), Size: 250},
+				{URL: cover("56x56"), Size: 56},
+			}))
+		})
+
+		It("matches Deezer's typographic punctuation against the cleared names the caller sends", func() {
+			mockSearch(`{"id":4,"title":"Don’t Stop","artist":{"id":6,"name":"Guns N’ Roses"},
+				"cover_xl":"` + cover("1000x1000") + `"}`)
+			httpClient.mock(cover("1000x1000"), http.Response{StatusCode: http.StatusOK, Body: http.NoBody})
+
+			images, err := agent.GetAlbumImages(ctx, "Don't Stop", "Guns N' Roses", "")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(images).To(Equal([]agents.ExternalImage{{URL: cover("1000x1000"), Size: 1000}}))
+		})
+
+		It("returns ErrNotFound when only another artist has an album with that title", func() {
+			mockSearch(`{"id":3,"title":"OK Computer","artist":{"id":5,"name":"Radiohead Tribute Band"},
+				"cover_xl":"https://cdn-images.dzcdn.net/images/cover/tribute/1000x1000-000000-80-0-0.jpg"}`)
+
+			_, err := agent.GetAlbumImages(ctx, "OK Computer", "Radiohead", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+		})
+
+		It("returns ErrNotFound when the search finds nothing", func() {
+			mockSearch()
+
+			_, err := agent.GetAlbumImages(ctx, "OK Computer", "Radiohead", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+		})
+
+		It("returns ErrNotFound when the CDN redirects the cover to its placeholder", func() {
+			mockSearch(okComputer)
+			httpClient.mock(cover("1000x1000"), placeholderRedirect("cover"))
+
+			images, err := agent.GetAlbumImages(ctx, "OK Computer", "Radiohead", "")
+
+			Expect(err).To(MatchError(agents.ErrNotFound))
+			Expect(images).To(BeEmpty())
+		})
+
+		It("surfaces an exhausted quota as retryable instead of reporting the album as not found", func() {
+			httpClient.mock("https://api.deezer.com/search/album", http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(
+					`{"error":{"type":"Exception","message":"Quota limit exceeded","code":4}}`)),
+			})
+
+			_, err := agent.GetAlbumImages(ctx, "OK Computer", "Radiohead", "")
+
+			Expect(err).ToNot(MatchError(agents.ErrNotFound))
+			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
 		})
 	})
 
@@ -177,7 +313,7 @@ var _ = Describe("deezerAgent", func() {
 		setupAgent := func(languages []string) {
 			conf.Update(func(c *conf.Options) { c.Deezer.Languages = languages })
 			agent = &deezerAgent{
-				client:    newClient(httpClient),
+				client:    newClient(httpClient, httpClient),
 				languages: languages,
 			}
 		}

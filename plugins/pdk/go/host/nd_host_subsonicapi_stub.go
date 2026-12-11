@@ -31,7 +31,8 @@ func (m *mockSubsonicAPIService) Call(uri string) (string, error) {
 // Call executes a Subsonic API request and returns the JSON response.
 //
 // The uri parameter should be the Subsonic API path without the server prefix,
-// e.g., "getAlbumList2?type=random&size=10". The response is returned as raw JSON.
+// e.g., "getAlbumList2?type=random&size=10&u=username". The u parameter is required and
+// selects the user for the request. The response is returned as raw JSON.
 func SubsonicAPICall(uri string) (string, error) {
 	return SubsonicAPIMock.Call(uri)
 }

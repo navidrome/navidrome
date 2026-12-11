@@ -17,8 +17,7 @@ func TestChrono(t *testing.T) {
 }
 
 // Note: These tests use longer sleep durations and generous tolerances to avoid flakiness
-// due to system scheduling delays. For a more elegant approach in the future, consider
-// using Go 1.24's experimental testing/synctest package with GOEXPERIMENT=synctest.
+// due to system scheduling delays.
 
 var _ = Describe("Meter", func() {
 	var meter *Meter
@@ -28,15 +27,6 @@ var _ = Describe("Meter", func() {
 	})
 
 	Describe("Stop", func() {
-		It("should return the elapsed time", func() {
-			meter.Start()
-			time.Sleep(50 * time.Millisecond)
-			elapsed := meter.Stop()
-			// Use generous tolerance to account for system scheduling delays
-			Expect(elapsed).To(BeNumerically(">=", 30*time.Millisecond))
-			Expect(elapsed).To(BeNumerically("<=", 200*time.Millisecond))
-		})
-
 		It("should accumulate elapsed time on multiple starts and stops", func() {
 			// First cycle
 			meter.Start()

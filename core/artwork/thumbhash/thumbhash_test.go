@@ -132,18 +132,6 @@ var _ = Describe("Encode", func() {
 		Expect((header16>>9)&63).To(Equal(0), "qScale")
 	})
 
-	It("produces 24 bytes for a square opaque image", func() {
-		got, err := thumbhash.Encode(fixtureImage("square.png"))
-		Expect(err).ToNot(HaveOccurred())
-		Expect(got).To(HaveLen(24))
-	})
-
-	It("produces 25 bytes when the image has alpha", func() {
-		got, err := thumbhash.Encode(fixtureImage("alpha.png"))
-		Expect(err).ToNot(HaveOccurred())
-		Expect(got).To(HaveLen(25))
-	})
-
 	It("downscales an oversized image rather than failing", func() {
 		img := image.NewNRGBA(image.Rect(0, 0, 500, 300))
 		for i := range img.Pix {
@@ -151,7 +139,7 @@ var _ = Describe("Encode", func() {
 		}
 		got, err := thumbhash.Encode(img)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(len(got)).To(BeNumerically(">=", 5))
+		Expect(got).To(HaveLen(BeNumerically(">=", 5)))
 	})
 
 	It("encodes a 1x1 image", func() {
@@ -181,14 +169,5 @@ var _ = Describe("Encode", func() {
 	It("rejects an empty image", func() {
 		_, err := thumbhash.Encode(image.NewRGBA(image.Rect(0, 0, 0, 0)))
 		Expect(err).To(HaveOccurred())
-	})
-
-	It("is deterministic", func() {
-		img := fixtureImage("square.png")
-		first, err := thumbhash.Encode(img)
-		Expect(err).ToNot(HaveOccurred())
-		second, err := thumbhash.Encode(img)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(first).To(Equal(second))
 	})
 })

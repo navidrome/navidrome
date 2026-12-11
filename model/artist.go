@@ -96,7 +96,7 @@ type ArtistRepository interface {
 	GetCursor(ctx context.Context, options ...QueryOptions) (ArtistCursor, error)
 	GetIndex(ctx context.Context, includeMissing bool, libraryIds []int, roles ...Role) (ArtistIndexes, error)
 
-	// The following methods are used exclusively by the scanner:
+	// The following methods are used by the scanner and core.Maintenance:
 	RefreshPlayCounts(ctx context.Context) (int64, error)
 	RefreshStats(ctx context.Context, allArtists bool) (int64, error)
 

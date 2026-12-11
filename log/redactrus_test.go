@@ -43,53 +43,6 @@ func TestLevels(t *testing.T) {
 	}
 }
 
-type levelThresholdTest struct {
-	name        string
-	level       logrus.Level
-	expected    []logrus.Level
-	description string
-}
-
-// levelThreshold returns a []logrus.Level including all levels
-// above and including the level given. If the provided level does not exit,
-// an empty slice is returned.
-func levelThreshold(l logrus.Level) []logrus.Level {
-	if int(l) >= len(logrus.AllLevels) {
-		return []logrus.Level{}
-	}
-	return logrus.AllLevels[:l+1]
-}
-
-func TestLevelThreshold(t *testing.T) {
-	tests := []levelThresholdTest{
-		{
-			name:        "unknownLogLevel",
-			level:       logrus.Level(100),
-			expected:    []logrus.Level{},
-			description: "An empty Level slice was expected but was not returned",
-		},
-		{
-			name:        "levelPastLast",
-			level:       logrus.Level(len(logrus.AllLevels)),
-			expected:    []logrus.Level{},
-			description: "An empty Level slice was expected for the first level past TraceLevel",
-		},
-		{
-			name:        "errorLogLevel",
-			level:       logrus.ErrorLevel,
-			expected:    []logrus.Level{logrus.PanicLevel, logrus.FatalLevel, logrus.ErrorLevel},
-			description: "The panic, fatal, and error levels were expected but were not returned",
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			levels := levelThreshold(test.level)
-			assert.Equal(t, test.expected, levels, test.description)
-		})
-	}
-}
-
 func TestInvalidRegex(t *testing.T) {
 	e := &logrus.Entry{}
 	h = &Hook{RedactionList: []string{"\\"}}

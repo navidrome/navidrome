@@ -33,10 +33,10 @@ import (
 // BY") is fine, as it only sorts rows with equal leading columns.
 //
 // A new sort mapping therefore fails this test until a matching index is created.
-// The only escape hatch is exceptions, for sorts that genuinely cannot be
-// served by a table index (random, annotation-join columns, JSON expressions):
-// declaring one requires writing down the reason, making the trade-off visible in
-// review. The checks run with the default config: PreferSortTags=true rewrites
+// The only escape hatch is exceptions, for sorts that cannot be served by a table index
+// (random, annotation-join columns, JSON expressions) or are not worth one: declaring
+// one requires writing down the reason, making the trade-off visible in review. The
+// checks run with the default config: PreferSortTags=true rewrites
 // mappings to coalesce expressions with no matching indexes (used by ~0.1% of
 // installations, per insights), and is out of scope here.
 var _ = Describe("Sort index coverage", func() {
@@ -142,6 +142,32 @@ var _ = Describe("Sort index coverage", func() {
 		Entry("modtime", consts.RecentlyAddedByModTime),
 		Entry("birth", consts.RecentlyAddedByBirth),
 	)
+
+	// Clients can sort by any column, not just the sort mappings. Most columns have no index; these do, and
+	// no other query uses them, so this keeps them from being dropped as unused.
+	DescribeTable("uses an index for client column sorts that have one",
+		func(table, column string) {
+			repos := map[string]*sqlRepository{
+				"album":      &newSQLStore(testDB()).Album().(*albumRepository).sqlRepository,
+				"media_file": &newSQLStore(testDB()).MediaFile().(*mediaFileRepository).sqlRepository,
+				"playlist":   &newSQLStore(testDB()).Playlist().(*playlistRepository).sqlRepository,
+			}
+			r := repos[table]
+			Expect(r.isField(column)).To(BeTrue(), "%s.%s is no longer a client sort", table, column)
+			for _, dir := range []string{"asc", "desc"} {
+				Expect(checkSortUsesIndex(conn, table, r.buildSortOrder(column, dir))).To(Succeed())
+			}
+		},
+		Entry(nil, "album", "genre"),
+		Entry(nil, "album", "mbz_album_type"),
+		Entry(nil, "album", "order_album_artist_name"),
+		Entry(nil, "media_file", "codec"),
+		Entry(nil, "media_file", "sample_rate"),
+		Entry(nil, "playlist", "created_at"),
+		Entry(nil, "playlist", "updated_at"),
+		Entry(nil, "playlist", "evaluated_at"),
+		Entry(nil, "playlist", "size"),
+	)
 })
 
 // Matches the full-sort step only: incremental tie-group sorts are reported as
@@ -166,6 +192,34 @@ func queryPlan(conn interface {
 		details = append(details, detail)
 	}
 	return details, rows.Err()
+}
+
+// querySpy records every statement run through it, so a test can check the plan of the SQL a repository
+// method really builds.
+type querySpy struct {
+	sqlb.DBTX
+	statements []spiedStatement
+}
+
+type spiedStatement struct {
+	query string
+	args  []any
+}
+
+func (s *querySpy) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	s.statements = append(s.statements, spiedStatement{query, args})
+	return s.DBTX.QueryContext(ctx, query, args...)
+}
+
+func (s *querySpy) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	s.statements = append(s.statements, spiedStatement{query, args})
+	return s.DBTX.ExecContext(ctx, query, args...)
+}
+
+func (s *querySpy) last() spiedStatement {
+	GinkgoHelper()
+	Expect(s.statements).ToNot(BeEmpty())
+	return s.statements[len(s.statements)-1]
 }
 
 func checkSortUsesIndex(conn *sql.DB, table string, orderBy sqlb.SQL) error {

@@ -126,7 +126,7 @@ func (s *service) serveEntity(ctx context.Context, artID model.ArtworkID, size i
 	case err != nil:
 		return nil, err
 	case ia.Hash == "":
-		// Settled absent: only an explicit reprocess or refresh retries it.
+		// Settled absent: a view does not retry it, only a scan change, a refresh or a reprocess does.
 		return nil, ErrUnavailable
 	default:
 		return s.serveHash(ctx, artID, ia, size, square)

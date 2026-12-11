@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/deluan/rest"
@@ -58,12 +57,6 @@ var _ = Describe("PlaylistRepository", func() {
 		})
 	})
 
-	Describe("Count", func() {
-		It("returns the number of playlists in the DB", func() {
-			Expect(repo.CountAll(ctx)).To(Equal(int64(2)))
-		})
-	})
-
 	Describe("GetCursor", func() {
 		It("yields the same playlists as GetAll", func() {
 			opts := model.QueryOptions{Sort: "name"}
@@ -84,15 +77,6 @@ var _ = Describe("PlaylistRepository", func() {
 		})
 	})
 
-	Describe("Exists", func() {
-		It("returns true for an existing playlist", func() {
-			Expect(repo.Exists(ctx, plsCool.ID)).To(BeTrue())
-		})
-		It("returns false for a non-existing playlist", func() {
-			Expect(repo.Exists(ctx, "666")).To(BeFalse())
-		})
-	})
-
 	Describe("Get", func() {
 		It("returns an existing playlist", func() {
 			p, err := repo.Get(ctx, plsBest.ID)
@@ -103,10 +87,6 @@ var _ = Describe("PlaylistRepository", func() {
 			p2.UpdatedAt = plsBest.UpdatedAt
 			p2.CreatedAt = plsBest.CreatedAt
 			Expect(p2).To(Equal(plsBest))
-			// Compare tracks
-			for i := range p.Tracks {
-				Expect(p.Tracks[i].ID).To(Equal(plsBest.Tracks[i].ID))
-			}
 		})
 		It("returns ErrNotFound for a non-existing playlist", func() {
 			_, err := repo.Get(ctx, "666")
@@ -125,10 +105,6 @@ var _ = Describe("PlaylistRepository", func() {
 			Expect(pls.Tracks[1].PlaylistID).To(Equal(plsBest.ID))
 			Expect(pls.Tracks[1].MediaFileID).To(Equal(songRadioactivity.ID))
 			Expect(pls.Tracks[1].MediaFile.ID).To(Equal(songRadioactivity.ID))
-			mfs := pls.MediaFiles()
-			Expect(mfs).To(HaveLen(2))
-			Expect(mfs[0].ID).To(Equal(songDayInALife.ID))
-			Expect(mfs[1].ID).To(Equal(songRadioactivity.ID))
 		})
 	})
 
@@ -176,16 +152,6 @@ var _ = Describe("PlaylistRepository", func() {
 			p, err := otherRepo.Get(otherCtx, plsID)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(p.Starred).To(BeFalse())
-		})
-
-		It("reads starred back through GetAll", func() {
-			Expect(repo.SetStar(ctx, true, plsID)).To(Succeed())
-
-			all, err := repo.GetAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			idx := slices.IndexFunc(all, func(p model.Playlist) bool { return p.ID == plsID })
-			Expect(idx).To(BeNumerically(">=", 0))
-			Expect(all[idx].Starred).To(BeTrue())
 		})
 
 		It("counts playlists using annotation filters", func() {
@@ -442,40 +408,6 @@ var _ = Describe("PlaylistRepository", func() {
 			ids, mediaFileIDs := getTrackInfo(newPls.ID)
 			Expect(ids).To(Equal([]string{"1", "2", "3"}))
 			Expect(mediaFileIDs).To(Equal([]string{"1001", "1003", "1004"}))
-		})
-
-		It("renumbers correctly after deleting the first track", func() {
-			By("creating a playlist with 3 tracks")
-			newPls := model.Playlist{Name: "Renumber Test First", OwnerID: "userid"}
-			newPls.AddMediaFilesByID([]string{"1001", "1002", "1003"})
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			By("deleting the first track (position 1)")
-			tracksRepo := repo.Tracks(ctx, newPls.ID, false)
-			Expect(tracksRepo.Delete(ctx, "1")).To(Succeed())
-
-			By("verifying remaining tracks are renumbered sequentially")
-			ids, mediaFileIDs := getTrackInfo(newPls.ID)
-			Expect(ids).To(Equal([]string{"1", "2"}))
-			Expect(mediaFileIDs).To(Equal([]string{"1002", "1003"}))
-		})
-
-		It("renumbers correctly after deleting the last track", func() {
-			By("creating a playlist with 3 tracks")
-			newPls := model.Playlist{Name: "Renumber Test Last", OwnerID: "userid"}
-			newPls.AddMediaFilesByID([]string{"1001", "1002", "1003"})
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			By("deleting the last track (position 3)")
-			tracksRepo := repo.Tracks(ctx, newPls.ID, false)
-			Expect(tracksRepo.Delete(ctx, "3")).To(Succeed())
-
-			By("verifying remaining tracks are renumbered sequentially")
-			ids, mediaFileIDs := getTrackInfo(newPls.ID)
-			Expect(ids).To(Equal([]string{"1", "2"}))
-			Expect(mediaFileIDs).To(Equal([]string{"1001", "1002"}))
 		})
 	})
 

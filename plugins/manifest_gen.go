@@ -4,6 +4,7 @@ package plugins
 
 import "encoding/json"
 import "fmt"
+import "unicode/utf8"
 
 // Artwork service permissions for generating artwork URLs
 type ArtworkPermission struct {
@@ -137,13 +138,13 @@ func (j *Manifest) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if len(plain.Author) < 1 {
+	if utf8.RuneCountInString(string(plain.Author)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "author", 1)
 	}
-	if len(plain.Name) < 1 {
+	if utf8.RuneCountInString(string(plain.Name)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
 	}
-	if len(plain.Version) < 1 {
+	if utf8.RuneCountInString(string(plain.Version)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "version", 1)
 	}
 	*j = Manifest(plain)
@@ -248,13 +249,13 @@ func (j *TaskQueuePermission) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	if v, ok := raw["maxConcurrency"]; !ok || v == nil {
-		plain.MaxConcurrency = 1.0
+		plain.MaxConcurrency = 1
 	}
 	if 1 > plain.MaxConcurrency {
 		return fmt.Errorf("field %s: must be >= %v", "maxConcurrency", 1)
 	}
 	if v, ok := raw["maxTaskDuration"]; !ok || v == nil {
-		plain.MaxTaskDuration = 30.0
+		plain.MaxTaskDuration = 30
 	}
 	if 1 > plain.MaxTaskDuration {
 		return fmt.Errorf("field %s: must be >= %v", "maxTaskDuration", 1)

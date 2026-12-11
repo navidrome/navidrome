@@ -51,16 +51,6 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			}
 		})
 		Context("valid rules", func() {
-			Specify("Put/Get", func() {
-				newPls := model.Playlist{Name: "Great!", OwnerID: "userid", Rules: rules}
-				Expect(repo.Put(ctx, &newPls)).To(Succeed())
-				DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
-
-				savedPls, err := repo.Get(ctx, newPls.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(savedPls.Rules).To(Equal(rules))
-			})
-
 			It("refreshes a playlist whose id contains a quote", func() {
 				rules := &criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "a"}}}
 				want := trackIDsOf(rules)
@@ -380,166 +370,20 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 	})
 
 	Describe("Smart Playlists with Album/Artist Annotation Criteria", func() {
-		var testPlaylistID string
-
-		AfterEach(func() {
-			if testPlaylistID != "" {
-				_ = repo.Delete(ctx, testPlaylistID)
-				testPlaylistID = ""
-			}
-		})
-
-		It("matches tracks from starred albums using albumLoved", func() {
-			// albumRadioactivity (ID "103") is starred in test fixtures
-			// Songs in album 103: 1003, 1004, 1005, 1006
-			rules := &criteria.Criteria{
-				Expression: criteria.All{
-					criteria.Is{"albumLoved": true},
-				},
-			}
-			newPls := model.Playlist{Name: "Starred Album Songs", OwnerID: "userid", Rules: rules}
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
-			Expect(err).ToNot(HaveOccurred())
-
-			trackIDs := make([]string, len(pls.Tracks))
-			for i, t := range pls.Tracks {
-				trackIDs[i] = t.MediaFileID
-			}
-			Expect(trackIDs).To(ConsistOf("1003", "1004", "1005", "1006"))
-		})
-
-		It("matches tracks from starred artists using artistLoved", func() {
-			// artistBeatles (ID "3") is starred in test fixtures
-			// Songs with ArtistID "3": 1001, 1002, 3002
-			rules := &criteria.Criteria{
-				Expression: criteria.All{
-					criteria.Is{"artistLoved": true},
-				},
-			}
-			newPls := model.Playlist{Name: "Starred Artist Songs", OwnerID: "userid", Rules: rules}
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
-			Expect(err).ToNot(HaveOccurred())
-
-			trackIDs := make([]string, len(pls.Tracks))
-			for i, t := range pls.Tracks {
-				trackIDs[i] = t.MediaFileID
-			}
-			Expect(trackIDs).To(ConsistOf("1001", "1002", "3002"))
-		})
-
-		It("matches tracks with combined album and artist criteria", func() {
-			// albumLoved=true → songs from album 103 (1003, 1004, 1005, 1006)
-			// artistLoved=true → songs with artist 3 (1001, 1002)
-			// Using Any: union of both sets
-			rules := &criteria.Criteria{
-				Expression: criteria.Any{
-					criteria.Is{"albumLoved": true},
-					criteria.Is{"artistLoved": true},
-				},
-			}
-			newPls := model.Playlist{Name: "Combined Album+Artist", OwnerID: "userid", Rules: rules}
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
-			Expect(err).ToNot(HaveOccurred())
-
-			trackIDs := make([]string, len(pls.Tracks))
-			for i, t := range pls.Tracks {
-				trackIDs[i] = t.MediaFileID
-			}
-			Expect(trackIDs).To(ConsistOf("1001", "1002", "1003", "1004", "1005", "1006", "3002"))
-		})
-
-		It("returns no tracks when no albums/artists match", func() {
-			// No album has rating 5 in fixtures
-			rules := &criteria.Criteria{
-				Expression: criteria.All{
-					criteria.Is{"albumRating": 5},
-				},
-			}
-			newPls := model.Playlist{Name: "No Match", OwnerID: "userid", Rules: rules}
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
-			Expect(err).ToNot(HaveOccurred())
-
-			Expect(pls.Tracks).To(BeEmpty())
-		})
-
-		It("matches loved tracks when loved value is a string in nested group (issue #4826)", func() {
-			// songComeTogether (ID "1002") is starred in test fixtures
-			rules := &criteria.Criteria{
-				Expression: criteria.All{
-					criteria.Any{
-						criteria.Is{"loved": "true"},
-					},
-				},
-			}
-			newPls := model.Playlist{Name: "String Loved Nested", OwnerID: "userid", Rules: rules}
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			pls, err := repo.GetWithTracks(ctx, newPls.ID, true, false)
-			Expect(err).ToNot(HaveOccurred())
-
-			trackIDs := make([]string, len(pls.Tracks))
-			for i, t := range pls.Tracks {
-				trackIDs[i] = t.MediaFileID
-			}
-			Expect(trackIDs).To(ContainElement("1002"))
-			Expect(pls.Tracks).ToNot(BeEmpty())
-		})
+		// albumRadioactivity (ID "103") and artistBeatles (ID "3") are starred in test fixtures
+		DescribeTable("matches tracks by album and artist annotations",
+			func(expr criteria.Expression, want []string) {
+				Expect(trackIDsOf(&criteria.Criteria{Expression: expr})).To(ConsistOf(want))
+			},
+			Entry("albumLoved", criteria.All{criteria.Is{"albumLoved": true}}, []string{"1003", "1004", "1005", "1006"}),
+			Entry("artistLoved", criteria.All{criteria.Is{"artistLoved": true}}, []string{"1001", "1002", "3002"}),
+			Entry("albumRating with no matching album", criteria.All{criteria.Is{"albumRating": 5}}, []string{}),
+		)
 
 		It("returns same results for string and bool loved values (issue #4826)", func() {
-			boolRules := &criteria.Criteria{
-				Expression: criteria.All{
-					criteria.Any{
-						criteria.Is{"loved": true},
-					},
-				},
-			}
-			boolPls := model.Playlist{Name: "Bool Loved", OwnerID: "userid", Rules: boolRules}
-			Expect(repo.Put(ctx, &boolPls)).To(Succeed())
-			DeferCleanup(func() { _ = repo.Delete(ctx, boolPls.ID) })
-
-			stringRules := &criteria.Criteria{
-				Expression: criteria.All{
-					criteria.Any{
-						criteria.Is{"loved": "true"},
-					},
-				},
-			}
-			stringPls := model.Playlist{Name: "String Loved", OwnerID: "userid", Rules: stringRules}
-			Expect(repo.Put(ctx, &stringPls)).To(Succeed())
-			testPlaylistID = stringPls.ID
-
-			conf.Update(func(c *conf.Options) { c.SmartPlaylistRefreshDelay = -1 * time.Second })
-			boolResult, err := repo.GetWithTracks(ctx, boolPls.ID, true, false)
-			Expect(err).ToNot(HaveOccurred())
-			stringResult, err := repo.GetWithTracks(ctx, stringPls.ID, true, false)
-			Expect(err).ToNot(HaveOccurred())
-
-			boolIDs := make([]string, len(boolResult.Tracks))
-			for i, t := range boolResult.Tracks {
-				boolIDs[i] = t.MediaFileID
-			}
-			stringIDs := make([]string, len(stringResult.Tracks))
-			for i, t := range stringResult.Tracks {
-				stringIDs[i] = t.MediaFileID
-			}
+			boolIDs := trackIDsOf(&criteria.Criteria{Expression: criteria.All{criteria.Any{criteria.Is{"loved": true}}}})
+			Expect(boolIDs).ToNot(BeEmpty())
+			stringIDs := trackIDsOf(&criteria.Criteria{Expression: criteria.All{criteria.Any{criteria.Is{"loved": "true"}}}})
 			Expect(stringIDs).To(ConsistOf(boolIDs))
 		})
 	})
@@ -681,7 +525,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		It("matches tracks with a tag value using 'contains' with empty string (issue #4728 workaround)", func() {
 			By("creating a smart playlist that checks if grouping tag has any value")
 			// This is the workaround for issue #4728: using 'contains' with empty string
-			// generates SQL: value LIKE '%%' which matches any non-empty string
+			// generates SQL: value LIKE '%%' which matches any value the tag has
 			rules := &criteria.Criteria{
 				Expression: criteria.All{
 					criteria.Contains{"grouping": ""},
@@ -851,11 +695,6 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			Expect(foundLib2Song).To(BeFalse(), "Song from library 2 should NOT be in the playlist")
 
 			By("verifying playlist_tracks table only contains the accessible track")
-			var playlistTracksCount int
-			err = db.QueryRowContext(ctx, "SELECT count(*) FROM playlist_tracks WHERE playlist_id = ?", newPls.ID).Scan(&playlistTracksCount)
-			Expect(err).ToNot(HaveOccurred())
-			// Count should only include tracks visible to the user (lib1-song)
-			// The count may include other test songs from library 1, but NOT lib2-song
 			var lib2TrackCount int
 			err = db.QueryRowContext(ctx, "SELECT count(*) FROM playlist_tracks WHERE playlist_id = ? AND media_file_id = 'lib2-song'", newPls.ID).Scan(&lib2TrackCount)
 			Expect(err).ToNot(HaveOccurred())

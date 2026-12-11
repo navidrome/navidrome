@@ -127,7 +127,7 @@ func topUp(ctx context.Context, res model.MediaFiles, count int, sources ...func
 }
 
 // seedMix samples seed tracks, runs each through the agent chain's per-track similarity and merges
-// the results, falling back to the seeds themselves so the result is never empty.
+// the results, falling back to the seeds themselves when nothing matches.
 func (e *provider) seedMix(ctx context.Context, count int, sample func() (model.MediaFiles, error)) (model.MediaFiles, error) {
 	seeds, err := sample()
 	if err != nil {
@@ -167,7 +167,6 @@ func (e *provider) seedMix(ctx context.Context, count int, sample func() (model.
 	if len(matched) == 0 {
 		matched = seeds
 	}
-	//nolint:gosec // shuffle order is not a security decision
 	rand.Shuffle(len(matched), func(i, j int) { matched[i], matched[j] = matched[j], matched[i] })
 	if len(matched) > count {
 		matched = matched[:count]

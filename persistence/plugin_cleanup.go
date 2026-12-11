@@ -10,7 +10,6 @@ import (
 // and auto-disables plugins that lose their only permitted user (when users permission is required).
 // This is called from userRepository.Delete() to maintain referential integrity.
 func cleanupPluginUserReferences(ctx context.Context, db DBTX, userID string) error {
-	// SQLite JSON function: json_remove removes the element at the path where user matches.
 	// We use a subquery with json_each to find and remove the user ID from the array.
 	// This updates all plugins where the users array contains the given user ID.
 	_, err := Expr(`

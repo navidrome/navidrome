@@ -22,7 +22,7 @@ import (
 //  3. Refreshes the album information in the database if any changes are detected.
 //  4. Logs the results and finalizes the phase by reporting the total number of
 //     refreshed and skipped albums.
-//  5. As a last step, it refreshes the artist statistics to reflect the changes
+//  5. As a last step, it refreshes the play counts of albums and artists, if there were changes
 type phaseRefreshAlbums struct {
 	ds        model.DataStore
 	ctx       context.Context //nolint:containedctx // phase runs under a single scan ctx

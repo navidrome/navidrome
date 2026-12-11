@@ -152,8 +152,7 @@ ON CONFLICT (user_id, library_id) DO NOTHING;`,
 	return nil
 }
 
-// StoreMusicFolder is a temporary method to store the music folder path from the config in the DB
-// TODO Remove this method when we have a proper UI to add libraries
+// StoreMusicFolder sets the path of library 1 to the configured MusicFolder. Put refuses to change that path.
 func (r *libraryRepository) StoreMusicFolder(ctx context.Context) error {
 	folder := conf.Server().MusicFolder
 	changed := And{Eq{"id": model.DefaultLibraryID}, NotEq{"path": folder}}

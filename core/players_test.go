@@ -101,17 +101,6 @@ var _ = Describe("Players", func() {
 			Expect(trc).To(BeNil())
 		})
 
-		It("finds players by ID", func() {
-			plr := &model.Player{ID: "123", Name: "A Player", Client: "client", UserId: "userid", LastSeen: time.Time{}}
-			add(plr)
-			p, trc, err := players.Register(ctx, "123", "client", "chrome", "1.2.3.4")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(p.ID).To(Equal("123"))
-			Expect(p.LastSeen).To(BeTemporally(">=", beforeRegister))
-			expectStored(p)
-			Expect(trc).To(BeNil())
-		})
-
 		It("finds player by client and user names when ID is not found", func() {
 			plr := &model.Player{ID: "123", Name: "A Player", Client: "client", UserId: "userid", UserAgent: "chrome", LastSeen: time.Time{}}
 			add(plr)

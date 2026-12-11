@@ -23,7 +23,7 @@ const PlayerCreate = (props) => {
         redirect="list"
         initialValues={initialValues}
       >
-        {playerInputs()}
+        {playerInputs(props.permissions)}
         <ApiKeyInput source="apiKey" isCreate validate={required()} />
       </SimpleForm>
     </Create>

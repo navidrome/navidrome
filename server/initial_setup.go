@@ -14,8 +14,8 @@ import (
 	"github.com/navidrome/navidrome/model/id"
 )
 
-// initialSetup keeps reads out of the transaction: SQLite fails a write that follows a read at once,
-// without waiting for the lock
+// initialSetup checks the flag outside the transaction: in a transaction that already read, SQLite fails a
+// blocked write at once, without waiting for the lock
 func initialSetup(ctx context.Context, ds model.DataStore) error {
 	if err := ds.Library().StoreMusicFolder(ctx); err != nil {
 		return err

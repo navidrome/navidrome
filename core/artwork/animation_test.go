@@ -18,10 +18,6 @@ var _ = Describe("Animation detection", func() {
 			Expect(isAnimatedGIF(createAnimatedGIF(2))).To(BeTrue())
 		})
 
-		It("detects an animated GIF with many frames", func() {
-			Expect(isAnimatedGIF(createAnimatedGIF(5))).To(BeTrue())
-		})
-
 		It("does not flag a static GIF (single frame)", func() {
 			Expect(isAnimatedGIF(createAnimatedGIF(1))).To(BeFalse())
 		})

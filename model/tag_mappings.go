@@ -285,7 +285,7 @@ func compileSplitRegex(tagName TagName, split []string) *regexp.Regexp {
 		}
 		escaped = append(escaped, regexp.QuoteMeta(s))
 	}
-	// If no valid separators remain, return the original value.
+	// If no valid separators remain, return nil, which means that values are not split.
 	if len(escaped) == 0 {
 		if len(split) > 0 {
 			log.Warn("No valid separators found in split list", "split", split, "tag", tagName)
@@ -337,7 +337,7 @@ func loadTagMappings() {
 		log.Error("No tag mappings found in mappings.yaml, check the format")
 	}
 
-	// Use Scanner.GenreSeparators if specified and Tags.genre is not defined
+	// Use Scanner.GenreSeparators if specified and Tags.genre has no aliases
 	if conf.Server().Scanner.GenreSeparators != "" && len(conf.Server().Tags["genre"].Aliases) == 0 {
 		genreConf := _mappings.Main[TagName("genre")]
 		genreConf.Split = strings.Split(conf.Server().Scanner.GenreSeparators, "")

@@ -84,12 +84,14 @@ var _ = Describe("AuthenticateByName", func() {
 
 		It("describes the calling client", func() {
 			s := login(jellybox)
-			Expect(s).To(HaveKeyWithValue("UserName", "alice"))
-			Expect(s).To(HaveKeyWithValue("Client", "JellyBox"))
-			Expect(s).To(HaveKeyWithValue("DeviceName", "Mac"))
-			Expect(s).To(HaveKeyWithValue("DeviceId", "dev-1"))
-			Expect(s).To(HaveKeyWithValue("ApplicationVersion", "2.1"))
-			Expect(s).To(HaveKeyWithValue("IsActive", true))
+			Expect(s).To(ContainMap(map[string]any{
+				"UserName":           "alice",
+				"Client":             "JellyBox",
+				"DeviceName":         "Mac",
+				"DeviceId":           "dev-1",
+				"ApplicationVersion": "2.1",
+				"IsActive":           true,
+			}))
 		})
 
 		It("keeps the same Id for the same device, and a new one for another device", func() {

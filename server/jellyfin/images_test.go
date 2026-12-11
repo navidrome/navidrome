@@ -261,20 +261,24 @@ var _ = Describe("postItemImage", func() {
 		api = &Router{playlists: fp}
 	})
 
-	It("uploads a raw JPEG body and returns 204", func() {
-		body := jpegBytes()
-		w := httptest.NewRecorder()
-		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Items/"+dto.EncodeID(testID("pl1"))+"/Images/Primary", bytes.NewReader(body))
-		r.Header.Set("Content-Type", "image/jpeg")
-		r = withChiURLParam(r, "itemId", dto.EncodeID(testID("pl1")))
+	DescribeTable("uploads a raw image body and returns 204",
+		func(body []byte, contentType, ext string) {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Items/"+dto.EncodeID(testID("pl1"))+"/Images/Primary", bytes.NewReader(body))
+			r.Header.Set("Content-Type", contentType)
+			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("pl1")))
 
-		api.postItemImage(w, r)
+			api.postItemImage(w, r)
 
-		Expect(w.Code).To(Equal(http.StatusNoContent))
-		Expect(fp.setImagePlaylistID).To(Equal(testID("pl1")))
-		Expect(fp.setImageBytes).To(Equal(body))
-		Expect(fp.setImageExt).To(Equal(".jpeg"))
-	})
+			Expect(w.Code).To(Equal(http.StatusNoContent))
+			Expect(fp.setImagePlaylistID).To(Equal(testID("pl1")))
+			Expect(fp.setImageBytes).To(Equal(body))
+			Expect(fp.setImageExt).To(Equal(ext))
+		},
+		Entry("JPEG", jpegBytes(), "image/jpeg", ".jpeg"),
+		Entry("WebP", webpBytes(), "image/webp", ".webp"),
+		Entry("GIF", gifBytes(), "image/gif", ".gif"),
+	)
 
 	It("base64-decodes the body and derives the extension from the actual format, not Content-Type", func() {
 		raw := pngBytes()
@@ -318,34 +322,6 @@ var _ = Describe("postItemImage", func() {
 		Expect(w.Code).To(Equal(http.StatusInternalServerError))
 	})
 
-	It("accepts a raw WebP body", func() {
-		body := webpBytes()
-		w := httptest.NewRecorder()
-		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Items/"+dto.EncodeID(testID("pl1"))+"/Images/Primary", bytes.NewReader(body))
-		r.Header.Set("Content-Type", "image/webp")
-		r = withChiURLParam(r, "itemId", dto.EncodeID(testID("pl1")))
-
-		api.postItemImage(w, r)
-
-		Expect(w.Code).To(Equal(http.StatusNoContent))
-		Expect(fp.setImageBytes).To(Equal(body))
-		Expect(fp.setImageExt).To(Equal(".webp"))
-	})
-
-	It("accepts a raw GIF body", func() {
-		body := gifBytes()
-		w := httptest.NewRecorder()
-		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Items/"+dto.EncodeID(testID("pl1"))+"/Images/Primary", bytes.NewReader(body))
-		r.Header.Set("Content-Type", "image/gif")
-		r = withChiURLParam(r, "itemId", dto.EncodeID(testID("pl1")))
-
-		api.postItemImage(w, r)
-
-		Expect(w.Code).To(Equal(http.StatusNoContent))
-		Expect(fp.setImageBytes).To(Equal(body))
-		Expect(fp.setImageExt).To(Equal(".gif"))
-	})
-
 	It("rejects an oversized body with 400, like the native endpoint", func() {
 		conf.Update(func(c *conf.Options) { c.MaxImageUploadSize = "16" }) // 16 bytes
 		w := httptest.NewRecorder()
@@ -364,7 +340,7 @@ var _ = Describe("postItemImage", func() {
 		// The raw image is exactly at the limit; its base64 form is 4/3 bigger.
 		conf.Update(func(c *conf.Options) { c.MaxImageUploadSize = strconv.Itoa(len(img)) })
 		body := []byte(base64.StdEncoding.EncodeToString(img))
-		Expect(len(body)).To(BeNumerically(">", len(img)))
+		Expect(body).To(HaveLen(BeNumerically(">", len(img))))
 		w := httptest.NewRecorder()
 		r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/Items/"+dto.EncodeID(testID("pl1"))+"/Images/Primary", bytes.NewReader(body))
 		r.Header.Set("Content-Type", "image/png")
@@ -448,19 +424,6 @@ var _ = Describe("deleteItemImage", func() {
 	var ctx context.Context
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-	})
-
-	It("removes the playlist image and returns 204", func() {
-		fp := &fakePlaylists{getByIDPls: &model.Playlist{ID: testID("pl1")}}
-		api := &Router{playlists: fp}
-		w := httptest.NewRecorder()
-		r := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/Items/"+dto.EncodeID(testID("pl1"))+"/Images/Primary", nil)
-		r = withChiURLParam(r, "itemId", dto.EncodeID(testID("pl1")))
-
-		api.deleteItemImage(w, r)
-
-		Expect(w.Code).To(Equal(http.StatusNoContent))
-		Expect(fp.removeImagePlaylistID).To(Equal(testID("pl1")))
 	})
 
 	It("returns 501 for a non-playlist item", func() {

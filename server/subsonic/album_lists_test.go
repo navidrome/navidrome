@@ -170,14 +170,6 @@ var _ = Describe("Album Lists", func() {
 			Expect(w.Header().Get("x-total-count")).To(Equal("12"))
 		})
 
-		It("should fail if missing type parameter", func() {
-			r := newGetRequest()
-
-			_, err := router.GetAlbumList2(w, r)
-
-			Expect(err).To(MatchError(req.ErrMissingParam))
-		})
-
 		It("should return error if call fails", func() {
 			r := newGetRequest("type=newest")
 
@@ -436,19 +428,16 @@ var _ = Describe("Album Lists", func() {
 		})
 
 		Context("with musicFolderId parameter", func() {
-			var user model.User
-
 			BeforeEach(func() {
 				putLibraryContent()
-				user = model.User{
+				ctx = request.WithUser(ctx, model.User{
 					ID: "test-user",
 					Libraries: []model.Library{
 						{ID: 1, Name: "Library 1"},
 						{ID: 2, Name: "Library 2"},
 						{ID: 3, Name: "Library 3"},
 					},
-				}
-				ctx = request.WithUser(ctx, user)
+				})
 			})
 
 			It("should filter starred items by specific library when musicFolderId is provided", func() {

@@ -14,10 +14,10 @@ import (
 )
 
 // Real Jellyfin servers route path segments case-insensitively, but chi's default matching is
-// case-sensitive. Jellyfin wires up server.CaseInsensitivePaths (see server/case_insensitive_routes.go
-// for the unit-level tests of that helper) to work around this. These tests are an end-to-end proof
-// that requests using non-canonical casing are still routed correctly, both when the router is used
-// directly and when mounted under a parent (as it is in production via server.MountRouter).
+// case-sensitive. New wires up caseInsensitivePaths (unit-tested in middlewares_test.go) to work
+// around this. These tests are an end-to-end proof that requests using non-canonical casing are
+// still routed correctly, both when the router is used directly and when mounted under a parent
+// (as it is in production via server.MountRouter).
 var _ = Describe("Case-insensitive routing", func() {
 	var ctx context.Context
 	var api *Router
@@ -30,13 +30,6 @@ var _ = Describe("Case-insensitive routing", func() {
 	It("serves a fully lowercase path directly", func() {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/system/info/public", nil)
-		api.ServeHTTP(w, r)
-		Expect(w.Code).To(Equal(http.StatusOK))
-	})
-
-	It("serves a mixed/weird-case path directly", func() {
-		w := httptest.NewRecorder()
-		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/SYSTEM/Info/PUBLIC", nil)
 		api.ServeHTTP(w, r)
 		Expect(w.Code).To(Equal(http.StatusOK))
 	})

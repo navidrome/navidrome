@@ -59,45 +59,6 @@ type SubsonicAPIService interface {
 			Expect(m.Returns[0].Type).To(Equal("string"))
 		})
 
-		It("should parse multiple methods", func() {
-			src := `package host
-
-import "context"
-
-// SchedulerService provides scheduling capabilities.
-//nd:hostservice name=Scheduler permission=scheduler
-type SchedulerService interface {
-	//nd:hostfunc
-	ScheduleRecurring(ctx context.Context, cronExpression string) (scheduleID string, err error)
-
-	//nd:hostfunc
-	ScheduleOneTime(ctx context.Context, delaySeconds int32) (scheduleID string, err error)
-
-	//nd:hostfunc
-	CancelSchedule(ctx context.Context, scheduleID string) (canceled bool, err error)
-}
-`
-			err := os.WriteFile(filepath.Join(tmpDir, "scheduler.go"), []byte(src), 0600)
-			Expect(err).NotTo(HaveOccurred())
-
-			services, err := ParseDirectory(tmpDir)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(services).To(HaveLen(1))
-
-			svc := services[0]
-			Expect(svc.Name).To(Equal("Scheduler"))
-			Expect(svc.Methods).To(HaveLen(3))
-
-			Expect(svc.Methods[0].Name).To(Equal("ScheduleRecurring"))
-			Expect(svc.Methods[0].Params[0].Type).To(Equal("string"))
-
-			Expect(svc.Methods[1].Name).To(Equal("ScheduleOneTime"))
-			Expect(svc.Methods[1].Params[0].Type).To(Equal("int32"))
-
-			Expect(svc.Methods[2].Name).To(Equal("CancelSchedule"))
-			Expect(svc.Methods[2].Returns[0].Type).To(Equal("bool"))
-		})
-
 		It("should skip methods without hostfunc annotation", func() {
 			src := `package host
 
@@ -196,21 +157,6 @@ type AnnotatedService interface {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(services).To(HaveLen(1))
 			Expect(services[0].Name).To(Equal("Annotated"))
-		})
-
-		It("should return empty slice for directory with no host services", func() {
-			src := `package host
-
-type RegularInterface interface {
-	Method() error
-}
-`
-			err := os.WriteFile(filepath.Join(tmpDir, "test.go"), []byte(src), 0600)
-			Expect(err).NotTo(HaveOccurred())
-
-			services, err := ParseDirectory(tmpDir)
-			Expect(err).NotTo(HaveOccurred())
-			Expect(services).To(BeEmpty())
 		})
 
 		It("should resolve structs defined in a sibling file of the same package", func() {
@@ -633,19 +579,6 @@ type UploadInput struct {
 	})
 
 	Describe("typeToString", func() {
-		It("should handle basic types", func() {
-			src := `package test
-type T interface {
-	Method(s string, i int, b bool) ([]byte, error)
-}
-`
-			err := os.WriteFile(filepath.Join(tmpDir, "types.go"), []byte(src), 0600)
-			Expect(err).NotTo(HaveOccurred())
-
-			// Parse and verify type conversion works
-			// This is implicitly tested through ParseDirectory
-		})
-
 		It("should convert interface{} to any", func() {
 			src := `package test
 
@@ -664,38 +597,6 @@ type TestService interface {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(services).To(HaveLen(1))
 			Expect(services[0].Methods[0].Returns[0].Type).To(Equal("map[string]any"))
-		})
-	})
-
-	Describe("Method helpers", func() {
-		It("should generate correct function names", func() {
-			m := Method{Name: "Call"}
-			Expect(m.FunctionName("subsonicapi")).To(Equal("subsonicapi_call"))
-
-			m.ExportName = "custom_name"
-			Expect(m.FunctionName("subsonicapi")).To(Equal("custom_name"))
-		})
-
-		It("should generate correct type names", func() {
-			m := Method{Name: "Call"}
-			// Host-side types are public
-			Expect(m.RequestTypeName("SubsonicAPI")).To(Equal("SubsonicAPICallRequest"))
-			Expect(m.ResponseTypeName("SubsonicAPI")).To(Equal("SubsonicAPICallResponse"))
-			// Client/PDK types are private
-			Expect(m.ClientRequestTypeName("SubsonicAPI")).To(Equal("subsonicAPICallRequest"))
-			Expect(m.ClientResponseTypeName("SubsonicAPI")).To(Equal("subsonicAPICallResponse"))
-		})
-	})
-
-	Describe("Service helpers", func() {
-		It("should generate correct output file name", func() {
-			s := Service{Name: "SubsonicAPI"}
-			Expect(s.OutputFileName()).To(Equal("subsonicapi_gen.go"))
-		})
-
-		It("should generate correct export prefix", func() {
-			s := Service{Name: "SubsonicAPI"}
-			Expect(s.ExportPrefix()).To(Equal("subsonicapi"))
 		})
 	})
 

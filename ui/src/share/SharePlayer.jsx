@@ -10,6 +10,8 @@ import { makeStyles } from '@material-ui/core/styles'
 // moment to show its own download UI; until then the page looks unresponsive.
 export const DOWNLOAD_FEEDBACK_MS = 5000
 
+const VOLUME_KEY = 'shareVolume'
+
 const useStyle = makeStyles({
   player: {
     '& .group .next-audio': {
@@ -47,6 +49,11 @@ const useStyle = makeStyles({
 
 const SharePlayer = () => {
   const [downloading, setDownloading] = useState(false)
+  // A saved 0 also falls back, so a returning visitor never gets a silent page
+  const [initialVolume] = useState(
+    () =>
+      Number(localStorage.getItem(VOLUME_KEY)) || config.defaultUIVolume / 100,
+  )
   const timer = useRef(null)
   const player = useRef(null)
   const classes = useStyle({
@@ -83,10 +90,14 @@ const SharePlayer = () => {
     )
   }, [])
   // Not audio.volume: the player would keep a stale volume and restore it after a pause
-  const setVolume = useCallback(
-    (volume) => player.current?.setAudioVolume(volume),
-    [],
-  )
+  const setVolume = useCallback((volume) => {
+    player.current?.setAudioVolume(volume)
+    try {
+      localStorage.setItem(VOLUME_KEY, volume)
+    } catch (err) {
+      // Ignore write errors
+    }
+  }, [])
   const setMuted = useCallback((muted) => {
     if (player.current) player.current.audio.muted = muted
   }, [])
@@ -103,10 +114,15 @@ const SharePlayer = () => {
     restartCurrentOnPrev: true,
     remove: false,
     spaceBar: true,
+    defaultVolume: initialVolume,
     volumeFade: { fadeIn: 200, fadeOut: 200 },
     sortableOptions: { delay: 200, delayOnTouchOnly: true },
     extendsContent: (
-      <VolumeControl onVolumeChange={setVolume} onMutedChange={setMuted} />
+      <VolumeControl
+        initialVolume={initialVolume}
+        onVolumeChange={setVolume}
+        onMutedChange={setMuted}
+      />
     ),
   }
   return (

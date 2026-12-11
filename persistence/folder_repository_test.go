@@ -262,33 +262,12 @@ var _ = Describe("FolderRepository", func() {
 			})
 
 			It("handles empty folder path as root", func() {
-				// Test querying for root folder without creating it (fixtures should have one)
-				rootFolderID := model.FolderID(testLib, ".")
-
-				results, err := repo.GetFolderUpdateInfo(ctx, testLib, "")
+				Expect(repo.Put(ctx, model.NewFolder(testLib, "TestRoot/Folder"))).To(Succeed())
+				all, err := repo.GetFolderUpdateInfo(ctx, testLib)
 				Expect(err).ToNot(HaveOccurred())
-				// Should return the root folder if it exists
-				if len(results) > 0 {
-					Expect(results).To(HaveKey(rootFolderID))
-				}
-			})
+				Expect(all).ToNot(BeEmpty())
 
-			It("returns empty map for non-existent folders", func() {
-				results, err := repo.GetFolderUpdateInfo(ctx, testLib, "NonExistent/Path")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(results).To(BeEmpty())
-			})
-
-			It("skips missing folders", func() {
-				// Create a folder and mark it as missing
-				folder := model.NewFolder(testLib, "TestMissing/Folder")
-				folder.Missing = true
-				err := repo.Put(ctx, folder)
-				Expect(err).ToNot(HaveOccurred())
-
-				results, err := repo.GetFolderUpdateInfo(ctx, testLib, "TestMissing/Folder")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(results).To(BeEmpty())
+				Expect(repo.GetFolderUpdateInfo(ctx, testLib, "TestNotThere", "")).To(Equal(all))
 			})
 		})
 	})

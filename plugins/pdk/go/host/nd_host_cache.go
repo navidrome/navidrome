@@ -145,7 +145,7 @@ type cacheRemoveRequest struct {
 // SetString stores a string value in the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //   - value: The string value to store
 //   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 //
@@ -189,7 +189,7 @@ func CacheSetString(key string, value string, ttlSeconds int64) error {
 // GetString retrieves a string value from the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //
 // Returns the value and whether the key exists. If the key doesn't exist
 // or the stored value is not a string, exists will be false.
@@ -231,7 +231,7 @@ func CacheGetString(key string) (string, bool, error) {
 // SetInt stores an integer value in the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //   - value: The integer value to store
 //   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 //
@@ -275,7 +275,7 @@ func CacheSetInt(key string, value int64, ttlSeconds int64) error {
 // GetInt retrieves an integer value from the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //
 // Returns the value and whether the key exists. If the key doesn't exist
 // or the stored value is not an integer, exists will be false.
@@ -317,7 +317,7 @@ func CacheGetInt(key string) (int64, bool, error) {
 // SetFloat stores a float value in the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //   - value: The float value to store
 //   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 //
@@ -361,7 +361,7 @@ func CacheSetFloat(key string, value float64, ttlSeconds int64) error {
 // GetFloat retrieves a float value from the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //
 // Returns the value and whether the key exists. If the key doesn't exist
 // or the stored value is not a float, exists will be false.
@@ -403,7 +403,7 @@ func CacheGetFloat(key string) (float64, bool, error) {
 // SetBytes stores a byte slice in the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //   - value: The byte slice to store
 //   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 //
@@ -447,7 +447,7 @@ func CacheSetBytes(key string, value []byte, ttlSeconds int64) error {
 // GetBytes retrieves a byte slice from the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //
 // Returns the value and whether the key exists. If the key doesn't exist
 // or the stored value is not a byte slice, exists will be false.
@@ -489,7 +489,7 @@ func CacheGetBytes(key string) ([]byte, bool, error) {
 // Has checks if a key exists in the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //
 // Returns true if the key exists and has not expired.
 func CacheHas(key string) (bool, error) {
@@ -530,7 +530,7 @@ func CacheHas(key string) (bool, error) {
 // Remove deletes a value from the cache.
 //
 // Parameters:
-//   - key: The cache key (will be namespaced with plugin ID)
+//   - key: The cache key
 //
 // Returns an error if the operation fails. Does not return an error if the key doesn't exist.
 func CacheRemove(key string) error {

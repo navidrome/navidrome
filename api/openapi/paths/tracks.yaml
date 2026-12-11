@@ -1,0 +1,69 @@
+tracks:
+  get:
+    operationId: listTracks
+    x-module: core
+    x-scope: read
+    x-stability-level: alpha
+    tags: [tracks]
+    summary: List tracks
+    description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them."
+    security: [{bearerAuth: []}]
+    parameters:
+      - $ref: ../components/parameters/offset.yaml
+      - $ref: ../components/parameters/limit.yaml
+      - $ref: ../components/parameters/sort.yaml
+      - $ref: ../components/parameters/seed.yaml
+      - $ref: ../components/parameters/ids.yaml
+      - $ref: ../components/parameters/filter.yaml
+      - $ref: ../components/parameters/include.yaml
+    responses:
+      '200':
+        description: A page of tracks.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/TrackList.yaml
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml
+track:
+  get:
+    operationId: getTrack
+    x-module: core
+    x-scope: read
+    x-stability-level: alpha
+    tags: [tracks]
+    summary: Get a track
+    description: "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it."
+    security: [{bearerAuth: []}]
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Track id.
+        schema:
+          type: string
+          maxLength: 64
+      - $ref: ../components/parameters/include.yaml
+    responses:
+      '200':
+        description: The track.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/TrackResponse.yaml
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
+      '404':
+        $ref: ../components/responses/NotFound.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml

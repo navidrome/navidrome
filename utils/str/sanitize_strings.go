@@ -38,15 +38,15 @@ func SanitizeStrings(text ...string) string {
 
 var policy = bluemonday.UGCPolicy()
 
-// SanitizeText unescapes the input string before sanitizing it as text.
-// This should be used for fields rendered as plain text in the UI (e.g. lyrics, song titles, artist names)
+// SanitizeText sanitizes the input string, then unescapes it, so entity-encoded tags come back as markup.
+// Use it for plain text (e.g. lyrics, biographies); sanitize the result again before rendering it as HTML.
 func SanitizeText(text string) string {
 	s := policy.Sanitize(text)
 	return html.UnescapeString(s)
 }
 
 // SanitizeHTML unescapes the input string before sanitizing it as HTML.
-// This should be used for fields rendered as HTML by clients (e.g. biographies, welcome messages)
+// This should be used for fields rendered as HTML by clients (e.g. the login welcome message)
 // to prevent XSS bypasses via entity-encoded tags.
 func SanitizeHTML(text string) string {
 	return policy.Sanitize(html.UnescapeString(text))

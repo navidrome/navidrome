@@ -20,14 +20,6 @@ const setup = (networkResult) => {
 }
 
 describe('createNavigationHandler', () => {
-  it('serves the response from the network', async () => {
-    const response = { status: 200 }
-    const { handler, offlineFallback } = setup(response)
-
-    await expect(handler({})).resolves.toBe(response)
-    expect(offlineFallback).not.toHaveBeenCalled()
-  })
-
   it('falls back to the offline page when the network fails', async () => {
     const { handler } = setup(new Error('Failed to fetch'))
 
@@ -43,13 +35,16 @@ describe('createNavigationHandler', () => {
     },
   )
 
-  it.each([304, 401, 404])('passes %i through untouched', async (status) => {
-    const response = { status }
-    const { handler, offlineFallback } = setup(response)
+  it.each([200, 304, 401, 404])(
+    'passes %i through untouched',
+    async (status) => {
+      const response = { status }
+      const { handler, offlineFallback } = setup(response)
 
-    await expect(handler({})).resolves.toBe(response)
-    expect(offlineFallback).not.toHaveBeenCalled()
-  })
+      await expect(handler({})).resolves.toBe(response)
+      expect(offlineFallback).not.toHaveBeenCalled()
+    },
+  )
 
   it('passes the navigation params to the network strategy', async () => {
     const params = { request: { url: '/app/' } }

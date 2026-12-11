@@ -35,7 +35,7 @@ func (p *Permissions) DeclaredNames() []string {
 	return names
 }
 
-//go:generate go tool go-jsonschema -p plugins --struct-name-from-title -o manifest_gen.go manifest-schema.json
+//go:generate go tool go-jsonschema -p plugins --struct-name-from-title --disable-custom-types-for-maps --disable-omitzero -o manifest_gen.go manifest-schema.json
 
 // ParseManifest unmarshals manifest JSON and performs cross-field validation.
 // This is the single entry point for manifest parsing after reading from a file.
@@ -53,7 +53,7 @@ func ParseManifest(data []byte) (*Manifest, error) {
 // Validate performs cross-field validation that cannot be expressed in JSON Schema.
 // This validates rules like "SubsonicAPI permission requires users permission".
 func (m *Manifest) Validate() error {
-	// SubsonicAPI permission requires users permission
+	// SubsonicAPI and ScrobbleRetriever act on behalf of users, so they require the users permission
 	if m.Permissions != nil && m.Permissions.Users == nil {
 		if m.Permissions.Subsonicapi != nil {
 			return errors.New("'subsonicapi' permission requires 'users' permission to be declared")

@@ -44,20 +44,24 @@ func naturalSort(col sqlb.SQL) sqlb.SQL {
 
 // recentlyAddedSort orders album and media_file rows by the RecentlyAddedBy timestamp, with id as tiebreaker.
 func recentlyAddedSort(table sqlb.SQL) sqlb.SQL {
-	var col sqlb.SQL = "created_at"
-	switch conf.Server().RecentlyAddedBy {
-	case consts.RecentlyAddedByModTime:
-		col = "updated_at"
-	case consts.RecentlyAddedByBirth:
-		col = "birth_time"
-	}
-	return table + "." + col + ", " + table + ".id"
+	return recentlyAddedColumn(table) + ", " + table + ".id"
 }
 
-// mapSortOrder converts the order_* columns to a collated sort expression, falling back to the
-// sort_* column when those are preferred. Example:
-// order_album_name -> (coalesce(nullif(sort_album_name,”),order_album_name) collate nocase)
-// It finds order column names anywhere in the substring
+// recentlyAddedColumn is the table's column for the RecentlyAddedBy timestamp.
+func recentlyAddedColumn(table sqlb.SQL) sqlb.SQL {
+	switch conf.Server().RecentlyAddedBy {
+	case consts.RecentlyAddedByModTime:
+		return table + ".updated_at"
+	case consts.RecentlyAddedByBirth:
+		return table + ".birth_time"
+	}
+	return table + ".created_at"
+}
+
+// mapSortOrder replaces every order_* column in order with a collated expression. With PreferSortTags,
+// that expression uses the sort_* column, and falls back to order_* when it is empty. Example:
+//
+//	order_album_name -> (coalesce(nullif(album.sort_album_name,''),album.order_album_name) collate nocase)
 func mapSortOrder(tableName, order sqlb.SQL) sqlb.SQL {
 	col := tableName + ".order_$1"
 	if conf.Server().PreferSortTags {

@@ -39,7 +39,6 @@ var _ = Describe("loadArtistFolder", func() {
 	var (
 		ctx       context.Context
 		ds        model.DataStore
-		albums    model.Albums
 		updatedAt time.Time
 	)
 
@@ -53,11 +52,14 @@ var _ = Describe("loadArtistFolder", func() {
 		artistFolder := model.NewFolder(*lib, "artist")
 		artistFolder.ImagesUpdatedAt = updatedAt
 		Expect(ds.Folder().Put(ctx, artistFolder)).To(Succeed())
-		albums = model.Albums{{LibraryID: 1, ID: "album1", Name: "Album 1"}}
 	})
 
-	It("returns empty when the artist has no albums", func() {
-		folder, upd, err := loadArtistFolder(ctx, ds, model.Albums{}, []string{"/dummy/path"})
+	It("returns empty when there are no album paths, not the library root", func() {
+		lib, err := ds.Library().Get(ctx, model.DefaultLibraryID)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(ds.Folder().Put(ctx, model.NewFolder(*lib, "."))).To(Succeed())
+
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID, nil)
 
 		Expect(err).ToNot(HaveOccurred())
 		Expect(folder).To(BeEmpty())
@@ -65,7 +67,7 @@ var _ = Describe("loadArtistFolder", func() {
 	})
 
 	It("climbs above the album folder when the artist has a single album root", func() {
-		folder, upd, err := loadArtistFolder(ctx, ds, albums,
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID,
 			[]string{filepath.FromSlash("/music/artist/album1")})
 
 		Expect(err).ToNot(HaveOccurred())
@@ -74,7 +76,7 @@ var _ = Describe("loadArtistFolder", func() {
 	})
 
 	It("climbs above the shared folder when two albums live in the same one", func() {
-		folder, upd, err := loadArtistFolder(ctx, ds, albums, []string{
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID, []string{
 			filepath.FromSlash("/music/artist/split"),
 			filepath.FromSlash("/music/artist/split"),
 		})
@@ -85,7 +87,7 @@ var _ = Describe("loadArtistFolder", func() {
 	})
 
 	It("stops at the folder where distinct album roots already meet", func() {
-		folder, upd, err := loadArtistFolder(ctx, ds, albums, []string{
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID, []string{
 			filepath.FromSlash("/music/artist/album1"),
 			filepath.FromSlash("/music/artist/album2"),
 		})
@@ -100,7 +102,7 @@ var _ = Describe("loadArtistFolder", func() {
 			return &failingFolderRepo{FolderRepository: r, err: errors.New("fake error")}
 		}})
 
-		folder, upd, err := loadArtistFolder(ctx, ds, albums, []string{
+		folder, upd, err := loadArtistFolder(ctx, ds, model.DefaultLibraryID, []string{
 			filepath.FromSlash("/music/artist/album1"),
 			filepath.FromSlash("/music/artist/album2"),
 		})

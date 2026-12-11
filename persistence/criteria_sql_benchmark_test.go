@@ -115,7 +115,7 @@ func benchmarkUnmergedNegatedJSONTree(b *testing.B, ctx context.Context) {
 }
 
 // benchmarkCriteriaPipeline runs the criteria through the actual production code path:
-// newSmartPlaylistCriteria → Where() → ToSQL(), then executes the resulting query.
+// newSmartPlaylistCriteria → where() → ToSQL(), then executes the resulting query.
 func benchmarkCriteriaPipeline(b *testing.B, ctx context.Context, expr criteria.Criteria) {
 	b.Helper()
 
