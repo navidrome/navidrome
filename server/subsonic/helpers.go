@@ -320,8 +320,10 @@ func artistRefs(participants model.ParticipantList) []responses.ArtistID3Ref {
 	})
 }
 
+// canSeeRealPaths reports whether EnableReportRealPaths lets this caller see real paths. Plugins are always allowed.
 func canSeeRealPaths(ctx context.Context) bool {
-	return conf.Server().EnableReportRealPaths || getUser(ctx).IsAdmin
+	_, plugin := request.InternalAuthFrom(ctx)
+	return plugin || conf.Server().EnableReportRealPaths || getUser(ctx).IsAdmin
 }
 
 func fakePath(mf model.MediaFile) string {

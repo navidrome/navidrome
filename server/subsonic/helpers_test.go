@@ -283,6 +283,17 @@ var _ = Describe("helpers", func() {
 			Entry("admin, disabled, player opted in", false, true, true, "/music/artist/album/song.mp3"),
 			Entry("admin, enabled, player not opted in", true, true, false, "/Test Album/05 - Test Song.mp3"),
 		)
+
+		It("reports the real path to plugins even when disabled", func() {
+			conf.Update(func(c *conf.Options) { c.EnableReportRealPaths = false })
+			mf.LibraryPath = "/music"
+			mf.Path = "artist/album/song.mp3"
+			ctx = request.WithInternalAuth(ctx, "u1")
+			ctx = request.WithUser(ctx, model.User{ID: "u1"})
+			ctx = request.WithPlayer(ctx, model.Player{Client: "my-plugin", ReportRealPath: true})
+
+			Expect(childFromMediaFile(ctx, mf).Path).To(Equal("/music/artist/album/song.mp3"))
+		})
 	})
 
 	Describe("artwork coverArt emission", func() {
