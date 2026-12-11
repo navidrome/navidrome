@@ -341,6 +341,22 @@ var _ = Describe("Song Endpoints", func() {
 		Expect(w.Code).To(Equal(http.StatusOK))
 	})
 
+	It("sends the library path to admins", func() {
+		adminUser := model.User{ID: "admin-1", UserName: "admin", NewPassword: "adminpass", IsAdmin: true}
+		putUsers(ctx, ds, &adminUser)
+		token, err := auth.CreateToken(&adminUser)
+		Expect(err).ToNot(HaveOccurred())
+
+		req := createUnauthenticatedRequest("GET", "/song/song-1", nil)
+		req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
+		router.ServeHTTP(w, req)
+
+		Expect(w.Code).To(Equal(http.StatusOK))
+		var response model.MediaFile
+		Expect(json.Unmarshal(w.Body.Bytes(), &response)).To(Succeed())
+		Expect(response.LibraryPath).ToNot(BeEmpty())
+	})
+
 	It("rejects requests with invalid JWT tokens", func() {
 		req := createUnauthenticatedRequest("GET", "/song", nil)
 		req.Header.Set(consts.UIAuthorizationHeader, "Bearer invalid.token.here")

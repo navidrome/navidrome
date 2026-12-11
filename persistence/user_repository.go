@@ -211,11 +211,11 @@ func (r *userRepository) Read(ctx context.Context, id string) (*model.User, erro
 		return nil, rest.ErrPermissionDenied
 	}
 	u, err := r.Get(ctx, id)
-	if err != nil || usr.IsAdmin {
-		return u, err
+	if err != nil {
+		return nil, err
 	}
 	for i := range u.Libraries {
-		u.Libraries[i].Path = ""
+		hideLibraryPath(ctx, &u.Libraries[i].Path)
 	}
 	return u, nil
 }

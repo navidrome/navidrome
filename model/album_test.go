@@ -1,7 +1,6 @@
 package model_test
 
 import (
-	"encoding/json"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -12,14 +11,6 @@ import (
 )
 
 var _ = Describe("Album", func() {
-	It("does not send the library's server path in its JSON", func() {
-		data, err := json.Marshal(Album{ID: "1", LibraryID: 1, LibraryName: "Music"})
-		Expect(err).ToNot(HaveOccurred())
-		var m map[string]any
-		Expect(json.Unmarshal(data, &m)).To(Succeed())
-		Expect(m).ToNot(HaveKey("libraryPath"))
-	})
-
 	DescribeTable("FullName",
 		func(enabled bool, tags Tags, expected string) {
 			conf.Update(func(c *conf.Options) { c.Subsonic.AppendAlbumVersion = enabled })

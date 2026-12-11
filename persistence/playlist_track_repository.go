@@ -130,7 +130,11 @@ func (r *playlistTrackRepository) selectColumn(ctx context.Context, column SQL, 
 }
 
 func (r *playlistTrackRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.PlaylistTrack, error) {
-	return r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	tracks, err := r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	for i := range tracks {
+		hideLibraryPath(ctx, &tracks[i].LibraryPath)
+	}
+	return tracks, err
 }
 
 func (r *playlistTrackRepository) Add(ctx context.Context, mediaFileIds []string) (int, error) {
