@@ -38,28 +38,36 @@ func (o *overlay) WithTxRetry(ctx context.Context, block func(ctx context.Contex
 // Repos holds optional wrappers for the repositories of a DataStore, one per accessor. Each
 // receives the repository the accessor would return, the transaction's one inside a transaction.
 type Repos struct {
-	Library        func(model.LibraryRepository) model.LibraryRepository
-	Folder         func(model.FolderRepository) model.FolderRepository
-	Album          func(model.AlbumRepository) model.AlbumRepository
-	Artist         func(model.ArtistRepository) model.ArtistRepository
-	MediaFile      func(model.MediaFileRepository) model.MediaFileRepository
-	Genre          func(model.GenreRepository) model.GenreRepository
-	Tag            func(model.TagRepository) model.TagRepository
-	Playlist       func(model.PlaylistRepository) model.PlaylistRepository
-	PlayQueue      func(model.PlayQueueRepository) model.PlayQueueRepository
-	Transcoding    func(model.TranscodingRepository) model.TranscodingRepository
-	Player         func(model.PlayerRepository) model.PlayerRepository
-	Radio          func(model.RadioRepository) model.RadioRepository
-	Share          func(model.ShareRepository) model.ShareRepository
-	Property       func(model.PropertyRepository) model.PropertyRepository
-	User           func(model.UserRepository) model.UserRepository
-	UserProps      func(model.UserPropsRepository) model.UserPropsRepository
-	ScrobbleBuffer func(model.ScrobbleBufferRepository) model.ScrobbleBufferRepository
-	Scrobble       func(model.ScrobbleRepository) model.ScrobbleRepository
-	Plugin         func(model.PluginRepository) model.PluginRepository
-	Artwork        func(model.ArtworkRepository) model.ArtworkRepository
-	ArtworkQueue   func(model.ArtworkQueueRepository) model.ArtworkQueueRepository
-	Grant          func(model.GrantRepository) model.GrantRepository
+	Library           func(model.LibraryRepository) model.LibraryRepository
+	Folder            func(model.FolderRepository) model.FolderRepository
+	Album             func(model.AlbumRepository) model.AlbumRepository
+	Artist            func(model.ArtistRepository) model.ArtistRepository
+	MediaFile         func(model.MediaFileRepository) model.MediaFileRepository
+	Genre             func(model.GenreRepository) model.GenreRepository
+	Tag               func(model.TagRepository) model.TagRepository
+	Playlist          func(model.PlaylistRepository) model.PlaylistRepository
+	PlayQueue         func(model.PlayQueueRepository) model.PlayQueueRepository
+	Transcoding       func(model.TranscodingRepository) model.TranscodingRepository
+	Player            func(model.PlayerRepository) model.PlayerRepository
+	Radio             func(model.RadioRepository) model.RadioRepository
+	Share             func(model.ShareRepository) model.ShareRepository
+	Property          func(model.PropertyRepository) model.PropertyRepository
+	User              func(model.UserRepository) model.UserRepository
+	UserProps         func(model.UserPropsRepository) model.UserPropsRepository
+	ScrobbleBuffer    func(model.ScrobbleBufferRepository) model.ScrobbleBufferRepository
+	Scrobble          func(model.ScrobbleRepository) model.ScrobbleRepository
+	Plugin            func(model.PluginRepository) model.PluginRepository
+	Artwork           func(model.ArtworkRepository) model.ArtworkRepository
+	ArtworkQueue      func(model.ArtworkQueueRepository) model.ArtworkQueueRepository
+	Grant             func(model.GrantRepository) model.GrantRepository
+	PodcastChannel    func(model.PodcastChannelRepository) model.PodcastChannelRepository
+	PodcastEpisode    func(model.PodcastEpisodeRepository) model.PodcastEpisodeRepository
+	PodcastTranscript func(model.PodcastTranscriptRepository) model.PodcastTranscriptRepository
+	PodcastPerson     func(model.PodcastPersonRepository) model.PodcastPersonRepository
+	PodcastPodroll    func(model.PodcastPodrollRepository) model.PodcastPodrollRepository
+	PodcastLiveItem   func(model.PodcastLiveItemRepository) model.PodcastLiveItemRepository
+	PodcastFunding    func(model.PodcastFundingRepository) model.PodcastFundingRepository
+	PodcastImage      func(model.PodcastImageRepository) model.PodcastImageRepository
 }
 
 // Stub returns ds with the non-nil Repos wrappers applied, also inside every transaction it opens.
@@ -166,4 +174,36 @@ func (s *stubbed) ArtworkQueue() model.ArtworkQueueRepository {
 
 func (s *stubbed) Grant() model.GrantRepository {
 	return wrapRepo(s.repos.Grant, s.DataStore.Grant())
+}
+
+func (s *stubbed) PodcastChannel() model.PodcastChannelRepository {
+	return wrapRepo(s.repos.PodcastChannel, s.DataStore.PodcastChannel())
+}
+
+func (s *stubbed) PodcastEpisode() model.PodcastEpisodeRepository {
+	return wrapRepo(s.repos.PodcastEpisode, s.DataStore.PodcastEpisode())
+}
+
+func (s *stubbed) PodcastTranscript() model.PodcastTranscriptRepository {
+	return wrapRepo(s.repos.PodcastTranscript, s.DataStore.PodcastTranscript())
+}
+
+func (s *stubbed) PodcastPerson() model.PodcastPersonRepository {
+	return wrapRepo(s.repos.PodcastPerson, s.DataStore.PodcastPerson())
+}
+
+func (s *stubbed) PodcastPodroll() model.PodcastPodrollRepository {
+	return wrapRepo(s.repos.PodcastPodroll, s.DataStore.PodcastPodroll())
+}
+
+func (s *stubbed) PodcastLiveItem() model.PodcastLiveItemRepository {
+	return wrapRepo(s.repos.PodcastLiveItem, s.DataStore.PodcastLiveItem())
+}
+
+func (s *stubbed) PodcastFunding() model.PodcastFundingRepository {
+	return wrapRepo(s.repos.PodcastFunding, s.DataStore.PodcastFunding())
+}
+
+func (s *stubbed) PodcastImage() model.PodcastImageRepository {
+	return wrapRepo(s.repos.PodcastImage, s.DataStore.PodcastImage())
 }

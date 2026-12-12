@@ -152,6 +152,41 @@ var (
 )
 
 var (
+	podcastChannel1 = model.PodcastChannel{
+		ID:          "pc-1",
+		URL:         "https://example.com/feed1.xml",
+		Title:       "Test Podcast",
+		Description: "A test podcast",
+		Status:      model.PodcastStatusCompleted,
+	}
+	podcastChannel2 = model.PodcastChannel{
+		ID:     "pc-2",
+		URL:    "https://example.com/feed2.xml",
+		Title:  "Another Podcast",
+		Status: model.PodcastStatusNew,
+	}
+	testPodcastChannels = model.PodcastChannels{podcastChannel1, podcastChannel2}
+
+	podcastEpisode1 = model.PodcastEpisode{
+		ID:          "pe-1",
+		ChannelID:   "pc-1",
+		GUID:        "guid-001",
+		Title:       "Episode 1",
+		Status:      model.PodcastStatusCompleted,
+		PublishDate: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	podcastEpisode2 = model.PodcastEpisode{
+		ID:          "pe-2",
+		ChannelID:   "pc-1",
+		GUID:        "guid-002",
+		Title:       "Episode 2",
+		Status:      model.PodcastStatusNew,
+		PublishDate: time.Date(2024, 2, 1, 0, 0, 0, 0, time.UTC),
+	}
+	testPodcastEpisodes = model.PodcastEpisodes{podcastEpisode1, podcastEpisode2}
+)
+
+var (
 	plsBest       model.Playlist
 	plsCool       model.Playlist
 	testPlaylists []*model.Playlist
@@ -256,6 +291,18 @@ var _ = BeforeSuite(func() {
 	rar := ds.Radio()
 	for i := range testRadios {
 		Expect(rar.Put(ctx, new(testRadios[i]))).To(Succeed())
+	}
+
+	pcr := ds.PodcastChannel()
+	for i := range testPodcastChannels {
+		c := testPodcastChannels[i]
+		Expect(pcr.Create(ctx, &c)).To(Succeed())
+	}
+
+	per := ds.PodcastEpisode()
+	for i := range testPodcastEpisodes {
+		e := testPodcastEpisodes[i]
+		Expect(per.Create(ctx, &e)).To(Succeed())
 	}
 
 	plsBest = model.Playlist{
