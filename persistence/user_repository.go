@@ -76,7 +76,7 @@ func (r *userRepository) selectUserWithLibraries(ctx context.Context, options ..
 				'full_scan_in_progress', library.full_scan_in_progress,
 				'updated_at', library.updated_at,
 				'created_at', library.created_at
-			)) FILTER (WHERE library.id IS NOT NULL), '[]') AS libraries_json`).
+			) ORDER BY `+libraryNameOrder+`) FILTER (WHERE library.id IS NOT NULL), '[]') AS libraries_json`).
 		// Admins get every library without relying on their user_library rows, which can be missing
 		LeftJoin("user_library ul ON ul.user_id = user.id AND NOT user.is_admin").
 		LeftJoin("library ON library.id = ul.library_id OR user.is_admin").
@@ -467,7 +467,7 @@ func (r *userRepository) GetUserLibraries(ctx context.Context, userID string) (m
 			Expr("library.id IN (SELECT library_id FROM user_library WHERE user_id = ?)", userID),
 			Expr("EXISTS (SELECT 1 FROM user WHERE id = ? AND is_admin)", userID),
 		}).
-		OrderBy("library.name")
+		OrderBy(libraryNameOrder)
 
 	return r.queryAll[model.Libraries](ctx, sel)
 }
