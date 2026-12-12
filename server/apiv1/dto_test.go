@@ -73,7 +73,7 @@ var _ = Describe("toTrack", func() {
 			model.RoleComposer: {{ID: "c", Name: "C"}},
 		}}
 		t := toTrack(mf, includeSet{"participants": nil}, nil)
-		Expect(*t.Participants).To(Equal(map[string][]TrackParticipant{"composer": {{Id: "c", Name: "C"}}}))
+		Expect(*t.Participants).To(Equal(map[string][]Participant{"composer": {{Id: "c", Name: "C"}}}))
 	})
 
 	It("sends only the named roles, with [] for a role the track lacks", func() {
@@ -83,15 +83,15 @@ var _ = Describe("toTrack", func() {
 		}}
 		t := toTrack(mf, includeSet{"participants": {"composer": true, "lyricist": true}}, nil)
 		Expect(*t.Participants).To(HaveLen(2))
-		Expect(*t.Participants).To(HaveKeyWithValue("composer", []TrackParticipant{{Id: "c", Name: "C"}}))
+		Expect(*t.Participants).To(HaveKeyWithValue("composer", []Participant{{Id: "c", Name: "C"}}))
 		Expect(*t.Participants).To(HaveKeyWithValue("lyricist", BeEmpty()))
 	})
 
 	It("names the album artist role releaseartist", func() {
 		mf := model.MediaFile{Participants: model.Participants{model.RoleAlbumArtist: {{ID: "r", Name: "R"}}}}
-		want := []TrackParticipant{{Id: "r", Name: "R"}}
-		Expect(*toTrack(mf, includeSet{"participants": nil}, nil).Participants).To(Equal(map[string][]TrackParticipant{"releaseartist": want}))
-		Expect(*toTrack(mf, includeSet{"participants": {"releaseartist": true}}, nil).Participants).To(Equal(map[string][]TrackParticipant{"releaseartist": want}))
+		want := []Participant{{Id: "r", Name: "R"}}
+		Expect(*toTrack(mf, includeSet{"participants": nil}, nil).Participants).To(Equal(map[string][]Participant{"releaseartist": want}))
+		Expect(*toTrack(mf, includeSet{"participants": {"releaseartist": true}}, nil).Participants).To(Equal(map[string][]Participant{"releaseartist": want}))
 	})
 
 	It("maps only this track's participants to their MusicBrainz ids", func() {

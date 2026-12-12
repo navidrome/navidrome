@@ -1,0 +1,17 @@
+name: sort
+in: query
+description: |
+  Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,
+  `artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `tags.<name>` for a single
+  release-level tag, and `participants.<role>.name` for the first artist in a role, for example `sort=-year,name`.
+  A key does not need to be in `include`. `artists.name` and `participants.releaseartist.name` sort the same as
+  `displayArtist`.
+  `name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the
+  server prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by
+  release artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,
+  so every order is total and stable. The default is `name`. `random` gives a random order and must be the only
+  key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+required: false
+schema:
+  type: string
+  maxLength: 512

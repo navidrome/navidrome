@@ -22,10 +22,11 @@ const maxBodyBytes = 1 << 20
 
 type Router struct {
 	http.Handler
-	ds     model.DataStore
-	auth   *apiauth.Service
-	tracks entityFields
-	fields []Field // the track catalog, fixed once the spec and tag mappings load
+	ds       model.DataStore
+	auth     *apiauth.Service
+	tracks   entityFields
+	releases entityFields
+	fields   []Field // the track catalog, fixed once the spec and tag mappings load
 }
 
 func New(ds model.DataStore) *Router {
@@ -53,6 +54,9 @@ func (rt *Router) routes() http.Handler {
 	}
 	if rt.tracks, err = newTrackFields(doc); err != nil {
 		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", err)
+	}
+	if rt.releases, err = newReleaseFields(doc); err != nil {
+		log.Fatal("API v1: the Release schema in the embedded OpenAPI spec does not match the code", err)
 	}
 	rt.fields = rt.tracks.catalog(slices.Collect(maps.Keys(model.TagMappings())))
 	r.Use(referenceIDMiddleware, problemRecoverer, headAsGet(r), middleware.RequestSize(maxBodyBytes), g.handler)

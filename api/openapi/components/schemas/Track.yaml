@@ -147,7 +147,7 @@ properties:
     additionalProperties:
       type: array
       items:
-        $ref: ./TrackParticipant.yaml
+        $ref: ./Participant.yaml
   replayGain:
     description: ReplayGain values.
     x-filterable: {trackGain: true, trackPeak: true, albumGain: true, albumPeak: true}

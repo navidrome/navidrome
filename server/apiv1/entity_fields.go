@@ -49,6 +49,15 @@ var trackConfig = entityConfig{
 
 func newTrackFields(doc *openapi3.T) (entityFields, error) { return newEntityFields(doc, trackConfig) }
 
+var releaseConfig = entityConfig{
+	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
+	defaultSort: "album",
+}
+
+func newReleaseFields(doc *openapi3.T) (entityFields, error) {
+	return newEntityFields(doc, releaseConfig)
+}
+
 func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 	ref := doc.Components.Schemas[cfg.schema]
 	if ref == nil || ref.Value == nil {
@@ -369,6 +378,26 @@ var trackCriteriaFields = map[string]string{
 	"tags.*":                     "",
 	"participants.*.name":        "",
 	"participants.*.id":          "_id",
+}
+
+var releaseCriteriaFields = map[string]string{
+	"name":                "album",
+	"displayArtist":       "albumartist",
+	"artists.name":        "albumartist",
+	"year":                "year",
+	"trackCount":          "albumsongcount",
+	"duration":            "duration",
+	"size":                "size",
+	"addedAt":             "dateadded",
+	"updatedAt":           "datemodified",
+	"tags.*":              "",
+	"participants.*.name": "",
+}
+
+// releaseTagName accepts the tags the scanner stores on albums, the only ones a release has.
+func releaseTagName(name string) bool {
+	_, albumLevel := model.AlbumLevelTags()[model.TagName(name)]
+	return albumLevel && validTagName(name)
 }
 
 // apiRoles holds the roles a track or release can credit, by API name. maincredit only sums up artists' credits.

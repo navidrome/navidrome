@@ -34,6 +34,8 @@ tags:
     description: Grants and login methods.
   - name: tracks
     description: Tracks, one per audio file.
+  - name: releases
+    description: Releases (albums), the tracks grouped by their album tags.
   - name: fields
     description: What each entity's lists can include, sort and filter by.
 paths:
@@ -61,6 +63,10 @@ paths:
     $ref: ./paths/tracks.yaml#/tracks
   /tracks/{id}:
     $ref: ./paths/tracks.yaml#/track
+  /releases:
+    $ref: ./paths/releases.yaml#/releases
+  /releases/{id}:
+    $ref: ./paths/releases.yaml#/release
   /fields:
     $ref: ./paths/fields.yaml#/fields
 components:

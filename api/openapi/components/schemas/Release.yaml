@@ -1,0 +1,123 @@
+type: object
+description: |
+  A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
+  The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
+  as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` marks the properties a release
+  list can sort by, with the same rules as on `Track`.
+required:
+  - id
+  - name
+  - displayArtist
+  - artists
+  - year
+  - genres
+  - trackCount
+  - duration
+  - compilation
+  - explicitStatus
+  - addedAt
+  - updatedAt
+properties:
+  id:
+    type: string
+    description: Release id.
+  name:
+    type: string
+    x-sortable: true
+    description: Release name, from the album tag.
+  displayArtist:
+    type: string
+    nullable: true
+    x-sortable: true
+    description: "Release artists as one display string, for example `Artist A & Artist B`. Null when the release has no release artist."
+  artists:
+    type: array
+    x-sortable: [name]
+    description: "Release artists, in tag order. Empty when the release has none. The same list as `participants.releaseartist`; the artists of its tracks are in `participants.artist`."
+    items:
+      $ref: ./EntityRef.yaml
+  year:
+    type: integer
+    nullable: true
+    x-sortable: true
+    description: "The latest year of the release's tracks. Null when none has a date."
+  genres:
+    type: array
+    description: Genres of the release's tracks. Empty when they have none.
+    items:
+      $ref: ./EntityRef.yaml
+  trackCount:
+    type: integer
+    x-sortable: true
+    description: Number of tracks.
+  duration:
+    type: number
+    format: float
+    x-sortable: true
+    description: Total duration in seconds.
+  compilation:
+    type: boolean
+    description: Whether the release is a compilation.
+  explicitStatus:
+    type: string
+    nullable: true
+    description: "Explicit-content advisory of the release. Null when its tracks have none. Open enum."
+    enum: [explicit, clean]
+  addedAt:
+    type: string
+    format: date-time
+    x-sortable: true
+    description: "When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead."
+  updatedAt:
+    type: string
+    format: date-time
+    x-sortable: true
+    description: When the newest of its files was last modified.
+  tags:
+    type: object
+    x-module: custom-tags
+    x-sortable: true
+    description: |
+      Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
+      tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
+      have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
+    additionalProperties:
+      type: array
+      items:
+        type: string
+  participants:
+    type: object
+    description: |
+      Every artist credited on the release or its tracks, by role (`releaseartist`, `artist`, `composer`, ...).
+      New roles may appear. `include=participants.<role>` sends only the named roles, with an empty array for a
+      role the release does not have. `participants.<role>.name` sorts by the role's first artist. The
+      `releaseartist` role holds the same list as `artists`.
+    x-sortable: [name]
+    additionalProperties:
+      type: array
+      items:
+        $ref: ./Participant.yaml
+  musicBrainz:
+    description: MusicBrainz identifiers.
+    allOf:
+      - $ref: ./ReleaseMusicBrainz.yaml
+  replayGain:
+    description: ReplayGain values.
+    allOf:
+      - $ref: ./ReleaseReplayGain.yaml
+  dates:
+    description: Dates from the tracks' tags.
+    allOf:
+      - $ref: ./ReleaseDates.yaml
+  library:
+    description: The library holding the release.
+    allOf:
+      - $ref: ./ReleaseLibrary.yaml
+  size:
+    type: integer
+    format: int64
+    x-sortable: true
+    description: Total size of the release's files in bytes.
+  missing:
+    type: boolean
+    description: "Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`."

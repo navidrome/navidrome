@@ -1,0 +1,13 @@
+type: object
+description: ReplayGain values read from the tracks' tags.
+properties:
+  albumGain:
+    type: number
+    format: double
+    nullable: true
+    description: Album gain in dB. Null when the release has none.
+  albumPeak:
+    type: number
+    format: double
+    nullable: true
+    description: Album peak, as a linear amplitude. Null when the release has none.

@@ -135,7 +135,7 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 			ReleaseGroupId: when(want("releaseGroupId"), nullable(mf.MbzReleaseGroupID)),
 		}
 		if want("artistIds") {
-			t.MusicBrainz.ArtistIds = new(trackMbzArtistIDs(mf.Participants, mbzArtistIDs))
+			t.MusicBrainz.ArtistIds = new(participantMbzIDs(mf.Participants, mbzArtistIDs))
 		}
 	}
 	if inc.has("audio") {
@@ -183,8 +183,72 @@ func when[T any](asked bool, v T) *T {
 	return &v
 }
 
-// trackMbzArtistIDs is never nil: a nil map would encode as null, which the spec forbids.
-func trackMbzArtistIDs(participants model.Participants, mbzArtistIDs map[string]string) map[string]string {
+// toRelease hides the scanner's [Unknown Artist] placeholder, as toTrack does.
+func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) Release {
+	r := Release{
+		Id:             al.ID,
+		Name:           al.Name,
+		DisplayArtist:  knownArtist(al.AlbumArtist),
+		Artists:        toArtistRefs(al.Participants[model.RoleAlbumArtist]),
+		Year:           nullable(al.MaxYear),
+		Genres:         slice.Map(al.Genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} }),
+		TrackCount:     al.SongCount,
+		Duration:       al.Duration,
+		Compilation:    al.Compilation,
+		ExplicitStatus: (*ReleaseExplicitStatus)(toExplicitStatus(al.ExplicitStatus)),
+		AddedAt:        al.RecentlyAddedAt(),
+		UpdatedAt:      al.UpdatedAt,
+	}
+	if inc.has("tags") {
+		r.Tags = new(toTags(al.Tags, inc["tags"]))
+	}
+	if inc.has("participants") {
+		r.Participants = new(toParticipants(al.Participants, inc["participants"]))
+	}
+	if inc.has("musicBrainz") {
+		want := inc.asked("musicBrainz")
+		r.MusicBrainz = &ReleaseMusicBrainz{
+			AlbumId:        when(want("albumId"), nullable(al.MbzAlbumID)),
+			ReleaseGroupId: when(want("releaseGroupId"), nullable(al.MbzReleaseGroupID)),
+		}
+		if want("artistIds") {
+			r.MusicBrainz.ArtistIds = new(participantMbzIDs(al.Participants, mbzArtistIDs))
+		}
+	}
+	if inc.has("replayGain") {
+		want := inc.asked("replayGain")
+		r.ReplayGain = &ReleaseReplayGain{
+			AlbumGain: when(want("albumGain"), al.RGAlbumGain),
+			AlbumPeak: when(want("albumPeak"), al.RGAlbumPeak),
+		}
+	}
+	if inc.has("dates") {
+		want := inc.asked("dates")
+		r.Dates = &ReleaseDates{
+			RecordingDate: when(want("recordingDate"), nullable(al.Date)),
+			OriginalDate:  when(want("originalDate"), nullable(al.OriginalDate)),
+			ReleaseDate:   when(want("releaseDate"), nullable(al.ReleaseDate)),
+		}
+	}
+	if inc.has("library") {
+		want := inc.asked("library")
+		r.Library = &ReleaseLibrary{
+			Id:   when(want("id"), strconv.Itoa(al.LibraryID)),
+			Name: when(want("name"), al.LibraryName),
+			Path: when(want("path"), al.LibraryPath),
+		}
+	}
+	if inc.has("size") {
+		r.Size = new(al.Size)
+	}
+	if inc.has("missing") {
+		r.Missing = new(al.Missing)
+	}
+	return r
+}
+
+// participantMbzIDs is never nil: a nil map would encode as null, which the spec forbids.
+func participantMbzIDs(participants model.Participants, mbzArtistIDs map[string]string) map[string]string {
 	ids := map[string]string{}
 	for _, list := range participants {
 		for _, p := range list {
@@ -219,14 +283,14 @@ func toArtistRefs(list model.ParticipantList) []EntityRef {
 }
 
 // toParticipants sends every role the track has when roles is nil, and [] for a named role it lacks.
-func toParticipants(participants model.Participants, roles map[string]bool) map[string][]TrackParticipant {
-	out := make(map[string][]TrackParticipant, len(participants))
+func toParticipants(participants model.Participants, roles map[string]bool) map[string][]Participant {
+	out := make(map[string][]Participant, len(participants))
 	for role := range roles {
 		out[role] = nil
 	}
 	for role, list := range participants {
-		known := knownParticipants(list, func(p model.Participant) TrackParticipant {
-			return TrackParticipant{Id: p.ID, Name: p.Name, SubRole: nullable(p.SubRole)}
+		known := knownParticipants(list, func(p model.Participant) Participant {
+			return Participant{Id: p.ID, Name: p.Name, SubRole: nullable(p.SubRole)}
 		})
 		if name := apiRole(role); (roles == nil && len(known) > 0) || roles[name] {
 			out[name] = known
