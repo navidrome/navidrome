@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -11,6 +12,7 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -29,6 +31,37 @@ var _ = Describe("LibraryRepository", func() {
 	AfterEach(func() {
 		// Clean up test libraries (keep ID 1 which is the default library)
 		_, _ = sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, conn)
+	})
+
+	Describe("GetAll", func() {
+		names := func(libs model.Libraries) []string {
+			return slice.Map(libs, func(l model.Library) string { return l.Name })
+		}
+
+		BeforeEach(func() {
+			// Other test files can leave libraries behind, and these specs check the full list.
+			_, err := sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, conn)
+			Expect(err).ToNot(HaveOccurred())
+			for i, name := range []string{"beta", "Zeta", "Alpha", "000-gamma"} {
+				Expect(repo.Put(ctx, &model.Library{Name: name, Path: fmt.Sprintf("/sorted/%d", i)})).To(Succeed())
+			}
+		})
+
+		It("lists libraries by name, ignoring case, when no sort is given", func() {
+			libs, err := repo.GetAll(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(names(libs)).To(Equal([]string{"000-gamma", "Alpha", "beta", "Music Library", "Zeta"}))
+
+			libs, err = repo.GetAll(ctx, model.QueryOptions{Max: 2})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(names(libs)).To(Equal([]string{"000-gamma", "Alpha"}))
+		})
+
+		It("sorts by name ignoring case when the caller asks for it", func() {
+			libs, err := repo.GetAll(ctx, model.QueryOptions{Sort: "name", Order: "desc"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(names(libs)).To(Equal([]string{"Zeta", "Music Library", "beta", "Alpha", "000-gamma"}))
+		})
 	})
 
 	Describe("Put", func() {

@@ -175,7 +175,7 @@ var _ = Describe("Artwork", func() {
 
 			_, err := svc.Get(ctx, tests.MustParseArtworkID("al-alni"), 0, false)
 			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("al", "alni")).To(Equal(model.ArtworkPriorityScan))
+			Expect(queuedPriority("al", "alni")).To(Equal(model.ArtworkPriorityBump))
 		})
 
 		It("refuses a non-image file-backed row even when a resized copy is already cached", func() {
@@ -206,10 +206,10 @@ var _ = Describe("Artwork", func() {
 
 			_, err = svc.Get(ctx, tests.MustParseArtworkID("al-alnic"), 100, false)
 			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("al", "alnic")).To(Equal(model.ArtworkPriorityScan))
+			Expect(queuedPriority("al", "alnic")).To(Equal(model.ArtworkPriorityBump))
 		})
 
-		It("treats a full-size mtime mismatch as dangling: unavailable, re-enqueued at Scan, state untouched", func() {
+		It("treats a full-size mtime mismatch as dangling: unavailable, re-enqueued, state untouched", func() {
 			dir := GinkgoT().TempDir()
 			imgPath := filepath.Join(dir, "cover.jpg")
 			Expect(os.WriteFile(imgPath, coverBytes, 0600)).To(Succeed())
@@ -222,7 +222,7 @@ var _ = Describe("Artwork", func() {
 
 			_, err := svc.Get(ctx, tests.MustParseArtworkID("al-al3"), 0, false)
 			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("al", "al3")).To(Equal(model.ArtworkPriorityScan))
+			Expect(queuedPriority("al", "al3")).To(Equal(model.ArtworkPriorityBump))
 			ia, err := artRepo.GetItemArtwork(ctx, model.KindAlbumArtwork, "al3", model.ImageTypePrimary)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(ia.Hash).To(Equal("bbbbbbbbbbbbbbbb"))
@@ -241,7 +241,7 @@ var _ = Describe("Artwork", func() {
 
 			_, err := svc.Get(ctx, tests.MustParseArtworkID("al-al3b"), 100, false)
 			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("al", "al3b")).To(Equal(model.ArtworkPriorityScan))
+			Expect(queuedPriority("al", "al3b")).To(Equal(model.ArtworkPriorityBump))
 		})
 
 		// State rows outlive a deleted entity until the next prune.
@@ -267,6 +267,21 @@ var _ = Describe("Artwork", func() {
 	})
 
 	Describe("provisional read-through", func() {
+		It("reads an album's art live while its found row points at a file that is gone", func() {
+			fid := putFolder(ctx, ds, fixtureAlbumDir, "cover.jpg")
+			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "almv", Name: "Album", FolderIDs: []string{fid}})
+			hash := seedFoundStore("al", "almv", coverBytes)
+			Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
+				ItemKind: "al", ItemID: "almv", Hash: hash, Source: "embedded",
+				SourcePath: filepath.Join(GinkgoT().TempDir(), "renamed-away.mp3"), RefMtime: 1,
+			})).To(Succeed())
+
+			img, err := svc.Get(ctx, tests.MustParseArtworkID("al-almv"), 0, false)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(readAll(img)).To(Equal(coverBytes))
+			Expect(queued(ctx, ds, "al", "almv")).ToNot(BeNil(), "the stale row is still re-resolved")
+		})
+
 		It("serves local folder art, enqueues a Bump, and writes no state row", func() {
 			fid := putFolder(ctx, ds, fixtureAlbumDir, "cover.jpg")
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "al5", Name: "Album", FolderIDs: []string{fid}})
@@ -345,6 +360,26 @@ var _ = Describe("Artwork", func() {
 			Expect(queuedPriority("mf", "mf4")).To(Equal(model.ArtworkPriorityBump))
 			_, err = artRepo.GetItemArtwork(ctx, model.KindMediaFileArtwork, "mf4", model.ImageTypePrimary)
 			Expect(err).To(MatchError(model.ErrNotFound))
+		})
+
+		It("reads embedded art live while a found row points at a file that is gone", func() {
+			conf.Update(func(c *conf.Options) { c.EnableMediaFileCoverArt = true })
+			persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{
+				ID: "mfmv", AlbumID: "almv", HasCoverArt: true, Path: fixtureAlbumDir + "/test.mp3",
+			})
+			hash := seedFoundStore("mf", "mfmv", coverBytes)
+			Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
+				ItemKind: "mf", ItemID: "mfmv", Hash: hash, Source: "embedded",
+				SourcePath: filepath.Join(GinkgoT().TempDir(), "renamed-away.mp3"), RefMtime: 1,
+			})).To(Succeed())
+
+			img, err := svc.Get(ctx, tests.MustParseArtworkID("mf-mfmv"), 100, false)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(img.Placeholder).To(BeFalse())
+			cfg, _, err := image.DecodeConfig(bytes.NewReader(readAll(img)))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(cfg.Width).To(Equal(100))
+			Expect(queued(ctx, ds, "mf", "mfmv")).ToNot(BeNil(), "the stale row is still re-resolved")
 		})
 
 		It("delegates a multi-disc track to its disc art, not straight to the album", func() {
