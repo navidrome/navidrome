@@ -14,6 +14,7 @@ releases:
       - $ref: ../components/parameters/releaseSort.yaml
       - $ref: ../components/parameters/seed.yaml
       - $ref: ../components/parameters/ids.yaml
+      - $ref: ../components/parameters/filter.yaml
       - $ref: ../components/parameters/releaseInclude.yaml
     responses:
       '200':

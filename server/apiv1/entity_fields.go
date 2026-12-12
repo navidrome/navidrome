@@ -51,7 +51,7 @@ func newTrackFields(doc *openapi3.T) (entityFields, error) { return newEntityFie
 
 var releaseConfig = entityConfig{
 	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
-	defaultSort: "album",
+	placeholders: releasePlaceholders, defaultSort: "album",
 }
 
 func newReleaseFields(doc *openapi3.T) (entityFields, error) {
@@ -381,17 +381,32 @@ var trackCriteriaFields = map[string]string{
 }
 
 var releaseCriteriaFields = map[string]string{
-	"name":                "album",
-	"displayArtist":       "albumartist",
-	"artists.name":        "albumartist",
-	"year":                "year",
-	"trackCount":          "albumsongcount",
-	"duration":            "duration",
-	"size":                "size",
-	"addedAt":             "dateadded",
-	"updatedAt":           "datemodified",
-	"tags.*":              "",
-	"participants.*.name": "",
+	"name":                       "album",
+	"displayArtist":              "albumartist",
+	"artists.id":                 "albumartist_id",
+	"artists.name":               "albumartist",
+	"genres.id":                  "genre_id",
+	"genres.name":                "genre",
+	"year":                       "year",
+	"trackCount":                 "albumsongcount",
+	"duration":                   "duration",
+	"compilation":                "compilation",
+	"explicitStatus":             "explicitstatus",
+	"size":                       "size",
+	"missing":                    "missing",
+	"library.id":                 "library_id",
+	"musicBrainz.albumId":        "mbz_album_id",
+	"musicBrainz.releaseGroupId": "mbz_release_group_id",
+	"replayGain.albumGain":       "rgalbumgain",
+	"replayGain.albumPeak":       "rgalbumpeak",
+	"dates.recordingDate":        "date",
+	"dates.originalDate":         "originaldate",
+	"dates.releaseDate":          "releasedate",
+	"addedAt":                    "dateadded",
+	"updatedAt":                  "datemodified",
+	"tags.*":                     "",
+	"participants.*.name":        "",
+	"participants.*.id":          "_id",
 }
 
 // releaseTagName accepts the tags the scanner stores on albums, the only ones a release has.

@@ -35,7 +35,7 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	c, err := rt.releases.listCriteria(listParams{sort: p.Sort, seed: p.Seed, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam},
+	c, err := rt.releases.listCriteria(listParams{sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam},
 		criteria.IsNot{"album": consts.UnknownAlbum})
 	if err != nil {
 		return nil, err

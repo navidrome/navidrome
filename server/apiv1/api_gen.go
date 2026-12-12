@@ -194,12 +194,15 @@ func (e Scope) Valid() bool {
 
 // Defines values for ListFieldsParamsEntity.
 const (
-	ListFieldsParamsEntityTrack ListFieldsParamsEntity = "track"
+	ListFieldsParamsEntityRelease ListFieldsParamsEntity = "release"
+	ListFieldsParamsEntityTrack   ListFieldsParamsEntity = "track"
 )
 
 // Valid indicates whether the value is a known member of the ListFieldsParamsEntity enum.
 func (e ListFieldsParamsEntity) Valid() bool {
 	switch e {
+	case ListFieldsParamsEntityRelease:
+		return true
 	case ListFieldsParamsEntityTrack:
 		return true
 	default:
@@ -459,8 +462,8 @@ type ProblemCode string
 
 // Release A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 // The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
-// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` marks the properties a release
-// list can sort by, with the same rules as on `Track`.
+// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
+// properties a release list can sort and filter by, with the same rules as on `Track`.
 type Release struct {
 	// AddedAt When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead.
 	AddedAt time.Time `json:"addedAt"`
@@ -504,7 +507,7 @@ type Release struct {
 	// Participants Every artist credited on the release or its tracks, by role (`releaseartist`, `artist`, `composer`, ...).
 	// New roles may appear. `include=participants.<role>` sends only the named roles, with an empty array for a
 	// role the release does not have. `participants.<role>.name` sorts by the role's first artist. The
-	// `releaseartist` role holds the same list as `artists`.
+	// `releaseartist` role holds the same list as `artists`, and filters the same way.
 	Participants *map[string][]Participant `json:"participants,omitempty"`
 
 	// ReplayGain ReplayGain values.
@@ -598,8 +601,8 @@ type ReleaseReplayGain struct {
 type ReleaseResponse struct {
 	// Item A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 	// The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
-	// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` marks the properties a release
-	// list can sort by, with the same rules as on `Track`.
+	// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
+	// properties a release list can sort and filter by, with the same rules as on `Track`.
 	Item Release `json:"item"`
 }
 
@@ -946,6 +949,30 @@ type ListReleasesParams struct {
 	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// Filter A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in
+	// `filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on
+	// the same field match when any of them does, so use `between` for a range and `notIn` to leave out several
+	// values. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign
+	// as `%25`.
+	//
+	// When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
+	// everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
+	// and `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in
+	// `title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a
+	// comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
+	// a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
+	//
+	// The field is a dotted path as in `sort`, `tags.<name>` for a single tag (a lowercase tag name the server
+	// maps), or `participants.<role>.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
+	// field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
+	// dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
+	// `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`
+	// and `_` literally. A number or text field the response sends
+	// as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
+	// out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
+	// `validation` problem on field `filter`.
+	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each release, comma-separated: `tags`, `participants`, `musicBrainz`, `replayGain`, `dates`,
 	// `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
@@ -1427,6 +1454,19 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
 		}
 		return
 	}

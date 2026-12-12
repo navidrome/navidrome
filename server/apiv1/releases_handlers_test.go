@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -293,4 +294,160 @@ var _ = Describe("GET /releases", func() {
 		Expect(items).To(HaveLen(4))
 		Expect(items).To(HaveEach(HaveKeyWithValue("size", 0.0)))
 	})
+})
+
+var _ = Describe("GET /releases filters", func() {
+	ann := model.Participant{ID: "ann", Name: "Ann"}
+	bob := model.Participant{ID: "bob", Name: "Bob"}
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	filtered := func(filters ...string) []string {
+		GinkgoHelper()
+		w := api.call(http.MethodGet, "/api/v1/releases?"+url.Values{"filter": filters}.Encode(), grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var rl ReleaseList
+		decodeJSON(w, &rl)
+		Expect(rl.Total).To(Equal(len(rl.Items)))
+		return releaseIDs(rl.Items)
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
+		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, model.NewTag("genre", "Rock"), model.NewTag("genre", "Jazz"))).To(Succeed())
+		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, ann.Artist, bob.Artist,
+			model.Artist{ID: consts.UnknownArtistID, Name: consts.UnknownArtist})
+	})
+
+	// Each entry gives x2 the value its filter matches and x1, x3 other values, so a field that maps to the wrong
+	// column, or to none, fails.
+	DescribeTable("filters by each filterable field",
+		func(filter string, set func(al *model.Album, i int)) {
+			for i, id := range []string{"x1", "x2", "x3"} {
+				al := model.Album{ID: id, Name: []string{"a", "b", "c"}[i]}
+				set(&al, i)
+				persistencetest.PutAlbums(ctx, realDS, al)
+			}
+			Expect(filtered(filter)).To(Equal([]string{"x2"}))
+		},
+		Entry("name", "name:b", func(*model.Album, int) {}),
+		Entry("artist id", "artists.id:ann", func(al *model.Album, i int) {
+			al.Participants = model.Participants{model.RoleAlbumArtist: {[]model.Participant{bob, ann, bob}[i]}}
+		}),
+		Entry("artist name", "artists.name:Ann", func(al *model.Album, i int) {
+			al.Participants = model.Participants{model.RoleAlbumArtist: {[]model.Participant{bob, ann, bob}[i]}}
+		}),
+		Entry("genre id", "genres.id:"+model.NewTag("genre", "Jazz").ID, func(al *model.Album, i int) {
+			al.Tags = model.Tags{"genre": {[]string{"Rock", "Jazz", "Rock"}[i]}}
+		}),
+		Entry("genre name", "genres.name:Jazz", func(al *model.Album, i int) {
+			al.Tags = model.Tags{"genre": {[]string{"Rock", "Jazz", "Rock"}[i]}}
+		}),
+		Entry("year", "year:2000", func(al *model.Album, i int) { al.MaxYear = 1990 + 10*i; al.MinYear = 2000 - 10*i }),
+		Entry("trackCount", "trackCount:2", func(al *model.Album, i int) { al.SongCount = i + 1 }),
+		Entry("duration", "duration:20.5", func(al *model.Album, i int) { al.Duration = []float32{10, 20.5, 30}[i] }),
+		Entry("compilation", "compilation:true", func(al *model.Album, i int) { al.Compilation = i == 1 }),
+		Entry("explicitStatus", "explicitStatus:explicit", func(al *model.Album, i int) { al.ExplicitStatus = []string{"c", "e", ""}[i] }),
+		Entry("size", "size:200", func(al *model.Album, i int) { al.Size = int64(100 * (i + 1)) }),
+		Entry("missing", "missing:true", func(al *model.Album, i int) { al.Missing = i == 1 }),
+		Entry("library", "library.id:2", func(al *model.Album, i int) { al.LibraryID = []int{1, 2, 1}[i] }),
+		Entry("MusicBrainz album id", "musicBrainz.albumId:0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", func(al *model.Album, i int) {
+			al.MbzAlbumID = []string{"", "0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", ""}[i]
+			al.MbzReleaseGroupID = []string{"0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", "", ""}[i]
+		}),
+		Entry("MusicBrainz release group id", "musicBrainz.releaseGroupId:0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", func(al *model.Album, i int) {
+			al.MbzReleaseGroupID = []string{"", "0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", ""}[i]
+			al.MbzAlbumID = []string{"0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", "", ""}[i]
+		}),
+		Entry("album gain of zero, a real value", "replayGain.albumGain:0", func(al *model.Album, i int) {
+			al.RGAlbumGain = []*float64{nil, new(0.0), new(-3.0)}[i]
+		}),
+		Entry("album peak", "replayGain.albumPeak:0.5", func(al *model.Album, i int) {
+			al.RGAlbumPeak = []*float64{new(0.25), new(0.5), nil}[i]
+			al.RGAlbumGain = []*float64{nil, nil, new(0.5)}[i]
+		}),
+		Entry("recording date", "dates.recordingDate:2002", func(al *model.Album, i int) {
+			al.Date = []string{"2001", "2002", "2003"}[i]
+			al.ReleaseDate = []string{"2002", "", ""}[i]
+		}),
+		Entry("original date", "dates.originalDate:2002", func(al *model.Album, i int) {
+			al.OriginalDate = []string{"2001", "2002", "2003"}[i]
+			al.Date = []string{"2002", "", ""}[i]
+		}),
+		Entry("release date", "dates.releaseDate:2002", func(al *model.Album, i int) {
+			al.ReleaseDate = []string{"2001", "2002", "2003"}[i]
+			al.OriginalDate = []string{"2002", "", ""}[i]
+		}),
+		Entry("addedAt", "addedAt:between:2020-01-04,2020-01-06", func(al *model.Album, i int) {
+			al.CreatedAt = time.Date(2020, 1, 1+4*i, 0, 0, 0, 0, time.UTC)
+			al.UpdatedAt = time.Date(2020, 1, 5-4*i, 0, 0, 0, 0, time.UTC)
+		}),
+		Entry("updatedAt", "updatedAt:between:2020-01-04,2020-01-06", func(al *model.Album, i int) {
+			al.UpdatedAt = time.Date(2020, 1, 1+4*i, 0, 0, 0, 0, time.UTC)
+			al.CreatedAt = time.Date(2020, 1, 5-4*i, 0, 0, 0, 0, time.UTC)
+		}),
+		Entry("release-level tag", "tags.releasetype:live", func(al *model.Album, i int) {
+			al.Tags = model.Tags{"releasetype": {[]string{"album", "live", "album"}[i]}}
+		}),
+		Entry("participant id", "participants.composer.id:ann", func(al *model.Album, i int) {
+			al.Participants = model.Participants{
+				model.RoleComposer:    {[]model.Participant{bob, ann, bob}[i]},
+				model.RoleAlbumArtist: {[]model.Participant{ann, bob, bob}[i]},
+			}
+		}),
+		Entry("participant name", "participants.composer.name:Ann", func(al *model.Album, i int) {
+			al.Participants = model.Participants{
+				model.RoleComposer:    {[]model.Participant{bob, ann, bob}[i]},
+				model.RoleAlbumArtist: {[]model.Participant{ann, bob, bob}[i]},
+			}
+		}),
+	)
+
+	It("never matches the [Unknown Album] and [Unknown Artist] placeholders, which the response hides", func() {
+		unknown := model.ParticipantList{{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}}
+		persistencetest.PutAlbums(ctx, realDS,
+			model.Album{ID: "known", Name: "Known", Participants: model.Participants{
+				model.RoleAlbumArtist: {ann}, model.RoleArtist: {ann}}},
+			model.Album{ID: "anon", Name: "Anon", Participants: model.Participants{model.RoleAlbumArtist: unknown, model.RoleArtist: unknown}},
+			model.Album{ID: "unknown", Name: consts.UnknownAlbum},
+		)
+		Expect(filtered("name:ne:x")).To(ConsistOf("known", "anon"))
+		Expect(filtered("artists.name:ne:Bob")).To(Equal([]string{"known"}))
+		Expect(filtered("artists.id:" + consts.UnknownArtistID)).To(BeEmpty())
+		Expect(filtered("participants.artist.name:" + consts.UnknownArtist)).To(BeEmpty())
+		Expect(filtered("participants.releaseartist.id:" + consts.UnknownArtistID)).To(BeEmpty())
+	})
+
+	It("never matches a year the response sends as null", func() {
+		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "dated", Name: "Dated", MaxYear: 2000},
+			model.Album{ID: "undated", Name: "Undated"})
+		Expect(filtered("year:ne:2000")).To(BeEmpty())
+	})
+
+	It("never returns releases from libraries the user cannot access", func() {
+		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "mine", Name: "Mine"},
+			model.Album{ID: "other", Name: "Other", LibraryID: 2})
+		grant = defaultLibraryUserGrant(ctx, api)
+		Expect(filtered("library.id:2")).To(BeEmpty())
+		Expect(filtered("name:ne:x")).To(Equal([]string{"mine"}))
+	})
+
+	DescribeTable("rejects a bad filter with a 400 on field filter",
+		func(filter, message string) {
+			w := api.call(http.MethodGet, "/api/v1/releases?"+url.Values{"filter": {filter}}.Encode(), grant, nil)
+			expectValidationError(w, "filter")
+			Expect((*decodeProblem(w).Errors)[0].Message).To(ContainSubstring(message))
+		},
+		Entry("a track field", "title:x", "unknown field"),
+		Entry("a track extra", "audio.codec:mp3", "unknown field"),
+		Entry("sortable but not filterable", "displayArtist:Ann", "unknown field"),
+		Entry("a track-level tag", "tags.musicbrainz_workid:0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", "unknown field"),
+		Entry("the criteria name", "album:x", "unknown field"),
+		Entry("operator the field's mark leaves out", "artists.id:contains:a", "artists.id does not allow contains"),
+		Entry("role no release has", "participants.maincredit.name:x", "unknown field"),
+	)
 })

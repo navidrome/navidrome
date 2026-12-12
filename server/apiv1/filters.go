@@ -148,6 +148,13 @@ var trackPlaceholders = map[string]criteria.Expression{
 	"participants.releaseartist": criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
 }
 
+// releasePlaceholders leaves out the scanner placeholders toRelease hides, by the property that hides them.
+var releasePlaceholders = map[string]criteria.Expression{
+	"artists":                    criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
+	"participants.artist":        criteria.IsNot{"artist_id": consts.UnknownArtistID},
+	"participants.releaseartist": criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
+}
+
 var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, FieldTypeString: "", FieldTypeUuid: "",
 	FieldTypeDate: ""}
 

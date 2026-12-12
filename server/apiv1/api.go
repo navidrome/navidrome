@@ -26,7 +26,7 @@ type Router struct {
 	auth     *apiauth.Service
 	tracks   entityFields
 	releases entityFields
-	fields   []Field // the track catalog, fixed once the spec and tag mappings load
+	fields   map[ListFieldsParamsEntity][]Field // fixed once the spec and tag mappings load
 }
 
 func New(ds model.DataStore) *Router {
@@ -58,7 +58,11 @@ func (rt *Router) routes() http.Handler {
 	if rt.releases, err = newReleaseFields(doc); err != nil {
 		log.Fatal("API v1: the Release schema in the embedded OpenAPI spec does not match the code", err)
 	}
-	rt.fields = rt.tracks.catalog(slices.Collect(maps.Keys(model.TagMappings())))
+	tags := slices.Collect(maps.Keys(model.TagMappings()))
+	rt.fields = map[ListFieldsParamsEntity][]Field{
+		ListFieldsParamsEntityTrack:   rt.tracks.catalog(tags),
+		ListFieldsParamsEntityRelease: rt.releases.catalog(tags),
+	}
 	r.Use(referenceIDMiddleware, problemRecoverer, headAsGet(r), middleware.RequestSize(maxBodyBytes), g.handler)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		writeProblemStatus(w, req, http.StatusNotFound, ProblemCodeNotFound, "no such endpoint")

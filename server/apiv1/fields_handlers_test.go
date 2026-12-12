@@ -15,9 +15,9 @@ var _ = Describe("GET /fields", func() {
 	var api testClient
 	var grant string
 
-	fields := func(bearer string) map[string]Field {
+	fieldsOf := func(entity, bearer string) map[string]Field {
 		GinkgoHelper()
-		w := api.call(http.MethodGet, "/api/v1/fields?entity=track", bearer, nil)
+		w := api.call(http.MethodGet, "/api/v1/fields?entity="+entity, bearer, nil)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		var fl FieldList
 		decodeJSON(w, &fl)
@@ -28,6 +28,7 @@ var _ = Describe("GET /fields", func() {
 		}
 		return byName
 	}
+	fields := func(bearer string) map[string]Field { return fieldsOf("track", bearer) }
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
@@ -99,6 +100,29 @@ var _ = Describe("GET /fields", func() {
 
 	It("lists every field in one response, past the default page size", func() {
 		Expect(len(fields(grant))).To(BeNumerically(">", defaultPageSize))
+	})
+
+	It("lists the release fields, with the release-level tags only", func() {
+		f := fieldsOf("release", grant)
+		Expect(f).To(ContainMap(map[string]any{
+			"name": Field{
+				Name: "name", Type: FieldTypeString, Base: true, Sortable: true, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
+					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"trackCount": SatisfyAll(HaveField("Type", FieldTypeInteger), HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue())),
+			"size":       SatisfyAll(HaveField("Base", BeFalse()), HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
+			"library.id": Field{
+				Name: "library.id", Type: FieldTypeString, Filterable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+			},
+			"participants.composer.name": SatisfyAll(HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
+			"tags.releasetype":           SatisfyAll(HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
+		}))
+		Expect(f).ToNot(HaveKey("title"))
+		Expect(f).ToNot(HaveKey("audio.codec"))
+		Expect(f).ToNot(HaveKey("tags.musicbrainz_workid"))
+		Expect(fields(grant)).ToNot(HaveKey("trackCount"))
 	})
 
 	It("rejects an unknown entity", func() {
