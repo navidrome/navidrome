@@ -555,6 +555,16 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("addedAt:after:2020-01-15")).To(Equal([]string{"f5"}))
 	})
 
+	It("filters after the addedAt the response sent, leaving out a track added earlier in the same second", func() {
+		at := time.Date(2020, 1, 20, 0, 0, 0, 0, time.UTC)
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "f5", Title: "Zeta", OrderTitle: "zeta", CreatedAt: at.Add(200 * time.Millisecond)},
+			model.MediaFile{ID: "f6", Title: "Eta", OrderTitle: "eta", CreatedAt: at.Add(700 * time.Millisecond)})
+		w := api.call(http.MethodGet, "/api/v1/tracks/f5", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		Expect(filtered("addedAt:after:" + trackItem(w)["addedAt"].(string))).To(Equal([]string{"f6"}))
+	})
+
 	It("never matches the [Unknown Album] and [Unknown Artist] placeholders, which the response hides", func() {
 		unknownArtist := model.Artist{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
 		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, unknownArtist)

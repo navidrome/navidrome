@@ -13,6 +13,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/resources"
@@ -45,7 +46,7 @@ var _ = Describe("Artwork", func() {
 
 	setImagesUpdatedAt := func(folderID string, t time.Time) {
 		GinkgoHelper()
-		_, err := db.Db().ExecContext(ctx, "UPDATE folder SET images_updated_at = ? WHERE id = ?", t, folderID)
+		_, err := sqlb.Expr("UPDATE folder SET images_updated_at = ? WHERE id = ?", t, folderID).Exec(ctx, db.Db())
 		Expect(err).ToNot(HaveOccurred())
 	}
 

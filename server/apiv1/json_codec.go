@@ -12,12 +12,12 @@ import (
 )
 
 // apiJSONCodec keeps encoding/json's rules but sends a nil slice as [], since API v1 arrays are never null,
-// and every time as RFC 3339 UTC in whole seconds.
+// and every time as RFC 3339 UTC with exactly 3 fraction digits, as the DB stores milliseconds.
 type apiJSONCodec struct{}
 
 var apiJSONOptions = json.JoinOptions(jsonv1.DefaultOptionsV1(), json.FormatNilSliceAsNull(false),
 	json.WithMarshalers(json.MarshalToFunc(func(enc *jsontext.Encoder, t time.Time) error {
-		return enc.WriteToken(jsontext.String(t.UTC().Truncate(time.Second).Format(time.RFC3339)))
+		return enc.WriteToken(jsontext.String(t.UTC().Format("2006-01-02T15:04:05.000Z07:00")))
 	})))
 
 func (apiJSONCodec) Marshal(v any) ([]byte, error) { return json.Marshal(v, apiJSONOptions) }

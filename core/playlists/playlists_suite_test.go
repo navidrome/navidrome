@@ -7,6 +7,7 @@ import (
 
 	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -88,6 +89,6 @@ func trackIDs(pls *model.Playlist) []string {
 // backdate sets a playlist's updated_at, which every full Put overwrites, so a spec can tell whether it was written again.
 func backdate(id string, t time.Time) {
 	GinkgoHelper()
-	_, err := db.Db().ExecContext(GinkgoT().Context(), "UPDATE playlist SET updated_at = ? WHERE id = ?", t, id)
+	_, err := sqlb.Expr("UPDATE playlist SET updated_at = ? WHERE id = ?", t, id).Exec(GinkgoT().Context(), db.Db())
 	Expect(err).ToNot(HaveOccurred())
 }

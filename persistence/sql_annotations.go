@@ -170,7 +170,7 @@ func (r annotations) updateAvgRating(ctx context.Context, itemID string) error {
 func (r annotations) IncPlayCount(ctx context.Context, itemID string, ts time.Time) error {
 	upd := Update(annotationTable).Where(r.annId(ctx, itemID)).
 		Set("play_count", Expr("play_count+1")).
-		Set("play_date", Expr("max(ifnull(play_date,''),?)", ts))
+		Set("play_date", Expr("coalesce(max(play_date,?),play_date,?)", ts, ts))
 	c, err := r.executeSQL(ctx, upd)
 
 	if c == 0 || errors.Is(err, sql.ErrNoRows) {

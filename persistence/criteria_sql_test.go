@@ -112,7 +112,44 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		// isMissing/isPresent — nullable numeric columns
 		Entry("isMissing bitdepth [true]", criteria.IsMissing{"bitdepth": true},
 			"(media_file.bit_depth IS NULL)"),
+		// Timestamps are compared as instants: a date is its local midnight
+		Entry("before a date", criteria.Before{"dateloved": "2024-01-01"},
+			"annotation.starred_at < ?", BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local))),
+		Entry("after an RFC 3339 time", criteria.After{"albumdatemodified": "2024-01-01T10:00:00-03:00"},
+			"album.updated_at > ?", BeTemporally("==", time.Date(2024, 1, 1, 13, 0, 0, 0, time.UTC))),
+		Entry("in the range of two dates", criteria.InTheRange{"lastplayed": []string{"2024-01-01", "2024-02-01"}},
+			"(annotation.play_date >= ? AND annotation.play_date <= ?)",
+			BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local)), BeTemporally("==", time.Date(2024, 2, 1, 0, 0, 0, 0, time.Local))),
+		Entry("after a local date and time", criteria.After{"lastplayed": "2024-01-01 12:00:00"},
+			"annotation.play_date > ?", BeTemporally("==", time.Date(2024, 1, 1, 12, 0, 0, 0, time.Local))),
+		Entry("before a local date and time with a T", criteria.Before{"lastplayed": "2024-01-01T12:00:00"},
+			"annotation.play_date < ?", BeTemporally("==", time.Date(2024, 1, 1, 12, 0, 0, 0, time.Local))),
+		Entry("before a year", criteria.Before{"dateadded": "2024"},
+			"media_file.created_at < ?", BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local))),
+		Entry("after a year and month", criteria.After{"lastplayed": "2024-03"},
+			"annotation.play_date > ?", BeTemporally("==", time.Date(2024, 3, 1, 0, 0, 0, 0, time.Local))),
+		Entry("is one of a list of dates", criteria.Is{"dateadded": []any{"2024-01-01", "2024-02"}},
+			"media_file.created_at IN (?,?)",
+			BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local)), BeTemporally("==", time.Date(2024, 2, 1, 0, 0, 0, 0, time.Local))),
+		Entry("a date on a field that is not a timestamp", criteria.Before{"date": "2024-01-01"}, "media_file.date < ?", "2024-01-01"),
+		Entry("in the last days", criteria.InTheLast{"lastplayed": 30}, "annotation.play_date >= ?", BeAssignableToTypeOf(time.Time{})),
+		Entry("in the last days given as text", criteria.InTheLast{"lastplayed": "30"}, "annotation.play_date >= ?", BeAssignableToTypeOf(time.Time{})),
+		Entry("not in the last days", criteria.NotInTheLast{"lastplayed": 30},
+			"(annotation.play_date < ? OR annotation.play_date IS NULL)", BeAssignableToTypeOf(time.Time{})),
+		Entry("in the last days on a text date field", criteria.InTheLast{"releasedate": 30},
+			"media_file.release_date >= ?", MatchRegexp(`^\d{4}-\d{2}-\d{2}$`)),
+		Entry("not in the last days on a text date field", criteria.NotInTheLast{"originaldate": 30},
+			"(media_file.original_date < ? OR media_file.original_date IS NULL)", MatchRegexp(`^\d{4}-\d{2}-\d{2}$`)),
 	)
+
+	Describe("startOfPeriod", func() {
+		It("goes back calendar days to local midnight, across a DST change", func() {
+			ny, err := time.LoadLocation("America/New_York")
+			Expect(err).ToNot(HaveOccurred())
+			from := time.Date(2026, 11, 10, 23, 30, 0, 0, ny) // ten days after DST ended, near midnight
+			Expect(startOfPeriod(10, from)).To(Equal(time.Date(2026, 10, 31, 0, 0, 0, 0, ny)))
+		})
+	})
 
 	Describe("playlist permissions", func() {
 		It("allows public or same-owner playlist references for regular users", func() {
@@ -163,6 +200,20 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			criteria.Criteria{Expression: criteria.InPlaylist{"path": ""}},
 			withSmartPlaylistOwner(model.User{ID: "owner-id", IsAdmin: false})).where()
 		Expect(err).To(MatchError(ContainSubstring("playlist id or path not given")))
+	})
+
+	DescribeTable("returns an error for a date in no known form, which would match every row or none",
+		func(expr criteria.Expression) {
+			_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
+			Expect(err).To(MatchError(ContainSubstring(`invalid date "01/02/2024"`)))
+		},
+		Entry("before", criteria.Before{"dateadded": "01/02/2024"}),
+		Entry("a range bound", criteria.InTheRange{"lastplayed": []string{"2024-01-01", "01/02/2024"}}),
+	)
+
+	It("returns an error for text matching on a date field, which holds a number", func() {
+		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.StartsWith{"dateadded": "2025-03"}}).where()
+		Expect(err).To(MatchError("text matching is not supported for date field: dateadded"))
 	})
 
 	It("returns a clear error for a malformed range value", func() {

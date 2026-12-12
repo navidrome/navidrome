@@ -9,6 +9,7 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -178,8 +179,8 @@ func putLibraries(ctx context.Context, ds model.DataStore, libs model.Libraries)
 		if lib.ID != model.DefaultLibraryID {
 			Expect(ds.Library().Put(ctx, &lib)).To(Succeed())
 		}
-		_, err := db.Db().ExecContext(ctx, "UPDATE library SET name = ?, path = ?, total_albums = ?, created_at = ? WHERE id = ?",
-			lib.Name, lib.Path, lib.TotalAlbums, lib.CreatedAt, lib.ID)
+		_, err := sqlb.Expr("UPDATE library SET name = ?, path = ?, total_albums = ?, created_at = ? WHERE id = ?",
+			lib.Name, lib.Path, lib.TotalAlbums, lib.CreatedAt, lib.ID).Exec(ctx, db.Db())
 		Expect(err).ToNot(HaveOccurred())
 	}
 }

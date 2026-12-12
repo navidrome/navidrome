@@ -107,7 +107,7 @@ var _ = Describe("UserRepository", func() {
 		It("reads back a user row inserted without scrobble_filter", func() {
 			// Guards the column's NOT NULL DEFAULT '': rows predating the migration must stay scannable
 			_, err := sqlb.Expr("insert into user (id, user_name, name, email, password, created_at, updated_at) "+
-				"values ('u-rawsql', 'u-rawsql', 'Raw', '', '', datetime('now'), datetime('now'))").Exec(ctx, testDB())
+				"values ('u-rawsql', 'u-rawsql', 'Raw', '', '', ?, ?)", time.Now(), time.Now()).Exec(ctx, testDB())
 			Expect(err).ToNot(HaveOccurred())
 
 			saved, err := repo.Get(ctx, "u-rawsql")
@@ -772,6 +772,45 @@ var _ = Describe("UserRepository", func() {
 				libraries, err := repo.GetUserLibraries(ctx, admin.ID)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(libIDs(libraries)).To(ConsistOf(allLibIDs))
+			})
+		})
+
+		Context("library order", func() {
+			names := func(libs model.Libraries) []string {
+				return slice.Map(libs, func(l model.Library) string { return l.Name })
+			}
+
+			BeforeEach(func() {
+				beta := model.Library{Name: "beta", Path: "/field/test/beta"}
+				alpha := model.Library{Name: "Alpha", Path: "/field/test/alpha"}
+				Expect(libRepo.Put(ctx, &beta)).To(Succeed())
+				Expect(libRepo.Put(ctx, &alpha)).To(Succeed())
+				DeferCleanup(func() {
+					ids := []int{beta.ID, alpha.ID}
+					_, _ = repo.(*userRepository).executeSQL(ctx, sqlb.Delete("user_library").Where(sqlb.Eq{"library_id": ids}))
+					_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": ids})
+				})
+				Expect(repo.SetUserLibraries(ctx, testUser.ID, []int{beta.ID, alpha.ID, library1.ID})).To(Succeed())
+			})
+
+			It("lists a regular user's libraries by name, ignoring case", func() {
+				user, err := repo.Get(ctx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				want := []string{"Alpha", "beta", "Field Test Library 1"}
+				Expect(names(user.Libraries)).To(Equal(want))
+
+				libraries, err := repo.GetUserLibraries(ctx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(names(libraries)).To(Equal(want))
+			})
+
+			It("lists an admin's libraries by name, ignoring case", func() {
+				user, err := repo.FindByUsername(ctx, adminUser.UserName)
+				Expect(err).ToNot(HaveOccurred())
+				want := []string{"Alpha", "beta", "Field Test Library 1", "Field Test Library 2", "Music Library"}
+				// Drop libraries other specs may have left behind.
+				got := slices.DeleteFunc(names(user.Libraries), func(n string) bool { return !slices.Contains(want, n) })
+				Expect(got).To(Equal(want))
 			})
 		})
 	})

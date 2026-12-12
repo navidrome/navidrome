@@ -97,10 +97,10 @@ var _ = Describe("LibraryService", func() {
 			results, err := service.GetAllLibraries(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(results).To(HaveLen(2))
-			Expect(results[0].Name).To(Equal("Rock"))
+			Expect(results[0].Name).To(Equal("Jazz"))
 			Expect(results[0].Path).To(BeEmpty())
 			Expect(results[0].MountPoint).To(BeEmpty())
-			Expect(results[1].Name).To(Equal("Jazz"))
+			Expect(results[1].Name).To(Equal("Rock"))
 			Expect(results[1].Path).To(BeEmpty())
 			Expect(results[1].MountPoint).To(BeEmpty())
 		})
@@ -118,10 +118,10 @@ var _ = Describe("LibraryService", func() {
 			results, err := service.GetAllLibraries(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(results).To(HaveLen(2))
-			Expect(results[0].Path).To(Equal("/music/rock"))
-			Expect(results[0].MountPoint).To(Equal("/libraries/1"))
-			Expect(results[1].Path).To(Equal("/music/jazz"))
-			Expect(results[1].MountPoint).To(Equal("/libraries/2"))
+			Expect(results[0].Path).To(Equal("/music/jazz"))
+			Expect(results[0].MountPoint).To(Equal("/libraries/2"))
+			Expect(results[1].Path).To(Equal("/music/rock"))
+			Expect(results[1].MountPoint).To(Equal("/libraries/1"))
 		})
 	})
 
@@ -364,15 +364,13 @@ var _ = Describe("LibraryService Integration", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(output.Libraries).To(HaveLen(2))
 
-			// First library
-			Expect(output.Libraries[0].ID).To(Equal(int32(1)))
-			Expect(output.Libraries[0].Name).To(Equal("Test Library"))
-			Expect(output.Libraries[0].MountPoint).To(Equal("/libraries/1"))
+			Expect(output.Libraries[0].ID).To(Equal(int32(2)))
+			Expect(output.Libraries[0].Name).To(Equal("Jazz Collection"))
+			Expect(output.Libraries[0].MountPoint).To(Equal("/libraries/2"))
 
-			// Second library
-			Expect(output.Libraries[1].ID).To(Equal(int32(2)))
-			Expect(output.Libraries[1].Name).To(Equal("Jazz Collection"))
-			Expect(output.Libraries[1].MountPoint).To(Equal("/libraries/2"))
+			Expect(output.Libraries[1].ID).To(Equal(int32(1)))
+			Expect(output.Libraries[1].Name).To(Equal("Test Library"))
+			Expect(output.Libraries[1].MountPoint).To(Equal("/libraries/1"))
 		})
 
 		It("should return error for non-existent library", func() {
