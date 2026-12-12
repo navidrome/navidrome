@@ -15,6 +15,7 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/str"
 )
 
@@ -98,20 +99,26 @@ func (a *dbAlbum) PostValues(args map[SQL]any) error {
 func newAlbumRepository(db DBTX, artwork model.ArtworkRepository) model.AlbumRepository {
 	r := newRepository[model.Album](db, "album", tableConfig{
 		filters: albumRestFilters(),
-		sorts: map[string]SQL{
-			"name":         "order_album_name, order_album_artist_name",
-			"artist":       "compilation, order_album_artist_name, order_album_name",
-			"album_artist": "compilation, order_album_artist_name, order_album_name",
-			// TODO Rename this to just year (or date)
-			"max_year":       "coalesce(nullif(original_date,''), cast(max_year as text)), release_date, " + naturalSort("album.name"),
-			"release_date":   "coalesce(nullif(release_date,''), nullif(date,''), cast(max_year as text)), " + naturalSort("album.name"),
-			"random":         "random",
-			"recently_added": recentlyAddedSort("album"),
-			"starred_at":     "starred, starred_at",
-			"rated_at":       "rating, rated_at",
-		},
+		sorts:   albumSorts(),
 	})
 	return &albumRepository{r, annotations{r}, artwork}
+}
+
+// albumSorts is shared by the album list and the album criteria sorts, and built per call since some entries
+// read the config.
+func albumSorts() map[string]SQL {
+	return map[string]SQL{
+		"name":         "order_album_name, order_album_artist_name",
+		"artist":       "compilation, order_album_artist_name, order_album_name",
+		"album_artist": "compilation, order_album_artist_name, order_album_name",
+		// TODO Rename this to just year (or date)
+		"max_year":       "coalesce(nullif(original_date,''), cast(max_year as text)), release_date, " + naturalSort("album.name"),
+		"release_date":   "coalesce(nullif(release_date,''), nullif(date,''), cast(max_year as text)), " + naturalSort("album.name"),
+		"random":         "random",
+		"recently_added": recentlyAddedSort("album"),
+		"starred_at":     "starred, starred_at",
+		"rated_at":       "rating, rated_at",
+	}
 }
 
 var albumRestFilters = sync.OnceValue(func() map[string]filterFunc {
@@ -244,6 +251,32 @@ func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOpti
 	}
 	r.hydrateArtwork(ctx, albums)
 	return albums, nil
+}
+
+func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.Albums, error) {
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity))
+	sq, err := whereCriteria(r.selectAlbum(ctx), cSQL)
+	if err != nil {
+		return nil, err
+	}
+	if sq, err = cSQL.orderAndPage(sq); err != nil {
+		return nil, err
+	}
+	albums, err := r.queryModels[dbAlbum](ctx, r.optimizePagination(sq))
+	if err != nil {
+		return nil, err
+	}
+	r.hydrateArtwork(ctx, albums)
+	return albums, nil
+}
+
+func (r *albumRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity))
+	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL)
+	if err != nil {
+		return 0, err
+	}
+	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
 }
 
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {

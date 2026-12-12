@@ -1,5 +1,5 @@
 type: object
-description: An artist credited on a track in a given role.
+description: An artist credited in a given role.
 required: [id, name, subRole]
 properties:
   id:

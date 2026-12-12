@@ -1,0 +1,101 @@
+releases:
+  get:
+    operationId: listReleases
+    x-module: core
+    x-scope: read
+    x-stability-level: alpha
+    tags: [releases]
+    summary: List releases
+    description: "Releases in the libraries the caller can access, with the extras named in `include`. Releases whose files are all missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them. Tracks with no album tag belong to no release, so no release stands for them."
+    security: [{bearerAuth: []}]
+    parameters:
+      - $ref: ../components/parameters/offset.yaml
+      - $ref: ../components/parameters/limit.yaml
+      - $ref: ../components/parameters/releaseSort.yaml
+      - $ref: ../components/parameters/seed.yaml
+      - $ref: ../components/parameters/ids.yaml
+      - $ref: ../components/parameters/filter.yaml
+      - $ref: ../components/parameters/releaseInclude.yaml
+    responses:
+      '200':
+        description: A page of releases.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/ReleaseList.yaml
+            example:
+              items:
+                - id: 2X5BgBNyjPAbR6ufzrv2IR
+                  name: Kind of Blue
+                  displayArtist: Miles Davis
+                  artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                  year: 1959
+                  genres: [{id: 6Hcz7yRfwP0sYGnLtgCF4K, name: Jazz}]
+                  trackCount: 5
+                  duration: 2766.2
+                  compilation: false
+                  explicitStatus: null
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-11-30T18:02:11.000Z'
+              total: 1
+              offset: 0
+              limit: 100
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml
+release:
+  get:
+    operationId: getRelease
+    x-module: core
+    x-scope: read
+    x-stability-level: alpha
+    tags: [releases]
+    summary: Get a release
+    description: "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it."
+    security: [{bearerAuth: []}]
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Release id.
+        schema:
+          type: string
+          maxLength: 64
+      - $ref: ../components/parameters/releaseInclude.yaml
+    responses:
+      '200':
+        description: The release.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/ReleaseResponse.yaml
+            example:
+              item:
+                id: 2X5BgBNyjPAbR6ufzrv2IR
+                name: Kind of Blue
+                displayArtist: Miles Davis
+                artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                year: 1959
+                genres: [{id: 6Hcz7yRfwP0sYGnLtgCF4K, name: Jazz}]
+                trackCount: 5
+                duration: 2766.2
+                compilation: false
+                explicitStatus: null
+                addedAt: '2026-12-07T03:29:33.806Z'
+                updatedAt: '2026-11-30T18:02:11.000Z'
+                dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
+      '404':
+        $ref: ../components/responses/NotFound.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml

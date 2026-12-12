@@ -69,7 +69,7 @@ func checkOperators(doc *openapi3.T) error {
 
 // parseFilters compiles filters to one criteria expression: filters on different fields must all match, and
 // filters on the same field match when any of them does.
-func (f trackFields) parseFilters(filters []string) (criteria.All, error) {
+func (f entityFields) parseFilters(filters []string) (criteria.All, error) {
 	var paths []string
 	byPath := map[string]criteria.Any{}
 	for _, filter := range filters {
@@ -90,7 +90,7 @@ func (f trackFields) parseFilters(filters []string) (criteria.All, error) {
 }
 
 // parseFilter reads field:operator:value, where a missing or unknown operator means eq of all after the field.
-func (f trackFields) parseFilter(filter string) (string, criteria.Expression, error) {
+func (f entityFields) parseFilter(filter string) (string, criteria.Expression, error) {
 	path, rest, ok := strings.Cut(filter, ":")
 	if !ok {
 		return "", nil, invalidFilter(filter, "expected field:operator:value")
@@ -128,25 +128,16 @@ func (f trackFields) parseFilter(filter string) (string, criteria.Expression, er
 		// The response sends a nullable field's zero value as null, which no filter matches.
 		expr = criteria.All{expr, criteria.IsNot{field: zero}}
 	}
-	top, rest, _ := strings.Cut(path, ".")
-	if top == "participants" {
-		role, _, _ := strings.Cut(rest, ".")
-		top += "." + role
-	}
-	if hidden, ok := placeholders[top]; ok {
+	top, _, _ := strings.Cut(path, ".")
+	if hidden, ok := f.placeholders[top]; ok {
 		expr = criteria.All{expr, hidden}
 	}
 	return path, expr, nil
 }
 
-// placeholders leaves out the scanner placeholders toTrack hides, by the property that hides them.
-var placeholders = map[string]criteria.Expression{
-	"release":                    criteria.IsNot{"album": consts.UnknownAlbum},
-	"artists":                    criteria.IsNot{"artist_id": consts.UnknownArtistID},
-	"releaseArtists":             criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
-	"participants.artist":        criteria.IsNot{"artist_id": consts.UnknownArtistID},
-	"participants.releaseartist": criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
-}
+// trackPlaceholders leaves out the [Unknown Album] placeholder toTrack hides. The criteria skip the [Unknown Artist]
+// (HideUnknownArtist), so a track it alone credits filters as one with no artist, as the response shows it.
+var trackPlaceholders = map[string]criteria.Expression{"release": criteria.IsNot{"album": consts.UnknownAlbum}}
 
 var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, FieldTypeString: "", FieldTypeUuid: "",
 	FieldTypeDate: ""}
@@ -176,10 +167,10 @@ func toStoredExplicitStatus(v any) (any, error) {
 }
 
 // filterField resolves a filter path to its criteria field, its type and its operators.
-func (f trackFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {
-	key, field, dynamic := expand(path)
+func (f entityFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {
+	key, field, dynamic := f.expand(path)
 	if !dynamic {
-		key, field = path, trackCriteriaFields[path]
+		key, field = path, f.criteria[path]
 	}
 	t = gg.If(key == "tags.*", tagType(field), f.types[key])
 	ops, ok = f.operators(key, t)

@@ -235,9 +235,9 @@ func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.C
 	if err != nil {
 		return nil, err
 	}
-	sq = cSQL.applyOrder(applyRelatedJoins(sq, cSQL.requiredJoins(), usr.ID))
-	if c.Limit > 0 {
-		sq = sq.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	sq, err = cSQL.orderAndPage(applyRelatedJoins(sq, cSQL.requiredJoins(), usr.ID))
+	if err != nil {
+		return nil, err
 	}
 	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
 	if err != nil {
@@ -261,19 +261,6 @@ func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Cr
 		sq = applyRelatedJoins(sq, cSQL.expressionJoins(), usr.ID)
 	}
 	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
-}
-
-// whereCriteria adds the criteria, and leaves out missing files unless the criteria name the missing field.
-func whereCriteria(sq SelectBuilder, cSQL smartPlaylistCriteria) (SelectBuilder, error) {
-	cond, err := cSQL.where()
-	if err != nil {
-		return sq, err
-	}
-	if cSQL.names("missing") {
-		return sq.Where(cond), nil
-	}
-	// The unary + stops SQLite from picking the (missing, library_id, ...) index, which can't return the sort order.
-	return sq.Where(And{Eq{"+media_file.missing": false}, cond}), nil
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {

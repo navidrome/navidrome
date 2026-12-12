@@ -296,6 +296,17 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		})
 	})
 
+	DescribeTable("knows the fields each entity can filter and sort by",
+		func(known func(string) bool, name string, want bool) { Expect(known(name)).To(Equal(want)) },
+		Entry("track column", TrackCriteriaField, "title", true),
+		Entry("unknown", TrackCriteriaField, "nosuch", false),
+		Entry("album column", AlbumCriteriaField, "album", true),
+		Entry("track column on albums", AlbumCriteriaField, "title", false),
+		Entry("album join table", AlbumCriteriaField, "composer_id", true),
+		Entry("album tag", AlbumCriteriaField, "mood", true),
+		Entry("album role", AlbumCriteriaField, "composer", true),
+	)
+
 	It("has SQL mappings for all non-tag/non-role criteria fields", func() {
 		for _, name := range criteria.AllFieldNames() {
 			info, ok := criteria.LookupField(name)

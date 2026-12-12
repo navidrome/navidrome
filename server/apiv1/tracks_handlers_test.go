@@ -565,7 +565,7 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("addedAt:after:" + trackItem(w)["addedAt"].(string))).To(Equal([]string{"f6"}))
 	})
 
-	It("never matches the [Unknown Album] and [Unknown Artist] placeholders, which the response hides", func() {
+	It("never matches the [Unknown Album] placeholder, and filters the [Unknown Artist] one as no artist", func() {
 		unknownArtist := model.Artist{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
 		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, unknownArtist)
 		unknown := model.ParticipantList{{Artist: unknownArtist}}
@@ -575,7 +575,7 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("release.name:ne:Foo")).To(Equal([]string{"f1", "f4", "f2", "f3"}))
 		Expect(filtered("release.id:unknown")).To(BeEmpty())
 		Expect(filtered("artists.name:" + consts.UnknownArtist)).To(BeEmpty())
-		Expect(filtered("releaseArtists.name:ne:Ann")).To(Equal([]string{"f1", "f4", "f3"}))
+		Expect(filtered("releaseArtists.name:ne:Ann")).To(Equal([]string{"f1", "f4", "f3", "f5"}))
 		Expect(filtered("participants.artist.name:" + consts.UnknownArtist)).To(BeEmpty())
 		Expect(filtered("participants.releaseartist.id:" + consts.UnknownArtistID)).To(BeEmpty())
 	})
