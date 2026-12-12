@@ -24,6 +24,10 @@ var ErrUnavailable = errors.New("artwork unavailable")
 // errStaleSource means the backing file's mtime no longer matches RefMtime, so the stored hash may be stale.
 var errStaleSource = errors.New("artwork: source file changed since resolution")
 
+// errDangling is the ErrUnavailable of a found row whose bytes cannot be served until it is re-resolved.
+// Callers then read the art live, as for an item with no row, instead of serving a placeholder.
+var errDangling = fmt.Errorf("%w: re-resolving", ErrUnavailable)
+
 // Image is one servable artwork response.
 type Image struct {
 	io.ReadCloser
@@ -129,7 +133,11 @@ func (s *service) serveEntity(ctx context.Context, artID model.ArtworkID, size i
 		// Settled absent: a view does not retry it, only a scan change, a refresh or a reprocess does.
 		return nil, ErrUnavailable
 	default:
-		return s.serveHash(ctx, artID, ia, size, square)
+		img, err := s.serveHash(ctx, artID, ia, size, square)
+		if errors.Is(err, errDangling) {
+			return s.provisional(ctx, artID, size, square)
+		}
+		return img, err
 	}
 }
 
@@ -227,8 +235,8 @@ func openOriginal(ia *model.ItemArtwork, mime string, store *ImageStore) (io.Rea
 	return store.Open(ia.Hash, mime)
 }
 
-// provisional serves local bytes for an entity with no state row, enqueuing the worker but
-// never writing a state row itself.
+// provisional serves local bytes for an entity with no servable state row, enqueuing the worker
+// but never writing a state row itself.
 func (s *service) provisional(ctx context.Context, artID model.ArtworkID, size int, square bool) (*Image, error) {
 	item := model.ArtworkQueueItem{ItemKind: artID.Kind.Prefix(), ItemID: artID.ID, ImageType: model.ImageTypePrimary}
 	res, err := newLocalResolver(s.ds, s.ffmpeg).resolve(ctx, item)
@@ -236,7 +244,7 @@ func (s *service) provisional(ctx context.Context, artID model.ArtworkID, size i
 		return nil, err
 	}
 	s.enqueue(ctx, artID, model.ArtworkPriorityBump)
-	log.Debug(ctx, "Artwork: Provisional read-through, no state row yet", "artID", artID,
+	log.Debug(ctx, "Artwork: Provisional read-through, no servable state row", "artID", artID,
 		"source", res.source, "hit", res.reader != nil)
 	return s.serveResolution(ctx, res, size, square)
 }
@@ -271,23 +279,23 @@ func (s *service) serveMediaFile(ctx context.Context, artID model.ArtworkID, siz
 		return s.Get(ctx, mf.DiscCoverArtID(), size, square)
 	}
 	ia, err := s.ds.Artwork().GetItemArtwork(ctx, model.KindMediaFileArtwork, artID.ID, model.ImageTypePrimary)
+	liveRead := errors.Is(err, model.ErrNotFound)
 	switch {
 	case err == nil && ia.Hash != "":
-		return s.serveHash(ctx, artID, ia, size, square)
-	case err == nil:
-		// absent row: fall through
-	case errors.Is(err, model.ErrNotFound):
-		// no row: fall through
-	default:
+		img, err := s.serveHash(ctx, artID, ia, size, square)
+		if !errors.Is(err, errDangling) {
+			return img, err
+		}
+		liveRead = true
+	case err != nil && !liveRead:
 		return nil, err
 	}
-	noRow := errors.Is(err, model.ErrNotFound)
 
 	mf, err := s.ds.MediaFile().Get(ctx, artID.ID)
 	if err != nil {
 		return nil, err
 	}
-	if noRow && conf.Server().EnableMediaFileCoverArt && mf.HasCoverArt {
+	if liveRead && mf.HasCoverArt {
 		return s.provisionalEmbedded(ctx, artID, *mf, size, square)
 	}
 	// Mirror MediaFile.CoverArtID: a track defers to its disc art, which falls back to the album.
@@ -338,7 +346,7 @@ func (s *service) serveDisc(ctx context.Context, artID model.ArtworkID, size int
 func (s *service) dangling(ctx context.Context, artID model.ArtworkID) (*Image, error) {
 	log.Debug(ctx, "Artwork: State row points at bytes we cannot serve, re-resolving", "artID", artID)
 	s.enqueue(ctx, artID, model.ArtworkPriorityScan)
-	return nil, ErrUnavailable
+	return nil, errDangling
 }
 
 func (s *service) enqueue(ctx context.Context, artID model.ArtworkID, priority int) {

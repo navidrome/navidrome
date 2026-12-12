@@ -299,16 +299,17 @@ var _ = Describe("Acquisition → serve loop", func() {
 		newer := time.Now().Add(2 * time.Second)
 		Expect(os.Chtimes(path, newer, newer)).To(Succeed())
 
-		// The mtime no longer matches the state row, so the stale bytes are not served.
-		_, err = svc.Get(ctx, tests.MustParseArtworkID("ra-ra1"), 0, false)
-		Expect(err).To(MatchError(artwork.ErrUnavailable))
+		// The mtime no longer matches the state row, so the new file is read live, not the stale bytes.
+		img, err := svc.Get(ctx, tests.MustParseArtworkID("ra-ra1"), 0, false)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(readAll(img)).To(Equal(readFixture(artistPngFixture)))
 
-		// That failed read enqueued a re-resolution.
+		// That read enqueued a re-resolution.
 		runWorkerUntil(ctx, worker, func() bool {
 			cur, gerr := artRepo.GetItemArtwork(ctx, model.KindRadioArtwork, "ra1", model.ImageTypePrimary)
 			return gerr == nil && cur.Hash != "" && cur.Hash != staleHash
 		})
-		img, err := svc.Get(ctx, tests.MustParseArtworkID("ra-ra1"), 0, false)
+		img, err = svc.Get(ctx, tests.MustParseArtworkID("ra-ra1"), 0, false)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(readAll(img)).To(Equal(readFixture(artistPngFixture)))
 	})

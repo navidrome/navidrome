@@ -99,6 +99,30 @@ var _ = Describe("Scanner", func() {
 		return queued
 	}
 
+	// queueTrackBackdated queues a track's artwork as a worker would have dequeued it before a
+	// scan, returning the retry_at that worker holds.
+	queueTrackBackdated := func(trackID string) time.Time {
+		GinkgoHelper()
+		queue := ds.ArtworkQueue()
+		Expect(queue.Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "mf", ItemID: trackID,
+			ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityBump})).To(Succeed())
+		// Backdated, so the scan's reset cannot reuse this retry_at within one coarse Windows clock tick.
+		_, err := sqlb.Expr("UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID).Exec(ctx, db.Db())
+		Expect(err).ToNot(HaveOccurred())
+		seen, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
+		Expect(err).ToNot(HaveOccurred())
+		return seen.RetryAt
+	}
+
+	// expectQueuedTrackSurvivesStaleSettle settles the track as a worker that dequeued before the scan would.
+	expectQueuedTrackSurvivesStaleSettle := func(trackID string, seenRetryAt time.Time) {
+		GinkgoHelper()
+		queue := ds.ArtworkQueue()
+		Expect(queue.DeleteIfUnchanged(ctx, "mf", trackID, model.ImageTypePrimary, seenRetryAt)).To(Succeed())
+		_, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
+		Expect(err).ToNot(HaveOccurred(), "the row must survive the stale settle")
+	}
+
 	Context("Simple library, 'artis/album/track - title.mp3'", func() {
 		var help, revolver func(...map[string]any) *fstest.MapFile
 		var fsys storagetest.FakeFS
@@ -257,22 +281,12 @@ var _ = Describe("Scanner", func() {
 				Expect(mf).ToNot(BeEmpty())
 				trackID := mf[0].ID
 
-				queue := ds.ArtworkQueue()
-				Expect(queue.Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "mf", ItemID: trackID,
-					ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityBump})).To(Succeed())
-				// Backdated, so the scan's reset cannot reuse this retry_at within one coarse Windows clock tick.
-				_, err = sqlb.Expr("UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID).Exec(ctx, db.Db())
-				Expect(err).ToNot(HaveOccurred())
-				seen, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
-				Expect(err).ToNot(HaveOccurred())
+				seenRetryAt := queueTrackBackdated(trackID)
 
 				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"comment": "reimport"})
 				Expect(runScanner(ctx, false)).To(Succeed())
 
-				// The worker that dequeued before the scan settles with the retry_at it saw.
-				Expect(queue.DeleteIfUnchanged(ctx, "mf", trackID, model.ImageTypePrimary, seen.RetryAt)).To(Succeed())
-				_, err = queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
-				Expect(err).ToNot(HaveOccurred(), "the row must survive the stale settle")
+				expectQueuedTrackSurvivesStaleSettle(trackID, seenRetryAt)
 			})
 		})
 	})
@@ -769,6 +783,37 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the new file has the same ID as the original")
 			Expect(mf.ID).To(Equal(originalId))
+		})
+
+		It("forgets a moved track's artwork state, which still points at the old path", func() {
+			tests.SkipOnWindows("coarse clock can give a new track the scan start time, so the move is missed (#6342)")
+			original, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ds.Artwork().PutItemArtwork(ctx, &model.ItemArtwork{
+				ItemKind: "mf", ItemID: original.ID, ImageType: model.ImageTypePrimary,
+				Source: "embedded", Hash: "oldhash", SourcePath: "/music/The Beatles/Revolver/02 - Eleanor Rigby.mp3",
+			})).To(Succeed())
+
+			fsys.Move("The Beatles/Revolver/02 - Eleanor Rigby.mp3", "The Beatles/Revolver/03 - Eleanor Rigby.mp3")
+			Expect(runScanner(ctx, false)).To(Succeed())
+
+			moved, err := findByPath("The Beatles/Revolver/03 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(moved.ID).To(Equal(original.ID))
+			_, err = ds.Artwork().GetItemArtwork(ctx, model.KindMediaFileArtwork, original.ID, model.ImageTypePrimary)
+			Expect(err).To(MatchError(model.ErrNotFound))
+		})
+
+		It("restarts a moved track's queued artwork, so a worker mid-resolve cannot settle it for the old path", func() {
+			tests.SkipOnWindows("coarse clock can give a new track the scan start time, so the move is missed (#6342)")
+			original, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			seenRetryAt := queueTrackBackdated(original.ID)
+
+			fsys.Move("The Beatles/Revolver/02 - Eleanor Rigby.mp3", "The Beatles/Revolver/03 - Eleanor Rigby.mp3")
+			Expect(runScanner(ctx, false)).To(Succeed())
+
+			expectQueuedTrackSurvivesStaleSettle(original.ID, seenRetryAt)
 		})
 
 		It("detects a move after a scan is interrupted by an error", func() {

@@ -438,14 +438,7 @@ func (p *phaseFolders) persistFolder(ctx context.Context, tx model.DataStore, en
 
 	// A re-imported track returns to unresolved so new embedded art is picked up lazily.
 	if len(entry.tracks) > 0 {
-		trackIDs := slice.Map(entry.tracks, func(t model.MediaFile) string { return t.ID })
-		if err := tx.Artwork().DeleteForItems(ctx, model.KindMediaFileArtwork, trackIDs); err != nil {
-			log.Warn(ctx, "Scanner: could not invalidate media_file artwork", err)
-		}
-		// Restart a queued track so an in-flight worker's stale result cannot delete the row.
-		if err := tx.ArtworkQueue().RestartIfQueued(ctx, model.KindMediaFileArtwork, trackIDs...); err != nil {
-			log.Warn(ctx, "Scanner: could not restart queued media_file artwork", err)
-		}
+		invalidateTrackArtwork(ctx, tx, slice.Map(entry.tracks, func(t model.MediaFile) string { return t.ID })...)
 	}
 
 	// Mark all missing tracks as not available
@@ -479,6 +472,17 @@ func (p *phaseFolders) persistFolder(ctx context.Context, tx model.DataStore, en
 		}
 	}
 	return nil
+}
+
+// invalidateTrackArtwork returns tracks to unresolved. A queued track is restarted in the same
+// transaction, so an in-flight worker's stale result cannot delete its queue row.
+func invalidateTrackArtwork(ctx context.Context, tx model.DataStore, trackIDs ...string) {
+	if err := tx.Artwork().DeleteForItems(ctx, model.KindMediaFileArtwork, trackIDs); err != nil {
+		log.Warn(ctx, "Scanner: could not invalidate media_file artwork", err)
+	}
+	if err := tx.ArtworkQueue().RestartIfQueued(ctx, model.KindMediaFileArtwork, trackIDs...); err != nil {
+		log.Warn(ctx, "Scanner: could not restart queued media_file artwork", err)
+	}
 }
 
 // persistAlbum persists the given album to the database, and reassigns annotations from the previous album ID
