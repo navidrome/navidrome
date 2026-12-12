@@ -411,17 +411,25 @@ var _ = Describe("GET /releases filters", func() {
 		}),
 	)
 
-	It("never matches the [Unknown Album] and [Unknown Artist] placeholders, which the response hides", func() {
+	It("filters the [Unknown Artist] placeholder, which the response hides, as no artist", func() {
 		unknown := model.ParticipantList{{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}}
+		mixed := model.ParticipantList{ann, unknown[0]}
 		persistencetest.PutAlbums(ctx, realDS,
 			model.Album{ID: "known", Name: "Known", Participants: model.Participants{
 				model.RoleAlbumArtist: {ann}, model.RoleArtist: {ann}}},
 			model.Album{ID: "anon", Name: "Anon", Participants: model.Participants{model.RoleAlbumArtist: unknown, model.RoleArtist: unknown}},
+			model.Album{ID: "mixed", Name: "Mixed", Participants: model.Participants{model.RoleAlbumArtist: mixed, model.RoleArtist: mixed}},
 			model.Album{ID: "unknown", Name: consts.UnknownAlbum},
 		)
-		Expect(filtered("name:ne:x")).To(ConsistOf("known", "anon"))
-		Expect(filtered("artists.name:ne:Bob")).To(Equal([]string{"known"}))
+		Expect(filtered("name:ne:x")).To(ConsistOf("known", "anon", "mixed"))
+		Expect(filtered("artists.name:ne:Bob")).To(ConsistOf("known", "anon", "mixed"))
+		Expect(filtered("artists.id:ne:ann")).To(ConsistOf("anon"))
+		Expect(filtered("artists.id:ann")).To(ConsistOf("known", "mixed"))
+		Expect(filtered("participants.artist.name:Ann")).To(ConsistOf("known", "mixed"))
+		Expect(filtered("participants.releaseartist.name:Ann")).To(ConsistOf("known", "mixed"))
 		Expect(filtered("artists.id:" + consts.UnknownArtistID)).To(BeEmpty())
+		Expect(filtered("artists.name:contains:unknown")).To(BeEmpty())
+		Expect(filtered("artists.name:Bob", "artists.name:"+consts.UnknownArtist)).To(BeEmpty())
 		Expect(filtered("participants.artist.name:" + consts.UnknownArtist)).To(BeEmpty())
 		Expect(filtered("participants.releaseartist.id:" + consts.UnknownArtistID)).To(BeEmpty())
 	})

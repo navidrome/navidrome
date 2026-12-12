@@ -482,6 +482,28 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.CountByCriteria(adminCtx, c)).To(Equal(int64(5)))
 		})
 
+		It("skips the [Unknown Artist] in artist filters only with HideUnknownArtist", func() {
+			unknown := model.Participant{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
+			Expect(newSQLStore(testDB()).Artist().Put(ctx, &unknown.Artist)).To(Succeed())
+			al := model.Album{ID: "cr5", Name: "Echo", LibraryID: 1, Participants: model.Participants{model.RoleAlbumArtist: {unknown}}}
+			Expect(albumRepo.Put(ctx, &al)).To(Succeed())
+			allIDs = append(allIDs, al.ID)
+			DeferCleanup(func() {
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": al.ID}))
+				_, err := albumRepo.executeSQL(ctx, sqlb.Delete("artist").Where(sqlb.Eq{"id": consts.UnknownArtistID}))
+				Expect(err).ToNot(HaveOccurred())
+			})
+			byID, present := criteria.Is{"albumartist_id": consts.UnknownArtistID}, criteria.IsPresent{"albumartist": true}
+			Expect(filtered(byID)).To(Equal([]string{"cr5"}))
+			Expect(filtered(present)).To(ContainElement("cr5"))
+
+			hidden := func(e criteria.Expression) []string {
+				return list(criteria.Criteria{Expression: e, HideUnknownArtist: true})
+			}
+			Expect(hidden(byID)).To(BeEmpty())
+			Expect(hidden(present)).To(ConsistOf("cr1", "cr2", "cr3"))
+		})
+
 		DescribeTable("fails on a field albums do not have",
 			func(c criteria.Criteria) {
 				c.Expression = criteria.All{criteria.Is{"id": allIDs}, c.Expression}

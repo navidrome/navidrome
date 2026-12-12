@@ -36,7 +36,8 @@ func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression)
 	if p.ids != nil {
 		filters = append(filters, criteria.Is{"id": *p.ids})
 	}
-	c := criteria.Criteria{Expression: criteria.All(filters), Sort: sort, Offset: gg.V(p.offset), Limit: cmp.Or(gg.V(p.limit), defaultPageSize)}
+	c := criteria.Criteria{Expression: criteria.All(filters), Sort: sort, Offset: gg.V(p.offset),
+		Limit: cmp.Or(gg.V(p.limit), defaultPageSize), HideUnknownArtist: true}
 	if sort == "random" {
 		c.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))
 	}

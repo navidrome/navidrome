@@ -50,7 +50,7 @@ func newTrackFields(doc *openapi3.T) (entityFields, error) { return newEntityFie
 
 var releaseConfig = entityConfig{
 	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
-	placeholders: releasePlaceholders, defaultSort: "album",
+	defaultSort: "album",
 }
 
 func newReleaseFields(doc *openapi3.T) (entityFields, error) {

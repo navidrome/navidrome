@@ -128,32 +128,16 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 		// The response sends a nullable field's zero value as null, which no filter matches.
 		expr = criteria.All{expr, criteria.IsNot{field: zero}}
 	}
-	top, rest, _ := strings.Cut(path, ".")
-	if top == "participants" {
-		role, _, _ := strings.Cut(rest, ".")
-		top += "." + role
-	}
+	top, _, _ := strings.Cut(path, ".")
 	if hidden, ok := f.placeholders[top]; ok {
 		expr = criteria.All{expr, hidden}
 	}
 	return path, expr, nil
 }
 
-// trackPlaceholders leaves out the scanner placeholders toTrack hides, by the property that hides them.
-var trackPlaceholders = map[string]criteria.Expression{
-	"release":                    criteria.IsNot{"album": consts.UnknownAlbum},
-	"artists":                    criteria.IsNot{"artist_id": consts.UnknownArtistID},
-	"releaseArtists":             criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
-	"participants.artist":        criteria.IsNot{"artist_id": consts.UnknownArtistID},
-	"participants.releaseartist": criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
-}
-
-// releasePlaceholders leaves out the scanner placeholders toRelease hides, by the property that hides them.
-var releasePlaceholders = map[string]criteria.Expression{
-	"artists":                    criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
-	"participants.artist":        criteria.IsNot{"artist_id": consts.UnknownArtistID},
-	"participants.releaseartist": criteria.IsNot{"albumartist_id": consts.UnknownArtistID},
-}
+// trackPlaceholders leaves out the [Unknown Album] placeholder toTrack hides. The criteria skip the [Unknown Artist]
+// (HideUnknownArtist), so a track it alone credits filters as one with no artist, as the response shows it.
+var trackPlaceholders = map[string]criteria.Expression{"release": criteria.IsNot{"album": consts.UnknownAlbum}}
 
 var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, FieldTypeString: "", FieldTypeUuid: "",
 	FieldTypeDate: ""}

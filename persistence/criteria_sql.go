@@ -42,14 +42,16 @@ type smartPlaylistField struct {
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
 	// members selects the ids of the tracks linked to any of ids, for a field kept in a join table.
 	members func(ids []string) sqlb.SelectBuilder
+	artists bool // members reads the <table>_artists table
 }
 
 // criteriaEntity is what the criteria SQL needs to know about the table it filters and sorts.
 type criteriaEntity struct {
-	table       sqlb.SQL // also the annotation item_type
-	fields      map[string]smartPlaylistField
-	sorts       func() map[string]sqlb.SQL // the table shared with the entity's repository
-	defaultSort string
+	table        sqlb.SQL // also the annotation item_type
+	fields       map[string]smartPlaylistField
+	sorts        func() map[string]sqlb.SQL // the table shared with the entity's repository
+	defaultSort  string
+	hiddenArtist string // the artist id that role subqueries skip
 }
 
 var (
@@ -70,6 +72,9 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	}
 	if cSQL.Sort == "" {
 		cSQL.Sort = cSQL.entity.defaultSort
+	}
+	if c.HideUnknownArtist {
+		cSQL.entity.hiddenArtist = consts.UnknownArtistID
 	}
 	return cSQL
 }
@@ -222,8 +227,8 @@ var albumCriteriaFields = map[string]smartPlaylistField{
 
 func init() {
 	for _, role := range model.AllRoles {
-		smartPlaylistFields[role.String()+"_id"] = smartPlaylistField{members: withArtistRole(SongFilters, role)}
-		albumCriteriaFields[role.String()+"_id"] = smartPlaylistField{members: withArtistRole(AlbumFilters, role)}
+		smartPlaylistFields[role.String()+"_id"] = smartPlaylistField{members: withArtistRole(SongFilters, role), artists: true}
+		albumCriteriaFields[role.String()+"_id"] = smartPlaylistField{members: withArtistRole(AlbumFilters, role), artists: true}
 	}
 }
 
@@ -332,7 +337,11 @@ func (e criteriaEntity) memberExpr(values map[string]any, negate bool) (sqlb.Sql
 	if f.members == nil {
 		return nil, false
 	}
-	return sqlb.Expr(e.table+".id "+gg.If[sqlb.SQL](negate, "NOT IN", "IN")+" (?)", f.members(restValues(value))), true
+	members := f.members(restValues(value))
+	if f.artists && e.hiddenArtist != "" {
+		members = members.Where(sqlb.NotEq{"artist_id": e.hiddenArtist})
+	}
+	return sqlb.Expr(e.table+".id "+gg.If[sqlb.SQL](negate, "NOT IN", "IN")+" (?)", members), true
 }
 
 func (e criteriaEntity) isNotExpr(values map[string]any) (sqlb.Sqlizer, error) {
@@ -590,7 +599,7 @@ func pathVariants(path string) []string {
 
 func (e criteriaEntity) jsonExpr(info criteria.FieldInfo, cond sqlb.Sqlizer, negate bool) sqlb.Sqlizer {
 	if info.IsRole {
-		return roleCond{table: e.table, role: info.Name(), cond: cond, not: negate}
+		return roleCond{table: e.table, role: info.Name(), hidden: e.hiddenArtist, cond: cond, not: negate}
 	}
 	return tagCond{table: e.table, tag: info.Name(), numeric: info.Numeric, cond: cond, not: negate}
 }
@@ -643,26 +652,23 @@ func tagExistsSQL(table sqlb.SQL, tag string, innerCond sqlb.SQL) (sqlb.SQL, err
 }
 
 type roleCond struct {
-	table sqlb.SQL
-	role  string
-	cond  sqlb.Sqlizer
-	not   bool
+	table  sqlb.SQL
+	role   string
+	hidden string
+	cond   sqlb.Sqlizer
+	not    bool
 }
 
 func (e roleCond) ToSQL() (sqlb.SQL, []any, error) {
-	var cond sqlb.SQL
-	var args []any
+	var innerSQL sqlb.SQL
+	var innerArgs []any
 	if e.cond != nil {
-		innerSQL, innerArgs, err := roleCondSQL(e.cond)
-		if err != nil {
+		var err error
+		if innerSQL, innerArgs, err = roleCondSQL(e.cond); err != nil {
 			return "", nil, err
 		}
-		cond = roleExistsSQL(e.table, innerSQL)
-		args = append([]any{e.role}, innerArgs...)
-	} else {
-		cond = "exists (select 1 from " + e.table + "_artists mfa where mfa." + e.table + "_id = " + e.table + ".id and mfa.role = ?)"
-		args = []any{e.role}
 	}
+	cond, args := roleExistsSQL(e.table, e.role, e.hidden, innerSQL, innerArgs)
 	if e.not {
 		cond = "not " + cond
 	}
@@ -678,10 +684,23 @@ func roleCondSQL(cond sqlb.Sqlizer) (sqlb.SQL, []any, error) {
 	return sqlb.ReplaceAll(sql, "value", "artist.name"), args, nil
 }
 
-// roleExistsSQL wraps a condition fragment in the standard role EXISTS subquery.
-func roleExistsSQL(table, innerCond sqlb.SQL) sqlb.SQL {
-	return "exists (select 1 from " + table + "_artists mfa join artist on artist.id = mfa.artist_id " +
-		"where mfa." + table + "_id = " + table + ".id and mfa.role = ? and " + innerCond + ")"
+// roleExistsSQL wraps an optional condition fragment in the standard role EXISTS subquery, which skips the hidden
+// artist when there is one.
+func roleExistsSQL(table sqlb.SQL, role, hidden string, innerCond sqlb.SQL, innerArgs []any) (sqlb.SQL, []any) {
+	cond := "exists (select 1 from " + table + "_artists mfa"
+	if innerCond != "" {
+		cond += " join artist on artist.id = mfa.artist_id"
+	}
+	cond += " where mfa." + table + "_id = " + table + ".id and mfa.role = ?"
+	args := []any{role}
+	if hidden != "" {
+		cond += " and mfa.artist_id <> ?"
+		args = append(args, hidden)
+	}
+	if innerCond != "" {
+		cond += " and " + innerCond
+	}
+	return cond + ")", append(args, innerArgs...)
 }
 
 // jsonCondBatchSize limits how many conditions are ORed inside a single EXISTS subquery
@@ -720,6 +739,7 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 	type group struct {
 		entries []condEntry
 		table   sqlb.SQL
+		hidden  string
 		isRole  bool
 		numeric bool
 		tag     string
@@ -733,7 +753,7 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 			}
 			g, exists := groups["role:"+c.role]
 			if !exists {
-				g = &group{table: c.table, isRole: true}
+				g = &group{table: c.table, hidden: c.hidden, isRole: true}
 				groups["role:"+c.role] = g
 			}
 			g.entries = append(g.entries, condEntry{index: i, cond: c.cond})
@@ -765,7 +785,7 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 		if g.isRole {
 			role := key[len("role:"):]
 			for batch := range slices.Chunk(batchConds, jsonCondBatchSize) {
-				additions = append(additions, roleCondGroup{table: g.table, role: role, conds: batch, not: negated})
+				additions = append(additions, roleCondGroup{table: g.table, role: role, hidden: g.hidden, conds: batch, not: negated})
 			}
 		} else {
 			for batch := range slices.Chunk(batchConds, jsonCondBatchSize) {
@@ -790,15 +810,16 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 // roleCondGroup represents multiple role conditions for the same role, merged into a single
 // (optionally negated) EXISTS subquery for performance.
 type roleCondGroup struct {
-	table sqlb.SQL
-	role  string
-	conds []sqlb.Sqlizer
-	not   bool
+	table  sqlb.SQL
+	role   string
+	hidden string
+	conds  []sqlb.Sqlizer
+	not    bool
 }
 
 func (g roleCondGroup) ToSQL() (sqlb.SQL, []any, error) {
 	innerParts := make([]sqlb.SQL, 0, len(g.conds))
-	allArgs := []any{g.role}
+	var allArgs []any
 	for _, c := range g.conds {
 		part, args, err := roleCondSQL(c)
 		if err != nil {
@@ -807,11 +828,11 @@ func (g roleCondGroup) ToSQL() (sqlb.SQL, []any, error) {
 		innerParts = append(innerParts, part)
 		allArgs = append(allArgs, args...)
 	}
-	cond := roleExistsSQL(g.table, "("+sqlb.Join(innerParts, " OR ")+")")
+	cond, args := roleExistsSQL(g.table, g.role, g.hidden, "("+sqlb.Join(innerParts, " OR ")+")", allArgs)
 	if g.not {
 		cond = "not " + cond
 	}
-	return cond, allArgs, nil
+	return cond, args, nil
 }
 
 // tagCondGroup represents multiple tag conditions for the same tag, merged into a single
