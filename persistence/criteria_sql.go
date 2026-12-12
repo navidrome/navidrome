@@ -74,6 +74,19 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	return cSQL
 }
 
+// whereCriteria adds the criteria, and leaves out missing items unless the criteria name the missing field.
+func whereCriteria(sq sqlb.SelectBuilder, cSQL smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
+	cond, err := cSQL.where()
+	if err != nil {
+		return sq, err
+	}
+	if cSQL.names("missing") {
+		return sq.Where(cond), nil
+	}
+	// The unary + stops SQLite from picking the (missing, library_id, ...) index, which can't return the sort order.
+	return sq.Where(sqlb.And{sqlb.Eq{"+" + cSQL.entity.table + ".missing": false}, cond}), nil
+}
+
 func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 	return func(c *smartPlaylistCriteria) {
 		c.owner = owner

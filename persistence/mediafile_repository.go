@@ -263,19 +263,6 @@ func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Cr
 	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
 }
 
-// whereCriteria adds the criteria, and leaves out missing items unless the criteria name the missing field.
-func whereCriteria(sq SelectBuilder, cSQL smartPlaylistCriteria) (SelectBuilder, error) {
-	cond, err := cSQL.where()
-	if err != nil {
-		return sq, err
-	}
-	if cSQL.names("missing") {
-		return sq.Where(cond), nil
-	}
-	// The unary + stops SQLite from picking the (missing, library_id, ...) index, which can't return the sort order.
-	return sq.Where(And{Eq{"+" + cSQL.entity.table + ".missing": false}, cond}), nil
-}
-
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {
 	hydrateMediaFileArtwork(ctx, r.artwork, mfs)
 }
