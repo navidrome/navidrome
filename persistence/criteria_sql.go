@@ -51,7 +51,10 @@ type criteriaEntity struct {
 	sorts  func() map[string]sqlb.SQL // the table shared with the entity's repository
 }
 
-var trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts}
+var (
+	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts}
+	albumEntity = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts}
+)
 
 type smartPlaylistCriteria struct {
 	criteria.Criteria
@@ -70,6 +73,12 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 	return func(c *smartPlaylistCriteria) {
 		c.owner = owner
+	}
+}
+
+func withCriteriaEntity(e criteriaEntity) func(*smartPlaylistCriteria) {
+	return func(c *smartPlaylistCriteria) {
+		c.entity = e
 	}
 }
 
@@ -152,14 +161,42 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"random":               {order: "random()"},
 }
 
+// albumCriteriaFields has no annotation fields yet. Tags and roles need no entry: they read album.tags and album_artists.
+var albumCriteriaFields = map[string]smartPlaylistField{
+	"id":    {expr: "album.id"},
+	"album": {expr: "album.name", sortKey: "name"},
+	// Not the album_artist sort, which puts compilations last and, before another key, sorts by nothing else.
+	"albumartist":          {order: "order_album_artist_name, order_album_name"},
+	"year":                 {expr: "album.max_year"},
+	"date":                 {expr: "album.date"},
+	"originaldate":         {expr: "album.original_date"},
+	"releasedate":          {expr: "album.release_date"},
+	"size":                 {expr: "album.size"},
+	"compilation":          {expr: "album.compilation"},
+	"missing":              {expr: "album.missing"},
+	"explicitstatus":       {expr: "album.explicit_status"},
+	"duration":             {expr: "album.duration"},
+	"albumsongcount":       {expr: "album.song_count"},
+	"dateadded":            {expr: "album.created_at", sortKey: "recently_added"},
+	"datemodified":         {expr: "album.updated_at"},
+	"mbz_album_id":         {expr: "album.mbz_album_id"},
+	"mbz_release_group_id": {expr: "album.mbz_release_group_id"},
+	"rgalbumgain":          {expr: "album.rg_album_gain"},
+	"rgalbumpeak":          {expr: "album.rg_album_peak"},
+	"library_id":           {expr: "album.library_id"},
+	"genre_id":             {members: AlbumFilters.withGenres},
+	"random":               {order: "random()"},
+}
+
 func init() {
 	for _, role := range model.AllRoles {
-		smartPlaylistFields[role.String()+"_id"] = smartPlaylistField{members: songsWithArtistRole(role)}
+		smartPlaylistFields[role.String()+"_id"] = smartPlaylistField{members: withArtistRole(SongFilters, role)}
+		albumCriteriaFields[role.String()+"_id"] = smartPlaylistField{members: withArtistRole(AlbumFilters, role)}
 	}
 }
 
-func songsWithArtistRole(role model.Role) func([]string) sqlb.SelectBuilder {
-	return func(ids []string) sqlb.SelectBuilder { return SongFilters.withArtists(ids, []model.Role{role}) }
+func withArtistRole(f itemFilters, role model.Role) func([]string) sqlb.SelectBuilder {
+	return func(ids []string) sqlb.SelectBuilder { return f.withArtists(ids, []model.Role{role}) }
 }
 
 // normalizedAlbumPlayCount matches the count the album list reports. The CAST keeps INTEGER
@@ -1094,15 +1131,15 @@ func (e criteriaEntity) sortExpr(sortField string, last bool) (sqlb.SQL, error) 
 	}
 	// Checked before the role branch: artist and albumartist are roles with a track list sort.
 	if field, ok := e.fieldFor(info.Name()); ok {
-		switch {
-		case field.sortKey != "":
-			order := e.sorts()[field.sortKey]
+		order := field.order
+		if field.sortKey != "" {
+			order = e.sorts()[field.sortKey]
+		}
+		if order != "" {
 			if !last {
 				order = sqlb.Split(order, ',')[0]
 			}
 			return mapSortOrder(e.table, order), nil
-		case field.order != "":
-			return field.order, nil
 		}
 	}
 	var mapped sqlb.SQL

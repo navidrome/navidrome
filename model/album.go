@@ -10,6 +10,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/gohugoio/hashstructure"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/model/criteria"
 )
 
 type Album struct {
@@ -152,6 +153,10 @@ type AlbumRepository interface {
 	UpdateExternalInfo(ctx context.Context, m *Album) error
 	Get(ctx context.Context, id string) (*Album, error)
 	GetAll(ctx context.Context, options ...QueryOptions) (Albums, error)
+	// GetAllByCriteria returns the albums matching c, sorted and paged by it. Missing albums are left out unless c names the missing field.
+	GetAllByCriteria(ctx context.Context, c criteria.Criteria) (Albums, error)
+	// CountByCriteria counts the albums GetAllByCriteria would return without c's limit and offset.
+	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
 	// GetSoleAlbumArtistIDsInSubtrees returns the sole album artists of the albums with folders in
 	// any of the given library-relative subtrees.
 	GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, lib Library, paths ...string) ([]string, error)
