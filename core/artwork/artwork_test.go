@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -462,6 +463,41 @@ var _ = Describe("Artwork", func() {
 			img, err := svc.Get(ctx, model.NewArtworkID(model.KindDiscArtwork, model.DiscArtworkID("aldc2", 1), nil), 0, false)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(readAll(img)).To(Equal(coverBytes))
+		})
+
+		It("falls back to album art for concurrent sized disc requests", func() {
+			persistencetest.PutAlbums(ctx, ds, model.Album{ID: "aldc3", Name: "Album"})
+			seedFoundStore("al", "aldc3", coverBytes)
+
+			discID := model.NewArtworkID(model.KindDiscArtwork, model.DiscArtworkID("aldc3", 1), nil)
+			const n = 8
+			errs := make([]error, n)
+			sizes := make([]int, n)
+			var wg sync.WaitGroup
+			for i := range n {
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+					img, err := svc.Get(ctx, discID, 80, false)
+					if err != nil {
+						errs[i] = err
+						return
+					}
+					defer img.Close()
+					data, err := io.ReadAll(img)
+					if err != nil {
+						errs[i] = err
+						return
+					}
+					sizes[i] = len(data)
+				}(i)
+			}
+			wg.Wait()
+
+			for i := range n {
+				Expect(errs[i]).ToNot(HaveOccurred())
+				Expect(sizes[i]).To(BeNumerically(">", 0))
+			}
 		})
 	})
 
