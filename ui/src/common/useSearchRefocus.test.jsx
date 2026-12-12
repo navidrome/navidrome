@@ -1,14 +1,19 @@
+import React from 'react'
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { render, screen, cleanup } from '@testing-library/react'
 import { renderHook } from '@testing-library/react-hooks'
+import { TestContext } from 'ra-test'
+import { Filter, ListContextProvider, SearchInput } from 'react-admin'
 import { useSearchRefocus } from './useSearchRefocus'
 
-const mockLocation = { search: '' }
-vi.mock('react-router-dom', () => ({
+const mockLocation = { pathname: '/album', search: '' }
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal()),
   useLocation: () => mockLocation,
 }))
 
 describe('useSearchRefocus', () => {
-  let container
+  let input
   let rafCallbacks
 
   beforeEach(() => {
@@ -18,19 +23,32 @@ describe('useSearchRefocus', () => {
       return rafCallbacks.length
     })
 
-    container = document.createElement('div')
-    container.innerHTML = `
-      <div class="RaSearchInput-input">
-        <input type="text" />
-      </div>
-    `
-    document.body.appendChild(container)
+    render(
+      <TestContext>
+        <ListContextProvider
+          value={{
+            resource: 'album',
+            filterValues: {},
+            displayedFilters: {},
+            setFilters: vi.fn(),
+            showFilter: vi.fn(),
+            hideFilter: vi.fn(),
+          }}
+        >
+          <Filter>
+            <SearchInput source="name" alwaysOn />
+          </Filter>
+        </ListContextProvider>
+      </TestContext>,
+    )
+    input = screen.getByRole('textbox')
+    mockLocation.pathname = '/album'
     mockLocation.search = ''
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
-    document.body.removeChild(container)
+    cleanup()
   })
 
   const flushRAF = () => {
@@ -39,7 +57,6 @@ describe('useSearchRefocus', () => {
   }
 
   it('focuses the input when search filter is cleared', () => {
-    const input = container.querySelector('input')
     const focusSpy = vi.spyOn(input, 'focus')
 
     mockLocation.search = '?filter={"name":"test"}'
@@ -55,7 +72,6 @@ describe('useSearchRefocus', () => {
   })
 
   it('does not focus if filter was already empty', () => {
-    const input = container.querySelector('input')
     const focusSpy = vi.spyOn(input, 'focus')
 
     mockLocation.search = '?filter={}'
@@ -69,13 +85,26 @@ describe('useSearchRefocus', () => {
   })
 
   it('does not focus if filter value changed but not cleared', () => {
-    const input = container.querySelector('input')
     const focusSpy = vi.spyOn(input, 'focus')
 
     mockLocation.search = '?filter={"name":"test"}'
     const { rerender } = renderHook(() => useSearchRefocus())
 
     mockLocation.search = '?filter={"name":"other"}'
+    rerender()
+    flushRAF()
+
+    expect(focusSpy).not.toHaveBeenCalled()
+  })
+
+  it('does not focus when another page opens', () => {
+    const focusSpy = vi.spyOn(input, 'focus')
+
+    mockLocation.search = '?filter={"name":"test"}'
+    const { rerender } = renderHook(() => useSearchRefocus())
+
+    mockLocation.pathname = '/song'
+    mockLocation.search = ''
     rerender()
     flushRAF()
 
