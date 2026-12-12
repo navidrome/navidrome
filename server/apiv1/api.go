@@ -52,6 +52,9 @@ func (rt *Router) routes() http.Handler {
 	if err != nil {
 		log.Fatal("API v1: the embedded OpenAPI spec breaks the security rules", err)
 	}
+	if err = checkOperators(doc); err != nil {
+		log.Fatal("API v1: the FilterOperator enum in the embedded OpenAPI spec does not match the code", err)
+	}
 	if rt.tracks, err = newTrackFields(doc); err != nil {
 		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", err)
 	}

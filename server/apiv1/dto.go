@@ -100,7 +100,7 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 		t.DiscSubtitle = new(nullable(mf.DiscSubtitle))
 	}
 	if inc.has("genres") {
-		t.Genres = new(slice.Map(mf.Genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} }))
+		t.Genres = new(toGenreRefs(mf.Genres))
 	}
 	if inc.has("compilation") {
 		t.Compilation = new(mf.Compilation)
@@ -191,7 +191,7 @@ func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) R
 		DisplayArtist:  knownArtist(al.AlbumArtist),
 		Artists:        toArtistRefs(al.Participants[model.RoleAlbumArtist]),
 		Year:           nullable(al.MaxYear),
-		Genres:         slice.Map(al.Genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} }),
+		Genres:         toGenreRefs(al.Genres),
 		TrackCount:     al.SongCount,
 		Duration:       al.Duration,
 		Compilation:    al.Compilation,
@@ -276,6 +276,10 @@ func knownParticipants[T any](list model.ParticipantList, to func(model.Particip
 		}
 	}
 	return out
+}
+
+func toGenreRefs(genres model.Genres) []EntityRef {
+	return slice.Map(genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} })
 }
 
 func toArtistRefs(list model.ParticipantList) []EntityRef {

@@ -1,7 +1,6 @@
 package persistence
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -255,18 +254,13 @@ func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOpti
 }
 
 func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.Albums, error) {
-	// Criteria fall back to a title sort, which albums do not have.
-	c.Sort = cmp.Or(c.Sort, "album")
 	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity))
 	sq, err := whereCriteria(r.selectAlbum(ctx), cSQL)
 	if err != nil {
 		return nil, err
 	}
-	if sq, err = cSQL.applyOrder(sq); err != nil {
+	if sq, err = cSQL.orderAndPage(sq); err != nil {
 		return nil, err
-	}
-	if c.Limit > 0 {
-		sq = sq.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 	}
 	albums, err := r.queryModels[dbAlbum](ctx, r.optimizePagination(sq))
 	if err != nil {

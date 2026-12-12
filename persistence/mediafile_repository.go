@@ -235,12 +235,9 @@ func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.C
 	if err != nil {
 		return nil, err
 	}
-	sq, err = cSQL.applyOrder(applyRelatedJoins(sq, cSQL.requiredJoins(), usr.ID))
+	sq, err = cSQL.orderAndPage(applyRelatedJoins(sq, cSQL.requiredJoins(), usr.ID))
 	if err != nil {
 		return nil, err
-	}
-	if c.Limit > 0 {
-		sq = sq.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 	}
 	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
 	if err != nil {

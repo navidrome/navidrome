@@ -46,14 +46,15 @@ type smartPlaylistField struct {
 
 // criteriaEntity is what the criteria SQL needs to know about the table it filters and sorts.
 type criteriaEntity struct {
-	table  sqlb.SQL // also the annotation item_type
-	fields map[string]smartPlaylistField
-	sorts  func() map[string]sqlb.SQL // the table shared with the entity's repository
+	table       sqlb.SQL // also the annotation item_type
+	fields      map[string]smartPlaylistField
+	sorts       func() map[string]sqlb.SQL // the table shared with the entity's repository
+	defaultSort string
 }
 
 var (
-	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts}
-	albumEntity = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts}
+	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
+	albumEntity = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album"}
 )
 
 type smartPlaylistCriteria struct {
@@ -66,6 +67,9 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	cSQL := smartPlaylistCriteria{Criteria: c, entity: trackEntity}
 	for _, opt := range opts {
 		opt(&cSQL)
+	}
+	if cSQL.Sort == "" {
+		cSQL.Sort = cSQL.entity.defaultSort
 	}
 	return cSQL
 }
@@ -1091,9 +1095,9 @@ func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userI
 	return sq
 }
 
-// applyOrder ends with rowid so every order is total: every index ends with rowid, so ties need no second sort.
-// A seeded random uses SEEDHASH, which unlike random() gives the same order on every page.
-func (c smartPlaylistCriteria) applyOrder(sq sqlb.SelectBuilder) (sqlb.SelectBuilder, error) {
+// orderAndPage applies the criteria sort and page. It ends with rowid, free since every index ends with it, so the
+// order is total; a seeded random uses SEEDHASH, which unlike random() keeps the same order on every page.
+func (c smartPlaylistCriteria) orderAndPage(sq sqlb.SelectBuilder) (sqlb.SelectBuilder, error) {
 	table := c.entity.table
 	if fields := c.OrderByFields(); c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
 		sq = sq.OrderByClause("SEEDHASH(?, "+table+".id)", c.Seed)
@@ -1104,7 +1108,11 @@ func (c smartPlaylistCriteria) applyOrder(sq sqlb.SelectBuilder) (sqlb.SelectBui
 		}
 		sq = sq.OrderBy(order)
 	}
-	return sq.OrderBy(table + ".rowid asc"), nil
+	sq = sq.OrderBy(table + ".rowid asc")
+	if c.Limit > 0 {
+		sq = sq.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	}
+	return sq, nil
 }
 
 // orderBy leaves out the sort fields it cannot map, as smart playlists always have.

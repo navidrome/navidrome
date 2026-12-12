@@ -14,7 +14,6 @@ import (
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/utils/gg"
-	"github.com/navidrome/navidrome/utils/slice"
 )
 
 // entityConfig is what the Go side adds to a spec schema: how its paths reach the criteria SQL.
@@ -82,7 +81,7 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 			return entityFields{}, err
 		}
 	}
-	return f, errors.Join(f.checkFieldMap(cfg.criteria), f.checkCriteria(), checkOperators(doc))
+	return f, errors.Join(f.checkFieldMap(cfg.criteria), f.checkCriteria())
 }
 
 // addTypes records the type of the scalar at path, or of each scalar member when path holds objects.
@@ -460,16 +459,22 @@ func (f entityFields) checkFieldMap(m map[string]string) error {
 // checkCriteria fails on a criteria field the entity's SQL does not know, which a sort or filter would fail on.
 func (f entityFields) checkCriteria() error {
 	var unknown []string
+	check := func(path, name string) {
+		if !f.knows(name) {
+			unknown = append(unknown, path+": "+name)
+		}
+	}
 	for _, path := range slices.Sorted(maps.Keys(f.criteria)) {
 		field := f.criteria[path]
-		fields := []string{field}
-		if strings.HasPrefix(path, "participants.*.") {
-			fields = slice.Map(slices.Collect(maps.Values(apiRoles())), func(r model.Role) string { return r.String() + field })
-		}
-		for _, name := range fields {
-			if path != "tags.*" && !f.knows(name) {
-				unknown = append(unknown, path+": "+name)
+		switch {
+		case path == "tags.*":
+			continue
+		case strings.HasPrefix(path, "participants.*."):
+			for _, r := range apiRoles() {
+				check(path, r.String()+field)
 			}
+		default:
+			check(path, field)
 		}
 	}
 	if len(unknown) == 0 {
