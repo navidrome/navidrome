@@ -235,8 +235,8 @@ func openOriginal(ia *model.ItemArtwork, mime string, store *ImageStore) (io.Rea
 	return store.Open(ia.Hash, mime)
 }
 
-// provisional serves local bytes for an entity with no state row, enqueuing the worker but
-// never writing a state row itself.
+// provisional serves local bytes for an entity with no servable state row, enqueuing the worker
+// but never writing a state row itself.
 func (s *service) provisional(ctx context.Context, artID model.ArtworkID, size int, square bool) (*Image, error) {
 	item := model.ArtworkQueueItem{ItemKind: artID.Kind.Prefix(), ItemID: artID.ID, ImageType: model.ImageTypePrimary}
 	res, err := newLocalResolver(s.ds, s.ffmpeg).resolve(ctx, item)
@@ -244,7 +244,7 @@ func (s *service) provisional(ctx context.Context, artID model.ArtworkID, size i
 		return nil, err
 	}
 	s.enqueue(ctx, artID, model.ArtworkPriorityBump)
-	log.Debug(ctx, "Artwork: Provisional read-through, no state row yet", "artID", artID,
+	log.Debug(ctx, "Artwork: Provisional read-through, no servable state row", "artID", artID,
 		"source", res.source, "hit", res.reader != nil)
 	return s.serveResolution(ctx, res, size, square)
 }
