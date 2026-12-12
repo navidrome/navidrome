@@ -10,7 +10,6 @@ required:
   - displayArtist
   - artists
   - year
-  - genres
   - trackCount
   - duration
   - compilation

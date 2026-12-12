@@ -487,7 +487,7 @@ type Release struct {
 	ExplicitStatus *ReleaseExplicitStatus `json:"explicitStatus"`
 
 	// Genres Genres of the release's tracks. Empty when they have none.
-	Genres []EntityRef `json:"genres"`
+	Genres *[]EntityRef `json:"genres,omitempty"`
 
 	// Id Release id.
 	Id string `json:"id"`
@@ -974,8 +974,8 @@ type ListReleasesParams struct {
 	// `validation` problem on field `filter`.
 	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
 
-	// Include Extras to add to each release, comma-separated: `tags`, `participants`, `musicBrainz`, `replayGain`, `dates`,
-	// `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
+	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
 	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
 	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
 	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
@@ -984,8 +984,8 @@ type ListReleasesParams struct {
 
 // GetReleaseParams defines parameters for GetRelease.
 type GetReleaseParams struct {
-	// Include Extras to add to each release, comma-separated: `tags`, `participants`, `musicBrainz`, `replayGain`, `dates`,
-	// `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
+	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
 	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
 	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
 	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.

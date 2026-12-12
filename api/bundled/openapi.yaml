@@ -1289,7 +1289,6 @@ components:
         - displayArtist
         - artists
         - year
-        - genres
         - trackCount
         - duration
         - compilation
@@ -1772,8 +1771,8 @@ components:
       name: include
       in: query
       description: |
-        Extras to add to each release, comma-separated: `tags`, `participants`, `musicBrainz`, `replayGain`, `dates`,
-        `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+        Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
+        `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
         example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
         `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
         are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.

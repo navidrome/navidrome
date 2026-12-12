@@ -191,13 +191,15 @@ func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) R
 		DisplayArtist:  knownArtist(al.AlbumArtist),
 		Artists:        toArtistRefs(al.Participants[model.RoleAlbumArtist]),
 		Year:           nullable(al.MaxYear),
-		Genres:         toGenreRefs(al.Genres),
 		TrackCount:     al.SongCount,
 		Duration:       al.Duration,
 		Compilation:    al.Compilation,
 		ExplicitStatus: (*ReleaseExplicitStatus)(toExplicitStatus(al.ExplicitStatus)),
 		AddedAt:        al.RecentlyAddedAt(),
 		UpdatedAt:      al.UpdatedAt,
+	}
+	if inc.has("genres") {
+		r.Genres = new(toGenreRefs(al.Genres))
 	}
 	if inc.has("tags") {
 		r.Tags = new(toTags(al.Tags, inc["tags"]))

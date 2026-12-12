@@ -66,15 +66,18 @@ var _ = Describe("GET /releases/{id}", func() {
 			"id": "r1", "name": "Blue", "displayArtist": "Ann & Bob",
 			"artists":    []any{map[string]any{"id": "ann", "name": "Ann"}, map[string]any{"id": "bob", "name": "Bob"}},
 			"year":       1959.0,
-			"genres":     []any{map[string]any{"id": model.NewTag("genre", "Jazz").ID, "name": "Jazz"}},
 			"trackCount": 5.0, "duration": 2766.5, "compilation": true, "explicitStatus": "clean",
 			"addedAt": "2026-01-02T03:04:05.678Z", "updatedAt": "2025-01-01T00:00:00.000Z",
 		}))
 
 		b = releaseItem(api.call(http.MethodGet, "/api/v1/releases/r2", grant, nil))
 		Expect(b).To(ContainMap(map[string]any{
-			"displayArtist": BeNil(), "artists": BeEmpty(), "year": BeNil(), "genres": BeEmpty(), "explicitStatus": BeNil(),
+			"displayArtist": BeNil(), "artists": BeEmpty(), "year": BeNil(), "explicitStatus": BeNil(),
 		}))
+	})
+
+	It("sends genres as an empty list when asked and the release has none", func() {
+		Expect(releaseItem(api.call(http.MethodGet, "/api/v1/releases/r2?include=genres", grant, nil))).To(HaveKeyWithValue("genres", BeEmpty()))
 	})
 
 	It("sends addedAt by the timestamp RecentlyAddedBy picks", func() {
@@ -85,8 +88,9 @@ var _ = Describe("GET /releases/{id}", func() {
 	It("adds each requested extra", func() {
 		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID,
 			model.Artist{ID: "ann", Name: "Ann", MbzArtistID: "mbz-ann"}, model.Artist{ID: "dan", Name: "Dan", MbzArtistID: "mbz-dan"})
-		w := api.call(http.MethodGet, "/api/v1/releases/r1?include=participants,tags,musicBrainz,replayGain,dates,library,size,missing", grant, nil)
+		w := api.call(http.MethodGet, "/api/v1/releases/r1?include=genres,participants,tags,musicBrainz,replayGain,dates,library,size,missing", grant, nil)
 		Expect(releaseItem(w)).To(ContainMap(map[string]any{
+			"genres": []any{map[string]any{"id": model.NewTag("genre", "Jazz").ID, "name": "Jazz"}},
 			"participants": map[string]any{
 				"releaseartist": []any{map[string]any{"id": "ann", "name": "Ann", "subRole": nil}, map[string]any{"id": "bob", "name": "Bob", "subRole": nil}},
 				"artist":        []any{map[string]any{"id": "cat", "name": "Cat", "subRole": nil}},
