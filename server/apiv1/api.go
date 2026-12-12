@@ -24,7 +24,7 @@ type Router struct {
 	http.Handler
 	ds     model.DataStore
 	auth   *apiauth.Service
-	tracks trackFields
+	tracks entityFields
 	fields []Field // the track catalog, fixed once the spec and tag mappings load
 }
 

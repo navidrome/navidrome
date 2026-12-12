@@ -7,7 +7,7 @@ import (
 )
 
 var _ = Describe("filters", func() {
-	var f trackFields
+	var f entityFields
 
 	BeforeEach(func() {
 		var err error

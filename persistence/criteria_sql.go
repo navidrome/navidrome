@@ -76,6 +76,21 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 	}
 }
 
+// TrackCriteriaField reports whether tracks can be filtered and sorted by the named criteria field.
+func TrackCriteriaField(name string) bool { return trackEntity.knows(name) }
+
+// AlbumCriteriaField reports whether albums can be filtered and sorted by the named criteria field.
+func AlbumCriteriaField(name string) bool { return albumEntity.knows(name) }
+
+func (e criteriaEntity) knows(name string) bool {
+	info, ok := criteria.LookupField(name)
+	if !ok {
+		return false
+	}
+	_, ok = e.fields[info.Name()]
+	return ok || info.IsTag || info.IsRole
+}
+
 func withCriteriaEntity(e criteriaEntity) func(*smartPlaylistCriteria) {
 	return func(c *smartPlaylistCriteria) {
 		c.entity = e

@@ -17,8 +17,8 @@ func loadSpec() *openapi3.T {
 	return doc
 }
 
-var _ = Describe("trackFields", func() {
-	var f trackFields
+var _ = Describe("entityFields", func() {
+	var f entityFields
 
 	BeforeEach(func() {
 		var err error
@@ -103,6 +103,18 @@ var _ = Describe("trackFields", func() {
 			delete(m, "artists.name")
 			Expect(f.checkFieldMap(m)).To(MatchError(ContainSubstring("artists.name")))
 		})
+
+		DescribeTable("rejects a criteria field the entity's SQL does not know",
+			func(path, field string) {
+				cfg := trackConfig
+				cfg.criteria = maps.Clone(trackCriteriaFields)
+				cfg.criteria[path] = field
+				_, err := newEntityFields(loadSpec(), cfg)
+				Expect(err).To(MatchError(ContainSubstring(path)))
+			},
+			Entry("misspelled", "year", "yearz"),
+			Entry("role suffix", "participants.*.id", "_nosuch"),
+		)
 
 		It("rejects a map key the spec marks neither sortable nor filterable", func() {
 			m := maps.Clone(trackCriteriaFields)
