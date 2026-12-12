@@ -1,10 +1,34 @@
 package plugins
 
 import (
+	"net/http"
+	"net/http/httptest"
+
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
+
+var _ = Describe("plugin HTTP policy", func() {
+	It("blocks HTTP.Execute for the configured plugin before sending a request", func() {
+		conf.Update(func(c *conf.Options) {
+			c.Plugins.HTTPHostRestrictions = []conf.PluginHTTPHostRestriction{
+				{PluginID: "test-streams", AllowedHosts: []string{}},
+			}
+		})
+		p, _ := loadStreamsPlugin("test-streams"+PackageExtension, 0)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		DeferCleanup(server.Close)
+
+		out, err := callPluginFunction[streamsInput, streamsOutput](GinkgoT().Context(), p, "download",
+			streamsInput{URL: server.URL, Path: "download.bin"})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(out.Error).To(ContainSubstring("blocked by the server's plugin HTTP policy"))
+	})
+})
 
 var _ = Describe("buildExtismManifest", func() {
 	var pkg *ndpPackage

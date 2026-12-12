@@ -10,6 +10,7 @@ import (
 	"time"
 
 	extism "github.com/extism/go-sdk"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/plugins/host"
@@ -134,7 +135,8 @@ var hostServices = []hostServiceEntry{
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Http != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
 			perm := ctx.permissions.Http
-			service := newHTTPService(ctx.pluginName, perm)
+			operatorHosts := conf.Server().Plugins.HTTPHostsFor(ctx.pluginName)
+			service := newHTTPService(ctx.pluginName, perm, operatorHosts)
 			return host.RegisterHTTPHostFunctions(service), service, nil
 		},
 	},

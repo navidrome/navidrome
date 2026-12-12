@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -38,12 +39,12 @@ var noFollowRedirectsKey = contextKey{}
 type httpServiceImpl struct {
 	pluginName    string
 	requiredHosts []string
+	operatorHosts []string
 	client        *http.Client
 	transport     *http.Transport
 }
 
-// newHTTPService creates a new HTTPService for a plugin.
-func newHTTPService(pluginName string, permission *HTTPPermission) *httpServiceImpl {
+func newHTTPService(pluginName string, permission *HTTPPermission, operatorHosts []string) *httpServiceImpl {
 	var requiredHosts []string
 	if permission != nil {
 		requiredHosts = permission.RequiredHosts
@@ -51,8 +52,12 @@ func newHTTPService(pluginName string, permission *HTTPPermission) *httpServiceI
 	svc := &httpServiceImpl{
 		pluginName:    pluginName,
 		requiredHosts: requiredHosts,
+		operatorHosts: operatorHosts,
 	}
 	svc.transport = http.DefaultTransport.(*http.Transport).Clone()
+	if operatorHosts != nil && svc.transport.Proxy != nil {
+		svc.transport.Proxy = requireDirectPluginHTTP(svc.transport.Proxy)
+	}
 	svc.transport.DialContext = (&net.Dialer{
 		Timeout:   30 * time.Second,
 		KeepAlive: 30 * time.Second,
@@ -76,6 +81,17 @@ func newHTTPService(pluginName string, permission *HTTPPermission) *httpServiceI
 		return nil
 	}
 	return svc
+}
+
+// requireDirectPluginHTTP keeps destination resolution inside Navidrome's dial guard.
+func requireDirectPluginHTTP(proxy func(*http.Request) (*url.URL, error)) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		target, err := proxy(req)
+		if err == nil && target != nil {
+			return nil, errors.New("plugin HTTP host restrictions require a direct connection")
+		}
+		return nil, err
+	}
 }
 
 // Close releases the plugin's pooled connections when the plugin is unloaded.
@@ -294,6 +310,11 @@ func flattenHeaders(h http.Header) map[string]string {
 // When requiredHosts is empty, it blocks private/loopback IPs to prevent SSRF.
 func (s *httpServiceImpl) validateHost(ctx context.Context, hostStr string) error {
 	hostname := extractHostname(hostStr)
+	if s.operatorHosts != nil {
+		if strings.Contains(hostname, "%") || !isHostInAllowlist(s.operatorHosts, strings.ToLower(hostname)) {
+			return fmt.Errorf("host %q is blocked by the server's plugin HTTP policy", hostStr)
+		}
+	}
 
 	if len(s.requiredHosts) > 0 {
 		if !isHostInAllowlist(s.requiredHosts, hostname) {
@@ -311,6 +332,11 @@ func (s *httpServiceImpl) validateHost(ctx context.Context, hostStr string) erro
 }
 
 func (s *httpServiceImpl) dialControl(_, address string, _ syscall.RawConn) error {
+	if s.operatorHosts != nil {
+		if err := checkPrivateDial(s.operatorHosts, address); err != nil {
+			return fmt.Errorf("server plugin HTTP policy: %w", err)
+		}
+	}
 	return checkPrivateDial(s.requiredHosts, address)
 }
 

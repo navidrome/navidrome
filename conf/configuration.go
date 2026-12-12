@@ -291,12 +291,13 @@ type inspectOptions struct {
 }
 
 type pluginsOptions struct {
-	Enabled         bool
-	Folder          Dir
-	CacheSize       string
-	AutoReload      bool
-	LogLevel        string
-	MaxTaskDuration time.Duration
+	Enabled              bool
+	Folder               Dir
+	CacheSize            string
+	AutoReload           bool
+	LogLevel             string
+	MaxTaskDuration      time.Duration
+	HTTPHostRestrictions []PluginHTTPHostRestriction
 }
 
 type extAuthOptions struct {
@@ -448,6 +449,7 @@ func Load(noConfigDump bool) {
 		s.validateScanSchedule,
 		s.validateBackupSchedule,
 		s.validatePlaylistsPath,
+		s.Plugins.validateHTTPHostRestrictions,
 		validateEnum("Scanner.PurgeMissing", &s.Scanner.PurgeMissing,
 			consts.PurgeMissingNever, consts.PurgeMissingAlways, consts.PurgeMissingFull),
 		validateEnum("RecentlyAddedBy", &s.RecentlyAddedBy,

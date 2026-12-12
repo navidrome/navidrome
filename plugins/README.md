@@ -1238,6 +1238,22 @@ CacheSize = "200MB"           # Compilation cache size limit
 MaxTaskDuration = "1h"        # Upper limit for a plugin task's maxTaskDuration
 ```
 
+#### Restricting plugin HTTP access
+
+An optional server policy can narrow a plugin's manifest permission for outbound HTTP. For example, an AudioMuse-AI installation with a local API can use the published plugin archive with this `navidrome.toml` configuration:
+
+```toml
+[[Plugins.HTTPHostRestrictions]]
+PluginID = "audiomuseai"
+AllowedHosts = ["127.0.0.1"]
+```
+
+Use the installed plugin ID shown by `navidrome plugin list`, including its case. Set the API URL separately in the plugin's settings. Restart Navidrome to apply changes to the server policy.
+
+A request, including a redirect, must satisfy both the manifest and the server policy. The policy supports hostnames, subdomain patterns such as `*.example.org`, IP addresses, and CIDR ranges. An IP or CIDR entry is required in the policy if an allowed name resolves to a private address. Rules match hosts independently of port, and restricted plugins require a direct connection. Use `NO_PROXY` for allowed destinations that should connect directly in a deployment with an HTTP proxy.
+
+An empty `AllowedHosts` list disables HTTP for that plugin. Omitting the rule retains the manifest's behavior. These settings apply to both HTTP host functions. WebSocket permissions use their own manifest rules.
+
 ### Plugin Configuration
 
 Plugin configuration is managed through the Navidrome web UI. Navigate to the Plugins page, select a plugin, and edit its configuration as key-value pairs.

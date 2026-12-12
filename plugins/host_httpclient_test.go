@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,7 +37,7 @@ var _ = Describe("httpServiceImpl", func() {
 
 	Context("without host restrictions (default SSRF protection)", func() {
 		BeforeEach(func() {
-			svc = newHTTPService("test-plugin", nil)
+			svc = newHTTPService("test-plugin", nil, nil)
 		})
 
 		It("should block requests to loopback IPs", func() {
@@ -121,7 +122,7 @@ var _ = Describe("httpServiceImpl", func() {
 		BeforeEach(func() {
 			svc = newHTTPService("test-plugin", &HTTPPermission{
 				RequiredHosts: []string{"127.0.0.1"},
-			})
+			}, nil)
 		})
 
 		It("should handle GET requests", func() {
@@ -263,7 +264,7 @@ var _ = Describe("httpServiceImpl", func() {
 		BeforeEach(func() {
 			svc = newHTTPService("test-plugin", &HTTPPermission{
 				RequiredHosts: []string{"allowed.example.com", "*.allowed.org"},
-			})
+			}, nil)
 		})
 
 		It("should block requests to non-allowed hosts", func() {
@@ -402,11 +403,78 @@ var _ = Describe("httpServiceImpl", func() {
 		})
 	})
 
+	Context("with an operator HTTP policy", func() {
+		var localDNSURL string
+
+		BeforeEach(func() {
+			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "local service")
+			}))
+			localDNSURL = "http://localhost.:" + ts.URL[strings.LastIndex(ts.URL, ":")+1:]
+		})
+
+		It("keeps a wildcard plugin working on the approved IP and rejects other hosts", func() {
+			svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"*"}}, []string{"127.0.0.1"})
+			DeferCleanup(svc.Close)
+
+			resp, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: ts.URL})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(resp.Body)).To(Equal("local service"))
+
+			_, err = svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: localDNSURL})
+			Expect(err).To(MatchError(ContainSubstring("blocked by the server's plugin HTTP policy")))
+		})
+
+		It("cannot grant access to a host excluded by the manifest", func() {
+			svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"127.0.0.2"}}, []string{"127.0.0.1"})
+			DeferCleanup(svc.Close)
+
+			_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: ts.URL})
+			Expect(err).To(MatchError(ContainSubstring("is not allowed")))
+		})
+
+		It("requires the policy to allow the resolved private IP as well as the hostname", func() {
+			svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"*"}}, []string{"localhost."})
+			DeferCleanup(svc.Close)
+
+			_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: localDNSURL, TimeoutMs: 1000})
+			Expect(err).To(MatchError(ContainSubstring("server plugin HTTP policy: dial to private/loopback")))
+
+			svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"*"}}, []string{"localhost.", "127.0.0.1"})
+			DeferCleanup(svc.Close)
+			resp, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: localDNSURL, TimeoutMs: 1000})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(resp.Body)).To(Equal("local service"))
+		})
+
+		It("applies the host restriction to redirect targets", func() {
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, localDNSURL, http.StatusFound)
+			}))
+			DeferCleanup(origin.Close)
+			svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"*"}}, []string{"127.0.0.1"})
+			DeferCleanup(svc.Close)
+
+			_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: origin.URL})
+			Expect(err).To(MatchError(ContainSubstring("blocked by the server's plugin HTTP policy")))
+		})
+
+		It("rejects proxy routing that would move DNS resolution outside the guard", func() {
+			url, err := url.Parse(ts.URL)
+			Expect(err).NotTo(HaveOccurred())
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, localDNSURL, nil)
+			Expect(err).NotTo(HaveOccurred())
+			proxy, err := requireDirectPluginHTTP(http.ProxyURL(url))(req)
+			Expect(err).To(MatchError("plugin HTTP host restrictions require a direct connection"))
+			Expect(proxy).To(BeNil())
+		})
+	})
+
 	Context("response body size limit", func() {
 		BeforeEach(func() {
 			svc = newHTTPService("test-plugin", &HTTPPermission{
 				RequiredHosts: []string{"127.0.0.1"},
-			})
+			}, nil)
 		})
 
 		It("should truncate response body at the size limit", func() {
@@ -537,7 +605,7 @@ var _ = Describe("httpServiceImpl.Execute", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		table = newStreamTable()
-		svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"127.0.0.1"}})
+		svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"127.0.0.1"}}, nil)
 		body = &trackingReader{Reader: strings.NewReader("body")}
 	})
 
