@@ -209,6 +209,57 @@ var _ = Describe("MediaRepository", func() {
 		}
 	})
 
+	DescribeTable("ReadAll preserves title ties across Native pages",
+		func(sort, order string, filter map[string]any, want []string) {
+			adminCtx, lib, _ := restrictedFixture("native-title")
+			for i, id := range []string{"tie-c", "tie-a", "tie-b"} {
+				track := model.MediaFile{
+					ID: id, Path: "native-title/" + id, LibraryID: lib.ID,
+					Title: "Native Title", OrderTitle: "native-title",
+				}
+				if i == 1 {
+					track.LibraryID = 1
+				}
+				Expect(mr.Put(adminCtx, &track)).To(Succeed())
+				DeferCleanup(func() { _ = mr.Delete(adminCtx, id) })
+			}
+
+			opts := rest.QueryOptions{Sort: sort, Order: order, Max: 2, Filters: filter}
+			first, err := mr.ReadAll(adminCtx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			opts.Offset = 2
+			last, err := mr.ReadAll(adminCtx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(slice.Map(append(first, last...), func(m model.MediaFile) string { return m.ID })).To(Equal(want))
+		},
+		Entry("ascending", "title", "asc", map[string]any{"order_title": "native-title"}, []string{"tie-c", "tie-a", "tie-b"}),
+		Entry("descending", "title", "desc", map[string]any{"order_title": "native-title"}, []string{"tie-b", "tie-a", "tie-c"}),
+		Entry("order title column", "orderTitle", "asc", map[string]any{"order_title": "native-title"}, []string{"tie-c", "tie-a", "tie-b"}),
+		Entry("track ID lookup", "title", "asc", map[string]any{"id": []string{"tie-b", "tie-c", "tie-a"}}, []string{"tie-a", "tie-b", "tie-c"}),
+	)
+
+	It("counts a genre without fetching full tracks to check missing files", func() {
+		tx, err := testDB().BeginTx(ctx, nil)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(func() {
+			Expect(tx.Rollback()).To(Succeed())
+			_, err := testDB().ExecContext(ctx, "ANALYZE sqlite_schema")
+			Expect(err).ToNot(HaveOccurred())
+		})
+		// As after a migration, SQLite needs statistics to know that each ID matches one row.
+		_, err = tx.ExecContext(ctx, "ANALYZE media_file")
+		Expect(err).ToNot(HaveOccurred())
+		spy := &querySpy{DBTX: tx}
+		c := criteria.Criteria{Expression: criteria.Is{"genre_id": "rock"}}
+		_, err = newSQLStore(spy).MediaFile().CountByCriteria(request.WithUser(ctx, adminUser), c)
+		Expect(err).ToNot(HaveOccurred())
+
+		stmt := spy.last()
+		plan, err := queryPlan(tx, stmt.query, stmt.args...)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(plan).To(ContainElement(ContainSubstring("SEARCH media_file USING COVERING INDEX media_file_id_missing")))
+	})
+
 	Describe("GetAllByCriteria", func() {
 		var allIDs []string
 
@@ -247,7 +298,8 @@ var _ = Describe("MediaRepository", func() {
 		}
 
 		It("gives the same seeded order on every page and on a fresh connection", func() {
-			all := append(append(page(randomPage("abc", 0)), page(randomPage("abc", 10))...), page(randomPage("abc", 20))...)
+			all := slices.Concat(page(randomPage("abc", 0)), page(randomPage("abc", 10)), page(randomPage("abc", 20)))
+			Expect(all).To(Equal(page(criteria.Criteria{Sort: "random", Seed: "abc"})))
 			Expect(all).To(HaveLen(30))
 			Expect(all).To(ConsistOf(allIDs))
 			Expect(all).ToNot(Equal(allIDs), "seeded order must not be the insertion order")
@@ -285,12 +337,41 @@ var _ = Describe("MediaRepository", func() {
 			Expect(res[0].Rating).To(Equal(2), "the track's own rating, not the album's")
 		})
 
-		It("keeps the order when the offset optimization kicks in", func() {
-			c := criteria.Criteria{Sort: "title", Offset: 20, Limit: 10}
-			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 1_000_000 })
-			plain := page(c)
-			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 5 })
-			Expect(page(c)).To(Equal(plain))
+		It("keeps the user's rating order across pages that split a tie", func() {
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": []string{"s1", "s2", "s30"}}).Exec(ctx, testDB())
+			})
+			Expect(mr.SetRating(ctx, 3, "s1")).To(Succeed())
+			Expect(mr.SetRating(ctx, 5, "s2")).To(Succeed())
+			Expect(mr.SetRating(ctx, 3, "s30")).To(Succeed())
+
+			c := criteria.Criteria{Sort: "-rating"}
+			want := page(c)
+			Expect(want).To(HaveLen(len(allIDs)))
+			Expect(want[:3]).To(Equal([]string{"s2", "s1", "s30"}))
+			var got []string
+			c.Limit = 2
+			for c.Offset = 0; c.Offset < len(allIDs); c.Offset += c.Limit {
+				got = append(got, page(c)...)
+			}
+			Expect(got).To(Equal(want))
+		})
+
+		It("keeps title order across a page boundary within a tie", func() {
+			c := criteria.Criteria{Sort: "title", Offset: 2, Limit: 5}
+			Expect(page(c)).To(Equal([]string{"s2", "s10", "s19", "s28", "s6"}))
+		})
+
+		It("applies library access before skipping tracks for the offset", func() {
+			adminCtx, lib, user := restrictedFixture("track-page")
+			hidden := model.MediaFile{ID: "hidden", LibraryID: lib.ID, Title: "First", OrderTitle: "first", Path: "hidden.mp3"}
+			Expect(mr.Put(adminCtx, &hidden)).To(Succeed())
+			allIDs = append(allIDs, hidden.ID)
+
+			c := criteria.Criteria{Expression: criteria.Is{"id": allIDs}, Sort: "title", Offset: 1, Limit: 2}
+			res, err := mr.GetAllByCriteria(request.WithUser(ctx, user), c)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(res)).To(Equal([]string{"s1", "s2"}))
 		})
 
 		It("leaves out missing files from the list and the count", func() {

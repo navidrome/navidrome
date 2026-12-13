@@ -191,11 +191,14 @@ func (r *mediaFileRepository) UpdateProbeData(ctx context.Context, id string, da
 }
 
 func (r *mediaFileRepository) selectMediaFile(ctx context.Context, options ...model.QueryOptions) SelectBuilder {
-	sql := r.newSelect(ctx, options...).Columns("media_file.*", "library.path as library_path", "library.name as library_name").
+	return r.withMediaFileColumns(ctx, r.applyLibraryFilter(ctx, r.newSelect(ctx, options...)))
+}
+
+func (r *mediaFileRepository) withMediaFileColumns(ctx context.Context, sq SelectBuilder) SelectBuilder {
+	sq = sq.Columns("media_file.*", "library.path as library_path", "library.name as library_name").
 		LeftJoin("library on media_file.library_id = library.id")
-	sql = r.withAnnotation(ctx, sql, "media_file.id")
-	sql = r.withBookmark(ctx, sql, "media_file.id")
-	return r.applyLibraryFilter(ctx, sql)
+	sq = r.withAnnotation(ctx, sq, "media_file.id")
+	return r.withBookmark(ctx, sq, "media_file.id")
 }
 
 func (r *mediaFileRepository) Get(ctx context.Context, id string) (*model.MediaFile, error) {
@@ -220,26 +223,23 @@ func (r *mediaFileRepository) GetWithParticipants(ctx context.Context, id string
 
 func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.MediaFiles, error) {
 	sq := r.selectMediaFile(ctx, options...)
-	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
-	if err != nil {
-		return nil, err
-	}
-	r.hydrateArtwork(ctx, mfs)
-	return mfs, nil
+	return r.loadMediaFiles(ctx, r.optimizePagination(sq))
 }
 
 func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.MediaFiles, error) {
 	usr := loggedUser(ctx)
 	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
-	sq, err := whereCriteria(r.selectMediaFile(ctx), cSQL)
+	sq, err := r.criteriaPage(ctx, cSQL)
 	if err != nil {
 		return nil, err
 	}
-	sq, err = cSQL.orderAndPage(applyRelatedJoins(sq, cSQL.requiredJoins(), usr.ID))
-	if err != nil {
-		return nil, err
-	}
-	mfs, err := r.queryModels[dbMediaFile](ctx, r.optimizePagination(sq))
+	sq = r.withMediaFileColumns(ctx, sq)
+	sq = applyRelatedJoins(sq, cSQL.requiredJoins(), usr.ID)
+	return r.loadMediaFiles(ctx, sq)
+}
+
+func (r *mediaFileRepository) loadMediaFiles(ctx context.Context, sq SelectBuilder) (model.MediaFiles, error) {
+	mfs, err := r.queryModels[dbMediaFile](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
@@ -596,11 +596,30 @@ func (r *mediaFileRepository) Read(ctx context.Context, id string) (*model.Media
 }
 
 func (r *mediaFileRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.MediaFile, error) {
-	mfs, err := r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	opts := r.parseRestOptions(ctx, options...)
+	sq := r.selectMediaFile(ctx, opts)
+	// The title index groups ties by library. Preserve the original rowid order in both directions.
+	if (opts.Sort == "title" || opts.Sort == "order_title") && !filtersByTrackID(options[0].Filters) {
+		sq = sq.OrderBy(applySortDirection("media_file.rowid", opts.Order))
+	}
+	mfs, err := r.loadMediaFiles(ctx, r.optimizePagination(sq))
 	for i := range mfs {
 		hideServerPath(ctx, &mfs[i].LibraryPath)
 	}
 	return mfs, err
+}
+
+// filtersByTrackID identifies lookups where the ID index already orders equal titles.
+func filtersByTrackID(filters map[string]any) bool {
+	for key, value := range filters {
+		switch strings.ToLower(key) {
+		case "id", "artists_id", "genre_id":
+			if value != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var _ model.MediaFileRepository = (*mediaFileRepository)(nil)

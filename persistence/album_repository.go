@@ -226,10 +226,13 @@ func (r *albumRepository) UpdateExternalInfo(ctx context.Context, al *model.Albu
 }
 
 func (r *albumRepository) selectAlbum(ctx context.Context, options ...model.QueryOptions) SelectBuilder {
-	sql := r.newSelect(ctx, options...).Columns("album.*", "library.path as library_path", "library.name as library_name").
+	return r.withAlbumColumns(ctx, r.applyLibraryFilter(ctx, r.newSelect(ctx, options...)))
+}
+
+func (r *albumRepository) withAlbumColumns(ctx context.Context, sq SelectBuilder) SelectBuilder {
+	sq = sq.Columns("album.*", "library.path as library_path", "library.name as library_name").
 		LeftJoin("library on album.library_id = library.id")
-	sql = r.withAnnotation(ctx, sql, "album.id")
-	return r.applyLibraryFilter(ctx, sql)
+	return r.withAnnotation(ctx, sq, "album.id")
 }
 
 func (r *albumRepository) Get(ctx context.Context, id string) (*model.Album, error) {
@@ -255,14 +258,12 @@ func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOpti
 
 func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.Albums, error) {
 	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity))
-	sq, err := whereCriteria(r.selectAlbum(ctx), cSQL)
+	sq, err := r.criteriaPage(ctx, cSQL)
 	if err != nil {
 		return nil, err
 	}
-	if sq, err = cSQL.orderAndPage(sq); err != nil {
-		return nil, err
-	}
-	albums, err := r.queryModels[dbAlbum](ctx, r.optimizePagination(sq))
+	sq = r.withAlbumColumns(ctx, sq)
+	albums, err := r.queryModels[dbAlbum](ctx, sq)
 	if err != nil {
 		return nil, err
 	}

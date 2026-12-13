@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -1129,9 +1130,9 @@ func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userI
 	return sq
 }
 
-// orderAndPage applies the criteria sort and page. It ends with rowid, free since every index ends with it, so the
-// order is total; a seeded random uses SEEDHASH, which unlike random() keeps the same order on every page.
-func (c smartPlaylistCriteria) orderAndPage(sq sqlb.SelectBuilder) (sqlb.SelectBuilder, error) {
+// criteriaPage chooses rows within the user's libraries before adding the columns needed to load each model.
+func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
+	sq := r.applyLibraryFilter(ctx, r.newSelect(ctx))
 	table := c.entity.table
 	if fields := c.OrderByFields(); c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
 		sq = sq.OrderByClause("SEEDHASH(?, "+table+".id)", c.Seed)
@@ -1142,11 +1143,17 @@ func (c smartPlaylistCriteria) orderAndPage(sq sqlb.SelectBuilder) (sqlb.SelectB
 		}
 		sq = sq.OrderBy(order)
 	}
-	sq = sq.OrderBy(table + ".rowid asc")
-	if c.Limit > 0 {
-		sq = sq.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	rowID := table + ".rowid"
+	sq = sq.OrderBy(rowID + " asc")
+	matches, err := whereCriteria(sq, c)
+	if err != nil || c.Limit <= 0 {
+		return matches, err
 	}
-	return sq, nil
+
+	// IN loses the page order, so the outer query uses the same sort and rowid tie-break.
+	page := c.applyRequiredJoins(matches.Columns(rowID), loggedUser(ctx).ID).
+		Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	return sq.Where(sqlb.Expr(rowID+" IN (?)", page)), nil
 }
 
 // orderBy leaves out the sort fields it cannot map, as smart playlists always have.
