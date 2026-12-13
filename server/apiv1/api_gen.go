@@ -250,8 +250,8 @@ type Artist struct {
 	// Missing Whether all the artist's releases were missing from the last scan.
 	Missing *bool `json:"missing,omitempty"`
 
-	// MusicBrainz MusicBrainz identifiers.
-	MusicBrainz *ArtistMusicBrainz `json:"musicBrainz,omitempty"`
+	// MusicBrainzId MusicBrainz artist id from the artist's tags. Null when absent.
+	MusicBrainzId **string `json:"musicBrainzId,omitempty"`
 
 	// Name Artist name.
 	Name string `json:"name"`
@@ -288,12 +288,6 @@ type ArtistList struct {
 
 	// Total Total number of artists matching the request, ignoring pagination.
 	Total int `json:"total"`
-}
-
-// ArtistMusicBrainz MusicBrainz identifiers from the artist's tags.
-type ArtistMusicBrainz struct {
-	// ArtistId MusicBrainz artist id. Null when absent.
-	ArtistId **string `json:"artistId,omitempty"`
 }
 
 // ArtistResponse One artist, under `item`, so the response can gain top-level members later without breaking clients.
@@ -1157,10 +1151,9 @@ type ListArtistsParams struct {
 	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-	// `libraries`, `sortName`, `biography`, `musicBrainz`, and `missing`.
+	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
 	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
 	// `include=roles` returns all of the artist's roles in those libraries.
-	// Use `musicBrainz.artistId` to select just the artist id.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
 }
@@ -1168,10 +1161,9 @@ type ListArtistsParams struct {
 // GetArtistParams defines parameters for GetArtist.
 type GetArtistParams struct {
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-	// `libraries`, `sortName`, `biography`, `musicBrainz`, and `missing`.
+	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
 	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
 	// `include=roles` returns all of the artist's roles in those libraries.
-	// Use `musicBrainz.artistId` to select just the artist id.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
 }
