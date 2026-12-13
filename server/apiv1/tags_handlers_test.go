@@ -87,6 +87,21 @@ var _ = Describe("GET /tags/{name}", func() {
 		Expect(page.Total).To(BeZero())
 	})
 
+	It("keeps a non-browsable tag in track metadata, filters and sorts", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Title: "A", Tags: model.Tags{"isrc": {"US002"}}},
+			model.MediaFile{ID: "b", Title: "B", Tags: model.Tags{"isrc": {"US001"}}},
+			model.MediaFile{ID: "c", Title: "C", Tags: model.Tags{"isrc": {"GB001"}}},
+		)
+		expectValidationError(api.call(http.MethodGet, "/api/v1/tags/isrc", grant, nil), "name")
+		w := api.call(http.MethodGet, "/api/v1/tracks?include=tags&filter=tags.isrc:startsWith:US&sort=tags.isrc", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tracks TrackList
+		decodeJSON(w, &tracks)
+		Expect(tracks.Items).To(HaveExactElements(HaveField("Id", "b"), HaveField("Id", "a")))
+		Expect(*tracks.Items[0].Tags).To(HaveKeyWithValue("isrc", []string{"US001"}))
+	})
+
 	It("rejects unsupported names, including fields stored outside tags", func() {
 		for _, name := range []string{"nosuchtag", "title", "Mood", "tags.mood"} {
 			expectValidationError(api.call(http.MethodGet, "/api/v1/tags/"+name, grant, nil), "name")

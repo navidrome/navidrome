@@ -95,7 +95,12 @@ var _ = Describe("GET /fields", func() {
 				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 		}))
 		Expect(f).To(HaveKeyWithValue("tags.musicbrainz_workid", HaveField("Type", FieldTypeUuid)))
-		Expect(f).To(HaveKeyWithValue("tags.grouping", HaveField("Browsable", BeTrue())))
+		for _, tag := range []string{"genre", "grouping", "language", "recordlabel"} {
+			Expect(f).To(HaveKeyWithValue("tags."+tag, HaveField("Browsable", BeTrue())))
+		}
+		for _, tag := range []string{"isrc", "barcode", "musicbrainz_workid"} {
+			Expect(f).To(HaveKeyWithValue("tags."+tag, HaveField("Browsable", BeFalse())))
+		}
 		Expect(f).ToNot(HaveKey("tags.title"))
 	})
 
@@ -121,7 +126,8 @@ var _ = Describe("GET /fields", func() {
 			"participants.performer.subRole": HaveField("Filterable", BeTrue()),
 			"musicBrainz.artistIds":          SatisfyAll(HaveField("Type", FieldTypeUuid), HaveField("Filterable", BeTrue())),
 			"genres.name":                    HaveField("Sortable", BeTrue()),
-			"tags.releasetype":               SatisfyAll(HaveField("Browsable", BeTrue()), HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
+			"tags.recordlabel":               HaveField("Browsable", BeTrue()),
+			"tags.releasetype":               SatisfyAll(HaveField("Browsable", BeFalse()), HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
 		}))
 		Expect(f).ToNot(HaveKey("title"))
 		Expect(f).ToNot(HaveKey("audio.codec"))

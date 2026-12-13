@@ -218,12 +218,12 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 	fields := make([]Field, 0, len(f.types)+len(tags))
 	add := func(name, key string, t FieldType, sortable, usable bool) {
 		ops, filterable := f.operators(key, t)
-		top, _, _ := strings.Cut(name, ".")
+		top, member, _ := strings.Cut(name, ".")
 		_, extra := f.extras[top]
 		fields = append(fields, Field{
 			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
 			Sortable: sortable && usable, Base: !extra,
-			Browsable: key == "tags.*" && usable && !strings.Contains(name, "/"),
+			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && model.TagMappings()[model.TagName(member)].Browsable,
 		})
 	}
 	for path, t := range f.types {
