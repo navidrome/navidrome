@@ -15,18 +15,23 @@ func (rt *Router) GetRelease(ctx context.Context, req GetReleaseRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	al, err := rt.ds.Album().Get(ctx, req.Id)
+	c, err := rt.releases.filterCriteria(req.Params.Filter, criteria.Is{"id": req.Id}, criteria.IsNot{"album": consts.UnknownAlbum})
 	if err != nil {
 		return nil, err
 	}
-	if al.Name == consts.UnknownAlbum {
+	albums, err := rt.ds.Album().GetAllByCriteria(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	if len(albums) == 0 {
 		return nil, model.ErrNotFound
 	}
+	al := albums[0]
 	mbids, err := rt.mbzArtistIDs(ctx, []model.Participants{al.Participants}, inc)
 	if err != nil {
 		return nil, err
 	}
-	return GetRelease200JSONResponse{Item: toRelease(*al, inc, mbids)}, nil
+	return GetRelease200JSONResponse{Item: toRelease(al, inc, mbids)}, nil
 }
 
 func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObject) (ListReleasesResponseObject, error) {

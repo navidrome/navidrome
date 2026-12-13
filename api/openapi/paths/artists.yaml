@@ -59,8 +59,9 @@ artist:
     tags: [artists]
     summary: Get an artist
     description: |
-      An artist in any of the caller's libraries. Returns 404 if the artist is unknown or inaccessible.
-      Missing artists remain available by id. Use `include=missing` to see their status.
+      Returns 404 if the artist is unknown, inaccessible, or does not match the filters.
+      Missing artists return 404 unless a filter names `missing`, for example `filter=missing:true`.
+      `include=missing` only adds the status to the response.
       The example requests `include=trackCount,releaseCount,roles`.
     security: [{bearerAuth: []}]
     parameters:
@@ -71,6 +72,7 @@ artist:
         schema:
           type: string
           maxLength: 64
+      - $ref: ../components/parameters/artistFilter.yaml
       - $ref: ../components/parameters/artistInclude.yaml
     responses:
       '200':

@@ -580,7 +580,7 @@
           "tracks"
         ],
         "summary": "Get a track",
-        "description": "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.\nThe example requests `include=dates,audio`.\n",
+        "description": "Returns 404 if the caller cannot access the track or the track does not match the filters.\nTracks with missing files return 404 unless a filter names `missing`, for example `filter=missing:true`.\n`include=missing` only adds the status to the response.\nThe example requests `include=dates,audio`.\n",
         "security": [
           {
             "bearerAuth": []
@@ -596,6 +596,9 @@
               "type": "string",
               "maxLength": 64
             }
+          },
+          {
+            "$ref": "#/components/parameters/filter"
           },
           {
             "$ref": "#/components/parameters/include"
@@ -771,7 +774,7 @@
           "releases"
         ],
         "summary": "Get a release",
-        "description": "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it.",
+        "description": "Returns 404 if the caller cannot access the release or the release does not match the filters.\nReleases with all files missing return 404 unless a filter names `missing`, for example `filter=missing:true`.\n`include=missing` only adds the status to the response.\n",
         "security": [
           {
             "bearerAuth": []
@@ -787,6 +790,9 @@
               "type": "string",
               "maxLength": 64
             }
+          },
+          {
+            "$ref": "#/components/parameters/releaseFilter"
           },
           {
             "$ref": "#/components/parameters/releaseInclude"
@@ -940,7 +946,7 @@
           "artists"
         ],
         "summary": "Get an artist",
-        "description": "An artist in any of the caller's libraries. Returns 404 if the artist is unknown or inaccessible.\nMissing artists remain available by id. Use `include=missing` to see their status.\nThe example requests `include=trackCount,releaseCount,roles`.\n",
+        "description": "Returns 404 if the artist is unknown, inaccessible, or does not match the filters.\nMissing artists return 404 unless a filter names `missing`, for example `filter=missing:true`.\n`include=missing` only adds the status to the response.\nThe example requests `include=trackCount,releaseCount,roles`.\n",
         "security": [
           {
             "bearerAuth": []
@@ -956,6 +962,9 @@
               "type": "string",
               "maxLength": 64
             }
+          },
+          {
+            "$ref": "#/components/parameters/artistFilter"
           },
           {
             "$ref": "#/components/parameters/artistInclude"
@@ -1728,7 +1737,7 @@
           "missing": {
             "type": "boolean",
             "x-filterable": true,
-            "description": "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
+            "description": "Whether the track's file was missing from the last scan."
           },
           "explicitStatus": {
             "type": "string",
@@ -2379,7 +2388,7 @@
           "missing": {
             "type": "boolean",
             "x-filterable": true,
-            "description": "Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`."
+            "description": "Whether all of the release's files were missing from the last scan."
           }
         }
       },
@@ -2915,7 +2924,7 @@
       "include": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
+        "description": "Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
         "required": false,
         "style": "form",
         "explode": false,

@@ -102,7 +102,7 @@ properties:
   missing:
     type: boolean
     x-filterable: true
-    description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
+    description: Whether the track's file was missing from the last scan.
   explicitStatus:
     type: string
     nullable: true

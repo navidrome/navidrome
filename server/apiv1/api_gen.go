@@ -599,7 +599,7 @@ type Release struct {
 	// Library The library holding the release.
 	Library *ReleaseLibrary `json:"library,omitempty"`
 
-	// Missing Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`.
+	// Missing Whether all of the release's files were missing from the last scan.
 	Missing *bool `json:"missing,omitempty"`
 
 	// MusicBrainz MusicBrainz identifiers.
@@ -790,7 +790,7 @@ type Track struct {
 	// Library The library holding the track.
 	Library *TrackLibrary `json:"library,omitempty"`
 
-	// Missing Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`.
+	// Missing Whether the track's file was missing from the last scan.
 	Missing *bool `json:"missing,omitempty"`
 
 	// MusicBrainz MusicBrainz identifiers.
@@ -1122,6 +1122,21 @@ type ListArtistsParams struct {
 
 // GetArtistParams defines parameters for GetArtist.
 type GetArtistParams struct {
+	// Filter Filter artists by `field:operator:value` or `field:value`, for example
+	// `filter=roles:composer&filter=libraries.id:1`.
+	// `GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.
+	//
+	// `libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's
+	// credits in other selected libraries. `library.id` is an alias for `libraries.id`.
+	//
+	// `roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on
+	// `filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the
+	// artist. `role` is an alias for `roles`.
+	//
+	// `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
+	// roles and libraries. Filters, sorting, and the response use the same counts.
+	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
+
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
 	// `libraries`, `sortName`, `biography`, `musicBrainz`, and `missing`.
 	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
@@ -1197,6 +1212,16 @@ type ListReleasesParams struct {
 
 // GetReleaseParams defines parameters for GetRelease.
 type GetReleaseParams struct {
+	// Filter Filter releases by `field:operator:value` or `field:value`, for example
+	// `filter=year:gte:2000&filter=tags.releasetype:album`.
+	// `GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.
+	//
+	// `tags.<name>` accepts only release-level tags. Filter credits on the release or its tracks by
+	// `participants.<role>.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+	Filter *ReleaseFilter `form:"filter,omitempty" json:"filter,omitempty"`
+
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
 	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
 	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
@@ -1248,7 +1273,7 @@ type ListTracksParams struct {
 	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
-	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
+	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
 	// An object extra followed by `.` and a member name sends only that member, for example
 	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
 	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
@@ -1258,8 +1283,18 @@ type ListTracksParams struct {
 
 // GetTrackParams defines parameters for GetTrack.
 type GetTrackParams struct {
+	// Filter Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`.
+	// `GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.
+	//
+	// Use `tags.<name>` for a mapped lowercase tag. Filter credits by `participants.<role>.id`, `.name`,
+	// or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+	// Tracks without a release never match a `release.id` or `release.name` filter.
+	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
-	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
+	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
 	// An object extra followed by `.` and a member name sends only that member, for example
 	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
 	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
@@ -1555,6 +1590,19 @@ func (siw *ServerInterfaceWrapper) GetArtist(w http.ResponseWriter, r *http.Requ
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetArtistParams
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "include" -------------
 
@@ -1884,6 +1932,19 @@ func (siw *ServerInterfaceWrapper) GetRelease(w http.ResponseWriter, r *http.Req
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetReleaseParams
 
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "include" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
@@ -2050,6 +2111,19 @@ func (siw *ServerInterfaceWrapper) GetTrack(w http.ResponseWriter, r *http.Reque
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetTrackParams
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
 
 	// ------------- Optional query parameter "include" -------------
 

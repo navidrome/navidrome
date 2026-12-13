@@ -367,7 +367,9 @@ paths:
       tags: [tracks]
       summary: Get a track
       description: |
-        One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.
+        Returns 404 if the caller cannot access the track or the track does not match the filters.
+        Tracks with missing files return 404 unless a filter names `missing`, for example `filter=missing:true`.
+        `include=missing` only adds the status to the response.
         The example requests `include=dates,audio`.
       security: [{bearerAuth: []}]
       parameters:
@@ -378,6 +380,7 @@ paths:
           schema:
             type: string
             maxLength: 64
+        - $ref: '#/components/parameters/filter'
         - $ref: '#/components/parameters/include'
       responses:
         '200':
@@ -469,7 +472,10 @@ paths:
       x-stability-level: alpha
       tags: [releases]
       summary: Get a release
-      description: "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it."
+      description: |
+        Returns 404 if the caller cannot access the release or the release does not match the filters.
+        Releases with all files missing return 404 unless a filter names `missing`, for example `filter=missing:true`.
+        `include=missing` only adds the status to the response.
       security: [{bearerAuth: []}]
       parameters:
         - name: id
@@ -479,6 +485,7 @@ paths:
           schema:
             type: string
             maxLength: 64
+        - $ref: '#/components/parameters/releaseFilter'
         - $ref: '#/components/parameters/releaseInclude'
       responses:
         '200':
@@ -573,8 +580,9 @@ paths:
       tags: [artists]
       summary: Get an artist
       description: |
-        An artist in any of the caller's libraries. Returns 404 if the artist is unknown or inaccessible.
-        Missing artists remain available by id. Use `include=missing` to see their status.
+        Returns 404 if the artist is unknown, inaccessible, or does not match the filters.
+        Missing artists return 404 unless a filter names `missing`, for example `filter=missing:true`.
+        `include=missing` only adds the status to the response.
         The example requests `include=trackCount,releaseCount,roles`.
       security: [{bearerAuth: []}]
       parameters:
@@ -585,6 +593,7 @@ paths:
           schema:
             type: string
             maxLength: 64
+        - $ref: '#/components/parameters/artistFilter'
         - $ref: '#/components/parameters/artistInclude'
       responses:
         '200':
@@ -1161,7 +1170,7 @@ components:
         missing:
           type: boolean
           x-filterable: true
-          description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
+          description: Whether the track's file was missing from the last scan.
         explicitStatus:
           type: string
           nullable: true
@@ -1587,7 +1596,7 @@ components:
         missing:
           type: boolean
           x-filterable: true
-          description: "Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`."
+          description: Whether all of the release's files were missing from the last scan.
     ReleaseMusicBrainz:
       type: object
       description: MusicBrainz identifiers read from the tracks' tags. Each single id is null when the release has none.
@@ -2014,7 +2023,7 @@ components:
       in: query
       description: |
         Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
-        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
+        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
         An object extra followed by `.` and a member name sends only that member, for example
         `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
         `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a

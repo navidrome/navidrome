@@ -56,7 +56,9 @@ track:
     tags: [tracks]
     summary: Get a track
     description: |
-      One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.
+      Returns 404 if the caller cannot access the track or the track does not match the filters.
+      Tracks with missing files return 404 unless a filter names `missing`, for example `filter=missing:true`.
+      `include=missing` only adds the status to the response.
       The example requests `include=dates,audio`.
     security: [{bearerAuth: []}]
     parameters:
@@ -67,6 +69,7 @@ track:
         schema:
           type: string
           maxLength: 64
+      - $ref: ../components/parameters/filter.yaml
       - $ref: ../components/parameters/include.yaml
     responses:
       '200':

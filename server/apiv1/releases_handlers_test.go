@@ -54,7 +54,7 @@ var _ = Describe("GET /releases/{id}", func() {
 				MbzAlbumID: "mbz-album", RGAlbumGain: new(-7.5),
 				Date: "1959-03", OriginalDate: "1959-08-17",
 			},
-			model.Album{ID: "r2", Name: "Bare", Missing: true},
+			model.Album{ID: "r2", Name: "Bare"},
 			model.Album{ID: "r3", Name: "Elsewhere", LibraryID: 2},
 			model.Album{ID: "unknown", Name: consts.UnknownAlbum},
 		)
@@ -131,8 +131,16 @@ var _ = Describe("GET /releases/{id}", func() {
 		Entry("role no release has", "participants.maincredit"),
 	)
 
-	It("returns a missing release, which include=missing flags", func() {
-		Expect(releaseItem(api.call(http.MethodGet, "/api/v1/releases/r2?include=missing", grant, nil))).To(HaveKeyWithValue("missing", true))
+	It("returns a missing release by id only with a matching missing filter", func() {
+		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "gone", Name: "Gone", Missing: true, LibraryID: 2})
+		const path = "/api/v1/releases/gone"
+		Expect(api.call(http.MethodGet, path, grant, nil).Code).To(Equal(http.StatusNotFound))
+		Expect(api.call(http.MethodGet, path+"?include=missing", grant, nil).Code).To(Equal(http.StatusNotFound))
+		const filtered = path + "?filter=missing:true&include=missing"
+		w := api.call(http.MethodGet, filtered, grant, nil)
+		Expect(releaseItem(w)).To(ContainMap(map[string]any{"id": "gone", "missing": true}))
+		userGrant := defaultLibraryUserGrant(ctx, api)
+		Expect(api.call(http.MethodGet, filtered, userGrant, nil).Code).To(Equal(http.StatusNotFound))
 	})
 
 	It("hides the library's server path from a regular user", func() {

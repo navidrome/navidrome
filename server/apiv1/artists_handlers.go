@@ -22,9 +22,11 @@ func (rt *Router) GetArtist(ctx context.Context, req GetArtistRequestObject) (Ge
 	if err != nil {
 		return nil, err
 	}
-	artists, err := rt.ds.Artist().GetAllByCriteria(ctx, criteria.Criteria{
-		Expression: criteria.Is{"id": req.Id, "missing": []bool{false, true}}, HideUnknownArtist: true,
-	}, inc.artistFields())
+	c, err := rt.artists.filterCriteria(req.Params.Filter, criteria.Is{"id": req.Id})
+	if err != nil {
+		return nil, err
+	}
+	artists, err := rt.ds.Artist().GetAllByCriteria(ctx, c, inc.artistFields())
 	if err != nil {
 		return nil, err
 	}

@@ -56,7 +56,10 @@ release:
     x-stability-level: alpha
     tags: [releases]
     summary: Get a release
-    description: "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it."
+    description: |
+      Returns 404 if the caller cannot access the release or the release does not match the filters.
+      Releases with all files missing return 404 unless a filter names `missing`, for example `filter=missing:true`.
+      `include=missing` only adds the status to the response.
     security: [{bearerAuth: []}]
     parameters:
       - name: id
@@ -66,6 +69,7 @@ release:
         schema:
           type: string
           maxLength: 64
+      - $ref: ../components/parameters/releaseFilter.yaml
       - $ref: ../components/parameters/releaseInclude.yaml
     responses:
       '200':
