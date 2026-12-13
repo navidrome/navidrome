@@ -9,8 +9,9 @@ fields:
     summary: List the fields of an entity
     description: |
       The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
-      path, and `tags.<name>` once for each tag the entity can have, even when no item has it. The list is not paged:
-      its size depends on the server's tag mappings, not on the library.
+      path, and `tags.<name>` once for each tag the entity can have, even when no item has it.
+      For tracks and releases, `participants.<role>.name` lists each role the server supports.
+      The list is unpaged and independent of the contents of the library.
     security: [{bearerAuth: []}]
     parameters:
       - name: entity

@@ -15,57 +15,6 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for ArtistRole.
-const (
-	ArtistRoleArranger      ArtistRole = "arranger"
-	ArtistRoleArtist        ArtistRole = "artist"
-	ArtistRoleComposer      ArtistRole = "composer"
-	ArtistRoleConductor     ArtistRole = "conductor"
-	ArtistRoleDirector      ArtistRole = "director"
-	ArtistRoleDjmixer       ArtistRole = "djmixer"
-	ArtistRoleEngineer      ArtistRole = "engineer"
-	ArtistRoleLyricist      ArtistRole = "lyricist"
-	ArtistRoleMixer         ArtistRole = "mixer"
-	ArtistRolePerformer     ArtistRole = "performer"
-	ArtistRoleProducer      ArtistRole = "producer"
-	ArtistRoleReleaseartist ArtistRole = "releaseartist"
-	ArtistRoleRemixer       ArtistRole = "remixer"
-)
-
-// Valid indicates whether the value is a known member of the ArtistRole enum.
-func (e ArtistRole) Valid() bool {
-	switch e {
-	case ArtistRoleArranger:
-		return true
-	case ArtistRoleArtist:
-		return true
-	case ArtistRoleComposer:
-		return true
-	case ArtistRoleConductor:
-		return true
-	case ArtistRoleDirector:
-		return true
-	case ArtistRoleDjmixer:
-		return true
-	case ArtistRoleEngineer:
-		return true
-	case ArtistRoleLyricist:
-		return true
-	case ArtistRoleMixer:
-		return true
-	case ArtistRolePerformer:
-		return true
-	case ArtistRoleProducer:
-		return true
-	case ArtistRoleReleaseartist:
-		return true
-	case ArtistRoleRemixer:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for FieldType.
 const (
 	FieldTypeBoolean  FieldType = "boolean"
@@ -335,8 +284,12 @@ type ArtistResponse struct {
 }
 
 // ArtistRole A role credited to an artist. Tracks and releases use these names as keys in `participants`.
-// New roles may be added.
-type ArtistRole string
+// Current roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,
+// `lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.
+//
+// To discover the roles a server supports, look for `participants.<role>.name` in
+// `GET /fields?entity=track` or `GET /fields?entity=release`.
+type ArtistRole = string
 
 // AuthUser The user a grant belongs to.
 type AuthUser struct {
