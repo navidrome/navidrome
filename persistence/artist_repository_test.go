@@ -349,6 +349,7 @@ var _ = Describe("ArtistRepository", func() {
 	Describe("GetAllByCriteria", func() {
 		var repo *artistRepository
 		var adminCtx, userCtx context.Context
+		var second model.Library
 		var ids []string
 
 		list := func(ctx context.Context, c criteria.Criteria) model.Artists {
@@ -363,6 +364,7 @@ var _ = Describe("ArtistRepository", func() {
 
 		BeforeEach(func() {
 			admin, lib, user := restrictedFixture("artistcriteria")
+			second = lib
 			adminCtx, userCtx = admin, request.WithUser(ctx, user)
 			repo = newSQLStore(testDB()).Artist().(*artistRepository)
 			ids = nil
@@ -417,6 +419,83 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(page[0].SongCount).To(Equal(8))
 			Expect(page[0].AlbumCount).To(BeZero())
 			Expect(page[0].Roles()).To(BeEmpty())
+		})
+
+		It("uses the requested role's counts for sorting and loading a page without changing later queries", func() {
+			_, err := repo.executeSQL(ctx, sqlb.Update("library_artist").
+				Set("stats", `{"total":{"m":8,"a":3},"maincredit":{"m":2,"a":1},"artist":{"m":2,"a":1},"composer":{"m":6,"a":2}}`).
+				Where(sqlb.Eq{"artist_id": "ca2"}))
+			Expect(err).ToNot(HaveOccurred())
+			c := criteria.Criteria{
+				Expression: criteria.All{criteria.Is{"id": ids}, criteria.Any{criteria.Is{"artistrole": "artist"}}},
+				Sort:       "-artistsongcount", Limit: 1, Offset: 1,
+			}
+			page := list(adminCtx, c)
+			Expect(artistIDs(page)).To(Equal([]string{"ca2"}))
+			Expect(page[0].SongCount).To(Equal(2))
+			Expect(page[0].AlbumCount).To(Equal(1))
+			Expect(page[0].Roles()).To(ConsistOf(model.RoleArtist, model.RoleComposer))
+			Expect(repo.CountByCriteria(adminCtx, c)).To(Equal(int64(2)))
+			all := list(adminCtx, criteria.Criteria{Expression: criteria.Is{"id": "ca2"}})
+			Expect(all[0].SongCount).To(Equal(8))
+			Expect(all[0].AlbumCount).To(Equal(3))
+		})
+
+		It("excludes roles across selected libraries without considering inaccessible or filtered libraries", func() {
+			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": "ca3"},
+				criteria.Any{criteria.IsNot{"artistrole": []any{"composer", "conductor"}}},
+			}, Limit: 1}
+			Expect(repo.CountByCriteria(adminCtx, c)).To(BeZero())
+			Expect(artistIDs(list(userCtx, c))).To(Equal([]string{"ca3"}))
+			c.Expression = criteria.All{criteria.Is{"id": "ca3"}, criteria.IsNot{"library_id": "1"},
+				criteria.IsNot{"artistrole": "artist"}, criteria.Gt{"artistalbumcount": 1}}
+			Expect(list(userCtx, c)).To(BeEmpty())
+			page, err := repo.GetAllByCriteria(adminCtx, c, model.ArtistFields{Libraries: true, Roles: true})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(artistIDs(page)).To(Equal([]string{"ca3"}))
+			Expect(page[0].Roles()).To(ConsistOf(model.RoleComposer))
+			Expect(page[0].Libraries).To(Equal([]model.Library{{ID: second.ID, Name: second.Name}}))
+		})
+
+		It("keeps all selected libraries only when the negative role alternative matches", func() {
+			_, err := repo.executeSQL(ctx, sqlb.Insert("library_artist").Columns("library_id", "artist_id", "stats").
+				Values(second.ID, "ca2", `{"total":{"m":1,"a":1},"producer":{"m":1,"a":1}}`))
+			Expect(err).ToNot(HaveOccurred())
+			c := criteria.Criteria{Expression: criteria.All{
+				criteria.Is{"id": []string{"ca3", "ca2"}},
+				criteria.Any{criteria.Is{"artistrole": "composer"}, criteria.IsNot{"artistrole": "artist"}},
+			}, Limit: 2}
+			page, err := repo.GetAllByCriteria(adminCtx, c, model.ArtistFields{Libraries: true})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(artistIDs(page)).To(Equal([]string{"ca3", "ca2"}))
+			Expect(page[0].Libraries).To(Equal([]model.Library{{ID: second.ID, Name: second.Name}}))
+			Expect(page[1].Libraries).To(Equal([]model.Library{
+				{ID: 1, Name: model.DefaultLibraryName}, {ID: second.ID, Name: second.Name},
+			}))
+			Expect(repo.CountByCriteria(userCtx, c)).To(Equal(int64(1)))
+		})
+
+		It("counts overlapping roles and performer subroles once per track and release", func() {
+			_, err := repo.executeSQL(ctx, sqlb.Insert("media_file_artists").Columns("media_file_id", "artist_id", "role", "sub_role").
+				Values("1003", "ca2", "composer", "").
+				Values("1003", "ca2", "performer", "guitar").
+				Values("1003", "ca2", "performer", "bass").
+				Values("1004", "ca2", "performer", "guitar").
+				Values("1002", "ca2", "artist", ""))
+			Expect(err).ToNot(HaveOccurred())
+			_, err = repo.executeSQL(ctx, sqlb.Update("library_artist").
+				Set("stats", `{"total":{"m":3,"a":2},"composer":{"m":1,"a":1},"performer":{"m":2,"a":1},"artist":{"m":1,"a":1}}`).
+				Where(sqlb.Eq{"artist_id": "ca2"}))
+			Expect(err).ToNot(HaveOccurred())
+			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": ids},
+				criteria.Any{criteria.Is{"artistrole": "composer"}, criteria.Is{"artistrole": "performer"}},
+				criteria.Is{"artistsongcount": 2}, criteria.Is{"artistalbumcount": 1},
+			}, Limit: 1, Sort: "-artistalbumcount,-artistsongcount"}
+			page := list(userCtx, c)
+			Expect(artistIDs(page)).To(Equal([]string{"ca2"}))
+			Expect(page[0].SongCount).To(Equal(2))
+			Expect(page[0].AlbumCount).To(Equal(1))
+			Expect(repo.CountByCriteria(userCtx, c)).To(Equal(int64(1)))
 		})
 
 		It("restricts artist membership, roles and totals to accessible libraries", func() {

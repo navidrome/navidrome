@@ -185,6 +185,15 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Expect(err).To(MatchError("invalid field in criteria: unknown"))
 	})
 
+	DescribeTable("keeps participant list filters out of smart playlists",
+		func(field string) {
+			_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.Is{field: "value"}}).where()
+			Expect(err).To(MatchError("invalid field in criteria: " + field))
+		},
+		Entry("sub-roles", "performer.subrole"),
+		Entry("artist MusicBrainz IDs", "mbz.artist_ids"),
+	)
+
 	It("returns an error when isMissing is used with a regular field", func() {
 		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.IsMissing{"year": true}}).where()
 		Expect(err).To(MatchError(ContainSubstring("isMissing/isPresent operator is not supported for field")))

@@ -257,7 +257,7 @@ func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOpti
 }
 
 func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.Albums, error) {
-	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity))
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx)))
 	sq, err := r.criteriaPage(ctx, cSQL)
 	if err != nil {
 		return nil, err
@@ -272,7 +272,7 @@ func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Crite
 }
 
 func (r *albumRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity))
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx)))
 	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL, nil)
 	if err != nil {
 		return 0, err

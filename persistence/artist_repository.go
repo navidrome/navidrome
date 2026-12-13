@@ -35,6 +35,7 @@ type dbArtist struct {
 	*model.Artist
 	SimilarArtists   string `db:",readonly" json:"-"`
 	LibraryStatsJSON string `db:",readonly" json:"-"`
+	LibrariesJSON    string `db:",readonly" json:"-"`
 }
 
 func (a dbArtist) toModel() *model.Artist { return a.Artist }
@@ -45,6 +46,11 @@ type dbSimilarArtist struct {
 }
 
 func (a *dbArtist) PostScan() error {
+	if a.LibrariesJSON != "" {
+		if err := json.Unmarshal([]byte(a.LibrariesJSON), &a.Libraries); err != nil {
+			return fmt.Errorf("parsing artist libraries from db: %w", err)
+		}
+	}
 	a.Stats = make(map[model.Role]model.ArtistStats)
 
 	if a.LibraryStatsJSON != "" {
@@ -175,19 +181,15 @@ func artistLibraryIdFilter(_ SQL, value any) Sqlizer {
 	return Eq{"library_artist.library_id": value}
 }
 
-// applyLibraryFilterToArtistQuery applies library filtering to artist queries through the library_artist junction table
 func (r *artistRepository) applyLibraryFilterToArtistQuery(ctx context.Context, query SelectBuilder) SelectBuilder {
-	user := loggedUser(ctx)
-	// Join with library_artist first to ensure only artists linked to a library are included
-	query = query.Join("library_artist on library_artist.artist_id = artist.id")
-	//query = query.Join("library_artist on library_artist.artist_id = artist.id AND library_artist.stats != '{}'")
+	return applyArtistLibraryFilter(*loggedUser(ctx), query)
+}
 
-	// Admin users see all artists from all libraries, no additional filtering needed
+func applyArtistLibraryFilter(user model.User, query SelectBuilder) SelectBuilder {
+	query = query.Join("library_artist on library_artist.artist_id = artist.id")
 	if user.ID != invalidUserId && !user.IsAdmin {
-		// Apply library filtering only for non-admin users by joining with their accessible libraries
 		query = query.Join("user_library on user_library.library_id = library_artist.library_id AND user_library.user_id = ?", user.ID)
 	}
-
 	return query
 }
 
@@ -261,19 +263,26 @@ func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOpt
 	return res, err
 }
 
-const artistSongCount SQL = "coalesce(sum(json_extract(library_artist.stats, '$.total.m')), 0)"
+func artistSongCount(role SQL) SQL {
+	return "coalesce(sum(json_extract(library_artist.stats, '$." + role + ".m')), 0)"
+}
 
 // artistAlbumCount excludes the placeholder albums the scanner counts for tracks without an album tag.
-const artistAlbumCount SQL = "sum(max(0, coalesce(json_extract(library_artist.stats, '$.total.a'), 0) - coalesce(unnamed.n, 0)))"
+func artistAlbumCount(role SQL) SQL {
+	return "sum(max(0, coalesce(json_extract(library_artist.stats, '$." + role + ".a'), 0) - coalesce(unnamed.n, 0)))"
+}
 
 const unnamedAlbumsJoin SQL = "unnamed ON unnamed.artist_id = library_artist.artist_id AND unnamed.library_id = library_artist.library_id"
 
-func withUnnamedAlbums(sq SelectBuilder, c criteria.Criteria) SelectBuilder {
+func (q artistQuery) withUnnamedAlbums(sq SelectBuilder) SelectBuilder {
 	unnamed := Select("aa.artist_id", "a.library_id", "count(DISTINCT aa.album_id) AS n").
 		From("album a").Join("album_artists aa ON aa.album_id = a.id").
 		Where(Eq{"a.name": consts.UnknownAlbum}).
 		GroupBy("aa.artist_id", "a.library_id")
-	if match, ok := c.Expression.(criteria.Is); ok && c.Limit == 0 {
+	if len(q.roles) > 0 {
+		unnamed = unnamed.Where(Eq{"aa.role": q.roles})
+	}
+	if match, ok := q.Expression.(criteria.Is); ok && q.Limit == 0 {
 		if id, ok := match["id"].(string); ok {
 			unnamed = unnamed.Where(Eq{"aa.artist_id": id})
 		}
@@ -281,70 +290,72 @@ func withUnnamedAlbums(sq SelectBuilder, c criteria.Criteria) SelectBuilder {
 	return sq.With("unnamed AS MATERIALIZED (?)", unnamed).LeftJoin(unnamedAlbumsJoin)
 }
 
-func (r *artistRepository) groupedArtists(ctx context.Context, c criteria.Criteria) SelectBuilder {
-	sq := r.applyLibraryFilterToArtistQuery(ctx, r.newSelect(ctx)).GroupBy("artist.id")
-	if c.HideUnknownArtist {
-		sq = sq.Where(And{NotEq{"artist.id": consts.UnknownArtistID}, NotEq{"artist.name": consts.UnknownArtist}})
-	}
-	return sq
-}
-
-func whereArtistCriteria(sq SelectBuilder, c smartPlaylistCriteria) (SelectBuilder, error) {
-	if !c.names("artistsongcount") && !c.names("artistalbumcount") {
-		return whereCriteria(sq, c, nil)
+func (q artistQuery) filter(sq SelectBuilder) (SelectBuilder, error) {
+	if !q.names("artistsongcount") && !q.names("artistalbumcount") {
+		return whereCriteria(sq, q.smartPlaylistCriteria, nil)
 	}
 	// Keep mixed OR expressions intact when a predicate depends on a group total.
-	if !c.names("missing") {
+	if !q.names("missing") {
 		sq = sq.Where(Eq{"artist.missing": false})
 	}
-	cond, err := c.where()
+	cond, err := q.where()
 	return sq.Having(cond), err
 }
 
 func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria, include model.ArtistFields) (model.Artists, error) {
-	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(artistEntity))
-	fields := cSQL.OrderByFields()
-	base, err := cSQL.orderPage(r.groupedArtists(ctx, c), fields)
+	q, err := r.artistQuery(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	sq, err := whereArtistCriteria(base, cSQL)
+	fields := q.OrderByFields()
+	base, err := q.orderPage(q.base, fields)
 	if err != nil {
 		return nil, err
 	}
-	byAlbumCount := cSQL.names("artistalbumcount") || slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == "artistalbumcount" })
+	sq, err := q.filter(base)
+	if err != nil {
+		return nil, err
+	}
+	byAlbumCount := q.names("artistalbumcount") || slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == "artistalbumcount" })
 	if c.Limit > 0 {
-		if byAlbumCount {
+		if q.statsKey() != "" && byAlbumCount {
 			sq = sq.LeftJoin(unnamedAlbumsJoin)
 		}
 		// Load full rows only for the page, preserving its order and library scope.
 		page := sq.Columns("artist.rowid").Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 		sq = base.Where(Expr("artist.rowid IN (?)", page))
 	}
-	if byAlbumCount || include.AlbumCount {
-		sq = withUnnamedAlbums(sq, c)
+	if q.statsKey() != "" && (byAlbumCount || include.AlbumCount) {
+		sq = q.withUnnamedAlbums(sq)
 	}
 	if include.AlbumCount {
-		sq = sq.Columns(artistAlbumCount + " AS album_count")
+		sq = sq.Columns(q.entity.fields["artistalbumcount"].expr + " AS album_count")
 	}
 	if include.SongCount {
-		sq = sq.Columns(artistSongCount + " AS song_count")
+		sq = sq.Columns(q.entity.fields["artistsongcount"].expr + " AS song_count")
+	}
+	if include.Libraries {
+		sq = sq.Join("library ON library.id = library_artist.library_id").
+			Columns("json_group_array(json_object('id', library.id, 'name', library.name) ORDER BY library.id) AS libraries_json")
 	}
 	if include.Roles {
 		// PostScan would otherwise add the per-library totals to the SQL sums a second time.
-		sq = sq.Columns("json_group_object(library_artist.library_id, jsonb_remove(library_artist.stats, '$.total')) AS library_stats_json")
+		sq = sq.Columns("json_group_object(library_artist.library_id, jsonb_remove(library_artist.stats, '$.total', '$.maincredit')) AS library_stats_json")
 	}
 	return r.queryModels[dbArtist](ctx, sq.Columns("artist.*"))
 }
 
 func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(artistEntity))
-	sq, err := whereArtistCriteria(r.groupedArtists(ctx, c), cSQL)
+	q, err := r.artistQuery(ctx, c)
 	if err != nil {
 		return 0, err
 	}
-	if cSQL.names("artistalbumcount") {
-		sq = withUnnamedAlbums(sq, c)
+	sq, err := q.filter(q.base)
+	if err != nil {
+		return 0, err
+	}
+	if q.statsKey() != "" && q.names("artistalbumcount") {
+		sq = q.withUnnamedAlbums(sq)
 	}
 	return r.queryValue[int64](ctx, Expr("SELECT count(*) FROM (?)", sq.Columns("artist.id")))
 }
