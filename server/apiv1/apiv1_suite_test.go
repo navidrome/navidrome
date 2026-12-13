@@ -17,6 +17,7 @@ import (
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/api"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/log"
@@ -30,6 +31,7 @@ import (
 
 func TestAPIv1(t *testing.T) {
 	tests.Init(t, false)
+	conf.Update(func(c *conf.Options) { c.DevAPIv1 = true })
 	log.SetLevel(log.LevelFatal)
 	persistencetest.Init(t)
 	RegisterFailHandler(Fail)

@@ -141,6 +141,10 @@ func Init(ctx context.Context) func() {
 		log.Fatal(ctx, "Failed to apply new migrations", err)
 	}
 
+	if err := syncBrowseTags(ctx, db); err != nil {
+		log.Fatal(ctx, "Failed to index browsable tags", err)
+	}
+
 	if hasSchemaChanges {
 		log.Debug(ctx, "Running ANALYZE after schema changes")
 		err = optimizeAt(ctx, db, time.Now())

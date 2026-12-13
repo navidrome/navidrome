@@ -49,8 +49,7 @@ func (r *tagRepository) Add(ctx context.Context, libraryID int, tags ...model.Ta
 	return nil
 }
 
-// UpdateCounts updates the library_tag table with per-library statistics.
-// Only genres are being updated for now.
+// UpdateCounts refreshes genre statistics and stores ids for newly encountered custom tag values.
 func (r *tagRepository) UpdateCounts(ctx context.Context) error {
 	const template SQL = `
 INSERT INTO library_tag (tag_id, library_id, {table}_count)
@@ -72,7 +71,8 @@ DO UPDATE SET {table}_count = excluded.{table}_count;
 			return fmt.Errorf("updating %s library tag counts: %w", table, err)
 		}
 	}
-	return nil
+	_, err := r.executeSQL(ctx, Expr("UPDATE browse_tag_value SET id = TAGVALUEID(tag_name, tag_value) WHERE id IS NULL"))
+	return err
 }
 
 func (r *tagRepository) GetAll(ctx context.Context, name model.TagName, options ...model.QueryOptions) (model.TagList, error) {
@@ -81,16 +81,17 @@ func (r *tagRepository) GetAll(ctx context.Context, name model.TagName, options 
 }
 
 func (r *tagRepository) ListValues(ctx context.Context, name model.TagName, opts model.TagValueOptions) (model.TagList, int64, error) {
-	visibleTracks := r.applyLibraryFilter(ctx, Select().From("media_file").Where(Eq{"media_file.missing": false}), "media_file")
 	var values SelectBuilder
 	if name == model.TagGenre {
-		tracks := visibleTracks.Columns("1").Join("media_file_tags mt ON mt.media_file_id = media_file.id AND mt.tag_id = tag.id")
+		tracks := Select("1").From("media_file").Where(Eq{"media_file.missing": false}).
+			Join("media_file_tags mt ON mt.media_file_id = media_file.id AND mt.tag_id = tag.id")
+		tracks = r.applyLibraryFilter(ctx, tracks, "media_file")
 		values = Select("tag.id", "tag.tag_value").From("tag").Where(Eq{"tag.tag_name": name}).Where(Expr("EXISTS (?)", tracks))
 	} else {
-		// Exact tag filters distinguish spellings that the shared tag table folds into one id.
-		values = visibleTracks.ColumnExpr("TAGVALUEID(?, jt.value) AS id", name).Columns("jt.value AS tag_value").
-			Join("json_tree(media_file.tags, ?) jt ON jt.key = 'value'", fmt.Sprintf("$.%q", name)).
-			GroupBy("jt.value")
+		// A new value can be browsed before the scanner has stored its id.
+		values = Select("coalesce(id, TAGVALUEID(tag_name, tag_value)) AS id", "tag_value").
+			From("browse_tag_value").Where(Eq{"tag_name": name}).GroupBy("tag_value")
+		values = r.applyLibraryFilter(ctx, values, "browse_tag_value")
 	}
 	sq := Select("id", "tag_value", "count(*) over () as total").ColumnExpr("? AS tag_name", name).
 		With("tag_values AS (?)", values).From("tag_values")

@@ -139,11 +139,13 @@ var _ = Describe("TagRepository", func() {
 	})
 
 	Describe("ListValues", func() {
+		var store *SQLStore
+
 		BeforeEach(func() {
 			tx, err := testDB().BeginTx(ctx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = tx.Rollback() })
-			store := newSQLStore(tx)
+			store = newSQLStore(tx)
 			repo = store.Tag()
 			_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (987, 'Tag Values', '/tag-values')").Exec(ctx, tx)
 			Expect(err).ToNot(HaveOccurred())
@@ -193,6 +195,71 @@ var _ = Describe("TagRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(total).To(Equal(int64(2)))
 			Expect(tags).To(Equal(model.TagList{model.NewTag("mood", "calm"), model.NewTag("mood", "happy")}))
+		})
+
+		It("keeps a shared value until its last visible track is edited, missing or deleted", func() {
+			tracks := store.MediaFile()
+			a := model.MediaFile{ID: "a", Path: "a.mp3", LibraryID: 1, Tags: model.Tags{"grouping": {"A", "A", "B"}}}
+			b := model.MediaFile{ID: "b", Path: "b.mp3", LibraryID: 1, Tags: model.Tags{"grouping": {"A"}}}
+			expectGroups := func(names ...string) {
+				GinkgoHelper()
+				groups, total, err := repo.ListValues(ctx, model.TagGrouping, model.TagValueOptions{})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(total).To(Equal(int64(len(names))))
+				for i, name := range names {
+					Expect(groups[i].TagValue).To(Equal(name))
+					Expect(groups[i].ID).To(Equal(id.NewHash("grouping", name)))
+				}
+			}
+			Expect(tracks.Put(ctx, &a)).To(Succeed())
+			Expect(tracks.Put(ctx, &b)).To(Succeed())
+			expectGroups("A", "B")
+			a.Tags = model.Tags{"grouping": {"C"}}
+			Expect(tracks.Put(ctx, &a)).To(Succeed())
+			expectGroups("A", "C")
+			Expect(tracks.MarkMissing(ctx, true, &b)).To(Succeed())
+			expectGroups("C")
+			Expect(tracks.MarkMissing(ctx, false, &b)).To(Succeed())
+			expectGroups("A", "C")
+			Expect(tracks.Delete(ctx, a.ID)).To(Succeed())
+			expectGroups("A")
+			Expect(tracks.Delete(ctx, b.ID)).To(Succeed())
+			expectGroups()
+		})
+
+		It("moves values between library grants without duplicating a shared value", func() {
+			track := model.MediaFile{ID: "move", Path: "move.mp3", LibraryID: 1, Tags: model.Tags{"mood": {"sad", "bright"}}}
+			Expect(store.MediaFile().Put(ctx, &track)).To(Succeed())
+			restricted := request.WithUser(ctx, regularUser)
+			moods := func(user context.Context) model.TagList {
+				GinkgoHelper()
+				values, _, err := repo.ListValues(user, model.TagMood, model.TagValueOptions{})
+				Expect(err).ToNot(HaveOccurred())
+				return values
+			}
+			Expect(moods(restricted)).To(ContainElement(HaveField("TagValue", "bright")))
+			Expect(moods(ctx)).To(HaveLen(4))
+			track.LibraryID = 987
+			Expect(store.MediaFile().Put(ctx, &track)).To(Succeed())
+			Expect(moods(restricted)).To(Equal(model.TagList{model.NewTag("mood", "calm"), model.NewTag("mood", "happy")}))
+			Expect(store.User().SetUserLibraries(ctx, regularUser.ID, []int{987})).To(Succeed())
+			Expect(moods(restricted)).To(Equal(model.TagList{model.NewTag("mood", "bright"), model.NewTag("mood", "sad")}))
+		})
+
+		It("persists exact ids after the scan without changing ids issued during it", func() {
+			track := model.MediaFile{ID: "variant", Path: "variant.mp3", LibraryID: 1, Tags: model.Tags{"mood": {"CALM"}}}
+			Expect(store.MediaFile().Put(ctx, &track)).To(Succeed())
+			opts := model.TagValueOptions{IDs: []string{id.NewHash("mood", "CALM")}}
+			before, _, err := repo.ListValues(ctx, model.TagMood, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(before).To(ConsistOf(HaveField("TagValue", "CALM")))
+			Expect(repo.UpdateCounts(ctx)).To(Succeed())
+			stored, err := sqlb.Expr("SELECT id FROM browse_tag_value WHERE tag_name = 'mood' AND tag_value = 'CALM'").Value[string](ctx, store.db)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored).To(Equal(before[0].ID))
+			after, _, err := repo.ListValues(ctx, model.TagMood, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(after).To(Equal(before))
 		})
 
 		It("keeps the filtered total when the offset is past the last value", func() {
