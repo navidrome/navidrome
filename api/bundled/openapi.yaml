@@ -264,6 +264,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TrackList'
+              example:
+                items:
+                  - id: 8CVKH765t6qS0oxXsJvd2Y
+                    title: So What
+                    release: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                    displayArtist: Miles Davis
+                    artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                    trackNumber: 1
+                    discNumber: 1
+                    year: 1959
+                    duration: 562.4
+                    addedAt: '2026-12-07T03:29:33.806Z'
+                    updatedAt: '2026-11-30T18:02:11.000Z'
+                total: 1
+                offset: 0
+                limit: 100
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -347,42 +363,6 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
-  /tracks/{id}:
-    get:
-      operationId: getTrack
-      x-module: core
-      x-scope: read
-      x-stability-level: alpha
-      tags: [tracks]
-      summary: Get a track
-      description: "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it."
-      security: [{bearerAuth: []}]
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Track id.
-          schema:
-            type: string
-            maxLength: 64
-        - $ref: '#/components/parameters/include'
-      responses:
-        '200':
-          description: The track.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TrackResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
   /artists/{id}:
     get:
       operationId: getArtist
@@ -421,6 +401,59 @@ paths:
                   addedAt: '2026-12-07T03:29:33.806Z'
                   updatedAt: '2026-12-07T03:29:33.806Z'
                   roles: [artist, releaseartist]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tracks/{id}:
+    get:
+      operationId: getTrack
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tracks]
+      summary: Get a track
+      description: |
+        One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.
+        The example requests `include=dates,audio`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Track id.
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/include'
+      responses:
+        '200':
+          description: The track.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackResponse'
+              example:
+                item:
+                  id: 8CVKH765t6qS0oxXsJvd2Y
+                  title: So What
+                  release: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                  displayArtist: Miles Davis
+                  artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                  trackNumber: 1
+                  discNumber: 1
+                  year: 1959
+                  duration: 562.4
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-11-30T18:02:11.000Z'
+                  dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
+                  audio: {codec: flac, bitRate: 921, sampleRate: 44100, bitDepth: 16, channels: 2}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
