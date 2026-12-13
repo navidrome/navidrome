@@ -214,7 +214,7 @@ func (e ListFieldsParamsEntity) Valid() bool {
 }
 
 // Artist An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
-// roles or libraries. Counts and roles cover only the libraries the caller can access. Use `include`
+// roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
 // to request optional fields. Sorting or filtering by a count does not add it to the response.
 type Artist struct {
 	// AddedAt When the server first added the artist. Null if unknown.
@@ -226,6 +226,9 @@ type Artist struct {
 	// Id Artist id, as used in track and release credits.
 	Id string `json:"id"`
 
+	// Libraries Accessible libraries that match the library filter and credit the artist in a selected role.
+	Libraries *[]EntityRef `json:"libraries,omitempty"`
+
 	// Missing Whether all the artist's releases were missing from the last scan.
 	Missing *bool `json:"missing,omitempty"`
 
@@ -235,16 +238,16 @@ type Artist struct {
 	// Name Artist name.
 	Name string `json:"name"`
 
-	// ReleaseCount Number of releases crediting the artist in any role. Tracks without an album tag add no release.
+	// ReleaseCount Number of distinct releases that credit the artist. Tracks without an album tag add no release.
 	ReleaseCount *int `json:"releaseCount,omitempty"`
 
-	// Roles Roles credited to the artist, in alphabetical order.
+	// Roles All roles in the matching libraries, in alphabetical order, even when a filter selects one role.
 	Roles *[]ArtistRole `json:"roles,omitempty"`
 
 	// SortName Artist sort tag. Null when absent.
 	SortName **string `json:"sortName,omitempty"`
 
-	// TrackCount Number of tracks crediting the artist in any role.
+	// TrackCount Number of distinct tracks that credit the artist.
 	TrackCount *int `json:"trackCount,omitempty"`
 
 	// UpdatedAt When the server last updated the artist. Null if unknown.
@@ -278,7 +281,7 @@ type ArtistMusicBrainz struct {
 // ArtistResponse One artist, under `item`, so the response can gain top-level members later without breaking clients.
 type ArtistResponse struct {
 	// Item An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
-	// roles or libraries. Counts and roles cover only the libraries the caller can access. Use `include`
+	// roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
 	// to request optional fields. Sorting or filtering by a count does not add it to the response.
 	Item Artist `json:"item"`
 }
@@ -398,6 +401,26 @@ type FieldType string
 // FilterOperator A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`
 // lists each field's operators. New operators may be added.
 type FilterOperator string
+
+// Filters Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type Filters = []string
 
 // Grant A long-lived grant held by one client of one user.
 type Grant struct {
@@ -935,14 +958,51 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
+// ArtistFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type ArtistFilter = Filters
+
 // ArtistInclude Example: ["trackCount","releaseCount","roles"]
 type ArtistInclude = []string
 
 // ArtistSort defines model for artistSort.
 type ArtistSort = string
 
-// Filter Example: ["year:gte:2000","tags.mood:calm"]
-type Filter = []string
+// Filter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type Filter = Filters
 
 // Ids defines model for ids.
 type Ids = []string
@@ -955,6 +1015,26 @@ type LimitParam = int
 
 // OffsetParam defines model for offset.
 type OffsetParam = int
+
+// ReleaseFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type ReleaseFilter = Filters
 
 // ReleaseInclude Example: ["dates","participants.composer"]
 type ReleaseInclude = []string
@@ -1000,10 +1080,11 @@ type ListArtistsParams struct {
 	// LimitParam Maximum number of items to return.
 	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Sort Sort by `name` (the default), `releaseCount`, `trackCount`, `addedAt` or `updatedAt`. Separate keys
-	// with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.
+	// Sort Sort by `name` (the default), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
+	// Separate keys with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.
 	// For `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.
-	// The server adds a stable tie-breaker to every order.
+	// `sortName` always uses the explicit sort tag. `roles` (alias `role`) uses the first matching role in
+	// alphabetical order. The server adds a stable tie-breaker to every order.
 	// Use `random` alone for a random order. See `seed` to repeat it.
 	Sort *ArtistSort `form:"sort,omitempty" json:"sort,omitempty"`
 
@@ -1015,32 +1096,26 @@ type ListArtistsParams struct {
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
 
-	// Filter A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in
-	// `filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on
-	// the same field match when any of them does, so use `between` for a range and `notIn` to leave out several
-	// values. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign
-	// as `%25`.
+	// Filter Filter artists by `field:operator:value` or `field:value`, for example
+	// `filter=roles:composer&filter=libraries.id:1`.
+	// `GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.
 	//
-	// When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
-	// everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
-	// and `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in
-	// `title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a
-	// comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
-	// a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
+	// `libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's
+	// credits in other selected libraries. `library.id` is an alias for `libraries.id`.
 	//
-	// The field is a dotted path as in `sort`, `tags.<name>` for a single tag (a lowercase tag name the server
-	// maps), or `participants.<role>.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
-	// field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
-	// dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
-	// `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`
-	// and `_` literally. A number or text field the response sends
-	// as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
-	// out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
-	// `validation` problem on field `filter`.
-	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+	// `roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on
+	// `filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the
+	// artist. `role` is an alias for `roles`.
+	//
+	// `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
+	// roles and libraries. Filters, sorting, and the response use the same counts.
+	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-	// `sortName`, `biography`, `musicBrainz` and `missing`. Use `musicBrainz.artistId` to select just the artist id.
+	// `libraries`, `sortName`, `biography`, `musicBrainz`, and `missing`.
+	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
+	// `include=roles` returns all of the artist's roles in those libraries.
+	// Use `musicBrainz.artistId` to select just the artist id.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
 }
@@ -1048,7 +1123,10 @@ type ListArtistsParams struct {
 // GetArtistParams defines parameters for GetArtist.
 type GetArtistParams struct {
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-	// `sortName`, `biography`, `musicBrainz` and `missing`. Use `musicBrainz.artistId` to select just the artist id.
+	// `libraries`, `sortName`, `biography`, `musicBrainz`, and `missing`.
+	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
+	// `include=roles` returns all of the artist's roles in those libraries.
+	// Use `musicBrainz.artistId` to select just the artist id.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
 }
@@ -1080,10 +1158,10 @@ type ListReleasesParams struct {
 	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,
-	// `artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `tags.<name>` for a single
-	// release-level tag, and `participants.<role>.name` for the first artist in a role, for example `sort=-year,name`.
-	// A key does not need to be in `include`. `artists.name` and `participants.releaseartist.name` sort the same as
-	// `displayArtist`.
+	// `artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre,
+	// `tags.<name>` for a single release-level tag, and `participants.<role>.name` for the first artist in a role.
+	// For example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`.
+	// `artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.
 	// `name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the
 	// server prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by
 	// release artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,
@@ -1099,29 +1177,15 @@ type ListReleasesParams struct {
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
 
-	// Filter A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in
-	// `filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on
-	// the same field match when any of them does, so use `between` for a range and `notIn` to leave out several
-	// values. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign
-	// as `%25`.
+	// Filter Filter releases by `field:operator:value` or `field:value`, for example
+	// `filter=year:gte:2000&filter=tags.releasetype:album`.
+	// `GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.
 	//
-	// When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
-	// everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
-	// and `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in
-	// `title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a
-	// comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
-	// a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
-	//
-	// The field is a dotted path as in `sort`, `tags.<name>` for a single tag (a lowercase tag name the server
-	// maps), or `participants.<role>.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
-	// field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
-	// dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
-	// `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`
-	// and `_` literally. A number or text field the response sends
-	// as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
-	// out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
-	// `validation` problem on field `filter`.
-	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+	// `tags.<name>` accepts only release-level tags. Filter credits on the release or its tracks by
+	// `participants.<role>.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+	Filter *ReleaseFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
 	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
@@ -1151,7 +1215,8 @@ type ListTracksParams struct {
 
 	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
 	// `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,
-	// `duration`, `audio.bitRate`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a
+	// `duration`, `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,
+	// `audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a
 	// lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
 	// `sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort
 	// the same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as
@@ -1172,28 +1237,14 @@ type ListTracksParams struct {
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
 
-	// Filter A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in
-	// `filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on
-	// the same field match when any of them does, so use `between` for a range and `notIn` to leave out several
-	// values. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign
-	// as `%25`.
+	// Filter Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`.
+	// `GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.
 	//
-	// When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
-	// everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
-	// and `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in
-	// `title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a
-	// comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
-	// a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
-	//
-	// The field is a dotted path as in `sort`, `tags.<name>` for a single tag (a lowercase tag name the server
-	// maps), or `participants.<role>.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
-	// field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
-	// dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
-	// `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`
-	// and `_` literally. A number or text field the response sends
-	// as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
-	// out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
-	// `validation` problem on field `filter`.
+	// Use `tags.<name>` for a mapped lowercase tag. Filter credits by `participants.<role>.id`, `.name`,
+	// or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+	// Tracks without a release never match a `release.id` or `release.name` filter.
 	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,

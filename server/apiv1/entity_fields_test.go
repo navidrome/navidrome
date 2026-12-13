@@ -49,10 +49,10 @@ var _ = Describe("entityFields", func() {
 			"addedAt":                 FieldTypeDateTime,
 			"dates.releaseDate":       FieldTypeDate,
 			"musicBrainz.recordingId": FieldTypeUuid,
+			"musicBrainz.artistIds":   FieldTypeUuid,
 			"compilation":             FieldTypeBoolean,
 		}))
 		Expect(f.types).ToNot(HaveKey("release"))
-		Expect(f.types).ToNot(HaveKey("musicBrainz.artistIds"))
 	})
 
 	It("fails when the spec has no Track schema", func() {
@@ -140,7 +140,7 @@ var _ = Describe("entityFields", func() {
 		Entry("an unknown operator", "title", []any{"like"}),
 		Entry("false", "title", false),
 		Entry("a member the object lacks", "audio", map[string]any{"nosuch": true}),
-		Entry("a member that is not a scalar", "musicBrainz", map[string]any{"artistIds": true}),
+		Entry("a text operator on UUID values", "musicBrainz", map[string]any{"artistIds": []any{"contains"}}),
 		Entry("an object as a whole", "audio", true),
 	)
 
@@ -180,7 +180,7 @@ var _ = Describe("entityFields", func() {
 			Entry("empty tag", "tags."),
 			Entry("empty key", "title,,year"),
 			Entry("internal name", "albumartist"),
-			Entry("filterable only", "genres.name"),
+			Entry("filterable only", "genres.id"),
 			Entry("role id", "participants.composer.id"),
 			Entry("role sub-role", "participants.performer.subRole"),
 			Entry("unknown role", "participants.nosuch.name"),

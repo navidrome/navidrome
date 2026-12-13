@@ -26,6 +26,7 @@ type Artist struct {
 
 	// Data calculated from files
 	Stats      map[Role]ArtistStats `db:",readonly" json:"stats,omitempty"`
+	Libraries  []Library            `db:",readonly" json:"-"`
 	Size       int64                `db:",readonly" json:"size,omitempty"`
 	AlbumCount int                  `db:",readonly" json:"albumCount,omitempty"`
 	SongCount  int                  `db:",readonly" json:"songCount,omitempty"`
@@ -86,11 +87,12 @@ type ArtistIndexes []ArtistIndex
 
 type ArtistCursor = iter.Seq2[Artist, error]
 
-// ArtistFields selects which per-library statistics to load for each result.
+// ArtistFields selects which library data to load for each result.
 type ArtistFields struct {
 	SongCount  bool
 	AlbumCount bool
 	Roles      bool
+	Libraries  bool
 }
 
 type ArtistRepository interface {

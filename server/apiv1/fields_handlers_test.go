@@ -72,13 +72,14 @@ var _ = Describe("GET /fields", func() {
 				Name: "participants.releaseartist.id", Type: FieldTypeString, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
-			"participants.performer.subRole": Field{
-				Name: "participants.performer.subRole", Type: FieldTypeString, Operators: []FilterOperator{},
-			},
-			"compilation":          HaveField("Type", FieldTypeBoolean),
-			"replayGain.trackGain": HaveField("Type", FieldTypeNumber),
-			"dates.releaseDate":    HaveField("Type", FieldTypeDate),
-			"artists.name":         SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue())),
+			"participants.performer.subRole": SatisfyAll(HaveField("Filterable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorContains))),
+			"musicBrainz.artistIds":          SatisfyAll(HaveField("Type", FieldTypeUuid), HaveField("Operators", ContainElement(FilterOperatorIn))),
+			"genres.name":                    HaveField("Sortable", BeTrue()),
+			"file.path":                      HaveField("Sortable", BeTrue()),
+			"compilation":                    HaveField("Type", FieldTypeBoolean),
+			"replayGain.trackGain":           HaveField("Type", FieldTypeNumber),
+			"dates.releaseDate":              HaveField("Type", FieldTypeDate),
+			"artists.name":                   SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue())),
 		}))
 		Expect(f).ToNot(HaveKey("release"))
 		Expect(f).ToNot(HaveKey("participants.maincredit.name"))
@@ -116,8 +117,11 @@ var _ = Describe("GET /fields", func() {
 				Name: "library.id", Type: FieldTypeString, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
-			"participants.composer.name": SatisfyAll(HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
-			"tags.releasetype":           SatisfyAll(HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
+			"participants.composer.name":     SatisfyAll(HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
+			"participants.performer.subRole": HaveField("Filterable", BeTrue()),
+			"musicBrainz.artistIds":          SatisfyAll(HaveField("Type", FieldTypeUuid), HaveField("Filterable", BeTrue())),
+			"genres.name":                    HaveField("Sortable", BeTrue()),
+			"tags.releasetype":               SatisfyAll(HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
 		}))
 		Expect(f).ToNot(HaveKey("title"))
 		Expect(f).ToNot(HaveKey("audio.codec"))
@@ -132,7 +136,10 @@ var _ = Describe("GET /fields", func() {
 			"releaseCount":         SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeInteger), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorGt))),
 			"trackCount":           SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue()), HaveField("Sortable", BeTrue())),
 			"musicBrainz.artistId": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeUuid)),
-			"roles":                SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeFalse())),
+			"roles": Field{Name: "roles", Type: FieldTypeString, Filterable: true, Sortable: true,
+				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn}},
+			"libraries.id": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue())),
+			"sortName":     HaveField("Sortable", BeTrue()),
 		}))
 		Expect(f).ToNot(HaveKey("tags.mood"))
 		Expect(f).ToNot(HaveKey("participants.artist.name"))
