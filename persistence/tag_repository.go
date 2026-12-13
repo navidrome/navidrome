@@ -10,6 +10,7 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type tagRepository struct {
@@ -77,6 +78,47 @@ DO UPDATE SET {table}_count = excluded.{table}_count;
 func (r *tagRepository) GetAll(ctx context.Context, name model.TagName, options ...model.QueryOptions) (model.TagList, error) {
 	sq := r.newSelect(ctx, options...).Where(Eq{"tag.tag_name": name})
 	return r.queryAll[model.TagList](ctx, sq)
+}
+
+func (r *tagRepository) ListValues(ctx context.Context, name model.TagName, opts model.TagValueOptions) (model.TagList, int64, error) {
+	visibleTracks := r.applyLibraryFilter(ctx, Select().From("media_file").Where(Eq{"media_file.missing": false}), "media_file")
+	var values SelectBuilder
+	if name == model.TagGenre {
+		tracks := visibleTracks.Columns("1").Join("media_file_tags mt ON mt.media_file_id = media_file.id AND mt.tag_id = tag.id")
+		values = Select("tag.id", "tag.tag_value").From("tag").Where(Eq{"tag.tag_name": name}).Where(Expr("EXISTS (?)", tracks))
+	} else {
+		// Exact tag filters distinguish spellings that the shared tag table folds into one id.
+		values = visibleTracks.ColumnExpr("TAGVALUEID(?, jt.value) AS id", name).Columns("jt.value AS tag_value").
+			Join("json_tree(media_file.tags, ?) jt ON jt.key = 'value'", fmt.Sprintf("$.%q", name)).
+			GroupBy("jt.value")
+	}
+	sq := Select("id", "tag_value", "count(*) over () as total").ColumnExpr("? AS tag_name", name).
+		With("tag_values AS (?)", values).From("tag_values")
+	if len(opts.IDs) > 0 {
+		sq = sq.Where(Eq{"id": opts.IDs})
+	}
+
+	var order SQL = "tag_value COLLATE NOCASE"
+	if opts.Descending {
+		order += " DESC"
+	}
+	page := r.applyOptions(ctx, sq.OrderBy(order, "id"), model.QueryOptions{Offset: opts.Offset, Max: opts.Limit})
+	type row struct {
+		model.Tag
+		Total int64
+	}
+	rows, err := r.queryAll[[]row](ctx, page)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(rows) == 0 {
+		if opts.Offset > 0 {
+			total, err := r.queryValue[int64](ctx, sq.RemoveColumns().Columns("count(*)"))
+			return nil, total, err
+		}
+		return nil, 0, nil
+	}
+	return slice.Map(rows, func(v row) model.Tag { return v.Tag }), rows[0].Total, nil
 }
 
 func (r *tagRepository) purgeUnused(ctx context.Context) error {

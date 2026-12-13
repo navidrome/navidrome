@@ -138,6 +138,72 @@ var _ = Describe("TagRepository", func() {
 		})
 	})
 
+	Describe("ListValues", func() {
+		BeforeEach(func() {
+			tx, err := testDB().BeginTx(ctx, nil)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() { _ = tx.Rollback() })
+			store := newSQLStore(tx)
+			repo = store.Tag()
+			_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (987, 'Tag Values', '/tag-values')").Exec(ctx, tx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(store.User().SetUserLibraries(ctx, regularUser.ID, []int{1})).To(Succeed())
+
+			for _, track := range []model.MediaFile{
+				{ID: "tag-visible", LibraryID: 1, Tags: model.Tags{
+					"genre": {"rock", "Country", "ambient", "Blues", "house"},
+					"mood":  {"happy", "calm"},
+				}},
+				{ID: "tag-hidden", LibraryID: 987, Tags: model.Tags{"genre": {"rock", "jazz"}, "mood": {"sad"}}},
+				{ID: "tag-missing", LibraryID: 1, Missing: true, Tags: model.Tags{"genre": {"pop"}, "mood": {"energetic"}}},
+			} {
+				track.Path = track.ID + ".mp3"
+				Expect(repo.Add(ctx, track.LibraryID, track.Tags.FlattenAll()...)).To(Succeed())
+				Expect(store.MediaFile().Put(ctx, &track)).To(Succeed())
+			}
+		})
+
+		It("lists each genre once across libraries in case-insensitive order, excluding missing and unused genres", func() {
+			tags, total, err := repo.ListValues(ctx, model.TagGenre, model.TagValueOptions{})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(total).To(Equal(int64(6)))
+			Expect(tags).To(Equal(model.TagList{
+				model.NewTag("genre", "ambient"), model.NewTag("genre", "Blues"),
+				model.NewTag("genre", "Country"), model.NewTag("genre", "house"),
+				model.NewTag("genre", "jazz"), model.NewTag("genre", "rock"),
+			}))
+		})
+
+		It("filters genre IDs by library access before counting and paging in descending order", func() {
+			opts := model.TagValueOptions{
+				IDs: []string{
+					id.NewTagID("genre", "jazz"), id.NewTagID("genre", "Country"), id.NewTagID("genre", "rock"),
+					id.NewTagID("genre", "house"), id.NewTagID("genre", "Blues"),
+				},
+				Offset: 1, Limit: 1, Descending: true,
+			}
+			tags, total, err := repo.ListValues(request.WithUser(ctx, regularUser), model.TagGenre, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(total).To(Equal(int64(4)))
+			Expect(tags).To(Equal(model.TagList{model.NewTag("genre", "house")}))
+		})
+
+		It("lists only moods on accessible, non-missing tracks even when library_tag still contains the others", func() {
+			tags, total, err := repo.ListValues(request.WithUser(ctx, regularUser), model.TagMood, model.TagValueOptions{})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(total).To(Equal(int64(2)))
+			Expect(tags).To(Equal(model.TagList{model.NewTag("mood", "calm"), model.NewTag("mood", "happy")}))
+		})
+
+		It("keeps the filtered total when the offset is past the last value", func() {
+			opts := model.TagValueOptions{IDs: []string{id.NewTagID("mood", "happy")}, Offset: 2, Limit: 1}
+			tags, total, err := repo.ListValues(ctx, model.TagMood, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(tags).To(BeEmpty())
+			Expect(total).To(Equal(int64(1)))
+		})
+	})
+
 	Describe("Read", func() {
 		It("should return existing tag", func() {
 			rockID := id.NewTagID("genre", "rock")

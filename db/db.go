@@ -16,6 +16,7 @@ import (
 	_ "github.com/navidrome/navidrome/db/migrations"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/utils/hasher"
 	"github.com/navidrome/navidrome/utils/natural"
 	"github.com/navidrome/navidrome/utils/singleton"
@@ -72,6 +73,9 @@ func Db() *sql.DB {
 						return err
 					}
 					if err := conn.RegisterFunc("SEEDHASH", hasher.SeedHash, true); err != nil {
+						return err
+					}
+					if err := conn.RegisterFunc("TAGVALUEID", id.NewHash, true); err != nil {
 						return err
 					}
 					return conn.RegisterCollation(NaturalCollation, natural.CompareFold)
