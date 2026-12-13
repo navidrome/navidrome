@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
@@ -90,5 +91,38 @@ var _ = Describe("librariesWithChangedPID", func() {
 		}})
 		_, err := librariesWithChangedPID(ctx, ds)
 		Expect(err).To(MatchError("db down"))
+	})
+})
+
+var _ = Describe("API v1 tag indexing at server startup", func() {
+	var ctx context.Context
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
+	It("indexes only custom tags the track catalog can serve and stops when API v1 is disabled", func() {
+		mappings := model.TagMappings()
+		title, isrc := mappings["title"], mappings["isrc"]
+		DeferCleanup(func() { mappings["title"], mappings["isrc"] = title, isrc })
+		mappings["title"], mappings["isrc"] = model.TagConf{Browsable: true}, model.TagConf{Browsable: true}
+		names := func() []string {
+			GinkgoHelper()
+			indexed, err := sqlb.Select("name").From("browse_tag").Column[string](ctx, db.Db())
+			Expect(err).ToNot(HaveOccurred())
+			return indexed
+		}
+
+		conf.Update(func(c *conf.Options) { c.DevAPIv1 = true })
+		router, err := prepareAPIv1(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(router).ToNot(BeNil())
+		Expect(names()).To(ConsistOf("mood", "grouping", "language", "recordlabel", "isrc"))
+
+		conf.Update(func(c *conf.Options) { c.DevAPIv1 = false })
+		router, err = prepareAPIv1(ctx)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(router).To(BeNil())
+		Expect(names()).To(BeEmpty())
 	})
 })

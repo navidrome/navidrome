@@ -4,11 +4,23 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/slice"
 )
+
+// BrowsableCustomTags excludes genre, which already has its own index.
+func (rt *Router) BrowsableCustomTags() []string {
+	var names []string
+	for _, f := range rt.fields[ListFieldsParamsEntityTrack] {
+		if f.Browsable && f.Name != "tags.genre" {
+			names = append(names, strings.TrimPrefix(f.Name, "tags."))
+		}
+	}
+	return names
+}
 
 func (rt *Router) ListTagValues(ctx context.Context, req ListTagValuesRequestObject) (ListTagValuesResponseObject, error) {
 	name := model.TagName(req.Name)

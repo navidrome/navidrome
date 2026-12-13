@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	. "github.com/onsi/ginkgo/v2"
@@ -17,7 +18,9 @@ var _ = Describe("GET /tags/{name}", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		router := New(realDS)
+		Expect(db.SyncBrowseTags(ctx, db.Db(), router.BrowsableCustomTags())).To(Succeed())
+		api = testClient{ctx: ctx, router: router}
 		grant = api.setup().Secret
 	})
 

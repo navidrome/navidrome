@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -145,6 +146,7 @@ var _ = Describe("TagRepository", func() {
 			tx, err := testDB().BeginTx(ctx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = tx.Rollback() })
+			Expect(db.SyncBrowseTags(ctx, tx, []string{"mood", "grouping"})).To(Succeed())
 			store = newSQLStore(tx)
 			repo = store.Tag()
 			_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (987, 'Tag Values', '/tag-values')").Exec(ctx, tx)
