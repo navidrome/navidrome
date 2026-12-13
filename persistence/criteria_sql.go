@@ -81,13 +81,17 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 }
 
 // whereCriteria adds the criteria, and leaves out missing items unless the criteria name the missing field.
-func whereCriteria(sq sqlb.SelectBuilder, cSQL smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
+func whereCriteria(sq sqlb.SelectBuilder, cSQL smartPlaylistCriteria, sort []criteria.SortField) (sqlb.SelectBuilder, error) {
 	cond, err := cSQL.where()
 	if err != nil {
 		return sq, err
 	}
 	if cSQL.names("missing") {
 		return sq.Where(cond), nil
+	}
+	// Match the partial index for visible tracks in title order.
+	if cSQL.entity.table == "media_file" && len(sort) > 0 && sort[0].Field == "title" {
+		return sq.Where(sqlb.Expr("media_file.missing IS 0")).Where(cond), nil
 	}
 	// The unary + stops SQLite from picking the (missing, library_id, ...) index, which can't return the sort order.
 	return sq.Where(sqlb.And{sqlb.Eq{"+" + cSQL.entity.table + ".missing": false}, cond}), nil
@@ -1099,6 +1103,15 @@ func (c smartPlaylistCriteria) applyRequiredJoins(sq sqlb.SelectBuilder, userID 
 	return c.applyJoins(sq, c.requiredJoins(), userID)
 }
 
+// applyFilterJoins skips unused annotations for counts and smart playlists. SQLite can otherwise
+// miss a covering index. Call it after the query includes its filters and sort.
+func (c smartPlaylistCriteria) applyFilterJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userID string) sqlb.SelectBuilder {
+	if filtersNeedAnnotation(sq) {
+		return c.applyJoins(sq, joins, userID)
+	}
+	return applyRelatedJoins(sq, joins, userID)
+}
+
 // applyJoins joins the entity's annotation unconditionally — annotation fields
 // COALESCE a missing row to a default, so the row has to be reachable to be absent.
 func (c smartPlaylistCriteria) applyJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userID string) sqlb.SelectBuilder {
@@ -1134,10 +1147,11 @@ func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userI
 func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
 	sq := r.applyLibraryFilter(ctx, r.newSelect(ctx))
 	table := c.entity.table
-	if fields := c.OrderByFields(); c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
+	fields := c.OrderByFields()
+	if c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
 		sq = sq.OrderByClause("SEEDHASH(?, "+table+".id)", c.Seed)
 	} else {
-		order, err := c.sortSQL()
+		order, err := c.sortSQL(fields)
 		if err != nil {
 			return sq, err
 		}
@@ -1145,7 +1159,7 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 	}
 	rowID := table + ".rowid"
 	sq = sq.OrderBy(rowID + " asc")
-	matches, err := whereCriteria(sq, c)
+	matches, err := whereCriteria(sq, c, fields)
 	if err != nil || c.Limit <= 0 {
 		return matches, err
 	}
@@ -1158,7 +1172,7 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 
 // orderBy leaves out the sort fields it cannot map, as smart playlists always have.
 func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
-	order, err := c.sortSQL()
+	order, err := c.sortSQL(c.OrderByFields())
 	if err != nil {
 		log.Warn("Ignoring smart playlist sort fields", err)
 	}
@@ -1171,8 +1185,7 @@ func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
 
 // sortSQL applies each field's direction to every column its sort expression expands into, and fails on a field
 // the entity cannot sort by, while still returning the order of the others.
-func (c smartPlaylistCriteria) sortSQL() (sqlb.SQL, error) {
-	fields := c.OrderByFields()
+func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, error) {
 	var parts []sqlb.SQL
 	var errs []error
 	for i, sf := range fields {

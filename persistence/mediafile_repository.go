@@ -250,16 +250,11 @@ func (r *mediaFileRepository) loadMediaFiles(ctx context.Context, sq SelectBuild
 func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
 	usr := loggedUser(ctx)
 	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
-	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL)
+	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL, nil)
 	if err != nil {
 		return 0, err
 	}
-	// SQLite keeps an unused annotation join in an aggregate, probing it for every row.
-	if filtersNeedAnnotation(sq) {
-		sq = cSQL.applyExpressionJoins(sq, usr.ID)
-	} else {
-		sq = applyRelatedJoins(sq, cSQL.expressionJoins(), usr.ID)
-	}
+	sq = cSQL.applyFilterJoins(sq, cSQL.expressionJoins(), usr.ID)
 	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
 }
 
@@ -598,8 +593,8 @@ func (r *mediaFileRepository) Read(ctx context.Context, id string) (*model.Media
 func (r *mediaFileRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.MediaFile, error) {
 	opts := r.parseRestOptions(ctx, options...)
 	sq := r.selectMediaFile(ctx, opts)
-	// The title index groups ties by library. Preserve the original rowid order in both directions.
-	if (opts.Sort == "title" || opts.Sort == "order_title") && !filtersByTrackID(options[0].Filters) {
+	// The outer query for deep pages can lose the title index's rowid order, especially in reverse.
+	if len(options) > 0 && (opts.Sort == "title" || opts.Sort == "order_title") && !filtersByTrackID(options[0].Filters) {
 		sq = sq.OrderBy(applySortDirection("media_file.rowid", opts.Order))
 	}
 	mfs, err := r.loadMediaFiles(ctx, r.optimizePagination(sq))

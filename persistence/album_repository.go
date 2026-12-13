@@ -273,7 +273,7 @@ func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Crite
 
 func (r *albumRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
 	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity))
-	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL)
+	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL, nil)
 	if err != nil {
 		return 0, err
 	}

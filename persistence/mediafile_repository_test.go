@@ -224,10 +224,11 @@ var _ = Describe("MediaRepository", func() {
 				DeferCleanup(func() { _ = mr.Delete(adminCtx, id) })
 			}
 
-			opts := rest.QueryOptions{Sort: sort, Order: order, Max: 2, Filters: filter}
+			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 0 })
+			opts := rest.QueryOptions{Sort: sort, Order: order, Max: 1, Filters: filter}
 			first, err := mr.ReadAll(adminCtx, opts)
 			Expect(err).ToNot(HaveOccurred())
-			opts.Offset = 2
+			opts.Offset, opts.Max = 1, 2
 			last, err := mr.ReadAll(adminCtx, opts)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(slice.Map(append(first, last...), func(m model.MediaFile) string { return m.ID })).To(Equal(want))
@@ -237,6 +238,18 @@ var _ = Describe("MediaRepository", func() {
 		Entry("order title column", "orderTitle", "asc", map[string]any{"order_title": "native-title"}, []string{"tie-c", "tie-a", "tie-b"}),
 		Entry("track ID lookup", "title", "asc", map[string]any{"id": []string{"tie-b", "tie-c", "tie-a"}}, []string{"tie-a", "tie-b", "tie-c"}),
 	)
+
+	It("pages visible tracks using the title index that includes library access", func() {
+		spy := &querySpy{DBTX: testDB()}
+		c := criteria.Criteria{Sort: "title", Limit: 2, Offset: 2}
+		_, err := newSQLStore(spy).MediaFile().GetAllByCriteria(request.WithUser(ctx, adminUser), c)
+		Expect(err).ToNot(HaveOccurred())
+
+		stmt := spy.statements[0]
+		plan, err := queryPlan(testDB(), stmt.query, stmt.args...)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(plan).To(ContainElement(ContainSubstring("media_file_visible_title")))
+	})
 
 	It("counts a genre without fetching full tracks to check missing files", func() {
 		tx, err := testDB().BeginTx(ctx, nil)
