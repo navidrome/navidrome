@@ -82,7 +82,7 @@ func NewFileCache(name, cacheSize, cacheFolder string, maxItems int, getReader R
 		cacheFolder: filepath.FromSlash(cacheFolder),
 		maxItems:    maxItems,
 		getReader:   getReader,
-		active:      make(map[string]*fileAccess),
+		mutex:       &sync.RWMutex{},
 	}
 
 	go func() {
@@ -116,9 +116,7 @@ type fileCache struct {
 	getReader   ReadFunc
 	disabled    bool
 	ready       atomic.Bool
-	mutex       sync.RWMutex
-	activeMu    sync.Mutex
-	active      map[string]*fileAccess
+	mutex       *sync.RWMutex
 }
 
 func (fc *fileCache) Available(_ context.Context) bool {
@@ -135,135 +133,84 @@ func (fc *fileCache) Disabled(_ context.Context) bool {
 	return fc.disabled
 }
 
-// fileAccess keeps lookups out of the gap between fscache forgetting a key
-// and removing its file. Streaming and source reads run outside the lock.
-type fileAccess struct {
-	mu      sync.Mutex
-	refs    int  // lock holders and waiters, protected by fileCache.activeMu
-	handles int  // open readers and writers, protected by mu
-	discard bool // protected by mu
-}
-
-func (fc *fileCache) lock(key string) *fileAccess {
-	fc.activeMu.Lock()
-	a := fc.active[key]
-	if a == nil {
-		a = &fileAccess{}
-		fc.active[key] = a
+func (fc *fileCache) invalidate(ctx context.Context, key string) error {
+	if !fc.Available(ctx) {
+		log.Debug(ctx, "Cache not initialized yet. Cannot invalidate key", "cache", fc.name, "key", key)
+		return nil
 	}
-	a.refs++
-	fc.activeMu.Unlock()
-	a.mu.Lock()
-	return a
-}
-
-func (fc *fileCache) unlock(key string, a *fileAccess) {
-	if a.handles == 0 && a.discard {
-		fc.invalidate(key)
-		a.discard = false
+	if !fc.cache.Exists(key) {
+		return nil
 	}
-	fc.activeMu.Lock()
-	a.refs--
-	if a.refs == 0 && a.handles == 0 {
-		delete(fc.active, key)
-	}
-	fc.activeMu.Unlock()
-	a.mu.Unlock()
-}
-
-func (fc *fileCache) invalidate(key string) {
-	if err := fc.cache.Remove(key); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Warn("Error removing key from cache", "cache", fc.name, "key", key, err)
-	}
-}
-
-// lookup returns a nil reader when the caller should read directly from the source.
-func (fc *fileCache) lookup(key string) (*cacheReader, io.WriteCloser, error) {
-	a := fc.lock(key)
-	defer fc.unlock(key, a)
-	if a.discard {
-		return nil, nil, nil
-	}
-	r, w, err := fc.cache.Get(key)
-	if errors.Is(err, fs.ErrNotExist) {
-		// Remove waits for every open handle. The caller may itself hold one.
-		if a.handles > 0 {
-			return nil, nil, nil
-		}
-		fc.invalidate(key)
-		r, w, err = fc.cache.Get(key)
-	}
+	err := fc.cache.Remove(key)
 	if err != nil {
-		return nil, nil, err
+		log.Warn(ctx, "Error removing key from cache", "cache", fc.name, "key", key, err)
 	}
-	a.handles++
-	if w != nil {
-		a.handles++
-	}
-	return &cacheReader{r, fc, key}, w, nil
-}
-
-type cacheReader struct {
-	fscache.ReadAtCloser
-	cache *fileCache
-	key   string
-}
-
-func (r *cacheReader) Close() error {
-	err := r.ReadAtCloser.Close()
-	a := r.cache.lock(r.key)
-	a.handles--
-	r.cache.unlock(r.key, a)
 	return err
-}
-
-func (fc *fileCache) uncached(ctx context.Context, arg Item) (*CachedStream, error) {
-	reader, err := fc.getReader(ctx, arg)
-	if err != nil {
-		return nil, err
-	}
-	return &CachedStream{Reader: reader}, nil
 }
 
 func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 	if !fc.Available(ctx) {
-		return fc.uncached(ctx, arg)
+		log.Debug(ctx, "Cache not initialized yet. Reading data directly from reader", "cache", fc.name)
+		reader, err := fc.getReader(ctx, arg)
+		if err != nil {
+			return nil, err
+		}
+		return &CachedStream{Reader: reader}, nil
 	}
+
 	key := arg.Key()
-	path := fc.fs.KeyMapper(key)
-	r, w, err := fc.lookup(path)
+	r, w, err := fc.cache.Get(key)
+	if errors.Is(err, fs.ErrNotExist) {
+		// The entry outlived its data file. Drop it and retry, or every future Get
+		// for this key fails for the rest of the process's life.
+		log.Debug(ctx, "Cache entry lost its data file. Re-fetching", "cache", fc.name, "key", key)
+		_ = fc.invalidate(ctx, key)
+		r, w, err = fc.cache.Get(key)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if r == nil {
-		return fc.uncached(ctx, arg)
-	}
-	if w == nil {
-		size := getFinalCachedSize(r.ReadAtCloser)
-		log.Trace(ctx, "Cache HIT", "cache", fc.name, "key", key, "size", size)
-		if size < 0 {
-			return &CachedStream{Reader: r, Cached: true}, nil
+
+	cached := w == nil
+
+	if !cached {
+		log.Trace(ctx, "Cache MISS", "cache", fc.name, "key", key)
+		reader, err := fc.getReader(ctx, arg)
+		if err != nil {
+			_ = r.Close()
+			_ = w.Close()
+			_ = fc.invalidate(ctx, key)
+			return nil, err
 		}
-		sr := io.NewSectionReader(r, 0, size)
-		return &CachedStream{Reader: sr, Seeker: sr, Closer: r, Cached: true}, nil
+		go func() {
+			if err := fc.copyAndClose(ctx, key, w, reader); err != nil {
+				log.Debug(ctx, "Error storing file in cache", "cache", fc.name, "key", key, err)
+				_ = fc.invalidate(ctx, key)
+			} else {
+				log.Trace(ctx, "File successfully stored in cache", "cache", fc.name, "key", key)
+			}
+		}()
 	}
 
-	reader, err := fc.getReader(ctx, arg)
-	if err != nil {
-		_ = r.Close()
-		_ = fc.finishWrite(ctx, path, w, err)
-		return nil, err
-	}
-
-	log.Trace(ctx, "Cache MISS", "cache", fc.name, "key", key)
-	go func() {
-		if err := fc.copyAndClose(ctx, path, w, reader); err != nil {
-			log.Debug(ctx, "Error storing file in cache", "cache", fc.name, "key", key, err)
+	// If it is in the cache, check if the stream is done being written. If so, return a ReadSeeker
+	if cached {
+		size := getFinalCachedSize(r)
+		if size >= 0 {
+			log.Trace(ctx, "Cache HIT", "cache", fc.name, "key", key, "size", size)
+			sr := io.NewSectionReader(r, 0, size)
+			return &CachedStream{
+				Reader: sr,
+				Seeker: sr,
+				Closer: r,
+				Cached: true,
+			}, nil
 		} else {
-			log.Trace(ctx, "File successfully stored in cache", "cache", fc.name, "key", key)
+			log.Trace(ctx, "Cache HIT", "cache", fc.name, "key", key)
 		}
-	}()
-	return &CachedStream{Reader: r}, nil
+	}
+
+	// All other cases, just return the cache reader, without Seek capabilities
+	return &CachedStream{Reader: r, Cached: cached}, nil
 }
 
 // CachedStream is a wrapper around an io.ReadCloser that allows reading from a cache.
@@ -314,24 +261,12 @@ func (fc *fileCache) copyAndClose(ctx context.Context, key string, w io.WriteClo
 			err = multierror.Append(err, fmt.Errorf("closing source stream: %w", cErr))
 		}
 	}
-	return fc.finishWrite(ctx, key, w, err)
-}
-
-func (fc *fileCache) finishWrite(ctx context.Context, key string, w io.WriteCloser, err error) error {
-	a := fc.lock(key)
-	defer fc.unlock(key, a)
-	a.handles--
-
 	if err == nil {
-		if markerErr := fc.fs.MarkComplete(key); markerErr != nil {
-			log.Warn(ctx, "Error writing cache completion marker", "cache", fc.name, "key", key, markerErr)
-		}
+		fc.markComplete(ctx, key)
 	} else if cw, ok := w.(interface{ CloseWithError(error) error }); ok {
 		// Cancel instead of close, so readers fail with the cause rather than
 		// draining a truncated entry to a clean EOF.
-		cErr := cw.CloseWithError(err)
-		fc.invalidate(key)
-		if cErr != nil {
+		if cErr := cw.CloseWithError(err); cErr != nil {
 			// Join, not Append: err is now shared with readers and must not be mutated.
 			return errors.Join(err, fmt.Errorf("closing cache writer: %w", cErr))
 		}
@@ -343,12 +278,18 @@ func (fc *fileCache) finishWrite(ctx context.Context, key string, w io.WriteClos
 	if cErr := w.Close(); cErr != nil {
 		err = multierror.Append(err, fmt.Errorf("closing cache writer: %w", cErr))
 	}
-	if err != nil {
-		// A plain Close leaves readers open, so defer removal until the last one closes.
-		fc.fs.removeMarker(key)
-		a.discard = true
-	}
 	return err
+}
+
+// markComplete records on disk that the entry for key was written in full,
+// so it is eligible for adoption after a restart (see spreadFS.Reload).
+func (fc *fileCache) markComplete(ctx context.Context, key string) {
+	if fc.fs == nil {
+		return
+	}
+	if err := fc.fs.MarkComplete(key); err != nil {
+		log.Warn(ctx, "Error writing cache completion marker", "cache", fc.name, "key", key, err)
+	}
 }
 
 func newFSCache(name, cacheSize, cacheFolder string, maxItems int) (fscache.Cache, *spreadFS, error) {

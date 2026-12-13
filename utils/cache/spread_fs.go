@@ -152,14 +152,10 @@ func (sfs *spreadFS) MarkComplete(key string) error {
 	return f.Close()
 }
 
-func (sfs *spreadFS) removeMarker(name string) {
+func (sfs *spreadFS) Remove(name string) error {
 	if err := os.Remove(sfs.markerPath(name)); err != nil && !os.IsNotExist(err) {
 		log.Warn("Error removing cache completion marker", "file", name, err)
 	}
-}
-
-func (sfs *spreadFS) Remove(name string) error {
-	sfs.removeMarker(name)
 	return os.Remove(name)
 }
 
