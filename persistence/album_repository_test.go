@@ -434,6 +434,21 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(list(criteria.Criteria{Sort: "albumartist,-album"})).To(Equal([]string{"cr2", "cr1", "cr3", "cr4"}))
 		})
 
+		It("uses the name index to pick a page before loading full albums", func() {
+			spy := &querySpy{DBTX: testDB()}
+			c := criteria.Criteria{Expression: criteria.IsNot{"album": consts.UnknownAlbum}, Sort: "album", Limit: 2, Offset: 1}
+			_, err := newSQLStore(spy).Album().GetAllByCriteria(request.WithUser(ctx, adminUser), c)
+			Expect(err).ToNot(HaveOccurred())
+
+			stmt := spy.statements[0]
+			plan, err := queryPlan(testDB(), stmt.query, stmt.args...)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(plan).To(ContainElements(
+				ContainSubstring("SCAN album USING INDEX album_order_album_name"),
+				ContainSubstring("SEARCH album USING INTEGER PRIMARY KEY (rowid=?)"),
+			))
+		})
+
 		It("pages and counts every match, ignoring the limit and offset", func() {
 			c := criteria.Criteria{Sort: "album", Offset: 1, Limit: 2}
 			Expect(list(c)).To(Equal([]string{"cr4", "cr3"}))
@@ -446,6 +461,7 @@ var _ = Describe("AlbumRepository", func() {
 				return criteria.Criteria{Sort: "random", Seed: "abc", Offset: off, Limit: 2}
 			}
 			all := append(list(random(0)), list(random(2))...)
+			Expect(all).To(Equal(list(criteria.Criteria{Sort: "random", Seed: "abc"})))
 			Expect(all).To(ConsistOf(allIDs))
 			Expect(all).ToNot(Equal(list(criteria.Criteria{Sort: "random", Seed: "xyz"})))
 
