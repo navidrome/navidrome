@@ -86,7 +86,7 @@ func SetArtistStats(ctx context.Context, libID int, stats map[model.Role]model.A
 	}
 	counters := make(map[string]map[string]int64, len(stats))
 	for role, s := range stats {
-		counters[role.String()] = map[string]int64{"m": int64(s.SongCount), "a": int64(s.AlbumCount), "s": s.Size}
+		counters[role.String()] = map[string]int64{"m": int64(s.SongCount), "a": int64(s.AlbumCount), "r": int64(s.AlbumCount), "s": s.Size}
 	}
 	js, err := json.Marshal(counters)
 	gomega.Expect(err).ToNot(gomega.HaveOccurred())

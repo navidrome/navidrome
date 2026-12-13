@@ -131,8 +131,8 @@ func (q *artistQuery) applyRoles() error {
 		if err != nil {
 			return err
 		}
-		q.entity.fields["artistsongcount"] = smartPlaylistField{expr: artistSongCount(role)}
-		q.entity.fields["artistalbumcount"] = smartPlaylistField{expr: artistAlbumCount(role)}
+		q.entity.fields["artistsongcount"] = smartPlaylistField{expr: artistCount(role, "m")}
+		q.entity.fields["artistalbumcount"] = smartPlaylistField{expr: artistCount(role, "r")}
 		order := SQL("min(1)")
 		if key == model.RoleMainCredit.String() {
 			order = artistRoleOrder(" AND key IN ('artist','albumartist')")
@@ -145,10 +145,11 @@ func (q *artistQuery) applyRoles() error {
 	if err != nil {
 		return err
 	}
-	q.base = q.base.With("selected_roles(role) AS (SELECT value FROM json_each(?))", string(roles))
+	q.base = q.base.With("selected_roles(role) AS (SELECT value FROM json_each(?))", string(roles)).
+		With(unnamedAlbums, consts.UnknownAlbum)
 	q.entity.fields["artistrole"] = smartPlaylistField{order: artistRoleOrder(" AND (key IN selected_roles" + unfiltered + ")")}
-	q.entity.fields["artistsongcount"] = smartPlaylistField{expr: "sum(" + q.roleCount("m", "mfa.media_file_id") + ")"}
-	q.entity.fields["artistalbumcount"] = smartPlaylistField{expr: namedAlbumCount(q.roleCount("a", "mf.album_id"))}
+	q.entity.fields["artistsongcount"] = smartPlaylistField{expr: q.roleCount("m", "mfa.media_file_id")}
+	q.entity.fields["artistalbumcount"] = smartPlaylistField{expr: q.roleCount("r", namedReleaseID)}
 	return nil
 }
 
@@ -163,7 +164,7 @@ func (q artistQuery) roleCount(stat, column SQL) SQL {
 	if q.unfiltered != nil {
 		count = "CASE WHEN unfiltered.id IS NOT NULL THEN coalesce(json_extract(library_artist.stats, '$.total." + stat + "'), 0) ELSE " + count + " END"
 	}
-	return count
+	return "sum(" + count + ")"
 }
 
 func (q artistQuery) withRoleScope(sq SelectBuilder) SelectBuilder {
@@ -175,8 +176,6 @@ func (q artistQuery) withRoleScope(sq SelectBuilder) SelectBuilder {
 
 func (q artistQuery) statsKey() string {
 	switch {
-	case len(q.roles) == 0:
-		return "total"
 	case len(q.without) != 0:
 		return ""
 	case len(q.roles) == 1:

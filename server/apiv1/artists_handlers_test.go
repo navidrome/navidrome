@@ -162,6 +162,31 @@ var _ = Describe("GET /artists", func() {
 			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
 		})
 
+		It("excludes every unnamed release while preserving the original album counts", func() {
+			credits := model.Participants{}
+			credits.Add(model.RoleArtist, model.Artist{ID: "ann"})
+			credits.Add(model.RoleComposer, model.Artist{ID: "ann"})
+			persistencetest.PutAlbums(ctx, realDS,
+				model.Album{ID: "untagged", Name: consts.UnknownAlbum, Participants: credits},
+				model.Album{ID: "album-only", Name: consts.UnknownAlbum, Participants: credits})
+			persistencetest.PutMediaFiles(ctx, realDS,
+				model.MediaFile{ID: "five", AlbumID: "untagged", Album: consts.UnknownAlbum, Participants: credits})
+			_, err := realDS.Artist().RefreshStats(ctx, true)
+			Expect(err).NotTo(HaveOccurred())
+
+			artist, err := realDS.Artist().Get(ctx, "ann")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(artist.AlbumCount).To(Equal(4))
+			Expect(artist.Stats[model.RoleArtist].AlbumCount).To(Equal(3))
+			Expect(get("ann?include=releaseCount")).To(HaveKeyWithValue("releaseCount", 2.0))
+			for _, roles := range []string{"artist", "in:artist,releaseartist", "in:artist,composer"} {
+				page := list("filter=library.id:1&filter=roles:" + roles + "&filter=releaseCount:1&include=trackCount,releaseCount&ids=ann")
+				Expect(ids(page)).To(Equal([]string{"ann"}), roles)
+				Expect(page.Items[0].TrackCount).To(HaveValue(Equal(4)))
+				Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
+			}
+		})
+
 		It("limits libraries, counts and roles to the intersection of matching credits and access", func() {
 			first := map[string]any{"id": "1", "name": "Music Library"}
 			second := map[string]any{"id": "2", "name": "Library 2"}

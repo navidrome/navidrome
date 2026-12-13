@@ -384,11 +384,11 @@ var _ = Describe("ArtistRepository", func() {
 				ids = append(ids, a.ID)
 			}
 			_, err := repo.executeSQL(ctx, sqlb.Insert("library_artist").Columns("library_id", "artist_id", "stats").
-				Values(1, "ca3", `{"total":{"m":3,"a":1},"artist":{"m":3,"a":1}}`).
-				Values(lib.ID, "ca3", `{"total":{"m":5,"a":2},"composer":{"m":5,"a":2}}`).
-				Values(1, "ca2", `{"total":{"m":8,"a":1}}`).
-				Values(1, "ca1", `{"total":{"m":8,"a":1}}`).
-				Values(lib.ID, "ca4", `{"total":{"m":9,"a":3}}`).
+				Values(1, "ca3", `{"total":{"m":3,"a":2,"r":1},"artist":{"m":3,"a":2,"r":1}}`).
+				Values(lib.ID, "ca3", `{"total":{"m":5,"a":2,"r":2},"composer":{"m":5,"a":2,"r":2}}`).
+				Values(1, "ca2", `{"total":{"m":8,"a":1,"r":1}}`).
+				Values(1, "ca1", `{"total":{"m":8,"a":1,"r":1}}`).
+				Values(lib.ID, "ca4", `{"total":{"m":9,"a":3,"r":3}}`).
 				Values(1, "ca5", "{}").
 				Values(1, "ca6", "{}"))
 			Expect(err).ToNot(HaveOccurred())
@@ -423,7 +423,7 @@ var _ = Describe("ArtistRepository", func() {
 
 		It("uses the requested role's counts for sorting and loading a page without changing later queries", func() {
 			_, err := repo.executeSQL(ctx, sqlb.Update("library_artist").
-				Set("stats", `{"total":{"m":8,"a":3},"maincredit":{"m":2,"a":1},"artist":{"m":2,"a":1},"composer":{"m":6,"a":2}}`).
+				Set("stats", `{"total":{"m":8,"a":3,"r":3},"maincredit":{"m":2,"a":1,"r":1},"artist":{"m":2,"a":1,"r":1},"composer":{"m":6,"a":2,"r":2}}`).
 				Where(sqlb.Eq{"artist_id": "ca2"}))
 			Expect(err).ToNot(HaveOccurred())
 			c := criteria.Criteria{
@@ -459,7 +459,7 @@ var _ = Describe("ArtistRepository", func() {
 
 		It("keeps all selected libraries only when the negative role alternative matches", func() {
 			_, err := repo.executeSQL(ctx, sqlb.Insert("library_artist").Columns("library_id", "artist_id", "stats").
-				Values(second.ID, "ca2", `{"total":{"m":1,"a":1},"producer":{"m":1,"a":1}}`))
+				Values(second.ID, "ca2", `{"total":{"m":1,"a":1,"r":1},"producer":{"m":1,"a":1,"r":1}}`))
 			Expect(err).ToNot(HaveOccurred())
 			c := criteria.Criteria{Expression: criteria.All{
 				criteria.Is{"id": []string{"ca3", "ca2"}},
@@ -504,7 +504,7 @@ var _ = Describe("ArtistRepository", func() {
 				Values("1002", "ca2", "artist", ""))
 			Expect(err).ToNot(HaveOccurred())
 			_, err = repo.executeSQL(ctx, sqlb.Update("library_artist").
-				Set("stats", `{"total":{"m":3,"a":2},"composer":{"m":1,"a":1},"performer":{"m":2,"a":1},"artist":{"m":1,"a":1}}`).
+				Set("stats", `{"total":{"m":3,"a":2,"r":2},"composer":{"m":1,"a":1,"r":1},"performer":{"m":2,"a":1,"r":1},"artist":{"m":1,"a":1,"r":1}}`).
 				Where(sqlb.Eq{"artist_id": "ca2"}))
 			Expect(err).ToNot(HaveOccurred())
 			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": ids},

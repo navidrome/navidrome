@@ -194,7 +194,7 @@ func applyArtistLibraryFilter(user model.User, query SelectBuilder) SelectBuilde
 }
 
 func (r *artistRepository) selectArtist(ctx context.Context, options ...model.QueryOptions) SelectBuilder {
-	// Stats Format: {"1": {"albumartist": {"m": 10, "a": 5, "s": 1024}, "artist": {...}}, "2": {...}}
+	// Stats Format: {"1": {"albumartist": {"m": 10, "a": 5, "r": 4, "s": 1024}, "artist": {...}}, "2": {...}}
 	query := r.newSelect(ctx, options...).Columns("artist.*",
 		"JSON_GROUP_OBJECT(library_artist.library_id, JSONB(library_artist.stats)) as library_stats_json")
 
@@ -263,46 +263,8 @@ func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOpt
 	return res, err
 }
 
-func artistSongCount(role SQL) SQL {
-	return "coalesce(sum(json_extract(library_artist.stats, '$." + role + ".m')), 0)"
-}
-
-// artistAlbumCount excludes the placeholder albums the scanner counts for tracks without an album tag.
-func artistAlbumCount(role SQL) SQL {
-	return namedAlbumCount("coalesce(json_extract(library_artist.stats, '$." + role + ".a'), 0)")
-}
-
-func namedAlbumCount(count SQL) SQL {
-	return "sum(max(0, " + count + " - coalesce(unnamed.n, 0)))"
-}
-
-const unnamedAlbumsJoin SQL = "unnamed ON unnamed.artist_id = library_artist.artist_id AND unnamed.library_id = library_artist.library_id"
-
-func (q artistQuery) withUnnamedAlbums(sq SelectBuilder) SelectBuilder {
-	unnamed := Select("aa.artist_id", "a.library_id", "count(DISTINCT a.id) AS n").
-		From("album a").
-		Where(Eq{"a.name": consts.UnknownAlbum}).
-		GroupBy("aa.artist_id", "a.library_id")
-	if q.statsKey() == "" {
-		// Album-only credits must not subtract a release from a count based on track credits.
-		unnamed = unnamed.Join("media_file mf ON mf.album_id = a.id").
-			Join("media_file_artists aa ON aa.media_file_id = mf.id")
-	} else {
-		unnamed = unnamed.Join("album_artists aa ON aa.album_id = a.id")
-	}
-	if len(q.roles) > 0 {
-		roles := Or{Eq{"aa.role": q.roles}}
-		if q.unfiltered != nil {
-			roles = append(roles, Expr("aa.artist_id IN unfiltered"))
-		}
-		unnamed = unnamed.Where(roles)
-	}
-	if match, ok := q.Expression.(criteria.Is); ok && q.Limit == 0 {
-		if id, ok := match["id"].(string); ok {
-			unnamed = unnamed.Where(Eq{"aa.artist_id": id})
-		}
-	}
-	return sq.With("unnamed AS MATERIALIZED (?)", unnamed).LeftJoin(unnamedAlbumsJoin)
+func artistCount(role, stat SQL) SQL {
+	return "coalesce(sum(json_extract(library_artist.stats, '$." + role + "." + stat + "')), 0)"
 }
 
 func (q artistQuery) filter(sq SelectBuilder) (SelectBuilder, error) {
@@ -331,19 +293,12 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 	if err != nil {
 		return nil, err
 	}
-	byAlbumCount := q.names("artistalbumcount") || slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == "artistalbumcount" })
 	if c.Limit > 0 {
-		if byAlbumCount {
-			sq = sq.LeftJoin(unnamedAlbumsJoin)
-		}
 		// Load full rows only for the page, preserving its order and library scope.
 		page := sq.Columns("artist.rowid").Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 		sq = base.Where(Expr("artist.rowid IN (?)", page))
 	}
 	sq = q.withRoleScope(sq)
-	if byAlbumCount || include.AlbumCount {
-		sq = q.withUnnamedAlbums(sq)
-	}
 	if include.AlbumCount {
 		sq = sq.Columns(q.entity.fields["artistalbumcount"].expr + " AS album_count")
 	}
@@ -371,9 +326,6 @@ func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Crite
 		return 0, err
 	}
 	sq = q.withRoleScope(sq)
-	if q.names("artistalbumcount") {
-		sq = q.withUnnamedAlbums(sq)
-	}
 	return r.queryValue[int64](ctx, Expr("SELECT count(*) FROM (?)", sq.Columns("artist.id")))
 }
 
@@ -550,6 +502,12 @@ on conflict (user_id, item_id, item_type) do update
 	return r.executeSQL(ctx, query)
 }
 
+// Subsonic counts all albums (a), while API v1 only counts named releases (r).
+const (
+	unnamedAlbums  SQL = "unnamed(id) AS (SELECT id FROM album WHERE name = ?)"
+	namedReleaseID SQL = "CASE WHEN mf.album_id NOT IN unnamed THEN mf.album_id END"
+)
+
 // RefreshStats recalculates the per-library stats in library_artist, in batches, for the artists updated
 // after the oldest library scan time, or for every artist when allArtists is true.
 func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (int64, error) {
@@ -577,59 +535,38 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		return 0, nil
 	}
 
-	// Each "?" in the IN clauses takes the batch's artist IDs.
-	// This now calculates per-library statistics and stores them in library_artist.stats
 	const batchUpdateStatsSQL SQL = `
-    WITH artist_role_counters AS (
-        SELECT mfa.artist_id,
-               mf.library_id,
-               mfa.role,
-               count(DISTINCT mf.album_id) AS album_count,
-               count(DISTINCT mf.id) AS count,
-               sum(mf.size) AS size
+    WITH ` + unnamedAlbums + `,
+    credits AS MATERIALIZED (
+        SELECT mfa.artist_id, mf.library_id, mfa.role, mf.id AS track_id, mf.size, mf.album_id,
+               ` + namedReleaseID + ` AS release_id
         FROM media_file_artists mfa
-        JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
-        GROUP BY mfa.artist_id, mf.library_id, mfa.role
-    ),
-    artist_total_counters AS (
-        SELECT mfa.artist_id,
-               mf.library_id,
-               'total' AS role,
-               count(DISTINCT mf.album_id) AS album_count,
-               count(DISTINCT mf.id) AS count,
-               sum(mf.size) AS size
-        FROM media_file_artists mfa
-        JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
-        GROUP BY mfa.artist_id, mf.library_id
-    ),
-    artist_participant_counter AS (
-        SELECT mfa.artist_id,
-               mf.library_id,
-               'maincredit' AS role,
-               count(DISTINCT mf.album_id) AS album_count,
-               count(DISTINCT mf.id) AS count,
-               sum(mf.size) AS size
-        FROM media_file_artists mfa
-        JOIN media_file mf ON mfa.media_file_id = mf.id
-        WHERE mfa.artist_id IN (?) -- Will replace with actual placeholders
-        AND mfa.role IN ('albumartist', 'artist')
-        GROUP BY mfa.artist_id, mf.library_id
+        JOIN media_file mf ON mf.id = mfa.media_file_id
+        WHERE mfa.artist_id IN (?)
     ),
     combined_counters AS (
-        SELECT artist_id, library_id, role, album_count, count, size FROM artist_role_counters
+        SELECT artist_id, library_id, role, count(DISTINCT album_id) AS album_count,
+               count(DISTINCT release_id) AS release_count, count(DISTINCT track_id) AS track_count, sum(size) AS size
+        FROM credits
+        GROUP BY artist_id, library_id, role
         UNION ALL
-        SELECT artist_id, library_id, role, album_count, count, size FROM artist_total_counters
+        SELECT artist_id, library_id, 'total', count(DISTINCT album_id),
+               count(DISTINCT release_id), count(DISTINCT track_id), sum(size)
+        FROM credits
+        GROUP BY artist_id, library_id
         UNION ALL
-        SELECT artist_id, library_id, role, album_count, count, size FROM artist_participant_counter
+        SELECT artist_id, library_id, 'maincredit', count(DISTINCT album_id),
+               count(DISTINCT release_id), count(DISTINCT track_id), sum(size)
+        FROM credits
+        WHERE role IN ('albumartist', 'artist')
+        GROUP BY artist_id, library_id
     ),
     library_artist_counters AS (
         SELECT artist_id,
                library_id,
                json_group_object(
                        role,
-                       json_object('a', album_count, 'm', count, 's', size)
+                       json_object('a', album_count, 'r', release_count, 'm', track_count, 's', size)
                ) AS counters
         FROM combined_counters
         GROUP BY artist_id, library_id
@@ -649,7 +586,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		log.Trace(ctx, "RefreshStats: Processing batch", "batchNum", batchCounter, "batchSize", len(artistIDBatch))
 
 		ids := List(artistIDBatch)
-		rowsAffected, err := r.executeSQL(ctx, Expr(batchUpdateStatsSQL, ids, ids, ids, ids))
+		rowsAffected, err := r.executeSQL(ctx, Expr(batchUpdateStatsSQL, consts.UnknownAlbum, ids, ids))
 		if err != nil {
 			return totalRowsAffected, fmt.Errorf("executing batch update for artist stats (batch %d): %w", batchCounter, err)
 		}
