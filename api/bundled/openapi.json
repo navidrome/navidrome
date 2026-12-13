@@ -104,382 +104,6 @@
         }
       }
     },
-    "/releases": {
-      "get": {
-        "operationId": "listReleases",
-        "x-module": "core",
-        "x-scope": "read",
-        "x-stability-level": "alpha",
-        "tags": [
-          "releases"
-        ],
-        "summary": "List releases",
-        "description": "Releases in the libraries the caller can access, with the extras named in `include`. Releases whose files are all missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them. Tracks with no album tag belong to no release, so no release stands for them.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/offset"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/releaseSort"
-          },
-          {
-            "$ref": "#/components/parameters/seed"
-          },
-          {
-            "$ref": "#/components/parameters/ids"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/releaseInclude"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of releases.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReleaseList"
-                },
-                "example": {
-                  "items": [
-                    {
-                      "id": "2X5BgBNyjPAbR6ufzrv2IR",
-                      "name": "Kind of Blue",
-                      "displayArtist": "Miles Davis",
-                      "artists": [
-                        {
-                          "id": "4vLb4XLgaVgMsdpXHzdVIA",
-                          "name": "Miles Davis"
-                        }
-                      ],
-                      "year": 1959,
-                      "genres": [
-                        {
-                          "id": "6Hcz7yRfwP0sYGnLtgCF4K",
-                          "name": "Jazz"
-                        }
-                      ],
-                      "trackCount": 5,
-                      "duration": 2766.2,
-                      "compilation": false,
-                      "explicitStatus": null,
-                      "addedAt": "2026-12-07T03:29:33.806Z",
-                      "updatedAt": "2026-11-30T18:02:11.000Z"
-                    }
-                  ],
-                  "total": 1,
-                  "offset": 0,
-                  "limit": 100
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
-    "/auth/grants": {
-      "get": {
-        "operationId": "listGrants",
-        "x-module": "grants",
-        "x-scope": "grants",
-        "x-stability-level": "alpha",
-        "tags": [
-          "auth"
-        ],
-        "summary": "List my grants",
-        "description": "The caller's grants, most recently used first. Grants idle long enough to have expired are not listed.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/offset"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of grants.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GrantList"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
-    "/fields": {
-      "get": {
-        "operationId": "listFields",
-        "x-module": "core",
-        "x-scope": "read",
-        "x-stability-level": "alpha",
-        "x-unpaged": true,
-        "tags": [
-          "fields"
-        ],
-        "summary": "List the fields of an entity",
-        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "entity",
-            "in": "query",
-            "required": true,
-            "description": "The entity whose fields to list.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "track",
-                "release",
-                "artist"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "All of the entity's fields.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FieldList"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
-    "/artists": {
-      "get": {
-        "operationId": "listArtists",
-        "x-module": "core",
-        "x-scope": "read",
-        "x-stability-level": "alpha",
-        "tags": [
-          "artists"
-        ],
-        "summary": "List artists",
-        "description": "Artists credited in any role in the libraries the caller can access. Credits without an artist\ndo not create a placeholder artist. The list excludes missing artists unless a filter names\n`missing`. Use `filter=missing:true` to list only missing artists.\n",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/offset"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/artistSort"
-          },
-          {
-            "$ref": "#/components/parameters/seed"
-          },
-          {
-            "$ref": "#/components/parameters/ids"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/artistInclude"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of artists.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ArtistList"
-                },
-                "example": {
-                  "items": [
-                    {
-                      "id": "4vLb4XLgaVgMsdpXHzdVIA",
-                      "name": "Miles Davis",
-                      "addedAt": "2026-12-07T03:29:33.806Z",
-                      "updatedAt": "2026-12-07T03:29:33.806Z"
-                    }
-                  ],
-                  "total": 1,
-                  "offset": 0,
-                  "limit": 100
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
-    "/tracks": {
-      "get": {
-        "operationId": "listTracks",
-        "x-module": "core",
-        "x-scope": "read",
-        "x-stability-level": "alpha",
-        "tags": [
-          "tracks"
-        ],
-        "summary": "List tracks",
-        "description": "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/offset"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          },
-          {
-            "$ref": "#/components/parameters/sort"
-          },
-          {
-            "$ref": "#/components/parameters/seed"
-          },
-          {
-            "$ref": "#/components/parameters/ids"
-          },
-          {
-            "$ref": "#/components/parameters/filter"
-          },
-          {
-            "$ref": "#/components/parameters/include"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "A page of tracks.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrackList"
-                },
-                "example": {
-                  "items": [
-                    {
-                      "id": "8CVKH765t6qS0oxXsJvd2Y",
-                      "title": "So What",
-                      "release": {
-                        "id": "2X5BgBNyjPAbR6ufzrv2IR",
-                        "name": "Kind of Blue"
-                      },
-                      "displayArtist": "Miles Davis",
-                      "artists": [
-                        {
-                          "id": "4vLb4XLgaVgMsdpXHzdVIA",
-                          "name": "Miles Davis"
-                        }
-                      ],
-                      "trackNumber": 1,
-                      "discNumber": 1,
-                      "year": 1959,
-                      "duration": 562.4,
-                      "addedAt": "2026-12-07T03:29:33.806Z",
-                      "updatedAt": "2026-11-30T18:02:11.000Z"
-                    }
-                  ],
-                  "total": 1,
-                  "offset": 0,
-                  "limit": 100
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
     "/openapi.json": {
       "get": {
         "operationId": "getOpenAPISpecJSON",
@@ -548,6 +172,56 @@
         }
       }
     },
+    "/auth/grants": {
+      "get": {
+        "operationId": "listGrants",
+        "x-module": "grants",
+        "x-scope": "grants",
+        "x-stability-level": "alpha",
+        "tags": [
+          "auth"
+        ],
+        "summary": "List my grants",
+        "description": "The caller's grants, most recently used first. Grants idle long enough to have expired are not listed.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of grants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/auth/grants/{id}": {
       "delete": {
         "operationId": "revokeGrant",
@@ -579,266 +253,6 @@
         "responses": {
           "204": {
             "description": "Revoked."
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
-    "/artists/{id}": {
-      "get": {
-        "operationId": "getArtist",
-        "x-module": "core",
-        "x-scope": "read",
-        "x-stability-level": "alpha",
-        "tags": [
-          "artists"
-        ],
-        "summary": "Get an artist",
-        "description": "An artist in any of the caller's libraries. Returns 404 if the artist is unknown or inaccessible.\nMissing artists remain available by id. Use `include=missing` to see their status.\nThe example requests `include=trackCount,releaseCount,roles`.\n",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "Artist id.",
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            }
-          },
-          {
-            "$ref": "#/components/parameters/artistInclude"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The artist.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ArtistResponse"
-                },
-                "example": {
-                  "item": {
-                    "id": "4vLb4XLgaVgMsdpXHzdVIA",
-                    "name": "Miles Davis",
-                    "releaseCount": 1,
-                    "trackCount": 5,
-                    "addedAt": "2026-12-07T03:29:33.806Z",
-                    "updatedAt": "2026-12-07T03:29:33.806Z",
-                    "roles": [
-                      "artist",
-                      "releaseartist"
-                    ]
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
-    "/tracks/{id}": {
-      "get": {
-        "operationId": "getTrack",
-        "x-module": "core",
-        "x-scope": "read",
-        "x-stability-level": "alpha",
-        "tags": [
-          "tracks"
-        ],
-        "summary": "Get a track",
-        "description": "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.\nThe example requests `include=dates,audio`.\n",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "Track id.",
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            }
-          },
-          {
-            "$ref": "#/components/parameters/include"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The track.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrackResponse"
-                },
-                "example": {
-                  "item": {
-                    "id": "8CVKH765t6qS0oxXsJvd2Y",
-                    "title": "So What",
-                    "release": {
-                      "id": "2X5BgBNyjPAbR6ufzrv2IR",
-                      "name": "Kind of Blue"
-                    },
-                    "displayArtist": "Miles Davis",
-                    "artists": [
-                      {
-                        "id": "4vLb4XLgaVgMsdpXHzdVIA",
-                        "name": "Miles Davis"
-                      }
-                    ],
-                    "trackNumber": 1,
-                    "discNumber": 1,
-                    "year": 1959,
-                    "duration": 562.4,
-                    "addedAt": "2026-12-07T03:29:33.806Z",
-                    "updatedAt": "2026-11-30T18:02:11.000Z",
-                    "dates": {
-                      "recordingDate": "1959-03-02",
-                      "originalDate": "1959-08-17",
-                      "releaseDate": null
-                    },
-                    "audio": {
-                      "codec": "flac",
-                      "bitRate": 921,
-                      "sampleRate": 44100,
-                      "bitDepth": 16,
-                      "channels": 2
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
-    "/releases/{id}": {
-      "get": {
-        "operationId": "getRelease",
-        "x-module": "core",
-        "x-scope": "read",
-        "x-stability-level": "alpha",
-        "tags": [
-          "releases"
-        ],
-        "summary": "Get a release",
-        "description": "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "Release id.",
-            "schema": {
-              "type": "string",
-              "maxLength": 64
-            }
-          },
-          {
-            "$ref": "#/components/parameters/releaseInclude"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The release.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReleaseResponse"
-                },
-                "example": {
-                  "item": {
-                    "id": "2X5BgBNyjPAbR6ufzrv2IR",
-                    "name": "Kind of Blue",
-                    "displayArtist": "Miles Davis",
-                    "artists": [
-                      {
-                        "id": "4vLb4XLgaVgMsdpXHzdVIA",
-                        "name": "Miles Davis"
-                      }
-                    ],
-                    "year": 1959,
-                    "genres": [
-                      {
-                        "id": "6Hcz7yRfwP0sYGnLtgCF4K",
-                        "name": "Jazz"
-                      }
-                    ],
-                    "trackCount": 5,
-                    "duration": 2766.2,
-                    "compilation": false,
-                    "explicitStatus": null,
-                    "addedAt": "2026-12-07T03:29:33.806Z",
-                    "updatedAt": "2026-11-30T18:02:11.000Z",
-                    "dates": {
-                      "recordingDate": "1959-03-02",
-                      "originalDate": "1959-08-17",
-                      "releaseDate": null
-                    }
-                  }
-                }
-              }
-            }
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -1056,6 +470,592 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/tracks": {
+      "get": {
+        "operationId": "listTracks",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "tracks"
+        ],
+        "summary": "List tracks",
+        "description": "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/sort"
+          },
+          {
+            "$ref": "#/components/parameters/seed"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "$ref": "#/components/parameters/filter"
+          },
+          {
+            "$ref": "#/components/parameters/include"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tracks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "8CVKH765t6qS0oxXsJvd2Y",
+                      "title": "So What",
+                      "release": {
+                        "id": "2X5BgBNyjPAbR6ufzrv2IR",
+                        "name": "Kind of Blue"
+                      },
+                      "displayArtist": "Miles Davis",
+                      "artists": [
+                        {
+                          "id": "4vLb4XLgaVgMsdpXHzdVIA",
+                          "name": "Miles Davis"
+                        }
+                      ],
+                      "trackNumber": 1,
+                      "discNumber": 1,
+                      "year": 1959,
+                      "duration": 562.4,
+                      "addedAt": "2026-12-07T03:29:33.806Z",
+                      "updatedAt": "2026-11-30T18:02:11.000Z"
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/tracks/{id}": {
+      "get": {
+        "operationId": "getTrack",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "tracks"
+        ],
+        "summary": "Get a track",
+        "description": "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.\nThe example requests `include=dates,audio`.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Track id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "$ref": "#/components/parameters/include"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The track.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackResponse"
+                },
+                "example": {
+                  "item": {
+                    "id": "8CVKH765t6qS0oxXsJvd2Y",
+                    "title": "So What",
+                    "release": {
+                      "id": "2X5BgBNyjPAbR6ufzrv2IR",
+                      "name": "Kind of Blue"
+                    },
+                    "displayArtist": "Miles Davis",
+                    "artists": [
+                      {
+                        "id": "4vLb4XLgaVgMsdpXHzdVIA",
+                        "name": "Miles Davis"
+                      }
+                    ],
+                    "trackNumber": 1,
+                    "discNumber": 1,
+                    "year": 1959,
+                    "duration": 562.4,
+                    "addedAt": "2026-12-07T03:29:33.806Z",
+                    "updatedAt": "2026-11-30T18:02:11.000Z",
+                    "dates": {
+                      "recordingDate": "1959-03-02",
+                      "originalDate": "1959-08-17",
+                      "releaseDate": null
+                    },
+                    "audio": {
+                      "codec": "flac",
+                      "bitRate": 921,
+                      "sampleRate": 44100,
+                      "bitDepth": 16,
+                      "channels": 2
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/releases": {
+      "get": {
+        "operationId": "listReleases",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "releases"
+        ],
+        "summary": "List releases",
+        "description": "Releases in the libraries the caller can access, with the extras named in `include`. Releases whose files are all missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them. Tracks with no album tag belong to no release, so no release stands for them.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/releaseSort"
+          },
+          {
+            "$ref": "#/components/parameters/seed"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "$ref": "#/components/parameters/filter"
+          },
+          {
+            "$ref": "#/components/parameters/releaseInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of releases.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "2X5BgBNyjPAbR6ufzrv2IR",
+                      "name": "Kind of Blue",
+                      "displayArtist": "Miles Davis",
+                      "artists": [
+                        {
+                          "id": "4vLb4XLgaVgMsdpXHzdVIA",
+                          "name": "Miles Davis"
+                        }
+                      ],
+                      "year": 1959,
+                      "genres": [
+                        {
+                          "id": "6Hcz7yRfwP0sYGnLtgCF4K",
+                          "name": "Jazz"
+                        }
+                      ],
+                      "trackCount": 5,
+                      "duration": 2766.2,
+                      "compilation": false,
+                      "explicitStatus": null,
+                      "addedAt": "2026-12-07T03:29:33.806Z",
+                      "updatedAt": "2026-11-30T18:02:11.000Z"
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/releases/{id}": {
+      "get": {
+        "operationId": "getRelease",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "releases"
+        ],
+        "summary": "Get a release",
+        "description": "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Release id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "$ref": "#/components/parameters/releaseInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseResponse"
+                },
+                "example": {
+                  "item": {
+                    "id": "2X5BgBNyjPAbR6ufzrv2IR",
+                    "name": "Kind of Blue",
+                    "displayArtist": "Miles Davis",
+                    "artists": [
+                      {
+                        "id": "4vLb4XLgaVgMsdpXHzdVIA",
+                        "name": "Miles Davis"
+                      }
+                    ],
+                    "year": 1959,
+                    "genres": [
+                      {
+                        "id": "6Hcz7yRfwP0sYGnLtgCF4K",
+                        "name": "Jazz"
+                      }
+                    ],
+                    "trackCount": 5,
+                    "duration": 2766.2,
+                    "compilation": false,
+                    "explicitStatus": null,
+                    "addedAt": "2026-12-07T03:29:33.806Z",
+                    "updatedAt": "2026-11-30T18:02:11.000Z",
+                    "dates": {
+                      "recordingDate": "1959-03-02",
+                      "originalDate": "1959-08-17",
+                      "releaseDate": null
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/artists": {
+      "get": {
+        "operationId": "listArtists",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "artists"
+        ],
+        "summary": "List artists",
+        "description": "Artists credited in any role in the libraries the caller can access. Credits without an artist\ndo not create a placeholder artist. The list excludes missing artists unless a filter names\n`missing`. Use `filter=missing:true` to list only missing artists.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/artistSort"
+          },
+          {
+            "$ref": "#/components/parameters/seed"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "$ref": "#/components/parameters/filter"
+          },
+          {
+            "$ref": "#/components/parameters/artistInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of artists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "4vLb4XLgaVgMsdpXHzdVIA",
+                      "name": "Miles Davis",
+                      "addedAt": "2026-12-07T03:29:33.806Z",
+                      "updatedAt": "2026-12-07T03:29:33.806Z"
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/artists/{id}": {
+      "get": {
+        "operationId": "getArtist",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "artists"
+        ],
+        "summary": "Get an artist",
+        "description": "An artist in any of the caller's libraries. Returns 404 if the artist is unknown or inaccessible.\nMissing artists remain available by id. Use `include=missing` to see their status.\nThe example requests `include=trackCount,releaseCount,roles`.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Artist id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "$ref": "#/components/parameters/artistInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The artist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistResponse"
+                },
+                "example": {
+                  "item": {
+                    "id": "4vLb4XLgaVgMsdpXHzdVIA",
+                    "name": "Miles Davis",
+                    "releaseCount": 1,
+                    "trackCount": 5,
+                    "addedAt": "2026-12-07T03:29:33.806Z",
+                    "updatedAt": "2026-12-07T03:29:33.806Z",
+                    "roles": [
+                      "artist",
+                      "releaseartist"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/fields": {
+      "get": {
+        "operationId": "listFields",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "x-unpaged": true,
+        "tags": [
+          "fields"
+        ],
+        "summary": "List the fields of an entity",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity",
+            "in": "query",
+            "required": true,
+            "description": "The entity whose fields to list.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "track",
+                "release",
+                "artist"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All of the entity's fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
