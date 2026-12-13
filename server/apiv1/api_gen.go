@@ -213,6 +213,24 @@ func (e ListFieldsParamsEntity) Valid() bool {
 	}
 }
 
+// Defines values for ListTagValuesParamsSort.
+const (
+	ListTagValuesParamsSortMinusName ListTagValuesParamsSort = "-name"
+	ListTagValuesParamsSortName      ListTagValuesParamsSort = "name"
+)
+
+// Valid indicates whether the value is a known member of the ListTagValuesParamsSort enum.
+func (e ListTagValuesParamsSort) Valid() bool {
+	switch e {
+	case ListTagValuesParamsSortMinusName:
+		return true
+	case ListTagValuesParamsSortName:
+		return true
+	default:
+		return false
+	}
+}
+
 // Artist An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
 // roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
 // to request optional fields. Sorting or filtering by a count does not add it to the response.
@@ -319,6 +337,9 @@ type Capabilities struct {
 	// Core The mandatory core module.
 	Core *CoreCapability `json:"core,omitempty"`
 
+	// CustomTags Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
+	CustomTags *CustomTagsCapability `json:"custom-tags,omitempty"`
+
 	// Grants The grants module (listing and revoking the user's own grants). Logout stays in core and needs no scope.
 	Grants *GrantsCapability `json:"grants,omitempty"`
 
@@ -353,6 +374,12 @@ type CredentialsRequest struct {
 	Username string `json:"username"`
 }
 
+// CustomTagsCapability Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
+type CustomTagsCapability struct {
+	// Version Module version. Bumped only on semantic change.
+	Version int `json:"version"`
+}
+
 // EntityRef A reference to another resource by id, with its display name.
 type EntityRef struct {
 	// Id Id of the referenced resource.
@@ -366,6 +393,9 @@ type EntityRef struct {
 type Field struct {
 	// Base Whether every item carries the field. Other fields are sent only when named in `include`.
 	Base bool `json:"base"`
+
+	// Browsable For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields.
+	Browsable bool `json:"browsable"`
 
 	// Filterable Whether `filter` accepts the field.
 	Filterable bool `json:"filterable"`
@@ -735,6 +765,21 @@ type ServerInfo struct {
 
 	// SpecVersion Version of the OpenAPI document this server implements.
 	SpecVersion string `json:"specVersion"`
+}
+
+// TagValueList A page of distinct values for one tag.
+type TagValueList struct {
+	// Items Each value appears once, even when several tracks or libraries share it.
+	Items []EntityRef `json:"items"`
+
+	// Limit Maximum number of values in this page.
+	Limit int `json:"limit"`
+
+	// Offset Zero-based index of the first returned value.
+	Offset int `json:"offset"`
+
+	// Total Number of distinct matching values before pagination.
+	Total int `json:"total"`
 }
 
 // Track A track: one audio file in a library. The required properties are always sent. The optional ones are
@@ -1205,6 +1250,25 @@ type GetReleaseParams struct {
 	Include *ReleaseInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
+// ListTagValuesParams defines parameters for ListTagValues.
+type ListTagValuesParams struct {
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+	// absent from the result. It composes with `sort` and paging like any filter.
+	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// Sort Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+	Sort *ListTagValuesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// ListTagValuesParamsSort defines parameters for ListTagValues.
+type ListTagValuesParamsSort string
+
 // ListTracksParams defines parameters for ListTracks.
 type ListTracksParams struct {
 	// OffsetParam Zero-based index of the first item to return.
@@ -1317,6 +1381,9 @@ type ServerInterface interface {
 	// GetServerInfo Describe the server
 	// (GET /server)
 	GetServerInfo(w http.ResponseWriter, r *http.Request)
+	// ListTagValues List the values of a tag
+	// (GET /tags/{name})
+	ListTagValues(w http.ResponseWriter, r *http.Request, name string, params ListTagValuesParams)
 	// ListTracks List tracks
 	// (GET /tracks)
 	ListTracks(w http.ResponseWriter, r *http.Request, params ListTracksParams)
@@ -1403,6 +1470,12 @@ func (_ Unimplemented) GetRelease(w http.ResponseWriter, r *http.Request, id str
 // GetServerInfo Describe the server
 // (GET /server)
 func (_ Unimplemented) GetServerInfo(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTagValues List the values of a tag
+// (GET /tags/{name})
+func (_ Unimplemented) ListTagValues(w http.ResponseWriter, r *http.Request, name string, params ListTagValuesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1922,6 +1995,87 @@ func (siw *ServerInterfaceWrapper) GetServerInfo(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListTagValues operation middleware
+func (siw *ServerInterfaceWrapper) ListTagValues(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTagValuesParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTagValues(w, r, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTracks operation middleware
 func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Request) {
 
@@ -2227,6 +2381,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/server", wrapper.GetServerInfo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/tags/{name}", wrapper.ListTagValues)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tracks", wrapper.ListTracks)
@@ -3651,6 +3808,111 @@ func (response GetServerInfo500ApplicationProblemPlusJSONResponse) VisitGetServe
 	return err
 }
 
+type ListTagValuesRequestObject struct {
+	Name   string `json:"name"`
+	Params ListTagValuesParams
+}
+
+type ListTagValuesResponseObject interface {
+	VisitListTagValuesResponse(w http.ResponseWriter) error
+}
+
+type ListTagValues200JSONResponse TagValueList
+
+func (response ListTagValues200JSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTagValues400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListTagValues400ApplicationProblemPlusJSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTagValues401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListTagValues401ApplicationProblemPlusJSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTagValues403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListTagValues403ApplicationProblemPlusJSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTagValues500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListTagValues500ApplicationProblemPlusJSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTracksRequestObject struct {
 	Params ListTracksParams
 }
@@ -3917,6 +4179,9 @@ type StrictServerInterface interface {
 	// GetServerInfo Describe the server
 	// (GET /server)
 	GetServerInfo(ctx context.Context, request GetServerInfoRequestObject) (GetServerInfoResponseObject, error)
+	// ListTagValues List the values of a tag
+	// (GET /tags/{name})
+	ListTagValues(ctx context.Context, request ListTagValuesRequestObject) (ListTagValuesResponseObject, error)
 	// ListTracks List tracks
 	// (GET /tracks)
 	ListTracks(ctx context.Context, request ListTracksRequestObject) (ListTracksResponseObject, error)
@@ -4309,6 +4574,33 @@ func (sh *strictHandler) GetServerInfo(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetServerInfoResponseObject); ok {
 		if err := validResponse.VisitGetServerInfoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTagValues operation middleware
+func (sh *strictHandler) ListTagValues(w http.ResponseWriter, r *http.Request, name string, params ListTagValuesParams) {
+	var request ListTagValuesRequestObject
+
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTagValues(ctx, request.(ListTagValuesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTagValues")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTagValuesResponseObject); ok {
+		if err := validResponse.VisitListTagValuesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

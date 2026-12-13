@@ -36,6 +36,10 @@
       "description": "Artists credited on tracks and releases."
     },
     {
+      "name": "tags",
+      "description": "Distinct tag values in the libraries the caller can access."
+    },
+    {
       "name": "fields",
       "description": "What each entity's lists can include, sort and filter by."
     }
@@ -91,6 +95,20 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Capabilities"
+                },
+                "example": {
+                  "core": {
+                    "version": 1
+                  },
+                  "custom-tags": {
+                    "version": 1
+                  },
+                  "password": {
+                    "version": 1
+                  },
+                  "grants": {
+                    "version": 1
+                  }
                 }
               }
             }
@@ -1004,6 +1022,94 @@
         }
       }
     },
+    "/tags/{name}": {
+      "get": {
+        "operationId": "listTagValues",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "tags"
+        ],
+        "summary": "List the values of a tag",
+        "description": "Lists distinct values on non-missing tracks in the libraries the caller can access.\nEvery server supports `GET /tags/genre`. The ids match the `genres` references on tracks\nand releases. Use `filter=genres.id:\u003cid\u003e` to browse either list.\n\nOn servers with `custom-tags`, look for `tags.\u003cname\u003e` fields with `browsable: true` in\n`GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`. Use the\nreturned name in a filter such as `filter=tags.mood:calm`. Values of tags other than\ngenre keep their exact spelling, so `calm` and `CALM` have separate ids.\n\nA supported tag with no visible values returns an empty page. An unsupported name\nreturns a 400 validation error on `name`.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Lowercase tag name without the `tags.` prefix.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "genre"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort by name, ignoring ASCII case. Ties use ascending id in either direction.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name"
+              ],
+              "default": "name"
+            },
+            "example": "name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tag values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagValueList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "7bLYq0Np81m1Wgy5N31nuG",
+                      "name": "electronic"
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/fields": {
       "get": {
         "operationId": "listFields",
@@ -1015,7 +1121,7 @@
           "fields"
         ],
         "summary": "List the fields of an entity",
-        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it.\nWhen `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1199,6 +1305,9 @@
           "core": {
             "$ref": "#/components/schemas/CoreCapability"
           },
+          "custom-tags": {
+            "$ref": "#/components/schemas/CustomTagsCapability"
+          },
           "password": {
             "$ref": "#/components/schemas/PasswordCapability"
           },
@@ -1210,6 +1319,19 @@
       "CoreCapability": {
         "type": "object",
         "description": "The mandatory core module.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Module version. Bumped only on semantic change."
+          }
+        }
+      },
+      "CustomTagsCapability": {
+        "type": "object",
+        "description": "Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.",
         "required": [
           "version"
         ],
@@ -2639,6 +2761,37 @@
           }
         }
       },
+      "TagValueList": {
+        "type": "object",
+        "description": "A page of distinct values for one tag.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Each value appears once, even when several tracks or libraries share it.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Number of distinct matching values before pagination."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned value."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of values in this page."
+          }
+        }
+      },
       "FieldList": {
         "type": "object",
         "description": "All of an entity's fields.",
@@ -2664,6 +2817,7 @@
           "operators",
           "sortable",
           "filterable",
+          "browsable",
           "base"
         ],
         "properties": {
@@ -2688,6 +2842,10 @@
           "filterable": {
             "type": "boolean",
             "description": "Whether `filter` accepts the field."
+          },
+          "browsable": {
+            "type": "boolean",
+            "description": "For a `tags.\u003cname\u003e` field, whether `GET /tags/{name}` lists its values. False for other fields."
           },
           "base": {
             "type": "boolean",

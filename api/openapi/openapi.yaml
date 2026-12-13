@@ -38,6 +38,8 @@ tags:
     description: Releases (albums), the tracks grouped by their album tags.
   - name: artists
     description: Artists credited on tracks and releases.
+  - name: tags
+    description: Distinct tag values in the libraries the caller can access.
   - name: fields
     description: What each entity's lists can include, sort and filter by.
 paths:
@@ -73,6 +75,8 @@ paths:
     $ref: ./paths/artists.yaml#/artists
   /artists/{id}:
     $ref: ./paths/artists.yaml#/artist
+  /tags/{name}:
+    $ref: ./paths/tags.yaml
   /fields:
     $ref: ./paths/fields.yaml#/fields
 components:
