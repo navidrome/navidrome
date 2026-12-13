@@ -99,6 +99,7 @@ var fieldMap = map[string]FieldInfo{
 	"album_id":             {},
 	"artist_id":            {},
 	"albumartist_id":       {},
+	"genre":                {IsTag: true},
 	"genre_id":             {},
 
 	// Backward compatibility: albumtype is an alias for the releasetype tag.
