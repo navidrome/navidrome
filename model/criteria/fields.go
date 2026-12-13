@@ -139,6 +139,15 @@ func LookupField(name string) (FieldInfo, bool) {
 	return f, ok
 }
 
+// ColumnField keeps entity-specific columns independent of mapped tags and roles with the same name.
+func ColumnField(name string) FieldInfo {
+	f, ok := LookupField(name)
+	if !ok || f.IsTag || f.IsRole {
+		return FieldInfo{name: name}
+	}
+	return f
+}
+
 // AddRoles adds roles to the field map. This is used to add all artist roles to the field map, so they can be used in
 // smart playlists. Each role also gets a <role>_id field, which matches its artists by id.
 func AddRoles(roles []string) {

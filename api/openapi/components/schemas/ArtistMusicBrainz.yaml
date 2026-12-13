@@ -1,0 +1,8 @@
+type: object
+description: MusicBrainz identifiers from the artist's tags.
+properties:
+  artistId:
+    type: string
+    format: uuid
+    nullable: true
+    description: MusicBrainz artist id. Null when absent.

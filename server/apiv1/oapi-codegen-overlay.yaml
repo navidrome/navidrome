@@ -11,7 +11,7 @@ actions:
     update:
       x-go-name: LimitParam
   # An optional nullable field must tell "not asked" (nil, left out) from "asked, no value" (points to nil, sent as null).
-  - target: "$.components.schemas['TrackAudio','TrackDates','TrackReplayGain','TrackMusicBrainz','ReleaseDates','ReleaseReplayGain','ReleaseMusicBrainz'].properties[?(@.nullable == true && @.type == 'string')]"
+  - target: "$.components.schemas['TrackAudio','TrackDates','TrackReplayGain','TrackMusicBrainz','ReleaseDates','ReleaseReplayGain','ReleaseMusicBrainz','ArtistMusicBrainz'].properties[?(@.nullable == true && @.type == 'string')]"
     update:
       x-go-type: "*string"
       x-omitempty: true
@@ -22,6 +22,10 @@ actions:
   - target: "$.components.schemas['TrackAudio','TrackDates','TrackReplayGain','TrackMusicBrainz','ReleaseDates','ReleaseReplayGain','ReleaseMusicBrainz'].properties[?(@.nullable == true && @.type == 'number')]"
     update:
       x-go-type: "*float64"
+      x-omitempty: true
+  - target: "$.components.schemas.Artist.properties['sortName','biography']"
+    update:
+      x-go-type: "*string"
       x-omitempty: true
   - target: $.components.schemas.Track.properties.discSubtitle
     update:

@@ -9,6 +9,7 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/model/criteria"
 )
 
 type Artist struct {
@@ -93,6 +94,10 @@ type ArtistRepository interface {
 	UpdateExternalInfo(ctx context.Context, a *Artist) error
 	Get(ctx context.Context, id string) (*Artist, error)
 	GetAll(ctx context.Context, options ...QueryOptions) (Artists, error)
+	// GetAllByCriteria aggregates stats across the caller's libraries before filtering or paging artists.
+	GetAllByCriteria(ctx context.Context, c criteria.Criteria) (Artists, error)
+	// CountByCriteria counts matching artists without the limit and offset.
+	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
 	GetCursor(ctx context.Context, options ...QueryOptions) (ArtistCursor, error)
 	GetIndex(ctx context.Context, includeMissing bool, libraryIds []int, roles ...Role) (ArtistIndexes, error)
 

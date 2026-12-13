@@ -19,7 +19,7 @@ fields:
         description: The entity whose fields to list.
         schema:
           type: string
-          enum: [track, release]
+          enum: [track, release, artist]
     responses:
       '200':
         description: All of the entity's fields.
