@@ -111,6 +111,100 @@ var _ = Describe("GET /artists", func() {
 		Expect(list("filter=releaseCount:gt:1&offset=1").Total).To(BeZero())
 	})
 
+	Describe("artist credits", func() {
+		BeforeEach(func() {
+			ann, zoe := model.Artist{ID: "ann"}, model.Artist{ID: "zoe"}
+			Expect(realDS.Library().AddArtist(ctx, 2, ann.ID)).To(Succeed())
+			duet, solo, other := model.Participants{}, model.Participants{}, model.Participants{}
+			duet.Add(model.RoleArtist, ann)
+			duet.Add(model.RoleAlbumArtist, ann)
+			duet.Add(model.RoleComposer, zoe)
+			solo.Add(model.RoleArtist, ann)
+			other.Add(model.RoleComposer, ann)
+			other.Add(model.RoleProducer, ann)
+			persistencetest.PutAlbums(ctx, realDS,
+				model.Album{ID: "duet", Name: "Duet", Participants: duet},
+				model.Album{ID: "solo", Name: consts.UnknownAlbum, Participants: solo},
+				model.Album{ID: "other", Name: "Other", LibraryID: 2, Participants: other})
+			persistencetest.PutMediaFiles(ctx, realDS,
+				model.MediaFile{ID: "one", AlbumID: "duet", Participants: duet},
+				model.MediaFile{ID: "two", AlbumID: "duet", Participants: duet},
+				model.MediaFile{ID: "three", AlbumID: "solo", Album: consts.UnknownAlbum, Participants: solo},
+				model.MediaFile{ID: "four", AlbumID: "other", LibraryID: 2, Participants: other})
+			_, err := realDS.Artist().RefreshStats(ctx, true)
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("ranks and filters composers using only their composition credits, even without include", func() {
+			page := list("filter=roles:composer&sort=-trackCount&limit=1")
+			Expect(page.Total).To(Equal(2))
+			Expect(ids(page)).To(Equal([]string{"zoe"}))
+			Expect(page.Items[0].TrackCount).To(BeNil())
+			page = list("filter=roles:composer&filter=trackCount:1&filter=releaseCount:1&limit=1&include=trackCount,releaseCount,roles")
+			Expect(page.Total).To(Equal(1))
+			Expect(ids(page)).To(Equal([]string{"ann"}))
+			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(1)))
+			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
+			Expect(page.Items[0].Roles).To(HaveValue(Equal([]ArtistRole{"composer", "producer"})))
+		})
+
+		It("counts overlapping credits once and excludes unnamed releases from the selected roles", func() {
+			for _, filter := range []string{"roles:in:artist,releaseartist", "roles:artist&filter=roles:releaseartist"} {
+				page := list("filter=" + filter + "&include=trackCount,releaseCount&filter=trackCount:3&sort=-releaseCount&limit=1")
+				Expect(ids(page)).To(Equal([]string{"ann"}))
+				Expect(page.Total).To(Equal(1))
+				Expect(page.Items[0].TrackCount).To(HaveValue(Equal(3)))
+				Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
+			}
+			page := list("filter=roles:releaseartist&include=trackCount,releaseCount")
+			Expect(ids(page)).To(Equal([]string{"ann"}))
+			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(2)))
+			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
+		})
+
+		It("limits libraries, counts and roles to the intersection of matching credits and access", func() {
+			first := map[string]any{"id": "1", "name": "Music Library"}
+			second := map[string]any{"id": "2", "name": "Library 2"}
+			Expect(get("ann?include=libraries")["libraries"]).To(Equal([]any{first, second}))
+			page := list("filter=library.id:2&filter=trackCount:1&include=libraries,trackCount,roles&limit=1")
+			Expect(page.Total).To(Equal(1))
+			Expect(ids(page)).To(Equal([]string{"ann"}))
+			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(1)))
+			Expect(page.Items[0].Roles).To(HaveValue(Equal([]ArtistRole{"composer", "producer"})))
+			Expect(page.Items[0].Libraries).To(HaveValue(Equal([]EntityRef{{Id: "2", Name: "Library 2"}})))
+			page = list("filter=roles:composer&include=libraries&ids=ann")
+			Expect(page.Items).To(ConsistOf(HaveField("Libraries", HaveValue(Equal([]EntityRef{{Id: "2", Name: "Library 2"}})))))
+			Expect(ids(list("filter=libraries.id:1&filter=roles:composer"))).To(Equal([]string{"zoe"}))
+			grant = defaultLibraryUserGrant(ctx, api)
+			Expect(get("ann?include=libraries")["libraries"]).To(Equal([]any{first}))
+			Expect(list("filter=library.id:2&limit=1").Total).To(BeZero())
+			Expect(ids(list("filter=roles:composer&limit=1"))).To(Equal([]string{"zoe"}))
+		})
+
+		It("excludes an artist with a forbidden role in any selected library", func() {
+			Expect(ids(list("filter=roles:ne:producer"))).To(Equal([]string{"zoe"}))
+			Expect(ids(list("filter=roles:notIn:artist,composer"))).To(BeEmpty())
+			Expect(ids(list("filter=roles:ne:composer&filter=library.id:1"))).To(Equal([]string{"ann"}))
+		})
+
+		It("sorts by the first matching public role and keeps one row per artist", func() {
+			Expect(ids(list("sort=-role"))).To(Equal([]string{"zoe", "ann"}))
+			Expect(ids(list("sort=roles&filter=roles:in:releaseartist,composer&filter=library.id:1"))).To(Equal([]string{"zoe", "ann"}))
+		})
+	})
+
+	It("sorts by the explicit sort tag independently of the display name", func() {
+		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "bob", Name: "Bob", OrderArtistName: "bob", SortArtistName: "A, Bob"})
+		Expect(ids(list("ids=ann,bob&sort=sortName"))).To(Equal([]string{"bob", "ann"}))
+	})
+
+	It("rejects internal role names and a duplicate sort under its alias", func() {
+		for _, role := range []string{"maincredit", "albumartist", "artist,total"} {
+			expectValidationError(api.call(http.MethodGet, "/api/v1/artists?filter=roles:in:"+role, grant, nil), "filter")
+		}
+		expectValidationError(api.call(http.MethodGet, "/api/v1/artists?sort=role,-roles", grant, nil), "sort")
+	})
+
 	It("counts untagged tracks but excludes the unknown album from release counts, filters and order", func() {
 		ann, zoe := model.Participants{}, model.Participants{}
 		ann.Add(model.RoleArtist, model.Artist{ID: "ann"})

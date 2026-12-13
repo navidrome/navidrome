@@ -254,6 +254,9 @@ var _ = Describe("GET /releases", func() {
 		Entry("size", "size", func(al *model.Album, r int) { al.Size = int64(1000 + r) }),
 		Entry("addedAt", "addedAt", func(al *model.Album, r int) { al.CreatedAt = time.Date(2020, 1, 1+r, 0, 0, 0, 0, time.UTC) }),
 		Entry("updatedAt", "updatedAt", func(al *model.Album, r int) { al.UpdatedAt = time.Date(2020, 1, 1+r, 0, 0, 0, 0, time.UTC) }),
+		Entry("first genre", "genres.name", func(al *model.Album, r int) {
+			al.Tags = model.Tags{"genre": {[]string{"Jazz", "Pop", "Rock"}[r], []string{"Soul", "Folk", "Blues"}[r]}}
+		}),
 		Entry("tags.releasetype", "tags.releasetype", func(al *model.Album, r int) {
 			al.Tags = model.Tags{"releasetype": {[]string{"x", "y", "z"}[r]}}
 		}),
@@ -410,6 +413,44 @@ var _ = Describe("GET /releases filters", func() {
 			}
 		}),
 	)
+
+	It("filters release artist sub-roles independently of other credits and skips unknown artists", func() {
+		guitar := model.Participant{Artist: ann.Artist, SubRole: "Guitar"}
+		voice := model.Participant{Artist: bob.Artist, SubRole: "Vocals"}
+		unknown := model.Participant{ID: consts.UnknownArtistID, Name: consts.UnknownArtist, SubRole: "Guitar"}
+		alias := model.Participant{ID: "alias", Name: consts.UnknownArtist, SubRole: "Guitar"}
+		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, alias.Artist)
+		persistencetest.PutAlbums(ctx, realDS,
+			model.Album{ID: "x1", Name: "A", Participants: model.Participants{model.RoleArtist: {guitar}}},
+			model.Album{ID: "x2", Name: "B", Participants: model.Participants{model.RoleAlbumArtist: {voice, guitar}, model.RoleArtist: {voice}}},
+			model.Album{ID: "x3", Name: "C", Participants: model.Participants{model.RoleAlbumArtist: {unknown}, model.RoleArtist: {alias}}})
+		Expect(filtered("participants.releaseartist.subRole:in:Drums,Guitar")).To(Equal([]string{"x2"}))
+		Expect(filtered("participants.releaseartist.subRole:ne:Guitar")).To(Equal([]string{"x1", "x3"}))
+		Expect(filtered("participants.artist.subRole:startsWith:gui", "participants.artist.subRole:endsWith:als")).To(Equal([]string{"x1", "x2"}))
+	})
+
+	It("scopes release MusicBrainz ID matches and totals to the caller's visible artists", func() {
+		const visible = "ac32e59e-5674-4ee0-9f4d-cba20193ce12"
+		const private = "b1356cbb-10e6-4df5-8d38-ad0eff63465c"
+		guest := model.Artist{ID: "guest", Name: "Guest", MbzArtistID: visible}
+		other := model.Artist{ID: "other", Name: "Other", MbzArtistID: private}
+		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, guest)
+		persistencetest.PutArtists(ctx, realDS, 2, other)
+		persistencetest.PutAlbums(ctx, realDS,
+			model.Album{ID: "x1", Name: "A", Participants: model.Participants{model.RoleAlbumArtist: {{Artist: other}}}},
+			model.Album{ID: "x2", Name: "B", Participants: model.Participants{model.RoleArtist: {ann}, model.RoleComposer: {{Artist: guest}}}},
+			model.Album{ID: "x3", Name: "C"})
+		Expect(filtered("musicBrainz.artistIds:" + private)).To(Equal([]string{"x1"}))
+		grant = defaultLibraryUserGrant(ctx, api)
+		Expect(filtered("musicBrainz.artistIds:notIn:" + private + "," + visible)).To(Equal([]string{"x1", "x3"}))
+		w := api.call(http.MethodGet, "/api/v1/releases?filter=musicBrainz.artistIds:in:"+private+","+visible+"&include=musicBrainz.artistIds&limit=1", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var rl ReleaseList
+		decodeJSON(w, &rl)
+		Expect(rl.Total).To(Equal(1))
+		Expect(releaseIDs(rl.Items)).To(Equal([]string{"x2"}))
+		Expect(rl.Items[0].MusicBrainz.ArtistIds).To(HaveValue(Equal(map[string]string{"guest": visible})))
+	})
 
 	It("filters the [Unknown Artist] placeholder, which the response hides, as no artist", func() {
 		unknown := model.ParticipantList{{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}}

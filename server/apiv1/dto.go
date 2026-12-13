@@ -261,6 +261,11 @@ func toArtist(a model.Artist, inc includeSet) Artist {
 	if inc.has("trackCount") {
 		artist.TrackCount = new(a.SongCount)
 	}
+	if inc.has("libraries") {
+		artist.Libraries = new(slice.Map(a.Libraries, func(lib model.Library) EntityRef {
+			return EntityRef{Id: strconv.Itoa(lib.ID), Name: lib.Name}
+		}))
+	}
 	if inc.has("roles") {
 		var roles []ArtistRole
 		for name, role := range apiRoles() {
@@ -291,7 +296,7 @@ func participantMbzIDs(participants model.Participants, mbzArtistIDs map[string]
 	ids := map[string]string{}
 	for _, list := range participants {
 		for _, p := range list {
-			if id, ok := mbzArtistIDs[p.ID]; ok {
+			if id, ok := mbzArtistIDs[p.ID]; ok && p.ID != consts.UnknownArtistID && p.Name != consts.UnknownArtist {
 				ids[p.ID] = id
 			}
 		}

@@ -137,7 +137,7 @@
             "$ref": "#/components/parameters/ids"
           },
           {
-            "$ref": "#/components/parameters/filter"
+            "$ref": "#/components/parameters/releaseFilter"
           },
           {
             "$ref": "#/components/parameters/releaseInclude"
@@ -319,7 +319,7 @@
           "artists"
         ],
         "summary": "List artists",
-        "description": "Artists credited in any role in the libraries the caller can access. Credits without an artist\ndo not create a placeholder artist. The list excludes missing artists unless a filter names\n`missing`. Use `filter=missing:true` to list only missing artists.\n",
+        "description": "Artists credited in any role in the libraries the caller can access. Credits without an artist\ndo not create a placeholder artist. The list excludes missing artists unless a filter names\n`missing`. Use `filter=missing:true` to list only missing artists.\n\nTo list composers by the number of tracks they composed, highest first, use\n`filter=roles:composer\u0026sort=-trackCount\u0026include=trackCount,releaseCount`.\n",
         "security": [
           {
             "bearerAuth": []
@@ -342,7 +342,7 @@
             "$ref": "#/components/parameters/ids"
           },
           {
-            "$ref": "#/components/parameters/filter"
+            "$ref": "#/components/parameters/artistFilter"
           },
           {
             "$ref": "#/components/parameters/artistInclude"
@@ -1560,6 +1560,15 @@
           }
         }
       },
+      "Filters": {
+        "type": "array",
+        "description": "Repeat `filter` for each condition. All fields must match, but only one condition per field needs to\nmatch. Use `between` for a range and `notIn` to exclude several values.\n\nWrite `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`\nto everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.\nEncode `\u0026` as `%26`, `+` as `%2B`, and `%` as `%25`.\n\n`in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.\nIn these lists, write a literal comma as `\\,` and a backslash as `\\\\`. Other operators treat commas\nand backslashes as plain text.\n\n`FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes\n`2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.\n`contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.\nA null number or text field matches no filter, even `ne`.\n\nA malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`\nproblem on `filter`.\n",
+        "maxItems": 32,
+        "items": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
       "Track": {
         "type": "object",
         "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list\nof operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`\nmaps each to `true` or its operators. On a map of objects (`participants`), they name the members of each\nentry, as in `participants.\u003crole\u003e.name`.\n",
@@ -1687,6 +1696,9 @@
           },
           "genres": {
             "type": "array",
+            "x-sortable": [
+              "name"
+            ],
             "x-filterable": {
               "id": [
                 "eq",
@@ -1773,7 +1785,8 @@
                 "in",
                 "notIn"
               ],
-              "name": true
+              "name": true,
+              "subRole": true
             },
             "additionalProperties": {
               "type": "array",
@@ -1802,7 +1815,13 @@
               "recordingId": true,
               "releaseTrackId": true,
               "albumId": true,
-              "releaseGroupId": true
+              "releaseGroupId": true,
+              "artistIds": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ]
             },
             "allOf": [
               {
@@ -1813,7 +1832,11 @@
           "audio": {
             "description": "Properties of the audio stream.",
             "x-sortable": [
-              "bitRate"
+              "codec",
+              "bitRate",
+              "sampleRate",
+              "bitDepth",
+              "channels"
             ],
             "x-filterable": {
               "codec": true,
@@ -1860,6 +1883,7 @@
           "file": {
             "description": "The file holding the track.",
             "x-sortable": [
+              "path",
               "suffix",
               "size"
             ],
@@ -2186,6 +2210,9 @@
           },
           "genres": {
             "type": "array",
+            "x-sortable": [
+              "name"
+            ],
             "x-filterable": {
               "id": [
                 "eq",
@@ -2273,7 +2300,8 @@
                 "in",
                 "notIn"
               ],
-              "name": true
+              "name": true,
+              "subRole": true
             },
             "additionalProperties": {
               "type": "array",
@@ -2286,7 +2314,13 @@
             "description": "MusicBrainz identifiers.",
             "x-filterable": {
               "albumId": true,
-              "releaseGroupId": true
+              "releaseGroupId": true,
+              "artistIds": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ]
             },
             "allOf": [
               {
@@ -2484,7 +2518,7 @@
       },
       "Artist": {
         "type": "object",
-        "description": "An artist credited in one or more of the caller's libraries. Each artist appears once, even with several\nroles or libraries. Counts and roles cover only the libraries the caller can access. Use `include`\nto request optional fields. Sorting or filtering by a count does not add it to the response.\n",
+        "description": "An artist credited in one or more of the caller's libraries. Each artist appears once, even with several\nroles or libraries. Counts use the roles and libraries selected by the filters. Use `include`\nto request optional fields. Sorting or filtering by a count does not add it to the response.\n",
         "required": [
           "id",
           "name",
@@ -2506,13 +2540,13 @@
             "type": "integer",
             "x-sortable": true,
             "x-filterable": true,
-            "description": "Number of releases crediting the artist in any role. Tracks without an album tag add no release."
+            "description": "Number of distinct releases that credit the artist. Tracks without an album tag add no release."
           },
           "trackCount": {
             "type": "integer",
             "x-sortable": true,
             "x-filterable": true,
-            "description": "Number of tracks crediting the artist in any role."
+            "description": "Number of distinct tracks that credit the artist."
           },
           "addedAt": {
             "type": "string",
@@ -2532,14 +2566,37 @@
           },
           "roles": {
             "type": "array",
-            "description": "Roles credited to the artist, in alphabetical order.",
+            "x-sortable": true,
+            "x-filterable": [
+              "eq",
+              "ne",
+              "in",
+              "notIn"
+            ],
+            "description": "All roles in the matching libraries, in alphabetical order, even when a filter selects one role.",
             "items": {
               "$ref": "#/components/schemas/ArtistRole"
+            }
+          },
+          "libraries": {
+            "type": "array",
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ]
+            },
+            "description": "Accessible libraries that match the library filter and credit the artist in a selected role.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
             }
           },
           "sortName": {
             "type": "string",
             "nullable": true,
+            "x-sortable": true,
             "x-filterable": true,
             "description": "Artist sort tag. Null when absent."
           },
@@ -2807,7 +2864,7 @@
       "sort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,\n`duration`, `audio.bitRate`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.\u003cname\u003e` for a single tag (a\nlowercase tag name the server maps), and `participants.\u003crole\u003e.name` for the first artist in a role, for example\n`sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort\nthe same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as\n`displayReleaseArtist`.\n`title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,\n`duration`, `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,\n`audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.\u003cname\u003e` for a single tag (a\nlowercase tag name the server maps), and `participants.\u003crole\u003e.name` for the first artist in a role, for example\n`sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort\nthe same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as\n`displayReleaseArtist`.\n`title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -2843,21 +2900,16 @@
       "filter": {
         "name": "filter",
         "in": "query",
-        "description": "A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in\n`filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on\nthe same field match when any of them does, so use `between` for a range and `notIn` to leave out several\nvalues. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign\nas `%25`.\n\nWhen the part after the field is not an operator followed by `:`, the operator is `eq` and the value is\neverything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name\nand `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in\n`title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a\ncomma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write\na comma inside a value as `\\,` and a backslash as `\\\\`, as in `title:notIn:cold outside\\, warm room,Alpha`.\n\nThe field is a dotted path as in `sort`, `tags.\u003cname\u003e` for a single tag (a lowercase tag name the server\nmaps), or `participants.\u003crole\u003e.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the\nfield's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer\ndates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a\n`uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`\nand `_` literally. A number or text field the response sends\nas null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves\nout as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a\n`validation` problem on field `filter`.\n",
+        "description": "Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000\u0026filter=tags.mood:calm`.\n`GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.\n\nUse `tags.\u003cname\u003e` for a mapped lowercase tag. Filter credits by `participants.\u003crole\u003e.id`, `.name`,\nor `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.\n`musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`\nrequire that no credit matches an excluded value. The server ignores unknown artist placeholders.\nTracks without a release never match a `release.id` or `release.name` filter.\n",
         "required": false,
         "style": "form",
         "explode": true,
+        "example": [
+          "year:gte:2000",
+          "tags.mood:calm"
+        ],
         "schema": {
-          "type": "array",
-          "example": [
-            "year:gte:2000",
-            "tags.mood:calm"
-          ],
-          "maxItems": 32,
-          "items": {
-            "type": "string",
-            "maxLength": 1024
-          }
+          "$ref": "#/components/schemas/Filters"
         }
       },
       "include": {
@@ -2879,11 +2931,26 @@
       "releaseSort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,\n`artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `tags.\u003cname\u003e` for a single\nrelease-level tag, and `participants.\u003crole\u003e.name` for the first artist in a role, for example `sort=-year,name`.\nA key does not need to be in `include`. `artists.name` and `participants.releaseartist.name` sort the same as\n`displayArtist`.\n`name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the\nserver prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by\nrelease artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,\nso every order is total and stable. The default is `name`. `random` gives a random order and must be the only\nkey; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,\n`artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre,\n`tags.\u003cname\u003e` for a single release-level tag, and `participants.\u003crole\u003e.name` for the first artist in a role.\nFor example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`.\n`artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.\n`name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the\nserver prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by\nrelease artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,\nso every order is total and stable. The default is `name`. `random` gives a random order and must be the only\nkey; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",
           "maxLength": 512
+        }
+      },
+      "releaseFilter": {
+        "name": "filter",
+        "in": "query",
+        "description": "Filter releases by `field:operator:value` or `field:value`, for example\n`filter=year:gte:2000\u0026filter=tags.releasetype:album`.\n`GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.\n\n`tags.\u003cname\u003e` accepts only release-level tags. Filter credits on the release or its tracks by\n`participants.\u003crole\u003e.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.\n`musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`\nrequire that no credit matches an excluded value. The server ignores unknown artist placeholders.\n",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "example": [
+          "year:gte:2000",
+          "tags.releasetype:album"
+        ],
+        "schema": {
+          "$ref": "#/components/schemas/Filters"
         }
       },
       "releaseInclude": {
@@ -2909,17 +2976,32 @@
       "artistSort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort by `name` (the default), `releaseCount`, `trackCount`, `addedAt` or `updatedAt`. Separate keys\nwith commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.\nFor `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.\nThe server adds a stable tie-breaker to every order.\nUse `random` alone for a random order. See `seed` to repeat it.\n",
+        "description": "Sort by `name` (the default), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.\nSeparate keys with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.\nFor `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.\n`sortName` always uses the explicit sort tag. `roles` (alias `role`) uses the first matching role in\nalphabetical order. The server adds a stable tie-breaker to every order.\nUse `random` alone for a random order. See `seed` to repeat it.\n",
         "required": false,
         "schema": {
           "type": "string",
           "maxLength": 512
         }
       },
+      "artistFilter": {
+        "name": "filter",
+        "in": "query",
+        "description": "Filter artists by `field:operator:value` or `field:value`, for example\n`filter=roles:composer\u0026filter=libraries.id:1`.\n`GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.\n\n`libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's\ncredits in other selected libraries. `library.id` is an alias for `libraries.id`.\n\n`roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on\n`filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the\nartist. `role` is an alias for `roles`.\n\n`trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected\nroles and libraries. Filters, sorting, and the response use the same counts.\n",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "example": [
+          "roles:composer",
+          "libraries.id:1"
+        ],
+        "schema": {
+          "$ref": "#/components/schemas/Filters"
+        }
+      },
       "artistInclude": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,\n`sortName`, `biography`, `musicBrainz` and `missing`. Use `musicBrainz.artistId` to select just the artist id.\nBase fields are always sent. Naming a base field or an unknown field returns a validation error.\n",
+        "description": "Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,\n`libraries`, `sortName`, `biography`, `musicBrainz`, and `missing`.\n`include=libraries` returns the id and name of each accessible library that matches the role and library filters.\n`include=roles` returns all of the artist's roles in those libraries.\nUse `musicBrainz.artistId` to select just the artist id.\nBase fields are always sent. Naming a base field or an unknown field returns a validation error.\n",
         "required": false,
         "style": "form",
         "explode": false,

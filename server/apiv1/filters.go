@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -95,6 +96,7 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	if !ok {
 		return "", nil, invalidFilter(filter, "expected field:operator:value")
 	}
+	path = cmp.Or(f.aliases[path], path)
 	prefix, value, hasOp := strings.Cut(rest, ":")
 	op := FilterOperator(prefix)
 	unknownOp := hasOp && !op.Valid()
@@ -108,7 +110,7 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	if !slices.Contains(ops, op) {
 		return "", nil, invalidFilter(filter, fmt.Sprintf("%s does not allow %s", path, op))
 	}
-	v, err := parseFilterValue(t, op, value)
+	v, err := parseFilterValue(path, t, op, value)
 	if err != nil {
 		if unknownOp {
 			return "", nil, invalidFilter(filter, fmt.Sprintf("unknown operator %q, or %v", prefix, err))
@@ -117,11 +119,6 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	}
 	if f.float32[path] {
 		v = toFloat32(v)
-	}
-	if path == "explicitStatus" {
-		if v, err = toStoredExplicitStatus(v); err != nil {
-			return "", nil, invalidFilter(filter, err.Error())
-		}
 	}
 	expr := filterExprs[op](field, v)
 	if zero, ok := zeroValues[t]; ok && f.nullable[path] && !nullColumns[path] {
@@ -146,26 +143,6 @@ var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, Fiel
 var nullColumns = map[string]bool{"replayGain.trackGain": true, "replayGain.trackPeak": true,
 	"replayGain.albumGain": true, "replayGain.albumPeak": true}
 
-// toStoredExplicitStatus turns the explicit statuses the API sends into the ones the database holds.
-func toStoredExplicitStatus(v any) (any, error) {
-	if list, ok := v.([]any); ok {
-		for i := range list {
-			s, err := toStoredExplicitStatus(list[i])
-			if err != nil {
-				return nil, err
-			}
-			list[i] = s
-		}
-		return list, nil
-	}
-	for stored, sent := range explicitStatuses {
-		if v == sent {
-			return stored, nil
-		}
-	}
-	return nil, fmt.Errorf("%q is not explicit or clean", v)
-}
-
 // filterField resolves a filter path to its criteria field, its type and its operators.
 func (f entityFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {
 	key, field, dynamic := f.expand(path)
@@ -177,9 +154,9 @@ func (f entityFields) filterField(path string) (field string, t FieldType, ops [
 	return field, t, ops, ok
 }
 
-func parseFilterValue(t FieldType, op FilterOperator, raw string) (any, error) {
+func parseFilterValue(path string, t FieldType, op FilterOperator, raw string) (any, error) {
 	if op != FilterOperatorIn && op != FilterOperatorNotIn && op != FilterOperatorBetween {
-		return parseFilterScalar(t, raw)
+		return parseFilterScalar(path, t, raw)
 	}
 	parts, err := splitList(raw)
 	if err != nil {
@@ -190,7 +167,7 @@ func parseFilterValue(t FieldType, op FilterOperator, raw string) (any, error) {
 	}
 	values := make([]any, len(parts))
 	for i, part := range parts {
-		v, err := parseFilterScalar(t, part)
+		v, err := parseFilterScalar(path, t, part)
 		if err != nil {
 			return nil, err
 		}
@@ -234,7 +211,7 @@ func toFloat32(v any) any {
 	return v
 }
 
-func parseFilterScalar(t FieldType, raw string) (any, error) {
+func parseFilterScalar(path string, t FieldType, raw string) (any, error) {
 	switch t {
 	case FieldTypeInteger:
 		n, err := strconv.ParseInt(raw, 10, 64)
@@ -275,6 +252,21 @@ func parseFilterScalar(t FieldType, raw string) (any, error) {
 		}
 		return nil, fmt.Errorf("%q is not a date or an RFC 3339 timestamp", raw)
 	case FieldTypeString:
+		switch path {
+		case "roles":
+			role, ok := apiRoles()[raw]
+			if !ok {
+				return nil, fmt.Errorf("unknown artist role %q", raw)
+			}
+			return role.String(), nil
+		case "explicitStatus":
+			for stored, sent := range explicitStatuses {
+				if raw == sent {
+					return stored, nil
+				}
+			}
+			return nil, fmt.Errorf("%q is not explicit or clean", raw)
+		}
 	}
 	return raw, nil
 }

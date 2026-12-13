@@ -10,6 +10,9 @@ artists:
       Artists credited in any role in the libraries the caller can access. Credits without an artist
       do not create a placeholder artist. The list excludes missing artists unless a filter names
       `missing`. Use `filter=missing:true` to list only missing artists.
+
+      To list composers by the number of tracks they composed, highest first, use
+      `filter=roles:composer&sort=-trackCount&include=trackCount,releaseCount`.
     security: [{bearerAuth: []}]
     parameters:
       - $ref: ../components/parameters/offset.yaml
@@ -17,7 +20,7 @@ artists:
       - $ref: ../components/parameters/artistSort.yaml
       - $ref: ../components/parameters/seed.yaml
       - $ref: ../components/parameters/ids.yaml
-      - $ref: ../components/parameters/filter.yaml
+      - $ref: ../components/parameters/artistFilter.yaml
       - $ref: ../components/parameters/artistInclude.yaml
     responses:
       '200':

@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -22,6 +23,7 @@ type entityConfig struct {
 	// criteria maps each sortable or filterable spec path to its criteria field. tags.<name> maps to the tag <name>,
 	// and participants.<role>.<member> to the role's field plus the suffix held under participants.*.<member>.
 	criteria     map[string]string
+	aliases      map[string]string
 	validTag     func(name string) bool // which names tags.<name> accepts
 	knows        func(field string) bool
 	placeholders map[string]criteria.Expression
@@ -60,7 +62,10 @@ func newReleaseFields(doc *openapi3.T) (entityFields, error) {
 var artistConfig = entityConfig{
 	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "artistname",
 	validTag: func(string) bool { return false },
+	aliases:  map[string]string{"role": "roles", "library.id": "libraries.id"},
 	criteria: map[string]string{
+		"roles":                "artistrole",
+		"libraries.id":         "library_id",
 		"name":                 "artistname",
 		"releaseCount":         "artistalbumcount",
 		"trackCount":           "artistsongcount",
@@ -116,10 +121,14 @@ func (f entityFields) addTypes(path string, s *openapi3.Schema) {
 		f.float32[path] = s.Format == "float"
 	}
 	for member, ms := range s.Properties {
-		if t, ok := scalarType(ms.Value); ok {
+		value := unwrap(ms.Value)
+		if isMap(value) {
+			value = value.AdditionalProperties.Schema.Value
+		}
+		if t, ok := scalarType(value); ok {
 			f.types[path+"."+member] = t
-			f.nullable[path+"."+member] = ms.Value.Nullable
-			f.float32[path+"."+member] = ms.Value.Format == "float"
+			f.nullable[path+"."+member] = value.Nullable
+			f.float32[path+"."+member] = value.Format == "float"
 		}
 	}
 }
@@ -377,6 +386,7 @@ var trackCriteriaFields = map[string]string{
 	"library.id":                 "library_id",
 	"musicBrainz.recordingId":    "mbz_recording_id",
 	"musicBrainz.releaseTrackId": "mbz_release_track_id",
+	"musicBrainz.artistIds":      "mbz.artist_ids",
 	"musicBrainz.albumId":        "mbz_album_id",
 	"musicBrainz.releaseGroupId": "mbz_release_group_id",
 	"explicitStatus":             "explicitstatus",
@@ -392,6 +402,7 @@ var trackCriteriaFields = map[string]string{
 	"tags.*":                     "",
 	"participants.*.name":        "",
 	"participants.*.id":          "_id",
+	"participants.*.subRole":     ".subrole",
 }
 
 var releaseCriteriaFields = map[string]string{
@@ -409,6 +420,7 @@ var releaseCriteriaFields = map[string]string{
 	"size":                       "size",
 	"missing":                    "missing",
 	"library.id":                 "library_id",
+	"musicBrainz.artistIds":      "mbz.artist_ids",
 	"musicBrainz.albumId":        "mbz_album_id",
 	"musicBrainz.releaseGroupId": "mbz_release_group_id",
 	"replayGain.albumGain":       "rgalbumgain",
@@ -421,6 +433,7 @@ var releaseCriteriaFields = map[string]string{
 	"tags.*":                     "",
 	"participants.*.name":        "",
 	"participants.*.id":          "_id",
+	"participants.*.subRole":     ".subrole",
 }
 
 // releaseTagName accepts the tags the scanner stores on albums, the only ones a release has.
@@ -511,6 +524,7 @@ func (f entityFields) parseSort(raw string) (string, error) {
 	seen := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		name, desc := strings.CutPrefix(key, "-")
+		name = cmp.Or(f.aliases[name], name)
 		spec, field, dynamic := f.expand(name)
 		if !dynamic {
 			spec, field = name, f.criteria[name]

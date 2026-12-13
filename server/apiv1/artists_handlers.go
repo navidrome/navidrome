@@ -13,6 +13,7 @@ func (inc includeSet) artistFields() model.ArtistFields {
 		SongCount:  inc.has("trackCount"),
 		AlbumCount: inc.has("releaseCount"),
 		Roles:      inc.has("roles"),
+		Libraries:  inc.has("libraries"),
 	}
 }
 
