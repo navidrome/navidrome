@@ -132,10 +132,10 @@ var _ = Describe("GET /fields", func() {
 	It("describes artist counts, extras and operators without track or release fields", func() {
 		f := fieldsOf("artist", grant)
 		Expect(f).To(ContainMap(map[string]any{
-			"name":                 SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorContains))),
-			"releaseCount":         SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeInteger), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorGt))),
-			"trackCount":           SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue()), HaveField("Sortable", BeTrue())),
-			"musicBrainz.artistId": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeUuid)),
+			"name":          SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorContains))),
+			"releaseCount":  SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeInteger), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorGt))),
+			"trackCount":    SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue()), HaveField("Sortable", BeTrue())),
+			"musicBrainzId": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeUuid)),
 			"roles": Field{Name: "roles", Type: FieldTypeString, Filterable: true, Sortable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn}},
 			"libraries.id": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue())),

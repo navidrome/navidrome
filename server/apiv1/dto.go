@@ -282,8 +282,8 @@ func toArtist(a model.Artist, inc includeSet) Artist {
 	if inc.has("biography") {
 		artist.Biography = new(nullable(a.Biography))
 	}
-	if inc.has("musicBrainz") {
-		artist.MusicBrainz = &ArtistMusicBrainz{ArtistId: new(nullable(a.MbzArtistID))}
+	if inc.has("musicBrainzId") {
+		artist.MusicBrainzId = new(nullable(a.MbzArtistID))
 	}
 	if inc.has("missing") {
 		artist.Missing = new(a.Missing)
