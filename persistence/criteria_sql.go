@@ -247,8 +247,8 @@ var albumCriteriaFields = map[string]smartPlaylistField{
 var artistCriteriaFields = map[string]smartPlaylistField{
 	"id":               {expr: "artist.id"},
 	"artistname":       {expr: "artist.name", order: "order_artist_name"},
-	"artistsongcount":  {expr: "COALESCE(SUM(json_extract(library_artist.stats, '$.total.m')), 0)"},
-	"artistalbumcount": {expr: "sum(" + libraryReleaseCount + ")"},
+	"artistsongcount":  {expr: artistSongCount},
+	"artistalbumcount": {expr: artistAlbumCount},
 	"dateadded":        {expr: "artist.created_at"},
 	"datemodified":     {expr: "artist.updated_at"},
 	"missing":          {expr: "artist.missing"},

@@ -1,9 +1,9 @@
 type: object
 description: |
   An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
-  roles or libraries. Counts and roles cover only the libraries the caller can access. The required fields
-  are always present. Use `include` to request optional fields.
-required: [id, name, releaseCount, trackCount, addedAt, updatedAt]
+  roles or libraries. Counts and roles cover only the libraries the caller can access. Use `include`
+  to request optional fields. Sorting or filtering by a count does not add it to the response.
+required: [id, name, addedAt, updatedAt]
 properties:
   id:
     type: string

@@ -353,7 +353,7 @@ var _ = Describe("ArtistRepository", func() {
 
 		list := func(ctx context.Context, c criteria.Criteria) model.Artists {
 			GinkgoHelper()
-			artists, err := repo.GetAllByCriteria(ctx, c)
+			artists, err := repo.GetAllByCriteria(ctx, c, model.ArtistFields{SongCount: true, AlbumCount: true, Roles: true})
 			Expect(err).ToNot(HaveOccurred())
 			return artists
 		}
@@ -407,6 +407,16 @@ var _ = Describe("ArtistRepository", func() {
 			c = criteria.Criteria{Expression: criteria.All{criteria.Is{"id": ids}, criteria.Gt{"artistalbumcount": 2}}}
 			Expect(artistIDs(list(adminCtx, c))).To(Equal([]string{"ca3", "ca4"}))
 			Expect(list(userCtx, c)).To(BeEmpty())
+		})
+
+		It("loads only the requested statistics even when a different count determines the page", func() {
+			c := criteria.Criteria{Expression: criteria.Is{"id": ids}, Sort: "-artistalbumcount,artistname", Limit: 1}
+			page, err := repo.GetAllByCriteria(adminCtx, c, model.ArtistFields{SongCount: true})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(artistIDs(page)).To(Equal([]string{"ca3"}))
+			Expect(page[0].SongCount).To(Equal(8))
+			Expect(page[0].AlbumCount).To(BeZero())
+			Expect(page[0].Roles()).To(BeEmpty())
 		})
 
 		It("restricts artist membership, roles and totals to accessible libraries", func() {

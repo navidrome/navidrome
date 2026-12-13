@@ -214,8 +214,8 @@ func (e ListFieldsParamsEntity) Valid() bool {
 }
 
 // Artist An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
-// roles or libraries. Counts and roles cover only the libraries the caller can access. The required fields
-// are always present. Use `include` to request optional fields.
+// roles or libraries. Counts and roles cover only the libraries the caller can access. Use `include`
+// to request optional fields. Sorting or filtering by a count does not add it to the response.
 type Artist struct {
 	// AddedAt When the server first added the artist. Null if unknown.
 	AddedAt *time.Time `json:"addedAt"`
@@ -236,7 +236,7 @@ type Artist struct {
 	Name string `json:"name"`
 
 	// ReleaseCount Number of releases crediting the artist in any role. Tracks without an album tag add no release.
-	ReleaseCount int `json:"releaseCount"`
+	ReleaseCount *int `json:"releaseCount,omitempty"`
 
 	// Roles Roles credited to the artist, in alphabetical order.
 	Roles *[]ArtistRole `json:"roles,omitempty"`
@@ -245,7 +245,7 @@ type Artist struct {
 	SortName **string `json:"sortName,omitempty"`
 
 	// TrackCount Number of tracks crediting the artist in any role.
-	TrackCount int `json:"trackCount"`
+	TrackCount *int `json:"trackCount,omitempty"`
 
 	// UpdatedAt When the server last updated the artist. Null if unknown.
 	UpdatedAt *time.Time `json:"updatedAt"`
@@ -278,8 +278,8 @@ type ArtistMusicBrainz struct {
 // ArtistResponse One artist, under `item`, so the response can gain top-level members later without breaking clients.
 type ArtistResponse struct {
 	// Item An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
-	// roles or libraries. Counts and roles cover only the libraries the caller can access. The required fields
-	// are always present. Use `include` to request optional fields.
+	// roles or libraries. Counts and roles cover only the libraries the caller can access. Use `include`
+	// to request optional fields. Sorting or filtering by a count does not add it to the response.
 	Item Artist `json:"item"`
 }
 
@@ -935,7 +935,7 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
-// ArtistInclude Example: ["roles","musicBrainz.artistId"]
+// ArtistInclude Example: ["trackCount","releaseCount","roles"]
 type ArtistInclude = []string
 
 // ArtistSort defines model for artistSort.
@@ -1039,16 +1039,16 @@ type ListArtistsParams struct {
 	// `validation` problem on field `filter`.
 	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
 
-	// Include Extras to add to each artist, comma-separated. Choose from `roles`, `sortName`, `biography`,
-	// `musicBrainz` and `missing`. Use `musicBrainz.artistId` to select just the artist id.
+	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
+	// `sortName`, `biography`, `musicBrainz` and `missing`. Use `musicBrainz.artistId` to select just the artist id.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
 // GetArtistParams defines parameters for GetArtist.
 type GetArtistParams struct {
-	// Include Extras to add to each artist, comma-separated. Choose from `roles`, `sortName`, `biography`,
-	// `musicBrainz` and `missing`. Use `musicBrainz.artistId` to select just the artist id.
+	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
+	// `sortName`, `biography`, `musicBrainz` and `missing`. Use `musicBrainz.artistId` to select just the artist id.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
 }

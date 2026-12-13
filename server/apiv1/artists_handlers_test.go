@@ -51,9 +51,9 @@ var _ = Describe("GET /artists", func() {
 
 	It("sends only base fields by default and adds the selected artist metadata", func() {
 		base := get("ann")
-		Expect(base).To(HaveLen(6))
+		Expect(base).To(HaveLen(4))
 		Expect(base).To(ContainMap(map[string]any{
-			"id": "ann", "name": "The Ann Trio", "trackCount": 0.0, "releaseCount": 0.0,
+			"id": "ann", "name": "The Ann Trio",
 			"addedAt": MatchRegexp(`\.\d{3}Z$`), "updatedAt": MatchRegexp(`\.\d{3}Z$`),
 		}))
 		Expect(get("ann?include=sortName,biography,musicBrainz.artistId,missing")).To(ContainMap(map[string]any{
@@ -87,19 +87,25 @@ var _ = Describe("GET /artists", func() {
 		Expect(err).ToNot(HaveOccurred())
 
 		Expect(get("bob")).To(HaveKeyWithValue("name", "Bob"))
-		Expect(get("ann?include=roles")).To(ContainMap(map[string]any{
+		Expect(get("ann?include=roles,trackCount,releaseCount")).To(ContainMap(map[string]any{
 			"trackCount": 3.0, "releaseCount": 2.0, "roles": []any{"artist", "composer", "releaseartist"},
 		}))
-		Expect(ids(list("filter=releaseCount:gt:1&limit=1"))).To(Equal([]string{"ann"}))
+		page := list("filter=releaseCount:gt:1&limit=1&include=trackCount")
+		Expect(ids(page)).To(Equal([]string{"ann"}))
+		Expect(page.Items[0].TrackCount).To(HaveValue(Equal(3)))
+		Expect(page.Items[0].ReleaseCount).To(BeNil())
+
 		grant = defaultLibraryUserGrant(ctx, api)
 		Expect(api.call(http.MethodGet, "/api/v1/artists/bob", grant, nil).Code).To(Equal(http.StatusNotFound))
-		Expect(get("ann?include=roles")).To(ContainMap(map[string]any{
+		Expect(get("ann?include=roles,trackCount,releaseCount")).To(ContainMap(map[string]any{
 			"trackCount": 2.0, "releaseCount": 1.0, "roles": []any{"artist", "releaseartist"},
 		}))
-		page := list("limit=1&include=roles&sort=-trackCount,name&filter=trackCount:gte:2")
+		page = list("limit=1&include=roles&sort=-trackCount,name&filter=trackCount:gte:2")
 		Expect(page.Total).To(Equal(2))
 		Expect(ids(page)).To(Equal([]string{"ann"}))
 		Expect(page.Items[0].Roles).To(HaveValue(Equal([]ArtistRole{"artist", "releaseartist"})))
+		Expect(page.Items[0].TrackCount).To(BeNil())
+		Expect(page.Items[0].ReleaseCount).To(BeNil())
 		Expect(list("limit=1&offset=2").Total).To(Equal(2))
 		Expect(ids(list("ids=ann,bob,zoe"))).To(Equal([]string{"ann", "zoe"}))
 		Expect(list("filter=releaseCount:gt:1&offset=1").Total).To(BeZero())
@@ -119,12 +125,18 @@ var _ = Describe("GET /artists", func() {
 		_, err := realDS.Artist().RefreshStats(ctx, true)
 		Expect(err).ToNot(HaveOccurred())
 
-		Expect(get("ann")).To(ContainMap(map[string]any{"trackCount": 2.0, "releaseCount": 0.0}))
-		page := list("filter=releaseCount:0&limit=1")
+		artist := get("ann?include=trackCount")
+		Expect(artist).To(HaveKeyWithValue("trackCount", 2.0))
+		Expect(artist).NotTo(HaveKey("releaseCount"))
+		Expect(get("ann?include=roles,releaseCount")).To(HaveKeyWithValue("releaseCount", 0.0))
+		page := list("filter=releaseCount:0&limit=1&include=releaseCount")
 		Expect(ids(page)).To(Equal([]string{"ann"}))
-		Expect(page.Items[0].ReleaseCount).To(BeZero())
+		Expect(page.Items[0].ReleaseCount).To(HaveValue(BeZero()))
+		Expect(page.Items[0].TrackCount).To(BeNil())
 		Expect(page.Total).To(Equal(1))
-		Expect(ids(list("sort=-releaseCount,name&limit=1"))).To(Equal([]string{"zoe"}))
+		page = list("sort=-releaseCount,name&limit=1")
+		Expect(ids(page)).To(Equal([]string{"zoe"}))
+		Expect(page.Items[0].ReleaseCount).To(BeNil())
 	})
 
 	It("keeps unknown artist placeholders out of lookups, batches and totals", func() {

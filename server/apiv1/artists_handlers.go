@@ -8,6 +8,14 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 )
 
+func (inc includeSet) artistFields() model.ArtistFields {
+	return model.ArtistFields{
+		SongCount:  inc.has("trackCount"),
+		AlbumCount: inc.has("releaseCount"),
+		Roles:      inc.has("roles"),
+	}
+}
+
 func (rt *Router) GetArtist(ctx context.Context, req GetArtistRequestObject) (GetArtistResponseObject, error) {
 	inc, err := rt.includes(ctx, rt.artists, req.Params.Include)
 	if err != nil {
@@ -15,7 +23,7 @@ func (rt *Router) GetArtist(ctx context.Context, req GetArtistRequestObject) (Ge
 	}
 	artists, err := rt.ds.Artist().GetAllByCriteria(ctx, criteria.Criteria{
 		Expression: criteria.Is{"id": req.Id, "missing": []bool{false, true}}, HideUnknownArtist: true,
-	})
+	}, inc.artistFields())
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +44,7 @@ func (rt *Router) ListArtists(ctx context.Context, req ListArtistsRequestObject)
 		return nil, err
 	}
 	repo := rt.ds.Artist()
-	artists, err := repo.GetAllByCriteria(ctx, c)
+	artists, err := repo.GetAllByCriteria(ctx, c, inc.artistFields())
 	if err != nil {
 		return nil, err
 	}

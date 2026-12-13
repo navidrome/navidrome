@@ -129,8 +129,8 @@ var _ = Describe("GET /fields", func() {
 		f := fieldsOf("artist", grant)
 		Expect(f).To(ContainMap(map[string]any{
 			"name":                 SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorContains))),
-			"releaseCount":         SatisfyAll(HaveField("Type", FieldTypeInteger), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorGt))),
-			"trackCount":           SatisfyAll(HaveField("Base", BeTrue()), HaveField("Filterable", BeTrue())),
+			"releaseCount":         SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeInteger), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorGt))),
+			"trackCount":           SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue()), HaveField("Sortable", BeTrue())),
 			"musicBrainz.artistId": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeUuid)),
 			"roles":                SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeFalse())),
 		}))

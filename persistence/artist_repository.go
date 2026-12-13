@@ -261,8 +261,10 @@ func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOpt
 	return res, err
 }
 
-// libraryReleaseCount excludes the placeholder albums the scanner counts for tracks without an album tag.
-const libraryReleaseCount SQL = "max(0, coalesce(json_extract(library_artist.stats, '$.total.a'), 0) - coalesce(unnamed.n, 0))"
+const artistSongCount SQL = "coalesce(sum(json_extract(library_artist.stats, '$.total.m')), 0)"
+
+// artistAlbumCount excludes the placeholder albums the scanner counts for tracks without an album tag.
+const artistAlbumCount SQL = "sum(max(0, coalesce(json_extract(library_artist.stats, '$.total.a'), 0) - coalesce(unnamed.n, 0)))"
 
 const unnamedAlbumsJoin SQL = "unnamed ON unnamed.artist_id = library_artist.artist_id AND unnamed.library_id = library_artist.library_id"
 
@@ -299,7 +301,7 @@ func whereArtistCriteria(sq SelectBuilder, c smartPlaylistCriteria) (SelectBuild
 	return sq.Having(cond), err
 }
 
-func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.Artists, error) {
+func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria, include model.ArtistFields) (model.Artists, error) {
 	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(artistEntity))
 	fields := cSQL.OrderByFields()
 	base, err := cSQL.orderPage(r.groupedArtists(ctx, c), fields)
@@ -310,16 +312,29 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 	if err != nil {
 		return nil, err
 	}
+	byAlbumCount := cSQL.names("artistalbumcount") || slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == "artistalbumcount" })
 	if c.Limit > 0 {
-		if cSQL.names("artistalbumcount") || slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == "artistalbumcount" }) {
+		if byAlbumCount {
 			sq = sq.LeftJoin(unnamedAlbumsJoin)
 		}
-		// Load full rows and per-library stats only for the page, preserving its order and library scope.
+		// Load full rows only for the page, preserving its order and library scope.
 		page := sq.Columns("artist.rowid").Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 		sq = base.Where(Expr("artist.rowid IN (?)", page))
 	}
-	const stats SQL = "json_group_object(library_artist.library_id, jsonb_set(library_artist.stats, '$.total.a', " + libraryReleaseCount + ")) as library_stats_json"
-	return r.queryModels[dbArtist](ctx, withUnnamedAlbums(sq, c).Columns("artist.*", stats))
+	if byAlbumCount || include.AlbumCount {
+		sq = withUnnamedAlbums(sq, c)
+	}
+	if include.AlbumCount {
+		sq = sq.Columns(artistAlbumCount + " AS album_count")
+	}
+	if include.SongCount {
+		sq = sq.Columns(artistSongCount + " AS song_count")
+	}
+	if include.Roles {
+		// PostScan would otherwise add the per-library totals to the SQL sums a second time.
+		sq = sq.Columns("json_group_object(library_artist.library_id, jsonb_remove(library_artist.stats, '$.total')) AS library_stats_json")
+	}
+	return r.queryModels[dbArtist](ctx, sq.Columns("artist.*"))
 }
 
 func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {

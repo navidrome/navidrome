@@ -252,8 +252,14 @@ func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) R
 
 func toArtist(a model.Artist, inc includeSet) Artist {
 	artist := Artist{
-		Id: a.ID, Name: a.Name, ReleaseCount: a.AlbumCount, TrackCount: a.SongCount,
+		Id: a.ID, Name: a.Name,
 		AddedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+	}
+	if inc.has("releaseCount") {
+		artist.ReleaseCount = new(a.AlbumCount)
+	}
+	if inc.has("trackCount") {
+		artist.TrackCount = new(a.SongCount)
 	}
 	if inc.has("roles") {
 		var roles []ArtistRole
