@@ -57,6 +57,21 @@ func newReleaseFields(doc *openapi3.T) (entityFields, error) {
 	return newEntityFields(doc, releaseConfig)
 }
 
+var artistConfig = entityConfig{
+	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "artistname",
+	validTag: func(string) bool { return false },
+	criteria: map[string]string{
+		"name":                 "artistname",
+		"releaseCount":         "artistalbumcount",
+		"trackCount":           "artistsongcount",
+		"addedAt":              "dateadded",
+		"updatedAt":            "datemodified",
+		"sortName":             "sortartist",
+		"musicBrainz.artistId": "mbz_artist_id",
+		"missing":              "missing",
+	},
+}
+
 func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 	ref := doc.Components.Schemas[cfg.schema]
 	if ref == nil || ref.Value == nil {

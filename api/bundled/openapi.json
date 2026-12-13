@@ -32,46 +32,15 @@
       "description": "Releases (albums), the tracks grouped by their album tags."
     },
     {
+      "name": "artists",
+      "description": "Artists credited on tracks and releases."
+    },
+    {
       "name": "fields",
       "description": "What each entity's lists can include, sort and filter by."
     }
   ],
   "paths": {
-    "/capabilities": {
-      "get": {
-        "operationId": "getCapabilities",
-        "x-module": "core",
-        "x-stability-level": "alpha",
-        "tags": [
-          "server"
-        ],
-        "summary": "List implemented capability modules",
-        "description": "The capability modules this server implements. Any valid grant may read it, whatever its scopes.",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Implemented modules.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Capabilities"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
     "/server": {
       "get": {
         "operationId": "getServerInfo",
@@ -100,141 +69,34 @@
         }
       }
     },
-    "/openapi.json": {
+    "/capabilities": {
       "get": {
-        "operationId": "getOpenAPISpecJSON",
+        "operationId": "getCapabilities",
         "x-module": "core",
         "x-stability-level": "alpha",
         "tags": [
           "server"
         ],
-        "security": [],
-        "summary": "Get the OpenAPI document (JSON)",
-        "description": "The bundled OpenAPI document of the running server version. Supports ETag revalidation.",
-        "responses": {
-          "200": {
-            "description": "The OpenAPI document.",
-            "headers": {
-              "ETag": {
-                "$ref": "#/components/headers/ETag"
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "description": "OpenAPI 3.0 document."
-                }
-              }
-            }
-          },
-          "304": {
-            "$ref": "#/components/responses/NotModified"
-          }
-        }
-      }
-    },
-    "/auth/grants": {
-      "get": {
-        "operationId": "listGrants",
-        "x-module": "grants",
-        "x-scope": "grants",
-        "x-stability-level": "alpha",
-        "tags": [
-          "auth"
-        ],
-        "summary": "List my grants",
-        "description": "The caller's grants, most recently used first. Grants idle long enough to have expired are not listed.",
+        "summary": "List implemented capability modules",
+        "description": "The capability modules this server implements. Any valid grant may read it, whatever its scopes.",
         "security": [
           {
             "bearerAuth": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/offset"
-          },
-          {
-            "$ref": "#/components/parameters/limit"
-          }
-        ],
         "responses": {
           "200": {
-            "description": "A page of grants.",
+            "description": "Implemented modules.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GrantList"
+                  "$ref": "#/components/schemas/Capabilities"
                 }
               }
             }
           },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalError"
-          }
-        }
-      }
-    },
-    "/fields": {
-      "get": {
-        "operationId": "listFields",
-        "x-module": "core",
-        "x-scope": "read",
-        "x-stability-level": "alpha",
-        "x-unpaged": true,
-        "tags": [
-          "fields"
-        ],
-        "summary": "List the fields of an entity",
-        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it. The list is not paged:\nits size depends on the server's tag mappings, not on the library.\n",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "entity",
-            "in": "query",
-            "required": true,
-            "description": "The entity whose fields to list.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "track",
-                "release"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "All of the entity's fields.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FieldList"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -338,6 +200,193 @@
         }
       }
     },
+    "/auth/grants": {
+      "get": {
+        "operationId": "listGrants",
+        "x-module": "grants",
+        "x-scope": "grants",
+        "x-stability-level": "alpha",
+        "tags": [
+          "auth"
+        ],
+        "summary": "List my grants",
+        "description": "The caller's grants, most recently used first. Grants idle long enough to have expired are not listed.",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of grants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/fields": {
+      "get": {
+        "operationId": "listFields",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "x-unpaged": true,
+        "tags": [
+          "fields"
+        ],
+        "summary": "List the fields of an entity",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "entity",
+            "in": "query",
+            "required": true,
+            "description": "The entity whose fields to list.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "track",
+                "release",
+                "artist"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All of the entity's fields.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FieldList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/artists": {
+      "get": {
+        "operationId": "listArtists",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "artists"
+        ],
+        "summary": "List artists",
+        "description": "Artists credited in any role in the libraries the caller can access. Credits without an artist\ndo not create a placeholder artist. The list excludes missing artists unless a filter names\n`missing`. Use `filter=missing:true` to list only missing artists.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/artistSort"
+          },
+          {
+            "$ref": "#/components/parameters/seed"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "$ref": "#/components/parameters/filter"
+          },
+          {
+            "$ref": "#/components/parameters/artistInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of artists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "4vLb4XLgaVgMsdpXHzdVIA",
+                      "name": "Miles Davis",
+                      "addedAt": "2026-12-07T03:29:33.806Z",
+                      "updatedAt": "2026-12-07T03:29:33.806Z"
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/tracks": {
       "get": {
         "operationId": "listTracks",
@@ -399,6 +448,40 @@
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "getOpenAPISpecJSON",
+        "x-module": "core",
+        "x-stability-level": "alpha",
+        "tags": [
+          "server"
+        ],
+        "security": [],
+        "summary": "Get the OpenAPI document (JSON)",
+        "description": "The bundled OpenAPI document of the running server version. Supports ETag revalidation.",
+        "responses": {
+          "200": {
+            "description": "The OpenAPI document.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "OpenAPI 3.0 document."
+                }
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
           }
         }
       }
@@ -525,6 +608,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TrackResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/artists/{id}": {
+      "get": {
+        "operationId": "getArtist",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "artists"
+        ],
+        "summary": "Get an artist",
+        "description": "An artist in any of the caller's libraries. Returns 404 if the artist is unknown or inaccessible.\nMissing artists remain available by id. Use `include=missing` to see their status.\nThe example requests `include=trackCount,releaseCount,roles`.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Artist id.",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "$ref": "#/components/parameters/artistInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The artist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtistResponse"
+                },
+                "example": {
+                  "item": {
+                    "id": "4vLb4XLgaVgMsdpXHzdVIA",
+                    "name": "Miles Davis",
+                    "releaseCount": 1,
+                    "trackCount": 5,
+                    "addedAt": "2026-12-07T03:29:33.806Z",
+                    "updatedAt": "2026-12-07T03:29:33.806Z",
+                    "roles": [
+                      "artist",
+                      "releaseartist"
+                    ]
+                  }
                 }
               }
             }
@@ -1542,7 +1699,7 @@
           },
           "participants": {
             "type": "object",
-            "description": "Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`. `participants.\u003crole\u003e.name` sorts by the role's first\nartist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and\nfilter the same way: `participants.artist.name` matches the same tracks as `artists.name`.\n",
+            "description": "Every artist credited on the track, keyed by `ArtistRole` (for example `artist`, `releaseartist` or `composer`).\nNew roles may appear.\n`include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a role the track does not\nhave, for example `include=participants.composer`. `participants.\u003crole\u003e.name` sorts by the role's first\nartist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and\nfilter the same way: `participants.artist.name` matches the same tracks as `artists.name`.\n",
             "x-sortable": [
               "name"
             ],
@@ -2042,7 +2199,7 @@
           },
           "participants": {
             "type": "object",
-            "description": "Every artist credited on the release or its tracks, by role (`releaseartist`, `artist`, `composer`, ...).\nNew roles may appear. `include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a\nrole the release does not have. `participants.\u003crole\u003e.name` sorts by the role's first artist. The\n`releaseartist` role holds the same list as `artists`, and filters the same way.\n",
+            "description": "Every artist credited on the release or its tracks, keyed by `ArtistRole` (for example `releaseartist` or `composer`).\nNew roles may appear. `include=participants.\u003crole\u003e` sends only the named roles, with an empty array for a\nrole the release does not have. `participants.\u003crole\u003e.name` sorts by the role's first artist. The\n`releaseartist` role holds the same list as `artists`, and filters the same way.\n",
             "x-sortable": [
               "name"
             ],
@@ -2212,6 +2369,153 @@
           "path": {
             "type": "string",
             "description": "Absolute path of the library's root on the server, sent only to admins."
+          }
+        }
+      },
+      "ArtistList": {
+        "type": "object",
+        "description": "A page of artists.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Artists on this page, in the requested order.",
+            "items": {
+              "$ref": "#/components/schemas/Artist"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Total number of artists matching the request, ignoring pagination."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned item."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of items in this page."
+          },
+          "seed": {
+            "type": "string",
+            "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+          }
+        }
+      },
+      "ArtistResponse": {
+        "type": "object",
+        "description": "One artist, under `item`, so the response can gain top-level members later without breaking clients.",
+        "required": [
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Artist"
+          }
+        }
+      },
+      "Artist": {
+        "type": "object",
+        "description": "An artist credited in one or more of the caller's libraries. Each artist appears once, even with several\nroles or libraries. Counts and roles cover only the libraries the caller can access. Use `include`\nto request optional fields. Sorting or filtering by a count does not add it to the response.\n",
+        "required": [
+          "id",
+          "name",
+          "addedAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Artist id, as used in track and release credits."
+          },
+          "name": {
+            "type": "string",
+            "x-sortable": true,
+            "x-filterable": true,
+            "description": "Artist name."
+          },
+          "releaseCount": {
+            "type": "integer",
+            "x-sortable": true,
+            "x-filterable": true,
+            "description": "Number of releases crediting the artist in any role. Tracks without an album tag add no release."
+          },
+          "trackCount": {
+            "type": "integer",
+            "x-sortable": true,
+            "x-filterable": true,
+            "description": "Number of tracks crediting the artist in any role."
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "x-sortable": true,
+            "x-filterable": true,
+            "description": "When the server first added the artist. Null if unknown."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "x-sortable": true,
+            "x-filterable": true,
+            "description": "When the server last updated the artist. Null if unknown."
+          },
+          "roles": {
+            "type": "array",
+            "description": "Roles credited to the artist, in alphabetical order.",
+            "items": {
+              "$ref": "#/components/schemas/ArtistRole"
+            }
+          },
+          "sortName": {
+            "type": "string",
+            "nullable": true,
+            "x-filterable": true,
+            "description": "Artist sort tag. Null when absent."
+          },
+          "biography": {
+            "type": "string",
+            "nullable": true,
+            "description": "Biography already stored on the server. Null when absent."
+          },
+          "musicBrainz": {
+            "description": "MusicBrainz identifiers.",
+            "x-filterable": {
+              "artistId": true
+            },
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ArtistMusicBrainz"
+              }
+            ]
+          },
+          "missing": {
+            "type": "boolean",
+            "x-filterable": true,
+            "description": "Whether all the artist's releases were missing from the last scan."
+          }
+        }
+      },
+      "ArtistRole": {
+        "type": "string",
+        "description": "A role credited to an artist. Tracks and releases use these names as keys in `participants`.\nCurrent roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,\n`lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.\n\nTo discover the roles a server supports, look for `participants.\u003crole\u003e.name` in\n`GET /fields?entity=track` or `GET /fields?entity=release`.\n"
+      },
+      "ArtistMusicBrainz": {
+        "type": "object",
+        "description": "MusicBrainz identifiers from the artist's tags.",
+        "properties": {
+          "artistId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "MusicBrainz artist id. Null when absent."
           }
         }
       },
@@ -2532,6 +2836,37 @@
           "example": [
             "dates",
             "participants.composer"
+          ],
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "artistSort": {
+        "name": "sort",
+        "in": "query",
+        "description": "Sort by `name` (the default), `releaseCount`, `trackCount`, `addedAt` or `updatedAt`. Separate keys\nwith commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.\nFor `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.\nThe server adds a stable tie-breaker to every order.\nUse `random` alone for a random order. See `seed` to repeat it.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "artistInclude": {
+        "name": "include",
+        "in": "query",
+        "description": "Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,\n`sortName`, `biography`, `musicBrainz` and `missing`. Use `musicBrainz.artistId` to select just the artist id.\nBase fields are always sent. Naming a base field or an unknown field returns a validation error.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 32,
+          "example": [
+            "trackCount",
+            "releaseCount",
+            "roles"
           ],
           "items": {
             "type": "string",

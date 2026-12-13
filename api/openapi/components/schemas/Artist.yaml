@@ -1,0 +1,62 @@
+type: object
+description: |
+  An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
+  roles or libraries. Counts and roles cover only the libraries the caller can access. Use `include`
+  to request optional fields. Sorting or filtering by a count does not add it to the response.
+required: [id, name, addedAt, updatedAt]
+properties:
+  id:
+    type: string
+    description: Artist id, as used in track and release credits.
+  name:
+    type: string
+    x-sortable: true
+    x-filterable: true
+    description: Artist name.
+  releaseCount:
+    type: integer
+    x-sortable: true
+    x-filterable: true
+    description: Number of releases crediting the artist in any role. Tracks without an album tag add no release.
+  trackCount:
+    type: integer
+    x-sortable: true
+    x-filterable: true
+    description: Number of tracks crediting the artist in any role.
+  addedAt:
+    type: string
+    format: date-time
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    description: When the server first added the artist. Null if unknown.
+  updatedAt:
+    type: string
+    format: date-time
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    description: When the server last updated the artist. Null if unknown.
+  roles:
+    type: array
+    description: Roles credited to the artist, in alphabetical order.
+    items:
+      $ref: ./ArtistRole.yaml
+  sortName:
+    type: string
+    nullable: true
+    x-filterable: true
+    description: Artist sort tag. Null when absent.
+  biography:
+    type: string
+    nullable: true
+    description: Biography already stored on the server. Null when absent.
+  musicBrainz:
+    description: MusicBrainz identifiers.
+    x-filterable: {artistId: true}
+    allOf:
+      - $ref: ./ArtistMusicBrainz.yaml
+  missing:
+    type: boolean
+    x-filterable: true
+    description: Whether all the artist's releases were missing from the last scan.

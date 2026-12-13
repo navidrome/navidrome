@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/navidrome/navidrome/consts"
@@ -247,6 +248,42 @@ func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) R
 		r.Missing = new(al.Missing)
 	}
 	return r
+}
+
+func toArtist(a model.Artist, inc includeSet) Artist {
+	artist := Artist{
+		Id: a.ID, Name: a.Name,
+		AddedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+	}
+	if inc.has("releaseCount") {
+		artist.ReleaseCount = new(a.AlbumCount)
+	}
+	if inc.has("trackCount") {
+		artist.TrackCount = new(a.SongCount)
+	}
+	if inc.has("roles") {
+		var roles []ArtistRole
+		for name, role := range apiRoles() {
+			if _, ok := a.Stats[role]; ok {
+				roles = append(roles, name)
+			}
+		}
+		slices.Sort(roles)
+		artist.Roles = &roles
+	}
+	if inc.has("sortName") {
+		artist.SortName = new(nullable(a.SortArtistName))
+	}
+	if inc.has("biography") {
+		artist.Biography = new(nullable(a.Biography))
+	}
+	if inc.has("musicBrainz") {
+		artist.MusicBrainz = &ArtistMusicBrainz{ArtistId: new(nullable(a.MbzArtistID))}
+	}
+	if inc.has("missing") {
+		artist.Missing = new(a.Missing)
+	}
+	return artist
 }
 
 // participantMbzIDs is never nil: a nil map would encode as null, which the spec forbids.

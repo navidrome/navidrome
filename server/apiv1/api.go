@@ -26,6 +26,7 @@ type Router struct {
 	auth     *apiauth.Service
 	tracks   entityFields
 	releases entityFields
+	artists  entityFields
 	fields   map[ListFieldsParamsEntity][]Field // fixed once the spec and tag mappings load
 }
 
@@ -61,10 +62,14 @@ func (rt *Router) routes() http.Handler {
 	if rt.releases, err = newReleaseFields(doc); err != nil {
 		log.Fatal("API v1: the Release schema in the embedded OpenAPI spec does not match the code", err)
 	}
+	if rt.artists, err = newEntityFields(doc, artistConfig); err != nil {
+		log.Fatal("API v1: the Artist schema in the embedded OpenAPI spec does not match the code", err)
+	}
 	tags := slices.Collect(maps.Keys(model.TagMappings()))
 	rt.fields = map[ListFieldsParamsEntity][]Field{
 		ListFieldsParamsEntityTrack:   rt.tracks.catalog(tags),
 		ListFieldsParamsEntityRelease: rt.releases.catalog(tags),
+		ListFieldsParamsEntityArtist:  rt.artists.catalog(nil),
 	}
 	r.Use(referenceIDMiddleware, problemRecoverer, headAsGet(r), middleware.RequestSize(maxBodyBytes), g.handler)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {

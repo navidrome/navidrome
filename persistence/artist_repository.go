@@ -18,6 +18,7 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
@@ -258,6 +259,94 @@ func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOpt
 	}
 	r.hydrateArtwork(ctx, res)
 	return res, err
+}
+
+const artistSongCount SQL = "coalesce(sum(json_extract(library_artist.stats, '$.total.m')), 0)"
+
+// artistAlbumCount excludes the placeholder albums the scanner counts for tracks without an album tag.
+const artistAlbumCount SQL = "sum(max(0, coalesce(json_extract(library_artist.stats, '$.total.a'), 0) - coalesce(unnamed.n, 0)))"
+
+const unnamedAlbumsJoin SQL = "unnamed ON unnamed.artist_id = library_artist.artist_id AND unnamed.library_id = library_artist.library_id"
+
+func withUnnamedAlbums(sq SelectBuilder, c criteria.Criteria) SelectBuilder {
+	unnamed := Select("aa.artist_id", "a.library_id", "count(DISTINCT aa.album_id) AS n").
+		From("album a").Join("album_artists aa ON aa.album_id = a.id").
+		Where(Eq{"a.name": consts.UnknownAlbum}).
+		GroupBy("aa.artist_id", "a.library_id")
+	if match, ok := c.Expression.(criteria.Is); ok && c.Limit == 0 {
+		if id, ok := match["id"].(string); ok {
+			unnamed = unnamed.Where(Eq{"aa.artist_id": id})
+		}
+	}
+	return sq.With("unnamed AS MATERIALIZED (?)", unnamed).LeftJoin(unnamedAlbumsJoin)
+}
+
+func (r *artistRepository) groupedArtists(ctx context.Context, c criteria.Criteria) SelectBuilder {
+	sq := r.applyLibraryFilterToArtistQuery(ctx, r.newSelect(ctx)).GroupBy("artist.id")
+	if c.HideUnknownArtist {
+		sq = sq.Where(And{NotEq{"artist.id": consts.UnknownArtistID}, NotEq{"artist.name": consts.UnknownArtist}})
+	}
+	return sq
+}
+
+func whereArtistCriteria(sq SelectBuilder, c smartPlaylistCriteria) (SelectBuilder, error) {
+	if !c.names("artistsongcount") && !c.names("artistalbumcount") {
+		return whereCriteria(sq, c, nil)
+	}
+	// Keep mixed OR expressions intact when a predicate depends on a group total.
+	if !c.names("missing") {
+		sq = sq.Where(Eq{"artist.missing": false})
+	}
+	cond, err := c.where()
+	return sq.Having(cond), err
+}
+
+func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria, include model.ArtistFields) (model.Artists, error) {
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(artistEntity))
+	fields := cSQL.OrderByFields()
+	base, err := cSQL.orderPage(r.groupedArtists(ctx, c), fields)
+	if err != nil {
+		return nil, err
+	}
+	sq, err := whereArtistCriteria(base, cSQL)
+	if err != nil {
+		return nil, err
+	}
+	byAlbumCount := cSQL.names("artistalbumcount") || slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == "artistalbumcount" })
+	if c.Limit > 0 {
+		if byAlbumCount {
+			sq = sq.LeftJoin(unnamedAlbumsJoin)
+		}
+		// Load full rows only for the page, preserving its order and library scope.
+		page := sq.Columns("artist.rowid").Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+		sq = base.Where(Expr("artist.rowid IN (?)", page))
+	}
+	if byAlbumCount || include.AlbumCount {
+		sq = withUnnamedAlbums(sq, c)
+	}
+	if include.AlbumCount {
+		sq = sq.Columns(artistAlbumCount + " AS album_count")
+	}
+	if include.SongCount {
+		sq = sq.Columns(artistSongCount + " AS song_count")
+	}
+	if include.Roles {
+		// PostScan would otherwise add the per-library totals to the SQL sums a second time.
+		sq = sq.Columns("json_group_object(library_artist.library_id, jsonb_remove(library_artist.stats, '$.total')) AS library_stats_json")
+	}
+	return r.queryModels[dbArtist](ctx, sq.Columns("artist.*"))
+}
+
+func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(artistEntity))
+	sq, err := whereArtistCriteria(r.groupedArtists(ctx, c), cSQL)
+	if err != nil {
+		return 0, err
+	}
+	if cSQL.names("artistalbumcount") {
+		sq = withUnnamedAlbums(sq, c)
+	}
+	return r.queryValue[int64](ctx, Expr("SELECT count(*) FROM (?)", sq.Columns("artist.id")))
 }
 
 // getAllIDs returns just the artist IDs for the same row set as GetAll, skipping the

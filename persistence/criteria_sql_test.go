@@ -305,6 +305,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Entry("album join table", AlbumCriteriaField, "composer_id", true),
 		Entry("album tag", AlbumCriteriaField, "mood", true),
 		Entry("album role", AlbumCriteriaField, "composer", true),
+		Entry("artist column", ArtistCriteriaField, "artistname", true),
+		Entry("mapped tag on artists", ArtistCriteriaField, "mood", false),
+		Entry("role on artists", ArtistCriteriaField, "composer", false),
 	)
 
 	It("has SQL mappings for all non-tag/non-role criteria fields", func() {

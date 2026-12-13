@@ -15,6 +15,7 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -342,6 +343,120 @@ var _ = Describe("ArtistRepository", func() {
 					Expect(sql).To(ContainSubstring(",name,"))
 				})
 			})
+		})
+	})
+
+	Describe("GetAllByCriteria", func() {
+		var repo *artistRepository
+		var adminCtx, userCtx context.Context
+		var ids []string
+
+		list := func(ctx context.Context, c criteria.Criteria) model.Artists {
+			GinkgoHelper()
+			artists, err := repo.GetAllByCriteria(ctx, c, model.ArtistFields{SongCount: true, AlbumCount: true, Roles: true})
+			Expect(err).ToNot(HaveOccurred())
+			return artists
+		}
+		artistIDs := func(artists model.Artists) []string {
+			return slice.Map(artists, func(a model.Artist) string { return a.ID })
+		}
+
+		BeforeEach(func() {
+			admin, lib, user := restrictedFixture("artistcriteria")
+			adminCtx, userCtx = admin, request.WithUser(ctx, user)
+			repo = newSQLStore(testDB()).Artist().(*artistRepository)
+			ids = nil
+			DeferCleanup(func() {
+				_, err := repo.executeSQL(ctx, sqlb.Delete("artist").Where(sqlb.Eq{"id": ids}))
+				Expect(err).ToNot(HaveOccurred())
+			})
+			for _, a := range []model.Artist{
+				{ID: "ca2", Name: "Fox", OrderArtistName: "fox"},
+				{ID: "ca3", Name: "The Echoes", OrderArtistName: "echoes"},
+				{ID: "ca1", Name: "Ink", OrderArtistName: "ink"},
+				{ID: "ca4", Name: "Secret", OrderArtistName: "secret"},
+				{ID: "ca5", Name: "Zero", OrderArtistName: "zero"},
+				{ID: "ca6", Name: "Missing", OrderArtistName: "missing", Missing: true},
+			} {
+				Expect(repo.Put(ctx, &a)).To(Succeed())
+				ids = append(ids, a.ID)
+			}
+			_, err := repo.executeSQL(ctx, sqlb.Insert("library_artist").Columns("library_id", "artist_id", "stats").
+				Values(1, "ca3", `{"total":{"m":3,"a":1},"artist":{"m":3,"a":1}}`).
+				Values(lib.ID, "ca3", `{"total":{"m":5,"a":2},"composer":{"m":5,"a":2}}`).
+				Values(1, "ca2", `{"total":{"m":8,"a":1}}`).
+				Values(1, "ca1", `{"total":{"m":8,"a":1}}`).
+				Values(lib.ID, "ca4", `{"total":{"m":9,"a":3}}`).
+				Values(1, "ca5", "{}").
+				Values(1, "ca6", "{}"))
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("filters and pages grouped totals with ties settled by the next key then insertion order", func() {
+			c := criteria.Criteria{
+				Expression: criteria.All{criteria.Is{"id": ids}, criteria.Gt{"artistsongcount": 7}, criteria.Lt{"artistalbumcount": 4}},
+				Sort:       "-artistsongcount,-artistalbumcount", Offset: 1, Limit: 2,
+			}
+			page := list(adminCtx, c)
+			Expect(artistIDs(page)).To(Equal([]string{"ca3", "ca2"}))
+			Expect(page[0].SongCount).To(Equal(8))
+			Expect(page[0].AlbumCount).To(Equal(3))
+			Expect(repo.CountByCriteria(adminCtx, c)).To(Equal(int64(4)))
+			Expect(repo.CountByCriteria(userCtx, c)).To(Equal(int64(2)))
+
+			c = criteria.Criteria{Expression: criteria.All{criteria.Is{"id": ids}, criteria.Gt{"artistalbumcount": 2}}}
+			Expect(artistIDs(list(adminCtx, c))).To(Equal([]string{"ca3", "ca4"}))
+			Expect(list(userCtx, c)).To(BeEmpty())
+		})
+
+		It("loads only the requested statistics even when a different count determines the page", func() {
+			c := criteria.Criteria{Expression: criteria.Is{"id": ids}, Sort: "-artistalbumcount,artistname", Limit: 1}
+			page, err := repo.GetAllByCriteria(adminCtx, c, model.ArtistFields{SongCount: true})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(artistIDs(page)).To(Equal([]string{"ca3"}))
+			Expect(page[0].SongCount).To(Equal(8))
+			Expect(page[0].AlbumCount).To(BeZero())
+			Expect(page[0].Roles()).To(BeEmpty())
+		})
+
+		It("restricts artist membership, roles and totals to accessible libraries", func() {
+			c := criteria.Criteria{Expression: criteria.Is{"id": ids}}
+			artists := list(userCtx, c)
+			Expect(artistIDs(artists)).To(Equal([]string{"ca3", "ca2", "ca1", "ca5"}))
+			Expect(artists[0].Roles()).To(ConsistOf(model.RoleArtist))
+			Expect(artists[0].SongCount).To(Equal(3))
+			Expect(artists[0].AlbumCount).To(Equal(1))
+			Expect(repo.CountByCriteria(userCtx, c)).To(Equal(int64(4)))
+			Expect(repo.CountByCriteria(adminCtx, c)).To(Equal(int64(5)))
+		})
+
+		It("combines name and zero-count alternatives and excludes missing artists unless requested", func() {
+			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": ids},
+				criteria.Any{criteria.Is{"artistname": "The Echoes"}, criteria.Is{"artistalbumcount": 0}},
+			}}
+			Expect(artistIDs(list(adminCtx, c))).To(Equal([]string{"ca3", "ca5"}))
+			c.Expression = criteria.All{criteria.Is{"id": ids}, criteria.Is{"artistsongcount": 0}, criteria.Is{"missing": true}}
+			Expect(artistIDs(list(adminCtx, c))).To(Equal([]string{"ca6"}))
+		})
+
+		It("uses creation time for artist date added even when recently added uses modification time", func() {
+			conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
+			_, err := repo.executeSQL(ctx, sqlb.Update("artist").Set("created_at", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)).
+				Where(sqlb.Eq{"id": "ca2"}))
+			Expect(err).ToNot(HaveOccurred())
+			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": ids}, criteria.Before{"dateadded": "2001-01-01"}}}
+			Expect(artistIDs(list(adminCtx, c))).To(Equal([]string{"ca2"}))
+		})
+
+		It("keeps seeded order across pages", func() {
+			c := criteria.Criteria{Expression: criteria.Is{"id": ids}, Sort: "random", Seed: "abc"}
+			all := artistIDs(list(adminCtx, c))
+			c.Limit = 3
+			first := artistIDs(list(adminCtx, c))
+			c.Offset = 3
+			Expect(append(first, artistIDs(list(adminCtx, c))...)).To(Equal(all))
+			c.Seed = "xyz"
+			Expect(artistIDs(list(adminCtx, c))).ToNot(Equal(all[3:]))
 		})
 	})
 

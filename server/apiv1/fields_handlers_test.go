@@ -125,6 +125,19 @@ var _ = Describe("GET /fields", func() {
 		Expect(fields(grant)).ToNot(HaveKey("trackCount"))
 	})
 
+	It("describes artist counts, extras and operators without track or release fields", func() {
+		f := fieldsOf("artist", grant)
+		Expect(f).To(ContainMap(map[string]any{
+			"name":                 SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorContains))),
+			"releaseCount":         SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeInteger), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorGt))),
+			"trackCount":           SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue()), HaveField("Sortable", BeTrue())),
+			"musicBrainz.artistId": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeUuid)),
+			"roles":                SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeFalse())),
+		}))
+		Expect(f).ToNot(HaveKey("tags.mood"))
+		Expect(f).ToNot(HaveKey("participants.artist.name"))
+	})
+
 	It("rejects an unknown entity", func() {
 		expectValidationError(api.call(http.MethodGet, "/api/v1/fields?entity=nosuch", grant, nil), "entity")
 	})

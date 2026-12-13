@@ -33,6 +33,12 @@ var _ = Describe("entityFields", func() {
 		Expect(f.extras["genres"]).To(BeNil())
 	})
 
+	It("allows new role names in artist responses but rejects non-string roles", func() {
+		roles := loadSpec().Components.Schemas["Artist"].Value.Properties["roles"].Value
+		Expect(roles.VisitJSON([]any{"artist", "masteringengineer"})).To(Succeed())
+		Expect(roles.VisitJSON([]any{"artist", 42.0})).To(MatchError(ContainSubstring("value must be a string")))
+	})
+
 	It("reads the type of every scalar field, also inside objects and lists of objects", func() {
 		Expect(f.types).To(ContainMap(map[string]FieldType{
 			"title":                   FieldTypeString,
