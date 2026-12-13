@@ -187,6 +187,42 @@ var _ = Describe("GET /artists", func() {
 			Expect(ids(list("filter=roles:ne:composer&filter=library.id:1"))).To(Equal([]string{"ann"}))
 		})
 
+		It("combines a single matching role in one library with overlapping roles in another", func() {
+			composed, produced := model.Participants{}, model.Participants{}
+			composed.Add(model.RoleComposer, model.Artist{ID: "ann"})
+			produced.Add(model.RoleProducer, model.Artist{ID: "ann"})
+			persistencetest.PutAlbums(ctx, realDS,
+				model.Album{ID: "score", Name: "Score", LibraryID: 2, Participants: composed},
+				model.Album{ID: "mix", Name: "Mix", LibraryID: 2, Participants: produced},
+				model.Album{ID: "album-only", Name: consts.UnknownAlbum, LibraryID: 2, Participants: produced})
+			persistencetest.PutMediaFiles(ctx, realDS,
+				model.MediaFile{ID: "five", AlbumID: "score", LibraryID: 2, Participants: composed},
+				model.MediaFile{ID: "six", AlbumID: "mix", LibraryID: 2, Participants: produced})
+			_, err := realDS.Artist().RefreshStats(ctx, true)
+			Expect(err).NotTo(HaveOccurred())
+
+			page := list("filter=roles:in:artist,composer,producer&filter=releaseCount:4&sort=-trackCount&include=trackCount,releaseCount&limit=1")
+			Expect(page.Total).To(Equal(1))
+			Expect(ids(page)).To(Equal([]string{"ann"}))
+			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(6)))
+			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(4)))
+		})
+
+		It("counts all visible credits only when the negative role alternative matches", func() {
+			query := "filter=roles:composer&filter=roles:ne:producer&sort=-trackCount&include=trackCount,releaseCount&limit=1"
+			page := list(query + "&offset=1")
+			Expect(ids(page)).To(Equal([]string{"ann"}))
+			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(1)))
+			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
+
+			grant = defaultLibraryUserGrant(ctx, api)
+			page = list(query)
+			Expect(page.Total).To(Equal(2))
+			Expect(ids(page)).To(Equal([]string{"ann"}))
+			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(3)))
+			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
+		})
+
 		It("sorts by the first matching public role and keeps one row per artist", func() {
 			Expect(ids(list("sort=-role"))).To(Equal([]string{"zoe", "ann"}))
 			Expect(ids(list("sort=roles&filter=roles:in:releaseartist,composer&filter=library.id:1"))).To(Equal([]string{"zoe", "ann"}))

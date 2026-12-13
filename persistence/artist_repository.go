@@ -269,18 +269,33 @@ func artistSongCount(role SQL) SQL {
 
 // artistAlbumCount excludes the placeholder albums the scanner counts for tracks without an album tag.
 func artistAlbumCount(role SQL) SQL {
-	return "sum(max(0, coalesce(json_extract(library_artist.stats, '$." + role + ".a'), 0) - coalesce(unnamed.n, 0)))"
+	return namedAlbumCount("coalesce(json_extract(library_artist.stats, '$." + role + ".a'), 0)")
+}
+
+func namedAlbumCount(count SQL) SQL {
+	return "sum(max(0, " + count + " - coalesce(unnamed.n, 0)))"
 }
 
 const unnamedAlbumsJoin SQL = "unnamed ON unnamed.artist_id = library_artist.artist_id AND unnamed.library_id = library_artist.library_id"
 
 func (q artistQuery) withUnnamedAlbums(sq SelectBuilder) SelectBuilder {
-	unnamed := Select("aa.artist_id", "a.library_id", "count(DISTINCT aa.album_id) AS n").
-		From("album a").Join("album_artists aa ON aa.album_id = a.id").
+	unnamed := Select("aa.artist_id", "a.library_id", "count(DISTINCT a.id) AS n").
+		From("album a").
 		Where(Eq{"a.name": consts.UnknownAlbum}).
 		GroupBy("aa.artist_id", "a.library_id")
+	if q.statsKey() == "" {
+		// Album-only credits must not subtract a release from a count based on track credits.
+		unnamed = unnamed.Join("media_file mf ON mf.album_id = a.id").
+			Join("media_file_artists aa ON aa.media_file_id = mf.id")
+	} else {
+		unnamed = unnamed.Join("album_artists aa ON aa.album_id = a.id")
+	}
 	if len(q.roles) > 0 {
-		unnamed = unnamed.Where(Eq{"aa.role": q.roles})
+		roles := Or{Eq{"aa.role": q.roles}}
+		if q.unfiltered != nil {
+			roles = append(roles, Expr("aa.artist_id IN unfiltered"))
+		}
+		unnamed = unnamed.Where(roles)
 	}
 	if match, ok := q.Expression.(criteria.Is); ok && q.Limit == 0 {
 		if id, ok := match["id"].(string); ok {
@@ -318,14 +333,15 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 	}
 	byAlbumCount := q.names("artistalbumcount") || slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == "artistalbumcount" })
 	if c.Limit > 0 {
-		if q.statsKey() != "" && byAlbumCount {
+		if byAlbumCount {
 			sq = sq.LeftJoin(unnamedAlbumsJoin)
 		}
 		// Load full rows only for the page, preserving its order and library scope.
 		page := sq.Columns("artist.rowid").Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 		sq = base.Where(Expr("artist.rowid IN (?)", page))
 	}
-	if q.statsKey() != "" && (byAlbumCount || include.AlbumCount) {
+	sq = q.withRoleScope(sq)
+	if byAlbumCount || include.AlbumCount {
 		sq = q.withUnnamedAlbums(sq)
 	}
 	if include.AlbumCount {
@@ -354,7 +370,8 @@ func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Crite
 	if err != nil {
 		return 0, err
 	}
-	if q.statsKey() != "" && q.names("artistalbumcount") {
+	sq = q.withRoleScope(sq)
+	if q.names("artistalbumcount") {
 		sq = q.withUnnamedAlbums(sq)
 	}
 	return r.queryValue[int64](ctx, Expr("SELECT count(*) FROM (?)", sq.Columns("artist.id")))

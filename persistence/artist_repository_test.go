@@ -475,6 +475,26 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(repo.CountByCriteria(userCtx, c)).To(Equal(int64(1)))
 		})
 
+		It("looks up libraries and releases for overlapping credits without loading full tracks", func() {
+			tx, err := testDB().BeginTx(ctx, nil)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(func() {
+				Expect(tx.Rollback()).To(Succeed())
+				_, err := testDB().ExecContext(ctx, "ANALYZE sqlite_schema")
+				Expect(err).NotTo(HaveOccurred())
+			})
+			_, err = tx.ExecContext(ctx, "ANALYZE media_file")
+			Expect(err).NotTo(HaveOccurred())
+			spy := &querySpy{DBTX: tx}
+			c := criteria.Criteria{Expression: criteria.Is{"artistrole": []any{"composer", "producer"}}, Sort: "-artistalbumcount", Limit: 1}
+			_, err = newSQLStore(spy).Artist().GetAllByCriteria(userCtx, c, model.ArtistFields{})
+			Expect(err).NotTo(HaveOccurred())
+			stmt := spy.last()
+			plan, err := queryPlan(tx, stmt.query, stmt.args...)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(plan).To(ContainElement(ContainSubstring("USING COVERING INDEX media_file_id_missing")))
+		})
+
 		It("counts overlapping roles and performer subroles once per track and release", func() {
 			_, err := repo.executeSQL(ctx, sqlb.Insert("media_file_artists").Columns("media_file_id", "artist_id", "role", "sub_role").
 				Values("1003", "ca2", "composer", "").

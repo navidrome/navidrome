@@ -15,9 +15,10 @@ import (
 
 type artistQuery struct {
 	smartPlaylistCriteria
-	base    SelectBuilder
-	roles   []string
-	without Or
+	base       SelectBuilder
+	roles      []string
+	without    Or
+	unfiltered Sqlizer
 }
 
 func (r *artistRepository) artistQuery(ctx context.Context, c criteria.Criteria) (artistQuery, error) {
@@ -119,8 +120,8 @@ func (q *artistQuery) applyRoles() error {
 	var unfiltered SQL
 	if len(q.without) > 0 {
 		// A satisfied negative alternative selects all credits in the artist's selected libraries.
-		artistsMatchingExclusion := q.base.Columns("artist.id").Having(q.without)
-		q.base = q.base.LeftJoin("(?) unfiltered ON unfiltered.id = artist.id", artistsMatchingExclusion)
+		q.unfiltered = q.base.Columns("artist.id").Having(q.without)
+		q.base = q.base.LeftJoin("unfiltered ON unfiltered.id = artist.id")
 		unfiltered = " OR unfiltered.id IS NOT NULL"
 		matches = append(matches, Expr("unfiltered.id IS NOT NULL"))
 	}
@@ -140,25 +141,36 @@ func (q *artistQuery) applyRoles() error {
 		return nil
 	}
 
-	// Roles can overlap on a track or release, so summing their scanner statistics would double-count.
 	roles, err := json.Marshal(q.roles)
 	if err != nil {
 		return err
 	}
 	q.base = q.base.With("selected_roles(role) AS (SELECT value FROM json_each(?))", string(roles))
-	selected := " IN selected_roles" + unfiltered
-	q.entity.fields["artistrole"] = smartPlaylistField{order: artistRoleOrder(" AND (key" + selected + ")")}
-	const fromTracks SQL = ` FROM media_file_artists mfa JOIN media_file mf ON mf.id = mfa.media_file_id`
-	where := ` WHERE mfa.artist_id = library_artist.artist_id AND mf.library_id = library_artist.library_id
-		AND (mfa.role` + selected + ")"
-	q.entity.fields["artistsongcount"] = smartPlaylistField{
-		expr: "sum((SELECT count(DISTINCT mfa.media_file_id)" + fromTracks + where + "))",
-	}
-	q.entity.fields["artistalbumcount"] = smartPlaylistField{
-		expr: "sum((SELECT count(DISTINCT mf.album_id)" + fromTracks + " LEFT JOIN album a ON a.id = mf.album_id" +
-			where + " AND a.name IS NOT '" + consts.UnknownAlbum + "'))",
-	}
+	q.entity.fields["artistrole"] = smartPlaylistField{order: artistRoleOrder(" AND (key IN selected_roles" + unfiltered + ")")}
+	q.entity.fields["artistsongcount"] = smartPlaylistField{expr: "sum(" + q.roleCount("m", "mfa.media_file_id") + ")"}
+	q.entity.fields["artistalbumcount"] = smartPlaylistField{expr: namedAlbumCount(q.roleCount("a", "mf.album_id"))}
 	return nil
+}
+
+func (q artistQuery) roleCount(stat, column SQL) SQL {
+	// Only libraries with multiple matching roles need a distinct count across overlapping credits.
+	count := `coalesce((SELECT max(json_extract(value, '$.` + stat + `'))
+		FROM json_each(library_artist.stats) WHERE key IN selected_roles HAVING count(*) = 1),
+		(SELECT count(DISTINCT ` + column + `) FROM media_file_artists mfa
+		 JOIN media_file mf ON mf.id = mfa.media_file_id
+		 WHERE mfa.artist_id = library_artist.artist_id AND mf.library_id = library_artist.library_id
+		 AND mfa.role IN selected_roles))`
+	if q.unfiltered != nil {
+		count = "CASE WHEN unfiltered.id IS NOT NULL THEN coalesce(json_extract(library_artist.stats, '$.total." + stat + "'), 0) ELSE " + count + " END"
+	}
+	return count
+}
+
+func (q artistQuery) withRoleScope(sq SelectBuilder) SelectBuilder {
+	if q.unfiltered != nil {
+		return sq.With("unfiltered AS MATERIALIZED (?)", q.unfiltered)
+	}
+	return sq
 }
 
 func (q artistQuery) statsKey() string {
