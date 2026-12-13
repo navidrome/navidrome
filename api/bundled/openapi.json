@@ -862,7 +862,7 @@
           "artists"
         ],
         "summary": "List artists",
-        "description": "Artists credited in any role in the libraries the caller can access. Credits without an artist\ndo not create a placeholder artist. The list excludes missing artists unless a filter names\n`missing`. Use `filter=missing:true` to list only missing artists.\n\nTo list composers by the number of tracks they composed, highest first, use\n`filter=roles:composer\u0026sort=-trackCount\u0026include=trackCount,releaseCount`.\n",
+        "description": "Artists credited in any role in the libraries the caller can access. Credits without an artist\ndo not create a placeholder artist. The list excludes missing artists unless a filter names\n`missing`. Use `filter=missing:true` to list only missing artists.\n\nTo list composers by the number of tracks they composed, highest first, use\n`filter=roles:composer\u0026sort=-trackCount\u0026include=trackCount,releaseCount`.\n\nTo list artists credited as track artists, release artists, or both, use\n`filter=roles:in:artist,releaseartist\u0026include=trackCount,releaseCount`.\nEach track or release counts once per artist, even when the artist has both roles.\n",
         "security": [
           {
             "bearerAuth": []

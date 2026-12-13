@@ -527,6 +527,10 @@ paths:
 
         To list composers by the number of tracks they composed, highest first, use
         `filter=roles:composer&sort=-trackCount&include=trackCount,releaseCount`.
+
+        To list artists credited as track artists, release artists, or both, use
+        `filter=roles:in:artist,releaseartist&include=trackCount,releaseCount`.
+        Each track or release counts once per artist, even when the artist has both roles.
       security: [{bearerAuth: []}]
       parameters:
         - $ref: '#/components/parameters/offset'
