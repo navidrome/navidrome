@@ -1,5 +1,9 @@
 -- +goose Up
 
+-- Distinct role counts need the library and release of each credited track.
+DROP INDEX IF EXISTS media_file_id_missing;
+CREATE INDEX media_file_id_missing ON media_file(id, missing, library_id, album_id);
+
 -- Only track credits contributed to the existing album counts. Several roles or
 -- tracks can refer to the same unnamed album, even within a single library.
 WITH unnamed AS MATERIALIZED (
@@ -33,3 +37,6 @@ SET stats = (
     FROM json_each(library_artist.stats)
 )
 WHERE stats <> '{}';
+
+DROP INDEX IF EXISTS media_file_id_missing;
+CREATE INDEX media_file_id_missing ON media_file(id, missing);
