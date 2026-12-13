@@ -6,10 +6,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/djherbis/fscache"
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -173,13 +176,36 @@ var _ = Describe("File Caches", func() {
 
 		Context("reader errors", func() {
 			When("creating a reader fails", func() {
-				It("does not cache", func() {
+				It("fails joined readers without waiting for them to close and allows a retry", func() {
+					item := &testArg{"setup"}
+					started, fail := make(chan struct{}), make(chan struct{})
+					release := sync.OnceFunc(func() { close(fail) })
+					defer release()
+					var calls atomic.Int32
 					fc := callNewFileCache("test", "1KB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
-						return nil, errors.New("failed")
+						if calls.Add(1) == 1 {
+							close(started)
+							<-fail
+							return nil, errors.New("failed")
+						}
+						return strings.NewReader("retry"), nil
 					})
 
-					_, err := fc.Get(ctx, &testArg{"test"})
+					result := make(chan error, 1)
+					go func() {
+						_, err := fc.Get(ctx, item)
+						result <- err
+					}()
+					Eventually(started).Should(BeClosed())
+					joined, err := fc.Get(ctx, item)
+					Expect(err).ToNot(HaveOccurred())
+					DeferCleanup(joined.Close)
+					Expect(joined.Cached).To(BeTrue())
+					release()
+					Eventually(result).Should(Receive(MatchError("failed")))
+					_, err = io.ReadAll(joined)
 					Expect(err).To(MatchError("failed"))
+					Eventually(readCacheAsync(ctx, fc, item)).Should(Receive(Equal("retry")))
 				})
 			})
 		})
@@ -302,6 +328,47 @@ var _ = Describe("File Caches", func() {
 			})
 		})
 
+		DescribeTable("re-fetches without waiting for an open reader", func(failClose bool) {
+			item := &testArg{"open"}
+			var calls atomic.Int32
+			fc := callNewFileCache("test", "10MB", "test", 0, func(context.Context, Item) (io.Reader, error) {
+				if calls.Add(1) == 1 {
+					return strings.NewReader("original"), nil
+				}
+				return strings.NewReader("replacement"), nil
+			})
+			if failClose {
+				fc.cache = &failFirstClose{Cache: fc.cache}
+			} else if runtime.GOOS == "windows" {
+				Skip("Windows cannot unlink a file with open handles")
+			}
+
+			first, err := fc.Get(ctx, item)
+			Expect(err).ToNot(HaveOccurred())
+			closeFirst := sync.OnceValue(first.Close)
+			DeferCleanup(closeFirst)
+			Expect(io.ReadAll(first)).To(Equal([]byte("original")))
+			path := fc.fs.KeyMapper(item.Key())
+			if failClose {
+				Eventually(func() error { _, err := os.Stat(path + ".complete"); return err }).Should(MatchError(os.ErrNotExist))
+			} else {
+				Expect(os.Remove(path)).To(Succeed())
+			}
+
+			Eventually(readCacheAsync(ctx, fc, item)).Should(Receive(Equal("replacement")))
+			Expect(closeFirst()).To(Succeed())
+			Eventually(readCacheAsync(ctx, fc, item)).Should(Receive(Equal("replacement")))
+			Expect(path + ".complete").To(BeAnExistingFile())
+			hit, err := fc.Get(ctx, item)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(hit.Close)
+			Expect(hit.Cached).To(BeTrue())
+			Expect(io.ReadAll(hit)).To(Equal([]byte("replacement")))
+		},
+			Entry("when the writer fails to close", true),
+			Entry("when the data file disappears", false),
+		)
+
 		Context("entry outliving its data file", func() {
 			It("re-fetches when the data file vanished behind the cache's back", func() {
 				var calls atomic.Int32
@@ -327,37 +394,44 @@ var _ = Describe("File Caches", func() {
 			})
 
 			It("removes a failed entry promptly, without eating its replacement", func() {
-				// Cancel closes the failed entry's readers, so its removal no longer defers
-				// past the point where a new entry re-creates the same file.
+				item := &testArg{"deferred"}
 				var n atomic.Int32
 				fc := callNewFileCache("test", "10MB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
+					if arg.Key() != item.Key() {
+						return strings.NewReader("OTHER"), nil
+					}
 					if n.Add(1) == 1 {
 						return &partialThenErrReader{data: []byte("PARTIAL"), err: errors.New("died")}, nil
 					}
 					return strings.NewReader("GOOD"), nil
 				})
 
-				key := (&testArg{"deferred"}).Key()
-				s1, err := fc.Get(ctx, &testArg{"deferred"})
+				fs := &pausedRemoveFS{spreadFS: fc.fs, started: make(chan struct{}), resume: make(chan struct{})}
+				resume := sync.OnceFunc(func() { close(fs.resume) })
+				defer resume()
+				cache, err := fscache.NewCache(fs, nil)
 				Expect(err).ToNot(HaveOccurred())
+				fc.cache = cache.SetKeyMapper(fs.KeyMapper)
 
-				Eventually(func() bool { return fc.cache.Exists(key) }).Should(BeFalse())
-
-				s2, err := fc.Get(ctx, &testArg{"deferred"})
+				s1, err := fc.Get(ctx, item)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(io.ReadAll(s2)).To(Equal([]byte("GOOD")))
-				Expect(s2.Close()).To(Succeed())
+				Eventually(fs.started).Should(BeClosed())
+				Expect(fc.cache.Exists(item.Key())).To(BeFalse())
 
+				retry := readCacheAsync(ctx, fc, item)
+				Eventually(readCacheAsync(ctx, fc, &testArg{"other"})).Should(Receive(Equal("OTHER")))
+				Consistently(retry).ShouldNot(Receive(), "the replacement must wait for the old unlink")
+				resume()
+				Eventually(retry).Should(Receive(Equal("GOOD")))
 				Expect(s1.Close()).To(Succeed())
 
-				dataPath := fcSpreadFS(fc).KeyMapper(key)
-				Consistently(func() error {
-					_, e := os.Stat(dataPath)
-					return e
-				}).Should(Succeed(), "the replacement entry's file must survive the failed entry's cleanup")
+				dataPath := fs.KeyMapper(item.Key())
+				Expect(os.ReadFile(dataPath)).To(Equal([]byte("GOOD")))
+				Expect(dataPath + ".complete").To(BeAnExistingFile())
 
-				s3, err := fc.Get(ctx, &testArg{"deferred"})
+				s3, err := fc.Get(ctx, item)
 				Expect(err).ToNot(HaveOccurred())
+				Expect(s3.Cached).To(BeTrue())
 				Expect(io.ReadAll(s3)).To(Equal([]byte("GOOD")))
 				_ = s3.Close()
 				Expect(n.Load()).To(Equal(int32(2)), "the third Get must be served from cache")
@@ -389,6 +463,49 @@ var _ = Describe("File Caches", func() {
 		})
 	})
 })
+
+type failFirstClose struct {
+	fscache.Cache
+	once sync.Once
+}
+
+func (c *failFirstClose) Get(key string) (fscache.ReadAtCloser, io.WriteCloser, error) {
+	r, w, err := c.Cache.Get(key)
+	c.once.Do(func() { w = closeErrorWriter{w} })
+	return r, w, err
+}
+
+type closeErrorWriter struct{ io.WriteCloser }
+
+func (w closeErrorWriter) Close() error {
+	return errors.Join(w.WriteCloser.Close(), errors.New("close failed"))
+}
+
+type pausedRemoveFS struct {
+	*spreadFS
+	started chan struct{}
+	resume  chan struct{}
+}
+
+func (fs *pausedRemoveFS) Remove(name string) error {
+	close(fs.started)
+	<-fs.resume
+	return fs.spreadFS.Remove(name)
+}
+
+func readCacheAsync(ctx context.Context, fc *fileCache, item Item) <-chan string {
+	result := make(chan string, 1)
+	go func() {
+		defer GinkgoRecover()
+		s, err := fc.Get(ctx, item)
+		Expect(err).ToNot(HaveOccurred())
+		data, err := io.ReadAll(s)
+		Expect(s.Close()).To(Succeed())
+		Expect(err).ToNot(HaveOccurred())
+		result <- string(data)
+	}()
+	return result
+}
 
 type testArg struct{ s string }
 
