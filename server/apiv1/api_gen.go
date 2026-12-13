@@ -15,6 +15,57 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ArtistRole.
+const (
+	ArtistRoleArranger      ArtistRole = "arranger"
+	ArtistRoleArtist        ArtistRole = "artist"
+	ArtistRoleComposer      ArtistRole = "composer"
+	ArtistRoleConductor     ArtistRole = "conductor"
+	ArtistRoleDirector      ArtistRole = "director"
+	ArtistRoleDjmixer       ArtistRole = "djmixer"
+	ArtistRoleEngineer      ArtistRole = "engineer"
+	ArtistRoleLyricist      ArtistRole = "lyricist"
+	ArtistRoleMixer         ArtistRole = "mixer"
+	ArtistRolePerformer     ArtistRole = "performer"
+	ArtistRoleProducer      ArtistRole = "producer"
+	ArtistRoleReleaseartist ArtistRole = "releaseartist"
+	ArtistRoleRemixer       ArtistRole = "remixer"
+)
+
+// Valid indicates whether the value is a known member of the ArtistRole enum.
+func (e ArtistRole) Valid() bool {
+	switch e {
+	case ArtistRoleArranger:
+		return true
+	case ArtistRoleArtist:
+		return true
+	case ArtistRoleComposer:
+		return true
+	case ArtistRoleConductor:
+		return true
+	case ArtistRoleDirector:
+		return true
+	case ArtistRoleDjmixer:
+		return true
+	case ArtistRoleEngineer:
+		return true
+	case ArtistRoleLyricist:
+		return true
+	case ArtistRoleMixer:
+		return true
+	case ArtistRolePerformer:
+		return true
+	case ArtistRoleProducer:
+		return true
+	case ArtistRoleReleaseartist:
+		return true
+	case ArtistRoleRemixer:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FieldType.
 const (
 	FieldTypeBoolean  FieldType = "boolean"
@@ -238,9 +289,8 @@ type Artist struct {
 	// ReleaseCount Number of releases crediting the artist in any role. Tracks without an album tag add no release.
 	ReleaseCount int `json:"releaseCount"`
 
-	// Roles Roles credited to the artist, in alphabetical order, for example `artist`, `composer` and
-	// `releaseartist`. Uses the same names as `participants` on tracks and releases.
-	Roles *[]string `json:"roles,omitempty"`
+	// Roles Roles credited to the artist, in alphabetical order.
+	Roles *[]ArtistRole `json:"roles,omitempty"`
 
 	// SortName Artist sort tag. Null when absent.
 	SortName **string `json:"sortName,omitempty"`
@@ -283,6 +333,10 @@ type ArtistResponse struct {
 	// are always present. Use `include` to request optional fields.
 	Item Artist `json:"item"`
 }
+
+// ArtistRole A role credited to an artist. Tracks and releases use these names as keys in `participants`.
+// New roles may be added.
+type ArtistRole string
 
 // AuthUser The user a grant belongs to.
 type AuthUser struct {
@@ -578,7 +632,7 @@ type Release struct {
 	// Name Release name, from the album tag.
 	Name string `json:"name"`
 
-	// Participants Every artist credited on the release or its tracks, by role (`releaseartist`, `artist`, `composer`, ...).
+	// Participants Every artist credited on the release or its tracks, keyed by `ArtistRole` (for example `releaseartist` or `composer`).
 	// New roles may appear. `include=participants.<role>` sends only the named roles, with an empty array for a
 	// role the release does not have. `participants.<role>.name` sorts by the role's first artist. The
 	// `releaseartist` role holds the same list as `artists`, and filters the same way.
@@ -766,7 +820,8 @@ type Track struct {
 	// MusicBrainz MusicBrainz identifiers.
 	MusicBrainz *TrackMusicBrainz `json:"musicBrainz,omitempty"`
 
-	// Participants Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
+	// Participants Every artist credited on the track, keyed by `ArtistRole` (for example `artist`, `releaseartist` or `composer`).
+	// New roles may appear.
 	// `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
 	// have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
 	// artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and

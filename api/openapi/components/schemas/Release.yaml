@@ -98,7 +98,7 @@ properties:
   participants:
     type: object
     description: |
-      Every artist credited on the release or its tracks, by role (`releaseartist`, `artist`, `composer`, ...).
+      Every artist credited on the release or its tracks, keyed by `ArtistRole` (for example `releaseartist` or `composer`).
       New roles may appear. `include=participants.<role>` sends only the named roles, with an empty array for a
       role the release does not have. `participants.<role>.name` sorts by the role's first artist. The
       `releaseartist` role holds the same list as `artists`, and filters the same way.

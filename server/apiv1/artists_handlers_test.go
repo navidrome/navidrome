@@ -99,7 +99,7 @@ var _ = Describe("GET /artists", func() {
 		page := list("limit=1&include=roles&sort=-trackCount,name&filter=trackCount:gte:2")
 		Expect(page.Total).To(Equal(2))
 		Expect(ids(page)).To(Equal([]string{"ann"}))
-		Expect(page.Items[0].Roles).To(HaveValue(Equal([]string{"artist", "releaseartist"})))
+		Expect(page.Items[0].Roles).To(HaveValue(Equal([]ArtistRole{"artist", "releaseartist"})))
 		Expect(list("limit=1&offset=2").Total).To(Equal(2))
 		Expect(ids(list("ids=ann,bob,zoe"))).To(Equal([]string{"ann", "zoe"}))
 		Expect(list("filter=releaseCount:gt:1&offset=1").Total).To(BeZero())

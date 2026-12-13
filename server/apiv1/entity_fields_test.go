@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/navidrome/navidrome/api"
@@ -31,6 +32,11 @@ var _ = Describe("entityFields", func() {
 		Expect(f.extras).ToNot(HaveKey("title"))
 		Expect(f.extras["file"]).To(Equal(map[string]bool{"path": true, "suffix": true, "size": true}))
 		Expect(f.extras["genres"]).To(BeNil())
+	})
+
+	It("accepts exactly the participant roles listed in the artist role enum", func() {
+		roles := loadSpec().Components.Schemas["Artist"].Value.Properties["roles"].Value
+		Expect(slices.Collect(maps.Keys(apiRoles()))).To(ConsistOf(roles.Items.Value.Enum))
 	})
 
 	It("reads the type of every scalar field, also inside objects and lists of objects", func() {

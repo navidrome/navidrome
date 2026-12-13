@@ -256,10 +256,10 @@ func toArtist(a model.Artist, inc includeSet) Artist {
 		AddedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 	}
 	if inc.has("roles") {
-		var roles []string
+		var roles []ArtistRole
 		for name, role := range apiRoles() {
 			if _, ok := a.Stats[role]; ok {
-				roles = append(roles, name)
+				roles = append(roles, ArtistRole(name))
 			}
 		}
 		slices.Sort(roles)
@@ -339,7 +339,7 @@ func toParticipants(participants model.Participants, roles map[string]bool) map[
 // apiRole names a role on the wire, where API v1 says "release" for what the model calls "album".
 func apiRole(r model.Role) string {
 	if r == model.RoleAlbumArtist {
-		return "releaseartist"
+		return string(ArtistRoleReleaseartist)
 	}
 	return r.String()
 }

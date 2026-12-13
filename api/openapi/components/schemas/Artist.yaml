@@ -39,11 +39,9 @@ properties:
     description: When the server last updated the artist. Null if unknown.
   roles:
     type: array
-    description: |
-      Roles credited to the artist, in alphabetical order, for example `artist`, `composer` and
-      `releaseartist`. Uses the same names as `participants` on tracks and releases.
+    description: Roles credited to the artist, in alphabetical order.
     items:
-      type: string
+      $ref: ./ArtistRole.yaml
   sortName:
     type: string
     nullable: true
