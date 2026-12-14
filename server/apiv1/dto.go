@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/navidrome/navidrome/consts"
@@ -100,10 +101,13 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 		t.DiscSubtitle = new(nullable(mf.DiscSubtitle))
 	}
 	if inc.has("genres") {
-		t.Genres = new(slice.Map(mf.Genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} }))
+		t.Genres = new(toGenreRefs(mf.Genres))
 	}
 	if inc.has("compilation") {
 		t.Compilation = new(mf.Compilation)
+	}
+	if inc.has("missing") {
+		t.Missing = new(mf.Missing)
 	}
 	if inc.has("explicitStatus") {
 		t.ExplicitStatus = new(toExplicitStatus(mf.ExplicitStatus))
@@ -132,7 +136,7 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 			ReleaseGroupId: when(want("releaseGroupId"), nullable(mf.MbzReleaseGroupID)),
 		}
 		if want("artistIds") {
-			t.MusicBrainz.ArtistIds = new(trackMbzArtistIDs(mf.Participants, mbzArtistIDs))
+			t.MusicBrainz.ArtistIds = new(participantMbzIDs(mf.Participants, mbzArtistIDs))
 		}
 	}
 	if inc.has("audio") {
@@ -180,12 +184,119 @@ func when[T any](asked bool, v T) *T {
 	return &v
 }
 
-// trackMbzArtistIDs is never nil: a nil map would encode as null, which the spec forbids.
-func trackMbzArtistIDs(participants model.Participants, mbzArtistIDs map[string]string) map[string]string {
+// toRelease hides the scanner's [Unknown Artist] placeholder, as toTrack does.
+func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) Release {
+	r := Release{
+		Id:             al.ID,
+		Name:           al.Name,
+		DisplayArtist:  knownArtist(al.AlbumArtist),
+		Artists:        toArtistRefs(al.Participants[model.RoleAlbumArtist]),
+		Year:           nullable(al.MaxYear),
+		TrackCount:     al.SongCount,
+		Duration:       al.Duration,
+		Compilation:    al.Compilation,
+		ExplicitStatus: (*ReleaseExplicitStatus)(toExplicitStatus(al.ExplicitStatus)),
+		AddedAt:        al.RecentlyAddedAt(),
+		UpdatedAt:      al.UpdatedAt,
+	}
+	if inc.has("genres") {
+		r.Genres = new(toGenreRefs(al.Genres))
+	}
+	if inc.has("tags") {
+		r.Tags = new(toTags(al.Tags, inc["tags"]))
+	}
+	if inc.has("participants") {
+		r.Participants = new(toParticipants(al.Participants, inc["participants"]))
+	}
+	if inc.has("musicBrainz") {
+		want := inc.asked("musicBrainz")
+		r.MusicBrainz = &ReleaseMusicBrainz{
+			AlbumId:        when(want("albumId"), nullable(al.MbzAlbumID)),
+			ReleaseGroupId: when(want("releaseGroupId"), nullable(al.MbzReleaseGroupID)),
+		}
+		if want("artistIds") {
+			r.MusicBrainz.ArtistIds = new(participantMbzIDs(al.Participants, mbzArtistIDs))
+		}
+	}
+	if inc.has("replayGain") {
+		want := inc.asked("replayGain")
+		r.ReplayGain = &ReleaseReplayGain{
+			AlbumGain: when(want("albumGain"), al.RGAlbumGain),
+			AlbumPeak: when(want("albumPeak"), al.RGAlbumPeak),
+		}
+	}
+	if inc.has("dates") {
+		want := inc.asked("dates")
+		r.Dates = &ReleaseDates{
+			RecordingDate: when(want("recordingDate"), nullable(al.Date)),
+			OriginalDate:  when(want("originalDate"), nullable(al.OriginalDate)),
+			ReleaseDate:   when(want("releaseDate"), nullable(al.ReleaseDate)),
+		}
+	}
+	if inc.has("library") {
+		want := inc.asked("library")
+		r.Library = &ReleaseLibrary{
+			Id:   when(want("id"), strconv.Itoa(al.LibraryID)),
+			Name: when(want("name"), al.LibraryName),
+			Path: when(want("path"), al.LibraryPath),
+		}
+	}
+	if inc.has("size") {
+		r.Size = new(al.Size)
+	}
+	if inc.has("missing") {
+		r.Missing = new(al.Missing)
+	}
+	return r
+}
+
+func toArtist(a model.Artist, inc includeSet) Artist {
+	artist := Artist{
+		Id: a.ID, Name: a.Name,
+		AddedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+	}
+	if inc.has("releaseCount") {
+		artist.ReleaseCount = new(a.AlbumCount)
+	}
+	if inc.has("trackCount") {
+		artist.TrackCount = new(a.SongCount)
+	}
+	if inc.has("libraries") {
+		artist.Libraries = new(slice.Map(a.Libraries, func(lib model.Library) EntityRef {
+			return EntityRef{Id: strconv.Itoa(lib.ID), Name: lib.Name}
+		}))
+	}
+	if inc.has("roles") {
+		var roles []ArtistRole
+		for name, role := range apiRoles() {
+			if _, ok := a.Stats[role]; ok {
+				roles = append(roles, name)
+			}
+		}
+		slices.Sort(roles)
+		artist.Roles = &roles
+	}
+	if inc.has("sortName") {
+		artist.SortName = new(nullable(a.SortArtistName))
+	}
+	if inc.has("biography") {
+		artist.Biography = new(nullable(a.Biography))
+	}
+	if inc.has("musicBrainzId") {
+		artist.MusicBrainzId = new(nullable(a.MbzArtistID))
+	}
+	if inc.has("missing") {
+		artist.Missing = new(a.Missing)
+	}
+	return artist
+}
+
+// participantMbzIDs is never nil: a nil map would encode as null, which the spec forbids.
+func participantMbzIDs(participants model.Participants, mbzArtistIDs map[string]string) map[string]string {
 	ids := map[string]string{}
 	for _, list := range participants {
 		for _, p := range list {
-			if id, ok := mbzArtistIDs[p.ID]; ok {
+			if id, ok := mbzArtistIDs[p.ID]; ok && p.ID != consts.UnknownArtistID && p.Name != consts.UnknownArtist {
 				ids[p.ID] = id
 			}
 		}
@@ -211,19 +322,23 @@ func knownParticipants[T any](list model.ParticipantList, to func(model.Particip
 	return out
 }
 
+func toGenreRefs(genres model.Genres) []EntityRef {
+	return slice.Map(genres, func(g model.Genre) EntityRef { return EntityRef{Id: g.ID, Name: g.Name} })
+}
+
 func toArtistRefs(list model.ParticipantList) []EntityRef {
 	return knownParticipants(list, func(p model.Participant) EntityRef { return EntityRef{Id: p.ID, Name: p.Name} })
 }
 
 // toParticipants sends every role the track has when roles is nil, and [] for a named role it lacks.
-func toParticipants(participants model.Participants, roles map[string]bool) map[string][]TrackParticipant {
-	out := make(map[string][]TrackParticipant, len(participants))
+func toParticipants(participants model.Participants, roles map[string]bool) map[string][]Participant {
+	out := make(map[string][]Participant, len(participants))
 	for role := range roles {
 		out[role] = nil
 	}
 	for role, list := range participants {
-		known := knownParticipants(list, func(p model.Participant) TrackParticipant {
-			return TrackParticipant{Id: p.ID, Name: p.Name, SubRole: nullable(p.SubRole)}
+		known := knownParticipants(list, func(p model.Participant) Participant {
+			return Participant{Id: p.ID, Name: p.Name, SubRole: nullable(p.SubRole)}
 		})
 		if name := apiRole(role); (roles == nil && len(known) > 0) || roles[name] {
 			out[name] = known
@@ -255,12 +370,12 @@ func toTags(tags model.Tags, names map[string]bool) map[string][]string {
 	return out
 }
 
+// explicitStatuses maps each stored explicit status to the one the API sends.
+var explicitStatuses = map[string]string{"e": "explicit", "c": "clean"}
+
 func toExplicitStatus(s string) *string {
-	switch s {
-	case "e":
-		return new("explicit")
-	case "c":
-		return new("clean")
+	if sent, ok := explicitStatuses[s]; ok {
+		return &sent
 	}
 	return nil
 }

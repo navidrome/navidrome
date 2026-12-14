@@ -56,8 +56,7 @@ func (r *playlistRepository) refreshSmartPlaylistTree(ctx context.Context, pls *
 		return false
 	}
 
-	sq := r.buildSmartPlaylistQuery(ctx, pls, rulesSQL, usr.ID)
-	sq, err := r.addCriteria(sq, rulesSQL)
+	sq, err := r.buildSmartPlaylistQuery(ctx, pls, rulesSQL, usr.ID)
 	if err != nil {
 		log.Error(ctx, "Error building smart playlist criteria", "playlist", pls.Name, "id", pls.ID, err)
 		return false
@@ -156,7 +155,6 @@ func (r *playlistRepository) resolvePercentageLimit(ctx context.Context, pls *mo
 	}
 
 	countSq := Select("count(*) as count").From("media_file")
-	countSq = rulesSQL.applyExpressionJoins(countSq, userID)
 	countSq = r.applyLibraryFilter(ctx, countSq, "media_file")
 
 	cond, err := rulesSQL.where()
@@ -164,7 +162,7 @@ func (r *playlistRepository) resolvePercentageLimit(ctx context.Context, pls *mo
 		log.Error(ctx, "Error building smart playlist criteria", "playlist", pls.Name, "id", pls.ID, err)
 		return err
 	}
-	countSq = countSq.Where(cond)
+	countSq = rulesSQL.applyFilterJoins(countSq.Where(cond), rulesSQL.expressionJoins(), userID)
 
 	matching, err := r.queryValue[int64](ctx, countSq)
 	if err != nil {
@@ -177,32 +175,28 @@ func (r *playlistRepository) resolvePercentageLimit(ctx context.Context, pls *mo
 	return nil
 }
 
-// buildSmartPlaylistQuery constructs the SQL query to select media files matching the smart playlist criteria,
-// including the joins its fields require and library filtering.
-func (r *playlistRepository) buildSmartPlaylistQuery(ctx context.Context, pls *model.Playlist, rulesSQL smartPlaylistCriteria, userID string) SelectBuilder {
-	orderBy := rulesSQL.orderBy()
-	sq := Select("row_number() over (order by "+orderBy+") as id").
+func (r *playlistRepository) buildSmartPlaylistQuery(ctx context.Context, pls *model.Playlist, rules smartPlaylistCriteria, userID string) (SelectBuilder, error) {
+	cond, err := rules.where()
+	if err != nil {
+		return SelectBuilder{}, err
+	}
+	order := rules.orderBy()
+	sq := Select("row_number() over (order by "+order+") as id").
 		ColumnExpr("? as playlist_id", pls.ID).
 		Columns("media_file.id as media_file_id").
-		From("media_file")
-	sq = rulesSQL.applyRequiredJoins(sq, userID)
+		From("media_file").
+		Where(cond).
+		OrderBy(order)
+	// An unused join can block the covering index for missing. Removing it for other
+	// filters can change which tied tracks make the cutoff.
+	if rules.names("missing") {
+		sq = rules.applyFilterJoins(sq, rules.requiredJoins(), userID)
+	} else {
+		sq = rules.applyRequiredJoins(sq, userID)
+	}
 	sq = r.applyLibraryFilter(ctx, sq, "media_file")
-	return sq
-}
-
-// addCriteria applies the where conditions, limit, offset, and order by clauses to the SQL query based on the
-// smart playlist criteria.
-func (r *playlistRepository) addCriteria(sql SelectBuilder, cSQL smartPlaylistCriteria) (SelectBuilder, error) {
-	cond, err := cSQL.where()
-	if err != nil {
-		return sql, err
+	if rules.Limit > 0 {
+		sq = sq.Limit(uint64(rules.Limit)).Offset(uint64(rules.Offset))
 	}
-	sql = sql.Where(cond)
-	if cSQL.Limit > 0 {
-		sql = sql.Limit(uint64(cSQL.Limit)).Offset(uint64(cSQL.Offset))
-	}
-	if order := cSQL.orderBy(); order != "" {
-		sql = sql.OrderBy(order)
-	}
-	return sql, nil
+	return sq, nil
 }

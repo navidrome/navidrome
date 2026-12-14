@@ -1,0 +1,17 @@
+name: filter
+in: query
+description: |
+  Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`.
+  `GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.
+
+  Use `tags.<name>` for a mapped lowercase tag. Filter credits by `participants.<role>.id`, `.name`,
+  or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+  `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+  require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+  Tracks without a release never match a `release.id` or `release.name` filter.
+required: false
+style: form
+explode: true
+example: ["year:gte:2000", "tags.mood:calm"]
+schema:
+  $ref: ../schemas/Filters.yaml

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -41,6 +43,57 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		return slice.Map(pls.Tracks, func(t model.PlaylistTrack) string { return t.MediaFileID })
 	}
 
+	DescribeTable("preserves title ties across libraries before limiting a smart playlist",
+		func(sort string, want []string) {
+			_, lib, _ := restrictedFixture("smart-title")
+			tracks := newSQLStore(testDB()).MediaFile()
+			for i, id := range []string{"tie-c", "tie-a", "tie-b"} {
+				track := model.MediaFile{
+					ID: id, LibraryID: lib.ID, Path: "smart-title/" + id,
+					Title: "Same", OrderTitle: "same", Comment: "smart-title",
+				}
+				if i == 2 {
+					track.LibraryID = 1
+				}
+				Expect(tracks.Put(ctx, &track)).To(Succeed())
+				DeferCleanup(func() { _ = tracks.Delete(ctx, id) })
+			}
+
+			rules := &criteria.Criteria{Expression: criteria.Is{"comment": "smart-title"}, Sort: sort, Limit: 2}
+			Expect(trackIDsOf(rules)).To(Equal(want))
+		},
+		Entry("default title", "", []string{"tie-c", "tie-a"}),
+		Entry("descending title", "-title", []string{"tie-b", "tie-a"}),
+		Entry("explicit secondary key", "title,id", []string{"tie-a", "tie-b"}),
+	)
+
+	It("refreshes available tracks sorted by title and ID without joining annotations", func() {
+		spy := &querySpy{DBTX: testDB()}
+		repo = newSQLStore(spy).Playlist()
+		rules := &criteria.Criteria{Expression: criteria.Is{"missing": false}, Sort: "title,id", Limit: 2}
+		Expect(trackIDsOf(rules)).To(HaveLen(2))
+
+		idx := slices.IndexFunc(spy.statements, func(stmt spiedStatement) bool {
+			return strings.HasPrefix(stmt.query, "INSERT INTO playlist_tracks")
+		})
+		Expect(idx).NotTo(Equal(-1), "expected the smart playlist to refresh")
+		Expect(spy.statements[idx].query).NotTo(ContainSubstring("JOIN annotation"))
+	})
+
+	It("keeps the owner's rating when only the playlist sort needs annotations", func() {
+		tracks := newSQLStore(testDB()).MediaFile()
+		Expect(tracks.SetRating(ctx, 5, songRadioactivity.ID)).To(Succeed())
+		DeferCleanup(func() {
+			_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": songRadioactivity.ID, "user_id": "userid"}).Exec(ctx, testDB())
+		})
+
+		rules := &criteria.Criteria{Expression: criteria.All{
+			criteria.Is{"missing": false},
+			criteria.Is{"id": []string{songRadioactivity.ID, songComeTogether.ID}},
+		}, Sort: "-rating,id"}
+		Expect(trackIDsOf(rules)).To(Equal([]string{songRadioactivity.ID, songComeTogether.ID}))
+	})
+
 	Context("Smart Playlists", func() {
 		var rules *criteria.Criteria
 		BeforeEach(func() {
@@ -72,7 +125,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(stored.EvaluatedAt).ToNot(BeNil())
 				Expect(stored.UpdatedAt).To(BeTemporally("==", *stored.EvaluatedAt))
-				Expect(refreshed.UpdatedAt).To(BeTemporally("==", stored.UpdatedAt))
+				Expect(refreshed.UpdatedAt).To(BeTemporally("~", stored.UpdatedAt, time.Millisecond))
 			})
 		})
 
@@ -594,13 +647,13 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			uniqueLibPath = "/music/lib2-" + uniqueSuffix
 
 			// Create a second library with unique name and path to avoid conflicts with other tests
-			_, err := db.ExecContext(ctx, "INSERT INTO library (name, path, created_at, updated_at) VALUES (?, ?, datetime('now'), datetime('now'))", "Library 2-"+uniqueSuffix, uniqueLibPath)
+			_, err := db.ExecContext(ctx, "INSERT INTO library (name, path, created_at, updated_at) VALUES (?, ?, ?, ?)", "Library 2-"+uniqueSuffix, uniqueLibPath, time.Now().UnixMilli(), time.Now().UnixMilli())
 			Expect(err).ToNot(HaveOccurred())
 			err = db.QueryRowContext(ctx, "SELECT last_insert_rowid()").Scan(&lib2ID)
 			Expect(err).ToNot(HaveOccurred())
 
 			// Create a restricted user with access only to library 1
-			_, err = db.ExecContext(ctx, "INSERT INTO user (id, user_name, name, is_admin, password, created_at, updated_at) VALUES (?, ?, 'Restricted User', false, 'pass', datetime('now'), datetime('now'))", restrictedUserID, restrictedUserID)
+			_, err = db.ExecContext(ctx, "INSERT INTO user (id, user_name, name, is_admin, password, created_at, updated_at) VALUES (?, ?, 'Restricted User', false, 'pass', ?, ?)", restrictedUserID, restrictedUserID, time.Now().UnixMilli(), time.Now().UnixMilli())
 			Expect(err).ToNot(HaveOccurred())
 			_, err = db.ExecContext(ctx, "INSERT INTO user_library (user_id, library_id) VALUES (?, 1)", restrictedUserID)
 			Expect(err).ToNot(HaveOccurred())

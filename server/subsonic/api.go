@@ -1,6 +1,7 @@
 package subsonic
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -296,7 +297,7 @@ func addHandler(r chi.Router, path string, handle func(w http.ResponseWriter, r 
 	r.HandleFunc("/"+path+".view", handle)
 }
 
-func mapToSubsonicError(err error) subError {
+func mapToSubsonicError(ctx context.Context, err error) subError {
 	switch {
 	case errors.Is(err, errSubsonic): // do nothing
 	case errors.Is(err, req.ErrMissingParam):
@@ -310,7 +311,9 @@ func mapToSubsonicError(err error) subError {
 	case errors.Is(err, stream.ErrTooManyTranscodes):
 		err = newError(responses.ErrorGeneric, "too many concurrent transcodes, please retry shortly")
 	default:
-		err = newError(responses.ErrorGeneric, fmt.Sprintf("Internal Server Error: %s", err))
+		// The text can hold server details, such as file paths: keep it in the log
+		log.Error(ctx, "Internal error in Subsonic API", err)
+		err = newError(responses.ErrorGeneric, "Internal Server Error")
 	}
 	var subErr subError
 	errors.As(err, &subErr)
@@ -320,14 +323,14 @@ func mapToSubsonicError(err error) subError {
 func sendError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, stream.ErrTooManyTranscodes) {
 		w.Header().Set("Retry-After", strconv.Itoa(stream.RetryAfterSeconds))
-		sendResponseWithStatus(w, r, errorResponse(err), http.StatusTooManyRequests)
+		sendResponseWithStatus(w, r, errorResponse(r.Context(), err), http.StatusTooManyRequests)
 		return
 	}
-	sendResponse(w, r, errorResponse(err))
+	sendResponse(w, r, errorResponse(r.Context(), err))
 }
 
-func errorResponse(err error) *responses.Subsonic {
-	subErr := mapToSubsonicError(err)
+func errorResponse(ctx context.Context, err error) *responses.Subsonic {
+	subErr := mapToSubsonicError(ctx, err)
 	response := newResponse()
 	response.Status = responses.StatusFailed
 	response.Error = &responses.Error{Code: subErr.code, Message: subErr.Error()}

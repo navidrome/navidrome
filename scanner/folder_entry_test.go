@@ -235,6 +235,26 @@ var _ = Describe("folder_entry", func() {
 
 		})
 
+		Describe("imagesChanged", func() {
+			BeforeEach(func() {
+				entry.imageFiles = map[string]fs.DirEntry{"cover.jpg": &fakeDirEntry{name: "cover.jpg"}}
+				entry.prevImageFiles = []string{"cover.jpg"}
+				entry.imagesUpdatedAt = time.Date(2024, 5, 6, 7, 8, 9, 123_456_789, time.UTC)
+			})
+
+			It("ignores the sub-millisecond part the database drops", func() {
+				entry.prevImagesUpdatedAt = time.UnixMilli(entry.imagesUpdatedAt.UnixMilli())
+				changed, _ := entry.imagesChanged()
+				Expect(changed).To(BeFalse())
+			})
+
+			It("reports a newer image time", func() {
+				entry.prevImagesUpdatedAt = entry.imagesUpdatedAt.Add(-time.Millisecond)
+				changed, _ := entry.imagesChanged()
+				Expect(changed).To(BeTrue())
+			})
+		})
+
 		Describe("isOutdated", func() {
 			BeforeEach(func() {
 				entry.prevHash = entry.hash()

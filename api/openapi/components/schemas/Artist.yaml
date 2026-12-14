@@ -1,0 +1,72 @@
+type: object
+description: |
+  An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
+  roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
+  to request optional fields. Sorting or filtering by a count does not add it to the response.
+required: [id, name, addedAt, updatedAt]
+properties:
+  id:
+    type: string
+    description: Artist id, as used in track and release credits.
+  name:
+    type: string
+    x-sortable: true
+    x-filterable: true
+    description: Artist name.
+  releaseCount:
+    type: integer
+    x-sortable: true
+    x-filterable: true
+    description: Number of distinct releases that credit the artist. Tracks without an album tag add no release.
+  trackCount:
+    type: integer
+    x-sortable: true
+    x-filterable: true
+    description: Number of distinct tracks that credit the artist.
+  addedAt:
+    type: string
+    format: date-time
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    description: When the server first added the artist. Null if unknown.
+  updatedAt:
+    type: string
+    format: date-time
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    description: When the server last updated the artist. Null if unknown.
+  roles:
+    type: array
+    x-sortable: true
+    x-filterable: [eq, ne, in, notIn]
+    description: All roles in the matching libraries, in alphabetical order, even when a filter selects one role.
+    items:
+      $ref: ./ArtistRole.yaml
+  libraries:
+    type: array
+    x-filterable: {id: [eq, ne, in, notIn]}
+    description: Accessible libraries that match the library filter and credit the artist in a selected role.
+    items:
+      $ref: ./EntityRef.yaml
+  sortName:
+    type: string
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    description: Artist sort tag. Null when absent.
+  biography:
+    type: string
+    nullable: true
+    description: Biography already stored on the server. Null when absent.
+  musicBrainzId:
+    type: string
+    format: uuid
+    nullable: true
+    x-filterable: true
+    description: MusicBrainz artist id from the artist's tags. Null when absent.
+  missing:
+    type: boolean
+    x-filterable: true
+    description: Whether all the artist's releases were missing from the last scan.

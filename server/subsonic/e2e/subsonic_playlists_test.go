@@ -22,7 +22,7 @@ var _ = Describe("Playlist Endpoints", Ordered, func() {
 		// Look up song IDs from scanned data for playlist operations
 		songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: "title", Max: 6})
 		Expect(err).ToNot(HaveOccurred())
-		Expect(len(songs)).To(BeNumerically(">=", 5))
+		Expect(songs).To(HaveLen(BeNumerically(">=", 5)))
 		for _, s := range songs {
 			songIDs = append(songIDs, s.ID)
 		}
@@ -247,7 +247,7 @@ var _ = Describe("Playlist Endpoints", Ordered, func() {
 
 			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: "title", Max: 6})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(len(songs)).To(BeNumerically(">=", 3))
+			Expect(songs).To(HaveLen(BeNumerically(">=", 3)))
 			for _, s := range songs {
 				songIDs = append(songIDs, s.ID)
 			}
@@ -732,7 +732,7 @@ var _ = Describe("Playlist Endpoints", Ordered, func() {
 		It("ignores an index past the end of the visible list", func() {
 			before := storedIDs()
 			visible := doReq("getPlaylist", "id", playlistID).Playlist.Entry
-			Expect(len(visible)).To(BeNumerically("<", len(before)))
+			Expect(visible).To(HaveLen(BeNumerically("<", len(before))))
 
 			resp := doReq("updatePlaylist", "playlistId", playlistID, "songIndexToRemove", strconv.Itoa(len(visible)))
 			Expect(resp.Status).To(Equal(responses.StatusOK))

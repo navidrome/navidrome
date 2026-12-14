@@ -62,7 +62,7 @@ func (s *deezerAgent) GetArtistImages(ctx context.Context, _, name, _ string) ([
 	}
 	if err != nil {
 		if errors.Is(err, agents.ErrNotFound) {
-			log.Warn(ctx, "Artist image not found in deezer", "artist", name)
+			log.Debug(ctx, "Artist image not found in deezer", "artist", name)
 		} else {
 			log.Error(ctx, "Error calling deezer", "artist", name, err)
 		}
@@ -79,7 +79,7 @@ func (s *deezerAgent) GetAlbumImages(ctx context.Context, name, artist, _ string
 	}
 	if err != nil {
 		if errors.Is(err, agents.ErrNotFound) {
-			log.Warn(ctx, "Album image not found in deezer", "album", name, "artist", artist)
+			log.Debug(ctx, "Album image not found in deezer", "album", name, "artist", artist)
 		} else {
 			log.Error(ctx, "Error calling deezer", "album", name, "artist", artist, err)
 		}

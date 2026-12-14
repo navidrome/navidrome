@@ -305,6 +305,9 @@ func (p *phaseMissingTracks) moveMatched(target, missing model.MediaFile) error 
 			return fmt.Errorf("delete discarded track: %w", err)
 		}
 
+		// The track's artwork state still reads from the old path.
+		invalidateTrackArtwork(ctx, tx, missing.ID)
+
 		if reassignAlbum {
 			// Reassign direct album annotations (starred, rating)
 			log.Debug(ctx, "Scanner: Reassigning album annotations", "from", oldAlbumID, "to", newAlbumID)

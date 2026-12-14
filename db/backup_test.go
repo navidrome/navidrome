@@ -198,7 +198,7 @@ var _ = Describe("database backups", func() {
 		It("restores data into a database whose stale WAL sidecar files were left behind", func() {
 			By("seeding user data in the current database")
 			_, err := Db().ExecContext(ctx, `INSERT INTO user (id, user_name, name, email, password, is_admin, created_at, updated_at)
-				VALUES ('u-restore-1', 'drilladmin', 'drilladmin', 'drilladmin@example.com', 'x', 1, datetime('now'), datetime('now'))`)
+				VALUES ('u-restore-1', 'drilladmin', 'drilladmin', 'drilladmin@example.com', 'x', 1, unixepoch() * 1000, unixepoch() * 1000)`)
 			Expect(err).ToNot(HaveOccurred())
 
 			By("creating a backup containing the user row")
@@ -227,7 +227,7 @@ var _ = Describe("database backups", func() {
 			GinkgoHelper()
 			By("seeding user data in the current database")
 			_, err := Db().ExecContext(ctx, `INSERT OR REPLACE INTO user (id, user_name, name, email, password, is_admin, created_at, updated_at)
-				VALUES ('u-restore-2', 'keepme', 'keepme', 'keepme@example.com', 'x', 1, datetime('now'), datetime('now'))`)
+				VALUES ('u-restore-2', 'keepme', 'keepme', 'keepme@example.com', 'x', 1, unixepoch() * 1000, unixepoch() * 1000)`)
 			Expect(err).ToNot(HaveOccurred())
 
 			By("attempting the restore")
