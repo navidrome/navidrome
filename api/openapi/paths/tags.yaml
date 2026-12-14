@@ -29,6 +29,13 @@ get:
     - $ref: ../components/parameters/offset.yaml
     - $ref: ../components/parameters/limit.yaml
     - $ref: ../components/parameters/ids.yaml
+    - name: q
+      in: query
+      description: Returns only values that contain this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+      schema:
+        type: string
+        maxLength: 256
+      example: rock
     - name: sort
       in: query
       description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.

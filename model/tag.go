@@ -165,6 +165,7 @@ func (t Tags) Add(name TagName, v string) {
 
 type TagValueOptions struct {
 	IDs        []string
+	Contains   string
 	Offset     int
 	Limit      int
 	Descending bool

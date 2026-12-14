@@ -20,7 +20,7 @@ func (rt *Router) ListTagValues(ctx context.Context, req ListTagValuesRequestObj
 
 	p := req.Params
 	opts := model.TagValueOptions{
-		IDs: gg.V(p.Ids), Offset: gg.V(p.OffsetParam), Limit: cmp.Or(gg.V(p.LimitParam), defaultPageSize),
+		IDs: gg.V(p.Ids), Contains: gg.V(p.Q), Offset: gg.V(p.OffsetParam), Limit: cmp.Or(gg.V(p.LimitParam), defaultPageSize),
 		Descending: gg.V(p.Sort) == ListTagValuesParamsSortMinusName,
 	}
 	tags, total, err := rt.ds.Tag().ListValues(ctx, name, opts)

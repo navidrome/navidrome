@@ -62,6 +62,18 @@ var _ = Describe("GET /tags/{name}", func() {
 		}))
 	})
 
+	It("filters values that contain the text, ignoring case and treating wildcards literally", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "a", Tags: model.Tags{
+			"mood": {"Calm", "becalmed", "happy", "50% off", "50 off", "a_b", "axb"},
+		}})
+
+		page := list("mood?q=CALM", grant)
+		Expect(page.Items).To(ConsistOf(HaveField("Name", "becalmed"), HaveField("Name", "Calm")))
+		Expect(page.Total).To(Equal(2))
+		Expect(list("mood?q=0%25", grant).Items).To(ConsistOf(HaveField("Name", "50% off")))
+		Expect(list("mood?q=_", grant).Items).To(ConsistOf(HaveField("Name", "a_b")))
+	})
+
 	It("returns distinct ids for case variants of a custom tag", func() {
 		tags := model.Tags{"mood": {"calm", "CALM"}}
 		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, tags.FlattenAll()...)).To(Succeed())

@@ -1254,6 +1254,9 @@ type ListTagValuesParams struct {
 	// absent from the result. It composes with `sort` and paging like any filter.
 	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
 
+	// Q Returns only values that contain this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
 	// Sort Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
 	Sort *ListTagValuesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
@@ -2040,6 +2043,19 @@ func (siw *ServerInterfaceWrapper) ListTagValues(w http.ResponseWriter, r *http.
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		}
 		return
 	}

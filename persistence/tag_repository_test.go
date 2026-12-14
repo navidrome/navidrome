@@ -139,7 +139,7 @@ var _ = Describe("TagRepository", func() {
 		})
 	})
 
-	It("backfills only newly browsable tags except genre, and removes tags no longer browsable", func() {
+	It("backfills only newly browsable tags except genre, removes tags no longer browsable, and keeps going past a failing tag", func() {
 		tx, err := testDB().BeginTx(ctx, nil)
 		Expect(err).ToNot(HaveOccurred())
 		DeferCleanup(func() { _ = tx.Rollback() })
@@ -188,6 +188,13 @@ var _ = Describe("TagRepository", func() {
 		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
 		exec(`INSERT INTO media_file (id, path, missing, tags) VALUES ('d', 'd', 0, '{"mood":[{"value":"bright"}]}')`)
 		Expect(values()).To(ConsistOf("EX2"))
+
+		exec(`INSERT INTO media_file (id, path, missing, tags) VALUES ('e', 'e', 0, '{"language":[{"value":"eng"}]}')`)
+		exec(`CREATE TRIGGER fail_language BEFORE INSERT ON browse_tag WHEN NEW.name = 'language'
+			BEGIN SELECT RAISE(ABORT, 'language failed'); END`)
+		browsable(model.TagISRC, model.TagMood, "language")
+		Expect(repo.SyncBrowsableTags(ctx)).To(MatchError(ContainSubstring("indexing tag language")))
+		Expect(values()).To(ConsistOf("EX2", "CALM", "bright"))
 	})
 
 	Describe("ListValues", func() {

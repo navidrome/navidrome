@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -82,6 +83,7 @@ func (r *tagRepository) SyncBrowsableTags(ctx context.Context) error {
 			names = append(names, name)
 		}
 	}
+	slices.Sort(names)
 	current, err := Select("name").From("browse_tag").Column[model.TagName](ctx, r.db)
 	if err != nil {
 		return err
@@ -94,35 +96,40 @@ func (r *tagRepository) SyncBrowsableTags(ctx context.Context) error {
 
 	start := time.Now()
 	log.Info(ctx, "Updating browsable tags", "added", added, "removed", removed)
+	// One transaction per tag keeps each write lock short, so a scan running at the same time waits less.
+	var errs []error
 	var indexed int64
-	err = InTx(ctx, r.db, func(tx DBTX) error {
-		if len(removed) > 0 {
-			if _, err := Delete("browse_tag_value").Where(Eq{"tag_name": removed}).Exec(ctx, tx); err != nil {
+	for _, name := range removed {
+		err := InTx(ctx, r.db, func(tx DBTX) error {
+			if _, err := Delete("browse_tag_value").Where(Eq{"tag_name": name}).Exec(ctx, tx); err != nil {
 				return err
 			}
-			if _, err := Delete("browse_tag").Where(Eq{"name": removed}).Exec(ctx, tx); err != nil {
-				return err
-			}
+			_, err := Delete("browse_tag").Where(Eq{"name": name}).Exec(ctx, tx)
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("removing tag %s: %w", name, err))
 		}
-		if len(added) == 0 {
-			return nil
-		}
-		var err error
-		indexed, err = backfillBrowsableTags(ctx, tx, added)
-		return err
-	})
-	if err == nil {
-		log.Info(ctx, "Updated browsable tags", "valuesAdded", indexed, "elapsed", time.Since(start))
 	}
-	return err
+	for _, name := range added {
+		err := InTx(ctx, r.db, func(tx DBTX) error {
+			n, err := backfillBrowsableTag(ctx, tx, name)
+			indexed += n
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("indexing tag %s: %w", name, err))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	log.Info(ctx, "Updated browsable tags", "valuesAdded", indexed, "elapsed", time.Since(start))
+	return nil
 }
 
-func backfillBrowsableTags(ctx context.Context, tx DBTX, added []model.TagName) (int64, error) {
-	insert := Insert("browse_tag").Columns("name")
-	for _, name := range added {
-		insert = insert.Values(name)
-	}
-	if _, err := insert.Exec(ctx, tx); err != nil {
+func backfillBrowsableTag(ctx context.Context, tx DBTX, name model.TagName) (int64, error) {
+	if _, err := Insert("browse_tag").Columns("name").Values(name).Exec(ctx, tx); err != nil {
 		return 0, err
 	}
 	result, err := Expr(`
@@ -132,8 +139,8 @@ func backfillBrowsableTags(ctx context.Context, tx DBTX, added []model.TagName) 
 		FROM media_file mf
 		JOIN json_each(mf.tags) t
 		JOIN json_each(t.value) v
-		WHERE mf.missing = 0 AND ?
-		GROUP BY t.key, tag_value, mf.library_id`, Eq{"t.key": added}).Exec(ctx, tx)
+		WHERE mf.missing = 0 AND t.key = ?
+		GROUP BY t.key, tag_value, mf.library_id`, name).Exec(ctx, tx)
 	if err != nil {
 		return 0, err
 	}
@@ -162,6 +169,9 @@ func (r *tagRepository) ListValues(ctx context.Context, name model.TagName, opts
 		With("tag_values AS (?)", values).From("tag_values")
 	if len(opts.IDs) > 0 {
 		sq = sq.Where(Eq{"id": opts.IDs})
+	}
+	if opts.Contains != "" {
+		sq = sq.Where(likeCond("tag_value", "%"+likeEscaper.Replace(opts.Contains)+"%", false))
 	}
 
 	var order SQL = "tag_value COLLATE NOCASE"
