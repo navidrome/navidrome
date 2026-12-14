@@ -140,8 +140,10 @@ var _ = Describe("GET /releases/{id}", func() {
 		decodeJSON(api.call(http.MethodGet, listed, grant, nil), &rl)
 		Expect(releaseIDs(rl.Items)).To(Equal([]string{"gone"}))
 		userGrant := defaultLibraryUserGrant(ctx, api)
+		w := api.call(http.MethodGet, listed, userGrant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		rl = ReleaseList{}
-		decodeJSON(api.call(http.MethodGet, listed, userGrant, nil), &rl)
+		decodeJSON(w, &rl)
 		Expect(rl.Items).To(BeEmpty())
 	})
 
