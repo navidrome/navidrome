@@ -31,26 +31,7 @@ var _ = Describe("GET /tags/{name}", func() {
 		return page
 	}
 
-	It("returns the genre references a client can use to filter tracks", func() {
-		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, model.NewTag("genre", "Jazz"), model.NewTag("genre", "Rock"))).To(Succeed())
-		persistencetest.PutMediaFiles(ctx, realDS,
-			model.MediaFile{ID: "a", Tags: model.Tags{"genre": {"Jazz", "Rock"}}},
-			model.MediaFile{ID: "b", Tags: model.Tags{"genre": {"Rock"}}},
-		)
-
-		page := list("genre", grant)
-		Expect(page.Items).To(HaveLen(2))
-		Expect(page.Items[0].Name).To(Equal("Jazz"))
-		Expect(page.Limit).To(Equal(100))
-		w := api.call(http.MethodGet, "/api/v1/tracks?include=genres&filter=genres.id:"+page.Items[0].Id, grant, nil)
-		Expect(w.Code).To(Equal(http.StatusOK))
-		var tracks TrackList
-		decodeJSON(w, &tracks)
-		Expect(tracks.Items).To(ConsistOf(HaveField("Id", "a")))
-		Expect(*tracks.Items[0].Genres).To(Equal(page.Items))
-	})
-
-	It("applies ids and descending order before paging custom tag values", func() {
+	It("applies ids and descending order before paging", func() {
 		tags := model.Tags{"mood": {"bright", "calm", "dreamy", "quiet"}}
 		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, tags.FlattenAll()...)).To(Succeed())
 		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "a", Tags: tags})
@@ -74,7 +55,7 @@ var _ = Describe("GET /tags/{name}", func() {
 		Expect(list("mood?q=_", grant).Items).To(ConsistOf(HaveField("Name", "a_b")))
 	})
 
-	It("returns distinct ids for case variants of a custom tag", func() {
+	It("returns distinct ids for case variants of a tag value", func() {
 		tags := model.Tags{"mood": {"calm", "CALM"}}
 		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, tags.FlattenAll()...)).To(Succeed())
 		persistencetest.PutMediaFiles(ctx, realDS,
@@ -121,19 +102,9 @@ var _ = Describe("GET /tags/{name}", func() {
 		}
 	})
 
-	It("lists genre even when its tag mapping is ignored", func() {
-		mappings := model.TagMappings()
-		genre := mappings[model.TagGenre]
-		DeferCleanup(func() { mappings[model.TagGenre] = genre })
-		delete(mappings, model.TagGenre)
-		api.router = New(realDS)
-
-		Expect(list("genre", grant).Items).To(BeEmpty())
-	})
-
-	It("requires the read scope even for genre", func() {
-		w := api.call(http.MethodGet, "/api/v1/tags/genre", api.login([]string{}).Secret, nil)
+	It("requires the read scope", func() {
+		w := api.call(http.MethodGet, "/api/v1/tags/mood", api.login([]string{}).Secret, nil)
 		Expect(w.Code).To(Equal(http.StatusForbidden))
-		Expect(list("genre", api.login([]string{"read"}).Secret).Items).To(BeEmpty())
+		Expect(list("mood", api.login([]string{"read"}).Secret).Items).To(BeEmpty())
 	})
 })

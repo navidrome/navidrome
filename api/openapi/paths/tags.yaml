@@ -1,19 +1,15 @@
 get:
   operationId: listTagValues
-  x-module: core
+  x-module: tags
   x-scope: read
   x-stability-level: alpha
   tags: [tags]
   summary: List the values of a tag
   description: |
-    Lists distinct values on non-missing tracks in the libraries the caller can access.
-    Every server supports `GET /tags/genre`. The ids match the `genres` references on tracks
-    and releases. Use `filter=genres.id:<id>` to browse either list.
-
-    On servers with `custom-tags`, look for `tags.<name>` fields with `browsable: true` in
-    `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`. Use the
-    returned name in a filter such as `filter=tags.mood:calm`. Values of tags other than
-    genre keep their exact spelling, so `calm` and `CALM` have separate ids.
+    Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.<name>`
+    fields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.
+    Use the returned name in a filter such as `filter=tags.mood:calm`. Values keep their exact spelling, so
+    `calm` and `CALM` have separate ids. For genres, use `GET /genres`.
 
     A supported tag with no visible values returns an empty page. An unsupported name
     returns a 400 validation error on `name`.
@@ -25,7 +21,7 @@ get:
       description: Lowercase tag name without the `tags.` prefix.
       schema:
         type: string
-      example: genre
+      example: mood
     - $ref: ../components/parameters/offset.yaml
     - $ref: ../components/parameters/limit.yaml
     - $ref: ../components/parameters/ids.yaml
@@ -54,7 +50,7 @@ get:
           example:
             items:
               - id: 7bLYq0Np81m1Wgy5N31nuG
-                name: electronic
+                name: calm
             total: 1
             offset: 0
             limit: 100

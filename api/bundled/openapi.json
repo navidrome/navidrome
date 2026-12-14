@@ -36,6 +36,10 @@
       "description": "Artists credited on tracks and releases."
     },
     {
+      "name": "genres",
+      "description": "Genres of the tracks the caller can access."
+    },
+    {
       "name": "tags",
       "description": "Distinct tag values in the libraries the caller can access."
     },
@@ -100,7 +104,7 @@
                   "core": {
                     "version": 1
                   },
-                  "custom-tags": {
+                  "tags": {
                     "version": 1
                   },
                   "password": {
@@ -1022,17 +1026,105 @@
         }
       }
     },
+    "/genres": {
+      "get": {
+        "operationId": "listGenres",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "genres"
+        ],
+        "summary": "List genres",
+        "description": "Lists the distinct genres of non-missing tracks in the libraries the caller can access. The ids match the\n`genres` references on tracks and releases. Use `filter=genres.id:\u003cid\u003e` to browse either list.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Returns only genres whose name contains this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "example": "rock"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort by name, ignoring ASCII case. Ties use ascending id in either direction.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name"
+              ],
+              "default": "name"
+            },
+            "example": "name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of genres.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenreList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "7bLYq0Np81m1Wgy5N31nuG",
+                      "name": "Electronic"
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/tags/{name}": {
       "get": {
         "operationId": "listTagValues",
-        "x-module": "core",
+        "x-module": "tags",
         "x-scope": "read",
         "x-stability-level": "alpha",
         "tags": [
           "tags"
         ],
         "summary": "List the values of a tag",
-        "description": "Lists distinct values on non-missing tracks in the libraries the caller can access.\nEvery server supports `GET /tags/genre`. The ids match the `genres` references on tracks\nand releases. Use `filter=genres.id:\u003cid\u003e` to browse either list.\n\nOn servers with `custom-tags`, look for `tags.\u003cname\u003e` fields with `browsable: true` in\n`GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`. Use the\nreturned name in a filter such as `filter=tags.mood:calm`. Values of tags other than\ngenre keep their exact spelling, so `calm` and `CALM` have separate ids.\n\nA supported tag with no visible values returns an empty page. An unsupported name\nreturns a 400 validation error on `name`.\n",
+        "description": "Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.\u003cname\u003e`\nfields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.\nUse the returned name in a filter such as `filter=tags.mood:calm`. Values keep their exact spelling, so\n`calm` and `CALM` have separate ids. For genres, use `GET /genres`.\n\nA supported tag with no visible values returns an empty page. An unsupported name\nreturns a 400 validation error on `name`.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1047,7 +1139,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "genre"
+            "example": "mood"
           },
           {
             "$ref": "#/components/parameters/offset"
@@ -1095,7 +1187,7 @@
                   "items": [
                     {
                       "id": "7bLYq0Np81m1Wgy5N31nuG",
-                      "name": "electronic"
+                      "name": "calm"
                     }
                   ],
                   "total": 1,
@@ -1315,8 +1407,8 @@
           "core": {
             "$ref": "#/components/schemas/CoreCapability"
           },
-          "custom-tags": {
-            "$ref": "#/components/schemas/CustomTagsCapability"
+          "tags": {
+            "$ref": "#/components/schemas/TagsCapability"
           },
           "password": {
             "$ref": "#/components/schemas/PasswordCapability"
@@ -1339,7 +1431,7 @@
           }
         }
       },
-      "CustomTagsCapability": {
+      "TagsCapability": {
         "type": "object",
         "description": "Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.",
         "required": [
@@ -1840,7 +1932,7 @@
               ],
               "name": true
             },
-            "description": "Genres from the file's tags. Empty when it has none.",
+            "description": "Genres from the file's tags. Empty when it has none. `GET /genres` lists them all.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -1893,7 +1985,7 @@
           },
           "tags": {
             "type": "object",
-            "x-module": "custom-tags",
+            "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
             "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\n",
@@ -2408,7 +2500,7 @@
           },
           "tags": {
             "type": "object",
-            "x-module": "custom-tags",
+            "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
             "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\n",
@@ -2754,6 +2846,37 @@
       "ArtistRole": {
         "type": "string",
         "description": "A role credited to an artist. Tracks and releases use these names as keys in `participants`.\nCurrent roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,\n`lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.\n\nTo discover the roles a server supports, look for `participants.\u003crole\u003e.name` in\n`GET /fields?entity=track` or `GET /fields?entity=release`.\n"
+      },
+      "GenreList": {
+        "type": "object",
+        "description": "A page of genres.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Each genre appears once, even when several tracks or libraries share it.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Number of matching genres before pagination."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned genre."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of genres in this page."
+          }
+        }
       },
       "TagValueList": {
         "type": "object",

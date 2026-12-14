@@ -66,10 +66,6 @@ func (rt *Router) routes() http.Handler {
 		log.Fatal("API v1: the Artist schema in the embedded OpenAPI spec does not match the code", err)
 	}
 	tags := slices.Collect(maps.Keys(model.TagMappings()))
-	// Every server browses genre, even when its mapping is ignored.
-	if !slices.Contains(tags, model.TagGenre) {
-		tags = append(tags, model.TagGenre)
-	}
 	rt.fields = map[ListFieldsParamsEntity][]Field{
 		ListFieldsParamsEntityTrack:   rt.tracks.catalog(tags),
 		ListFieldsParamsEntityRelease: rt.releases.catalog(tags),

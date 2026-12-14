@@ -38,6 +38,8 @@ tags:
     description: Releases (albums), the tracks grouped by their album tags.
   - name: artists
     description: Artists credited on tracks and releases.
+  - name: genres
+    description: Genres of the tracks the caller can access.
   - name: tags
     description: Distinct tag values in the libraries the caller can access.
   - name: fields
@@ -80,7 +82,7 @@ paths:
               schema: {$ref: '#/components/schemas/Capabilities'}
               example:
                 core: {version: 1}
-                custom-tags: {version: 1}
+                tags: {version: 1}
                 password: {version: 1}
                 grants: {version: 1}
         '401': {$ref: '#/components/responses/Unauthorized'}
@@ -622,23 +624,72 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /genres:
+    get:
+      operationId: listGenres
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [genres]
+      summary: List genres
+      description: |
+        Lists the distinct genres of non-missing tracks in the libraries the caller can access. The ids match the
+        `genres` references on tracks and releases. Use `filter=genres.id:<id>` to browse either list.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/ids'
+        - name: q
+          in: query
+          description: Returns only genres whose name contains this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+          schema:
+            type: string
+            maxLength: 256
+          example: rock
+        - name: sort
+          in: query
+          description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+          schema:
+            type: string
+            enum: [name, -name]
+            default: name
+          example: name
+      responses:
+        '200':
+          description: A page of genres.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenreList'
+              example:
+                items:
+                  - id: 7bLYq0Np81m1Wgy5N31nuG
+                    name: Electronic
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /tags/{name}:
     get:
       operationId: listTagValues
-      x-module: core
+      x-module: tags
       x-scope: read
       x-stability-level: alpha
       tags: [tags]
       summary: List the values of a tag
       description: |
-        Lists distinct values on non-missing tracks in the libraries the caller can access.
-        Every server supports `GET /tags/genre`. The ids match the `genres` references on tracks
-        and releases. Use `filter=genres.id:<id>` to browse either list.
-
-        On servers with `custom-tags`, look for `tags.<name>` fields with `browsable: true` in
-        `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`. Use the
-        returned name in a filter such as `filter=tags.mood:calm`. Values of tags other than
-        genre keep their exact spelling, so `calm` and `CALM` have separate ids.
+        Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.<name>`
+        fields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.
+        Use the returned name in a filter such as `filter=tags.mood:calm`. Values keep their exact spelling, so
+        `calm` and `CALM` have separate ids. For genres, use `GET /genres`.
 
         A supported tag with no visible values returns an empty page. An unsupported name
         returns a 400 validation error on `name`.
@@ -650,7 +701,7 @@ paths:
           description: Lowercase tag name without the `tags.` prefix.
           schema:
             type: string
-          example: genre
+          example: mood
         - $ref: '#/components/parameters/offset'
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/ids'
@@ -679,7 +730,7 @@ paths:
               example:
                 items:
                   - id: 7bLYq0Np81m1Wgy5N31nuG
-                    name: electronic
+                    name: calm
                 total: 1
                 offset: 0
                 limit: 100
@@ -842,8 +893,8 @@ components:
       properties:
         core:
           $ref: '#/components/schemas/CoreCapability'
-        custom-tags:
-          $ref: '#/components/schemas/CustomTagsCapability'
+        tags:
+          $ref: '#/components/schemas/TagsCapability'
         password:
           $ref: '#/components/schemas/PasswordCapability'
         grants:
@@ -857,7 +908,7 @@ components:
         version:
           type: integer
           description: Module version. Bumped only on semantic change.
-    CustomTagsCapability:
+    TagsCapability:
       type: object
       description: Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
       required:
@@ -1236,7 +1287,7 @@ components:
           type: array
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          description: Genres from the file's tags. Empty when it has none.
+          description: Genres from the file's tags. Empty when it has none. `GET /genres` lists them all.
           items:
             $ref: '#/components/schemas/EntityRef'
         duration:
@@ -1275,7 +1326,7 @@ components:
           description: When the file was last modified.
         tags:
           type: object
-          x-module: custom-tags
+          x-module: tags
           x-sortable: true
           x-filterable: true
           description: |
@@ -1621,7 +1672,7 @@ components:
           description: When the newest of its files was last modified.
         tags:
           type: object
-          x-module: custom-tags
+          x-module: tags
           x-sortable: true
           x-filterable: true
           description: |
@@ -1866,6 +1917,29 @@ components:
 
         To discover the roles a server supports, look for `participants.<role>.name` in
         `GET /fields?entity=track` or `GET /fields?entity=release`.
+    GenreList:
+      type: object
+      description: A page of genres.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Each genre appears once, even when several tracks or libraries share it.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        total:
+          type: integer
+          description: Number of matching genres before pagination.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned genre.
+        limit:
+          type: integer
+          description: Maximum number of genres in this page.
     TagValueList:
       type: object
       description: A page of distinct values for one tag.

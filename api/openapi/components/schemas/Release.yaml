@@ -85,7 +85,7 @@ properties:
     description: When the newest of its files was last modified.
   tags:
     type: object
-    x-module: custom-tags
+    x-module: tags
     x-sortable: true
     x-filterable: true
     description: |

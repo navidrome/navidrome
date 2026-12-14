@@ -1,0 +1,18 @@
+type: object
+description: A page of genres.
+required: [items, total, offset, limit]
+properties:
+  items:
+    type: array
+    description: Each genre appears once, even when several tracks or libraries share it.
+    items:
+      $ref: ./EntityRef.yaml
+  total:
+    type: integer
+    description: Number of matching genres before pagination.
+  offset:
+    type: integer
+    description: Zero-based index of the first returned genre.
+  limit:
+    type: integer
+    description: Maximum number of genres in this page.

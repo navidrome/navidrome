@@ -6,8 +6,8 @@ description: |
 properties:
   core:
     $ref: ./CoreCapability.yaml
-  custom-tags:
-    $ref: ./CustomTagsCapability.yaml
+  tags:
+    $ref: ./TagsCapability.yaml
   password:
     $ref: ./PasswordCapability.yaml
   grants:

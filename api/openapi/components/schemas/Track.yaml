@@ -86,7 +86,7 @@ properties:
     type: array
     x-sortable: [name]
     x-filterable: {id: [eq, ne, in, notIn], name: true}
-    description: Genres from the file's tags. Empty when it has none.
+    description: Genres from the file's tags. Empty when it has none. `GET /genres` lists them all.
     items:
       $ref: ./EntityRef.yaml
   duration:
@@ -123,7 +123,7 @@ properties:
     description: When the file was last modified.
   tags:
     type: object
-    x-module: custom-tags
+    x-module: tags
     x-sortable: true
     x-filterable: true
     description: |

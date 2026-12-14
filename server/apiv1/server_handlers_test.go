@@ -89,7 +89,7 @@ var _ = Describe("GET /capabilities", func() {
 		Expect(caps.Core.Version).To(Equal(1))
 		Expect(caps.Password.Version).To(Equal(1))
 		Expect(caps.Grants.Version).To(Equal(1))
-		Expect(caps.CustomTags).To(HaveValue(HaveField("Version", 1)))
+		Expect(caps.Tags).To(HaveValue(HaveField("Version", 1)))
 	})
 })
 
