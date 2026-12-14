@@ -87,6 +87,10 @@ type ttmlParser struct {
 	decoder *xml.Decoder
 	params  ttmlTimingParams
 
+	// Apple Music TTML writes absolute begin/end times at every level, even
+	// with unit suffixes that otherwise mean offsets from the parent.
+	absoluteTimes bool
+
 	mainLangOrder   []string
 	mainLinesByLang map[string][]Line
 
@@ -169,6 +173,7 @@ func (p *ttmlParser) parseElement(start xml.StartElement, parent ttmlTimingConte
 	local := strings.ToLower(start.Name.Local)
 	if local == "tt" {
 		p.updateTimingParams(start.Attr)
+		p.absoluteTimes = hasITunesTiming(start.Attr)
 	}
 
 	switch local {
@@ -920,7 +925,7 @@ func (p *ttmlParser) childContext(attrs []xml.Attr, parent ttmlTimingContext) tt
 		if parent.hasBegin {
 			base = parent.begin
 		}
-		ctx.begin = resolveTTMLTime(begin, kind, base, parent)
+		ctx.begin = resolveTTMLTime(begin, p.timeKind(kind), base, parent)
 		ctx.hasBegin = true
 	} else {
 		ctx.begin = parent.begin
@@ -941,7 +946,7 @@ func (p *ttmlParser) childContext(attrs []xml.Attr, parent ttmlTimingContext) tt
 		if !ctx.hasBegin {
 			base = parent.begin
 		}
-		calculatedEnd = resolveTTMLTime(end, kind, base, parent)
+		calculatedEnd = resolveTTMLTime(end, p.timeKind(kind), base, parent)
 		calculatedHasEnd = true
 	}
 
@@ -1006,6 +1011,26 @@ func (p *ttmlParser) updateTimingParams(attrs []xml.Attr) {
 	p.params.frameRate = gg.If(frameRate > 0, frameRate, defaultTTMLFrameRate)
 	p.params.subFrameRate = gg.If(subFrameRate > 0, subFrameRate, defaultTTMLSubFrameRate)
 	p.params.tickRate = gg.If(tickRate > 0, tickRate, defaultTTMLTickRate)
+}
+
+func (p *ttmlParser) timeKind(kind ttmlTimeKind) ttmlTimeKind {
+	if p.absoluteTimes {
+		return ttmlTimeAbsolute
+	}
+	return kind
+}
+
+func hasITunesTiming(attrs []xml.Attr) bool {
+	for _, attr := range attrs {
+		if attr.Value == "http://music.apple.com/lyric-ttml-internal" {
+			return true
+		}
+		if strings.EqualFold(attr.Name.Local, "timing") &&
+			(attr.Name.Space == "itunes" || strings.Contains(attr.Name.Space, "music.apple.com")) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseTTMLDurationExpression(expr string, params ttmlTimingParams) (int64, bool) {
