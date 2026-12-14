@@ -121,6 +121,16 @@ var _ = Describe("GET /tags/{name}", func() {
 		}
 	})
 
+	It("lists genre even when its tag mapping is ignored", func() {
+		mappings := model.TagMappings()
+		genre := mappings[model.TagGenre]
+		DeferCleanup(func() { mappings[model.TagGenre] = genre })
+		delete(mappings, model.TagGenre)
+		api.router = New(realDS)
+
+		Expect(list("genre", grant).Items).To(BeEmpty())
+	})
+
 	It("requires the read scope even for genre", func() {
 		w := api.call(http.MethodGet, "/api/v1/tags/genre", api.login([]string{}).Secret, nil)
 		Expect(w.Code).To(Equal(http.StatusForbidden))
