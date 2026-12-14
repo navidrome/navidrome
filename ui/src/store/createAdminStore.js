@@ -50,7 +50,7 @@ const createAdminStore = ({
     compose
 
   const persistedState = loadState()
-  if (persistedState?.player?.savedPlayIndex) {
+  if (persistedState?.player?.savedPlayIndex > 0) {
     persistedState.player.playIndex = persistedState.player.savedPlayIndex
   }
   const store = createStore(
