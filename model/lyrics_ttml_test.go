@@ -543,6 +543,88 @@ var _ = Describe("parseTTML", func() {
 			Expect(list[0].Line).To(HaveLen(1))
 			Expect(list[0].Line[0].Start).To(Equal(new(int64(3000))))
 		})
+
+		It("should read suffixed times as absolute when the itunes namespace is the default namespace", func() {
+			content := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://music.apple.com/lyric-ttml-internal">
+  <body xml:lang="eng">
+    <div begin="10s" end="20s">
+      <p begin="10s" end="12s">Line</p>
+    </div>
+  </body>
+</tt>`)
+
+			list, err := parseTTML("xxx", content)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(list[0].Line[0].Start).To(Equal(new(int64(10000))))
+			Expect(list[0].Line[0].End).To(Equal(new(int64(12000))))
+		})
+
+		It("should activate absolute times for any itunes:timing value", func() {
+			content := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" itunes:timing="None">
+  <body xml:lang="eng">
+    <div begin="10s" end="20s">
+      <p begin="10s" end="12s">Line</p>
+    </div>
+  </body>
+</tt>`)
+
+			list, err := parseTTML("xxx", content)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(list[0].Line[0].Start).To(Equal(new(int64(10000))))
+			Expect(list[0].Line[0].End).To(Equal(new(int64(12000))))
+		})
+
+		It("should not activate absolute times when the declaration is only on a div", func() {
+			content := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml">
+  <body xml:lang="eng">
+    <div xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line" begin="1s">
+      <p begin="2s">Relative line</p>
+    </div>
+  </body>
+</tt>`)
+
+			list, err := parseTTML("xxx", content)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(list[0].Line[0].Start).To(Equal(new(int64(3000))))
+		})
+
+		It("should keep dur as a duration in Apple files", func() {
+			content := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line">
+  <body xml:lang="eng">
+    <div begin="10s" end="20s">
+      <p begin="15s" dur="2s">Line</p>
+    </div>
+  </body>
+</tt>`)
+
+			list, err := parseTTML("xxx", content)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(list[0].Line[0].Start).To(Equal(new(int64(15000))))
+			Expect(list[0].Line[0].End).To(Equal(new(int64(17000))))
+		})
+
+		It("should read word span times as absolute in Apple files", func() {
+			content := []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Word">
+  <body xml:lang="eng">
+    <div begin="10s" end="20s">
+      <p begin="10s" end="12s"><span begin="10s" end="10.5s">Hel</span><span begin="10.5s" end="11s">lo</span></p>
+    </div>
+  </body>
+</tt>`)
+
+			list, err := parseTTML("xxx", content)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(list[0].Line[0].Cue).To(HaveLen(2))
+			Expect(list[0].Line[0].Cue[0].Start).To(Equal(new(int64(10000))))
+			Expect(list[0].Line[0].Cue[0].End).To(Equal(new(int64(10500))))
+			Expect(list[0].Line[0].Cue[1].Start).To(Equal(new(int64(10500))))
+			Expect(list[0].Line[0].Cue[1].End).To(Equal(new(int64(11000))))
+		})
 	})
 
 	Describe("Unsynced fallback", func() {

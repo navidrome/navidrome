@@ -24,6 +24,8 @@ const (
 	defaultTTMLTickRate     = 1.0
 
 	ttmlBackgroundAgentPrefix = "__nd_bg__|"
+
+	itunesTTMLNamespace = "http://music.apple.com/lyric-ttml-internal"
 )
 
 var offsetTimeRegex = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)(h|m|s|ms|f|t)$`)
@@ -1022,11 +1024,15 @@ func (p *ttmlParser) timeKind(kind ttmlTimeKind) ttmlTimeKind {
 
 func hasITunesTiming(attrs []xml.Attr) bool {
 	for _, attr := range attrs {
-		if attr.Name.Space == "xmlns" && attr.Value == "http://music.apple.com/lyric-ttml-internal" {
+		// Prefixed declarations surface as Space "xmlns", the default
+		// namespace as Local "xmlns" with an empty Space.
+		isNamespaceDecl := attr.Name.Space == "xmlns" ||
+			(attr.Name.Space == "" && attr.Name.Local == "xmlns")
+		if isNamespaceDecl && attr.Value == itunesTTMLNamespace {
 			return true
 		}
 		if strings.EqualFold(attr.Name.Local, "timing") &&
-			(attr.Name.Space == "itunes" || strings.Contains(attr.Name.Space, "music.apple.com")) {
+			(attr.Name.Space == "itunes" || attr.Name.Space == itunesTTMLNamespace) {
 			return true
 		}
 	}
