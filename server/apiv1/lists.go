@@ -22,30 +22,22 @@ type listParams struct {
 	offset, limit *int
 }
 
-func (f entityFields) filterCriteria(raw *[]string, filters ...criteria.Expression) (criteria.Criteria, error) {
-	parsed, err := f.parseFilters(gg.V(raw))
-	if err != nil {
-		return criteria.Criteria{}, err
-	}
-	return criteria.Criteria{Expression: append(parsed, filters...), HideUnknownArtist: true}, nil
-}
-
 // listCriteria compiles a list request to criteria: its sort, filters, ids, page and, for a random order, its seed.
 func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression) (criteria.Criteria, error) {
 	sort, err := f.parseSort(gg.V(p.sort))
 	if err != nil {
 		return criteria.Criteria{}, err
 	}
-	if p.ids != nil {
-		filters = append(filters, criteria.Is{"id": *p.ids})
-	}
-	c, err := f.filterCriteria(p.filter, filters...)
+	parsed, err := f.parseFilters(gg.V(p.filter))
 	if err != nil {
 		return criteria.Criteria{}, err
 	}
-	c.Sort = sort
-	c.Offset = gg.V(p.offset)
-	c.Limit = cmp.Or(gg.V(p.limit), defaultPageSize)
+	filters = append(parsed, filters...)
+	if p.ids != nil {
+		filters = append(filters, criteria.Is{"id": *p.ids})
+	}
+	c := criteria.Criteria{Expression: criteria.All(filters), Sort: sort, Offset: gg.V(p.offset),
+		Limit: cmp.Or(gg.V(p.limit), defaultPageSize), HideUnknownArtist: true}
 	if sort == "random" {
 		c.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))
 	}

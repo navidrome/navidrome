@@ -57,9 +57,8 @@ release:
     tags: [releases]
     summary: Get a release
     description: |
-      Returns 404 if the caller cannot access the release or the release does not match the filters.
-      Releases with all files missing return 404 unless a filter names `missing`, for example `filter=missing:true`.
-      `include=missing` only adds the status to the response.
+      Returns 404 if the release is unknown, inaccessible, or has all of its files missing.
+      To get a missing release, list it with `ids` and a `missing` filter: `GET /releases?ids={id}&filter=missing:true`.
     security: [{bearerAuth: []}]
     parameters:
       - name: id
@@ -69,7 +68,6 @@ release:
         schema:
           type: string
           maxLength: 64
-      - $ref: ../components/parameters/releaseFilter.yaml
       - $ref: ../components/parameters/releaseInclude.yaml
     responses:
       '200':

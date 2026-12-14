@@ -367,9 +367,8 @@ paths:
       tags: [tracks]
       summary: Get a track
       description: |
-        Returns 404 if the caller cannot access the track or the track does not match the filters.
-        Tracks with missing files return 404 unless a filter names `missing`, for example `filter=missing:true`.
-        `include=missing` only adds the status to the response.
+        Returns 404 if the track is unknown, inaccessible, or its file is missing.
+        To get a missing track, list it with `ids` and a `missing` filter: `GET /tracks?ids={id}&filter=missing:true`.
         The example requests `include=dates,audio`.
       security: [{bearerAuth: []}]
       parameters:
@@ -380,7 +379,6 @@ paths:
           schema:
             type: string
             maxLength: 64
-        - $ref: '#/components/parameters/filter'
         - $ref: '#/components/parameters/include'
       responses:
         '200':
@@ -473,9 +471,8 @@ paths:
       tags: [releases]
       summary: Get a release
       description: |
-        Returns 404 if the caller cannot access the release or the release does not match the filters.
-        Releases with all files missing return 404 unless a filter names `missing`, for example `filter=missing:true`.
-        `include=missing` only adds the status to the response.
+        Returns 404 if the release is unknown, inaccessible, or has all of its files missing.
+        To get a missing release, list it with `ids` and a `missing` filter: `GET /releases?ids={id}&filter=missing:true`.
       security: [{bearerAuth: []}]
       parameters:
         - name: id
@@ -485,7 +482,6 @@ paths:
           schema:
             type: string
             maxLength: 64
-        - $ref: '#/components/parameters/releaseFilter'
         - $ref: '#/components/parameters/releaseInclude'
       responses:
         '200':
@@ -580,9 +576,8 @@ paths:
       tags: [artists]
       summary: Get an artist
       description: |
-        Returns 404 if the artist is unknown, inaccessible, or does not match the filters.
-        Missing artists return 404 unless a filter names `missing`, for example `filter=missing:true`.
-        `include=missing` only adds the status to the response.
+        Returns 404 if the artist is unknown, inaccessible, or missing.
+        To get a missing artist, list it with `ids` and a `missing` filter: `GET /artists?ids={id}&filter=missing:true`.
         The example requests `include=trackCount,releaseCount,roles`.
       security: [{bearerAuth: []}]
       parameters:
@@ -593,7 +588,6 @@ paths:
           schema:
             type: string
             maxLength: 64
-        - $ref: '#/components/parameters/artistFilter'
         - $ref: '#/components/parameters/artistInclude'
       responses:
         '200':
@@ -1170,7 +1164,7 @@ components:
         missing:
           type: boolean
           x-filterable: true
-          description: Whether the track's file was missing from the last scan.
+          description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
         explicitStatus:
           type: string
           nullable: true
@@ -1596,7 +1590,7 @@ components:
         missing:
           type: boolean
           x-filterable: true
-          description: Whether all of the release's files were missing from the last scan.
+          description: "Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`."
     ReleaseMusicBrainz:
       type: object
       description: MusicBrainz identifiers read from the tracks' tags. Each single id is null when the release has none.
@@ -2122,7 +2116,7 @@ components:
         artist. `role` is an alias for `roles`.
 
         `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
-        roles and libraries. Filters and responses use the same counts. Artist lists also use them for sorting.
+        roles and libraries. Filters, sorting, and the response use the same counts.
       required: false
       style: form
       explode: true

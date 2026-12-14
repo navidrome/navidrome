@@ -142,4 +142,4 @@ properties:
   missing:
     type: boolean
     x-filterable: true
-    description: Whether all of the release's files were missing from the last scan.
+    description: "Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`."

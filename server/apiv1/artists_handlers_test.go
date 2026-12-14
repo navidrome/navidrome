@@ -306,24 +306,13 @@ var _ = Describe("GET /artists", func() {
 		Expect(ids(page)).To(Equal([]string{"ann"}))
 	})
 
-	It("requires a missing filter to return a missing artist in a list or by id", func() {
+	It("returns a missing artist only from a list with a missing filter", func() {
 		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "gone", Name: "Gone", Missing: true})
 		Expect(ids(list(""))).To(Equal([]string{"ann", "zoe"}))
 		Expect(ids(list("filter=missing:true"))).To(Equal([]string{"gone"}))
+		Expect(ids(list("ids=gone&filter=missing:true"))).To(Equal([]string{"gone"}))
 		Expect(api.call(http.MethodGet, "/api/v1/artists/gone", grant, nil).Code).To(Equal(http.StatusNotFound))
 		Expect(api.call(http.MethodGet, "/api/v1/artists/gone?include=missing", grant, nil).Code).To(Equal(http.StatusNotFound))
-		Expect(get("gone?filter=missing:true&include=missing")).To(ContainMap(map[string]any{"id": "gone", "missing": true}))
-	})
-
-	It("requires both the artist id and all filter fields to match", func() {
-		w := api.call(http.MethodGet, "/api/v1/artists/ann?filter=missing:true", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
-		w = api.call(http.MethodGet, "/api/v1/artists/ann?filter=missing:false&filter=name:Zoe", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
-	})
-
-	It("rejects an invalid missing filter on an artist lookup", func() {
-		expectValidationError(api.call(http.MethodGet, "/api/v1/artists/ann?filter=missing:yes", grant, nil), "filter")
 	})
 
 	It("combines artist filters with ids and keeps null sort tags out of negative matches", func() {

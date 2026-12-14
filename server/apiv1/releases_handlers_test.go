@@ -131,27 +131,18 @@ var _ = Describe("GET /releases/{id}", func() {
 		Entry("role no release has", "participants.maincredit"),
 	)
 
-	It("returns a missing release by id only with a matching missing filter", func() {
+	It("returns a missing release only from a list with a missing filter, within the caller's libraries", func() {
 		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "gone", Name: "Gone", Missing: true, LibraryID: 2})
-		const path = "/api/v1/releases/gone"
-		Expect(api.call(http.MethodGet, path, grant, nil).Code).To(Equal(http.StatusNotFound))
-		Expect(api.call(http.MethodGet, path+"?include=missing", grant, nil).Code).To(Equal(http.StatusNotFound))
-		const filtered = path + "?filter=missing:true&include=missing"
-		w := api.call(http.MethodGet, filtered, grant, nil)
-		Expect(releaseItem(w)).To(ContainMap(map[string]any{"id": "gone", "missing": true}))
+		Expect(api.call(http.MethodGet, "/api/v1/releases/gone", grant, nil).Code).To(Equal(http.StatusNotFound))
+		Expect(api.call(http.MethodGet, "/api/v1/releases/gone?include=missing", grant, nil).Code).To(Equal(http.StatusNotFound))
+		const listed = "/api/v1/releases?ids=gone&filter=missing:true"
+		var rl ReleaseList
+		decodeJSON(api.call(http.MethodGet, listed, grant, nil), &rl)
+		Expect(releaseIDs(rl.Items)).To(Equal([]string{"gone"}))
 		userGrant := defaultLibraryUserGrant(ctx, api)
-		Expect(api.call(http.MethodGet, filtered, userGrant, nil).Code).To(Equal(http.StatusNotFound))
-	})
-
-	It("requires both the release id and all filter fields to match", func() {
-		w := api.call(http.MethodGet, "/api/v1/releases/r1?filter=missing:true", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
-		w = api.call(http.MethodGet, "/api/v1/releases/r1?filter=missing:false&filter=name:Bare", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
-	})
-
-	It("rejects an invalid missing filter on a release lookup", func() {
-		expectValidationError(api.call(http.MethodGet, "/api/v1/releases/r1?filter=missing:yes", grant, nil), "filter")
+		rl = ReleaseList{}
+		decodeJSON(api.call(http.MethodGet, listed, userGrant, nil), &rl)
+		Expect(rl.Items).To(BeEmpty())
 	})
 
 	It("hides the library's server path from a regular user", func() {

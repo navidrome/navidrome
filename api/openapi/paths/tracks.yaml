@@ -56,9 +56,8 @@ track:
     tags: [tracks]
     summary: Get a track
     description: |
-      Returns 404 if the caller cannot access the track or the track does not match the filters.
-      Tracks with missing files return 404 unless a filter names `missing`, for example `filter=missing:true`.
-      `include=missing` only adds the status to the response.
+      Returns 404 if the track is unknown, inaccessible, or its file is missing.
+      To get a missing track, list it with `ids` and a `missing` filter: `GET /tracks?ids={id}&filter=missing:true`.
       The example requests `include=dates,audio`.
     security: [{bearerAuth: []}]
     parameters:
@@ -69,7 +68,6 @@ track:
         schema:
           type: string
           maxLength: 64
-      - $ref: ../components/parameters/filter.yaml
       - $ref: ../components/parameters/include.yaml
     responses:
       '200':

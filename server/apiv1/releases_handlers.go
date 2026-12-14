@@ -15,11 +15,9 @@ func (rt *Router) GetRelease(ctx context.Context, req GetReleaseRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	c, err := rt.releases.filterCriteria(req.Params.Filter, criteria.Is{"id": req.Id}, criteria.IsNot{"album": consts.UnknownAlbum})
-	if err != nil {
-		return nil, err
-	}
-	albums, err := rt.ds.Album().GetAllByCriteria(ctx, c)
+	albums, err := rt.ds.Album().GetAllByCriteria(ctx, criteria.Criteria{
+		Expression: criteria.All{criteria.Is{"id": req.Id}, criteria.IsNot{"album": consts.UnknownAlbum}},
+	})
 	if err != nil {
 		return nil, err
 	}

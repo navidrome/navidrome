@@ -13,11 +13,7 @@ func (rt *Router) GetTrack(ctx context.Context, req GetTrackRequestObject) (GetT
 	if err != nil {
 		return nil, err
 	}
-	c, err := rt.tracks.filterCriteria(req.Params.Filter, criteria.Is{"id": req.Id})
-	if err != nil {
-		return nil, err
-	}
-	mfs, err := rt.ds.MediaFile().GetAllByCriteria(ctx, c)
+	mfs, err := rt.ds.MediaFile().GetAllByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": req.Id}})
 	if err != nil {
 		return nil, err
 	}
