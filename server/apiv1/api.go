@@ -3,6 +3,7 @@ package apiv1
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"net/http"
 	"runtime/debug"
 	"slices"
@@ -21,9 +22,12 @@ const maxBodyBytes = 1 << 20
 
 type Router struct {
 	http.Handler
-	ds     model.DataStore
-	auth   *apiauth.Service
-	tracks trackFields
+	ds       model.DataStore
+	auth     *apiauth.Service
+	tracks   entityFields
+	releases entityFields
+	artists  entityFields
+	fields   map[ListFieldsParamsEntity][]Field // fixed once the spec and tag mappings load
 }
 
 func New(ds model.DataStore) *Router {
@@ -49,8 +53,23 @@ func (rt *Router) routes() http.Handler {
 	if err != nil {
 		log.Fatal("API v1: the embedded OpenAPI spec breaks the security rules", err)
 	}
+	if err = checkOperators(doc); err != nil {
+		log.Fatal("API v1: the FilterOperator enum in the embedded OpenAPI spec does not match the code", err)
+	}
 	if rt.tracks, err = newTrackFields(doc); err != nil {
 		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", err)
+	}
+	if rt.releases, err = newReleaseFields(doc); err != nil {
+		log.Fatal("API v1: the Release schema in the embedded OpenAPI spec does not match the code", err)
+	}
+	if rt.artists, err = newEntityFields(doc, artistConfig); err != nil {
+		log.Fatal("API v1: the Artist schema in the embedded OpenAPI spec does not match the code", err)
+	}
+	tags := slices.Collect(maps.Keys(model.TagMappings()))
+	rt.fields = map[ListFieldsParamsEntity][]Field{
+		ListFieldsParamsEntityTrack:   rt.tracks.catalog(tags),
+		ListFieldsParamsEntityRelease: rt.releases.catalog(tags),
+		ListFieldsParamsEntityArtist:  rt.artists.catalog(nil),
 	}
 	r.Use(referenceIDMiddleware, problemRecoverer, headAsGet(r), middleware.RequestSize(maxBodyBytes), g.handler)
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {

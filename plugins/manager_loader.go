@@ -335,7 +335,7 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 
 		if pkg.Manifest.HasLibraryFilesystemPermission() {
 			adminCtx := adminContext(ctx)
-			allLibs, err := m.ds.Library().GetAll(adminCtx)
+			allLibs, err := m.ds.Library().GetAll(adminCtx, model.QueryOptions{Sort: "id"})
 			if err != nil {
 				return fmt.Errorf("failed to get libraries for filesystem access: %w", err)
 			}

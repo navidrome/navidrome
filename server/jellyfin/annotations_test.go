@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -521,25 +522,20 @@ var _ events.Broker = (*fakeEventBroker)(nil)
 // annotate stores a user's annotations on an item, as starring, rating and playback would.
 func annotate(userID, itemType, itemID string, ann model.Annotations) {
 	GinkgoHelper()
-	_, err := db.Db().ExecContext(GinkgoT().Context(), `INSERT INTO annotation (user_id, item_id, item_type, play_count, play_date, rating, starred)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, itemID, itemType, ann.PlayCount, ann.PlayDate, ann.Rating, ann.Starred)
+	_, err := sqlb.Expr(`INSERT INTO annotation (user_id, item_id, item_type, play_count, play_date, rating, starred)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, itemID, itemType, ann.PlayCount, ann.PlayDate, ann.Rating, ann.Starred).Exec(GinkgoT().Context(), db.Db())
 	Expect(err).ToNot(HaveOccurred())
 }
 
 // storedAnnotation reads a user's annotations on an item, whatever library it is in.
 func storedAnnotation(userID, itemID string) model.Annotations {
 	GinkgoHelper()
-	var ann model.Annotations
-	var playDate sql.NullTime
-	err := db.Db().QueryRowContext(GinkgoT().Context(), "SELECT play_count, play_date, rating, starred FROM annotation WHERE user_id = ? AND item_id = ?",
-		userID, itemID).Scan(&ann.PlayCount, &playDate, &ann.Rating, &ann.Starred)
+	ann, err := sqlb.Select("play_count", "play_date", "rating", "starred").From("annotation").
+		Where(sqlb.Eq{"user_id": userID, "item_id": itemID}).One[model.Annotations](GinkgoT().Context(), db.Db())
 	if errors.Is(err, sql.ErrNoRows) {
-		return ann
+		return model.Annotations{}
 	}
 	Expect(err).ToNot(HaveOccurred())
-	if playDate.Valid {
-		ann.PlayDate = &playDate.Time
-	}
 	return ann
 }
 

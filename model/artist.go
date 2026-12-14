@@ -9,6 +9,7 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/model/criteria"
 )
 
 type Artist struct {
@@ -25,6 +26,7 @@ type Artist struct {
 
 	// Data calculated from files
 	Stats      map[Role]ArtistStats `db:",readonly" json:"stats,omitempty"`
+	Libraries  []Library            `db:",readonly" json:"-"`
 	Size       int64                `db:",readonly" json:"size,omitempty"`
 	AlbumCount int                  `db:",readonly" json:"albumCount,omitempty"`
 	SongCount  int                  `db:",readonly" json:"songCount,omitempty"`
@@ -85,6 +87,14 @@ type ArtistIndexes []ArtistIndex
 
 type ArtistCursor = iter.Seq2[Artist, error]
 
+// ArtistFields selects which library data to load for each result.
+type ArtistFields struct {
+	SongCount  bool
+	AlbumCount bool
+	Roles      bool
+	Libraries  bool
+}
+
 type ArtistRepository interface {
 	rest.Repository[Artist]
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
@@ -93,6 +103,10 @@ type ArtistRepository interface {
 	UpdateExternalInfo(ctx context.Context, a *Artist) error
 	Get(ctx context.Context, id string) (*Artist, error)
 	GetAll(ctx context.Context, options ...QueryOptions) (Artists, error)
+	// GetAllByCriteria filters and sorts across the caller's libraries independently of the fields requested.
+	GetAllByCriteria(ctx context.Context, c criteria.Criteria, fields ArtistFields) (Artists, error)
+	// CountByCriteria counts matching artists without the limit and offset.
+	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
 	GetCursor(ctx context.Context, options ...QueryOptions) (ArtistCursor, error)
 	GetIndex(ctx context.Context, includeMissing bool, libraryIds []int, roles ...Role) (ArtistIndexes, error)
 

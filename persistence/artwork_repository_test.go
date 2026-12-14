@@ -89,7 +89,7 @@ var _ = Describe("ArtworkRepository", func() {
 
 		It("refreshes created_at when reacquiring an existing hash", func() {
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "reacq", Mime: "image/jpeg"})).To(Succeed())
-			_, err := sqlb.Expr("UPDATE artwork SET created_at=? WHERE hash='reacq'", "2000-01-01 00:00:00").Exec(ctx, testDB())
+			_, err := sqlb.Expr("UPDATE artwork SET created_at=? WHERE hash='reacq'", time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)).Exec(ctx, testDB())
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(repo.PutImage(ctx, &model.Artwork{Hash: "reacq", Mime: "image/png"})).To(Succeed())

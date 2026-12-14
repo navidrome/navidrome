@@ -224,7 +224,7 @@ var _ = Describe("Items", func() {
 				Expect(res.TotalRecordCount).To(Equal(2))
 				Expect(res.StartIndex).To(Equal(1))
 				Expect(res.Items).To(HaveLen(1))
-				Expect(res.Items[0].Id).To(Equal(dto.EncodeLibraryID(2)))
+				Expect(res.Items[0].Id).To(Equal(dto.EncodeLibraryID(1)))
 			})
 
 			DescribeTable("sorts the libraries before paging them",
@@ -237,7 +237,7 @@ var _ = Describe("Items", func() {
 				Entry("by name ascending", "SortBy=SortName&Limit=1", 2),
 				Entry("by name descending", "SortBy=SortName&SortOrder=Descending&Limit=1", 1),
 				Entry("descending, second page", "SortBy=Name&SortOrder=Descending&StartIndex=1&Limit=1", 2),
-				Entry("unknown key keeps the repository order", "SortBy=Bogus&Limit=1", 1),
+				Entry("unknown key keeps the repository's name order", "SortBy=Bogus&Limit=1", 2),
 				Entry("SortOrder pairs with SortBy by index", "SortBy=DateCreated,SortName&SortOrder=Ascending,Descending&Limit=1", 1),
 			)
 

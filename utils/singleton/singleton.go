@@ -1,7 +1,6 @@
 package singleton
 
 import (
-	"fmt"
 	"reflect"
 	"sync"
 
@@ -62,7 +61,7 @@ func GetInstance[T any](constructor func() T) T {
 	instances[name] = newInstance
 	close(wait)           // Signal that creation is complete
 	delete(pending, name) // Clean up
-	log.Trace("Created new singleton", "type", name, "instance", fmt.Sprintf("%+v", newInstance))
+	log.Trace("Created new singleton", "type", name)
 	lock.Unlock()
 
 	return newInstance

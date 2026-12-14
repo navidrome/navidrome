@@ -68,9 +68,9 @@ var _ = Describe("Search Endpoints", func() {
 				"artistCount", "1", "albumCount", "1", "songCount", "1")
 
 			Expect(resp.SearchResult2).ToNot(BeNil())
-			Expect(len(resp.SearchResult2.Artist)).To(BeNumerically("<=", 1))
-			Expect(len(resp.SearchResult2.Album)).To(BeNumerically("<=", 1))
-			Expect(len(resp.SearchResult2.Song)).To(BeNumerically("<=", 1))
+			Expect(resp.SearchResult2.Artist).To(HaveLen(BeNumerically("<=", 1)))
+			Expect(resp.SearchResult2.Album).To(HaveLen(BeNumerically("<=", 1)))
+			Expect(resp.SearchResult2.Song).To(HaveLen(BeNumerically("<=", 1)))
 		})
 
 		It("supports offset parameters", func() {

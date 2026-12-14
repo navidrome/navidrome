@@ -271,7 +271,7 @@ var _ = Describe("ScanFolders", func() {
 				// Verify nested folders were created
 				allFolders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": lib.ID}})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(len(allFolders)).To(BeNumerically(">", 4), "Should have more folders with nested structure")
+				Expect(allFolders).To(HaveLen(BeNumerically(">", 4)), "Should have more folders with nested structure")
 
 				// Now delete the entire Help! folder including nested children
 				fsys.SetFiles(fstest.MapFS{
