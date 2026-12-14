@@ -181,6 +181,7 @@ main:
     aliases: [ txxx:musicbrainz arranger id, musicbrainz_arrangerid, musicbrainz_arranger_id, ----:com.apple.itunes:musicbrainz arranger id, musicbrainz/arranger id ]
     type: uuid
   releasetype:
+    browsable: true
     aliases: [ txxx:musicbrainz album type, releasetype, musicbrainz_albumtype, ----:com.apple.itunes:musicbrainz album type, musicbrainz/album type ]
     album: true
     split: [ "," ]
@@ -232,6 +233,7 @@ additional:
   license:
     aliases: [ wcop, txxx:license, license, ----:com.apple.itunes:license ]
   media:
+    browsable: true
     aliases: [ tmed, media, ----:com.apple.itunes:media, wm/media, imed ]
     album: true
   movementname:
@@ -251,9 +253,11 @@ additional:
     aliases: [ txxx:musicbrainz work id, musicbrainz_workid, musicbrainz work id, ----:com.apple.itunes:musicbrainz work id, musicbrainz/work id ]
     type: uuid
   releasecountry:
+    browsable: true
     aliases: [ txxx:musicbrainz album release country, releasecountry, ----:com.apple.itunes:musicbrainz album release country, musicbrainz/album release country, icnt ]
     album: true
   releasestatus:
+    browsable: true
     aliases: [ txxx:musicbrainz album status, releasestatus, musicbrainz_albumstatus, ----:com.apple.itunes:musicbrainz album status, musicbrainz/album status ]
     album: true
   script:
