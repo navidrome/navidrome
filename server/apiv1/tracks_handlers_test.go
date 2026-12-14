@@ -184,12 +184,20 @@ var _ = Describe("GET /tracks/{id}", func() {
 		Entry("empty tag", "tags."),
 	)
 
-	It("returns a missing file, which include=missing flags", func() {
-		w := api.call(http.MethodGet, "/api/v1/tracks/t2?include=missing", grant, nil)
-		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
-		Expect(trackItem(w)).To(HaveKeyWithValue("missing", true))
+	It("answers 404 for a missing track, which a list with a missing filter returns", func() {
+		for _, query := range []string{"", "?include=missing"} {
+			w := api.call(http.MethodGet, "/api/v1/tracks/t2"+query, grant, nil)
+			Expect(w.Code).To(Equal(http.StatusNotFound), "query %q", query)
+			Expect(decodeProblem(w).Code).To(Equal(ProblemCodeNotFound))
+		}
 
-		w = api.call(http.MethodGet, "/api/v1/tracks/t1?include=missing", grant, nil)
+		var tl TrackList
+		decodeJSON(api.call(http.MethodGet, "/api/v1/tracks?ids=t2&filter=missing:true&include=missing", grant, nil), &tl)
+		Expect(tl.Items).To(HaveLen(1))
+		Expect(tl.Items[0].Id).To(Equal("t2"))
+		Expect(tl.Items[0].Missing).To(HaveValue(BeTrue()))
+
+		w := api.call(http.MethodGet, "/api/v1/tracks/t1?include=missing", grant, nil)
 		Expect(trackItem(w)).To(HaveKeyWithValue("missing", false))
 	})
 

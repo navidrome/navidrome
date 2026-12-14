@@ -306,11 +306,13 @@ var _ = Describe("GET /artists", func() {
 		Expect(ids(page)).To(Equal([]string{"ann"}))
 	})
 
-	It("leaves missing artists out by default but returns them by id and explicit filter", func() {
+	It("returns a missing artist only from a list with a missing filter", func() {
 		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "gone", Name: "Gone", Missing: true})
 		Expect(ids(list(""))).To(Equal([]string{"ann", "zoe"}))
 		Expect(ids(list("filter=missing:true"))).To(Equal([]string{"gone"}))
-		Expect(get("gone?include=missing")).To(HaveKeyWithValue("missing", true))
+		Expect(ids(list("ids=gone&filter=missing:true"))).To(Equal([]string{"gone"}))
+		Expect(api.call(http.MethodGet, "/api/v1/artists/gone", grant, nil).Code).To(Equal(http.StatusNotFound))
+		Expect(api.call(http.MethodGet, "/api/v1/artists/gone?include=missing", grant, nil).Code).To(Equal(http.StatusNotFound))
 	})
 
 	It("combines artist filters with ids and keeps null sort tags out of negative matches", func() {

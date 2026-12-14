@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/slice"
 )
 
@@ -12,15 +13,19 @@ func (rt *Router) GetTrack(ctx context.Context, req GetTrackRequestObject) (GetT
 	if err != nil {
 		return nil, err
 	}
-	mf, err := rt.ds.MediaFile().Get(ctx, req.Id)
+	mfs, err := rt.ds.MediaFile().GetAllByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": req.Id}})
 	if err != nil {
 		return nil, err
 	}
+	if len(mfs) == 0 {
+		return nil, model.ErrNotFound
+	}
+	mf := mfs[0]
 	mbids, err := rt.mbzArtistIDs(ctx, []model.Participants{mf.Participants}, inc)
 	if err != nil {
 		return nil, err
 	}
-	return GetTrack200JSONResponse{Item: toTrack(*mf, inc, mbids)}, nil
+	return GetTrack200JSONResponse{Item: toTrack(mf, inc, mbids)}, nil
 }
 
 func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (ListTracksResponseObject, error) {
