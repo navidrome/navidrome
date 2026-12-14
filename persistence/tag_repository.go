@@ -75,6 +75,71 @@ DO UPDATE SET {table}_count = excluded.{table}_count;
 	return err
 }
 
+func (r *tagRepository) SyncBrowsableTags(ctx context.Context) error {
+	var names []model.TagName
+	for name, c := range model.TagMappings() {
+		if c.Browsable && !slices.Contains(indexedTagNames, name) {
+			names = append(names, name)
+		}
+	}
+	current, err := Select("name").From("browse_tag").Column[model.TagName](ctx, r.db)
+	if err != nil {
+		return err
+	}
+	added := slice.Filter(names, func(name model.TagName) bool { return !slices.Contains(current, name) })
+	removed := slice.Filter(current, func(name model.TagName) bool { return !slices.Contains(names, name) })
+	if len(added) == 0 && len(removed) == 0 {
+		return nil
+	}
+
+	start := time.Now()
+	log.Info(ctx, "Updating browsable tags", "added", added, "removed", removed)
+	var indexed int64
+	err = InTx(ctx, r.db, func(tx DBTX) error {
+		if len(removed) > 0 {
+			if _, err := Delete("browse_tag_value").Where(Eq{"tag_name": removed}).Exec(ctx, tx); err != nil {
+				return err
+			}
+			if _, err := Delete("browse_tag").Where(Eq{"name": removed}).Exec(ctx, tx); err != nil {
+				return err
+			}
+		}
+		if len(added) == 0 {
+			return nil
+		}
+		var err error
+		indexed, err = backfillBrowsableTags(ctx, tx, added)
+		return err
+	})
+	if err == nil {
+		log.Info(ctx, "Updated browsable tags", "valuesAdded", indexed, "elapsed", time.Since(start))
+	}
+	return err
+}
+
+func backfillBrowsableTags(ctx context.Context, tx DBTX, added []model.TagName) (int64, error) {
+	insert := Insert("browse_tag").Columns("name")
+	for _, name := range added {
+		insert = insert.Values(name)
+	}
+	if _, err := insert.Exec(ctx, tx); err != nil {
+		return 0, err
+	}
+	result, err := Expr(`
+		INSERT INTO browse_tag_value (tag_name, tag_value, library_id, track_count, id)
+		SELECT t.key, v.value ->> '$.value' AS tag_value, mf.library_id,
+		       count(DISTINCT mf.rowid), TAGVALUEID(t.key, v.value ->> '$.value')
+		FROM media_file mf
+		JOIN json_each(mf.tags) t
+		JOIN json_each(t.value) v
+		WHERE mf.missing = 0 AND ?
+		GROUP BY t.key, tag_value, mf.library_id`, Eq{"t.key": added}).Exec(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (r *tagRepository) GetAll(ctx context.Context, name model.TagName, options ...model.QueryOptions) (model.TagList, error) {
 	sq := r.newSelect(ctx, options...).Where(Eq{"tag.tag_name": name})
 	return r.queryAll[model.TagList](ctx, sq)
@@ -82,7 +147,7 @@ func (r *tagRepository) GetAll(ctx context.Context, name model.TagName, options 
 
 func (r *tagRepository) ListValues(ctx context.Context, name model.TagName, opts model.TagValueOptions) (model.TagList, int64, error) {
 	var values SelectBuilder
-	if name == model.TagGenre {
+	if slices.Contains(indexedTagNames, name) {
 		tracks := Select("1").From("media_file").Where(Eq{"media_file.missing": false}).
 			Join("media_file_tags mt ON mt.media_file_id = media_file.id AND mt.tag_id = tag.id")
 		tracks = r.applyLibraryFilter(ctx, tracks, "media_file")

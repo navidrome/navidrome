@@ -7,10 +7,9 @@ import (
 )
 
 var _ = Describe("TagConf", func() {
-	It("inherits browsing defaults and respects explicit overrides except for genre", func() {
+	It("inherits browsing defaults and respects explicit overrides", func() {
 		conf.Update(func(c *conf.Options) {
 			c.Tags = map[string]conf.TagConf{
-				"genre":    {Browsable: new(false)},
 				"mood":     {Browsable: new(false)},
 				"grouping": {Split: []string{";"}},
 				"isrc":     {Browsable: new(true)},
@@ -20,7 +19,6 @@ var _ = Describe("TagConf", func() {
 		var mappings mappingsConf
 		mappings.load()
 
-		Expect(mappings.Main[TagGenre].Browsable).To(BeTrue())
 		Expect(mappings.Main[TagMood].Browsable).To(BeFalse())
 		Expect(mappings.Additional["grouping"].Browsable).To(BeTrue())
 		Expect(mappings.Additional["isrc"].Browsable).To(BeTrue())

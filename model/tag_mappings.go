@@ -374,7 +374,7 @@ func (m *mappingsConf) load() {
 			Album:     cmp.Or(cfg.Album, oldValue.Album),
 			Browsable: oldValue.Browsable,
 		}
-		if cfg.Browsable != nil && TagName(tag) != TagGenre {
+		if cfg.Browsable != nil {
 			c.Browsable = *cfg.Browsable
 		}
 		c.SplitRx = compileSplitRegex(TagName(tag), c.Split)

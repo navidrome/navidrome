@@ -2,11 +2,11 @@ package persistence
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/deluan/rest"
-	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -139,6 +139,57 @@ var _ = Describe("TagRepository", func() {
 		})
 	})
 
+	It("backfills only newly browsable tags except genre, and removes tags no longer browsable", func() {
+		tx, err := testDB().BeginTx(ctx, nil)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(func() { _ = tx.Rollback() })
+		repo = newSQLStore(tx).Tag()
+		exec := func(query string) {
+			GinkgoHelper()
+			_, err := tx.ExecContext(ctx, query)
+			Expect(err).ToNot(HaveOccurred())
+		}
+		values := func() []string {
+			GinkgoHelper()
+			rows, err := sqlb.Expr("SELECT tag_value FROM browse_tag_value").Column[string](ctx, tx)
+			Expect(err).ToNot(HaveOccurred())
+			return rows
+		}
+		mappings := model.TagMappings()
+		saved := maps.Clone(mappings)
+		DeferCleanup(func() { maps.Copy(mappings, saved) })
+		browsable := func(names ...model.TagName) {
+			for name, c := range mappings {
+				c.Browsable = slices.Contains(names, name)
+				mappings[name] = c
+			}
+		}
+
+		exec(`INSERT INTO media_file (id, path, missing, tags) VALUES
+			('a', 'a', 0, '{"mood":[{"value":"calm"},{"value":"calm"}],"isrc":[{"value":"EX1"}],"genre":[{"value":"rock"}]}'),
+			('b', 'b', 0, '{"mood":[{"value":"CALM"}],"isrc":[{"value":"EX2"}]}'),
+			('c', 'c', 1, '{"mood":[{"value":"missing"}]}')`)
+		Expect(values()).To(BeEmpty())
+		browsable(model.TagMood, model.TagGenre)
+		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
+		ids, err := sqlb.Select("id").From("browse_tag_value").Column[string](ctx, tx)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(ids).To(ConsistOf(id.NewHash("mood", "calm"), id.NewHash("mood", "CALM")))
+		exec("DELETE FROM media_file WHERE id = 'a'")
+		Expect(values()).To(ConsistOf("CALM"))
+
+		exec(`CREATE TRIGGER keep_mood BEFORE DELETE ON browse_tag_value WHEN OLD.tag_name = 'mood'
+			BEGIN SELECT RAISE(ABORT, 'unchanged mood was deleted'); END`)
+		browsable(model.TagISRC, model.TagMood)
+		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
+		Expect(values()).To(ConsistOf("CALM", "EX2"))
+		exec("DROP TRIGGER keep_mood")
+		browsable(model.TagISRC)
+		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
+		exec(`INSERT INTO media_file (id, path, missing, tags) VALUES ('d', 'd', 0, '{"mood":[{"value":"bright"}]}')`)
+		Expect(values()).To(ConsistOf("EX2"))
+	})
+
 	Describe("ListValues", func() {
 		var store *SQLStore
 
@@ -146,9 +197,9 @@ var _ = Describe("TagRepository", func() {
 			tx, err := testDB().BeginTx(ctx, nil)
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = tx.Rollback() })
-			Expect(db.SyncBrowseTags(ctx, tx, []string{"mood", "grouping"})).To(Succeed())
 			store = newSQLStore(tx)
 			repo = store.Tag()
+			Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
 			_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (987, 'Tag Values', '/tag-values')").Exec(ctx, tx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(store.User().SetUserLibraries(ctx, regularUser.ID, []int{1})).To(Succeed())

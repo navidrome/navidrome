@@ -223,7 +223,7 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 		fields = append(fields, Field{
 			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
 			Sortable: sortable && usable, Base: !extra,
-			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && model.TagMappings()[model.TagName(member)].Browsable,
+			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && (model.TagName(member) == model.TagGenre || model.TagMappings()[model.TagName(member)].Browsable),
 		})
 	}
 	for path, t := range f.types {

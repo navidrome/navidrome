@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,7 +19,6 @@ import (
 	"github.com/navidrome/navidrome/resources"
 	"github.com/navidrome/navidrome/scanner"
 	"github.com/navidrome/navidrome/scheduler"
-	"github.com/navidrome/navidrome/server/apiv1"
 	"github.com/navidrome/navidrome/server/backgrounds"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -85,14 +83,13 @@ func postRun() {
 func runNavidrome(parentCtx context.Context) error {
 	defer db.Init(parentCtx)()
 
-	// CLI commands can open the same database with different tag settings. Only the server configures the index.
-	apiV1, err := prepareAPIv1(parentCtx)
-	if err != nil {
-		return fmt.Errorf("indexing browsable tags: %w", err)
+	// Only the server syncs the index: CLI commands can run with different tag settings.
+	if err := CreateDataStore().Tag().SyncBrowsableTags(parentCtx); err != nil {
+		log.Error(parentCtx, "Error indexing browsable tags. Tag values may be incomplete", err)
 	}
 
 	g, ctx := errgroup.WithContext(parentCtx)
-	g.Go(startServer(ctx, apiV1))
+	g.Go(startServer(ctx))
 	g.Go(startSignaller(ctx))
 	g.Go(startScheduler(ctx))
 	g.Go(startPlaybackServer(ctx))
@@ -129,17 +126,8 @@ func mainContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	)
 }
 
-func prepareAPIv1(ctx context.Context) (*apiv1.Router, error) {
-	var router *apiv1.Router
-	var tags []string
-	if conf.Server().DevAPIv1 {
-		router = CreateAPIv1Router(ctx)
-		tags = router.BrowsableCustomTags()
-	}
-	return router, db.SyncBrowseTags(ctx, db.Db(), tags)
-}
-
-func startServer(ctx context.Context, apiV1 *apiv1.Router) func() error {
+// startServer starts the Navidrome web server, adding all the necessary routers.
+func startServer(ctx context.Context) func() error {
 	return func() error {
 		a := CreateServer()
 		a.MountRouter("Native API", consts.URLPathNativeAPI, CreateNativeAPIRouter(ctx))
@@ -154,8 +142,8 @@ func startServer(ctx context.Context, apiV1 *apiv1.Router) func() error {
 		if conf.Server().Jellyfin.Enabled {
 			a.MountRouter("Jellyfin API", consts.URLPathJellyfinAPI, CreateJellyfinAPIRouter(ctx))
 		}
-		if apiV1 != nil {
-			a.MountRouter("API v1", consts.URLPathAPIv1, apiV1)
+		if conf.Server().DevAPIv1 {
+			a.MountRouter("API v1", consts.URLPathAPIv1, CreateAPIv1Router(ctx))
 		}
 		if conf.Server().Prometheus.Enabled {
 			p := CreatePrometheus()

@@ -87,7 +87,6 @@ main:
     aliases: [albumversion, musicbrainz_albumcomment, musicbrainz album comment]
     album: true
   genre:
-    browsable: true
     aliases: [ tcon, genre, ©gen, wm/genre, ignr ]
     split: [ ";", "/", "," ]
     album: true
