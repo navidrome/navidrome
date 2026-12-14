@@ -143,6 +143,17 @@ var _ = Describe("GET /releases/{id}", func() {
 		Expect(api.call(http.MethodGet, filtered, userGrant, nil).Code).To(Equal(http.StatusNotFound))
 	})
 
+	It("requires both the release id and all filter fields to match", func() {
+		w := api.call(http.MethodGet, "/api/v1/releases/r1?filter=missing:true", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
+		w = api.call(http.MethodGet, "/api/v1/releases/r1?filter=missing:false&filter=name:Bare", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
+	})
+
+	It("rejects an invalid missing filter on a release lookup", func() {
+		expectValidationError(api.call(http.MethodGet, "/api/v1/releases/r1?filter=missing:yes", grant, nil), "filter")
+	})
+
 	It("hides the library's server path from a regular user", func() {
 		userGrant := defaultLibraryUserGrant(ctx, api)
 		w := api.call(http.MethodGet, "/api/v1/releases/r1?include=library", userGrant, nil)

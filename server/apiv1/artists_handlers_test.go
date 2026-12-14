@@ -315,6 +315,17 @@ var _ = Describe("GET /artists", func() {
 		Expect(get("gone?filter=missing:true&include=missing")).To(ContainMap(map[string]any{"id": "gone", "missing": true}))
 	})
 
+	It("requires both the artist id and all filter fields to match", func() {
+		w := api.call(http.MethodGet, "/api/v1/artists/ann?filter=missing:true", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
+		w = api.call(http.MethodGet, "/api/v1/artists/ann?filter=missing:false&filter=name:Zoe", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusNotFound), w.Body.String())
+	})
+
+	It("rejects an invalid missing filter on an artist lookup", func() {
+		expectValidationError(api.call(http.MethodGet, "/api/v1/artists/ann?filter=missing:yes", grant, nil), "filter")
+	})
+
 	It("combines artist filters with ids and keeps null sort tags out of negative matches", func() {
 		Expect(ids(list("filter=name:contains:Trio&filter=musicBrainz.artistId:" + mbid))).To(Equal([]string{"ann"}))
 		Expect(ids(list("filter=name:startsWith:Z&filter=musicBrainz.artistId:" + mbid))).To(BeEmpty())

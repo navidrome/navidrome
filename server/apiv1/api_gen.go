@@ -1108,7 +1108,7 @@ type ListArtistsParams struct {
 	// artist. `role` is an alias for `roles`.
 	//
 	// `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
-	// roles and libraries. Filters, sorting, and the response use the same counts.
+	// roles and libraries. Filters and responses use the same counts. Artist lists also use them for sorting.
 	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
@@ -1134,7 +1134,7 @@ type GetArtistParams struct {
 	// artist. `role` is an alias for `roles`.
 	//
 	// `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
-	// roles and libraries. Filters, sorting, and the response use the same counts.
+	// roles and libraries. Filters and responses use the same counts. Artist lists also use them for sorting.
 	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
