@@ -1022,7 +1022,7 @@ func (p *ttmlParser) timeKind(kind ttmlTimeKind) ttmlTimeKind {
 
 func hasITunesTiming(attrs []xml.Attr) bool {
 	for _, attr := range attrs {
-		if attr.Value == "http://music.apple.com/lyric-ttml-internal" {
+		if attr.Name.Space == "xmlns" && attr.Value == "http://music.apple.com/lyric-ttml-internal" {
 			return true
 		}
 		if strings.EqualFold(attr.Name.Local, "timing") &&

@@ -527,9 +527,9 @@ var _ = Describe("parseTTML", func() {
 			Expect(list[0].Line[0].End).To(Equal(new(int64(181500))))
 		})
 
-		It("should keep suffixed times relative without the itunes declaration", func() {
+		It("should keep suffixed times relative when only xml:base carries the itunes URI", func() {
 			content := []byte(`<?xml version="1.0" encoding="UTF-8"?>
-<tt xmlns="http://www.w3.org/ns/ttml">
+<tt xmlns="http://www.w3.org/ns/ttml" xml:base="http://music.apple.com/lyric-ttml-internal">
   <body xml:lang="eng">
     <div begin="1s">
       <p begin="2s">Relative line</p>
