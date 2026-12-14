@@ -249,9 +249,11 @@ var _ = Describe("Browsing Endpoints", func() {
 			for _, g := range resp.Genres.Genre {
 				counts[g.Name] = [2]int32{g.SongCount, g.AlbumCount}
 			}
-			Expect(counts).To(HaveKeyWithValue("Rock", [2]int32{4, 3}))
-			Expect(counts).To(HaveKeyWithValue("Jazz", [2]int32{2, 2}))
-			Expect(counts).To(HaveKeyWithValue("Pop", [2]int32{1, 1}))
+			Expect(counts).To(ContainMap(map[string][2]int32{
+				"Rock": {4, 3},
+				"Jazz": {2, 2},
+				"Pop":  {1, 1},
+			}))
 		})
 	})
 

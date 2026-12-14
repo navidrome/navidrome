@@ -15,13 +15,15 @@ GIT_SHA=source_archive
 GIT_TAG=$(patsubst navidrome-%,v%,$(notdir $(PWD)))-SNAPSHOT
 endif
 
-SUPPORTED_PLATFORMS ?= linux/amd64,linux/arm64,linux/arm/v5,linux/arm/v6,linux/arm/v7,linux/386,linux/riscv64,darwin/amd64,darwin/arm64,windows/amd64,windows/386
+SUPPORTED_PLATFORMS ?= linux/amd64,linux/arm64,linux/arm/v5,linux/arm/v6,linux/arm/v7,linux/386,linux/riscv64,darwin/amd64,darwin/arm64,freebsd/amd64,windows/amd64,windows/386
 IMAGE_PLATFORMS ?= $(shell echo $(SUPPORTED_PLATFORMS) | tr ',' '\n' | grep "linux" | grep -v "arm/v5" | tr '\n' ',' | sed 's/,$$//')
 PLATFORMS ?= $(SUPPORTED_PLATFORMS)
 DOCKER_TAG ?= navidrome/navidrome:develop
 
 GOLANGCI_LINT_VERSION ?= v2.16.0
-VACUUM_VERSION ?= v0.30.6
+VACUUM_VERSION ?= v0.43.0
+# Overrides vacuum's own libopenapi: v0.45.3 keeps the bundle's paths in source order. Drop once vacuum ships it.
+LIBOPENAPI_VERSION ?= v0.45.3
 OAPI_CODEGEN_VERSION ?= v2.9.0
 OASDIFF_VERSION ?= v1.32.1
 API_DIFF_BASE ?= origin/master
@@ -99,10 +101,14 @@ install-golangci-lint: ##@Development Build golangci-lint with the linters in to
 .PHONY: install-golangci-lint
 
 install-api-tools: ##@Development Install OpenAPI tools (vacuum, oapi-codegen, oasdiff) into ./bin
-	@STAMP=bin/.api-tools-$(VACUUM_VERSION)-$(OAPI_CODEGEN_VERSION)-$(OASDIFF_VERSION); \
+	@STAMP=bin/.api-tools-$(VACUUM_VERSION)-$(LIBOPENAPI_VERSION)-$(OAPI_CODEGEN_VERSION)-$(OASDIFF_VERSION); \
 	if [ ! -f $$STAMP ] || [ ! -x bin/vacuum ] || [ ! -x bin/oapi-codegen ] || [ ! -x bin/oasdiff ]; then \
 		echo "Installing OpenAPI tools..."; \
-		GOBIN=$(CURDIR)/bin go install github.com/daveshanley/vacuum@$(VACUUM_VERSION) && \
+		TMP=$$(mktemp -d); \
+		(cd "$$TMP" && go mod init apitools >/dev/null 2>&1 && \
+			go mod edit -require=github.com/daveshanley/vacuum@$(VACUUM_VERSION) -require=github.com/pb33f/libopenapi@$(LIBOPENAPI_VERSION) && \
+			GOFLAGS=-mod=mod GOBIN=$(CURDIR)/bin go install github.com/daveshanley/vacuum); \
+		STATUS=$$?; rm -rf "$$TMP"; [ $$STATUS -eq 0 ] && \
 		GOBIN=$(CURDIR)/bin go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION) && \
 		GOBIN=$(CURDIR)/bin go install github.com/oasdiff/oasdiff@$(OASDIFF_VERSION) && \
 		rm -f bin/.api-tools-* && touch $$STAMP; \

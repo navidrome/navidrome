@@ -139,7 +139,7 @@ var _ = Describe("Metadata", func() {
 
 				title := md.String(model.TagTitle)
 				Expect(utf8.ValidString(title)).To(BeTrue(), "truncation produced invalid UTF-8")
-				Expect(len(title)).To(BeNumerically("<=", 1024))
+				Expect(title).To(HaveLen(BeNumerically("<=", 1024)))
 			})
 
 			It("should keep invalid bytes that are not at the truncation point", func() {

@@ -1,0 +1,8 @@
+type: string
+description: |
+  A role credited to an artist. Tracks and releases use these names as keys in `participants`.
+  Current roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,
+  `lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.
+
+  To discover the roles a server supports, look for `participants.<role>.name` in
+  `GET /fields?entity=track` or `GET /fields?entity=release`.

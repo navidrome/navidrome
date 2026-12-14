@@ -49,7 +49,7 @@ var _ = Describe("Auth", func() {
 			BeforeEach(func() {
 				req = httptest.NewRequestWithContext(ctx, http.MethodPost, "/createAdmin", strings.NewReader(`{"username":"johndoe", "password":"secret"}`))
 				resp = httptest.NewRecorder()
-				createdAt = time.Now()
+				createdAt = time.Now().Truncate(time.Millisecond) // as stored
 				createAdmin(ds)(resp, req)
 			})
 

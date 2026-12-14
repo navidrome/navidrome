@@ -1,0 +1,6 @@
+type: object
+description: "One release, under `item`, so the response can gain top-level members later without breaking clients."
+required: [item]
+properties:
+  item:
+    $ref: ./Release.yaml

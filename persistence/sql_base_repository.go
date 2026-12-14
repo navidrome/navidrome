@@ -72,6 +72,13 @@ func clientColumns[T any]() []SQL {
 
 const invalidUserId = "-1"
 
+// hideServerPath blanks a server filesystem path read for a non-admin: the native API shows it only to admins.
+func hideServerPath(ctx context.Context, path *string) {
+	if !loggedUser(ctx).IsAdmin {
+		*path = ""
+	}
+}
+
 func loggedUser(ctx context.Context) *model.User {
 	if user, ok := request.UserFrom(ctx); !ok {
 		return &model.User{ID: invalidUserId}

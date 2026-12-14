@@ -177,6 +177,18 @@ var _ = Describe("Queue Endpoints", func() {
 	})
 
 	Describe("GET /queue", func() {
+		It("sends the library path only to admins", func() {
+			seed(&model.PlayQueue{Items: model.MediaFiles{{ID: "s1"}}})
+			var got model.PlayQueue
+			Expect(json.Unmarshal(serve(getQueue, nil).Body.Bytes(), &got)).To(Succeed())
+			Expect(got.Items).To(HaveLen(1))
+			Expect(got.Items[0].LibraryPath).To(BeEmpty())
+
+			user.IsAdmin = true
+			Expect(json.Unmarshal(serve(getQueue, nil).Body.Bytes(), &got)).To(Succeed())
+			Expect(got.Items[0].LibraryPath).ToNot(BeEmpty())
+		})
+
 		It("returns the queue", func() {
 			seed(&model.PlayQueue{
 				Current:  1,

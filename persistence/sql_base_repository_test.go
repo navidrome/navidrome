@@ -75,7 +75,7 @@ var _ = Describe("sqlRepository", func() {
 				for _, order := range []string{"asc", "desc"} {
 					all, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: sort, Order: order})
 					Expect(err).ToNot(HaveOccurred())
-					Expect(len(all)).To(BeNumerically(">", 6))
+					Expect(all).To(HaveLen(BeNumerically(">", 6)))
 
 					conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 2 })
 					for expected := range slices.Chunk(ids(all)[3:], 3) {

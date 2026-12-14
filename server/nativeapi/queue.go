@@ -124,6 +124,11 @@ func getQueue(ds model.DataStore) http.HandlerFunc {
 		if pq == nil {
 			pq = &model.PlayQueue{}
 		}
+		if !user.IsAdmin {
+			for i := range pq.Items {
+				pq.Items[i].LibraryPath = ""
+			}
+		}
 		resp, err := json.Marshal(pq)
 		if err != nil {
 			log.Error(ctx, "Error marshalling queue", err)

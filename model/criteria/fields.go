@@ -12,6 +12,8 @@ type FieldInfo struct {
 	// Nullable: isMissing/isPresent are supported on this column field. For numeric/boolean
 	// fields, missing means NULL; for string fields it means NULL or empty string.
 	Nullable bool
+	// Timestamp: the field is a time, so a YYYY-MM-DD or RFC 3339 value is compared as an instant.
+	Timestamp bool
 
 	tagAlias string // If set, a tag name from mappings.yaml that resolves to this field
 	name     string // Canonical name, populated by LookupField from the map key
@@ -23,6 +25,7 @@ func (f FieldInfo) Name() string {
 }
 
 var fieldMap = map[string]FieldInfo{
+	"id":                   {},
 	"title":                {},
 	"album":                {Nullable: true},
 	"hascoverart":          {Boolean: true},
@@ -38,8 +41,8 @@ var fieldMap = map[string]FieldInfo{
 	"compilation":          {Boolean: true},
 	"missing":              {Boolean: true},
 	"explicitstatus":       {Nullable: true},
-	"dateadded":            {},
-	"datemodified":         {},
+	"dateadded":            {Timestamp: true},
+	"datemodified":         {Timestamp: true},
 	"discsubtitle":         {Nullable: true},
 	"comment":              {Nullable: true},
 	"lyrics":               {Nullable: true},
@@ -59,29 +62,29 @@ var fieldMap = map[string]FieldInfo{
 	"bpm":                  {Numeric: true, Nullable: true},
 	"channels":             {},
 	"loved":                {Boolean: true},
-	"dateloved":            {},
-	"lastplayed":           {},
-	"daterated":            {},
+	"dateloved":            {Timestamp: true},
+	"lastplayed":           {Timestamp: true},
+	"daterated":            {Timestamp: true},
 	"playcount":            {},
 	"rating":               {},
 	"averagerating":        {Numeric: true},
 	"albumrating":          {},
 	"albumloved":           {Boolean: true},
 	"albumplaycount":       {},
-	"albumlastplayed":      {},
-	"albumdateloved":       {},
-	"albumdaterated":       {},
-	"albumdateadded":       {},
-	"albumdatemodified":    {},
+	"albumlastplayed":      {Timestamp: true},
+	"albumdateloved":       {Timestamp: true},
+	"albumdaterated":       {Timestamp: true},
+	"albumdateadded":       {Timestamp: true},
+	"albumdatemodified":    {Timestamp: true},
 	"albumduration":        {},
 	"albumsongcount":       {},
 	"albumsize":            {},
 	"artistrating":         {},
 	"artistloved":          {Boolean: true},
 	"artistplaycount":      {},
-	"artistlastplayed":     {},
-	"artistdateloved":      {},
-	"artistdaterated":      {},
+	"artistlastplayed":     {Timestamp: true},
+	"artistdateloved":      {Timestamp: true},
+	"artistdaterated":      {Timestamp: true},
 	"mbz_album_id":         {Nullable: true},
 	"mbz_album_artist_id":  {Nullable: true},
 	"mbz_artist_id":        {Nullable: true},
@@ -93,6 +96,10 @@ var fieldMap = map[string]FieldInfo{
 	"rgtrackgain":          {Numeric: true, Nullable: true},
 	"rgtrackpeak":          {Numeric: true, Nullable: true},
 	"library_id":           {Numeric: true},
+	"album_id":             {},
+	"artist_id":            {},
+	"albumartist_id":       {},
+	"genre_id":             {},
 
 	// Backward compatibility: albumtype is an alias for the releasetype tag.
 	"albumtype": {Alias: "releasetype", IsTag: true},
@@ -132,15 +139,26 @@ func LookupField(name string) (FieldInfo, bool) {
 	return f, ok
 }
 
+// ColumnField keeps entity-specific columns independent of mapped tags and roles with the same name.
+func ColumnField(name string) FieldInfo {
+	f, ok := LookupField(name)
+	if !ok || f.IsTag || f.IsRole {
+		return FieldInfo{name: name}
+	}
+	return f
+}
+
 // AddRoles adds roles to the field map. This is used to add all artist roles to the field map, so they can be used in
-// smart playlists.
+// smart playlists. Each role also gets a <role>_id field, which matches its artists by id.
 func AddRoles(roles []string) {
 	for _, role := range roles {
 		name := strings.ToLower(role)
-		if _, ok := fieldMap[name]; ok {
-			continue
+		if _, ok := fieldMap[name]; !ok {
+			fieldMap[name] = FieldInfo{IsRole: true}
 		}
-		fieldMap[name] = FieldInfo{IsRole: true}
+		if _, ok := fieldMap[name+"_id"]; !ok {
+			fieldMap[name+"_id"] = FieldInfo{}
+		}
 	}
 }
 

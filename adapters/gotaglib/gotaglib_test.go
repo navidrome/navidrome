@@ -29,10 +29,26 @@ var _ = Describe("Extractor", func() {
 
 			// Test MP3
 			m := mds["tests/fixtures/test.mp3"]
-			Expect(m.Tags).To(HaveKeyWithValue("title", []string{"Song"}))
-			Expect(m.Tags).To(HaveKeyWithValue("album", []string{"Album"}))
-			Expect(m.Tags).To(HaveKeyWithValue("artist", []string{"Artist"}))
-			Expect(m.Tags).To(HaveKeyWithValue("albumartist", []string{"Album Artist"}))
+			Expect(m.Tags).To(ContainMap(map[string][]string{
+				"title":                 {"Song"},
+				"album":                 {"Album"},
+				"artist":                {"Artist"},
+				"albumartist":           {"Album Artist"},
+				"genre":                 {"Rock"},
+				"date":                  {"2014-05-21"},
+				"originaldate":          {"1996-11-21"},
+				"releasedate":           {"2020-12-31"},
+				"discnumber":            {"1"},
+				"disctotal":             {"2"},
+				"comment":               {"Comment1\nComment2"},
+				"bpm":                   {"123"},
+				"replaygain_album_gain": {"+3.21518 dB"},
+				"replaygain_album_peak": {"0.9125"},
+				"replaygain_track_gain": {"-1.48 dB"},
+				"replaygain_track_peak": {"0.4512"},
+				"tracknumber":           {"2"},
+				"tracktotal":            {"10"},
+			}))
 
 			Expect(m.HasPicture).To(BeTrue())
 			Expect(m.AudioProperties.Duration.String()).To(Equal("1.02s"))
@@ -44,21 +60,6 @@ var _ = Describe("Extractor", func() {
 				HaveKeyWithValue("compilation", []string{"1"}),
 				HaveKeyWithValue("tcmp", []string{"1"})),
 			)
-			Expect(m.Tags).To(HaveKeyWithValue("genre", []string{"Rock"}))
-			Expect(m.Tags).To(HaveKeyWithValue("date", []string{"2014-05-21"}))
-			Expect(m.Tags).To(HaveKeyWithValue("originaldate", []string{"1996-11-21"}))
-			Expect(m.Tags).To(HaveKeyWithValue("releasedate", []string{"2020-12-31"}))
-			Expect(m.Tags).To(HaveKeyWithValue("discnumber", []string{"1"}))
-			Expect(m.Tags).To(HaveKeyWithValue("disctotal", []string{"2"}))
-			Expect(m.Tags).To(HaveKeyWithValue("comment", []string{"Comment1\nComment2"}))
-			Expect(m.Tags).To(HaveKeyWithValue("bpm", []string{"123"}))
-			Expect(m.Tags).To(HaveKeyWithValue("replaygain_album_gain", []string{"+3.21518 dB"}))
-			Expect(m.Tags).To(HaveKeyWithValue("replaygain_album_peak", []string{"0.9125"}))
-			Expect(m.Tags).To(HaveKeyWithValue("replaygain_track_gain", []string{"-1.48 dB"}))
-			Expect(m.Tags).To(HaveKeyWithValue("replaygain_track_peak", []string{"0.4512"}))
-
-			Expect(m.Tags).To(HaveKeyWithValue("tracknumber", []string{"2"}))
-			Expect(m.Tags).To(HaveKeyWithValue("tracktotal", []string{"10"}))
 
 			Expect(m.Tags).ToNot(HaveKey("lyrics"))
 			Expect(m.Tags).To(Or(HaveKeyWithValue("lyrics:eng", []string{
@@ -122,12 +123,14 @@ var _ = Describe("Extractor", func() {
 					HaveKeyWithValue("----:com.apple.itunes:replaygain_track_peak", []string{trackPeak}),
 				))
 
-				Expect(m.Tags).To(HaveKeyWithValue("title", []string{"Title"}))
-				Expect(m.Tags).To(HaveKeyWithValue("album", []string{"Album"}))
-				Expect(m.Tags).To(HaveKeyWithValue("artist", []string{"Artist"}))
-				Expect(m.Tags).To(HaveKeyWithValue("albumartist", []string{"Album Artist"}))
-				Expect(m.Tags).To(HaveKeyWithValue("genre", []string{"Rock"}))
-				Expect(m.Tags).To(HaveKeyWithValue("date", []string{"2014"}))
+				Expect(m.Tags).To(ContainMap(map[string][]string{
+					"title":       {"Title"},
+					"album":       {"Album"},
+					"artist":      {"Artist"},
+					"albumartist": {"Album Artist"},
+					"genre":       {"Rock"},
+					"date":        {"2014"},
+				}))
 				// Still as of TagLib v2.2.1, TagLib only maps values in ID3, MP4, and ASF tags
 				// to `originaldate`.
 				if strings.HasSuffix(file, ".mp3") || strings.HasSuffix(file, ".wav") || strings.HasSuffix(file, ".aiff") || strings.HasSuffix(file, ".m4a") || strings.HasSuffix(file, ".wma") {

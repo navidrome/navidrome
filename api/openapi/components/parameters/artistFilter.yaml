@@ -1,0 +1,22 @@
+name: filter
+in: query
+description: |
+  Filter artists by `field:operator:value` or `field:value`, for example
+  `filter=roles:composer&filter=libraries.id:1`.
+  `GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.
+
+  `libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's
+  credits in other selected libraries. `library.id` is an alias for `libraries.id`.
+
+  `roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on
+  `filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the
+  artist. `role` is an alias for `roles`.
+
+  `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
+  roles and libraries. Filters, sorting, and the response use the same counts.
+required: false
+style: form
+explode: true
+example: ["roles:composer", "libraries.id:1"]
+schema:
+  $ref: ../schemas/Filters.yaml

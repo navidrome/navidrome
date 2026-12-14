@@ -1,0 +1,18 @@
+type: object
+description: "Dates from the tracks' tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the release has none."
+properties:
+  recordingDate:
+    type: string
+    format: partial-date
+    nullable: true
+    description: Recording date, read as on `Track`.
+  originalDate:
+    type: string
+    format: partial-date
+    nullable: true
+    description: Original release date.
+  releaseDate:
+    type: string
+    format: partial-date
+    nullable: true
+    description: Release date of this edition.

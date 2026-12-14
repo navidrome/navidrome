@@ -71,11 +71,11 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		// LIKE operators can't use the column index, so annotation fields keep the COALESCE form to
 		// match missing-annotation rows exactly as before (a NULL column never matches LIKE).
 		Entry("contains annotation keeps coalesce", criteria.Contains{"playCount": 0},
-			"COALESCE(annotation.play_count, 0) LIKE ?", "%0%"),
+			"COALESCE(annotation.play_count, 0) LIKE ? ESCAPE '\\'", "%0%"),
 		Entry("starts with annotation keeps coalesce", criteria.StartsWith{"rating": 5},
-			"COALESCE(annotation.rating, 0) LIKE ?", "5%"),
+			"COALESCE(annotation.rating, 0) LIKE ? ESCAPE '\\'", "5%"),
 		Entry("not contains annotation keeps coalesce", criteria.NotContains{"playCount": 0},
-			"COALESCE(annotation.play_count, 0) NOT LIKE ?", "%0%"),
+			"COALESCE(annotation.play_count, 0) NOT LIKE ? ESCAPE '\\'", "%0%"),
 		// Bool annotation fields only have a clean index-friendly form for equality; ordering
 		// comparators keep the COALESCE form so the missing-row default is honored exactly.
 		Entry("gt bool keeps coalesce", criteria.Gt{"loved": false},
@@ -84,10 +84,14 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		// numeric list case) — otherwise a NULL column would diverge from the original.
 		Entry("is bool list keeps coalesce", criteria.Is{"loved": []any{true}},
 			"COALESCE(annotation.starred, false) IN (?)", true),
-		Entry("tag not contains", criteria.NotContains{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value LIKE ?)", "%Rock%"),
+		Entry("contains matches % and _ literally", criteria.Contains{"title": `50%_off\`},
+			"media_file.title LIKE ? ESCAPE '\\'", `%50\%\_off\\%`),
+		Entry("tag not contains", criteria.NotContains{"genre": "Rock"}, "not exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and value LIKE ? ESCAPE '\\')", "%Rock%"),
 		Entry("numeric tag", criteria.Lt{"rate": 6}, "exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and CAST(value AS REAL) < ?)", 6),
+		Entry("numeric tag range, one value within both bounds", criteria.InTheRange{"rate": []int{1, 5}},
+			"exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and (CAST(value AS REAL) >= ? AND CAST(value AS REAL) <= ?))", 1, 5),
 		Entry("tag alias", criteria.Is{"albumtype": "album"}, "exists (select 1 from json_tree(media_file.tags, '$.releasetype') where key='value' and value = ?)", "album"),
-		Entry("role not contains", criteria.NotContains{"artist": "u2"}, "not exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name LIKE ?)", "artist", "%u2%"),
+		Entry("role not contains", criteria.NotContains{"artist": "u2"}, "not exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name LIKE ? ESCAPE '\\')", "artist", "%u2%"),
 		// isMissing — roles
 		Entry("isMissing role [true]", criteria.IsMissing{"artist": true},
 			"not exists (select 1 from media_file_artists mfa where mfa.media_file_id = media_file.id and mfa.role = ?)", "artist"),
@@ -108,7 +112,44 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		// isMissing/isPresent — nullable numeric columns
 		Entry("isMissing bitdepth [true]", criteria.IsMissing{"bitdepth": true},
 			"(media_file.bit_depth IS NULL)"),
+		// Timestamps are compared as instants: a date is its local midnight
+		Entry("before a date", criteria.Before{"dateloved": "2024-01-01"},
+			"annotation.starred_at < ?", BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local))),
+		Entry("after an RFC 3339 time", criteria.After{"albumdatemodified": "2024-01-01T10:00:00-03:00"},
+			"album.updated_at > ?", BeTemporally("==", time.Date(2024, 1, 1, 13, 0, 0, 0, time.UTC))),
+		Entry("in the range of two dates", criteria.InTheRange{"lastplayed": []string{"2024-01-01", "2024-02-01"}},
+			"(annotation.play_date >= ? AND annotation.play_date <= ?)",
+			BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local)), BeTemporally("==", time.Date(2024, 2, 1, 0, 0, 0, 0, time.Local))),
+		Entry("after a local date and time", criteria.After{"lastplayed": "2024-01-01 12:00:00"},
+			"annotation.play_date > ?", BeTemporally("==", time.Date(2024, 1, 1, 12, 0, 0, 0, time.Local))),
+		Entry("before a local date and time with a T", criteria.Before{"lastplayed": "2024-01-01T12:00:00"},
+			"annotation.play_date < ?", BeTemporally("==", time.Date(2024, 1, 1, 12, 0, 0, 0, time.Local))),
+		Entry("before a year", criteria.Before{"dateadded": "2024"},
+			"media_file.created_at < ?", BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local))),
+		Entry("after a year and month", criteria.After{"lastplayed": "2024-03"},
+			"annotation.play_date > ?", BeTemporally("==", time.Date(2024, 3, 1, 0, 0, 0, 0, time.Local))),
+		Entry("is one of a list of dates", criteria.Is{"dateadded": []any{"2024-01-01", "2024-02"}},
+			"media_file.created_at IN (?,?)",
+			BeTemporally("==", time.Date(2024, 1, 1, 0, 0, 0, 0, time.Local)), BeTemporally("==", time.Date(2024, 2, 1, 0, 0, 0, 0, time.Local))),
+		Entry("a date on a field that is not a timestamp", criteria.Before{"date": "2024-01-01"}, "media_file.date < ?", "2024-01-01"),
+		Entry("in the last days", criteria.InTheLast{"lastplayed": 30}, "annotation.play_date >= ?", BeAssignableToTypeOf(time.Time{})),
+		Entry("in the last days given as text", criteria.InTheLast{"lastplayed": "30"}, "annotation.play_date >= ?", BeAssignableToTypeOf(time.Time{})),
+		Entry("not in the last days", criteria.NotInTheLast{"lastplayed": 30},
+			"(annotation.play_date < ? OR annotation.play_date IS NULL)", BeAssignableToTypeOf(time.Time{})),
+		Entry("in the last days on a text date field", criteria.InTheLast{"releasedate": 30},
+			"media_file.release_date >= ?", MatchRegexp(`^\d{4}-\d{2}-\d{2}$`)),
+		Entry("not in the last days on a text date field", criteria.NotInTheLast{"originaldate": 30},
+			"(media_file.original_date < ? OR media_file.original_date IS NULL)", MatchRegexp(`^\d{4}-\d{2}-\d{2}$`)),
 	)
+
+	Describe("startOfPeriod", func() {
+		It("goes back calendar days to local midnight, across a DST change", func() {
+			ny, err := time.LoadLocation("America/New_York")
+			Expect(err).ToNot(HaveOccurred())
+			from := time.Date(2026, 11, 10, 23, 30, 0, 0, ny) // ten days after DST ended, near midnight
+			Expect(startOfPeriod(10, from)).To(Equal(time.Date(2026, 10, 31, 0, 0, 0, 0, ny)))
+		})
+	})
 
 	Describe("playlist permissions", func() {
 		It("allows public or same-owner playlist references for regular users", func() {
@@ -144,6 +185,15 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Expect(err).To(MatchError("invalid field in criteria: unknown"))
 	})
 
+	DescribeTable("keeps participant list filters out of smart playlists",
+		func(field string) {
+			_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.Is{field: "value"}}).where()
+			Expect(err).To(MatchError("invalid field in criteria: " + field))
+		},
+		Entry("sub-roles", "performer.subrole"),
+		Entry("artist MusicBrainz IDs", "mbz.artist_ids"),
+	)
+
 	It("returns an error when isMissing is used with a regular field", func() {
 		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.IsMissing{"year": true}}).where()
 		Expect(err).To(MatchError(ContainSubstring("isMissing/isPresent operator is not supported for field")))
@@ -161,9 +211,18 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Expect(err).To(MatchError(ContainSubstring("playlist id or path not given")))
 	})
 
-	It("returns an error for a range over a tag/role field", func() {
-		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.InTheRange{"rate": []int{1, 5}}}).where()
-		Expect(err).To(MatchError(ContainSubstring("range operator not supported for tag/role field")))
+	DescribeTable("returns an error for a date in no known form, which would match every row or none",
+		func(expr criteria.Expression) {
+			_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
+			Expect(err).To(MatchError(ContainSubstring(`invalid date "01/02/2024"`)))
+		},
+		Entry("before", criteria.Before{"dateadded": "01/02/2024"}),
+		Entry("a range bound", criteria.InTheRange{"lastplayed": []string{"2024-01-01", "01/02/2024"}}),
+	)
+
+	It("returns an error for text matching on a date field, which holds a number", func() {
+		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.StartsWith{"dateadded": "2025-03"}}).where()
+		Expect(err).To(MatchError("text matching is not supported for date field: dateadded"))
 	})
 
 	It("returns a clear error for a malformed range value", func() {
@@ -246,6 +305,20 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		})
 	})
 
+	DescribeTable("knows the fields each entity can filter and sort by",
+		func(known func(string) bool, name string, want bool) { Expect(known(name)).To(Equal(want)) },
+		Entry("track column", TrackCriteriaField, "title", true),
+		Entry("unknown", TrackCriteriaField, "nosuch", false),
+		Entry("album column", AlbumCriteriaField, "album", true),
+		Entry("track column on albums", AlbumCriteriaField, "title", false),
+		Entry("album join table", AlbumCriteriaField, "composer_id", true),
+		Entry("album tag", AlbumCriteriaField, "mood", true),
+		Entry("album role", AlbumCriteriaField, "composer", true),
+		Entry("artist column", ArtistCriteriaField, "artistname", true),
+		Entry("mapped tag on artists", ArtistCriteriaField, "mood", false),
+		Entry("role on artists", ArtistCriteriaField, "composer", false),
+	)
+
 	It("has SQL mappings for all non-tag/non-role criteria fields", func() {
 		for _, name := range criteria.AllFieldNames() {
 			info, ok := criteria.LookupField(name)
@@ -292,7 +365,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 
 			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(BeEquivalentTo("(exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and (artist.name LIKE ? OR artist.name LIKE ? OR artist.name LIKE ?)))"))
+			Expect(sql).To(BeEquivalentTo("(exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and (artist.name LIKE ? ESCAPE '\\' OR artist.name LIKE ? ESCAPE '\\' OR artist.name LIKE ? ESCAPE '\\')))"))
 			Expect(args).To(HaveExactElements("artist", "%Beatles%", "%Kraftwerk%", "%Pink Floyd%"))
 		})
 
@@ -354,8 +427,8 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 
 			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(ContainSubstring("media_file.title LIKE ?"))
-			Expect(sql).To(ContainSubstring("artist.name LIKE ? OR artist.name LIKE ?"))
+			Expect(sql).To(ContainSubstring("media_file.title LIKE ? ESCAPE '\\'"))
+			Expect(sql).To(ContainSubstring("artist.name LIKE ? ESCAPE '\\' OR artist.name LIKE ? ESCAPE '\\'"))
 			Expect(args).To(HaveExactElements("%Love%", "artist", "%Beatles%", "%Kraftwerk%"))
 		})
 
@@ -370,7 +443,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 
 			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
-			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? OR value LIKE ? OR value LIKE ?)))"))
+			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\')))"))
 			Expect(args).To(HaveExactElements("%Rock%", "%Metal%", "%Punk%"))
 		})
 
@@ -388,8 +461,8 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(err).ToNot(HaveOccurred())
 			// Two merged EXISTS: one for roles, one for tags
 			Expect(strings.Count(string(sql), "exists")).To(Equal(2))
-			Expect(sql).To(ContainSubstring("artist.name LIKE ? OR artist.name LIKE ?"))
-			Expect(sql).To(ContainSubstring("value LIKE ? OR value LIKE ?"))
+			Expect(sql).To(ContainSubstring("artist.name LIKE ? ESCAPE '\\' OR artist.name LIKE ? ESCAPE '\\'"))
+			Expect(sql).To(ContainSubstring("value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\'"))
 			Expect(args).To(HaveLen(2 + 2 + 1)) // 2 tag patterns + 2 role patterns + 1 role name
 		})
 
@@ -420,7 +493,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			sql, args, err := sqlizer.ToSQL()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(strings.Count(string(sql), "not exists")).To(Equal(1))
-			Expect(sql).To(ContainSubstring("value LIKE ? OR value LIKE ?"))
+			Expect(sql).To(ContainSubstring("value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\'"))
 			Expect(args).To(HaveExactElements("%Rock%", "%Metal%"))
 		})
 

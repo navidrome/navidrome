@@ -1,0 +1,23 @@
+type: object
+description: A field of an entity, by the name `include`, `sort` and `filter` use for it.
+required: [name, type, operators, sortable, filterable, base]
+properties:
+  name:
+    type: string
+    description: "Dotted path of the field in the entity, for example `release.name` or `tags.mood`."
+  type:
+    $ref: ./FieldType.yaml
+  operators:
+    type: array
+    description: Filter operators the field allows. Empty when it is not filterable.
+    items:
+      $ref: ./FilterOperator.yaml
+  sortable:
+    type: boolean
+    description: Whether `sort` accepts the field.
+  filterable:
+    type: boolean
+    description: Whether `filter` accepts the field.
+  base:
+    type: boolean
+    description: "Whether every item carries the field. Other fields are sent only when named in `include`."

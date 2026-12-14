@@ -15,12 +15,10 @@ import (
 
 type missingRepository struct {
 	rest.Repository[model.MediaFile]
-	mfRepo model.MediaFileRepository
 }
 
 func newMissingRepository(ds model.DataStore) rest.Repository[model.MediaFile] {
-	mf := ds.MediaFile()
-	return &missingRepository{Repository: mf, mfRepo: mf}
+	return &missingRepository{Repository: ds.MediaFile()}
 }
 
 func (r *missingRepository) Count(ctx context.Context, options ...rest.QueryOptions) (int64, error) {
@@ -42,7 +40,7 @@ func (r *missingRepository) parseOptions(options []rest.QueryOptions) rest.Query
 }
 
 func (r *missingRepository) Read(ctx context.Context, id string) (*model.MediaFile, error) {
-	mf, err := r.mfRepo.Get(ctx, id)
+	mf, err := r.Repository.Read(ctx, id)
 	if err != nil {
 		return nil, err
 	}
