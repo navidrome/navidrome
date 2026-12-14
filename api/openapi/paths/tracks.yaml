@@ -56,7 +56,8 @@ track:
     tags: [tracks]
     summary: Get a track
     description: |
-      One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.
+      Returns 404 if the track is unknown, inaccessible, or its file is missing.
+      To get a missing track, list it with `ids` and a `missing` filter: `GET /tracks?ids={id}&filter=missing:true`.
       The example requests `include=dates,audio`.
     security: [{bearerAuth: []}]
     parameters:

@@ -580,7 +580,7 @@
           "tracks"
         ],
         "summary": "Get a track",
-        "description": "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.\nThe example requests `include=dates,audio`.\n",
+        "description": "Returns 404 if the track is unknown, inaccessible, or its file is missing.\nTo get a missing track, list it with `ids` and a `missing` filter: `GET /tracks?ids={id}\u0026filter=missing:true`.\nThe example requests `include=dates,audio`.\n",
         "security": [
           {
             "bearerAuth": []
@@ -771,7 +771,7 @@
           "releases"
         ],
         "summary": "Get a release",
-        "description": "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it.",
+        "description": "Returns 404 if the release is unknown, inaccessible, or has all of its files missing.\nTo get a missing release, list it with `ids` and a `missing` filter: `GET /releases?ids={id}\u0026filter=missing:true`.\n",
         "security": [
           {
             "bearerAuth": []
@@ -940,7 +940,7 @@
           "artists"
         ],
         "summary": "Get an artist",
-        "description": "An artist in any of the caller's libraries. Returns 404 if the artist is unknown or inaccessible.\nMissing artists remain available by id. Use `include=missing` to see their status.\nThe example requests `include=trackCount,releaseCount,roles`.\n",
+        "description": "Returns 404 if the artist is unknown, inaccessible, or missing.\nTo get a missing artist, list it with `ids` and a `missing` filter: `GET /artists?ids={id}\u0026filter=missing:true`.\nThe example requests `include=trackCount,releaseCount,roles`.\n",
         "security": [
           {
             "bearerAuth": []
@@ -2899,7 +2899,7 @@
       "include": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
+        "description": "Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,\n`compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.\nAn object extra followed by `.` and a member name sends only that member, for example\n`include=file.size,audio.bitRate`; `tags.\u003cname\u003e` sends a single tag (a lowercase tag name the server maps) and\n`participants.\u003crole\u003e` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a\n`validation` problem on field `include`.\n",
         "required": false,
         "style": "form",
         "explode": false,

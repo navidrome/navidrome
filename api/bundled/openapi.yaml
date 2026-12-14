@@ -367,7 +367,8 @@ paths:
       tags: [tracks]
       summary: Get a track
       description: |
-        One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it.
+        Returns 404 if the track is unknown, inaccessible, or its file is missing.
+        To get a missing track, list it with `ids` and a `missing` filter: `GET /tracks?ids={id}&filter=missing:true`.
         The example requests `include=dates,audio`.
       security: [{bearerAuth: []}]
       parameters:
@@ -469,7 +470,9 @@ paths:
       x-stability-level: alpha
       tags: [releases]
       summary: Get a release
-      description: "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it."
+      description: |
+        Returns 404 if the release is unknown, inaccessible, or has all of its files missing.
+        To get a missing release, list it with `ids` and a `missing` filter: `GET /releases?ids={id}&filter=missing:true`.
       security: [{bearerAuth: []}]
       parameters:
         - name: id
@@ -573,8 +576,8 @@ paths:
       tags: [artists]
       summary: Get an artist
       description: |
-        An artist in any of the caller's libraries. Returns 404 if the artist is unknown or inaccessible.
-        Missing artists remain available by id. Use `include=missing` to see their status.
+        Returns 404 if the artist is unknown, inaccessible, or missing.
+        To get a missing artist, list it with `ids` and a `missing` filter: `GET /artists?ids={id}&filter=missing:true`.
         The example requests `include=trackCount,releaseCount,roles`.
       security: [{bearerAuth: []}]
       parameters:
@@ -2006,7 +2009,7 @@ components:
       in: query
       description: |
         Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
-        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
+        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
         An object extra followed by `.` and a member name sends only that member, for example
         `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
         `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
