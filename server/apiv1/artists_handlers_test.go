@@ -56,15 +56,15 @@ var _ = Describe("GET /artists", func() {
 			"id": "ann", "name": "The Ann Trio",
 			"addedAt": MatchRegexp(`\.\d{3}Z$`), "updatedAt": MatchRegexp(`\.\d{3}Z$`),
 		}))
-		Expect(get("ann?include=sortName,biography,musicBrainz.artistId,missing")).To(ContainMap(map[string]any{
+		Expect(get("ann?include=sortName,biography,musicBrainzId,missing")).To(ContainMap(map[string]any{
 			"sortName": "Ann Trio, The", "biography": "Formed in 2001.",
-			"musicBrainz": map[string]any{"artistId": mbid}, "missing": false,
+			"musicBrainzId": mbid, "missing": false,
 		}))
 	})
 
 	It("sends nulls and an empty role list for requested metadata the artist lacks", func() {
-		Expect(get("zoe?include=roles,sortName,biography,musicBrainz")).To(ContainMap(map[string]any{
-			"roles": []any{}, "sortName": BeNil(), "biography": BeNil(), "musicBrainz": map[string]any{"artistId": nil},
+		Expect(get("zoe?include=roles,sortName,biography,musicBrainzId")).To(ContainMap(map[string]any{
+			"roles": []any{}, "sortName": BeNil(), "biography": BeNil(), "musicBrainzId": BeNil(),
 		}))
 	})
 
@@ -316,8 +316,8 @@ var _ = Describe("GET /artists", func() {
 	})
 
 	It("combines artist filters with ids and keeps null sort tags out of negative matches", func() {
-		Expect(ids(list("filter=name:contains:Trio&filter=musicBrainz.artistId:" + mbid))).To(Equal([]string{"ann"}))
-		Expect(ids(list("filter=name:startsWith:Z&filter=musicBrainz.artistId:" + mbid))).To(BeEmpty())
+		Expect(ids(list("filter=name:contains:Trio&filter=musicBrainzId:" + mbid))).To(Equal([]string{"ann"}))
+		Expect(ids(list("filter=name:startsWith:Z&filter=musicBrainzId:" + mbid))).To(BeEmpty())
 		Expect(ids(list("filter=sortName:ne:Zoe"))).To(Equal([]string{"ann"}))
 		Expect(ids(list("ids=zoe,zoe,unknown&filter=name:contains:o"))).To(Equal([]string{"zoe"}))
 	})
@@ -348,7 +348,7 @@ var _ = Describe("GET /artists", func() {
 		expectValidationError(api.call(http.MethodGet, "/api/v1/artists?filter=tags.mood:calm", grant, nil), "filter")
 		expectValidationError(api.call(http.MethodGet, "/api/v1/artists?sort=title", grant, nil), "sort")
 		expectValidationError(api.call(http.MethodGet, "/api/v1/artists?include=participants", grant, nil), "include")
-		expectValidationError(api.call(http.MethodGet, "/api/v1/artists/ann?include=musicBrainz.albumId", grant, nil), "include")
+		expectValidationError(api.call(http.MethodGet, "/api/v1/artists/ann?include=musicBrainz", grant, nil), "include")
 	})
 
 	It("requires a read grant for both artist routes", func() {

@@ -2605,16 +2605,12 @@
             "nullable": true,
             "description": "Biography already stored on the server. Null when absent."
           },
-          "musicBrainz": {
-            "description": "MusicBrainz identifiers.",
-            "x-filterable": {
-              "artistId": true
-            },
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ArtistMusicBrainz"
-              }
-            ]
+          "musicBrainzId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "x-filterable": true,
+            "description": "MusicBrainz artist id from the artist's tags. Null when absent."
           },
           "missing": {
             "type": "boolean",
@@ -2626,18 +2622,6 @@
       "ArtistRole": {
         "type": "string",
         "description": "A role credited to an artist. Tracks and releases use these names as keys in `participants`.\nCurrent roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,\n`lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.\n\nTo discover the roles a server supports, look for `participants.\u003crole\u003e.name` in\n`GET /fields?entity=track` or `GET /fields?entity=release`.\n"
-      },
-      "ArtistMusicBrainz": {
-        "type": "object",
-        "description": "MusicBrainz identifiers from the artist's tags.",
-        "properties": {
-          "artistId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true,
-            "description": "MusicBrainz artist id. Null when absent."
-          }
-        }
       },
       "FieldList": {
         "type": "object",
@@ -3001,7 +2985,7 @@
       "artistInclude": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,\n`libraries`, `sortName`, `biography`, `musicBrainz`, and `missing`.\n`include=libraries` returns the id and name of each accessible library that matches the role and library filters.\n`include=roles` returns all of the artist's roles in those libraries.\nUse `musicBrainz.artistId` to select just the artist id.\nBase fields are always sent. Naming a base field or an unknown field returns a validation error.\n",
+        "description": "Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,\n`libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.\n`include=libraries` returns the id and name of each accessible library that matches the role and library filters.\n`include=roles` returns all of the artist's roles in those libraries.\nBase fields are always sent. Naming a base field or an unknown field returns a validation error.\n",
         "required": false,
         "style": "form",
         "explode": false,

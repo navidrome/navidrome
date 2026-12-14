@@ -1759,11 +1759,12 @@ components:
           type: string
           nullable: true
           description: Biography already stored on the server. Null when absent.
-        musicBrainz:
-          description: MusicBrainz identifiers.
-          x-filterable: {artistId: true}
-          allOf:
-            - $ref: '#/components/schemas/ArtistMusicBrainz'
+        musicBrainzId:
+          type: string
+          format: uuid
+          nullable: true
+          x-filterable: true
+          description: MusicBrainz artist id from the artist's tags. Null when absent.
         missing:
           type: boolean
           x-filterable: true
@@ -1777,15 +1778,6 @@ components:
 
         To discover the roles a server supports, look for `participants.<role>.name` in
         `GET /fields?entity=track` or `GET /fields?entity=release`.
-    ArtistMusicBrainz:
-      type: object
-      description: MusicBrainz identifiers from the artist's tags.
-      properties:
-        artistId:
-          type: string
-          format: uuid
-          nullable: true
-          description: MusicBrainz artist id. Null when absent.
     FieldList:
       type: object
       description: All of an entity's fields.
@@ -2128,10 +2120,9 @@ components:
       in: query
       description: |
         Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-        `libraries`, `sortName`, `biography`, `musicBrainz`, and `missing`.
+        `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
         `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
         `include=roles` returns all of the artist's roles in those libraries.
-        Use `musicBrainz.artistId` to select just the artist id.
         Base fields are always sent. Naming a base field or an unknown field returns a validation error.
       required: false
       style: form

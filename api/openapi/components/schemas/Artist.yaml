@@ -60,11 +60,12 @@ properties:
     type: string
     nullable: true
     description: Biography already stored on the server. Null when absent.
-  musicBrainz:
-    description: MusicBrainz identifiers.
-    x-filterable: {artistId: true}
-    allOf:
-      - $ref: ./ArtistMusicBrainz.yaml
+  musicBrainzId:
+    type: string
+    format: uuid
+    nullable: true
+    x-filterable: true
+    description: MusicBrainz artist id from the artist's tags. Null when absent.
   missing:
     type: boolean
     x-filterable: true
