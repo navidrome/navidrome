@@ -71,7 +71,7 @@ var _ = Describe("encodeSteps/DecodeTrace", func() {
 
 		got := DecodeTrace(encodeSteps(steps, ""), "")
 
-		Expect(len(got[0].Detail)).To(BeNumerically("<=", 210))
+		Expect(got[0].Detail).To(HaveLen(BeNumerically("<=", 210)))
 		Expect(got[0].Detail).To(HaveSuffix("..."))
 		Expect(got[0].Candidate).To(Equal("decode"), "truncating the detail must not disturb the step")
 	})

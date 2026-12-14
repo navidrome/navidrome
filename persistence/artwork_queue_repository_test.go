@@ -2,6 +2,8 @@ package persistence
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
@@ -30,6 +32,38 @@ var _ = Describe("ArtworkQueueRepository", func() {
 			Set("retry_at", retryAt).
 			Where(sqlb.Eq{"item_kind": kind, "item_id": id, "image_type": model.ImageTypePrimary}))
 		Expect(err).ToNot(HaveOccurred())
+	}
+
+	// eventuallyDequeued allows the 1 ms a reset in the same millisecond as the prior retry_at adds.
+	eventuallyDequeued := func() []model.ArtworkQueueItem {
+		GinkgoHelper()
+		var got []model.ArtworkQueueItem
+		Eventually(func(g Gomega) {
+			var err error
+			got, err = repo.DequeueBatch(ctx, 10)
+			g.Expect(err).ToNot(HaveOccurred())
+			g.Expect(got).ToNot(BeEmpty())
+		}).Should(Succeed())
+		return got
+	}
+
+	// staleSettlesLost runs a worker's dequeue and settle around reset many times, so some resets land
+	// in the same millisecond as the enqueue, and counts the rows the stale settle deleted.
+	staleSettlesLost := func(reset func(id string) error) int {
+		GinkgoHelper()
+		lost := 0
+		for i := range 100 {
+			id := fmt.Sprintf("s%d", i)
+			Expect(repo.Enqueue(ctx, item("mf", id, model.ArtworkPriorityBump))).To(Succeed())
+			seen, err := repo.Get(ctx, model.KindMediaFileArtwork, id, model.ImageTypePrimary)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(reset(id)).To(Succeed())
+			Expect(repo.DeleteIfUnchanged(ctx, "mf", id, model.ImageTypePrimary, seen.RetryAt)).To(Succeed())
+			if _, err := repo.Get(ctx, model.KindMediaFileArtwork, id, model.ImageTypePrimary); errors.Is(err, model.ErrNotFound) {
+				lost++
+			}
+		}
+		return lost
 	}
 
 	BeforeEach(func() {
@@ -103,7 +137,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 	It("keeps the higher priority on duplicate enqueue", func() {
 		Expect(repo.Enqueue(ctx, item("al", "a1", model.ArtworkPriorityBump))).To(Succeed())
 		Expect(repo.Enqueue(ctx, item("al", "a1", model.ArtworkPriorityBackfill))).To(Succeed())
-		got, _ := repo.DequeueBatch(ctx, 10)
+		got := eventuallyDequeued()
 		Expect(got).To(HaveLen(1))
 		Expect(got[0].Priority).To(Equal(model.ArtworkPriorityBump))
 	})
@@ -118,7 +152,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 
 		// Enqueue (scan/manual), by contrast, resets retry_at and makes it eligible now.
 		Expect(repo.Enqueue(ctx, item("al", "b1", model.ArtworkPriorityScan))).To(Succeed())
-		got, _ := repo.DequeueBatch(ctx, 10)
+		got := eventuallyDequeued()
 		Expect(got).To(HaveLen(1))
 		Expect(got[0].Priority).To(Equal(model.ArtworkPriorityBump), "bump's higher priority is preserved")
 	})
@@ -193,6 +227,12 @@ var _ = Describe("ArtworkQueueRepository", func() {
 		Expect(fresh.Trace).To(Equal("[]"), "a fresh lifecycle has no last-attempt trace")
 	})
 
+	It("Enqueue makes a stale settle keep the row, even in the same millisecond as the first enqueue", func() {
+		Expect(staleSettlesLost(func(id string) error {
+			return repo.Enqueue(ctx, item("mf", id, model.ArtworkPriorityBump))
+		})).To(BeZero())
+	})
+
 	It("Enqueue restarts the retry budget an existing row had spent", func() {
 		Expect(repo.Enqueue(ctx, item("al", "e1", model.ArtworkPriorityScan))).To(Succeed())
 		backOff("al", "e1", time.Now().Add(-time.Hour))
@@ -225,6 +265,12 @@ var _ = Describe("ArtworkQueueRepository", func() {
 			Expect(repo.Get(ctx, model.KindMediaFileArtwork, "t1", model.ImageTypePrimary)).ToNot(BeNil())
 		})
 
+		It("makes a stale settle keep the row, even in the same millisecond as the enqueue", func() {
+			Expect(staleSettlesLost(func(id string) error {
+				return repo.RestartIfQueued(ctx, model.KindMediaFileArtwork, id)
+			})).To(BeZero())
+		})
+
 		It("makes a backing-off row eligible now, with a fresh retry budget", func() {
 			Expect(repo.Enqueue(ctx, item("mf", "t2", model.ArtworkPriorityBump))).To(Succeed())
 			seen, err := repo.DequeueBatch(ctx, 10)
@@ -238,8 +284,7 @@ var _ = Describe("ArtworkQueueRepository", func() {
 
 			Expect(repo.RestartIfQueued(ctx, model.KindMediaFileArtwork, "t2")).To(Succeed())
 
-			got, err := repo.DequeueBatch(ctx, 10)
-			Expect(err).ToNot(HaveOccurred())
+			got := eventuallyDequeued()
 			Expect(got).To(HaveLen(1))
 			Expect(got[0].Attempts).To(BeZero())
 			Expect(got[0].Priority).To(Equal(model.ArtworkPriorityBump))

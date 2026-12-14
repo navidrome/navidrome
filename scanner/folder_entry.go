@@ -87,10 +87,16 @@ func (f *folderEntry) imagesChanged() (changed, artistImage bool) {
 	if len(prevNames) == 0 && len(newNames) == 0 {
 		return false, false
 	}
-	if slices.Equal(prevNames, newNames) && f.prevImagesUpdatedAt.Equal(f.imagesUpdatedAt) {
+	if slices.Equal(prevNames, newNames) && storedTime(f.prevImagesUpdatedAt).Equal(storedTime(f.imagesUpdatedAt)) {
 		return false, false
 	}
 	return true, slices.ContainsFunc(slices.Concat(prevNames, newNames), artwork.IsArtistImageFile)
+}
+
+// storedTime is t at the millisecond precision the database keeps, to compare a file time with its
+// stored copy.
+func storedTime(t time.Time) time.Time {
+	return t.Truncate(time.Millisecond)
 }
 
 func (f *folderEntry) toFolder() *model.Folder {

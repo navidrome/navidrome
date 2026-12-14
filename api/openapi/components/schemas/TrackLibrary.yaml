@@ -9,4 +9,4 @@ properties:
     description: Library name.
   path:
     type: string
-    description: Absolute path of the library's root on the server. Join it with `file.path` to get the file's location.
+    description: Absolute path of the library's root on the server, sent only to admins. Join it with `file.path` to get the file's location.

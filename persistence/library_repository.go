@@ -35,8 +35,18 @@ func ClearLibraryPathCache() {
 	clear(libCache)
 }
 
+// libraryNameOrder is the default order of every library listing, and what a sort by name maps to.
+const libraryNameOrder SQL = "(library.name collate nocase)"
+
 func newLibraryRepository(db DBTX, artist *artistRepository) model.LibraryRepository {
-	return &libraryRepository{newRepository[model.Library](db, "library", tableConfig{}), artist}
+	cfg := tableConfig{sorts: map[string]SQL{"name": libraryNameOrder}}
+	return &libraryRepository{newRepository[model.Library](db, "library", cfg), artist}
+}
+
+// lastScanOrNever is col, a library's last_scan_at, or the lowest time when it was never scanned, so
+// "changed since the last scan" stays one comparison an index can serve.
+func lastScanOrNever(col SQL) SQL {
+	return "ifnull(" + col + ", -9223372036854775808)"
 }
 
 func (r *libraryRepository) Get(ctx context.Context, id int) (*model.Library, error) {
@@ -324,6 +334,9 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 
 func (r *libraryRepository) GetAll(ctx context.Context, ops ...model.QueryOptions) (model.Libraries, error) {
 	sq := r.newSelect(ctx, ops...).Columns("*")
+	if len(ops) == 0 || ops[0].Sort == "" {
+		sq = sq.OrderBy(libraryNameOrder)
+	}
 	return r.queryAll[model.Libraries](ctx, sq)
 }
 

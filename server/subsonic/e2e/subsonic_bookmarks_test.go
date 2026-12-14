@@ -66,7 +66,7 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 			// Get multiple media file IDs from the database
 			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 3, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(len(mfs)).To(BeNumerically(">=", 2))
+			Expect(mfs).To(HaveLen(BeNumerically(">=", 2)))
 			for _, mf := range mfs {
 				trackIDs = append(trackIDs, mf.ID)
 			}

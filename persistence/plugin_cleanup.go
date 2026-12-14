@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
 )
@@ -19,11 +20,11 @@ func cleanupPluginUserReferences(ctx context.Context, db DBTX, userID string) er
 			FROM json_each(plugin.users)
 			WHERE value != ?
 		),
-		updated_at = CURRENT_TIMESTAMP
+		updated_at = ?
 		WHERE users IS NOT NULL
 		  AND users != ''
 		  AND EXISTS (SELECT 1 FROM json_each(plugin.users) WHERE value = ?)
-	`, userID, userID).Exec(ctx, db)
+	`, userID, time.Now(), userID).Exec(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -38,12 +39,12 @@ func cleanupPluginUserReferences(ctx context.Context, db DBTX, userID string) er
 	_, err = Expr(`
 		UPDATE plugin
 		SET enabled = false,
-		    updated_at = CURRENT_TIMESTAMP
+		    updated_at = ?
 		WHERE enabled = true
 		  AND all_users = false
 		  AND json_extract(manifest, '$.permissions.users') IS NOT NULL
 		  AND (users IS NULL OR users = '' OR users = '[]' OR json_array_length(users) = 0)
-	`).Exec(ctx, db)
+	`, time.Now()).Exec(ctx, db)
 	return err
 }
 
@@ -60,11 +61,11 @@ func cleanupPluginLibraryReferences(ctx context.Context, db DBTX, libraryID int)
 			FROM json_each(plugin.libraries)
 			WHERE CAST(value AS INTEGER) != ?
 		),
-		updated_at = CURRENT_TIMESTAMP
+		updated_at = ?
 		WHERE libraries IS NOT NULL
 		  AND libraries != ''
 		  AND EXISTS (SELECT 1 FROM json_each(plugin.libraries) WHERE CAST(value AS INTEGER) = ?)
-	`, libraryID, libraryID).Exec(ctx, db)
+	`, libraryID, time.Now(), libraryID).Exec(ctx, db)
 	if err != nil {
 		return err
 	}
@@ -77,11 +78,11 @@ func cleanupPluginLibraryReferences(ctx context.Context, db DBTX, libraryID int)
 	_, err = Expr(`
 		UPDATE plugin
 		SET enabled = false,
-		    updated_at = CURRENT_TIMESTAMP
+		    updated_at = ?
 		WHERE enabled = true
 		  AND all_libraries = false
 		  AND json_extract(manifest, '$.permissions.library') IS NOT NULL
 		  AND (libraries IS NULL OR libraries = '' OR libraries = '[]' OR json_array_length(libraries) = 0)
-	`).Exec(ctx, db)
+	`, time.Now()).Exec(ctx, db)
 	return err
 }
