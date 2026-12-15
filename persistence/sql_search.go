@@ -47,6 +47,7 @@ func getSearchStrategy(tableName SQL, query string) searchStrategy {
 	if conf.Server().Search.Backend == "legacy" || conf.Server().Search.FullString {
 		return newLegacySearch(tableName, query)
 	}
+	// CJK has no spaces between words, so FTS5 indexes a whole CJK phrase as one token.
 	if str.ContainsCJK(query) {
 		return newLikeSearch(tableName, query)
 	}

@@ -61,9 +61,7 @@ func TruncateRunes(s string, maxRunes int, suffix string) string {
 	return string(runes[:truncateAt]) + suffix
 }
 
-// ContainsCJK returns true if the string contains any CJK (Chinese/Japanese/Korean) characters.
-// CJK text doesn't use spaces between words, so FTS5's unicode61 tokenizer treats entire
-// CJK phrases as single tokens, making token-based search ineffective for CJK content.
+// ContainsCJK reports whether s has any Han, Hiragana, Katakana or Hangul character.
 func ContainsCJK(s string) bool {
 	for _, r := range s {
 		if unicode.Is(unicode.Han, r) ||

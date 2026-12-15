@@ -268,7 +268,7 @@ func (s *ftsSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuild
 	return r.executeTwoPhase(ctx, sq, fetch, rowidCore, cfg, options)
 }
 
-// rankJoin joins sq to its matches in the FTS table, so sq can order by rankExpr.
+// rankJoin joins sq to its matches in the FTS table, for an ungrouped query.
 func (s *ftsSearch) rankJoin(sq SelectBuilder) SelectBuilder {
 	return sq.Join(s.ftsTable+" ON "+s.ftsTable+".rowid = "+s.tableName+".rowid AND "+s.ftsTable+" MATCH ?", s.matchExpr)
 }
