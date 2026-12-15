@@ -789,9 +789,14 @@ var _ = Describe("GET /tracks?q", func() {
 		Expect(list("q=" + strings.ToUpper(mbid))).To(Equal([]string{"s3"}))
 	})
 
-	It("ignores a blank q", func() {
-		Expect(list("q=%20%20")).To(Equal([]string{"s1", "s2", "s3"}))
-	})
+	DescribeTable("ignores a q with no text to search",
+		func(query string) {
+			Expect(list(query)).To(Equal([]string{"s1", "s2", "s3"}))
+		},
+		Entry("blank", "q=%20%20"),
+		Entry("a lone wildcard", "q=*"),
+		Entry("empty quotes", "q=%22%22"),
+	)
 
 	DescribeTable("rejects a relevance sort it cannot apply",
 		func(query string) {

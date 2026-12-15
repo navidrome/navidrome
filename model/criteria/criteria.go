@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/log"
@@ -31,6 +32,15 @@ type Criteria struct {
 	// Search keeps only the items that match this text, as search3 matches it, and enables the relevance sort. Not in
 	// the JSON form.
 	Search string
+}
+
+// SearchText is the text a Search matches: trimmed, without a trailing *, and empty for a bare "".
+func SearchText(q string) string {
+	q = strings.TrimSuffix(strings.TrimSpace(q), "*")
+	if q == `""` {
+		return ""
+	}
+	return q
 }
 
 // EffectiveLimit resolves the effective limit for a query. If a fixed Limit is

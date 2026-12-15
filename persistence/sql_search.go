@@ -71,7 +71,7 @@ func (r sqlRepository) doSearch[R dbRow[T], T any](ctx context.Context, sq Selec
 
 // search is doSearch without the row type: it picks how to search, and fetch keeps the results.
 func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
-	q = searchText(q)
+	q = criteria.SearchText(q)
 
 	sq = sq.Where(Eq{r.tableName + ".missing": false})
 
@@ -100,15 +100,6 @@ func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, f
 	}
 
 	return strategy.execute(ctx, r, sq, fetch, cfg, options)
-}
-
-// searchText is q as search3 reads it: trimmed, without a trailing *, and empty for a bare "".
-func searchText(q string) string {
-	q = strings.TrimSuffix(strings.TrimSpace(q), "*")
-	if q == `""` {
-		return ""
-	}
-	return q
 }
 
 // executeTwoPhase runs a search in two phases:
@@ -170,7 +161,7 @@ type criteriaSearch struct {
 
 // newSearch matches q as search3 does, but runs a one-letter q too.
 func (e criteriaEntity) newSearch(q string) *criteriaSearch {
-	q = searchText(q)
+	q = criteria.SearchText(q)
 	if q == "" {
 		return nil
 	}

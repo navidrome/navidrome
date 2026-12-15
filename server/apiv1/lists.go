@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
@@ -27,7 +26,7 @@ type listParams struct {
 // listCriteria compiles a list request to criteria: its search, sort, filters, ids, page and, for a random order,
 // its seed.
 func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression) (criteria.Criteria, error) {
-	q := strings.TrimSpace(gg.V(p.q))
+	q := criteria.SearchText(gg.V(p.q))
 	sort, err := f.parseSort(gg.V(p.sort), q != "")
 	if err != nil {
 		return criteria.Criteria{}, err
