@@ -47,7 +47,7 @@ func getSearchStrategy(tableName SQL, query string) searchStrategy {
 	if conf.Server().Search.Backend == "legacy" || conf.Server().Search.FullString {
 		return newLegacySearch(tableName, query)
 	}
-	if containsCJK(query) {
+	if str.ContainsCJK(query) {
 		return newLikeSearch(tableName, query)
 	}
 	return newFTSSearch(tableName, query)

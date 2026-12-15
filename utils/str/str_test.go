@@ -7,6 +7,20 @@ import (
 )
 
 var _ = Describe("String Utils", func() {
+	DescribeTable("ContainsCJK",
+		func(input string, expected bool) {
+			Expect(str.ContainsCJK(input)).To(Equal(expected))
+		},
+		Entry("returns false for empty string", "", false),
+		Entry("returns false for ASCII text", "hello world", false),
+		Entry("returns false for Latin with diacritics", "Björk début", false),
+		Entry("detects Chinese characters (Han)", "周杰伦", true),
+		Entry("detects Japanese Hiragana", "こんにちは", true),
+		Entry("detects Japanese Katakana", "カタカナ", true),
+		Entry("detects Korean Hangul", "한국어", true),
+		Entry("detects CJK mixed with Latin", "best of 周杰伦", true),
+	)
+
 	Describe("Clear", func() {
 		DescribeTable("replaces some Unicode chars with their equivalent ASCII",
 			func(input, expected string) {

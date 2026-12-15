@@ -798,6 +798,25 @@ var _ = Describe("GET /tracks?q", func() {
 		Entry("empty quotes", "q=%22%22"),
 	)
 
+	DescribeTable("rejects a q of one character",
+		func(query string) {
+			expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), "q")
+		},
+		Entry("a Latin letter", "q=l"),
+		Entry("a digit", "q=7"),
+		Entry("an accented letter, two bytes long", "q=%C3%A9"),
+		Entry("a letter and a wildcard", "q=l*"),
+	)
+
+	It("searches a q of two letters", func() {
+		Expect(list("q=lo")).To(ConsistOf("s1", "s2"))
+	})
+
+	It("searches a q of one CJK character, which can be a whole word", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "s4", Title: "東京", OrderTitle: "東京"})
+		Expect(list("q=" + url.QueryEscape("東"))).To(Equal([]string{"s4"}))
+	})
+
 	DescribeTable("rejects a relevance sort it cannot apply",
 		func(query string) {
 			expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), "sort")

@@ -7,6 +7,9 @@ description: |
   matches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or
   any part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`
   together. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.
+
+  A `q` of one character, not counting surrounding spaces and a trailing `*`, returns a `validation` problem on field
+  `q`. A single Chinese, Japanese or Korean character is allowed, since it can be a whole word.
 required: false
 schema:
   type: string

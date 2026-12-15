@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
@@ -13,6 +14,7 @@ import (
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/random"
+	"github.com/navidrome/navidrome/utils/str"
 )
 
 // listParams holds the query parameters every list takes.
@@ -27,6 +29,10 @@ type listParams struct {
 // its seed.
 func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression) (criteria.Criteria, error) {
 	q := criteria.SearchText(gg.V(p.q))
+	// One letter matches most of a library and its ranking says nothing, but one CJK character can be a whole word.
+	if utf8.RuneCountInString(q) == 1 && !str.ContainsCJK(q) {
+		return criteria.Criteria{}, validationFailed(ValidationError{Field: "q", Message: "q needs at least 2 characters"})
+	}
 	sort, err := f.parseSort(gg.V(p.sort), q != "")
 	if err != nil {
 		return criteria.Criteria{}, err

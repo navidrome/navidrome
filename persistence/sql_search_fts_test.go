@@ -79,20 +79,6 @@ var _ = DescribeTable("ftsQueryDegraded",
 	Entry("degraded when special chars stripped leaving two short tokens", "C# 1", "C* 1*", true),
 )
 
-var _ = DescribeTable("containsCJK",
-	func(input string, expected bool) {
-		Expect(containsCJK(input)).To(Equal(expected))
-	},
-	Entry("returns false for empty string", "", false),
-	Entry("returns false for ASCII text", "hello world", false),
-	Entry("returns false for Latin with diacritics", "Björk début", false),
-	Entry("detects Chinese characters (Han)", "周杰伦", true),
-	Entry("detects Japanese Hiragana", "こんにちは", true),
-	Entry("detects Japanese Katakana", "カタカナ", true),
-	Entry("detects Korean Hangul", "한국어", true),
-	Entry("detects CJK mixed with Latin", "best of 周杰伦", true),
-)
-
 var _ = DescribeTable("qualifyOrderBy",
 	func(tableName, orderBy, expected string) {
 		Expect(qualifyOrderBy(sqlb.SQL(tableName), sqlb.SQL(orderBy))).To(BeEquivalentTo(expected))
