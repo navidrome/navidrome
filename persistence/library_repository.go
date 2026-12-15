@@ -214,6 +214,10 @@ func (r *libraryRepository) StoreMusicFolder(ctx context.Context) error {
 
 // moveArtworkSources repoints the item_artwork sources under a library's oldPath to its newPath.
 func (r *libraryRepository) moveArtworkSources(ctx context.Context, oldPath, newPath string) error {
+	// Sources are stored as OS paths, so a storage URL root has no matching prefix.
+	if strings.Contains(oldPath, "://") || strings.Contains(newPath, "://") {
+		return nil
+	}
 	oldPrefix, newPrefix := dirPrefix(oldPath), dirPrefix(newPath)
 	if oldPrefix == newPrefix {
 		return nil

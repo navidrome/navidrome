@@ -301,6 +301,16 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(artworkSources()).To(Equal(map[string]string{"under": filepath.Join(newRoot, "Album", "cover.jpg")}))
 		})
 
+		It("keeps the default library's artwork sources when the new MusicFolder is a storage URL", func() {
+			under := filepath.Join(libBefore.Path, "Album", "cover.jpg")
+			seedArtworkSources(map[string]string{"under": under})
+			conf.Update(func(c *conf.Options) { c.MusicFolder = "file://" + filepath.ToSlash(libBefore.Path) })
+
+			Expect(repo.StoreMusicFolder(ctx)).To(Succeed())
+
+			Expect(artworkSources()).To(Equal(map[string]string{"under": under}))
+		})
+
 		It("fails with an actionable error when another library already uses the configured path", func() {
 			other := &model.Library{Name: "Other Library", Path: libBefore.Path + "-other"}
 			Expect(repo.Put(ctx, other)).To(Succeed())
