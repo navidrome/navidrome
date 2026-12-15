@@ -72,7 +72,7 @@ DO UPDATE SET {table}_count = excluded.{table}_count;
 			return fmt.Errorf("updating %s library tag counts: %w", table, err)
 		}
 	}
-	_, err := r.executeSQL(ctx, Expr("UPDATE browse_tag_value SET id = TAGVALUEID(tag_name, tag_value) WHERE id IS NULL"))
+	_, err := r.executeSQL(ctx, Expr("UPDATE browse_tag_value SET id = HASHID(tag_name, tag_value) WHERE id IS NULL"))
 	return err
 }
 
@@ -135,7 +135,7 @@ func backfillBrowsableTag(ctx context.Context, tx DBTX, name model.TagName) (int
 	result, err := Expr(`
 		INSERT INTO browse_tag_value (tag_name, tag_value, library_id, track_count, id)
 		SELECT t.key, v.value ->> '$.value' AS tag_value, mf.library_id,
-		       count(DISTINCT mf.rowid), TAGVALUEID(t.key, v.value ->> '$.value')
+		       count(DISTINCT mf.rowid), HASHID(t.key, v.value ->> '$.value')
 		FROM media_file mf
 		JOIN json_each(mf.tags) t
 		JOIN json_each(t.value) v
@@ -161,7 +161,7 @@ func (r *tagRepository) ListValues(ctx context.Context, name model.TagName, opts
 		values = Select("tag.id", "tag.tag_value").From("tag").Where(Eq{"tag.tag_name": name}).Where(Expr("EXISTS (?)", tracks))
 	} else {
 		// A new value can be browsed before the scanner has stored its id.
-		values = Select("coalesce(id, TAGVALUEID(tag_name, tag_value)) AS id", "tag_value").
+		values = Select("coalesce(id, HASHID(tag_name, tag_value)) AS id", "tag_value").
 			From("browse_tag_value").Where(Eq{"tag_name": name}).GroupBy("tag_value")
 		values = r.applyLibraryFilter(ctx, values, "browse_tag_value")
 	}

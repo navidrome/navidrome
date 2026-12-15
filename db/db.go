@@ -75,7 +75,7 @@ func Db() *sql.DB {
 					if err := conn.RegisterFunc("SEEDHASH", hasher.SeedHash, true); err != nil {
 						return err
 					}
-					if err := conn.RegisterFunc("TAGVALUEID", id.NewHash, true); err != nil {
+					if err := conn.RegisterFunc("HASHID", id.NewHash, true); err != nil {
 						return err
 					}
 					return conn.RegisterCollation(NaturalCollation, natural.CompareFold)
