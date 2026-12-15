@@ -1207,9 +1207,6 @@ type ListArtistsParams struct {
 	// matches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or
 	// any part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`
 	// together. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.
-	//
-	// A `q` of one character, not counting surrounding spaces and a trailing `*`, returns a `validation` problem on field
-	// `q`. A single Chinese, Japanese or Korean character is allowed, since it can be a whole word.
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
@@ -1319,9 +1316,6 @@ type ListReleasesParams struct {
 	// matches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or
 	// any part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`
 	// together. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.
-	//
-	// A `q` of one character, not counting surrounding spaces and a trailing `*`, returns a `validation` problem on field
-	// `q`. A single Chinese, Japanese or Korean character is allowed, since it can be a whole word.
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
@@ -1417,9 +1411,6 @@ type ListTracksParams struct {
 	// matches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or
 	// any part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`
 	// together. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.
-	//
-	// A `q` of one character, not counting surrounding spaces and a trailing `*`, returns a `validation` problem on field
-	// `q`. A single Chinese, Japanese or Korean character is allowed, since it can be a whole word.
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,

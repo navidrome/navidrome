@@ -3221,7 +3221,7 @@
       "q": {
         "name": "q",
         "in": "query",
-        "description": "Returns only items that match this text. An item matches when each word of `q` matches the start of a word in the\nitem's searchable text, ignoring case and accents. That text holds at least the title, release name and artist\nnames of a track, the name and release artist names of a release, and the name of an artist, so `beat abb`\nmatches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or\nany part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`\ntogether. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.\n\nA `q` of one character, not counting surrounding spaces and a trailing `*`, returns a `validation` problem on field\n`q`. A single Chinese, Japanese or Korean character is allowed, since it can be a whole word.\n",
+        "description": "Returns only items that match this text. An item matches when each word of `q` matches the start of a word in the\nitem's searchable text, ignoring case and accents. That text holds at least the title, release name and artist\nnames of a track, the name and release artist names of a release, and the name of an artist, so `beat abb`\nmatches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or\nany part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`\ntogether. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.\n",
         "required": false,
         "schema": {
           "type": "string",

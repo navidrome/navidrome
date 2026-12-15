@@ -2,7 +2,6 @@ package str
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -59,17 +58,4 @@ func TruncateRunes(s string, maxRunes int, suffix string) string {
 	}
 
 	return string(runes[:truncateAt]) + suffix
-}
-
-// ContainsCJK reports whether s has any Han, Hiragana, Katakana or Hangul character.
-func ContainsCJK(s string) bool {
-	for _, r := range s {
-		if unicode.Is(unicode.Han, r) ||
-			unicode.Is(unicode.Hiragana, r) ||
-			unicode.Is(unicode.Katakana, r) ||
-			unicode.Is(unicode.Hangul, r) {
-			return true
-		}
-	}
-	return false
 }

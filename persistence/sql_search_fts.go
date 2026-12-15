@@ -15,6 +15,21 @@ import (
 	"github.com/navidrome/navidrome/utils/str"
 )
 
+// containsCJK returns true if the string contains any CJK (Chinese/Japanese/Korean) characters.
+// CJK text doesn't use spaces between words, so FTS5's unicode61 tokenizer treats entire
+// CJK phrases as single tokens, making token-based search ineffective for CJK content.
+func containsCJK(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) ||
+			unicode.Is(unicode.Hiragana, r) ||
+			unicode.Is(unicode.Katakana, r) ||
+			unicode.Is(unicode.Hangul, r) {
+			return true
+		}
+	}
+	return false
+}
+
 // fts5SpecialChars matches characters that should be stripped from user input.
 // We keep only Unicode letters, numbers, whitespace, * (prefix wildcard), " (phrase quotes),
 // and \x00 (internal placeholder marker). All punctuation is removed because the unicode61
