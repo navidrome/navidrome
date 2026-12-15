@@ -331,6 +331,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/offset'
         - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
         - $ref: '#/components/parameters/sort'
         - $ref: '#/components/parameters/seed'
         - $ref: '#/components/parameters/ids'
@@ -434,6 +435,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/offset'
         - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
         - $ref: '#/components/parameters/releaseSort'
         - $ref: '#/components/parameters/seed'
         - $ref: '#/components/parameters/ids'
@@ -547,6 +549,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/offset'
         - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
         - $ref: '#/components/parameters/artistSort'
         - $ref: '#/components/parameters/seed'
         - $ref: '#/components/parameters/ids'
@@ -1157,7 +1160,8 @@ components:
             $ref: '#/components/schemas/Track'
         total:
           type: integer
-          description: Total number of tracks matching the request, ignoring pagination.
+          nullable: true
+          description: Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`.
         offset:
           type: integer
           description: Zero-based index of the first returned item.
@@ -1571,7 +1575,8 @@ components:
             $ref: '#/components/schemas/Release'
         total:
           type: integer
-          description: Total number of releases matching the request, ignoring pagination.
+          nullable: true
+          description: Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`.
         offset:
           type: integer
           description: Zero-based index of the first returned item.
@@ -1825,7 +1830,8 @@ components:
             $ref: '#/components/schemas/Artist'
         total:
           type: integer
-          description: Total number of artists matching the request, ignoring pagination.
+          nullable: true
+          description: Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`.
         offset:
           type: integer
           description: Zero-based index of the first returned item.
@@ -2140,6 +2146,16 @@ components:
         minimum: 1
         maximum: 2000
         default: 100
+    total:
+      name: total
+      in: query
+      description: |
+        Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
+        which makes a page faster to get. Use it when you only show the first page, or page until a short page.
+      required: false
+      schema:
+        type: boolean
+        default: true
     sort:
       name: sort
       in: query

@@ -9,7 +9,8 @@ properties:
       $ref: ./Track.yaml
   total:
     type: integer
-    description: Total number of tracks matching the request, ignoring pagination.
+    nullable: true
+    description: Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`.
   offset:
     type: integer
     description: Zero-based index of the first returned item.

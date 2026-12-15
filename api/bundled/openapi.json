@@ -523,6 +523,9 @@
             "$ref": "#/components/parameters/limit"
           },
           {
+            "$ref": "#/components/parameters/total"
+          },
+          {
             "$ref": "#/components/parameters/sort"
           },
           {
@@ -711,6 +714,9 @@
             "$ref": "#/components/parameters/limit"
           },
           {
+            "$ref": "#/components/parameters/total"
+          },
+          {
             "$ref": "#/components/parameters/releaseSort"
           },
           {
@@ -896,6 +902,9 @@
           },
           {
             "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/total"
           },
           {
             "$ref": "#/components/parameters/artistSort"
@@ -1756,7 +1765,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of tracks matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -2345,7 +2355,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of releases matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -2712,7 +2723,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of artists matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -3134,6 +3146,16 @@
           "minimum": 1,
           "maximum": 2000,
           "default": 100
+        }
+      },
+      "total": {
+        "name": "total",
+        "in": "query",
+        "description": "Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,\nwhich makes a page faster to get. Use it when you only show the first page, or page until a short page.\n",
+        "required": false,
+        "schema": {
+          "type": "boolean",
+          "default": true
         }
       },
       "sort": {

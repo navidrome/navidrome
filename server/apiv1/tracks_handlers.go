@@ -34,7 +34,8 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	c, err := rt.tracks.listCriteria(listParams{sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam})
+	lp := listParams{sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam, total: p.Total}
+	c, err := rt.tracks.listCriteria(lp)
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +44,7 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	total, err := listTotal(ctx, c, len(mfs), repo.CountByCriteria)
+	total, err := lp.pageTotal(ctx, c, len(mfs), repo.CountByCriteria)
 	if err != nil {
 		return nil, err
 	}
