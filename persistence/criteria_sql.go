@@ -91,7 +91,7 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 
 // whereCriteria adds the criteria and search, and leaves out missing items unless the criteria name the missing field.
 func whereCriteria(sq sqlb.SelectBuilder, cSQL smartPlaylistCriteria, sort []criteria.SortField) (sqlb.SelectBuilder, error) {
-	sq = cSQL.withSearch(sq)
+	sq = cSQL.withSearch(sq, ranked(sort))
 	cSQL.entity.participantFilters = true
 	cond, err := cSQL.where()
 	if err != nil {
@@ -125,9 +125,6 @@ func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
 
 func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
 	key := strings.ToLower(name)
-	if key == criteria.RelevanceSort {
-		return criteria.ColumnField(key), true
-	}
 	if e.columnsOnly {
 		_, ok := e.fields[key]
 		return criteria.ColumnField(key), ok
@@ -1214,9 +1211,14 @@ func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userI
 	return sq
 }
 
-// OrderByFields resolves sort keys against the entity's fields.
+// OrderByFields resolves sort keys against the entity's fields and relevance.
 func (c smartPlaylistCriteria) OrderByFields() []criteria.SortField {
-	return c.OrderByFieldsWith(c.entity.lookupField)
+	return c.OrderByFieldsWith(func(name string) (criteria.FieldInfo, bool) {
+		if strings.EqualFold(name, criteria.RelevanceSort) {
+			return criteria.ColumnField(criteria.RelevanceSort), true
+		}
+		return c.entity.lookupField(name)
+	})
 }
 
 // criteriaPage chooses rows within the user's libraries before adding the columns needed to load each model.
@@ -1233,13 +1235,9 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 		return matches, err
 	}
 
-	// IN loses the page order, so the outer query uses the same sort and rowid tie-break, or for relevance the page's.
 	page := c.applyRequiredJoins(matches.Columns(rowID), loggedUser(ctx).ID).
 		Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
-	if ranked(fields) {
-		return r.joinRowidPage(base, page), nil
-	}
-	return sq.Where(sqlb.Expr(rowID+" IN (?)", page)), nil
+	return r.rowidPage(base, sq, page, fields), nil
 }
 
 func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {

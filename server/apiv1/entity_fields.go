@@ -555,12 +555,14 @@ func (f entityFields) parseSort(raw string, searching bool) (string, error) {
 		switch {
 		case name == "random":
 			return "", invalidSort("random must be the only key, without -")
-		case name == criteria.RelevanceSort && !searching:
-			return "", invalidSort("relevance needs q")
-		case name == criteria.RelevanceSort && desc:
-			return "", invalidSort("relevance takes no -")
 		case name == criteria.RelevanceSort:
-			field = criteria.RelevanceSort
+			if !searching {
+				return "", invalidSort("relevance needs q")
+			}
+			if desc {
+				return "", invalidSort("relevance takes no -")
+			}
+			field = name
 		case !f.sortable[spec]:
 			return "", invalidSort("unknown sort key")
 		}

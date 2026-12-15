@@ -267,16 +267,16 @@ func artistCount(role, stat SQL) SQL {
 	return "coalesce(sum(json_extract(library_artist.stats, '$." + role + "." + stat + "')), 0)"
 }
 
-func (q artistQuery) filter(sq SelectBuilder) (SelectBuilder, error) {
+func (q artistQuery) filter(sq SelectBuilder, sort []criteria.SortField) (SelectBuilder, error) {
 	if !q.names("artistsongcount") && !q.names("artistalbumcount") {
-		return whereCriteria(sq, q.smartPlaylistCriteria, nil)
+		return whereCriteria(sq, q.smartPlaylistCriteria, sort)
 	}
 	// Keep mixed OR expressions intact when a predicate depends on a group total.
 	if !q.names("missing") {
 		sq = sq.Where(Eq{"artist.missing": false})
 	}
 	cond, err := q.where()
-	return q.withSearch(sq).Having(cond), err
+	return q.withSearch(sq, ranked(sort)).Having(cond), err
 }
 
 func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria, include model.ArtistFields) (model.Artists, error) {
@@ -289,18 +289,14 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 	if err != nil {
 		return nil, err
 	}
-	sq, err := q.filter(base)
+	sq, err := q.filter(base, fields)
 	if err != nil {
 		return nil, err
 	}
 	if c.Limit > 0 {
 		// Load full rows only for the page, preserving its order and library scope.
 		page := sq.Columns("artist.rowid").Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
-		if ranked(fields) {
-			sq = r.joinRowidPage(q.base, page)
-		} else {
-			sq = base.Where(Expr("artist.rowid IN (?)", page))
-		}
+		sq = r.rowidPage(q.base, base, page, fields)
 	}
 	sq = q.withRoleScope(sq)
 	if include.AlbumCount {
@@ -325,7 +321,7 @@ func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Crite
 	if err != nil {
 		return 0, err
 	}
-	sq, err := q.filter(q.base)
+	sq, err := q.filter(q.base, nil)
 	if err != nil {
 		return 0, err
 	}

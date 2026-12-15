@@ -286,6 +286,14 @@ func (s *ftsSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuild
 	return r.executeTwoPhase(ctx, sq, fetch, rowidCore, cfg, options)
 }
 
+// rankJoin joins sq to the matches, with their bm25 rank as search_rank.rank. A CTE, because bm25 fails in a grouped
+// query.
+func (s *ftsSearch) rankJoin(sq SelectBuilder) SelectBuilder {
+	return sq.With("search_rank AS MATERIALIZED (SELECT rowid AS rid, "+s.rankExpr+" AS rank FROM "+s.ftsTable+
+		" WHERE "+s.ftsTable+" MATCH ?)", s.matchExpr).
+		Join("search_rank ON search_rank.rid = " + s.tableName + ".rowid")
+}
+
 // qualifyOrderBy prepends tableName to a simple column name. Returns empty string for
 // complex expressions (function calls, aggregations) that can't be used in Phase 1.
 func qualifyOrderBy(tableName, orderBy SQL) SQL {

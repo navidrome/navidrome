@@ -27,7 +27,7 @@ type listParams struct {
 // listCriteria compiles a list request to criteria: its search, sort, filters, ids, page and, for a random order,
 // its seed.
 func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression) (criteria.Criteria, error) {
-	q := searchQuery(gg.V(p.q))
+	q := strings.TrimSpace(gg.V(p.q))
 	sort, err := f.parseSort(gg.V(p.sort), q != "")
 	if err != nil {
 		return criteria.Criteria{}, err
@@ -46,11 +46,6 @@ func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression)
 		c.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))
 	}
 	return c, nil
-}
-
-// searchQuery is the text a list searches for. A blank q searches for nothing. A one-letter q runs, unlike search3's.
-func searchQuery(raw string) string {
-	return strings.TrimSpace(raw)
 }
 
 // pageTotal counts the matches only when a page of n items cannot tell: when it is full, or empty past the end.

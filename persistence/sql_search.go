@@ -71,13 +71,12 @@ func (r sqlRepository) doSearch[R dbRow[T], T any](ctx context.Context, sq Selec
 
 // search is doSearch without the row type: it picks how to search, and fetch keeps the results.
 func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
-	q = strings.TrimSpace(q)
-	q = strings.TrimSuffix(q, "*")
+	q = searchText(q)
 
 	sq = sq.Where(Eq{r.tableName + ".missing": false})
 
 	// Empty query (OpenSubsonic `search3?query=""`) — return all in natural order.
-	if q == "" || q == `""` {
+	if q == "" {
 		rowidCore := Select(r.tableName + ".rowid").From(r.tableName).OrderBy(cfg.NaturalOrder)
 		return r.executeTwoPhase(ctx, sq, fetch, rowidCore, cfg, options)
 	}
@@ -101,6 +100,15 @@ func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, f
 	}
 
 	return strategy.execute(ctx, r, sq, fetch, cfg, options)
+}
+
+// searchText is q as search3 reads it: trimmed, without a trailing *, and empty for a bare "".
+func searchText(q string) string {
+	q = strings.TrimSuffix(strings.TrimSpace(q), "*")
+	if q == `""` {
+		return ""
+	}
+	return q
 }
 
 // executeTwoPhase runs a search in two phases:
@@ -155,51 +163,60 @@ func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 
 // criteriaSearch is the text search of a criteria query: its match and its relevance order.
 type criteriaSearch struct {
-	cond  Sqlizer    // the match, unless fts holds it
-	fts   *ftsSearch // the match, joined as search_rank
+	match Sqlizer
+	fts   *ftsSearch // set when FTS ranks the matches
 	order SQL
 }
 
 // newSearch matches q as search3 does, but runs a one-letter q too.
 func (e criteriaEntity) newSearch(q string) *criteriaSearch {
-	q = strings.TrimSpace(q)
+	q = searchText(q)
 	if q == "" {
 		return nil
 	}
+	if cond := mbidExpr(e.table, q, e.search.MBIDFields...); cond != nil {
+		return &criteriaSearch{match: cond, order: e.searchOrder()}
+	}
+	strategy := getSearchStrategy(e.table, q)
+	if fts, ok := strategy.(*ftsSearch); ok {
+		return &criteriaSearch{match: fts, fts: fts, order: "search_rank.rank"}
+	}
+	if strategy == nil {
+		return &criteriaSearch{match: Expr("1 = 0"), order: e.searchOrder()}
+	}
+	return &criteriaSearch{match: strategy, order: e.searchOrder()}
+}
+
+// searchOrder is search3's order for the matches FTS does not rank.
+func (e criteriaEntity) searchOrder() SQL {
 	orders := make([]SQL, len(e.search.OrderBy))
 	for i, ob := range e.search.OrderBy {
 		orders[i] = cmp.Or(qualifyOrderBy(e.table, ob), ob)
 	}
-	s := &criteriaSearch{cond: mbidExpr(e.table, q, e.search.MBIDFields...), order: Join(orders, ", ")}
-	if s.cond != nil {
-		return s
-	}
-	switch strategy := getSearchStrategy(e.table, q).(type) {
-	case nil:
-		s.cond = Expr("1 = 0")
-	case *ftsSearch:
-		s.fts, s.order = strategy, "search_rank.rank"
-	default:
-		s.cond = strategy
-	}
-	return s
+	return Join(orders, ", ")
 }
 
-// withSearch adds the search's match. FTS ranks in a CTE, because bm25 fails in a grouped query.
-func (c smartPlaylistCriteria) withSearch(sq SelectBuilder) SelectBuilder {
+// withSearch adds the search's match, with its FTS rank only when the order needs it: bm25 costs more than the match.
+func (c smartPlaylistCriteria) withSearch(sq SelectBuilder, rank bool) SelectBuilder {
 	switch {
 	case c.search == nil:
 		return sq
-	case c.search.fts == nil:
-		return sq.Where(c.search.cond)
+	case rank && c.search.fts != nil:
+		return c.search.fts.rankJoin(sq)
 	}
-	f := c.search.fts
-	return sq.With("search_rank AS MATERIALIZED (SELECT rowid AS rid, "+f.rankExpr+" AS rank FROM "+f.ftsTable+
-		" WHERE "+f.ftsTable+" MATCH ?)", f.matchExpr).
-		Join("search_rank ON search_rank.rid = " + c.entity.table + ".rowid")
+	return sq.Where(c.search.match)
 }
 
-// ranked reports whether the order uses the search's relevance, which only the matching query can compute.
+// ranked reports whether the order uses the search's relevance.
 func ranked(fields []criteria.SortField) bool {
 	return slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == criteria.RelevanceSort })
+}
+
+// rowidPage loads the rows of page from ordered, which sorts them again. Only the matching query can rank by
+// relevance, so a relevance page keeps its own order instead, joined to unordered.
+func (r sqlRepository) rowidPage(unordered, ordered, page SelectBuilder, fields []criteria.SortField) SelectBuilder {
+	if ranked(fields) {
+		return r.joinRowidPage(unordered, page)
+	}
+	return ordered.Where(Expr(r.tableName+".rowid IN (?)", page))
 }
