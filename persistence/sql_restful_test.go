@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"strings"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
@@ -247,7 +246,8 @@ var _ = Describe("sqlRestful", func() {
 				sql, args, err := result.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sql).To(Equal(mbidSQL))
-				Expect(args).To(Equal([]any{strings.ToLower(uuid), strings.ToLower(uuid)}))
+				lower := "550e8400-e29b-41d4-a716-446655440000"
+				Expect(args).To(Equal([]any{lower, lower}))
 			})
 
 			It("handles invalid UUID format gracefully", func() {

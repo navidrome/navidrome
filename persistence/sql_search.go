@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -144,11 +145,9 @@ func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 		return nil
 	}
 	mbid = strings.ToLower(mbid)
-	lookups := make([]SQL, len(mbidFields))
-	args := make([]any, len(mbidFields))
+	lookups := make([]any, len(mbidFields))
 	for i, mbidField := range mbidFields {
-		lookups[i] = "SELECT rowid FROM " + tableName + " WHERE " + mbidField + " = ?"
-		args[i] = mbid
+		lookups[i] = Select("rowid").From(tableName).Where(Eq{mbidField: mbid})
 	}
-	return Expr(tableName+".rowid IN ("+Join(lookups, " UNION ")+")", args...)
+	return Expr(tableName+".rowid IN ("+Join(slices.Repeat([]SQL{"?"}, len(lookups)), " UNION ")+")", lookups...)
 }
