@@ -18,6 +18,15 @@ type QueryOptions struct {
 	SortOrders []string
 }
 
+// Where returns a copy of o that also requires cond, after any filter o already has.
+func (o QueryOptions) Where(cond sqlb.Sqlizer) QueryOptions {
+	if o.Filters != nil {
+		cond = sqlb.And{o.Filters, cond}
+	}
+	o.Filters = cond
+	return o
+}
+
 type DataStore interface {
 	Library() LibraryRepository
 	Folder() FolderRepository

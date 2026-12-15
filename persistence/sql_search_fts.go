@@ -137,7 +137,7 @@ func buildFTS5Query(userInput string) (string, bool) {
 	}
 
 	// Transliterate non-ASCII letters in the unquoted portion (ø→o, æ→ae, œ→oe, ß→ss, …)
-	// so the query matches the ASCII variants emitted by normalizeForFTS at index time.
+	// so the query matches the ASCII variants emitted by str.NormalizeForFTS at index time.
 	// FTS5's own `remove_diacritics 2` only strips NFKD-decomposable marks, so without
 	// this step queries for words containing these letters can miss. Quoted phrases are
 	// left untouched so they continue to match the original text in title/artist columns.

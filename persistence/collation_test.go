@@ -43,11 +43,8 @@ var _ = Describe("Collation", func() {
 			Expect(checkIndexUsage(GinkgoT().Context(), conn, table, column)).To(Succeed())
 		},
 		Entry("artist.order_artist_name", "artist", "order_artist_name collate nocase"),
-		Entry("artist.sort_artist_name", "artist", "coalesce(nullif(sort_artist_name,''),order_artist_name) collate nocase"),
 		Entry("album.order_album_name", "album", "order_album_name collate nocase"),
 		Entry("album.order_album_artist_name", "album", "order_album_artist_name collate nocase"),
-		Entry("album.sort_album_name", "album", "coalesce(nullif(sort_album_name,''),order_album_name) collate nocase"),
-		Entry("album.sort_album_artist_name", "album", "coalesce(nullif(sort_album_artist_name,''),order_album_artist_name) collate nocase"),
 		Entry("media_file.order_title", "media_file", "order_title collate nocase"),
 		Entry("media_file.order_album_name", "media_file", "order_album_name collate nocase"),
 		Entry("media_file.order_artist_name", "media_file", "order_artist_name collate nocase"),

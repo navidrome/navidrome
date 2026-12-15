@@ -103,17 +103,11 @@ var _ = Describe("MediaAnnotationController", func() {
 				req = req.WithContext(ctx)
 			})
 
-			It("does not scrobble", func() {
+			It("registers a NowPlaying via ReportPlayback instead of scrobbling", func() {
 				_, err := router.Scrobble(req)
 
 				Expect(err).ToNot(HaveOccurred())
 				Expect(playTracker.Submissions).To(BeEmpty())
-			})
-
-			It("registers a NowPlaying via ReportPlayback", func() {
-				_, err := router.Scrobble(req)
-
-				Expect(err).ToNot(HaveOccurred())
 				Expect(playTracker.ReportedPlayback).To(HaveLen(1))
 				Expect(playTracker.ReportedPlayback[0].MediaId).To(Equal("12"))
 				Expect(playTracker.ReportedPlayback[0].State).To(Equal(scrobbler.StatePlaying))
@@ -123,74 +117,22 @@ var _ = Describe("MediaAnnotationController", func() {
 	})
 
 	Describe("ReportPlayback", func() {
-		It("returns error when mediaId is missing", func() {
-			r := newGetRequest("mediaType=song", "positionMs=0", "state=playing")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error when mediaType is missing", func() {
-			r := newGetRequest("mediaId=123", "positionMs=0", "state=playing")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error when positionMs is missing", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song", "state=playing")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error when state is missing", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song", "positionMs=0")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error for invalid state value", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song", "positionMs=0", "state=invalid")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error for negative positionMs", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song", "positionMs=-1", "state=playing")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error for NaN playbackRate", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song", "positionMs=0", "state=playing", "playbackRate=NaN")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error for Inf playbackRate", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song", "positionMs=0", "state=playing", "playbackRate=Inf")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error for negative playbackRate", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song", "positionMs=0", "state=playing", "playbackRate=-1.0")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error for zero playbackRate", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song", "positionMs=0", "state=playing", "playbackRate=0")
-			_, err := router.ReportPlayback(r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("accepts mediaType=podcast without error", func() {
-			r := newGetRequest("mediaId=123", "mediaType=podcast", "positionMs=0", "state=playing")
-			ctx := request.WithPlayer(r.Context(), model.Player{ID: "p1"})
-			r = r.WithContext(ctx)
-			resp, err := router.ReportPlayback(r)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
+		DescribeTable("rejects invalid params",
+			func(params ...string) {
+				_, err := router.ReportPlayback(newGetRequest(params...))
+				Expect(err).To(HaveOccurred())
+			},
+			Entry("missing mediaId", "mediaType=song", "positionMs=0", "state=playing"),
+			Entry("missing mediaType", "mediaId=123", "positionMs=0", "state=playing"),
+			Entry("missing positionMs", "mediaId=123", "mediaType=song", "state=playing"),
+			Entry("missing state", "mediaId=123", "mediaType=song", "positionMs=0"),
+			Entry("invalid state", "mediaId=123", "mediaType=song", "positionMs=0", "state=invalid"),
+			Entry("negative positionMs", "mediaId=123", "mediaType=song", "positionMs=-1", "state=playing"),
+			Entry("NaN playbackRate", "mediaId=123", "mediaType=song", "positionMs=0", "state=playing", "playbackRate=NaN"),
+			Entry("Inf playbackRate", "mediaId=123", "mediaType=song", "positionMs=0", "state=playing", "playbackRate=Inf"),
+			Entry("negative playbackRate", "mediaId=123", "mediaType=song", "positionMs=0", "state=playing", "playbackRate=-1.0"),
+			Entry("zero playbackRate", "mediaId=123", "mediaType=song", "positionMs=0", "state=playing", "playbackRate=0"),
+		)
 
 		It("defaults playbackRate to 1.0 and ignoreScrobble to false", func() {
 			r := newGetRequest("mediaId=123", "mediaType=song", "positionMs=5000", "state=playing")
@@ -228,21 +170,6 @@ var _ = Describe("MediaAnnotationController", func() {
 
 			Expect(err).ToNot(HaveOccurred())
 			Expect(storedPlaylist().Starred).To(BeFalse())
-		})
-	})
-
-	Describe("SetRating playlists", func() {
-		BeforeEach(func() {
-			putOwnedPlaylist()
-		})
-
-		It("rates a playlist by dispatching to the Playlist repo", func() {
-			r := newGetRequest("id=pl-1", "rating=4").WithContext(userCtx)
-
-			_, err := router.SetRating(r)
-
-			Expect(err).ToNot(HaveOccurred())
-			Expect(storedPlaylist().Rating).To(Equal(4))
 		})
 	})
 

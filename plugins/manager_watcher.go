@@ -18,11 +18,15 @@ import (
 const debounceDuration = 2 * time.Second
 
 // startWatcher starts the file watcher for the plugins folder.
-// It watches for CREATE, WRITE, and REMOVE events on .wasm files.
+// It watches for create, write, remove and rename events on .ndp files.
 func (m *Manager) startWatcher() error {
 	folder := conf.Server().Plugins.Folder.String()
 	if folder == "" {
 		return nil
+	}
+	// notify mangles absolute symlink targets on Windows (D:\x becomes /D:\x); events only need the file name
+	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
+		folder = resolved
 	}
 
 	m.watcherEvents = make(chan notify.EventInfo, 10)
@@ -31,7 +35,7 @@ func (m *Manager) startWatcher() error {
 	m.debounceMu = sync.Mutex{}
 
 	// Watch the plugins folder (not recursive)
-	// We filter for .wasm files in the event handler
+	// We filter for .ndp files in the event handler
 	if err := notify.Watch(folder, m.watcherEvents, notify.Create, notify.Write, notify.Remove, notify.Rename); err != nil {
 		close(m.watcherEvents)
 		return err
@@ -100,6 +104,11 @@ func (m *Manager) handleWatcherEvent(event notify.EventInfo) {
 
 	// Debounce: cancel any pending timer for this plugin and start a new one
 	m.debounceMu.Lock()
+	// watcherLoop can still pick a buffered event after stopWatcher cleared the map
+	if m.debounceTimers == nil {
+		m.debounceMu.Unlock()
+		return
+	}
 	if timer, exists := m.debounceTimers[pluginName]; exists {
 		timer.Stop()
 	}
@@ -137,7 +146,7 @@ func determinePluginAction(path string) pluginAction {
 	return actionRemove
 }
 
-// processPluginEvent handles the actual plugin load/unload/reload after debouncing.
+// processPluginEvent syncs one plugin file to the DB after debouncing. It never loads a plugin.
 // - If file exists: extract manifest, add or update plugin in DB
 // - If file gone: unload if enabled, delete from DB
 func (m *Manager) processPluginEvent(ctx context.Context, pluginName string) {

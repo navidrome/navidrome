@@ -61,7 +61,7 @@ pub struct OnCloseRequest {
     #[serde(default)]
     pub connection_id: String,
     /// Code is the WebSocket close status code (e.g., 1000 for normal closure,
-    /// 1001 for going away, 1006 for abnormal closure).
+    /// 1001 for going away, 1005 when no status was received).
     #[serde(default)]
     pub code: i32,
     /// Reason is the human-readable reason for the connection closure, if provided.

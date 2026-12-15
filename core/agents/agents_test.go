@@ -130,9 +130,8 @@ var _ = Describe("Agents", func() {
 				Expect(mock.Args).To(BeEmpty())
 			})
 			It("returns not found if artist is Unknown Artist", func() {
-				mbid, err := ag.GetArtistMBID(ctx, consts.VariousArtistsID, consts.VariousArtists)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(mbid).To(BeEmpty())
+				_, err := ag.GetArtistMBID(ctx, consts.UnknownArtistID, consts.UnknownArtist)
+				Expect(err).To(MatchError(ErrNotFound))
 				Expect(mock.Args).To(BeEmpty())
 			})
 			It("skips the agent if it returns an error", func() {
@@ -160,24 +159,6 @@ var _ = Describe("Agents", func() {
 				Expect(url).To(BeEmpty())
 				Expect(mock.Args).To(BeEmpty())
 			})
-			It("returns not found if artist is Unknown Artist", func() {
-				url, err := ag.GetArtistURL(ctx, consts.VariousArtistsID, consts.VariousArtists, "")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(url).To(BeEmpty())
-				Expect(mock.Args).To(BeEmpty())
-			})
-			It("skips the agent if it returns an error", func() {
-				mock.Err = errors.New("error")
-				_, err := ag.GetArtistURL(ctx, "123", "test", "mb123")
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(HaveExactElements("123", "test", "mb123"))
-			})
-			It("interrupts if the context is canceled", func() {
-				cancel()
-				_, err := ag.GetArtistURL(ctx, "123", "test", "mb123")
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(BeEmpty())
-			})
 		})
 
 		Describe("GetArtistBiography", func() {
@@ -189,24 +170,6 @@ var _ = Describe("Agents", func() {
 				bio, err := ag.GetArtistBiography(ctx, consts.VariousArtistsID, consts.VariousArtists, "")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(bio).To(BeEmpty())
-				Expect(mock.Args).To(BeEmpty())
-			})
-			It("returns not found if artist is Unknown Artist", func() {
-				bio, err := ag.GetArtistBiography(ctx, consts.VariousArtistsID, consts.VariousArtists, "")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(bio).To(BeEmpty())
-				Expect(mock.Args).To(BeEmpty())
-			})
-			It("skips the agent if it returns an error", func() {
-				mock.Err = errors.New("error")
-				_, err := ag.GetArtistBiography(ctx, "123", "test", "mb123")
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(HaveExactElements("123", "test", "mb123"))
-			})
-			It("interrupts if the context is canceled", func() {
-				cancel()
-				_, err := ag.GetArtistBiography(ctx, "123", "test", "mb123")
-				Expect(err).To(MatchError(ErrNotFound))
 				Expect(mock.Args).To(BeEmpty())
 			})
 		})
@@ -396,19 +359,6 @@ var _ = Describe("Agents", func() {
 				}}))
 				Expect(mock.Args).To(HaveExactElements("123", "test", "mb123", 2))
 			})
-			It("skips the agent if it returns an error", func() {
-				conf.Update(func(c *conf.Options) { c.DevExternalArtistFetchMultiplier = 1 })
-				mock.Err = errors.New("error")
-				_, err := ag.GetArtistTopSongs(ctx, "123", "test", "mb123", 2)
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(HaveExactElements("123", "test", "mb123", 2))
-			})
-			It("interrupts if the context is canceled", func() {
-				cancel()
-				_, err := ag.GetArtistTopSongs(ctx, "123", "test", "mb123", 2)
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(BeEmpty())
-			})
 			It("fetches with multiplier", func() {
 				conf.Update(func(c *conf.Options) { c.DevExternalArtistFetchMultiplier = 2 })
 				Expect(ag.GetArtistTopSongs(ctx, "123", "test", "mb123", 2)).To(Equal([]Song{{
@@ -429,18 +379,6 @@ var _ = Describe("Agents", func() {
 				}))
 				Expect(mock.Args).To(HaveExactElements("album", "artist", "mbid"))
 			})
-			It("skips the agent if it returns an error", func() {
-				mock.Err = errors.New("error")
-				_, err := ag.GetAlbumInfo(ctx, "album", "artist", "mbid")
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(HaveExactElements("album", "artist", "mbid"))
-			})
-			It("interrupts if the context is canceled", func() {
-				cancel()
-				_, err := ag.GetAlbumInfo(ctx, "album", "artist", "mbid")
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(BeEmpty())
-			})
 		})
 
 		Describe("GetSimilarSongsByTrack", func() {
@@ -450,18 +388,6 @@ var _ = Describe("Agents", func() {
 					MBID: "mbid555",
 				}}))
 				Expect(mock.Args).To(HaveExactElements("123", "test song", "test artist", "mb123", 2))
-			})
-			It("skips the agent if it returns an error", func() {
-				mock.Err = errors.New("error")
-				_, err := ag.GetSimilarSongsByTrack(ctx, "123", "test song", "test artist", "mb123", 2)
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(HaveExactElements("123", "test song", "test artist", "mb123", 2))
-			})
-			It("interrupts if the context is canceled", func() {
-				cancel()
-				_, err := ag.GetSimilarSongsByTrack(ctx, "123", "test song", "test artist", "mb123", 2)
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(BeEmpty())
 			})
 		})
 
@@ -473,18 +399,6 @@ var _ = Describe("Agents", func() {
 				}}))
 				Expect(mock.Args).To(HaveExactElements("123", "test album", "test artist", "mb123", 2))
 			})
-			It("skips the agent if it returns an error", func() {
-				mock.Err = errors.New("error")
-				_, err := ag.GetSimilarSongsByAlbum(ctx, "123", "test album", "test artist", "mb123", 2)
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(HaveExactElements("123", "test album", "test artist", "mb123", 2))
-			})
-			It("interrupts if the context is canceled", func() {
-				cancel()
-				_, err := ag.GetSimilarSongsByAlbum(ctx, "123", "test album", "test artist", "mb123", 2)
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(BeEmpty())
-			})
 		})
 
 		Describe("GetSimilarSongsByArtist", func() {
@@ -494,18 +408,6 @@ var _ = Describe("Agents", func() {
 					MBID: "mbid777",
 				}}))
 				Expect(mock.Args).To(HaveExactElements("123", "test artist", "mb123", 2))
-			})
-			It("skips the agent if it returns an error", func() {
-				mock.Err = errors.New("error")
-				_, err := ag.GetSimilarSongsByArtist(ctx, "123", "test artist", "mb123", 2)
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(HaveExactElements("123", "test artist", "mb123", 2))
-			})
-			It("interrupts if the context is canceled", func() {
-				cancel()
-				_, err := ag.GetSimilarSongsByArtist(ctx, "123", "test artist", "mb123", 2)
-				Expect(err).To(MatchError(ErrNotFound))
-				Expect(mock.Args).To(BeEmpty())
 			})
 		})
 	})

@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -11,6 +12,7 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -23,7 +25,7 @@ var _ = Describe("LibraryRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
 		conn = testDB()
-		repo = NewLibraryRepository(conn)
+		repo = newSQLStore(conn).Library()
 	})
 
 	AfterEach(func() {
@@ -31,29 +33,38 @@ var _ = Describe("LibraryRepository", func() {
 		_, _ = sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, conn)
 	})
 
-	Describe("Put", func() {
-		Context("when ID is 0", func() {
-			It("inserts a new library with autoassigned ID", func() {
-				lib := &model.Library{
-					ID:   0,
-					Name: "Test Library",
-					Path: "/music/test",
-				}
+	Describe("GetAll", func() {
+		names := func(libs model.Libraries) []string {
+			return slice.Map(libs, func(l model.Library) string { return l.Name })
+		}
 
-				err := repo.Put(ctx, lib)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(lib.ID).To(BeNumerically(">", 0))
-				Expect(lib.CreatedAt).ToNot(BeZero())
-				Expect(lib.UpdatedAt).ToNot(BeZero())
-
-				// Verify it was inserted
-				savedLib, err := repo.Get(ctx, lib.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(savedLib.Name).To(Equal("Test Library"))
-				Expect(savedLib.Path).To(Equal("/music/test"))
-			})
+		BeforeEach(func() {
+			// Other test files can leave libraries behind, and these specs check the full list.
+			_, err := sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, conn)
+			Expect(err).ToNot(HaveOccurred())
+			for i, name := range []string{"beta", "Zeta", "Alpha", "000-gamma"} {
+				Expect(repo.Put(ctx, &model.Library{Name: name, Path: fmt.Sprintf("/sorted/%d", i)})).To(Succeed())
+			}
 		})
 
+		It("lists libraries by name, ignoring case, when no sort is given", func() {
+			libs, err := repo.GetAll(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(names(libs)).To(Equal([]string{"000-gamma", "Alpha", "beta", "Music Library", "Zeta"}))
+
+			libs, err = repo.GetAll(ctx, model.QueryOptions{Max: 2})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(names(libs)).To(Equal([]string{"000-gamma", "Alpha"}))
+		})
+
+		It("sorts by name ignoring case when the caller asks for it", func() {
+			libs, err := repo.GetAll(ctx, model.QueryOptions{Sort: "name", Order: "desc"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(names(libs)).To(Equal([]string{"Zeta", "Music Library", "beta", "Alpha", "000-gamma"}))
+		})
+	})
+
+	Describe("Put", func() {
 		It("inserts every field of a new library", func() {
 			scanned := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 			lib := &model.Library{
@@ -288,6 +299,12 @@ var _ = Describe("LibraryRepository", func() {
 			Entry("sets FullScanInProgress to false for quick scan", false, false),
 		)
 
+		It("makes ScanInProgress report the scan", func() {
+			Expect(repo.ScanBegin(ctx, lib.ID, false)).To(Succeed())
+
+			Expect(repo.ScanInProgress(ctx)).To(BeTrue())
+		})
+
 		Context("ScanEnd", func() {
 			BeforeEach(func() {
 				err := repo.ScanBegin(ctx, lib.ID, true)
@@ -295,26 +312,16 @@ var _ = Describe("LibraryRepository", func() {
 			})
 
 			It("sets LastScanAt and clears FullScanInProgress and LastScanStartedAt", func() {
-				err := repo.ScanEnd(ctx, lib.ID)
-				Expect(err).ToNot(HaveOccurred())
-
-				updatedLib, err := repo.Get(ctx, lib.ID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(updatedLib.LastScanAt).ToNot(BeZero())
-				Expect(updatedLib.FullScanInProgress).To(BeFalse())
-				Expect(updatedLib.LastScanStartedAt).To(BeZero())
-			})
-
-			It("sets LastScanAt to be after LastScanStartedAt", func() {
 				libBefore, err := repo.Get(ctx, lib.ID)
 				Expect(err).ToNot(HaveOccurred())
 
-				err = repo.ScanEnd(ctx, lib.ID)
-				Expect(err).ToNot(HaveOccurred())
+				Expect(repo.ScanEnd(ctx, lib.ID)).To(Succeed())
 
-				libAfter, err := repo.Get(ctx, lib.ID)
+				updatedLib, err := repo.Get(ctx, lib.ID)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(libAfter.LastScanAt).To(BeTemporally(">=", libBefore.LastScanStartedAt))
+				Expect(updatedLib.LastScanAt).To(BeTemporally(">=", libBefore.LastScanStartedAt))
+				Expect(updatedLib.FullScanInProgress).To(BeFalse())
+				Expect(updatedLib.LastScanStartedAt).To(BeZero())
 			})
 		})
 	})
@@ -365,8 +372,8 @@ var _ = Describe("LibraryRepository", func() {
 
 		BeforeEach(func() {
 			adminCtx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			adminRepo = NewLibraryRepository(conn)
-			artistRepo = NewArtistRepository(conn)
+			adminRepo = newSQLStore(conn).Library()
+			artistRepo = newSQLStore(conn).Artist()
 		})
 
 		It("marks artists orphaned by the delete as missing", func() {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -150,8 +151,6 @@ var _ = Describe("Stream", func() {
 		})
 
 		It("still returns 200 with a valid MediaSource and no Lyric stream when the lyrics pipeline errors", func() {
-			// Own ID: an erroring loader isn't cached, but a shared ID could still pick up
-			// another test's cached (non-error) result and mask this assertion.
 			persistencetest.PutMediaFiles(ctx, ds,
 				model.MediaFile{ID: testID("s-err"), Title: "Song", Suffix: "mp3", Duration: 100, Size: 1000, LibraryID: 1},
 			)
@@ -297,6 +296,20 @@ var _ = Describe("Stream", func() {
 			invoke(api.streamAudio, w, r)
 
 			Expect(w.Code).To(Equal(http.StatusInternalServerError))
+		})
+
+		It("returns 429 with Retry-After when the transcoding limit is reached", func() {
+			persistencetest.PutMediaFiles(ctx, ds,
+				model.MediaFile{ID: testID("s1"), Title: "Song", Suffix: "flac", LibraryID: 1},
+			)
+			streamer.err = fmt.Errorf("rejected: %w", stream.ErrTooManyTranscodes)
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/Audio/"+dto.EncodeID(testID("s1"))+"/stream?audiocodec=mp3", nil).WithContext(ctxUser())
+			r = withChiURLParam(r, "itemId", dto.EncodeID(testID("s1")))
+			invoke(api.streamAudio, w, r)
+
+			Expect(w.Code).To(Equal(http.StatusTooManyRequests))
+			Expect(w.Header().Get("Retry-After")).To(Equal("5"))
 		})
 	})
 

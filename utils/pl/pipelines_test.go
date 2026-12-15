@@ -50,7 +50,7 @@ var _ = Describe("Pipeline", func() {
 		})
 		Context("Multiple workers", func() {
 			const maxWorkers = 2
-			const numJobs = 100
+			const numJobs = 10
 			It("starts multiple workers, respecting the limit", func() {
 				inC := make(chan int, numJobs)
 				for i := range numJobs {

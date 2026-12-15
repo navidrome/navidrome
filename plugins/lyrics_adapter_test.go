@@ -27,10 +27,6 @@ var _ = Describe("LyricsPlugin", Ordered, func() {
 	})
 
 	Describe("LoadLyricsProvider", func() {
-		It("returns a lyrics provider for a plugin with Lyrics capability", func() {
-			Expect(provider).ToNot(BeNil())
-		})
-
 		It("returns false for a plugin without Lyrics capability", func() {
 			_, ok := lyricsManager.LoadLyricsProvider("test-metadata-agent")
 			Expect(ok).To(BeFalse())
@@ -155,10 +151,6 @@ var _ = Describe("LyricsPlugin", Ordered, func() {
 		It("returns plugin names with Lyrics capability", func() {
 			names := lyricsManager.PluginNames("Lyrics")
 			Expect(names).To(ContainElement("test-lyrics"))
-		})
-
-		It("does not return metadata agent plugins for Lyrics capability", func() {
-			names := lyricsManager.PluginNames("Lyrics")
 			Expect(names).ToNot(ContainElement("test-metadata-agent"))
 		})
 	})

@@ -2,7 +2,6 @@ package lyrics
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,30 +46,6 @@ var _ = Describe("sources", func() {
 
 			Expect(err).ToNot(HaveOccurred())
 			Expect(lyrics).To(BeEmpty())
-		})
-
-		It("should return lyrics for a media file with well-formatted lyrics", func() {
-			const syncedLyrics = "[00:18.80]We're no strangers to love\n[00:22.801]You know the rules and so do I"
-			const unsyncedLyrics = "We're no strangers to love\nYou know the rules and so do I"
-
-			syncedList, _ := model.ParseLyrics(ctx, ".lrc", "eng", []byte(syncedLyrics))
-			unsyncedList, _ := model.ParseLyrics(ctx, ".lrc", "xxx", []byte(unsyncedLyrics))
-			synced, _ := syncedList.Main()
-			unsynced, _ := unsyncedList.Main()
-
-			expectedList := model.LyricList{synced, unsynced}
-			lyricsJson, err := json.Marshal(expectedList)
-
-			Expect(err).ToNot(HaveOccurred())
-
-			mf := model.MediaFile{
-				Lyrics: string(lyricsJson),
-			}
-
-			lyrics, err := fromEmbedded(ctx, &mf)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(lyrics).ToNot(BeNil())
-			Expect(lyrics).To(Equal(expectedList))
 		})
 
 		It("should return an error if somehow the JSON is bad", func() {

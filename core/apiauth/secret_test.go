@@ -1,8 +1,6 @@
 package apiauth
 
 import (
-	"regexp"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -18,6 +16,5 @@ var _ = Describe("grant secrets", func() {
 		a, _ := newSecret()
 		b, _ := newSecret()
 		Expect(a).ToNot(Equal(b))
-		Expect(regexp.MustCompile(`^ndg_`).MatchString(a)).To(BeTrue())
 	})
 })

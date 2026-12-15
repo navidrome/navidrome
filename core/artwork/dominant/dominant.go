@@ -87,8 +87,7 @@ func nearest(merged []bin, b bin) int {
 	return -1
 }
 
-// eachPixel walks the image, taking the NRGBA fast path the artwork pipeline always hits: both hash
-// encoders already read the shared thumbnail in that form.
+// eachPixel walks the image. Its fast path is for NRGBA, the type makeThumbnail produces when it downscales.
 func eachPixel(img image.Image, fn func(r, g, b uint8)) {
 	if p, ok := img.(*image.NRGBA); ok {
 		for y := range p.Rect.Dy() {

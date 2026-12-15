@@ -59,7 +59,8 @@ type libraryGetAllLibrariesResponse struct {
 // Parameters:
 //   - id: The library's unique identifier
 //
-// Returns the library metadata, or an error if the library is not found.
+// Returns the library metadata, or an error if the library is not found
+// or the plugin has no access to it.
 func LibraryGetLibrary(id int32) (*Library, error) {
 	// Marshal request to JSON
 	req := libraryGetLibraryRequest{
@@ -95,9 +96,9 @@ func LibraryGetLibrary(id int32) (*Library, error) {
 }
 
 // LibraryGetAllLibraries calls the library_getalllibraries host function.
-// GetAllLibraries retrieves metadata for all configured libraries.
+// GetAllLibraries retrieves metadata for all libraries the plugin has access to.
 //
-// Returns a slice of all libraries with their metadata.
+// Returns a slice of those libraries with their metadata.
 func LibraryGetAllLibraries() ([]Library, error) {
 	// No parameters - allocate empty JSON object
 	reqMem := pdk.AllocateBytes([]byte("{}"))

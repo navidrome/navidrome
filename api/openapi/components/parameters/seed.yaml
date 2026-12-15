@@ -1,0 +1,9 @@
+name: seed
+in: query
+description: |
+  Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
+  Without one, the server picks a seed and returns it in the list's `seed`. Ignored for other sorts.
+required: false
+schema:
+  type: string
+  pattern: '^[A-Za-z0-9_-]{1,64}$'

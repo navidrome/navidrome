@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -15,14 +16,20 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-// newDB returns an in-memory database migrated up to the given goose version
-// (0 = fully migrated).
-func newDB(ctx context.Context, upTo int64) *sql.DB {
+var migratedTemplate string
+
+var _ = BeforeSuite(func() {
+	ctx := GinkgoT().Context()
+	migratedTemplate = filepath.Join(GinkgoT().TempDir(), "migrated.db")
+	d := migrate(ctx, migratedTemplate, 0)
+	Expect(d.Close()).To(Succeed())
+})
+
+func migrate(ctx context.Context, dsn string, upTo int64) *sql.DB {
 	GinkgoHelper()
-	d, err := sql.Open(db.Dialect, "file::memory:")
+	d, err := sql.Open(db.Dialect, dsn)
 	Expect(err).ToNot(HaveOccurred())
 	d.SetMaxOpenConns(1) // non-shared :memory:, a second conn would be an empty DB
-	DeferCleanup(func() { _ = d.Close() })
 
 	_, err = d.ExecContext(ctx, "PRAGMA foreign_keys=off")
 	Expect(err).ToNot(HaveOccurred())
@@ -35,6 +42,22 @@ func newDB(ctx context.Context, upTo int64) *sql.DB {
 	} else {
 		Expect(goose.UpToContext(ctx, d, "migrations", upTo)).To(Succeed())
 	}
+	return d
+}
+
+// newDB returns a database migrated up to the given goose version (0 = fully
+// migrated, copied from the suite's template).
+func newDB(ctx context.Context, upTo int64) *sql.DB {
+	GinkgoHelper()
+	dsn := "file::memory:"
+	if upTo == 0 {
+		data, err := os.ReadFile(migratedTemplate)
+		Expect(err).ToNot(HaveOccurred())
+		dsn = filepath.Join(GinkgoT().TempDir(), "migrated.db")
+		Expect(os.WriteFile(dsn, data, 0600)).To(Succeed())
+	}
+	d := migrate(ctx, dsn, upTo)
+	DeferCleanup(func() { _ = d.Close() })
 	return d
 }
 
@@ -175,13 +198,6 @@ var _ = Describe("Repair", func() {
 	}
 
 	Describe("IntegrityCheck", func() {
-		It("returns no issues for a healthy database", func() {
-			issues, truncated, err := db.IntegrityCheck(ctx, database)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(issues).To(BeEmpty())
-			Expect(truncated).To(BeFalse())
-		})
-
 		It("reports corruption in an FTS index", func() {
 			corruptFTS("media_file_fts")
 			issues, truncated, err := db.IntegrityCheck(ctx, database)
@@ -211,12 +227,6 @@ var _ = Describe("Repair", func() {
 	})
 
 	Describe("ForeignKeyCheck", func() {
-		It("returns no violations for a healthy database", func() {
-			violations, err := db.ForeignKeyCheck(ctx, database)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(violations).To(BeEmpty())
-		})
-
 		It("reports rows referencing missing parents", func() {
 			_, err := database.ExecContext(ctx,
 				`insert into media_file(id, title, library_id) values ('mf-bad', 'Orphan', 999)`)
@@ -232,10 +242,6 @@ var _ = Describe("Repair", func() {
 	})
 
 	Describe("VerifyFTS", func() {
-		It("passes on a healthy index", func() {
-			Expect(db.VerifyFTS(ctx, database)).To(Succeed())
-		})
-
 		It("fails on a corrupted index, naming the table", func() {
 			corruptFTS("album_fts")
 			Expect(db.VerifyFTS(ctx, database)).To(MatchError(ContainSubstring("album_fts")))

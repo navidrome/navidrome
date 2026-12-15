@@ -15,13 +15,11 @@ import (
 
 type playQueueRepository struct {
 	sqlRepository
+	mediaFile model.MediaFileRepository
 }
 
-func NewPlayQueueRepository(db DBTX) model.PlayQueueRepository {
-	r := &playQueueRepository{}
-	r.db = db
-	r.tableName = "playqueue"
-	return r
+func newPlayQueueRepository(db DBTX, mediaFile model.MediaFileRepository) model.PlayQueueRepository {
+	return &playQueueRepository{newRepository[model.PlayQueue](db, "playqueue", tableConfig{}), mediaFile}
 }
 
 type playQueue struct {
@@ -160,7 +158,6 @@ func (r *playQueueRepository) loadTracks(ctx context.Context, tracks model.Media
 		return nil, nil
 	}
 
-	mfRepo := NewMediaFileRepository(r.db)
 	trackMap := map[string]model.MediaFile{}
 	var loadErr error
 
@@ -170,7 +167,7 @@ func (r *playQueueRepository) loadTracks(ctx context.Context, tracks model.Media
 	// Break the list in chunks, up to 500 items, to avoid hitting SQLITE_MAX_VARIABLE_NUMBER limit
 	for chunk := range slice.CollectChunks(ids, 500) {
 		idsFilter := Eq{"media_file.id": chunk}
-		tracks, err := mfRepo.GetAll(ctx, model.QueryOptions{Filters: idsFilter})
+		tracks, err := r.mediaFile.GetAll(ctx, model.QueryOptions{Filters: idsFilter})
 		if err != nil {
 			u := loggedUser(ctx)
 			log.Error(ctx, "Could not load playqueue/bookmark's tracks", "user", u.UserName, err)

@@ -48,8 +48,8 @@ func newAuthLimiter(limit int, window time.Duration) *authLimiter {
 	}
 }
 
-// acquire reserves a credential check for key, waiting while other checks for the same key are in
-// flight. It only fails when the key already reached `limit` failures in the current window.
+// acquire reserves a credential check for key, waiting while `limit` checks for the same key are in flight.
+// It fails when the key has `limit` failures in the current window, or when ctx ends first.
 func (l *authLimiter) acquire(ctx context.Context, key string) (*authSlot, bool) {
 	if l == nil {
 		return nil, true

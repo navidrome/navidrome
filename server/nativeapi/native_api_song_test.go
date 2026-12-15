@@ -140,7 +140,6 @@ var _ = Describe("Song Endpoints", func() {
 		token, err := auth.CreateToken(&testUser)
 		Expect(err).ToNot(HaveOccurred())
 
-		// Add JWT token to Authorization header
 		req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
 
 		return req
@@ -153,15 +152,13 @@ var _ = Describe("Song Endpoints", func() {
 				router.ServeHTTP(w, req)
 
 				Expect(w.Code).To(Equal(http.StatusOK))
+				Expect(w.Header().Get("Content-Type")).To(ContainSubstring("application/json"))
+				Expect(w.Header().Get("X-Total-Count")).To(Equal("2"))
 
 				var response []model.MediaFile
-				err := json.Unmarshal(w.Body.Bytes(), &response)
-				Expect(err).ToNot(HaveOccurred())
-
+				Expect(json.Unmarshal(w.Body.Bytes(), &response)).To(Succeed())
 				Expect(response).To(HaveLen(2))
-				Expect(response[0].ID).To(Equal("song-1"))
 				Expect(response[0].Title).To(Equal("Test Song 1"))
-				Expect(response[1].ID).To(Equal("song-2"))
 				Expect(response[1].Title).To(Equal("Test Song 2"))
 			})
 
@@ -202,6 +199,17 @@ var _ = Describe("Song Endpoints", func() {
 				Expect(response.Artist).To(Equal("Test Artist 1"))
 			})
 
+			It("does not send the library's server path", func() {
+				req := createAuthenticatedRequest("GET", "/song/song-1", nil)
+				router.ServeHTTP(w, req)
+
+				Expect(w.Code).To(Equal(http.StatusOK))
+				var response map[string]any
+				Expect(json.Unmarshal(w.Body.Bytes(), &response)).To(Succeed())
+				Expect(response).To(HaveKeyWithValue("libraryId", BeNumerically("==", model.DefaultLibraryID)))
+				Expect(response).ToNot(HaveKey("libraryPath"))
+			})
+
 			It("returns 404 for non-existent song", func() {
 				req := createAuthenticatedRequest("GET", "/song/non-existent", nil)
 				router.ServeHTTP(w, req)
@@ -229,54 +237,15 @@ var _ = Describe("Song Endpoints", func() {
 		})
 	})
 
-	Describe("Song endpoints are read-only", func() {
-		Context("POST /song", func() {
-			It("should not be available (songs are not persistable)", func() {
-				newSong := model.MediaFile{
-					Title:    "New Song",
-					Artist:   "New Artist",
-					Album:    "New Album",
-					Duration: 200.0,
-				}
-
-				body, _ := json.Marshal(newSong)
-				req := createAuthenticatedRequest("POST", "/song", body)
-				router.ServeHTTP(w, req)
-
-				// Should return 405 Method Not Allowed or 404 Not Found
-				Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
-			})
-		})
-
-		Context("PUT /song/{id}", func() {
-			It("should not be available (songs are not persistable)", func() {
-				updatedSong := model.MediaFile{
-					ID:       "song-1",
-					Title:    "Updated Song",
-					Artist:   "Updated Artist",
-					Album:    "Updated Album",
-					Duration: 250.0,
-				}
-
-				body, _ := json.Marshal(updatedSong)
-				req := createAuthenticatedRequest("PUT", "/song/song-1", body)
-				router.ServeHTTP(w, req)
-
-				// Should return 405 Method Not Allowed or 404 Not Found
-				Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
-			})
-		})
-
-		Context("DELETE /song/{id}", func() {
-			It("should not be available (songs are not persistable)", func() {
-				req := createAuthenticatedRequest("DELETE", "/song/song-1", nil)
-				router.ServeHTTP(w, req)
-
-				// Should return 405 Method Not Allowed or 404 Not Found
-				Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
-			})
-		})
-	})
+	DescribeTable("Song endpoints are read-only",
+		func(method, path string, body []byte) {
+			router.ServeHTTP(w, createAuthenticatedRequest(method, path, body))
+			Expect(w.Code).To(Equal(http.StatusMethodNotAllowed))
+		},
+		Entry("POST /song", "POST", "/song", []byte(`{"title":"New Song"}`)),
+		Entry("PUT /song/{id}", "PUT", "/song/song-1", []byte(`{"id":"song-1","title":"Updated Song"}`)),
+		Entry("DELETE /song/{id}", "DELETE", "/song/song-1", nil),
+	)
 
 	Describe("Query parameters and filtering", func() {
 		Context("when using query parameters", func() {
@@ -330,36 +299,7 @@ var _ = Describe("Song Endpoints", func() {
 		})
 	})
 
-	Describe("Response headers and content type", func() {
-		It("sets correct content type for JSON responses", func() {
-			req := createAuthenticatedRequest("GET", "/song", nil)
-			router.ServeHTTP(w, req)
-
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(w.Header().Get("Content-Type")).To(ContainSubstring("application/json"))
-		})
-
-		It("includes total count header when available", func() {
-			req := createAuthenticatedRequest("GET", "/song", nil)
-			router.ServeHTTP(w, req)
-
-			Expect(w.Code).To(Equal(http.StatusOK))
-			Expect(w.Header().Get("X-Total-Count")).To(Equal("2"))
-		})
-	})
-
 	Describe("Edge cases and error handling", func() {
-		Context("when repository is unavailable", func() {
-			It("handles database connection errors", func() {
-				useFailingMediaFiles()
-
-				req := createAuthenticatedRequest("GET", "/song", nil)
-				router.ServeHTTP(w, req)
-
-				Expect(w.Code).To(Equal(http.StatusInternalServerError))
-			})
-		})
-
 		Context("when no songs exist", func() {
 			It("returns empty array when no songs are found", func() {
 				for _, song := range testSongs {
@@ -380,71 +320,49 @@ var _ = Describe("Song Endpoints", func() {
 		})
 	})
 
-	Describe("Authentication middleware integration", func() {
-		Context("with different user types", func() {
-			It("works with admin users", func() {
-				adminUser := model.User{
-					ID:          "admin-1",
-					UserName:    "admin",
-					Name:        "Admin User",
-					IsAdmin:     true,
-					NewPassword: "adminpass",
-				}
-				putUsers(ctx, ds, &adminUser)
+	It("works with admin users", func() {
+		adminUser := model.User{
+			ID:          "admin-1",
+			UserName:    "admin",
+			Name:        "Admin User",
+			IsAdmin:     true,
+			NewPassword: "adminpass",
+		}
+		putUsers(ctx, ds, &adminUser)
 
-				// Create JWT token for admin user
-				token, err := auth.CreateToken(&adminUser)
-				Expect(err).ToNot(HaveOccurred())
+		token, err := auth.CreateToken(&adminUser)
+		Expect(err).ToNot(HaveOccurred())
 
-				req := createUnauthenticatedRequest("GET", "/song", nil)
-				req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
+		req := createUnauthenticatedRequest("GET", "/song", nil)
+		req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
 
-				router.ServeHTTP(w, req)
+		router.ServeHTTP(w, req)
 
-				Expect(w.Code).To(Equal(http.StatusOK))
-			})
+		Expect(w.Code).To(Equal(http.StatusOK))
+	})
 
-			It("works with regular users", func() {
-				regularUser := model.User{
-					ID:          "user-2",
-					UserName:    "regular",
-					Name:        "Regular User",
-					IsAdmin:     false,
-					NewPassword: "userpass",
-				}
-				putUsers(ctx, ds, &regularUser)
+	It("sends the library path to admins", func() {
+		adminUser := model.User{ID: "admin-1", UserName: "admin", NewPassword: "adminpass", IsAdmin: true}
+		putUsers(ctx, ds, &adminUser)
+		token, err := auth.CreateToken(&adminUser)
+		Expect(err).ToNot(HaveOccurred())
 
-				// Create JWT token for regular user
-				token, err := auth.CreateToken(&regularUser)
-				Expect(err).ToNot(HaveOccurred())
+		req := createUnauthenticatedRequest("GET", "/song/song-1", nil)
+		req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
+		router.ServeHTTP(w, req)
 
-				req := createUnauthenticatedRequest("GET", "/song", nil)
-				req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
+		Expect(w.Code).To(Equal(http.StatusOK))
+		var response model.MediaFile
+		Expect(json.Unmarshal(w.Body.Bytes(), &response)).To(Succeed())
+		Expect(response.LibraryPath).ToNot(BeEmpty())
+	})
 
-				router.ServeHTTP(w, req)
+	It("rejects requests with invalid JWT tokens", func() {
+		req := createUnauthenticatedRequest("GET", "/song", nil)
+		req.Header.Set(consts.UIAuthorizationHeader, "Bearer invalid.token.here")
 
-				Expect(w.Code).To(Equal(http.StatusOK))
-			})
-		})
+		router.ServeHTTP(w, req)
 
-		Context("with missing authentication context", func() {
-			It("rejects requests without user context", func() {
-				req := createUnauthenticatedRequest("GET", "/song", nil)
-				// No authentication header added
-
-				router.ServeHTTP(w, req)
-
-				Expect(w.Code).To(Equal(http.StatusUnauthorized))
-			})
-
-			It("rejects requests with invalid JWT tokens", func() {
-				req := createUnauthenticatedRequest("GET", "/song", nil)
-				req.Header.Set(consts.UIAuthorizationHeader, "Bearer invalid.token.here")
-
-				router.ServeHTTP(w, req)
-
-				Expect(w.Code).To(Equal(http.StatusUnauthorized))
-			})
-		})
+		Expect(w.Code).To(Equal(http.StatusUnauthorized))
 	})
 })

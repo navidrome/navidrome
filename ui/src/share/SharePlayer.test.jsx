@@ -1,5 +1,5 @@
 import { createRef, forwardRef, useImperativeHandle } from 'react'
-import { render, act } from '@testing-library/react'
+import { render, screen, fireEvent, act } from '@testing-library/react'
 import SharePlayer, { DOWNLOAD_FEEDBACK_MS } from './SharePlayer'
 
 let playerProps
@@ -12,7 +12,7 @@ vi.mock('navidrome-music-player', () => ({
     playerProps = props
     renderCount++
     useImperativeHandle(ref, () => ({ setAudioVolume, audio }))
-    return <div data-testid="player" />
+    return <ul data-testid="player">{props.extendsContent}</ul>
   }),
 }))
 
@@ -26,7 +26,7 @@ vi.mock('sortablejs', () => ({
 }))
 
 vi.mock('../config', () => ({
-  default: { enableDownloads: true },
+  default: { enableDownloads: true, defaultUIVolume: 50 },
   shareInfo: {
     id: 'share-1',
     downloadable: true,
@@ -45,6 +45,7 @@ describe('SharePlayer', () => {
 
   beforeEach(() => {
     vi.useFakeTimers()
+    localStorage.clear()
     playerProps = null
     renderCount = 0
     setAudioVolume = vi.fn()
@@ -79,6 +80,50 @@ describe('SharePlayer', () => {
     })
 
     expect(audio.muted).toBe(true)
+  })
+
+  const expectVolume = (volume) => {
+    expect(playerProps.defaultVolume).toBe(volume)
+    expect(screen.getByRole('slider')).toHaveAttribute(
+      'aria-valuenow',
+      String(volume),
+    )
+  }
+
+  it.each([
+    ['the server default on a first visit', null, 0.5],
+    ['the saved volume', '0.3', 0.3],
+    ['the server default when the saved volume is 0', '0', 0.5],
+  ])('starts the player and the slider at %s', (_, saved, expected) => {
+    if (saved) localStorage.setItem('shareVolume', saved)
+
+    render(<SharePlayer />)
+
+    expectVolume(expected)
+  })
+
+  it('restores the volume but not the mute after a reload', () => {
+    const { unmount } = render(<SharePlayer />)
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'PageDown' })
+    fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
+    unmount()
+
+    render(<SharePlayer />)
+
+    expectVolume(0.4)
+    expect(screen.getByRole('button', { name: 'Mute' })).toBeInTheDocument()
+  })
+
+  it('unmutes when the slider moves, even if the volume cannot be saved', () => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    render(<SharePlayer />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mute' }))
+
+    fireEvent.keyDown(screen.getByRole('slider'), { key: 'End' })
+
+    expect(audio.muted).toBe(false)
   })
 
   it('downloads via an anchor so the service worker does not intercept it', () => {

@@ -247,7 +247,6 @@ var _ = Describe("Album List Endpoints", func() {
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.RandomSongs).ToNot(BeNil())
-			Expect(resp.RandomSongs.Songs).ToNot(BeEmpty())
 			Expect(resp.RandomSongs.Songs).To(HaveLen(10))
 		})
 

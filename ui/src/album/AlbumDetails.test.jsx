@@ -1,4 +1,3 @@
-// ui/src/album/__tests__/AlbumDetails.test.jsx
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
 import { render } from '@testing-library/react'
 import { RecordContextProvider } from 'react-admin'
@@ -54,315 +53,55 @@ vi.mock('../utils', async () => {
   }
 })
 
+const dateCases = {
+  'just year range': { year: 2020 },
+  date: { date: '2020-05-01' },
+  originalDate: { originalDate: '2018-03-15' },
+  'date and originalDate': { date: '2020-05-01', originalDate: '2018-03-15' },
+  releaseDate: { releaseDate: '2020-06-15' },
+  'all date fields': {
+    date: '2020-05-01',
+    originalDate: '2018-03-15',
+    releaseDate: '2020-06-15',
+  },
+}
+
+const mobileOnlyCases = {
+  'no date fields': {},
+  'year range (start and end years)': { year: 2018, yearEnd: 2020 },
+  'originalYear range': { originalYear: 2015, originalYearEnd: 2016 },
+}
+
 describe('Details component', () => {
-  describe('Desktop view', () => {
+  describe.each([
+    ['Desktop view', false, dateCases],
+    ['Mobile view', true, { ...dateCases, ...mobileOnlyCases }],
+  ])('%s', (_, isXsmall, cases) => {
     beforeEach(() => {
-      // Set desktop view (isXsmall = false)
-      vi.mocked(useMediaQuery).mockReturnValue(false)
+      vi.mocked(useMediaQuery).mockReturnValue(isXsmall)
     })
 
-    test('renders correctly with just year range', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        year: 2020,
-      }
+    test.each(Object.entries(cases))(
+      'renders correctly with %s',
+      (_, dates) => {
+        const record = {
+          id: '123',
+          name: 'Test Album',
+          songCount: 12,
+          duration: 3600,
+          size: 102400,
+          ...dates,
+        }
 
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
+        const { container } = render(
+          <RecordContextProvider value={record}>
+            <Details />
+          </RecordContextProvider>,
+        )
 
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with date', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        date: '2020-05-01',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with originalDate', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        originalDate: '2018-03-15',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with date and originalDate', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        date: '2020-05-01',
-        originalDate: '2018-03-15',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with releaseDate', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        releaseDate: '2020-06-15',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with all date fields', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        date: '2020-05-01',
-        originalDate: '2018-03-15',
-        releaseDate: '2020-06-15',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-  })
-
-  describe('Mobile view', () => {
-    beforeEach(() => {
-      // Set mobile view (isXsmall = true)
-      vi.mocked(useMediaQuery).mockReturnValue(true)
-    })
-
-    afterEach(() => {
-      vi.clearAllMocks()
-    })
-
-    test('renders correctly with just year range', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        year: 2020,
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with date', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        date: '2020-05-01',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with originalDate', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        originalDate: '2018-03-15',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with date and originalDate', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        date: '2020-05-01',
-        originalDate: '2018-03-15',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with releaseDate', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        releaseDate: '2020-06-15',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with all date fields', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        date: '2020-05-01',
-        originalDate: '2018-03-15',
-        releaseDate: '2020-06-15',
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with no date fields', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with year range (start and end years)', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        year: 2018,
-        yearEnd: 2020,
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
-
-    test('renders correctly with originalYear range', () => {
-      const record = {
-        id: '123',
-        name: 'Test Album',
-        songCount: 12,
-        duration: 3600,
-        size: 102400,
-        originalYear: 2015,
-        originalYearEnd: 2016,
-      }
-
-      const { container } = render(
-        <RecordContextProvider value={record}>
-          <Details />
-        </RecordContextProvider>,
-      )
-
-      expect(container).toMatchSnapshot()
-    })
+        expect(container).toMatchSnapshot()
+      },
+    )
   })
 })
 

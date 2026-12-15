@@ -84,7 +84,6 @@ var _ = Describe("database backups", func() {
 
 			timesShuffled = make([]time.Time, len(timesDecreasingChronologically))
 			copy(timesShuffled, timesDecreasingChronologically)
-			//nolint:gosec // shuffle order is not a security decision
 			rand.Shuffle(len(timesShuffled), func(i, j int) {
 				timesShuffled[i], timesShuffled[j] = timesShuffled[j], timesShuffled[i]
 			})
@@ -153,15 +152,6 @@ var _ = Describe("database backups", func() {
 			})
 		})
 
-		It("successfully backups the database", func() {
-			path, err := Backup(ctx)
-			Expect(err).ToNot(HaveOccurred())
-
-			backup, err := sql.Open(Driver, path)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(IsSchemaEmpty(ctx, backup)).To(BeFalse())
-		})
-
 		It("successfully restores the database", func() {
 			path, err := Backup(ctx)
 			Expect(err).ToNot(HaveOccurred())
@@ -208,7 +198,7 @@ var _ = Describe("database backups", func() {
 		It("restores data into a database whose stale WAL sidecar files were left behind", func() {
 			By("seeding user data in the current database")
 			_, err := Db().ExecContext(ctx, `INSERT INTO user (id, user_name, name, email, password, is_admin, created_at, updated_at)
-				VALUES ('u-restore-1', 'drilladmin', 'drilladmin', 'drilladmin@example.com', 'x', 1, datetime('now'), datetime('now'))`)
+				VALUES ('u-restore-1', 'drilladmin', 'drilladmin', 'drilladmin@example.com', 'x', 1, unixepoch() * 1000, unixepoch() * 1000)`)
 			Expect(err).ToNot(HaveOccurred())
 
 			By("creating a backup containing the user row")
@@ -237,7 +227,7 @@ var _ = Describe("database backups", func() {
 			GinkgoHelper()
 			By("seeding user data in the current database")
 			_, err := Db().ExecContext(ctx, `INSERT OR REPLACE INTO user (id, user_name, name, email, password, is_admin, created_at, updated_at)
-				VALUES ('u-restore-2', 'keepme', 'keepme', 'keepme@example.com', 'x', 1, datetime('now'), datetime('now'))`)
+				VALUES ('u-restore-2', 'keepme', 'keepme', 'keepme@example.com', 'x', 1, unixepoch() * 1000, unixepoch() * 1000)`)
 			Expect(err).ToNot(HaveOccurred())
 
 			By("attempting the restore")

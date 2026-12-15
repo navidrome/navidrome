@@ -88,7 +88,7 @@
 //
 //	Agent returns: {Name: "Bohemian Rhapsody", Artist: "Queen"}
 //	Library has:   {ID: "t1", Title: "Bohemian Rhapsody - Remastered", Artist: "Queen"}
-//	With threshold 85%: match succeeds (similarity ~0.87)
+//	With threshold 85%: match succeeds (similarity ~0.91)
 //	With threshold 100%: no match (not an exact title)
 //
 // Specificity ranking — among candidates that clear the title threshold, a

@@ -51,8 +51,8 @@ func (api *Router) getArtist(r *http.Request, libIds []int, ifModifiedSince time
 			return nil, 0, err
 		}
 		if len(indexes) == 0 {
-			log.Debug(ctx, "No artists found in library", "libId", libIds)
-			return nil, 0, newError(responses.ErrorDataNotFound, "Library not found or empty")
+			// A scan sets its start time before it adds artists, so a client must not cache an empty list.
+			return nil, 0, nil
 		}
 	}
 
@@ -99,7 +99,10 @@ func (api *Router) getArtistIndexID3(r *http.Request, libIds []int, ifModifiedSi
 
 func (api *Router) GetIndexes(r *http.Request) (*responses.Subsonic, error) {
 	p := req.Params(r)
-	musicFolderIds, _ := selectedMusicFolderIds(r, false)
+	musicFolderIds, err := selectedMusicFolderIds(r, false)
+	if err != nil {
+		return nil, err
+	}
 	ifModifiedSince := p.TimeOr("ifModifiedSince", time.Time{})
 
 	res, err := api.getArtistIndex(r, musicFolderIds, ifModifiedSince)
@@ -113,7 +116,10 @@ func (api *Router) GetIndexes(r *http.Request) (*responses.Subsonic, error) {
 }
 
 func (api *Router) GetArtists(r *http.Request) (*responses.Subsonic, error) {
-	musicFolderIds, _ := selectedMusicFolderIds(r, false)
+	musicFolderIds, err := selectedMusicFolderIds(r, false)
+	if err != nil {
+		return nil, err
+	}
 
 	res, err := api.getArtistIndexID3(r, musicFolderIds, time.Time{})
 	if err != nil {
@@ -421,7 +427,7 @@ func (api *Router) buildArtistDirectory(ctx context.Context, artist *model.Artis
 		dir.Starred = artist.StarredAt
 	}
 
-	albums, err := api.ds.Album().GetAll(ctx, filter.AlbumsByArtistID(artist.ID))
+	albums, err := api.ds.Album().GetAll(ctx, filter.AlbumsByArtistIDs(artist.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -435,7 +441,7 @@ func (api *Router) buildArtist(r *http.Request, artist *model.Artist) (*response
 	a := &responses.ArtistWithAlbumsID3{}
 	a.ArtistID3 = toArtistID3(r, *artist)
 
-	albums, err := api.ds.Album().GetAll(ctx, filter.AlbumsByArtistID(artist.ID))
+	albums, err := api.ds.Album().GetAll(ctx, filter.AlbumsByArtistIDs(artist.ID))
 	if err != nil {
 		return nil, err
 	}

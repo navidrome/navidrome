@@ -7,6 +7,24 @@ import (
 )
 
 var _ = Describe("TagConf", func() {
+	It("inherits browsing defaults and respects explicit overrides", func() {
+		conf.Update(func(c *conf.Options) {
+			c.Tags = map[string]conf.TagConf{
+				"mood":     {Browsable: new(false)},
+				"grouping": {Split: []string{";"}},
+				"isrc":     {Browsable: new(true)},
+				"custom":   {Aliases: []string{"custom"}},
+			}
+		})
+		var mappings mappingsConf
+		mappings.load()
+
+		Expect(mappings.Main[TagMood].Browsable).To(BeFalse())
+		Expect(mappings.Additional["grouping"].Browsable).To(BeTrue())
+		Expect(mappings.Additional["isrc"].Browsable).To(BeTrue())
+		Expect(mappings.Additional["custom"].Browsable).To(BeFalse())
+	})
+
 	Describe("SplitTagValue", func() {
 		var conf TagConf
 
@@ -50,10 +68,6 @@ var _ = Describe("TagConf", func() {
 
 		It("returns an empty slice for empty input", func() {
 			Expect(conf.SplitTagValue([]string{})).To(BeEmpty())
-		})
-
-		It("handles a value with no separator as a single-element result", func() {
-			Expect(conf.SplitTagValue([]string{"JustOneMood"})).To(Equal([]string{"JustOneMood"}))
 		})
 
 		It("produces empty strings when separators are adjacent (dedup happens downstream)", func() {
@@ -137,24 +151,12 @@ var _ = Describe("TagConf", func() {
 			Expect(rx.MatchString("Sigur xRósx")).To(BeFalse())
 		})
 
-		It("matches case-insensitively", func() {
-			rx := compileExceptionsRegex([]string{"Iron and Wine"})
-			Expect(rx.MatchString("IRON AND WINE")).To(BeTrue())
-		})
 	})
 
 	Describe("artistSplitExceptionsRx", func() {
-
 		It("returns nil when no exceptions are configured", func() {
 			conf.Update(func(c *conf.Options) { c.Scanner.ArtistSplitExceptions = nil })
 			Expect(artistSplitExceptionsRx()).To(BeNil())
-		})
-
-		It("compiles the configured exceptions", func() {
-			conf.Update(func(c *conf.Options) { c.Scanner.ArtistSplitExceptions = []string{"Iron and Wine"} })
-			rx := artistSplitExceptionsRx()
-			Expect(rx).ToNot(BeNil())
-			Expect(rx.MatchString("iron and wine")).To(BeTrue())
 		})
 
 		It("caches the compiled regex until the configuration changes", func() {

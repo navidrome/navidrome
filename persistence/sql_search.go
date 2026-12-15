@@ -36,7 +36,7 @@ type searchStrategy interface {
 }
 
 // searchFetchFunc runs a search's final query into the caller's results.
-type searchFetchFunc func(sq SelectBuilder, options ...model.QueryOptions) error
+type searchFetchFunc func(sq SelectBuilder) error
 
 // getSearchStrategy returns the appropriate search strategy based on config and query content.
 // Returns nil when the query produces no searchable tokens.
@@ -54,16 +54,19 @@ func getSearchStrategy(tableName SQL, query string) searchStrategy {
 // otherwise delegates to getSearchStrategy. sq must already have LIMIT/OFFSET set
 // via newSelect(options...). options is forwarded so FTS Phase 1 can apply the same
 // filters and pagination independently.
-func (r sqlRepository) doSearch[S ~[]E, E any](ctx context.Context, sq SelectBuilder, q string, cfg searchConfig, options model.QueryOptions) (S, error) {
-	var res S
-	fetch := func(sel SelectBuilder, opts ...model.QueryOptions) (err error) {
-		res, err = r.queryAll[S](ctx, sel, opts...)
+func (r sqlRepository) doSearch[R dbRow[T], T any](ctx context.Context, sq SelectBuilder, q string, cfg searchConfig, options model.QueryOptions) ([]T, error) {
+	models := []T{} // some searches return without a fetch
+	fetch := func(sel SelectBuilder) (err error) {
+		models, err = r.queryModels[R](ctx, sel)
 		return err
 	}
-	err := r.search(ctx, sq, q, fetch, cfg, options)
-	return res, err
+	if err := r.search(ctx, sq, q, fetch, cfg, options); err != nil {
+		return nil, err
+	}
+	return models, nil
 }
 
+// search is doSearch without the row type: it picks how to search, and fetch keeps the results.
 func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
 	q = strings.TrimSpace(q)
 	q = strings.TrimSuffix(q, "*")

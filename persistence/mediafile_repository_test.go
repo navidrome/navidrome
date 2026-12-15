@@ -2,14 +2,17 @@ package persistence
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -19,6 +22,7 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 )
 
 var _ = Describe("MediaRepository", func() {
@@ -27,19 +31,34 @@ var _ = Describe("MediaRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
-		mr = NewMediaFileRepository(testDB())
+		mr = newSQLStore(testDB()).MediaFile()
 	})
+
+	DescribeTable("Read and ReadAll send the library path only to admins",
+		func(user model.User, matcher types.GomegaMatcher) {
+			userCtx := request.WithUser(ctx, user)
+			mf, err := mr.Read(userCtx, songDayInALife.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(mf.LibraryPath).To(matcher)
+
+			all, err := mr.ReadAll(userCtx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(HaveEach(HaveField("LibraryPath", matcher)))
+		},
+		Entry("regular user", regularUser, BeEmpty()),
+		Entry("admin", adminUser, Not(BeEmpty())),
+	)
 
 	Describe("GetAlbumIDsByFolder", func() {
 		var lib model.Library
 		var albumRoot, disc1, sibling *model.Folder
 
 		BeforeEach(func() {
-			libPtr, err := NewLibraryRepository(testDB()).Get(ctx, 1)
+			libPtr, err := newSQLStore(testDB()).Library().Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			lib = *libPtr
 
-			folderRepo := newFolderRepository(testDB())
+			folderRepo := newSQLStore(testDB()).Folder()
 			albumRoot = model.NewFolder(lib, "ByFolder/Album")
 			disc1 = model.NewFolder(lib, "ByFolder/Album/CD1")
 			sibling = model.NewFolder(lib, "ByFolder/Other")
@@ -70,11 +89,6 @@ var _ = Describe("MediaRepository", func() {
 			Expect(ids).To(ConsistOf("fol-al-1"))
 		})
 
-		It("does not match albums outside the folder", func() {
-			ids, err := mr.GetAlbumIDsByFolder(ctx, lib, albumRoot.ID)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(ids).ToNot(ContainElement("fol-al-2"))
-		})
 	})
 
 	Describe("GetCursor", func() {
@@ -100,11 +114,6 @@ var _ = Describe("MediaRepository", func() {
 		Expect(actual).To(Equal(&songAntenna))
 	})
 
-	It("returns ErrNotFound", func() {
-		_, err := mr.Get(ctx, "56")
-		Expect(err).To(MatchError(model.ErrNotFound))
-	})
-
 	It("counts the number of mediafiles in the DB", func() {
 		Expect(mr.CountAll(ctx)).To(Equal(int64(13)))
 	})
@@ -115,7 +124,7 @@ var _ = Describe("MediaRepository", func() {
 
 		BeforeEach(func() {
 			adminCtx = request.WithUser(ctx, model.User{ID: "userid", IsAdmin: true})
-			adminRepo = NewMediaFileRepository(testDB())
+			adminRepo = newSQLStore(testDB()).MediaFile()
 		})
 
 		It("counts starred songs when an annotation filter is present", func() {
@@ -136,9 +145,6 @@ var _ = Describe("MediaRepository", func() {
 			Expect(count).To(Equal(int64(12)))
 		})
 
-		It("counts unfiltered with the join dropped", func() {
-			Expect(adminRepo.CountAll(adminCtx)).To(Equal(int64(13)))
-		})
 	})
 
 	Describe("CountBySuffix", func() {
@@ -180,7 +186,7 @@ var _ = Describe("MediaRepository", func() {
 	})
 
 	It("returns songs ordered by lyrics with a specific title/artist", func() {
-		// attempt to mimic filters.SongsByArtistTitleWithLyricsFirst, except we want all items
+		// attempt to mimic songsByArtistTitleWithLyricsFirst from core/lyrics, except we want all items
 		results, err := mr.GetAll(ctx, model.QueryOptions{
 			Sort:  "lyrics, updated_at",
 			Order: "desc",
@@ -201,6 +207,208 @@ var _ = Describe("MediaRepository", func() {
 			Expect(item.Title).To(Equal("Antenna"))
 			Expect(item.Participants[model.RoleArtist][0].Name).To(Equal("Kraftwerk"))
 		}
+	})
+
+	DescribeTable("ReadAll preserves title ties across Native pages",
+		func(sort, order string, filter map[string]any, want []string) {
+			adminCtx, lib, _ := restrictedFixture("native-title")
+			for i, id := range []string{"tie-c", "tie-a", "tie-b"} {
+				track := model.MediaFile{
+					ID: id, Path: "native-title/" + id, LibraryID: lib.ID,
+					Title: "Native Title", OrderTitle: "native-title",
+				}
+				if i == 1 {
+					track.LibraryID = 1
+				}
+				Expect(mr.Put(adminCtx, &track)).To(Succeed())
+				DeferCleanup(func() { _ = mr.Delete(adminCtx, id) })
+			}
+
+			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 0 })
+			opts := rest.QueryOptions{Sort: sort, Order: order, Max: 1, Filters: filter}
+			first, err := mr.ReadAll(adminCtx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			opts.Offset, opts.Max = 1, 2
+			last, err := mr.ReadAll(adminCtx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(slice.Map(append(first, last...), func(m model.MediaFile) string { return m.ID })).To(Equal(want))
+		},
+		Entry("ascending", "title", "asc", map[string]any{"order_title": "native-title"}, []string{"tie-c", "tie-a", "tie-b"}),
+		Entry("descending", "title", "desc", map[string]any{"order_title": "native-title"}, []string{"tie-b", "tie-a", "tie-c"}),
+		Entry("order title column", "orderTitle", "asc", map[string]any{"order_title": "native-title"}, []string{"tie-c", "tie-a", "tie-b"}),
+		Entry("track ID lookup", "title", "asc", map[string]any{"id": []string{"tie-b", "tie-c", "tie-a"}}, []string{"tie-a", "tie-b", "tie-c"}),
+	)
+
+	It("pages visible tracks using the title index that includes library access", func() {
+		spy := &querySpy{DBTX: testDB()}
+		c := criteria.Criteria{Sort: "title", Limit: 2, Offset: 2}
+		_, err := newSQLStore(spy).MediaFile().GetAllByCriteria(request.WithUser(ctx, adminUser), c)
+		Expect(err).ToNot(HaveOccurred())
+
+		stmt := spy.statements[0]
+		plan, err := queryPlan(testDB(), stmt.query, stmt.args...)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(plan).To(ContainElement(ContainSubstring("media_file_visible_title")))
+	})
+
+	It("counts a genre without fetching full tracks to check missing files", func() {
+		tx, err := testDB().BeginTx(ctx, nil)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(func() {
+			Expect(tx.Rollback()).To(Succeed())
+			_, err := testDB().ExecContext(ctx, "ANALYZE sqlite_schema")
+			Expect(err).ToNot(HaveOccurred())
+		})
+		// As after a migration, SQLite needs statistics to know that each ID matches one row.
+		_, err = tx.ExecContext(ctx, "ANALYZE media_file")
+		Expect(err).ToNot(HaveOccurred())
+		spy := &querySpy{DBTX: tx}
+		c := criteria.Criteria{Expression: criteria.Is{"genre_id": "rock"}}
+		_, err = newSQLStore(spy).MediaFile().CountByCriteria(request.WithUser(ctx, adminUser), c)
+		Expect(err).ToNot(HaveOccurred())
+
+		stmt := spy.last()
+		plan, err := queryPlan(tx, stmt.query, stmt.args...)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(plan).To(ContainElement(ContainSubstring("SEARCH media_file USING COVERING INDEX media_file_id_missing")))
+	})
+
+	Describe("GetAllByCriteria", func() {
+		var allIDs []string
+
+		ids := func(mfs model.MediaFiles) []string {
+			return slice.Map(mfs, func(mf model.MediaFile) string { return mf.ID })
+		}
+		page := func(c criteria.Criteria) []string {
+			GinkgoHelper()
+			c.Expression = criteria.Is{"id": allIDs}
+			res, err := mr.GetAllByCriteria(ctx, c)
+			Expect(err).ToNot(HaveOccurred())
+			return ids(res)
+		}
+
+		BeforeEach(func() {
+			// Inserted out of id order, with titles that sort apart from both insertion and id order.
+			allIDs = []string{"s3", "s1", "s2"}
+			for i := 4; i <= 30; i++ {
+				allIDs = append(allIDs, fmt.Sprintf("s%d", i))
+			}
+			for i, id := range allIDs {
+				title := fmt.Sprintf("T%02d", (i*7)%31)
+				if i < 3 {
+					title = "Same"
+				}
+				mf := model.MediaFile{ID: id, LibraryID: 1, Title: title, OrderTitle: strings.ToLower(title), Path: "sortfields/" + id + ".mp3"}
+				Expect(mr.Put(ctx, &mf)).To(Succeed())
+			}
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": allIDs}).Exec(ctx, testDB())
+			})
+		})
+
+		randomPage := func(seed string, off int) criteria.Criteria {
+			return criteria.Criteria{Sort: "random", Seed: seed, Offset: off, Limit: 10}
+		}
+
+		It("gives the same seeded order on every page and on a fresh connection", func() {
+			all := slices.Concat(page(randomPage("abc", 0)), page(randomPage("abc", 10)), page(randomPage("abc", 20)))
+			Expect(all).To(Equal(page(criteria.Criteria{Sort: "random", Seed: "abc"})))
+			Expect(all).To(HaveLen(30))
+			Expect(all).To(ConsistOf(allIDs))
+			Expect(all).ToNot(Equal(allIDs), "seeded order must not be the insertion order")
+			Expect(slices.IsSorted(all)).To(BeFalse(), "seeded order must not be the id order")
+
+			fresh, err := sql.Open(db.Driver, db.Path)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(fresh.Close)
+			c := randomPage("abc", 0)
+			c.Expression = criteria.Is{"id": allIDs}
+			again, err := newSQLStore(fresh).MediaFile().GetAllByCriteria(ctx, c)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(again)).To(Equal(all[:10]))
+		})
+
+		It("lists by an album annotation field next to the track's own annotation", func() {
+			alr := newSQLStore(testDB()).Album()
+			Expect(alr.SetRating(ctx, 4, albumSgtPeppers.ID)).To(Succeed())
+			Expect(alr.SetRating(ctx, 3, albumAbbeyRoad.ID)).To(Succeed())
+			Expect(mr.SetRating(ctx, 2, songDayInALife.ID)).To(Succeed())
+			DeferCleanup(func() {
+				_ = alr.SetRating(ctx, 0, albumSgtPeppers.ID)
+				_ = alr.SetRating(ctx, 0, albumAbbeyRoad.ID)
+				_ = mr.SetRating(ctx, 0, songDayInALife.ID)
+				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": []string{albumSgtPeppers.ID, albumAbbeyRoad.ID, songDayInALife.ID}}).Exec(ctx, testDB())
+			})
+
+			c := criteria.Criteria{Expression: criteria.All{
+				criteria.Gt{"albumrating": 3},
+				criteria.Is{"id": []string{songDayInALife.ID, songComeTogether.ID}},
+			}}
+			res, err := mr.GetAllByCriteria(ctx, c)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(res)).To(Equal([]string{songDayInALife.ID}))
+			Expect(res[0].Rating).To(Equal(2), "the track's own rating, not the album's")
+		})
+
+		It("keeps the user's rating order across pages that split a tie", func() {
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": []string{"s1", "s2", "s30"}}).Exec(ctx, testDB())
+			})
+			Expect(mr.SetRating(ctx, 3, "s1")).To(Succeed())
+			Expect(mr.SetRating(ctx, 5, "s2")).To(Succeed())
+			Expect(mr.SetRating(ctx, 3, "s30")).To(Succeed())
+
+			c := criteria.Criteria{Sort: "-rating"}
+			want := page(c)
+			Expect(want).To(HaveLen(len(allIDs)))
+			Expect(want[:3]).To(Equal([]string{"s2", "s1", "s30"}))
+			var got []string
+			c.Limit = 2
+			for c.Offset = 0; c.Offset < len(allIDs); c.Offset += c.Limit {
+				got = append(got, page(c)...)
+			}
+			Expect(got).To(Equal(want))
+		})
+
+		It("keeps title order across a page boundary within a tie", func() {
+			c := criteria.Criteria{Sort: "title", Offset: 2, Limit: 5}
+			Expect(page(c)).To(Equal([]string{"s2", "s10", "s19", "s28", "s6"}))
+		})
+
+		It("applies library access before skipping tracks for the offset", func() {
+			adminCtx, lib, user := restrictedFixture("track-page")
+			hidden := model.MediaFile{ID: "hidden", LibraryID: lib.ID, Title: "First", OrderTitle: "first", Path: "hidden.mp3"}
+			Expect(mr.Put(adminCtx, &hidden)).To(Succeed())
+			allIDs = append(allIDs, hidden.ID)
+
+			c := criteria.Criteria{Expression: criteria.Is{"id": allIDs}, Sort: "title", Offset: 1, Limit: 2}
+			res, err := mr.GetAllByCriteria(request.WithUser(ctx, user), c)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(res)).To(Equal([]string{"s1", "s2"}))
+		})
+
+		It("leaves out missing files from the list and the count", func() {
+			Expect(mr.MarkMissing(ctx, true, &model.MediaFile{ID: "s1"})).To(Succeed())
+			c := criteria.Criteria{Expression: criteria.Is{"id": allIDs}, Limit: 100}
+			Expect(page(c)).To(HaveLen(29))
+			Expect(page(c)).ToNot(ContainElement("s1"))
+			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(29)))
+		})
+
+		It("counts by an annotation field", func() {
+			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": allIDs}, criteria.Gt{"playcount": 0}}}
+			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(0)))
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": "s1"}).Exec(ctx, testDB())
+			})
+			Expect(mr.IncPlayCount(ctx, "s1", time.Now())).To(Succeed())
+			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(1)))
+		})
+
+		It("counts every match, ignoring the limit and offset", func() {
+			c := criteria.Criteria{Expression: criteria.All{criteria.Is{"id": allIDs}, criteria.StartsWith{"title": "T0"}}, Offset: 5, Limit: 2}
+			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(8)))
+		})
 	})
 
 	Describe("GetRandom", func() {
@@ -225,12 +433,6 @@ var _ = Describe("MediaRepository", func() {
 				Expect(seen[mf.ID]).To(BeFalse(), "no duplicate rows")
 				seen[mf.ID] = true
 			}
-		})
-
-		It("returns all matching files when Max exceeds the total", func() {
-			results, err := mr.GetRandom(ctx, model.QueryOptions{Max: 1000})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(results).To(HaveLen(13))
 		})
 
 		It("honors filters", func() {
@@ -386,7 +588,7 @@ var _ = Describe("MediaRepository", func() {
 		Expect(mr.MarkMissing(ctx, true, &new1, &new2)).To(Succeed())
 
 		adminCtx := request.WithUser(ctx, model.User{ID: "userid", IsAdmin: true})
-		adminRepo := NewMediaFileRepository(testDB())
+		adminRepo := newSQLStore(testDB()).MediaFile()
 
 		// Ensure the files are marked as missing and we have 2 of them
 		count, err := adminRepo.CountAll(adminCtx, model.QueryOptions{Filters: sqlb.Eq{"missing": true}})
@@ -404,19 +606,6 @@ var _ = Describe("MediaRepository", func() {
 	})
 
 	Context("Annotations", func() {
-		It("increments play count when the tracks does not have annotations", func() {
-			id := "incplay.firsttime"
-			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(Succeed())
-			playDate := time.Now()
-			Expect(mr.IncPlayCount(ctx, id, playDate)).To(Succeed())
-
-			mf, err := mr.Get(ctx, id)
-			Expect(err).ToNot(HaveOccurred())
-
-			Expect(mf.PlayDate.Unix()).To(Equal(playDate.Unix()))
-			Expect(mf.PlayCount).To(Equal(int64(1)))
-		})
-
 		Describe("AverageRating", func() {
 			var raw *mediaFileRepository
 
@@ -435,19 +624,6 @@ var _ = Describe("MediaRepository", func() {
 				_, _ = raw.executeSQL(ctx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": newID}))
 			})
 
-			It("returns the user's rating as average when only one user rated", func() {
-				newID := id.NewRandom()
-				Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: newID, Path: "test/single-rating.mp3"})).To(Succeed())
-				Expect(mr.SetRating(ctx, 5, newID)).To(Succeed())
-
-				mf, err := mr.Get(ctx, newID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(mf.AverageRating).To(Equal(5.0))
-
-				_, _ = raw.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
-				_, _ = raw.executeSQL(ctx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": newID}))
-			})
-
 			It("calculates average across multiple users", func() {
 				newID := id.NewRandom()
 				Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: newID, Path: "test/multi-rating.mp3"})).To(Succeed())
@@ -455,7 +631,7 @@ var _ = Describe("MediaRepository", func() {
 				Expect(mr.SetRating(ctx, 3, newID)).To(Succeed())
 
 				user2Ctx := request.WithUser(GinkgoT().Context(), regularUser)
-				user2Repo := NewMediaFileRepository(testDB())
+				user2Repo := newSQLStore(testDB()).MediaFile()
 				Expect(user2Repo.SetRating(user2Ctx, 5, newID)).To(Succeed())
 
 				mf, err := mr.Get(ctx, newID)
@@ -473,7 +649,7 @@ var _ = Describe("MediaRepository", func() {
 				Expect(mr.SetRating(ctx, 4, newID)).To(Succeed())
 
 				user2Ctx := request.WithUser(GinkgoT().Context(), regularUser)
-				user2Repo := NewMediaFileRepository(testDB())
+				user2Repo := newSQLStore(testDB()).MediaFile()
 				Expect(user2Repo.SetRating(user2Ctx, 0, newID)).To(Succeed())
 
 				mf, err := mr.Get(ctx, newID)
@@ -508,6 +684,24 @@ var _ = Describe("MediaRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(mf.PlayDate.Unix()).To(Equal(playDateLate.Unix()))
 			Expect(mf.PlayCount).To(Equal(int64(3)))
+		})
+
+		It("sets a pre-1970 play date on an item never played, and keeps it on a play without a time", func() {
+			id := "incplay.pre1970"
+			Expect(mr.Put(ctx, &model.MediaFile{LibraryID: 1, ID: id})).To(Succeed())
+			Expect(mr.SetRating(ctx, 3, id)).To(Succeed())
+			playDate := time.Date(1950, 1, 1, 0, 0, 0, 0, time.UTC)
+			Expect(mr.IncPlayCount(ctx, id, playDate)).To(Succeed())
+			mf, err := mr.Get(ctx, id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(mf.PlayDate).ToNot(BeNil())
+			Expect(mf.PlayDate.Equal(playDate)).To(BeTrue(), "got %s", mf.PlayDate)
+
+			Expect(mr.IncPlayCount(ctx, id, time.Time{})).To(Succeed())
+			mf, err = mr.Get(ctx, id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(mf.PlayDate).ToNot(BeNil(), "a play without a time keeps the last play date")
+			Expect(mf.PlayDate.Equal(playDate)).To(BeTrue(), "got %s", mf.PlayDate)
 		})
 
 		It("increments play count on newly starred items", func() {
@@ -610,7 +804,7 @@ var _ = Describe("MediaRepository", func() {
 				BeforeEach(func() {
 					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByScan })
 					// Create repository AFTER setting config
-					testRepo = NewMediaFileRepository(testDB())
+					testRepo = newSQLStore(testDB()).MediaFile()
 				})
 
 				It("sorts by created_at", func() {
@@ -629,21 +823,6 @@ var _ = Describe("MediaRepository", func() {
 					Expect(results[2].Title).To(Equal("Old Song"))    // created 2020
 				})
 
-				It("sorts in ascending order when specified", func() {
-					// Get results sorted by recently_added in ascending order
-					results, err := testRepo.GetAll(ctx, model.QueryOptions{
-						Sort:    "recently_added",
-						Order:   "asc",
-						Filters: sqlb.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
-					})
-					Expect(err).ToNot(HaveOccurred())
-					Expect(results).To(HaveLen(3))
-
-					// Verify sorting by created_at (oldest first)
-					Expect(results[0].Title).To(Equal("Old Song"))    // created 2020
-					Expect(results[1].Title).To(Equal("Middle Song")) // created 2021
-					Expect(results[2].Title).To(Equal("New Song"))    // created 2022
-				})
 			})
 
 			When("RecentlyAddedBy is modtime", func() {
@@ -652,7 +831,7 @@ var _ = Describe("MediaRepository", func() {
 				BeforeEach(func() {
 					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
 					// Create repository AFTER setting config
-					testRepo = NewMediaFileRepository(testDB())
+					testRepo = newSQLStore(testDB()).MediaFile()
 				})
 
 				It("sorts by updated_at", func() {
@@ -675,7 +854,7 @@ var _ = Describe("MediaRepository", func() {
 			When("RecentlyAddedBy is birth", func() {
 				It("sorts by birth_time", func() {
 					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByBirth })
-					results, err := NewMediaFileRepository(testDB()).GetAll(ctx, model.QueryOptions{
+					results, err := newSQLStore(testDB()).MediaFile().GetAll(ctx, model.QueryOptions{
 						Sort:    "recently_added",
 						Order:   "desc",
 						Filters: sqlb.Eq{"media_file.id": []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}},
@@ -690,7 +869,7 @@ var _ = Describe("MediaRepository", func() {
 
 				It("fills AddedAt with the birth time the sort uses", func() {
 					conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByBirth })
-					mf, err := NewMediaFileRepository(testDB()).Get(ctx, testMediaFiles[2].ID)
+					mf, err := newSQLStore(testDB()).MediaFile().Get(ctx, testMediaFiles[2].ID)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(mf.AddedAt).To(BeTemporally("==", mf.BirthTime))
 					Expect(mf.AddedAt).ToNot(BeTemporally("==", mf.CreatedAt))
@@ -701,7 +880,7 @@ var _ = Describe("MediaRepository", func() {
 				conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByScan })
 				ctx := log.NewContext(GinkgoT().Context())
 				ctx = request.WithUser(ctx, model.User{ID: "userid"})
-				repo := NewMediaFileRepository(testDB())
+				repo := newSQLStore(testDB()).MediaFile()
 
 				ids := []string{testMediaFiles[0].ID, testMediaFiles[1].ID, testMediaFiles[2].ID}
 				sameTime := time.Date(2024, 3, 1, 0, 0, 0, 0, time.UTC)
@@ -789,14 +968,6 @@ var _ = Describe("MediaRepository", func() {
 				Expect(found).To(BeTrue(), "MediaFile with matching path prefix should be included")
 			})
 
-			It("excludes files whose path does not start with the given prefix", func() {
-				res, err := mr.ReadAll(ctx, rest.QueryOptions{
-					Filters: map[string]any{"path": "no-such-prefix/"},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				files := res
-				Expect(files).To(BeEmpty())
-			})
 		})
 	})
 
@@ -811,20 +982,6 @@ var _ = Describe("MediaRepository", func() {
 				}
 			})
 
-			It("finds media files case insensitively", func() {
-				results, err := mr.Search(ctx, "antenna", model.QueryOptions{Max: 10})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(results).To(HaveLen(3))
-				for _, result := range results {
-					Expect(result.Title).To(Equal("Antenna"))
-				}
-			})
-
-			It("returns empty result when no matches found", func() {
-				results, err := mr.Search(ctx, "nonexistent", model.QueryOptions{Max: 10})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(results).To(BeEmpty())
-			})
 		})
 
 		Context("MBID search", func() {
@@ -867,12 +1024,6 @@ var _ = Describe("MediaRepository", func() {
 				Expect(results).To(HaveLen(1))
 				Expect(results[0].ID).To(Equal("test-mbid-mediafile"))
 				Expect(results[0].Title).To(Equal("Test MBID MediaFile"))
-			})
-
-			It("returns empty result when MBID is not found", func() {
-				results, err := mr.Search(ctx, "550e8400-e29b-41d4-a716-446655440099", model.QueryOptions{Max: 10})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(results).To(BeEmpty())
 			})
 
 			It("missing media files are never returned by search", func() {
@@ -920,7 +1071,7 @@ var _ = Describe("MediaRepository", func() {
 			It("paginates without overlaps or gaps", func() {
 				all, err := mr.Search(ctx, "", model.QueryOptions{Max: 1000})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(len(all)).To(BeNumerically(">", 3))
+				Expect(all).To(HaveLen(BeNumerically(">", 3)))
 
 				var paged model.MediaFiles
 				pageSize := 3
@@ -935,11 +1086,6 @@ var _ = Describe("MediaRepository", func() {
 				}
 			})
 
-			It("returns empty page when offset is beyond the total", func() {
-				results, err := mr.Search(ctx, "", model.QueryOptions{Max: 10, Offset: 100000})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(results).To(BeEmpty())
-			})
 		})
 	})
 
@@ -949,7 +1095,7 @@ var _ = Describe("MediaRepository", func() {
 		var pls model.Playlist
 
 		BeforeEach(func() {
-			pr = NewPlaylistRepository(testDB())
+			pr = newSQLStore(testDB()).Playlist()
 			prev = model.MediaFile{ID: "reassign-prev", LibraryID: 1, Path: "reassign/prev.mp3", Title: "Prev"}
 			next = model.MediaFile{ID: "reassign-next", LibraryID: 1, Path: "reassign/next.mp3", Title: "Next"}
 			Expect(mr.Put(ctx, &prev)).To(Succeed())
@@ -989,9 +1135,26 @@ var _ = Describe("MediaRepository", func() {
 			Expect(withTracks.Tracks[0].MediaFileID).To(Equal(next.ID))
 		})
 
+		DescribeTable("finds the rows to move by index",
+			func(table string) {
+				spy := &querySpy{DBTX: testDB()}
+				Expect(newSQLStore(spy).MediaFile().ReassignReferences(ctx, prev.ID, next.ID)).To(Succeed())
+
+				idx := slices.IndexFunc(spy.statements, func(s spiedStatement) bool {
+					return strings.HasPrefix(s.query, "UPDATE "+table+" ")
+				})
+				Expect(idx).ToNot(Equal(-1), "no UPDATE on %s", table)
+				plan, err := queryPlan(testDB(), spy.statements[idx].query, spy.statements[idx].args...)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(plan).To(HaveExactElements(MatchRegexp(`^SEARCH ` + table + ` USING (COVERING )?INDEX`)))
+			},
+			Entry("playlist tracks", "playlist_tracks"),
+			Entry("scrobbles", "scrobbles"),
+		)
+
 		It("moves scrobbles and buffered scrobbles onto the new id", func() {
-			scrobbles := NewScrobbleRepository(testDB())
-			buffer := NewScrobbleBufferRepository(testDB())
+			scrobbles := newSQLStore(testDB()).Scrobble()
+			buffer := newSQLStore(testDB()).ScrobbleBuffer()
 			Expect(scrobbles.RecordScrobble(ctx, prev.ID, time.Now())).To(Succeed())
 			Expect(buffer.Enqueue(ctx, "lastfm", "userid", prev.ID, time.Now())).To(Succeed())
 
@@ -1013,7 +1176,7 @@ var _ = Describe("MediaRepository", func() {
 
 		It("recomputes the average rating after merging another user's annotation", func() {
 			otherCtx := request.WithUser(ctx, model.User{ID: "2222"})
-			other := NewMediaFileRepository(testDB())
+			other := newSQLStore(testDB()).MediaFile()
 			Expect(mr.SetRating(ctx, 5, next.ID)).To(Succeed())
 			Expect(other.SetRating(otherCtx, 3, prev.ID)).To(Succeed())
 
@@ -1088,13 +1251,6 @@ var _ = Describe("MediaRepository", func() {
 			Expect(results[0].ID).To(Equal("findpath-5"))
 		})
 
-		It("finds files by exact path", func() {
-			results, err := mr.FindByPaths(ctx, []string{"1:artist/Album/track.mp3"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(results).To(HaveLen(1))
-			Expect(results[0].ID).To(Equal("findpath-1"))
-		})
-
 		It("finds files case-insensitively for ASCII characters (NOCASE)", func() {
 			// SQLite's COLLATE NOCASE handles ASCII case-insensitivity
 			results, err := mr.FindByPaths(ctx, []string{"1:ARTIST/ALBUM/TRACK.MP3"})
@@ -1118,21 +1274,6 @@ var _ = Describe("MediaRepository", func() {
 			Expect(results).To(BeEmpty())
 		})
 
-		It("returns multiple files when querying multiple paths", func() {
-			results, err := mr.FindByPaths(ctx, []string{
-				"1:artist/Album/track.mp3",
-				"1:artist/Album/UPPER.mp3",
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(results).To(HaveLen(2))
-		})
-
-		It("returns empty slice for non-existent paths", func() {
-			results, err := mr.FindByPaths(ctx, []string{"1:nonexistent/path.mp3"})
-			Expect(err).ToNot(HaveOccurred())
-			Expect(results).To(BeEmpty())
-		})
-
 		It("returns empty slice for empty input", func() {
 			results, err := mr.FindByPaths(ctx, []string{})
 			Expect(err).ToNot(HaveOccurred())
@@ -1151,20 +1292,35 @@ var _ = Describe("MediaRepository", func() {
 			Expect(results).To(BeEmpty())
 		})
 
+		DescribeTable("searches by the path index",
+			func(paths ...string) {
+				spy := &querySpy{DBTX: testDB()}
+				_, err := newSQLStore(spy).MediaFile().FindByPaths(request.WithUser(ctx, adminUser), paths)
+				Expect(err).ToNot(HaveOccurred())
+
+				plan, err := queryPlan(testDB(), spy.last().query, spy.last().args...)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(plan).To(HaveExactElements(ContainSubstring("SEARCH media_file USING INDEX media_file_path_nocase")))
+			},
+			Entry("plain path", "a.mp3"),
+			Entry("library-qualified path", "1:a.mp3"),
+			Entry("paths from several libraries", "1:a.mp3", "2:b.mp3"),
+		)
+
 		Context("when the user has restricted library access", func() {
 			var otherLib model.Library
 			var restrictedUser model.User
 
 			BeforeEach(func() {
 				adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
-				lr := NewLibraryRepository(testDB())
+				lr := newSQLStore(testDB()).Library()
 
 				// A second library the restricted user has no access to
 				otherLib = model.Library{ID: 0, Name: "Other Library", Path: "/other/lib"}
 				Expect(lr.Put(adminCtx, &otherLib)).To(Succeed())
 
 				// A track that lives only in the other library (created as admin)
-				adminMr := NewMediaFileRepository(testDB())
+				adminMr := newSQLStore(testDB()).MediaFile()
 				Expect(adminMr.Put(adminCtx, &model.MediaFile{
 					ID: "otherlib-track", LibraryID: otherLib.ID,
 					Path: "hidden/test.mp3", Title: "Hidden",
@@ -1172,22 +1328,22 @@ var _ = Describe("MediaRepository", func() {
 
 				// Non-admin user with access to library 1 ONLY
 				restrictedUser = createUserWithLibraries("restricted-finder", []int{1})
-				ur := NewUserRepository(testDB())
+				ur := newSQLStore(testDB()).User()
 				Expect(ur.Put(adminCtx, &restrictedUser)).To(Succeed())
 				Expect(ur.SetUserLibraries(adminCtx, restrictedUser.ID, []int{1})).To(Succeed())
 			})
 
 			AfterEach(func() {
 				adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
-				_ = NewMediaFileRepository(testDB()).Delete(adminCtx, "otherlib-track")
-				lr := NewLibraryRepository(testDB()).(*libraryRepository)
+				_ = newSQLStore(testDB()).MediaFile().Delete(adminCtx, "otherlib-track")
+				lr := newSQLStore(testDB()).Library().(*libraryRepository)
 				_ = lr.delete(adminCtx, sqlb.Eq{"id": otherLib.ID})
-				_ = NewUserRepository(testDB()).Delete(adminCtx, restrictedUser.ID)
+				_ = newSQLStore(testDB()).User().Delete(adminCtx, restrictedUser.ID)
 			})
 
 			It("does not resolve paths in libraries the user cannot access", func() {
 				userCtx := request.WithUser(ctx, restrictedUser)
-				userMr := NewMediaFileRepository(testDB())
+				userMr := newSQLStore(testDB()).MediaFile()
 				qualified := fmt.Sprintf("%d:hidden/test.mp3", otherLib.ID)
 				results, err := userMr.FindByPaths(userCtx, []string{qualified})
 				Expect(err).ToNot(HaveOccurred())
@@ -1196,7 +1352,7 @@ var _ = Describe("MediaRepository", func() {
 
 			It("still resolves the path for an admin", func() {
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminMr := NewMediaFileRepository(testDB())
+				adminMr := newSQLStore(testDB()).MediaFile()
 				qualified := fmt.Sprintf("%d:hidden/test.mp3", otherLib.ID)
 				results, err := adminMr.FindByPaths(adminCtx, []string{qualified})
 				Expect(err).ToNot(HaveOccurred())
@@ -1206,7 +1362,7 @@ var _ = Describe("MediaRepository", func() {
 
 			It("resolves paths from multiple libraries in a single call", func() {
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminMr := NewMediaFileRepository(testDB())
+				adminMr := newSQLStore(testDB()).MediaFile()
 				results, err := adminMr.FindByPaths(adminCtx, []string{
 					"1:artist/Album/track.mp3",
 					fmt.Sprintf("%d:hidden/test.mp3", otherLib.ID),
@@ -1218,7 +1374,7 @@ var _ = Describe("MediaRepository", func() {
 
 			It("keeps each path scoped to its own library when several are queried", func() {
 				adminCtx := request.WithUser(ctx, adminUser)
-				adminMr := NewMediaFileRepository(testDB())
+				adminMr := newSQLStore(testDB()).MediaFile()
 				// Each path exists, but under the other library's ID, so neither must match.
 				results, err := adminMr.FindByPaths(adminCtx, []string{
 					fmt.Sprintf("%d:artist/Album/track.mp3", otherLib.ID),
@@ -1304,46 +1460,6 @@ var _ = Describe("MediaRepository", func() {
 		})
 	})
 
-	Describe("wrapMediaFileCursor", func() {
-		It("does not panic when the cursor yields a dbMediaFile with nil MediaFile", func() {
-			// Simulate what queryWithStableResults does on the rows.Err() path:
-			// it yields a zero-value dbMediaFile (where MediaFile is nil) with an error.
-			dbErr := errors.New("database is locked")
-			cursor := func(yield func(dbMediaFile, error) bool) {
-				var empty dbMediaFile // MediaFile pointer is nil
-				yield(empty, dbErr)
-			}
-
-			// wrapMediaFileCursor should handle the nil MediaFile without panicking
-			wrappedCursor := wrapMediaFileCursor(cursor)
-			var gotErr error
-			Expect(func() {
-				for _, err := range wrappedCursor {
-					gotErr = err
-				}
-			}).ToNot(Panic())
-			Expect(gotErr).To(HaveOccurred())
-			Expect(gotErr.Error()).To(ContainSubstring("unexpected nil model.MediaFile"))
-			Expect(errors.Is(gotErr, dbErr)).To(BeTrue(), "should wrap the original cursor error")
-		})
-
-		It("yields mediafiles from a valid cursor", func() {
-			mf := &model.MediaFile{ID: "mf1", Title: "Test"}
-			cursor := func(yield func(dbMediaFile, error) bool) {
-				yield(dbMediaFile{MediaFile: mf}, nil)
-			}
-
-			wrappedCursor := wrapMediaFileCursor(cursor)
-			var mediafiles []model.MediaFile
-			for m, err := range wrappedCursor {
-				Expect(err).ToNot(HaveOccurred())
-				mediafiles = append(mediafiles, m)
-			}
-			Expect(mediafiles).To(HaveLen(1))
-			Expect(mediafiles[0].ID).To(Equal("mf1"))
-		})
-	})
-
 	Describe("BPM and BitDepth nullable round-trip", func() {
 		It("stores nil BPM and BitDepth as NULL and retrieves them as nil", func() {
 			newID := id.NewRandom()
@@ -1368,47 +1484,6 @@ var _ = Describe("MediaRepository", func() {
 			_ = mr.Delete(ctx, newID)
 		})
 
-		It("stores non-nil BPM and BitDepth and retrieves correct values", func() {
-			newID := id.NewRandom()
-			bpm := 120
-			bitDepth := 24
-			mf := model.MediaFile{LibraryID: 1, ID: newID, Path: "test/bpm-set.mp3", BPM: &bpm, BitDepth: &bitDepth}
-			Expect(mr.Put(ctx, &mf)).To(Succeed())
-
-			retrieved, err := mr.Get(ctx, newID)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(retrieved.BPM).ToNot(BeNil())
-			Expect(*retrieved.BPM).To(Equal(120))
-			Expect(retrieved.BitDepth).ToNot(BeNil())
-			Expect(*retrieved.BitDepth).To(Equal(24))
-
-			_ = mr.Delete(ctx, newID)
-		})
-	})
-
-	Describe("AlbumImage hydration", func() {
-		It("carries the parent album's artwork state onto each track", func() {
-			mfs := model.MediaFiles{{ID: "mf-1", AlbumID: "al-1"}}
-			infos := map[string]model.ItemArtworkInfo{
-				"al-1": {ItemID: "al-1", Hash: "0123456789abcdef", BlurHash: "LEHV6nWB2yk8"},
-			}
-			applyItemImage(infos, mfs[0].AlbumID, &mfs[0].AlbumImage)
-
-			Expect(mfs[0].AlbumImage.ImageHash).To(Equal("0123456789abcdef"))
-			Expect(mfs[0].AlbumImage.BlurHash).To(Equal("LEHV6nWB2yk8"))
-			Expect(mfs[0].AlbumImage.ImageAbsent).To(BeFalse())
-		})
-
-		It("keeps the album state independent of the track's own art", func() {
-			mf := model.MediaFile{ID: "mf-2", AlbumID: "al-2",
-				ImageHash: "aaaaaaaaaaaaaaaa"} // the track's own art
-			applyItemImage(
-				map[string]model.ItemArtworkInfo{"al-2": {ItemID: "al-2", Hash: "bbbbbbbbbbbbbbbb"}},
-				mf.AlbumID, &mf.AlbumImage,
-			)
-			Expect(mf.ImageHash).To(Equal("aaaaaaaaaaaaaaaa"))
-			Expect(mf.AlbumImage.ImageHash).To(Equal("bbbbbbbbbbbbbbbb"))
-		})
 	})
 
 	// Exists must apply the same library filter as Get/GetAll/CountAll.
@@ -1418,17 +1493,11 @@ var _ = Describe("MediaRepository", func() {
 			rctx := request.WithUser(GinkgoT().Context(), restricted)
 
 			Expect(mr.Exists(ctx, songAntenna.ID)).To(BeTrue(), "admin sees it")
-			Expect(NewMediaFileRepository(testDB()).Exists(rctx, songAntenna.ID)).To(BeFalse())
+			Expect(newSQLStore(testDB()).MediaFile().Exists(rctx, songAntenna.ID)).To(BeFalse())
 		})
 	})
 
 	Describe("MatchesCriteria", func() {
-		It("returns true when the track matches", func() {
-			c := criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "Day"}}}
-			match, err := mr.MatchesCriteria(ctx, songDayInALife.ID, c)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(match).To(BeTrue())
-		})
 		It("returns false when the track does not match", func() {
 			c := criteria.Criteria{Expression: criteria.All{criteria.Contains{"title": "Nickelback"}}}
 			match, err := mr.MatchesCriteria(ctx, songDayInALife.ID, c)

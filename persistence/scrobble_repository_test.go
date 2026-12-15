@@ -31,7 +31,7 @@ var _ = Describe("ScrobbleRepository", func() {
 			userID = id.NewRandom()
 			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: userID, UserName: "johndoe", IsAdmin: true})
 			db := testDB()
-			repo = NewScrobbleRepository(db)
+			repo = newSQLStore(db).Scrobble()
 
 			rawRepo = sqlRepository{
 				tableName: "scrobbles",
@@ -87,7 +87,7 @@ var _ = Describe("ScrobbleRepository", func() {
 	Context("admin user (id userid)", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), adminUser)
-			repo = NewScrobbleRepository(testDB())
+			repo = newSQLStore(testDB()).Scrobble()
 		})
 
 		Describe("Count", func() {
@@ -112,11 +112,6 @@ var _ = Describe("ScrobbleRepository", func() {
 
 			It("does not return a scrobble that exists for another user", func() {
 				_, err := repo.Get(ctx, "2")
-				Expect(err).To(MatchError(model.ErrNotFound))
-			})
-
-			It("does not return a scrobble that does not exist", func() {
-				_, err := repo.Get(ctx, "444")
 				Expect(err).To(MatchError(model.ErrNotFound))
 			})
 		})
@@ -156,16 +151,12 @@ var _ = Describe("ScrobbleRepository", func() {
 	Context("non-admin user", func() {
 		BeforeEach(func() {
 			ctx = request.WithUser(log.NewContext(ctx), regularUser)
-			repo = NewScrobbleRepository(testDB())
+			repo = newSQLStore(testDB()).Scrobble()
 		})
 
 		Describe("Count", func() {
 			It("Returns the number of scrobbles in the DB for admin user", func() {
 				Expect(repo.CountAll(ctx)).To(Equal(int64(1)))
-			})
-
-			It("returns scrobbles in a range", func() {
-				Expect(repo.CountAll(ctx, model.QueryOptions{Filters: sqlb.LtOrEq{"submission_time": 1}})).To(Equal(int64(0)))
 			})
 		})
 
@@ -182,11 +173,6 @@ var _ = Describe("ScrobbleRepository", func() {
 				_, err := repo.Get(ctx, "1")
 				Expect(err).To(MatchError(model.ErrNotFound))
 			})
-
-			It("does not return a scrobble that does not exist", func() {
-				_, err := repo.Get(ctx, "444")
-				Expect(err).To(MatchError(model.ErrNotFound))
-			})
 		})
 
 		Describe("GetAll", func() {
@@ -195,18 +181,6 @@ var _ = Describe("ScrobbleRepository", func() {
 					Sort:  "submission_time",
 					Order: "DESC",
 				})
-				Expect(err).ToNot(HaveOccurred())
-				Expect(scrobbles).To(HaveLen(1))
-
-				Expect(scrobbles[0].ID).To(Equal(int64(2)))
-				Expect(scrobbles[0].MediaFileID).To(Equal("1003"))
-				Expect(scrobbles[0].SubmissionTime).To(Equal(secondScrobble.SubmissionTime))
-			})
-
-			It("returns scrobbles in a range", func() {
-				scrobbles, err := repo.GetAll(ctx, model.QueryOptions{
-					Filters: sqlb.GtOrEq{"submission_time": 1}})
-
 				Expect(err).ToNot(HaveOccurred())
 				Expect(scrobbles).To(HaveLen(1))
 

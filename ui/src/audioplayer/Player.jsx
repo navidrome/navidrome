@@ -110,7 +110,7 @@ const Player = () => {
     })
   }, [dispatch])
 
-  // Pre-fetch transcode decisions for next 2-3 songs when queue or position changes
+  // Pre-fetch transcode decisions for the next 3 songs when queue or position changes
   useEffect(() => {
     if (!playerState.queue.length) return
 

@@ -50,7 +50,6 @@ func (pub *Router) handleM3U(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// If it is not, consider it a share ID
 	s, err := pub.share.Load(r.Context(), id)
 	if err != nil {
 		checkShareError(r.Context(), w, err, id)

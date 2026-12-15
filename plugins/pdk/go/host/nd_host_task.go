@@ -245,8 +245,8 @@ func TaskCancel(taskID string) error {
 }
 
 // TaskClearQueue calls the task_clearqueue host function.
-// ClearQueue removes all pending tasks from the named queue.
-// Running tasks are not affected. Returns the number of tasks removed.
+// ClearQueue cancels all pending tasks in the named queue.
+// Running tasks are not affected. Returns the number of tasks cancelled.
 func TaskClearQueue(queueName string) (int64, error) {
 	// Marshal request to JSON
 	req := taskClearQueueRequest{

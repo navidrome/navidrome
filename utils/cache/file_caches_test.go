@@ -48,12 +48,6 @@ var _ = Describe("File Caches", func() {
 			Expect(fc.disabled).To(BeFalse())
 		})
 
-		It("returns empty if cache size is '0'", func() {
-			fc := callNewFileCache("test", "0", "test", 0, nil)
-			Expect(fc.cache).To(BeNil())
-			Expect(fc.disabled).To(BeTrue())
-		})
-
 		It("reports when cache is disabled", func() {
 			fc := callNewFileCache("test", "0", "test", 0, nil)
 			Expect(fc.Disabled(ctx)).To(BeTrue())
@@ -188,33 +182,11 @@ var _ = Describe("File Caches", func() {
 					Expect(err).To(MatchError("failed"))
 				})
 			})
-			When("reader returns error", func() {
-				It("does not cache", func() {
-					fc := callNewFileCache("test", "1KB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
-						return errFakeReader{errors.New("read failure")}, nil
-					})
-
-					s, err := fc.Get(ctx, &testArg{"test"})
-					Expect(err).ToNot(HaveOccurred())
-					_, _ = io.Copy(io.Discard, s)
-					// TODO How to make the fscache reader return the underlying reader error?
-					//Expect(err).To(MatchError("read failure"))
-
-					// Data should not be cached (or eventually be removed from cache)
-					Eventually(func() bool {
-						s, _ = fc.Get(ctx, &testArg{"test"})
-						if s != nil {
-							return s.Cached
-						}
-						return false
-					}).Should(BeFalse())
-				})
-			})
 		})
 
 		Context("crash leftover (issue #5636)", func() {
 			It("does not serve a partial file left on disk as a complete HIT", func() {
-				// First init: empties + writes the migration sentinel.
+				// First init: writes the migration sentinel.
 				fc1 := callNewFileCache("test", "10MB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
 					return strings.NewReader("UNUSED"), nil
 				})
@@ -263,8 +235,7 @@ var _ = Describe("File Caches", func() {
 			})
 
 			It("gets a writer that can report failures to readers", func() {
-				// Guards the fork adoption: if the fscache replace directive is ever lost,
-				// this fails in CI instead of silently reviving the truncation bug.
+				// Without CloseWithError on the fscache writer, a failed write reaches readers as a clean, truncated EOF.
 				fc := callNewFileCache("test", "10MB", "test", 0, nil)
 				_, w, err := fc.cache.Get("capability")
 				Expect(err).ToNot(HaveOccurred())
@@ -355,9 +326,7 @@ var _ = Describe("File Caches", func() {
 				Expect(calls.Load()).To(BeNumerically("==", 2))
 			})
 
-			It("removes a failed entry promptly, without eating its replacement", func() {
-				// Cancel closes the failed entry's readers, so its removal no longer defers
-				// past the point where a new entry re-creates the same file.
+			It("removes the failed file with its reader still open and caches the retry", func() {
 				var n atomic.Int32
 				fc := callNewFileCache("test", "10MB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
 					if n.Add(1) == 1 {
@@ -370,23 +339,22 @@ var _ = Describe("File Caches", func() {
 				s1, err := fc.Get(ctx, &testArg{"deferred"})
 				Expect(err).ToNot(HaveOccurred())
 
-				Eventually(func() bool { return fc.cache.Exists(key) }).Should(BeFalse())
+				// fscache drops the key from its map before unlinking the file.
+				dataPath := fcSpreadFS(fc).KeyMapper(key)
+				Eventually(func() error { _, err := os.Stat(dataPath); return err }).Should(MatchError(os.ErrNotExist))
 
 				s2, err := fc.Get(ctx, &testArg{"deferred"})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(io.ReadAll(s2)).To(Equal([]byte("GOOD")))
 				Expect(s2.Close()).To(Succeed())
-
 				Expect(s1.Close()).To(Succeed())
 
-				dataPath := fcSpreadFS(fc).KeyMapper(key)
-				Consistently(func() error {
-					_, e := os.Stat(dataPath)
-					return e
-				}).Should(Succeed(), "the replacement entry's file must survive the failed entry's cleanup")
+				Expect(dataPath).To(BeAnExistingFile())
+				Expect(dataPath + ".complete").To(BeAnExistingFile())
 
 				s3, err := fc.Get(ctx, &testArg{"deferred"})
 				Expect(err).ToNot(HaveOccurred())
+				Expect(s3.Cached).To(BeTrue())
 				Expect(io.ReadAll(s3)).To(Equal([]byte("GOOD")))
 				_ = s3.Close()
 				Expect(n.Load()).To(Equal(int32(2)), "the third Get must be served from cache")

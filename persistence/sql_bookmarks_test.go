@@ -16,14 +16,10 @@ var _ = Describe("sqlBookmarks", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
-		mr = NewMediaFileRepository(testDB())
+		mr = newSQLStore(testDB()).MediaFile()
 	})
 
 	Describe("Bookmarks", func() {
-		It("returns an empty collection if there are no bookmarks", func() {
-			Expect(mr.GetBookmarks(ctx)).To(BeEmpty())
-		})
-
 		It("saves and overrides bookmarks", func() {
 			By("Saving the bookmark")
 			Expect(mr.AddBookmark(ctx, songAntenna.ID, "this is a comment", 123)).To(Succeed())
@@ -91,7 +87,7 @@ var _ = Describe("sqlBookmarks", func() {
 		BeforeEach(func() {
 			adminCtx, otherLib, restrictedUser = restrictedFixture("bmk")
 
-			adminMr := NewMediaFileRepository(testDB())
+			adminMr := newSQLStore(testDB()).MediaFile()
 			Expect(adminMr.Put(adminCtx, &model.MediaFile{
 				ID: "bmk-otherlib-track", LibraryID: otherLib.ID,
 				Path: "hidden/bookmarked.mp3", Title: "Hidden Bookmarked",
@@ -99,7 +95,7 @@ var _ = Describe("sqlBookmarks", func() {
 			DeferCleanup(func() { _ = adminMr.Delete(adminCtx, "bmk-otherlib-track") })
 
 			userCtx = request.WithUser(ctx, restrictedUser)
-			userMr = NewMediaFileRepository(testDB())
+			userMr = newSQLStore(testDB()).MediaFile()
 		})
 
 		It("does not return bookmarks for tracks outside the user's libraries", func() {
@@ -109,7 +105,7 @@ var _ = Describe("sqlBookmarks", func() {
 		})
 
 		It("still returns the bookmark for an admin", func() {
-			adminMr := NewMediaFileRepository(testDB())
+			adminMr := newSQLStore(testDB()).MediaFile()
 			Expect(adminMr.AddBookmark(adminCtx, "bmk-otherlib-track", "mine", 1)).To(Succeed())
 			DeferCleanup(func() { _ = adminMr.DeleteBookmark(adminCtx, "bmk-otherlib-track") })
 

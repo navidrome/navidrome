@@ -19,9 +19,8 @@ type testWebSocket struct{}
 
 // OnTextMessage is called when a text message is received.
 // Magic messages trigger specific behaviors to test host functions:
-//   - "echo": sends back the same message using SendText host function
+//   - "echo": sends back "echo:echo" using SendText host function
 //   - "close": closes the connection using CloseConnection host function
-//   - "store:MESSAGE": stores MESSAGE in plugin config for later retrieval
 //   - "fail": returns an error to test error handling
 func (t *testWebSocket) OnTextMessage(input websocket.OnTextMessageRequest) error {
 	// Store all received messages for test verification

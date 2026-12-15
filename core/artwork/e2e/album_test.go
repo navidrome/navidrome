@@ -9,8 +9,8 @@ import (
 	. "github.com/onsi/gomega"
 )
 
-// The in-memory library FS cannot satisfy the os.Open(SourcePath) used to serve folder art, so
-// folder scenarios assert on the worker's state row (Source + SourcePath) instead of the bytes.
+// The in-memory library FS cannot satisfy the os.Open(SourcePath) that serves settled folder art, so
+// folder scenarios read the bytes before the worker runs, then assert on its state row.
 var _ = Describe("Album artwork resolution", func() {
 	BeforeEach(func() {
 		setupResolutionHarness()

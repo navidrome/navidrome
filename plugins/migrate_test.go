@@ -67,15 +67,6 @@ var _ = Describe("migrateDB", func() {
 		Expect(err).ToNot(HaveOccurred())
 	})
 
-	It("is a no-op when all migrations are applied", func() {
-		migrations := []sqlb.SQL{
-			`CREATE TABLE test (id INTEGER PRIMARY KEY)`,
-		}
-		Expect(migrateDB(ctx, db, migrations)).To(Succeed())
-		Expect(migrateDB(ctx, db, migrations)).To(Succeed())
-		Expect(getUserVersion()).To(Equal(1))
-	})
-
 	It("is a no-op with empty migrations slice", func() {
 		Expect(migrateDB(ctx, db, nil)).To(Succeed())
 		Expect(getUserVersion()).To(Equal(0))

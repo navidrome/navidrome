@@ -186,9 +186,8 @@ func (api *Router) authenticate(next http.Handler) http.Handler {
 }
 
 // withPlayer resolves/registers a model.Player for the calling device into the context, mirroring
-// Subsonic's getPlayer. Jellyfin clients always send a DeviceId in the auth header (unlike Subsonic),
-// so it's used directly as the player id and reports from the same install share a player/scrobbling
-// session.
+// Subsonic's getPlayer. Register never stores the DeviceId as a player id, so requests share a player
+// (and its scrobbling session) when the user, client and device name match.
 func (api *Router) withPlayer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if api.players == nil { // fail open when players isn't wired (e.g. in unit tests)
@@ -197,7 +196,7 @@ func (api *Router) withPlayer(next http.Handler) http.Handler {
 		}
 		ctx := r.Context()
 		a := parseMediaBrowserAuth(r)
-		// Skip registration when the request can't identify a client (no X-Emby-Authorization, e.g.
+		// Skip registration when the request can't identify a client (no MediaBrowser auth header, e.g.
 		// the /socket handshake that authenticates via ?api_key= only). Otherwise Register would
 		// create a junk player with an empty name (" []").
 		if a.Client == "" && a.DeviceId == "" {

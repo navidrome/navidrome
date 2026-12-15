@@ -16,20 +16,20 @@ import (
 
 type playerRepository struct {
 	sqlRepository
+	ownership
 }
 
-func NewPlayerRepository(db DBTX) model.PlayerRepository {
-	r := &playerRepository{}
-	r.db = db
-	r.tableName = "player"
-	r.registerModel[model.Player](map[string]filterFunc{
-		"name":      containsFilter("player.name"),
-		"hasapikey": hasAPIKeyFilter,
+func newPlayerRepository(db DBTX) model.PlayerRepository {
+	r := newRepository[model.Player](db, "player", tableConfig{
+		filters: map[string]filterFunc{
+			"name":      containsFilter("player.name"),
+			"hasapikey": hasAPIKeyFilter,
+		},
+		sorts: map[string]SQL{
+			"user_name": "username", //TODO rename all user_name and userName to username
+		},
 	})
-	r.setSortMappings(map[string]SQL{
-		"user_name": "username", //TODO rename all user_name and userName to username
-	})
-	return r
+	return &playerRepository{r, ownership{r}}
 }
 
 func hasAPIKeyFilter(_ SQL, value any) Sqlizer {
@@ -159,7 +159,7 @@ func (r *playerRepository) Update(ctx context.Context, id string, entity model.P
 	}
 	// The key and the other columns are two writes; commit both or neither
 	return InTx(context.WithoutCancel(ctx), r.db, func(tx DBTX) error {
-		repo := NewPlayerRepository(tx).(*playerRepository)
+		repo := newSQLStore(tx).Player().(*playerRepository)
 		if err := repo.SetAPIKey(ctx, id, *t.APIKey); err != nil {
 			return err
 		}

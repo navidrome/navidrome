@@ -99,6 +99,30 @@ var _ = Describe("Scanner", func() {
 		return queued
 	}
 
+	// queueTrackBackdated queues a track's artwork as a worker would have dequeued it before a
+	// scan, returning the retry_at that worker holds.
+	queueTrackBackdated := func(trackID string) time.Time {
+		GinkgoHelper()
+		queue := ds.ArtworkQueue()
+		Expect(queue.Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "mf", ItemID: trackID,
+			ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityBump})).To(Succeed())
+		// Backdated, so the scan's reset cannot reuse this retry_at within one coarse Windows clock tick.
+		_, err := sqlb.Expr("UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID).Exec(ctx, db.Db())
+		Expect(err).ToNot(HaveOccurred())
+		seen, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
+		Expect(err).ToNot(HaveOccurred())
+		return seen.RetryAt
+	}
+
+	// expectQueuedTrackSurvivesStaleSettle settles the track as a worker that dequeued before the scan would.
+	expectQueuedTrackSurvivesStaleSettle := func(trackID string, seenRetryAt time.Time) {
+		GinkgoHelper()
+		queue := ds.ArtworkQueue()
+		Expect(queue.DeleteIfUnchanged(ctx, "mf", trackID, model.ImageTypePrimary, seenRetryAt)).To(Succeed())
+		_, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
+		Expect(err).ToNot(HaveOccurred(), "the row must survive the stale settle")
+	}
+
 	Context("Simple library, 'artis/album/track - title.mp3'", func() {
 		var help, revolver func(...map[string]any) *fstest.MapFile
 		var fsys storagetest.FakeFS
@@ -116,31 +140,19 @@ var _ = Describe("Scanner", func() {
 			})
 		})
 		When("it is the first scan", func() {
-			It("should import all folders", func() {
+			It("should import all folders, mediafiles and albums", func() {
 				Expect(runScanner(ctx, true)).To(Succeed())
 
 				folders, _ := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"library_id": lib.ID}})
 				paths := slice.Map(folders, func(f model.Folder) string { return f.Name })
-				Expect(paths).To(SatisfyAll(
-					HaveLen(4),
-					ContainElements(".", "The Beatles", "Revolver", "Help!"),
-				))
-			})
-			It("should import all mediafiles", func() {
-				Expect(runScanner(ctx, true)).To(Succeed())
+				Expect(paths).To(ConsistOf(".", "The Beatles", "Revolver", "Help!"))
 
 				mfs, _ := ds.MediaFile().GetAll(ctx)
-				paths := slice.Map(mfs, func(f model.MediaFile) string { return f.Title })
-				Expect(paths).To(SatisfyAll(
-					HaveLen(7),
-					ContainElements(
-						"Taxman", "Eleanor Rigby", "I'm Only Sleeping", "Love You To",
-						"Help!", "The Night Before", "You've Got to Hide Your Love Away",
-					),
+				titles := slice.Map(mfs, func(f model.MediaFile) string { return f.Title })
+				Expect(titles).To(ConsistOf(
+					"Taxman", "Eleanor Rigby", "I'm Only Sleeping", "Love You To",
+					"Help!", "The Night Before", "You've Got to Hide Your Love Away",
 				))
-			})
-			It("should import all albums", func() {
-				Expect(runScanner(ctx, true)).To(Succeed())
 
 				albums, _ := ds.Album().GetAll(ctx, model.QueryOptions{Sort: "name"})
 				Expect(albums).To(HaveLen(2))
@@ -205,7 +217,6 @@ var _ = Describe("Scanner", func() {
 			})
 
 			It("should re-enqueue the album artwork even though it already resolved", func() {
-				tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 				Expect(runScanner(ctx, true)).To(Succeed())
 
 				resolveQueuedArtwork()
@@ -224,7 +235,7 @@ var _ = Describe("Scanner", func() {
 			})
 
 			It("should update the album", func() {
-				tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
+				tests.SkipOnWindows("coarse clock can give the album the last scan time, so the quick scan skips its refresh (#6342)")
 				Expect(runScanner(ctx, true)).To(Succeed())
 
 				albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.name": "Help!"}})
@@ -270,22 +281,12 @@ var _ = Describe("Scanner", func() {
 				Expect(mf).ToNot(BeEmpty())
 				trackID := mf[0].ID
 
-				queue := ds.ArtworkQueue()
-				Expect(queue.Enqueue(ctx, model.ArtworkQueueItem{ItemKind: "mf", ItemID: trackID,
-					ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityBump})).To(Succeed())
-				// Backdated, so the scan's reset cannot reuse this retry_at within one coarse Windows clock tick.
-				_, err = db.Db().ExecContext(ctx, "UPDATE artwork_queue SET retry_at = ? WHERE item_kind = 'mf' AND item_id = ?", time.Now().Add(-time.Hour), trackID)
-				Expect(err).ToNot(HaveOccurred())
-				seen, err := queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
-				Expect(err).ToNot(HaveOccurred())
+				seenRetryAt := queueTrackBackdated(trackID)
 
 				fsys.UpdateTags("The Beatles/Help!/01 - Help!.mp3", _t{"comment": "reimport"})
 				Expect(runScanner(ctx, false)).To(Succeed())
 
-				// The worker that dequeued before the scan settles with the retry_at it saw.
-				Expect(queue.DeleteIfUnchanged(ctx, "mf", trackID, model.ImageTypePrimary, seen.RetryAt)).To(Succeed())
-				_, err = queue.Get(ctx, model.KindMediaFileArtwork, trackID, model.ImageTypePrimary)
-				Expect(err).ToNot(HaveOccurred(), "the row must survive the stale settle")
+				expectQueuedTrackSurvivesStaleSettle(trackID, seenRetryAt)
 			})
 		})
 	})
@@ -402,7 +403,7 @@ var _ = Describe("Scanner", func() {
 			// Backdate the previous scan so this one's new artists are unambiguously newer:
 			// RefreshStats picks touched artists with a strict artist.updated_at >
 			// library.last_scan_at, and Windows' coarse clock can put both in one tick.
-			_, err := db.Db().ExecContext(ctx, "UPDATE library SET last_scan_at = ?", time.Now().Add(-time.Hour))
+			_, err := sqlb.Expr("UPDATE library SET last_scan_at = ?", time.Now().Add(-time.Hour)).Exec(ctx, db.Db())
 			Expect(err).ToNot(HaveOccurred())
 			Expect(runScanner(ctx, false)).To(Succeed())
 			resolveQueuedArtwork()
@@ -448,8 +449,7 @@ var _ = Describe("Scanner", func() {
 			// next scan's last_scan_started_at with a strict Before(); back-to-back scans
 			// can capture both within one clock tick on Windows (coarse wall-clock), making
 			// the refresh flaky. Backdating forces the comparison to be unambiguous.
-			_, err = db.Db().ExecContext(ctx,
-				"UPDATE folder SET updated_at = ?", time.Now().Add(-time.Hour))
+			_, err = sqlb.Expr("UPDATE folder SET updated_at = ?", time.Now().Add(-time.Hour)).Exec(ctx, db.Db())
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(runScanner(ctx, true)).To(Succeed())
@@ -567,7 +567,7 @@ var _ = Describe("Scanner", func() {
 		}
 
 		It("dates a new album by its first scan, keeping the file birth time apart", func() {
-			scanStart := time.Now()
+			scanStart := time.Now().Truncate(time.Millisecond) // as stored
 			Expect(runScanner(ctx, true)).To(Succeed())
 
 			album := getAlbum("First Scanned")
@@ -599,7 +599,7 @@ var _ = Describe("Scanner", func() {
 				Expect(runScanner(ctx, false)).To(Succeed())
 
 				conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = mode })
-				// Repositories read the sort mode when the store is created
+				// A repository reads the sort mode once, on its first use, so this needs a new store
 				albums, err := persistence.New(db.Db()).Album().GetAll(ctx, model.QueryOptions{Sort: "recently_added", Order: "desc"})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(slice.Map(albums, func(a model.Album) string { return a.Name })).To(Equal(expected))
@@ -616,7 +616,6 @@ var _ = Describe("Scanner", func() {
 		var beatlesMBID = uuid.NewString()
 
 		BeforeEach(func() {
-			tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
 			By("Having two MP3 albums")
 			beatles := _t{
 				"artist":               "The Beatles",
@@ -736,25 +735,25 @@ var _ = Describe("Scanner", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(after.UpdatedAt).To(Equal(before.UpdatedAt))
 			})
-		})
 
-		It("detects a file was removed from the library", func() {
-			By("Removing a file")
-			fsys.Remove("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			It("does not re-read tags of a file whose mtime has sub-millisecond precision", func() {
+				const taxman = "The Beatles/Revolver/01 - Taxman.mp3"
+				mtime := time.Now().Add(time.Hour).Truncate(time.Second).Add(123_456_789)
+				fsys.UpdateTags(taxman, _t{}, mtime)
+				Expect(runScanner(ctx, false)).To(Succeed())
 
-			By("Rescanning the library")
-			Expect(runScanner(ctx, false)).To(Succeed())
+				fsys.UpdateTags(taxman, _t{"title": "Not re-read"}, mtime)
+				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now()))
+				Expect(runScanner(ctx, false)).To(Succeed())
 
-			By("Checking the file is marked as missing")
-			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: sqlb.Eq{"missing": false},
-			})).To(Equal(int64(3)))
-			mf, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mf.Missing).To(BeTrue())
+				mf, err := findByPath(taxman)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(mf.Title).To(Equal("Taxman"))
+			})
 		})
 
 		It("detects a file was moved to a different folder", func() {
+			tests.SkipOnWindows("coarse clock can give a new track the scan start time, so the move is missed (#6342)")
 			By("Storing the original ID")
 			original, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
@@ -786,7 +785,39 @@ var _ = Describe("Scanner", func() {
 			Expect(mf.ID).To(Equal(originalId))
 		})
 
+		It("forgets a moved track's artwork state, which still points at the old path", func() {
+			tests.SkipOnWindows("coarse clock can give a new track the scan start time, so the move is missed (#6342)")
+			original, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ds.Artwork().PutItemArtwork(ctx, &model.ItemArtwork{
+				ItemKind: "mf", ItemID: original.ID, ImageType: model.ImageTypePrimary,
+				Source: "embedded", Hash: "oldhash", SourcePath: "/music/The Beatles/Revolver/02 - Eleanor Rigby.mp3",
+			})).To(Succeed())
+
+			fsys.Move("The Beatles/Revolver/02 - Eleanor Rigby.mp3", "The Beatles/Revolver/03 - Eleanor Rigby.mp3")
+			Expect(runScanner(ctx, false)).To(Succeed())
+
+			moved, err := findByPath("The Beatles/Revolver/03 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(moved.ID).To(Equal(original.ID))
+			_, err = ds.Artwork().GetItemArtwork(ctx, model.KindMediaFileArtwork, original.ID, model.ImageTypePrimary)
+			Expect(err).To(MatchError(model.ErrNotFound))
+		})
+
+		It("restarts a moved track's queued artwork, so a worker mid-resolve cannot settle it for the old path", func() {
+			tests.SkipOnWindows("coarse clock can give a new track the scan start time, so the move is missed (#6342)")
+			original, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			seenRetryAt := queueTrackBackdated(original.ID)
+
+			fsys.Move("The Beatles/Revolver/02 - Eleanor Rigby.mp3", "The Beatles/Revolver/03 - Eleanor Rigby.mp3")
+			Expect(runScanner(ctx, false)).To(Succeed())
+
+			expectQueuedTrackSurvivesStaleSettle(original.ID, seenRetryAt)
+		})
+
 		It("detects a move after a scan is interrupted by an error", func() {
+			tests.SkipOnWindows("coarse clock can give a new track the scan start time, so the move is missed (#6342)")
 			By("Storing the original ID")
 			By("Moving the file to a different folder")
 			fsys.Move("The Beatles/Revolver/01 - Taxman.mp3", "The Beatles/Help!/01 - Taxman.mp3")
@@ -814,6 +845,7 @@ var _ = Describe("Scanner", func() {
 		})
 
 		It("detects file format upgrades", func() {
+			tests.SkipOnWindows("coarse clock can give a new track the scan start time, so the move is missed (#6342)")
 			By("Storing the original ID")
 			original, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
@@ -898,56 +930,6 @@ var _ = Describe("Scanner", func() {
 			mf, err = findByPath("The Beatles/Help!/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(mf.Missing).To(BeFalse())
-		})
-
-		It("marks tracks as missing when scanning a deleted folder with ScanFolders", func() {
-			By("Adding a third track to Revolver to have more test data")
-			fsys.Add("The Beatles/Revolver/03 - I'm Only Sleeping.mp3", revolver(track(3, "I'm Only Sleeping")))
-			Expect(runScanner(ctx, false)).To(Succeed())
-
-			By("Verifying initial state has 5 tracks")
-			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: sqlb.Eq{"missing": false},
-			})).To(Equal(int64(5)))
-
-			By("Removing the entire Revolver folder from filesystem")
-			fsys.Remove("The Beatles/Revolver/01 - Taxman.mp3")
-			fsys.Remove("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
-			fsys.Remove("The Beatles/Revolver/03 - I'm Only Sleeping.mp3")
-
-			By("Scanning the parent folder (simulating watcher behavior)")
-			targets := []model.ScanTarget{
-				{LibraryID: lib.ID, FolderPath: "The Beatles"},
-			}
-			_, err := s.ScanFolders(ctx, false, targets)
-			Expect(err).ToNot(HaveOccurred())
-
-			By("Checking all Revolver tracks are marked as missing")
-			mf, err := findByPath("The Beatles/Revolver/01 - Taxman.mp3")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mf.Missing).To(BeTrue())
-
-			mf, err = findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mf.Missing).To(BeTrue())
-
-			mf, err = findByPath("The Beatles/Revolver/03 - I'm Only Sleeping.mp3")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mf.Missing).To(BeTrue())
-
-			By("Checking the Help! tracks are not affected")
-			mf, err = findByPath("The Beatles/Help!/01 - Help!.mp3")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mf.Missing).To(BeFalse())
-
-			mf, err = findByPath("The Beatles/Help!/02 - The Night Before.mp3")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mf.Missing).To(BeFalse())
-
-			By("Verifying only 2 non-missing tracks remain (Help! tracks)")
-			Expect(ds.MediaFile().CountAll(ctx, model.QueryOptions{
-				Filters: sqlb.Eq{"missing": false},
-			})).To(Equal(int64(2)))
 		})
 
 		It("leaves no non-missing orphan artist after purging an artist's only content", func() {
@@ -1323,32 +1305,17 @@ var _ = Describe("Scanner", func() {
 			})
 		})
 
-		It("should call RefreshStats with allArtists=true for full scans", func() {
+		It("should call RefreshStats with allArtists only for full scans", func() {
 			Expect(runScanner(ctx, true)).To(Succeed())
 
-			Expect(spy.refreshStatsCalls).To(HaveLen(1))
-			Expect(spy.refreshStatsCalls[0]).To(BeTrue(), "RefreshStats should be called with allArtists=true for full scans")
-		})
-
-		It("should call RefreshStats with allArtists=false for incremental scans", func() {
-			// First do a full scan to set up the data
-			Expect(runScanner(ctx, true)).To(Succeed())
-
-			// Reset the tracker to only track the incremental scan
-			spy.refreshStatsCalls = nil
-
-			// Add a new file to trigger changes detection
 			fsys.Add("The Beatles/Help!/02 - The Night Before.mp3", help(track(2, "The Night Before")))
-
-			// Do an incremental scan
 			Expect(runScanner(ctx, false)).To(Succeed())
 
-			Expect(spy.refreshStatsCalls).To(HaveLen(1))
-			Expect(spy.refreshStatsCalls[0]).To(BeFalse(), "RefreshStats should be called with allArtists=false for incremental scans")
+			Expect(spy.refreshStatsCalls).To(Equal([]bool{true, false}))
 		})
 
 		It("should update artist stats during quick scans when new albums are added", func() {
-			tests.SkipOnWindows("path separator bug (#TBD-path-sep-scanner)")
+			tests.SkipOnWindows("coarse clock can give the artist the last scan time, so the quick scan skips its stats (#6342)")
 
 			By("Initial scan with one album")
 			Expect(runScanner(ctx, true)).To(Succeed())

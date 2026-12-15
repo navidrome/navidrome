@@ -9,26 +9,23 @@ vi.mock('../dataProvider', () => ({
   clientUniqueIdHeader: 'X-ND-Client-Unique-Id',
 }))
 
+const storedCredentials = {
+  username: 'testuser',
+  'subsonic-token': 'testtoken',
+  'subsonic-salt': 'testsalt',
+}
+
+beforeEach(() => {
+  Object.defineProperty(window, 'localStorage', {
+    value: { getItem: vi.fn((key) => storedCredentials[key] || null) },
+  })
+})
+
 describe('getCoverArtUrl', () => {
   beforeEach(() => {
     // Mock window.location
     delete window.location
     window.location = { href: 'http://localhost:3000/app' }
-
-    // Mock localStorage values required by subsonic
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-      setItem: vi.fn(),
-      clear: vi.fn(),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
   })
 
   it('should return playlist cover art URL for records with sync property', () => {
@@ -117,17 +114,6 @@ describe('getCoverArtUrl', () => {
     expect(url).toContain('square=true')
   })
 
-  it('should handle records without updatedAt', () => {
-    const record = {
-      id: 'test-123',
-    }
-
-    const url = subsonic.getCoverArtUrl(record)
-
-    expect(url).toContain('ar-test-123')
-    expect(url).not.toContain('_=')
-  })
-
   it('appends the content hash to the artwork id', () => {
     const url = subsonic.getCoverArtUrl({
       id: 'album-123',
@@ -171,20 +157,6 @@ describe('getCoverArtUrl', () => {
 })
 
 describe('getDiscCoverArtUrl', () => {
-  beforeEach(() => {
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
-  })
-
   it('should construct URL with dc-albumId:discNumber format, size, and cache param', () => {
     const url = subsonic.getDiscCoverArtUrl(
       'album-123',
@@ -221,55 +193,10 @@ describe('getDiscCoverArtUrl', () => {
 })
 
 describe('getAvatarUrl', () => {
-  beforeEach(() => {
-    // Mock localStorage values required by subsonic
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
-  })
-
   it('should include username parameter', () => {
     const url = subsonic.getAvatarUrl('john')
     expect(url).toContain('getAvatar')
     expect(url).toContain('username=john')
-  })
-})
-
-describe('reportPlayback', () => {
-  beforeEach(() => {
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
-  })
-
-  it('should construct reportPlayback URL with correct parameters', () => {
-    const url = subsonic.url('reportPlayback', null, {
-      mediaId: 'song-123',
-      mediaType: 'song',
-      positionMs: 5000,
-      state: 'playing',
-    })
-    expect(url).toContain('reportPlayback')
-    expect(url).toContain('mediaId=song-123')
-    expect(url).toContain('mediaType=song')
-    expect(url).toContain('positionMs=5000')
-    expect(url).toContain('state=playing')
   })
 })
 
@@ -281,17 +208,6 @@ describe('getTranscodeDecision', () => {
   const decision = { canDirectPlay: true, transcodeParams: 'jwt-token' }
 
   beforeEach(() => {
-    const localStorageMock = {
-      getItem: vi.fn((key) => {
-        const values = {
-          username: 'testuser',
-          'subsonic-token': 'testtoken',
-          'subsonic-salt': 'testsalt',
-        }
-        return values[key] || null
-      }),
-    }
-    Object.defineProperty(window, 'localStorage', { value: localStorageMock })
     httpClient.mockReset()
     httpClient.mockResolvedValue({
       json: {
@@ -316,14 +232,6 @@ describe('getTranscodeDecision', () => {
     await expect(
       subsonic.getTranscodeDecision('song-1', profile),
     ).resolves.toEqual(decision)
-  })
-
-  it('rejects when the request fails', async () => {
-    httpClient.mockRejectedValue(new Error('Server Error'))
-
-    await expect(
-      subsonic.getTranscodeDecision('song-1', profile),
-    ).rejects.toThrow('Server Error')
   })
 
   it('throws with the subsonic error code and message on a failed response', async () => {

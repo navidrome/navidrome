@@ -18,9 +18,9 @@ var _ = Describe("Plugin Cleanup", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "admin", UserName: "admin", IsAdmin: true})
 		db := testDB()
-		pluginRepo = NewPluginRepository(db)
-		userRepo = NewUserRepository(db)
-		libraryRepo = NewLibraryRepository(db)
+		pluginRepo = newSQLStore(db).Plugin()
+		userRepo = newSQLStore(db).User()
+		libraryRepo = newSQLStore(db).Library()
 
 		// Clean up any existing plugins
 		all, _ := pluginRepo.GetAll(ctx)

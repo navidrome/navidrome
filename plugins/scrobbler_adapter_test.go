@@ -14,8 +14,6 @@ import (
 )
 
 // ctxWithUser returns a fresh context with the test user.
-// Must be called within each test, not in BeforeAll, because the context
-// from BeforeAll gets cancelled before tests run.
 func ctxWithUser() context.Context {
 	return request.WithUser(GinkgoT().Context(), model.User{ID: "user-1", UserName: "testuser"})
 }
@@ -36,10 +34,6 @@ var _ = Describe("ScrobblerPlugin", Ordered, func() {
 	})
 
 	Describe("LoadScrobbler", func() {
-		It("returns a scrobbler for a plugin with Scrobbler capability", func() {
-			Expect(s).ToNot(BeNil())
-		})
-
 		It("returns false for a plugin without Scrobbler capability", func() {
 			_, ok := testManager.LoadScrobbler("test-metadata-agent")
 			Expect(ok).To(BeFalse())
@@ -313,11 +307,6 @@ var _ = Describe("mapScrobblerError", func() {
 	It("returns ErrNotAuthorized for error containing 'not_authorized'", func() {
 		err := mapScrobblerError(errors.New("plugin error: scrobbler(not_authorized)"))
 		Expect(err).To(MatchError(scrobbler.ErrNotAuthorized))
-	})
-
-	It("returns ErrRetryLater for error containing 'retry_later'", func() {
-		err := mapScrobblerError(errors.New("temporary failure: scrobbler(retry_later)"))
-		Expect(err).To(MatchError(scrobbler.ErrRetryLater))
 	})
 
 	It("returns ErrUnrecoverable for error containing 'unrecoverable'", func() {

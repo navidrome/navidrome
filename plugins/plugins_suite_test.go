@@ -106,7 +106,7 @@ func stubLocalhostDNS() {
 
 // createTestManager creates a new plugin Manager with the given plugin config.
 // It creates a temp directory, copies the test-metadata-agent plugin, and starts the manager.
-// Returns the manager, temp directory path, and a cleanup function.
+// It returns the manager and the temp directory path.
 func createTestManager(pluginConfig map[string]map[string]string) (*Manager, string) {
 	return createTestManagerWithPlugins(pluginConfig, "test-metadata-agent"+PackageExtension)
 }
@@ -186,7 +186,7 @@ func createTestManagerWithPluginsAndMetrics(pluginConfig map[string]map[string]s
 }
 
 var _ = SynchronizedBeforeSuite(func(ctx SpecContext) {
-	// Build once: the testdata Makefile is not safe to run concurrently.
+	// Build once: concurrent builds would write the same temp files.
 	buildTestPlugins(ctx, testDataDir)
 }, func() {
 	// Get testdata directory (where test plugin .ndp packages live)

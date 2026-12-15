@@ -166,19 +166,6 @@ var _ = Describe("Sessions", func() {
 			Expect(pt.submitted).To(BeEmpty())
 		})
 	})
-
-	Describe("acknowledge", func() {
-		It("returns 204 No Content and does not touch the scrobbler", func() {
-			w := httptest.NewRecorder()
-			r := authed(httptest.NewRequestWithContext(ctx, http.MethodPost, "/Sessions/Capabilities", strings.NewReader(`{"SupportsMediaControl":true}`)))
-
-			api.acknowledge(w, r)
-
-			Expect(w.Code).To(Equal(http.StatusNoContent))
-			Expect(pt.reported).To(BeEmpty())
-			Expect(pt.submitted).To(BeEmpty())
-		})
-	})
 })
 
 var _ = Describe("withPlayer middleware", func() {

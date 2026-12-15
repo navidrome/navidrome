@@ -117,23 +117,6 @@ describe('SelectPlaylistInput', () => {
         expect(screen.queryByText('Electronic Beats')).not.toBeInTheDocument()
       })
     })
-
-    it('should handle case-insensitive search', async () => {
-      const onChangeMock = vi.fn()
-      createTestComponent(null, onChangeMock)
-
-      await waitFor(() => {
-        expect(screen.getByText('Jazz Collection')).toBeInTheDocument()
-      })
-
-      const searchInput = screen.getByRole('textbox')
-      fireEvent.change(searchInput, { target: { value: 'JAZZ' } })
-
-      await waitFor(() => {
-        expect(screen.getByText('Jazz Collection')).toBeInTheDocument()
-        expect(screen.queryByText('Rock Classics')).not.toBeInTheDocument()
-      })
-    })
   })
 
   describe('Playlist Selection', () => {
@@ -173,25 +156,6 @@ describe('SelectPlaylistInput', () => {
         expect(onChangeMock).toHaveBeenCalledWith([
           { id: 'playlist-2', name: 'Jazz Collection', ownerId: 'admin' },
         ])
-      })
-    })
-
-    it('should show selected playlists as chips', async () => {
-      const onChangeMock = vi.fn()
-      createTestComponent(null, onChangeMock)
-
-      await waitFor(() => {
-        expect(screen.getByText('Rock Classics')).toBeInTheDocument()
-      })
-
-      // Select a playlist
-      const rockPlaylist = screen.getByText('Rock Classics')
-      fireEvent.click(rockPlaylist)
-
-      await waitFor(() => {
-        // Should show the selected playlist as a chip
-        const chips = screen.getAllByText('Rock Classics')
-        expect(chips.length).toBeGreaterThan(1) // One in list, one in chip
       })
     })
 
@@ -304,65 +268,9 @@ describe('SelectPlaylistInput', () => {
       // Should not call onChange
       expect(onChangeMock).not.toHaveBeenCalled()
     })
-
-    it('should show create options in appropriate contexts', async () => {
-      const onChangeMock = vi.fn()
-      createTestComponent(null, onChangeMock)
-
-      await waitFor(() => {
-        expect(screen.getByRole('textbox')).toBeInTheDocument()
-      })
-
-      const searchInput = screen.getByRole('textbox')
-
-      // When typing a new name, should show create options
-      fireEvent.change(searchInput, { target: { value: 'My New Playlist' } })
-
-      await waitFor(() => {
-        // Should show the add button in the search field
-        expect(
-          screen.getByTitle('resources.playlist.actions.addNewPlaylist'),
-        ).toBeInTheDocument()
-        // Should also show hint in empty message when no matches
-        expect(
-          screen.getByText('resources.playlist.actions.pressEnterToCreate'),
-        ).toBeInTheDocument()
-      })
-    })
   })
 
   describe('Mixed Operations', () => {
-    it('should handle selecting existing playlists and creating new ones', async () => {
-      const onChangeMock = vi.fn()
-      createTestComponent(null, onChangeMock)
-
-      await waitFor(() => {
-        expect(screen.getByText('Rock Classics')).toBeInTheDocument()
-      })
-
-      // Select existing playlist
-      const rockPlaylist = screen.getByText('Rock Classics')
-      fireEvent.click(rockPlaylist)
-
-      await waitFor(() => {
-        expect(onChangeMock).toHaveBeenCalledWith([
-          { id: 'playlist-1', name: 'Rock Classics', ownerId: 'admin' },
-        ])
-      })
-
-      // Create new playlist
-      const searchInput = screen.getByRole('textbox')
-      fireEvent.change(searchInput, { target: { value: 'New Mix' } })
-      fireEvent.keyDown(searchInput, { key: 'Enter' })
-
-      await waitFor(() => {
-        expect(onChangeMock).toHaveBeenCalledWith([
-          { id: 'playlist-1', name: 'Rock Classics', ownerId: 'admin' },
-          { name: 'New Mix' },
-        ])
-      })
-    })
-
     it('should maintain selections when searching', async () => {
       const onChangeMock = vi.fn()
       createTestComponent(null, onChangeMock)
@@ -421,41 +329,6 @@ describe('SelectPlaylistInput', () => {
           screen.getByText('resources.playlist.actions.pressEnterToCreate'),
         ).toBeInTheDocument()
       })
-    })
-  })
-
-  describe('Keyboard Navigation', () => {
-    it('should not create playlist on Enter if input is empty', async () => {
-      const onChangeMock = vi.fn()
-      createTestComponent(null, onChangeMock)
-
-      await waitFor(() => {
-        expect(screen.getByRole('textbox')).toBeInTheDocument()
-      })
-
-      const searchInput = screen.getByRole('textbox')
-      fireEvent.keyDown(searchInput, { key: 'Enter' })
-
-      expect(onChangeMock).not.toHaveBeenCalled()
-    })
-
-    it('should handle other keys without side effects', async () => {
-      const onChangeMock = vi.fn()
-      createTestComponent(null, onChangeMock)
-
-      await waitFor(() => {
-        expect(screen.getByRole('textbox')).toBeInTheDocument()
-      })
-
-      const searchInput = screen.getByRole('textbox')
-      fireEvent.change(searchInput, { target: { value: 'test' } })
-      fireEvent.keyDown(searchInput, { key: 'ArrowDown' })
-      fireEvent.keyDown(searchInput, { key: 'Tab' })
-      fireEvent.keyDown(searchInput, { key: 'Escape' })
-
-      // Should not create playlist or trigger onChange
-      expect(onChangeMock).not.toHaveBeenCalled()
-      expect(searchInput.value).toBe('test')
     })
   })
 

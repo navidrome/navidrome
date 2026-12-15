@@ -72,7 +72,7 @@ func GetAgents(ds model.DataStore, pluginLoader PluginLoader) *Agents {
 	})
 }
 
-// createAgents creates a new Agents instance. Used in tests
+// createAgents skips the singleton, so tests can build a fresh instance.
 func createAgents(ds model.DataStore, pluginLoader PluginLoader) *Agents {
 	return &Agents{
 		ds:           ds,

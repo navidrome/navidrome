@@ -21,7 +21,7 @@ var _ = Describe("Media Retrieval Endpoints", Ordered, func() {
 		var trackID string
 
 		BeforeAll(func() {
-			// All test tracks are mp3 at 320kbps
+			// The first track by title, Come Together, is an mp3 at 320kbps
 			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
@@ -121,15 +121,14 @@ var _ = Describe("Media Retrieval Endpoints", Ordered, func() {
 	})
 
 	Describe("Download", func() {
-		var trackID, trackTitle, albumID string
+		var trackID, albumID string
 
 		BeforeAll(func() {
-			// All test tracks are mp3 at 320kbps
+			// The first track by title, Come Together, is an mp3 at 320kbps
 			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
 			trackID = songs[0].ID
-			trackTitle = songs[0].Title
 			albumID = songs[0].AlbumID
 		})
 
@@ -162,7 +161,7 @@ var _ = Describe("Media Retrieval Endpoints", Ordered, func() {
 			Expect(w.Code).To(Equal(http.StatusOK))
 			Expect(streamerSpy.LastRequest.Format).To(Equal("opus"))
 			Expect(streamerSpy.LastRequest.BitRate).To(Equal(128))
-			Expect(w.Header().Get("Content-Disposition")).To(Equal(`attachment; filename="` + trackTitle + `.opus"`))
+			Expect(w.Header().Get("Content-Disposition")).To(Equal(`attachment; filename="The Beatles - Come Together.opus"`))
 		})
 
 		It("returns error when downloads are disabled", func() {

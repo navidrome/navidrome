@@ -116,136 +116,80 @@ describe('ArtistActions', () => {
     })
   })
 
-  describe('Radio action', () => {
-    it('starts radio when clicked', async () => {
-      renderArtistActions()
-      clickActionButton('radio')
-
-      await waitFor(() =>
-        expect(subsonic.getSimilarSongs2).toHaveBeenCalledWith('ar1', 100),
-      )
-      expect(mockDispatch).toHaveBeenCalled()
+  const expectReplayGainMapped = () => {
+    const action = mockDispatch.mock.calls[0][0]
+    expect(action.data.rec1).toMatchObject({
+      rgAlbumGain: -5,
+      rgAlbumPeak: 1,
+      rgTrackGain: -6,
+      rgTrackPeak: 0.8,
     })
+  }
 
-    it('maps replaygain info', async () => {
+  describe('Radio action', () => {
+    it('starts radio with replaygain info when clicked', async () => {
       renderArtistActions()
       clickActionButton('radio')
 
-      await waitFor(() =>
-        expect(subsonic.getSimilarSongs2).toHaveBeenCalledWith('ar1', 100),
-      )
-      const action = mockDispatch.mock.calls[0][0]
-      expect(action.data.rec1).toMatchObject({
-        rgAlbumGain: -5,
-        rgAlbumPeak: 1,
-        rgTrackGain: -6,
-        rgTrackPeak: 0.8,
-      })
+      await waitFor(() => expect(mockDispatch).toHaveBeenCalled())
+      expect(subsonic.getSimilarSongs2).toHaveBeenCalledWith('ar1', 100)
+      expectReplayGainMapped()
     })
   })
 
   describe('Play action', () => {
-    it('plays top songs when clicked', async () => {
+    it('plays top songs with replaygain info when clicked', async () => {
       renderArtistActions()
       clickActionButton('topSongs')
 
-      await waitFor(() =>
-        expect(subsonic.getTopSongs).toHaveBeenCalledWith('Artist', 100),
-      )
-      expect(mockDispatch).toHaveBeenCalled()
+      await waitFor(() => expect(mockDispatch).toHaveBeenCalled())
+      expect(subsonic.getTopSongs).toHaveBeenCalledWith('Artist', 100)
+      expectReplayGainMapped()
     })
 
-    it('maps replaygain info for top songs', async () => {
-      renderArtistActions()
-      clickActionButton('topSongs')
-
-      await waitFor(() =>
-        expect(subsonic.getTopSongs).toHaveBeenCalledWith('Artist', 100),
-      )
-      const action = mockDispatch.mock.calls[0][0]
-      expect(action.data.rec1).toMatchObject({
-        rgAlbumGain: -5,
-        rgAlbumPeak: 1,
-        rgTrackGain: -6,
-        rgTrackPeak: 0.8,
-      })
-    })
-
-    it('handles API rejection', async () => {
-      subsonic.getTopSongs.mockRejectedValue(new Error('Network error'))
-
-      renderArtistActions()
-      clickActionButton('topSongs')
-
-      await waitFor(() =>
-        expect(subsonic.getTopSongs).toHaveBeenCalledWith('Artist', 100),
-      )
-      expect(mockNotify).toHaveBeenCalledWith('ra.page.error', 'warning')
-      expect(mockDispatch).not.toHaveBeenCalled()
-    })
-
-    it('handles failed API response', async () => {
-      subsonic.getTopSongs.mockResolvedValue({
-        json: {
-          'subsonic-response': {
-            status: 'failed',
-            error: { code: 40, message: 'Wrong username or password' },
-          },
-        },
-      })
-
-      renderArtistActions()
-      clickActionButton('topSongs')
-
-      await waitFor(() =>
-        expect(subsonic.getTopSongs).toHaveBeenCalledWith('Artist', 100),
-      )
-      expect(mockNotify).toHaveBeenCalledWith('ra.page.error', 'warning')
-      expect(mockDispatch).not.toHaveBeenCalled()
-    })
-
-    it('handles empty song list', async () => {
-      subsonic.getTopSongs.mockResolvedValue({
-        json: {
-          'subsonic-response': {
-            status: 'ok',
-            topSongs: { song: [] },
-          },
-        },
-      })
-
-      renderArtistActions()
-      clickActionButton('topSongs')
-
-      await waitFor(() =>
-        expect(subsonic.getTopSongs).toHaveBeenCalledWith('Artist', 100),
-      )
-      expect(mockNotify).toHaveBeenCalledWith(
+    it.each([
+      [
+        'an API rejection',
+        () => Promise.reject(new Error('Network error')),
+        'ra.page.error',
+      ],
+      [
+        'a failed API response',
+        () =>
+          Promise.resolve({
+            json: {
+              'subsonic-response': {
+                status: 'failed',
+                error: { code: 40, message: 'Wrong username or password' },
+              },
+            },
+          }),
+        'ra.page.error',
+      ],
+      [
+        'an empty song list',
+        () =>
+          Promise.resolve({
+            json: {
+              'subsonic-response': { status: 'ok', topSongs: { song: [] } },
+            },
+          }),
         'message.noTopSongsFound',
-        'warning',
-      )
-      expect(mockDispatch).not.toHaveBeenCalled()
-    })
-
-    it('handles missing topSongs property', async () => {
-      subsonic.getTopSongs.mockResolvedValue({
-        json: {
-          'subsonic-response': {
-            status: 'ok',
-            // topSongs property is missing
-          },
-        },
-      })
+      ],
+      [
+        'a missing topSongs property',
+        () =>
+          Promise.resolve({ json: { 'subsonic-response': { status: 'ok' } } }),
+        'message.noTopSongsFound',
+      ],
+    ])('warns and plays nothing on %s', async (_, response, message) => {
+      subsonic.getTopSongs.mockImplementation(response)
 
       renderArtistActions()
       clickActionButton('topSongs')
 
       await waitFor(() =>
-        expect(subsonic.getTopSongs).toHaveBeenCalledWith('Artist', 100),
-      )
-      expect(mockNotify).toHaveBeenCalledWith(
-        'message.noTopSongsFound',
-        'warning',
+        expect(mockNotify).toHaveBeenCalledWith(message, 'warning'),
       )
       expect(mockDispatch).not.toHaveBeenCalled()
     })
@@ -284,18 +228,13 @@ describe('ArtistActions', () => {
     })
   })
 
-  describe('Album-artist gating', () => {
-    it('hides Share and Download for artists with no album-artist content', () => {
-      renderArtistActions({ id: 'ar1', name: 'Artist', stats: {} })
-      expect(screen.queryByText('ra.action.share')).not.toBeInTheDocument()
-      expect(screen.queryByText(/ra\.action\.download/)).not.toBeInTheDocument()
-    })
-
-    it('hides Share and Download for a missing artist', () => {
-      renderArtistActions({ ...defaultRecord, missing: true })
-      expect(screen.queryByText('ra.action.share')).not.toBeInTheDocument()
-      expect(screen.queryByText(/ra\.action\.download/)).not.toBeInTheDocument()
-    })
+  it.each([
+    ['with no album-artist content', { id: 'ar1', name: 'Artist', stats: {} }],
+    ['that is missing', { ...defaultRecord, missing: true }],
+  ])('hides Share and Download for an artist %s', (_, record) => {
+    renderArtistActions(record)
+    expect(screen.queryByText('ra.action.share')).not.toBeInTheDocument()
+    expect(screen.queryByText(/ra\.action\.download/)).not.toBeInTheDocument()
   })
 
   describe('Refresh metadata action', () => {

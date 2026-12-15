@@ -204,7 +204,7 @@ func parseDate(filePath string, tagName model.TagName, tagValue string) string {
 
 // clean filters out tags that are not in the mappings or are empty,
 // combine equivalent tags and remove duplicated values.
-// It keeps the order of the tags names as they are defined in the mappings.
+// Except for pairs, the values of a tag follow the order of its aliases in the mappings.
 func clean(filePath string, tags model.RawTags) model.Tags {
 	lowered := lowerTags(tags)
 	mappings := model.TagMappings()

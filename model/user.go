@@ -30,7 +30,7 @@ type User struct {
 	// This is used to set or change a password when calling Put. If it is empty, the password is not changed.
 	// It is received from the UI with the name "password"
 	NewPassword string `db:"password,omitempty,writeonly" json:"password,omitempty"`
-	// If changing the password, this is also required
+	// Required when users change their own password, unless the current one was auto-generated
 	CurrentPassword string `db:"-" json:"currentPassword,omitempty"`
 }
 

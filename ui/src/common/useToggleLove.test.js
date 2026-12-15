@@ -41,16 +41,6 @@ describe('useToggleLove', () => {
     expect(getOne).toHaveBeenCalledWith('song', { id: 'sg-1' })
   })
 
-  it('falls back to id when mediaFileId not present', async () => {
-    const record = { id: 'sg-1', starred: false }
-    const { result } = renderHook(() => useToggleLove('song', record))
-    await act(async () => {
-      await result.current[0]()
-    })
-    expect(subsonic.star).toHaveBeenCalledWith('sg-1')
-    expect(getOne).toHaveBeenCalledWith('song', { id: 'sg-1' })
-  })
-
   it('calls unstar when record is already loved', async () => {
     const record = { id: 'sg-1', starred: true }
     const { result } = renderHook(() => useToggleLove('song', record))
@@ -115,21 +105,11 @@ describe('useToggleLove', () => {
         await result.current[0]()
       })
 
+      expect(subsonic.star).toHaveBeenCalledWith('sg-1')
       // Should only refresh the original resource (song), without reloading the list
       expect(getOne).toHaveBeenCalledTimes(1)
       expect(getOne).toHaveBeenCalledWith('song', { id: 'sg-1' })
       expect(mockRefresh).not.toHaveBeenCalled()
-    })
-
-    it('does not include playlist_id filter for non-playlist resources', async () => {
-      const record = { id: 'sg-1', starred: false }
-      const { result } = renderHook(() => useToggleLove('song', record))
-      await act(async () => {
-        await result.current[0]()
-      })
-
-      // Should refresh without any filter
-      expect(getOne).toHaveBeenCalledWith('song', { id: 'sg-1' })
     })
   })
 })

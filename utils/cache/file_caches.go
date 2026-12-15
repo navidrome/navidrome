@@ -32,8 +32,8 @@ type ReadFunc func(ctx context.Context, item Item) (io.Reader, error)
 // FileCache is designed to cache data on the filesystem to improve performance by avoiding repeated data
 // retrieval operations.
 //
-// Errors are handled gracefully. If the cache is not initialized or an error occurs during data
-// retrieval, it will log the error and proceed without caching.
+// While the cache is initializing or disabled, Get reads straight from the source. Retrieval errors
+// go to the caller, and nothing is cached.
 type FileCache interface {
 
 	// Get retrieves data from the cache. This method checks if the data is already cached. If it is, it

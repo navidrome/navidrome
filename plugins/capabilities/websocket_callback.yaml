@@ -16,7 +16,9 @@ exports:
             $ref: '#/components/schemas/OnErrorRequest'
             contentType: application/json
     nd_websocket_on_close:
-        description: OnClose is called when a WebSocket connection is closed.
+        description: |-
+            OnClose is called when a WebSocket connection is closed by the plugin, by a plugin unload,
+            or by the remote end with code 1000, 1001 or no code (1005). Any other close calls OnError instead.
         input:
             $ref: '#/components/schemas/OnCloseRequest'
             contentType: application/json
@@ -46,7 +48,7 @@ components:
                     format: int32
                     description: |-
                         Code is the WebSocket close status code (e.g., 1000 for normal closure,
-                        1001 for going away, 1006 for abnormal closure).
+                        1001 for going away, 1005 when no status was received).
                 reason:
                     type: string
                     description: Reason is the human-readable reason for the connection closure, if provided.

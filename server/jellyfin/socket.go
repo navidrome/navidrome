@@ -8,8 +8,8 @@ import (
 	"github.com/navidrome/navidrome/log"
 )
 
-// socketKeepAliveInterval (seconds) is sent in the initial ForceKeepAlive telling the client how
-// often to send KeepAlive, and bounds the local read deadline.
+// socketKeepAliveInterval (seconds) is sent in the initial ForceKeepAlive, for the client to time its
+// KeepAlive messages.
 const socketKeepAliveInterval = 60
 
 // socketReadTimeout is generous relative to socketKeepAliveInterval so a single delayed
@@ -21,8 +21,8 @@ const socketReadTimeout = 90 * time.Second
 const socketMaxMessageSize = 64 * 1024
 
 var socketUpgrader = websocket.Upgrader{
-	// Jellyfin clients aren't browsers, so there's no cross-origin risk; the connection is
-	// already authenticated via api_key.
+	// Any origin is safe: the request is authenticated by a token it carries explicitly, never by a
+	// cookie that another site could make the browser send.
 	CheckOrigin: func(*http.Request) bool { return true },
 }
 

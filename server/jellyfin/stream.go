@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -24,7 +25,7 @@ import (
 
 // mediaFileForRequest resolves {itemId} to a MediaFile and verifies the user has access to its
 // library, writing 404 (never 403, to avoid an existence oracle) and returning ok=false otherwise.
-// Shared by getPlaybackInfo and streamAudio so a guessed id can't probe or stream another library.
+// Shared by the audio and lyrics handlers so a guessed id can't probe or stream another library.
 func (api *Router) mediaFileForRequest(w http.ResponseWriter, r *http.Request) (*model.MediaFile, bool) {
 	id, ok := itemIDParam(w, r, "itemId")
 	if !ok {
@@ -75,7 +76,7 @@ func (api *Router) accessibleMediaFile(ctx context.Context, id string) (*model.M
 }
 
 // getPlaybackInfo answers /Items/{itemId}/PlaybackInfo with a single MediaSource for direct
-// playback. Format negotiation happens later in streamAudio (like Subsonic defers it to /stream).
+// playback. Format negotiation happens later, in the stream handlers (like Subsonic defers it to /stream).
 func (api *Router) getPlaybackInfo(w http.ResponseWriter, r *http.Request) {
 	mf, rd, ok := api.playableForRequest(w, r)
 	if !ok {
@@ -186,6 +187,11 @@ func (api *Router) serveStream(w http.ResponseWriter, r *http.Request, mf *model
 		return
 	}
 	s, err := api.streamer.NewStream(ctx, mf, streamReq)
+	if errors.Is(err, stream.ErrTooManyTranscodes) {
+		w.Header().Set("Retry-After", strconv.Itoa(stream.RetryAfterSeconds))
+		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
+		return
+	}
 	if err != nil {
 		api.internalError(w, r, err)
 		return
@@ -206,8 +212,8 @@ func (api *Router) streamHls(w http.ResponseWriter, r *http.Request) {
 	}
 	p := req.Params(r)
 
-	// HLS packed audio can only carry ADTS/AAC or MP3; other codecs fall back to aac. A forced
-	// transcoding wins verbatim — its override rewrites the segment anyway, and the playlist must match.
+	// HLS packed audio can't carry codecs like opus or flac, so anything but mp3 becomes aac. A forced
+	// transcoding wins verbatim: its override rewrites the segment anyway, and the playlist must match.
 	codec := strings.ToLower(p.StringOr("audiocodec", ""))
 	if codec != "mp3" {
 		codec = "aac"
@@ -242,13 +248,21 @@ func (api *Router) streamHls(w http.ResponseWriter, r *http.Request) {
 		int(math.Ceil(float64(mf.Duration))), mf.Duration, segment)
 }
 
-// streamFile serves /Items/{itemId}/File and /Download, Jellyfin's direct-file endpoints. Some
-// clients (Finamp's just_audio engine) fetch playback audio here instead of /Audio/{id}/stream, so
-// it must always resolve to direct play ("raw"), never a forced transcode.
+// streamFile serves /Items/{itemId}/File. Some clients (Finamp) play from it, so it must always
+// resolve to direct play ("raw") and must not depend on EnableDownloads.
 func (api *Router) streamFile(w http.ResponseWriter, r *http.Request) {
 	mf, ok := api.mediaFileForRequest(w, r)
 	if !ok {
 		return
 	}
 	api.serveStream(w, r, mf, api.transcodeDecider.ResolveRequest(r.Context(), mf, "raw", 0, 0))
+}
+
+func (api *Router) downloadFile(w http.ResponseWriter, r *http.Request) {
+	if !conf.Server().EnableDownloads {
+		log.Warn(r.Context(), "Jellyfin API: downloads are disabled", "path", r.URL.Path)
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	api.streamFile(w, r)
 }

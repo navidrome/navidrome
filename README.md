@@ -24,11 +24,12 @@ the `master` branch in order to get a stable set of binaries.
 __Any feedback is welcome!__ If you find a bug, please file a [GitHub issue](https://github.com/navidrome/navidrome/issues/new/choose). 
 If you need/want a new feature or think of any way to improve Navidrome, please share it in 
 [Discussions](https://github.com/navidrome/navidrome/discussions/categories/ideas) or join the discussion in our 
-[Subreddit](https://www.reddit.com/r/navidrome/). Before contributing code, please read the 
-[Contribution Guide](CONTRIBUTING.md). If you want to contribute to the project in any other way 
-([ui/backend dev](https://www.navidrome.org/docs/developers/), 
-[translations](https://www.navidrome.org/docs/developers/translations/), 
-[themes](https://www.navidrome.org/docs/developers/creating-themes)), please join the chat in our 
+[Subreddit](https://www.reddit.com/r/navidrome/).
+
+__Want to contribute code or a [theme](https://www.navidrome.org/docs/developers/creating-themes)?__ Please discuss it with us first. We only accept pull requests for approved issues, 
+as the [Contribution Guide](CONTRIBUTING.md#agree-on-the-change-before-implementation) explains. You can also help with 
+[translations](https://www.navidrome.org/docs/developers/translations/) and 
+[documentation](https://github.com/navidrome/website), or join the chat in our 
 [Discord server](https://discord.gg/xh7j7yF). 
 
 ## Installation

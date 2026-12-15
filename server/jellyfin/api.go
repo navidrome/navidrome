@@ -192,12 +192,11 @@ func (api *Router) routes() http.Handler {
 		r.Post("/items/{itemId}/playbackinfo", api.getPlaybackInfo)
 		r.Get("/livetv/channels", api.getLiveTvChannels)
 		r.Get("/audio/{itemId}/lyrics", api.getLyrics)
-		// Direct-file endpoints: some clients (Finamp's just_audio) fetch here instead of
-		// /Audio/{id}/stream; /Download reuses the direct-play handler as Jellyfin serves the same file.
+		// Direct-file endpoints: some clients (Finamp's just_audio) play from /File instead of /Audio/{id}/stream.
 		r.Get("/items/{itemId}/file", api.streamFile)
-		r.Get("/items/{itemId}/download", api.streamFile)
+		r.Get("/items/{itemId}/download", api.downloadFile)
 		r.Head("/items/{itemId}/file", api.streamFile)
-		r.Head("/items/{itemId}/download", api.streamFile)
+		r.Head("/items/{itemId}/download", api.downloadFile)
 
 		r.Post("/sessions/playing", api.reportPlaybackStart)
 		r.Post("/sessions/playing/progress", api.reportPlaybackProgress)

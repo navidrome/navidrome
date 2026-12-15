@@ -31,19 +31,10 @@ var _ = Describe("Controller", func() {
 			ctrl = scanner.New(ctx, ds, events.NoopBroker(), playlists.NewPlaylists(ds, artwork.NewUploader(ds)), metrics.NewNoopInstance())
 		})
 
-		It("includes last scan error", func() {
-			Expect(ds.Property().Put(ctx, consts.LastScanErrorKey, "boom")).To(Succeed())
-			status, err := ctrl.Status(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(status.LastError).To(Equal("boom"))
-		})
-
 		It("includes scan type and error in status", func() {
-			// Set up test data in property repo
 			Expect(ds.Property().Put(ctx, consts.LastScanErrorKey, "test error")).To(Succeed())
 			Expect(ds.Property().Put(ctx, consts.LastScanTypeKey, "full")).To(Succeed())
 
-			// Get status and verify basic info
 			status, err := ctrl.Status(ctx)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(status.LastError).To(Equal("test error"))

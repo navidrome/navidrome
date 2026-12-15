@@ -53,6 +53,11 @@ func (pls Playlist) TracksEditable() bool {
 	return !pls.IsSmartPlaylist() && !pls.Sync
 }
 
+// WritableBy reports whether the user may modify the playlist: its owner or any admin.
+func (pls Playlist) WritableBy(u User) bool {
+	return u.IsAdmin || pls.OwnerID == u.ID
+}
+
 // RefreshDelay returns the playlist's own refresh window when set, falling
 // back to the global SmartPlaylistRefreshDelay.
 func (pls Playlist) RefreshDelay() time.Duration {
@@ -137,8 +142,7 @@ func (pls Playlist) CoverArtID() ArtworkID {
 
 // UploadedImagePath returns the absolute filesystem path for a manually uploaded
 // playlist cover image. Returns empty string if no image has been uploaded.
-// This does NOT cover sidecar images or external URLs — those are resolved
-// by the artwork reader's fallback chain.
+// This does NOT cover sidecar images or external URLs: the artwork resolver handles those.
 func (pls Playlist) UploadedImagePath() string {
 	return UploadedImagePath(consts.EntityPlaylist, pls.UploadedImage)
 }
@@ -206,7 +210,7 @@ func isAbsPlaylistRef(path string) bool {
 
 type Playlists []Playlist
 
-type PlaylistCursor iter.Seq2[Playlist, error]
+type PlaylistCursor = iter.Seq2[Playlist, error]
 
 type PlaylistRepository interface {
 	rest.Repository[Playlist]
@@ -241,7 +245,7 @@ func (plt PlaylistTracks) MediaFiles() MediaFiles {
 	return mfs
 }
 
-type PlaylistTrackCursor iter.Seq2[PlaylistTrack, error]
+type PlaylistTrackCursor = iter.Seq2[PlaylistTrack, error]
 
 type PlaylistTrackRepository interface {
 	rest.Repository[PlaylistTrack]
@@ -257,6 +261,5 @@ type PlaylistTrackRepository interface {
 	AddArtists(ctx context.Context, artistIds []string) (int, error)
 	AddDiscs(ctx context.Context, discs []DiscID) (int, error)
 	Delete(ctx context.Context, id ...string) error
-	DeleteAll(ctx context.Context) error
 	Reorder(ctx context.Context, pos int, newPos int) error
 }

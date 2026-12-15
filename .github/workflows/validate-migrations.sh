@@ -2,9 +2,9 @@
 #
 # Validates DB migrations added by a pull request:
 #   1. Ordering  - an added migration must be NEWER than the latest migration
-#                  already on the base branch. Goose applies migrations in
-#                  timestamp order, so an older-timestamped migration would be
-#                  silently skipped on databases already upgraded past it.
+#                  already on the base branch. Goose refuses to apply an
+#                  older-timestamped migration to a database already upgraded
+#                  past it, so the server does not start.
 #   2. Uniqueness - no two migration files may share a timestamp.
 #   3. Naming     - files must match YYYYMMDDHHMMSS_lower_snake_name.(sql|go).
 #

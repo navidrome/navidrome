@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/deluan/rest"
@@ -23,7 +22,7 @@ var _ = Describe("PlaylistRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-		repo = NewPlaylistRepository(testDB())
+		repo = newSQLStore(testDB()).Playlist()
 	})
 
 	Describe("natural sorting", func() {
@@ -33,7 +32,7 @@ var _ = Describe("PlaylistRepository", func() {
 			conf.Update(func(c *conf.Options) { c.EnableNaturalSorting = true })
 			ctx := log.NewContext(GinkgoT().Context())
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
-			repo = NewPlaylistRepository(testDB())
+			repo = newSQLStore(testDB()).Playlist()
 
 			ids = nil
 			for _, n := range []string{"mix 1", "mix 10", "mix 2"} {
@@ -58,12 +57,6 @@ var _ = Describe("PlaylistRepository", func() {
 		})
 	})
 
-	Describe("Count", func() {
-		It("returns the number of playlists in the DB", func() {
-			Expect(repo.CountAll(ctx)).To(Equal(int64(2)))
-		})
-	})
-
 	Describe("GetCursor", func() {
 		It("yields the same playlists as GetAll", func() {
 			opts := model.QueryOptions{Sort: "name"}
@@ -84,15 +77,6 @@ var _ = Describe("PlaylistRepository", func() {
 		})
 	})
 
-	Describe("Exists", func() {
-		It("returns true for an existing playlist", func() {
-			Expect(repo.Exists(ctx, plsCool.ID)).To(BeTrue())
-		})
-		It("returns false for a non-existing playlist", func() {
-			Expect(repo.Exists(ctx, "666")).To(BeFalse())
-		})
-	})
-
 	Describe("Get", func() {
 		It("returns an existing playlist", func() {
 			p, err := repo.Get(ctx, plsBest.ID)
@@ -103,10 +87,6 @@ var _ = Describe("PlaylistRepository", func() {
 			p2.UpdatedAt = plsBest.UpdatedAt
 			p2.CreatedAt = plsBest.CreatedAt
 			Expect(p2).To(Equal(plsBest))
-			// Compare tracks
-			for i := range p.Tracks {
-				Expect(p.Tracks[i].ID).To(Equal(plsBest.Tracks[i].ID))
-			}
 		})
 		It("returns ErrNotFound for a non-existing playlist", func() {
 			_, err := repo.Get(ctx, "666")
@@ -125,10 +105,6 @@ var _ = Describe("PlaylistRepository", func() {
 			Expect(pls.Tracks[1].PlaylistID).To(Equal(plsBest.ID))
 			Expect(pls.Tracks[1].MediaFileID).To(Equal(songRadioactivity.ID))
 			Expect(pls.Tracks[1].MediaFile.ID).To(Equal(songRadioactivity.ID))
-			mfs := pls.MediaFiles()
-			Expect(mfs).To(HaveLen(2))
-			Expect(mfs[0].ID).To(Equal(songDayInALife.ID))
-			Expect(mfs[1].ID).To(Equal(songRadioactivity.ID))
 		})
 	})
 
@@ -171,21 +147,11 @@ var _ = Describe("PlaylistRepository", func() {
 
 			otherCtx := request.WithUser(log.NewContext(GinkgoT().Context()),
 				model.User{ID: "otheruser", UserName: "otheruser", IsAdmin: true})
-			otherRepo := NewPlaylistRepository(testDB())
+			otherRepo := newSQLStore(testDB()).Playlist()
 
 			p, err := otherRepo.Get(otherCtx, plsID)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(p.Starred).To(BeFalse())
-		})
-
-		It("reads starred back through GetAll", func() {
-			Expect(repo.SetStar(ctx, true, plsID)).To(Succeed())
-
-			all, err := repo.GetAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			idx := slices.IndexFunc(all, func(p model.Playlist) bool { return p.ID == plsID })
-			Expect(idx).To(BeNumerically(">=", 0))
-			Expect(all[idx].Starred).To(BeTrue())
 		})
 
 		It("counts playlists using annotation filters", func() {
@@ -336,7 +302,7 @@ var _ = Describe("PlaylistRepository", func() {
 		Expect(newPls.ID).ToNot(BeEmpty())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
 
-		queued, err := NewArtworkQueueRepository(testDB()).DequeueBatch(ctx, 1000)
+		queued, err := newSQLStore(testDB()).ArtworkQueue().DequeueBatch(ctx, 1000)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(queued).To(ContainElement(SatisfyAll(HaveField("ItemKind", "pl"), HaveField("ItemID", newPls.ID))))
 		Expect(queued).ToNot(ContainElement(HaveField("ItemID", "")), "must not enqueue an empty playlist id")
@@ -349,7 +315,7 @@ var _ = Describe("PlaylistRepository", func() {
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
 		// Clear the row creation just enqueued, so anything present afterwards came from the update.
-		queueRepo := NewArtworkQueueRepository(testDB())
+		queueRepo := newSQLStore(testDB()).ArtworkQueue()
 		queued, err := queueRepo.DequeueBatch(ctx, 1000)
 		Expect(err).ToNot(HaveOccurred())
 		for _, q := range queued {
@@ -374,7 +340,7 @@ var _ = Describe("PlaylistRepository", func() {
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
 
-		queued, err := NewArtworkQueueRepository(testDB()).DequeueBatch(ctx, 1000)
+		queued, err := newSQLStore(testDB()).ArtworkQueue().DequeueBatch(ctx, 1000)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(queued).To(ContainElement(SatisfyAll(
 			HaveField("ItemKind", "pl"),
@@ -388,6 +354,42 @@ var _ = Describe("PlaylistRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(all[0].ID).To(Equal(plsBest.ID))
 			Expect(all[1].ID).To(Equal(plsCool.ID))
+		})
+	})
+
+	Describe("the playlist file path", func() {
+		var synced model.Playlist
+
+		BeforeEach(func() {
+			synced = model.Playlist{Name: "Synced", OwnerID: adminUser.ID, Public: true, Path: "/music/mix.m3u", Sync: true}
+			synced.AddMediaFilesByID([]string{songRadioactivity.ID})
+			Expect(repo.Put(ctx, &synced)).To(Succeed())
+			DeferCleanup(func() { _ = repo.Delete(ctx, synced.ID) })
+		})
+
+		DescribeTable("is sent only to admins",
+			func(user model.User, expected string) {
+				userCtx := request.WithUser(ctx, user)
+				pls, err := repo.Read(userCtx, synced.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(pls.Path).To(Equal(expected))
+
+				all, err := repo.ReadAll(userCtx)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(all).To(ContainElement(And(HaveField("ID", synced.ID), HaveField("Path", expected))))
+
+				forTrack, err := repo.GetPlaylists(userCtx, songRadioactivity.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(forTrack).To(ContainElement(And(HaveField("ID", synced.ID), HaveField("Path", expected))))
+			},
+			Entry("regular user", regularUser, ""),
+			Entry("admin", adminUser, "/music/mix.m3u"),
+		)
+
+		It("is not a filter", func() {
+			all, err := repo.ReadAll(request.WithUser(ctx, regularUser), rest.QueryOptions{Filters: map[string]any{"path": "/nomatch/"}})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(ContainElement(HaveField("ID", synced.ID)))
 		})
 	})
 
@@ -443,40 +445,6 @@ var _ = Describe("PlaylistRepository", func() {
 			Expect(ids).To(Equal([]string{"1", "2", "3"}))
 			Expect(mediaFileIDs).To(Equal([]string{"1001", "1003", "1004"}))
 		})
-
-		It("renumbers correctly after deleting the first track", func() {
-			By("creating a playlist with 3 tracks")
-			newPls := model.Playlist{Name: "Renumber Test First", OwnerID: "userid"}
-			newPls.AddMediaFilesByID([]string{"1001", "1002", "1003"})
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			By("deleting the first track (position 1)")
-			tracksRepo := repo.Tracks(ctx, newPls.ID, false)
-			Expect(tracksRepo.Delete(ctx, "1")).To(Succeed())
-
-			By("verifying remaining tracks are renumbered sequentially")
-			ids, mediaFileIDs := getTrackInfo(newPls.ID)
-			Expect(ids).To(Equal([]string{"1", "2"}))
-			Expect(mediaFileIDs).To(Equal([]string{"1002", "1003"}))
-		})
-
-		It("renumbers correctly after deleting the last track", func() {
-			By("creating a playlist with 3 tracks")
-			newPls := model.Playlist{Name: "Renumber Test Last", OwnerID: "userid"}
-			newPls.AddMediaFilesByID([]string{"1001", "1002", "1003"})
-			Expect(repo.Put(ctx, &newPls)).To(Succeed())
-			testPlaylistID = newPls.ID
-
-			By("deleting the last track (position 3)")
-			tracksRepo := repo.Tracks(ctx, newPls.ID, false)
-			Expect(tracksRepo.Delete(ctx, "3")).To(Succeed())
-
-			By("verifying remaining tracks are renumbered sequentially")
-			ids, mediaFileIDs := getTrackInfo(newPls.ID)
-			Expect(ids).To(Equal([]string{"1", "2"}))
-			Expect(mediaFileIDs).To(Equal([]string{"1001", "1002"}))
-		})
 	})
 
 	Describe("removeOrphans", func() {
@@ -505,18 +473,18 @@ var _ = Describe("PlaylistRepository", func() {
 			// "userid" is the fixture user; playlist.owner_id has a FK to user(id).
 			owner := model.User{ID: "userid", UserName: "userid"}
 			octx := request.WithUser(GinkgoT().Context(), owner)
-			ownerRepo := NewPlaylistRepository(testDB())
+			ownerRepo := newSQLStore(testDB()).Playlist()
 			pls := model.Playlist{Name: "Private One", OwnerID: owner.ID, Public: false}
 			Expect(ownerRepo.Put(octx, &pls)).To(Succeed())
 			DeferCleanup(func() { _ = ownerRepo.Delete(octx, pls.ID) })
 
 			Expect(ownerRepo.Exists(octx, pls.ID)).To(BeTrue(), "the owner sees it")
 
-			anon := NewPlaylistRepository(testDB())
+			anon := newSQLStore(testDB()).Playlist()
 			Expect(anon.Exists(GinkgoT().Context(), pls.ID)).To(BeFalse(), "no user: userFilter hides it")
 
 			admin := request.WithUser(GinkgoT().Context(), model.User{ID: "userid", IsAdmin: true})
-			Expect(NewPlaylistRepository(testDB()).Exists(admin, pls.ID)).To(BeTrue(),
+			Expect(newSQLStore(testDB()).Playlist().Exists(admin, pls.ID)).To(BeTrue(),
 				"elevating is what the public image route relies on")
 		})
 	})

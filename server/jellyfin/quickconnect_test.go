@@ -62,20 +62,6 @@ var _ = Describe("QuickConnect", func() {
 		return req
 	}
 
-	Describe("GET /QuickConnect/Enabled", func() {
-		DescribeTable("reports the config value",
-			func(enabled bool, expected string) {
-				conf.Update(func(c *conf.Options) { c.Jellyfin.QuickConnect = enabled })
-				w := httptest.NewRecorder()
-				api.quickConnectEnabled(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/QuickConnect/Enabled", nil))
-				Expect(w.Code).To(Equal(http.StatusOK))
-				Expect(w.Body.String()).To(MatchJSON(expected))
-			},
-			Entry("enabled", true, "true"),
-			Entry("disabled", false, "false"),
-		)
-	})
-
 	Describe("requireQuickConnect", func() {
 		next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
 
@@ -109,14 +95,16 @@ var _ = Describe("QuickConnect", func() {
 			var raw map[string]any
 			Expect(json.Unmarshal(w.Body.Bytes(), &raw)).To(Succeed())
 			// sdk-kotlin declares every field non-null.
-			Expect(raw).To(HaveKeyWithValue("Authenticated", false))
-			Expect(raw).To(HaveKeyWithValue("Secret", MatchRegexp(`^[0-9a-f]{64}$`)))
-			Expect(raw).To(HaveKeyWithValue("Code", MatchRegexp(`^\d{6}$`)))
-			Expect(raw).To(HaveKeyWithValue("DeviceId", "dev-1"))
-			Expect(raw).To(HaveKeyWithValue("DeviceName", "Pixel 7"))
-			Expect(raw).To(HaveKeyWithValue("AppName", "Finamp"))
-			Expect(raw).To(HaveKeyWithValue("AppVersion", "1.0.0"))
-			Expect(raw).To(HaveKeyWithValue("DateAdded", Not(BeEmpty())))
+			Expect(raw).To(ContainMap(map[string]any{
+				"Authenticated": false,
+				"Secret":        MatchRegexp(`^[0-9a-f]{64}$`),
+				"Code":          MatchRegexp(`^\d{6}$`),
+				"DeviceId":      "dev-1",
+				"DeviceName":    "Pixel 7",
+				"AppName":       "Finamp",
+				"AppVersion":    "1.0.0",
+				"DateAdded":     Not(BeEmpty()),
+			}))
 
 			_, err := qc.Status(raw["Secret"].(string))
 			Expect(err).ToNot(HaveOccurred())

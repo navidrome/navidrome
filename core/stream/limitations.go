@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/navidrome/navidrome/core/ffmpeg"
 )
 
 // adjustResult represents the outcome of applying a limitation to a transcoded stream value
@@ -120,11 +122,12 @@ func applyLimitation(sourceBitrate int, lim *Limitation, ts *Details) adjustResu
 // rejects are ignored, and a lowered rate moves down to the next accepted one.
 // If no accepted rate satisfies the limitation, the profile cannot fit.
 func applySampleRateLimitation(lim *Limitation, ts *Details) adjustResult {
+	enc := ffmpeg.EncoderFor(ts.Codec)
 	values := lim.Values
 	if lim.Comparison == ComparisonEquals && len(values) > 0 {
 		values = slices.DeleteFunc(slices.Clone(values), func(v string) bool {
 			rate, ok := parseInt(v)
-			return ok && !codecAcceptsSampleRate(ts.Codec, rate)
+			return ok && !enc.AcceptsSampleRate(rate)
 		})
 		if len(values) == 0 {
 			return adjustCannotFit
@@ -134,7 +137,7 @@ func applySampleRateLimitation(lim *Limitation, ts *Details) adjustResult {
 	if result != adjustAdjusted {
 		return result
 	}
-	rate, ok := codecSampleRateAtOrBelow(ts.Codec, ts.SampleRate)
+	rate, ok := enc.SampleRateAtOrBelow(ts.SampleRate)
 	if !ok {
 		return adjustCannotFit
 	}

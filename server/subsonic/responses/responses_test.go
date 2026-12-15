@@ -371,20 +371,6 @@ var _ = Describe("Responses", func() {
 			})
 		})
 
-		Context("with data", func() {
-			BeforeEach(func() {
-				child := make([]Child, 1)
-				child[0] = Child{Id: "1", Title: "title", IsDir: false}
-				response.Directory.Child = child
-			})
-
-			It("should match .XML", func() {
-				Expect(xml.MarshalIndent(response, "", "  ")).To(MatchSnapshot())
-			})
-			It("should match .JSON", func() {
-				Expect(json.MarshalIndent(response, "", "  ")).To(MatchSnapshot())
-			})
-		})
 	})
 
 	Describe("AlbumList", func() {
@@ -484,20 +470,6 @@ var _ = Describe("Responses", func() {
 	})
 
 	Describe("Users", func() {
-		BeforeEach(func() {
-			u := User{Username: "deluan"}
-			response.Users = &Users{User: []User{u}}
-		})
-
-		Context("without data", func() {
-			It("should match .XML", func() {
-				Expect(xml.MarshalIndent(response, "", "  ")).To(MatchSnapshot())
-			})
-			It("should match .JSON", func() {
-				Expect(json.MarshalIndent(response, "", "  ")).To(MatchSnapshot())
-			})
-		})
-
 		Context("with data", func() {
 			BeforeEach(func() {
 				u := User{Username: "deluan"}

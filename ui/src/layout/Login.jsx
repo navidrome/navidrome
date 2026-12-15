@@ -140,8 +140,7 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
               {config.welcomeMessage && (
                 <div
                   className={classes.welcome}
-                  // Use dangerouslySetInnerHTML to allow admins to configure
-                  // whatever content they want
+                  // Safe: the server already sanitizes this HTML
                   dangerouslySetInnerHTML={{ __html: config.welcomeMessage }}
                 />
               )}

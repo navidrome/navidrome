@@ -167,7 +167,7 @@ func fromURL(ctx context.Context, imageUrl *url.URL) (io.ReadCloser, string, err
 		return nil, "", err
 	}
 	// An agent-advertised URL that 404s is a definitive miss, not a fault: settle absent
-	// instead of retrying forever and tripping the artwork breaker.
+	// instead of spending the retry budget and tripping the artwork breaker.
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 		resp.Body.Close()
 		return nil, "", model.ErrNotFound

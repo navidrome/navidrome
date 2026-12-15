@@ -61,37 +61,19 @@ var _ = Describe("Share", func() {
 				Expect(stored.UserID).To(Equal("logged-in-user"))
 			})
 
-			It("does not truncate ASCII labels shorter than 30 characters", func() {
-				putTrack("456", "Example Media File")
-				entity := &model.Share{Description: "test", ResourceIDs: "456"}
-				_, err := repo.Save(ctx, entity)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(entity.Contents).To(Equal("Example Media File"))
-			})
-
-			It("truncates ASCII labels longer than 30 characters", func() {
-				putTrack("789", "Example Media File But The Title Is Really Long For Testing Purposes")
-				entity := &model.Share{Description: "test", ResourceIDs: "789"}
-				_, err := repo.Save(ctx, entity)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(entity.Contents).To(Equal("Example Media File But The ..."))
-			})
-
-			It("does not truncate CJK labels shorter than 30 runes", func() {
-				putTrack("456", "青春コンプレックス")
-				entity := &model.Share{Description: "test", ResourceIDs: "456"}
-				_, err := repo.Save(ctx, entity)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(entity.Contents).To(Equal("青春コンプレックス"))
-			})
-
-			It("truncates CJK labels longer than 30 runes", func() {
-				putTrack("789", "私の中の幻想的世界観及びその顕現を想起させたある現実での出来事に関する一考察")
-				entity := &model.Share{Description: "test", ResourceIDs: "789"}
-				_, err := repo.Save(ctx, entity)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(entity.Contents).To(Equal("私の中の幻想的世界観及びその顕現を想起させたある現実で..."))
-			})
+			DescribeTable("truncates the contents label to 30 runes",
+				func(title, expected string) {
+					putTrack("456", title)
+					entity := &model.Share{Description: "test", ResourceIDs: "456"}
+					_, err := repo.Save(ctx, entity)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(entity.Contents).To(Equal(expected))
+				},
+				Entry("short ASCII", "Example Media File", "Example Media File"),
+				Entry("long ASCII", "Example Media File But The Title Is Really Long For Testing Purposes", "Example Media File But The ..."),
+				Entry("short CJK", "青春コンプレックス", "青春コンプレックス"),
+				Entry("long CJK", "私の中の幻想的世界観及びその顕現を想起させたある現実での出来事に関する一考察", "私の中の幻想的世界観及びその顕現を想起させたある現実で..."),
+			)
 
 			It("fails when any of the resource IDs does not exist", func() {
 				entity := &model.Share{Description: "test", ResourceIDs: "123,missing"}

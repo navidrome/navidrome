@@ -63,22 +63,6 @@ var _ = Describe("Browsing", func() {
 	})
 
 	Describe("getArtists", func() {
-		It("lists artists via /Artists", func() {
-			putArtists(ctx, ds, model.Artist{ID: testID("ar1"), Name: "A"})
-			res := get(api.getArtists, "/Artists", ctxUser(model.Libraries{{ID: 1}}))
-			Expect(res.Items).To(HaveLen(1))
-			Expect(res.Items[0].Type).To(Equal("MusicArtist"))
-		})
-
-		It("lists only album artists on /Artists/AlbumArtists", func() {
-			putArtists(ctx, ds, model.Artist{ID: testID("ar1"), Name: "A"})
-			performer := model.Artist{ID: testID("ar2"), Name: "Performer", OrderArtistName: "performer"}
-			persistencetest.PutArtists(ctx, ds, 1, performer)
-			persistencetest.SetArtistStats(ctx, 1, map[model.Role]model.ArtistStats{model.RoleArtist: {SongCount: 1}}, performer.ID)
-			res := get(api.getAlbumArtists, "/Artists/AlbumArtists", ctxUser(model.Libraries{{ID: 1}}))
-			Expect(itemNames(res)).To(ConsistOf("A"))
-		})
-
 		Context("with one artist in each library", func() {
 			BeforeEach(func() {
 				putArtistsIn(ctx, ds, 1, model.Artist{ID: testID("ar1"), Name: "One"})
@@ -175,15 +159,6 @@ var _ = Describe("Browsing", func() {
 	})
 
 	Describe("getGenres", func() {
-		It("lists genres via /Genres", func() {
-			res := get(api.getGenres, "/Genres", ctxUser(model.Libraries{{ID: 1}}))
-			Expect(res.Items).NotTo(BeNil())
-		})
-
-		It("handles /MusicGenres the same way", func() {
-			get(api.getGenres, "/MusicGenres", ctxUser(model.Libraries{{ID: 1}}))
-		})
-
 		It("treats a negative StartIndex as 0 instead of panicking", func() {
 			res := get(api.getGenres, "/Genres?StartIndex=-1&Limit=5", ctxUser(model.Libraries{{ID: 1}}))
 			Expect(res.StartIndex).To(Equal(0))

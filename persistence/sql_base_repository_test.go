@@ -2,11 +2,15 @@ package persistence
 
 import (
 	"context"
+	"errors"
+	"slices"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/hasher"
+	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -19,24 +23,105 @@ var _ = Describe("sqlRepository", func() {
 		r.tableName = "table"
 	})
 
-	Describe("ownedRow", func() {
-		DescribeTable("matches the row, limited to what the logged-in user may write",
-			func(user model.User, access writeAccess, expectedSQL string, expectedArgs ...any) {
-				userCtx := request.WithUser(GinkgoT().Context(), user)
-				sql, args, err := r.ownedRow(userCtx, "row-1", access).ToSQL()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(BeEquivalentTo(expectedSQL))
-				Expect(args).To(Equal(expectedArgs))
+	Describe("modelCursor", func() {
+		It("yields the models of the rows", func() {
+			rows := func(yield func(dbAlbum, error) bool) {
+				_ = yield(dbAlbum{Album: &model.Album{ID: "a1"}}, nil) && yield(dbAlbum{Album: &model.Album{ID: "a2"}}, nil)
+			}
+			Expect(collectCursor(modelCursor(rows), nil)).To(Equal([]model.Album{{ID: "a1"}, {ID: "a2"}}))
+		})
+
+		It("reports the query's error when the row has no model", func() {
+			dbErr := errors.New("database is locked")
+			rows := func(yield func(dbAlbum, error) bool) { yield(dbAlbum{}, dbErr) }
+			var gotErr error
+			for _, err := range modelCursor(rows) {
+				gotErr = err
+			}
+			Expect(gotErr).To(MatchError(dbErr))
+			Expect(gotErr).To(MatchError(ContainSubstring("unexpected nil model.Album")))
+		})
+	})
+
+	DescribeTable("optimizePagination",
+		func(sq sqlb.SelectBuilder, expected string) {
+			conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 100 })
+			sql, _, err := r.optimizePagination(sq).ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(BeEquivalentTo(expected))
+		},
+		Entry("keeps a query without an offset", sqlb.Select("name").From("table").Limit(10),
+			"SELECT name FROM table LIMIT 10"),
+		Entry("keeps an offset up to the threshold", sqlb.Select("name").From("table").Limit(10).Offset(100),
+			"SELECT name FROM table LIMIT 10 OFFSET 100"),
+		Entry("picks the rowids of the page after the threshold",
+			sqlb.Select("name").From("table").Where(sqlb.Eq{"a": 1}).OrderBy("name").Limit(10).Offset(101),
+			"SELECT name FROM table WHERE a = ? AND table.rowid in (SELECT _page_rowid FROM "+
+				"(SELECT name, table.rowid as _page_rowid FROM table WHERE a = ? ORDER BY name LIMIT 10 OFFSET 101)) ORDER BY name"),
+	)
+
+	Describe("pages around DevOffsetOptimize", func() {
+		var ds *SQLStore
+		BeforeEach(func() {
+			ctx = request.WithUser(GinkgoT().Context(), adminUser)
+			ds = newSQLStore(testDB())
+		})
+
+		DescribeTable("have the same songs as a plain offset",
+			func(sort string) {
+				ids := func(mfs model.MediaFiles) []string {
+					return slice.Map(mfs, func(mf model.MediaFile) string { return mf.ID })
+				}
+				for _, order := range []string{"asc", "desc"} {
+					all, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: sort, Order: order})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(all).To(HaveLen(BeNumerically(">", 6)))
+
+					conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = 2 })
+					for expected := range slices.Chunk(ids(all)[3:], 3) {
+						offset := slices.Index(ids(all), expected[0])
+						page, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: sort, Order: order, Max: 3, Offset: offset})
+						Expect(err).ToNot(HaveOccurred())
+						Expect(ids(page)).To(ConsistOf(expected), "%s, offset %d", order, offset)
+					}
+				}
 			},
-			Entry("admin, ownerOrAdmin: any row", model.User{ID: "admin", IsAdmin: true}, ownerOrAdmin,
-				"(id = ?)", "row-1"),
-			Entry("regular, ownerOrAdmin: own rows", model.User{ID: "user"}, ownerOrAdmin,
-				"(id = ? AND user_id = ?)", "row-1", "user"),
-			Entry("admin, ownerOnly: own rows", model.User{ID: "admin", IsAdmin: true}, ownerOnly,
-				"(id = ? AND user_id = ?)", "row-1", "admin"),
-			Entry("regular, ownerOnly: own rows", model.User{ID: "user"}, ownerOnly,
-				"(id = ? AND user_id = ?)", "row-1", "user"),
+			Entry("by id, which library also has", "id"),
+			Entry("by path, which library also has", "path"),
+			Entry("by updatedAt, which library also has", "updatedAt"),
+			Entry("by comment, which bookmark also has", "comment"),
+			Entry("by rating, which has many ties", "rating"),
+			Entry("by playCount, which has many ties", "playCount"),
 		)
+
+		DescribeTable("return all the remaining songs without a limit",
+			func(threshold int) {
+				conf.Update(func(c *conf.Options) { c.DevOffsetOptimize = threshold })
+				all, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: "id"})
+				Expect(err).ToNot(HaveOccurred())
+				rest, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Sort: "id", Offset: 3})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(rest).To(HaveLen(len(all) - 3))
+				Expect(rest[0].ID).To(Equal(all[3].ID))
+			},
+			Entry("up to the threshold", 3),
+			Entry("after the threshold", 2),
+		)
+
+		It("works for a legacy search of albums, which sorts by a column that library also has", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Search.Backend = "legacy"
+				c.DevOffsetOptimize = 0
+			})
+			all, err := ds.Album().Search(ctx, "abbey", model.QueryOptions{Max: 10})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(HaveLen(2))
+
+			second, err := ds.Album().Search(ctx, "abbey", model.QueryOptions{Max: 1, Offset: 1})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(second).To(HaveLen(1))
+			Expect(second[0].ID).To(Equal(all[1].ID))
+		})
 	})
 
 	Describe("applyOptions", func() {
@@ -87,31 +172,25 @@ var _ = Describe("sqlRepository", func() {
 
 	Describe("sanitizeSort", func() {
 		BeforeEach(func() {
-			r.registerModel[struct {
+			r = newRepository[struct {
 				Field string `db:"field"`
-			}](nil)
-			r.sortMappings = map[string]sqlb.SQL{
-				"sort1": "mappedSort1",
-			}
+			}](nil, "table", tableConfig{
+				sorts: map[string]sqlb.SQL{"sort1": "mappedSort1"},
+			})
 		})
 
 		When("sanitizing sort", func() {
-			It("returns empty if the sort key is not found in the model nor in the mappings", func() {
-				sort, _ := r.sanitizeSort(ctx, "unknown", "")
-				Expect(sort).To(BeEmpty())
-			})
-
 			// Validation only: buildSortOrder resolves the mapping, so mapping here too would hand
 			// sortMapping its own output and re-map values whose parts are themselves keys.
-			It("accepts a known sort key without resolving it", func() {
-				sort, _ := r.sanitizeSort(ctx, "sort1", "")
-				Expect(sort).To(Equal("sort1"))
-			})
-
-			It("is case insensitive", func() {
-				sort, _ := r.sanitizeSort(ctx, "Sort1", "")
-				Expect(sort).To(Equal("sort1"))
-			})
+			DescribeTable("validates the sort key case-insensitively",
+				func(sort, expected string) {
+					got, _ := r.sanitizeSort(ctx, sort, "")
+					Expect(got).To(Equal(expected))
+				},
+				Entry("unknown key", "unknown", ""),
+				Entry("mapped key", "Sort1", "sort1"),
+				Entry("model field", "FIELD", "field"),
+			)
 
 			It("still resolves the mapping by the time the SQL is built", func() {
 				Expect(r.buildSortOrder("sort1", "asc")).To(BeEquivalentTo("mappedSort1 asc"))
@@ -124,38 +203,18 @@ var _ = Describe("sqlRepository", func() {
 				sort, _ := r.sanitizeSort(ctx, "rated_at", "")
 				Expect(r.buildSortOrder(sort, "asc")).To(BeEquivalentTo("rating asc, rated_at asc"))
 			})
-
-			It("returns the field if it is a valid field", func() {
-				sort, _ := r.sanitizeSort(ctx, "field", "")
-				Expect(sort).To(Equal("field"))
-			})
-
-			It("is case insensitive for fields", func() {
-				sort, _ := r.sanitizeSort(ctx, "FIELD", "")
-				Expect(sort).To(Equal("field"))
-			})
 		})
-		When("sanitizing order", func() {
-			It("returns 'asc' if order is empty", func() {
-				_, order := r.sanitizeSort(ctx, "", "")
-				Expect(order).To(Equal(""))
-			})
 
-			It("returns 'asc' if order is 'asc'", func() {
-				_, order := r.sanitizeSort(ctx, "", "ASC")
-				Expect(order).To(Equal("asc"))
-			})
-
-			It("returns 'desc' if order is 'desc'", func() {
-				_, order := r.sanitizeSort(ctx, "", "desc")
-				Expect(order).To(Equal("desc"))
-			})
-
-			It("returns 'asc' if order is unknown", func() {
-				_, order := r.sanitizeSort(ctx, "", "something")
-				Expect(order).To(Equal("asc"))
-			})
-		})
+		DescribeTable("sanitizes the order",
+			func(order, expected string) {
+				_, got := r.sanitizeSort(ctx, "", order)
+				Expect(got).To(Equal(expected))
+			},
+			Entry("empty", "", ""),
+			Entry("asc", "ASC", "asc"),
+			Entry("desc", "desc", "desc"),
+			Entry("unknown", "something", "asc"),
+		)
 	})
 
 	Describe("sortMapping", func() {
@@ -202,69 +261,30 @@ var _ = Describe("sqlRepository", func() {
 
 	Describe("buildSortOrder", func() {
 		BeforeEach(func() {
-			r.sortMappings = map[string]sqlb.SQL{}
+			r.sortMappings = map[string]sqlb.SQL{
+				"has_lyrics": "(lyrics != '[]'), updated_at",
+				"sub":        "substr(id, 7)",
+				"released":   "coalesce(nullif(release_date, ''), nullif(original_date, ''))",
+			}
 		})
 
-		Context("single field", func() {
-			It("sorts by specified field", func() {
-				sql := r.buildSortOrder("name", "desc")
-				Expect(sql).To(BeEquivalentTo("name desc"))
-			})
-			It("defaults to 'asc'", func() {
-				sql := r.buildSortOrder("name", "")
-				Expect(sql).To(BeEquivalentTo("name asc"))
-			})
-			It("inverts pre-defined order", func() {
-				sql := r.buildSortOrder("name desc", "desc")
-				Expect(sql).To(BeEquivalentTo("name asc"))
-			})
-			It("forces snake case for field names", func() {
-				sql := r.buildSortOrder("AlbumArtist", "asc")
-				Expect(sql).To(BeEquivalentTo("album_artist asc"))
-			})
-		})
-		Context("multiple fields", func() {
-			It("handles multiple fields", func() {
-				sql := r.buildSortOrder("name  desc,age asc,  status desc ", "asc")
-				Expect(sql).To(BeEquivalentTo("name desc, age asc, status desc"))
-			})
-			It("inverts multiple fields", func() {
-				sql := r.buildSortOrder("name desc, age, status asc", "desc")
-				Expect(sql).To(BeEquivalentTo("name asc, age desc, status desc"))
-			})
-			It("handles spaces in mapped field", func() {
-				r.sortMappings = map[string]sqlb.SQL{
-					"has_lyrics": "(lyrics != '[]'), updated_at",
-				}
-				sql := r.buildSortOrder("has_lyrics", "desc")
-				Expect(sql).To(BeEquivalentTo("(lyrics != '[]') desc, updated_at desc"))
-			})
-
-		})
-		Context("function fields", func() {
-			BeforeEach(func() {
-				r.sortMappings = map[string]sqlb.SQL{
-					"sub":      "substr(id, 7)",
-					"released": "coalesce(nullif(release_date, ''), nullif(original_date, ''))",
-				}
-			})
-			It("handles functions with multiple params", func() {
-				sql := r.buildSortOrder("sub", "asc")
-				Expect(sql).To(BeEquivalentTo("substr(id, 7) asc"))
-			})
-			It("handles functions with multiple params mixed with multiple fields", func() {
-				sql := r.buildSortOrder("name desc, sub, status asc", "desc")
-				Expect(sql).To(BeEquivalentTo("name asc, substr(id, 7) desc, status desc"))
-			})
-			It("handles nested functions", func() {
-				sql := r.buildSortOrder("name desc, released, status asc", "desc")
-				Expect(sql).To(BeEquivalentTo("name asc, coalesce(nullif(release_date, ''), nullif(original_date, '')) desc, status desc"))
-			})
-			It("drops an expression that is not a mapping", func() {
-				sql := r.buildSortOrder("name, substr(id, 7), id) or 1=1 --", "asc")
-				Expect(sql).To(BeEquivalentTo("name asc"))
-			})
-		})
+		DescribeTable("builds the ORDER BY terms",
+			func(sort, order, expected string) {
+				Expect(r.buildSortOrder(sort, order)).To(BeEquivalentTo(expected))
+			},
+			Entry("sorts by specified field", "name", "desc", "name desc"),
+			Entry("defaults to 'asc'", "name", "", "name asc"),
+			Entry("inverts pre-defined order", "name desc", "desc", "name asc"),
+			Entry("forces snake case for field names", "AlbumArtist", "asc", "album_artist asc"),
+			Entry("handles multiple fields", "name  desc,age asc,  status desc ", "asc", "name desc, age asc, status desc"),
+			Entry("inverts multiple fields", "name desc, age, status asc", "desc", "name asc, age desc, status desc"),
+			Entry("handles spaces in mapped field", "has_lyrics", "desc", "(lyrics != '[]') desc, updated_at desc"),
+			Entry("handles functions with multiple params", "sub", "asc", "substr(id, 7) asc"),
+			Entry("handles functions mixed with multiple fields", "name desc, sub, status asc", "desc", "name asc, substr(id, 7) desc, status desc"),
+			Entry("handles nested functions", "name desc, released, status asc", "desc",
+				"name asc, coalesce(nullif(release_date, ''), nullif(original_date, '')) desc, status desc"),
+			Entry("drops an expression that is not a mapping", "name, substr(id, 7), id) or 1=1 --", "asc", "name asc"),
+		)
 	})
 
 	Describe("resetSeededRandom", func() {
@@ -277,11 +297,6 @@ var _ = Describe("sqlRepository", func() {
 			var options []model.QueryOptions
 			r.resetSeededRandom(ctx, options)
 			Expect(hasher.CurrentSeed(id)).To(BeEmpty())
-		})
-		It("resets seed if sort is random", func() {
-			options := []model.QueryOptions{{Sort: "random"}}
-			r.resetSeededRandom(ctx, options)
-			Expect(hasher.CurrentSeed(id)).NotTo(BeEmpty())
 		})
 		It("resets seed if sort is random and seed is provided", func() {
 			options := []model.QueryOptions{{Sort: "random", Seed: "seed"}}

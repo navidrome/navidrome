@@ -59,7 +59,8 @@ extern "C" {
 /// Parameters:
 ///   - id: The library's unique identifier
 /// 
-/// Returns the library metadata, or an error if the library is not found.
+/// Returns the library metadata, or an error if the library is not found
+/// or the plugin has no access to it.
 ///
 /// # Arguments
 /// * `id` - i32 parameter.
@@ -81,9 +82,9 @@ pub fn get_library(id: i32) -> Result<Option<Library>, Error> {
     Ok(response.result)
 }
 
-/// GetAllLibraries retrieves metadata for all configured libraries.
+/// GetAllLibraries retrieves metadata for all libraries the plugin has access to.
 /// 
-/// Returns a slice of all libraries with their metadata.
+/// Returns a slice of those libraries with their metadata.
 ///
 /// # Returns
 /// The result value.

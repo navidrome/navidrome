@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -250,6 +251,9 @@ func (w *watcher) processLibraryEvents(ctx context.Context, lib *model.Library, 
 				log.Error(ctx, "Error getting relative path", "libraryID", lib.ID, "absolutePath", absLibPath, "path", path, err)
 				continue
 			}
+			// filepath.Rel returns OS separators, but fs.FS lookups and scan targets
+			// need "/" (os.DirFS rejects "\" on Windows).
+			path = filepath.ToSlash(path)
 
 			if isIgnoredPath(ctx, fsys, path) {
 				log.Trace(ctx, "Ignoring change", "libraryID", lib.ID, "path", path)
@@ -282,13 +286,13 @@ func (w *watcher) processLibraryEvents(ctx context.Context, lib *model.Library, 
 // resolveFolderPath takes a path (which may be a file or directory) and returns
 // the folder path to scan. If the path is a file, it walks up to find the parent
 // directory. Returns empty string if the path should scan the library root.
-func resolveFolderPath(fsys fs.FS, path string) string {
+func resolveFolderPath(fsys fs.FS, p string) string {
 	// Handle root paths immediately
-	if path == "." || path == "" {
+	if p == "." || p == "" {
 		return ""
 	}
 
-	folderPath := path
+	folderPath := p
 	for {
 		info, err := fs.Stat(fsys, folderPath)
 		if err == nil && info.IsDir() {
@@ -299,13 +303,12 @@ func resolveFolderPath(fsys fs.FS, path string) string {
 			// Reached root, scan entire library
 			return ""
 		}
-		// Walk up the tree
-		dir, _ := filepath.Split(folderPath)
-		if dir == "" || dir == "." {
+		// Walk up the tree with path.Dir, since fs.FS paths use "/" on every OS
+		parent := path.Dir(folderPath)
+		if parent == "." || parent == folderPath {
 			return ""
 		}
-		// Remove trailing slash
-		folderPath = filepath.Clean(dir)
+		folderPath = parent
 	}
 }
 
@@ -336,9 +339,8 @@ func isIgnoredPath(_ context.Context, _ fs.FS, path string) bool {
 	case name == ".DS_Store":
 		return true
 	}
-	// As it can be a deletion and not a change, we cannot reliably know if the
-	// path is a file or directory. But at this point, we can assume it's a
-	// directory. If it's a file, it would be ignored anyway.
+	// A deleted path can be a file or a directory, so it is checked as a directory. Files that are
+	// not media, like lyrics, then trigger a scan too.
 	return isIgnoredEntry(name, true)
 }
 

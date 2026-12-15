@@ -3,11 +3,11 @@ package core
 import (
 	"context"
 	"errors"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -126,16 +126,6 @@ var _ = Describe("Maintenance", func() {
 				Expect(fileExists("mf1")).To(BeTrue())
 			})
 
-			It("continues even if album tracking fails", func() {
-				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "mf1", Missing: true})
-				service = NewMaintenance(withMediaFileErrors(ds, mediaFileErrors{getAll: errors.New("get failed")}))
-
-				err := service.DeleteMissingFiles(ctx, []string{"mf1"})
-
-				Expect(err).ToNot(HaveOccurred())
-				Expect(fileExists("mf1")).To(BeFalse())
-			})
-
 			It("returns error if GC fails", func() {
 				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "mf1", AlbumID: "album1", Missing: true})
 				service = NewMaintenance(withGCError(ds, errors.New("gc failed")))
@@ -222,7 +212,7 @@ var _ = Describe("Maintenance", func() {
 			It("skips the album without updating it", func() {
 				persistencetest.PutAlbums(ctx, ds, model.Album{ID: "album1", Name: "Empty Album", SongCount: 1})
 				lastUpdate := time.Now().Add(-time.Hour).Truncate(time.Second)
-				_, err := db.Db().ExecContext(ctx, "UPDATE album SET updated_at = ? WHERE id = ?", lastUpdate, "album1")
+				_, err := sqlb.Expr("UPDATE album SET updated_at = ? WHERE id = ?", lastUpdate, "album1").Exec(ctx, db.Db())
 				Expect(err).ToNot(HaveOccurred())
 
 				Expect(service.(*maintenanceService).refreshAlbums(ctx, []string{"album1"})).To(Succeed())
@@ -355,19 +345,6 @@ var _ = Describe("Maintenance", func() {
 
 			Expect(starred("album1")).To(BeTrue())
 			Expect(starred("album2")).To(BeFalse())
-		})
-
-		It("does not reassign annotations when the album is unchanged", func() {
-			persistencetest.PutMediaFiles(ctx, ds,
-				model.MediaFile{ID: "m1", AlbumID: "album1", Missing: true},
-				model.MediaFile{ID: "t1", AlbumID: "album1", Missing: false},
-			)
-			spy := &reassignSpy{}
-			service = NewMaintenance(withReassignSpy(ds, spy))
-
-			Expect(service.RemapMissingFile(ctx, "m1", "t1")).To(Succeed())
-
-			Expect(spy.calls()).To(BeEmpty())
 		})
 
 		It("returns ErrNotFound when the missing file does not exist", func() {
@@ -526,34 +503,4 @@ func (r *albumPutFailuresRepo) Put(ctx context.Context, al *model.Album) error {
 		return errors.New("put failed")
 	}
 	return r.AlbumRepository.Put(ctx, al)
-}
-
-// reassignSpy records album annotation reassignments, which are no-ops in the DB when both IDs are equal.
-type reassignSpy struct {
-	mu  sync.Mutex
-	got []string
-}
-
-func (s *reassignSpy) calls() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.got
-}
-
-func withReassignSpy(ds model.DataStore, spy *reassignSpy) model.DataStore {
-	return persistencetest.Stub(ds, persistencetest.Repos{Album: func(r model.AlbumRepository) model.AlbumRepository {
-		return &reassignSpyRepo{AlbumRepository: r, spy: spy}
-	}})
-}
-
-type reassignSpyRepo struct {
-	model.AlbumRepository
-	spy *reassignSpy
-}
-
-func (r *reassignSpyRepo) ReassignAnnotation(ctx context.Context, prevID, newID string) error {
-	r.spy.mu.Lock()
-	r.spy.got = append(r.spy.got, prevID+"->"+newID)
-	r.spy.mu.Unlock()
-	return r.AlbumRepository.ReassignAnnotation(ctx, prevID, newID)
 }

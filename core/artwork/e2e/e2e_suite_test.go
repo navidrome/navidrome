@@ -1,5 +1,5 @@
 // Package e2e exercises the artwork pipeline end to end: the real Worker drains the queue and the
-// real Service serves the result, over a real ImageStore and real library files.
+// real service serves the result, over a real ImageStore and fixture files or an in-memory library.
 package e2e
 
 import (

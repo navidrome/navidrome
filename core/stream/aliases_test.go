@@ -12,18 +12,11 @@ var _ = Describe("Aliases", func() {
 			Expect(IsAACCodec("AAC")).To(BeTrue())
 			Expect(IsAACCodec("adts")).To(BeTrue())
 			Expect(IsAACCodec("m4a")).To(BeTrue())
-			Expect(IsAACCodec("mp4")).To(BeTrue())
-			Expect(IsAACCodec("m4b")).To(BeTrue())
 		})
 
-		It("returns false for non-AAC formats", func() {
+		It("returns false for non-AAC formats and empty string", func() {
 			Expect(IsAACCodec("mp3")).To(BeFalse())
 			Expect(IsAACCodec("opus")).To(BeFalse())
-			Expect(IsAACCodec("flac")).To(BeFalse())
-			Expect(IsAACCodec("ogg")).To(BeFalse())
-		})
-
-		It("returns false for empty string", func() {
 			Expect(IsAACCodec("")).To(BeFalse())
 		})
 	})

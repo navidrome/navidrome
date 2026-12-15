@@ -28,14 +28,6 @@ var _ = Describe("User Service", func() {
 		service = core.NewUser(ds, pluginManager)
 	})
 
-	Describe("NewRepository", func() {
-		It("returns a rest.Persistable[model.User]", func() {
-			repo := service.Repository()
-			_, ok := repo.(rest.Persistable[model.User])
-			Expect(ok).To(BeTrue())
-		})
-	})
-
 	Describe("Delete", func() {
 		var repo rest.Persistable[model.User]
 
@@ -53,18 +45,12 @@ var _ = Describe("User Service", func() {
 			Expect(ds.User().Put(ctx, user)).To(Succeed())
 		})
 
-		It("deletes the user successfully", func() {
+		It("deletes the user and unloads disabled plugins", func() {
 			err := repo.Delete(ctx, "user-123")
 			Expect(err).NotTo(HaveOccurred())
 
-			// Verify user is deleted
 			_, err = ds.User().Get(ctx, "user-123")
 			Expect(err).To(Equal(model.ErrNotFound))
-		})
-
-		It("calls UnloadDisabledPlugins after successful deletion", func() {
-			err := repo.Delete(ctx, "user-123")
-			Expect(err).NotTo(HaveOccurred())
 			Expect(pluginManager.unloadCalls).To(Equal(1))
 		})
 

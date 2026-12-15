@@ -70,10 +70,10 @@ const SPACE_KEY_CODE = 32
 // task reverts it, so the check must read it back asynchronously.
 export const VOLUME_PROBE_MS = 100
 
-const VolumeControl = ({ onVolumeChange, onMutedChange }) => {
+const VolumeControl = ({ initialVolume, onVolumeChange, onMutedChange }) => {
   const classes = useStyle()
   const [adjustable, setAdjustable] = useState(true)
-  const [volume, setVolume] = useState(1)
+  const [volume, setVolume] = useState(initialVolume)
   const [isMuted, setMuted] = useState(false)
   const button = useRef(null)
 
@@ -109,6 +109,8 @@ const VolumeControl = ({ onVolumeChange, onMutedChange }) => {
 
   const label = isMuted ? 'Unmute' : 'Mute'
   const level = isMuted ? 0 : volume
+  // iPhone ignores the volume, so only mute silences it there
+  const silent = isMuted || (adjustable && volume === 0)
 
   const muteButton = (
     <button
@@ -122,7 +124,7 @@ const VolumeControl = ({ onVolumeChange, onMutedChange }) => {
       title={label}
       aria-label={label}
     >
-      {level === 0 ? <GoMute /> : <GoUnmute />}
+      {silent ? <GoMute /> : <GoUnmute />}
     </button>
   )
 
@@ -155,6 +157,7 @@ const VolumeControl = ({ onVolumeChange, onMutedChange }) => {
 }
 
 VolumeControl.propTypes = {
+  initialVolume: PropTypes.number.isRequired,
   onVolumeChange: PropTypes.func.isRequired,
   onMutedChange: PropTypes.func.isRequired,
 }

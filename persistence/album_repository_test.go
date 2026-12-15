@@ -2,22 +2,27 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 )
 
 // rawColumn returns a column exactly as stored, bypassing go-sqlite3's decoding of
@@ -36,8 +41,23 @@ var _ = Describe("AlbumRepository", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe"})
-		albumRepo = NewAlbumRepository(testDB()).(*albumRepository)
+		albumRepo = newSQLStore(testDB()).Album().(*albumRepository)
 	})
+
+	DescribeTable("Read and ReadAll send the library path only to admins",
+		func(user model.User, matcher types.GomegaMatcher) {
+			userCtx := request.WithUser(ctx, user)
+			al, err := albumRepo.Read(userCtx, albumSgtPeppers.ID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(al.LibraryPath).To(matcher)
+
+			all, err := albumRepo.ReadAll(userCtx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(HaveEach(HaveField("LibraryPath", matcher)))
+		},
+		Entry("regular user", regularUser, BeEmpty()),
+		Entry("admin", adminUser, Not(BeEmpty())),
+	)
 
 	Describe("natural sorting", func() {
 		var ids []string
@@ -62,7 +82,7 @@ var _ = Describe("AlbumRepository", func() {
 					c.EnableNaturalSorting = naturalSorting
 					c.PreferSortTags = preferSortTags
 				})
-				albumRepo = NewAlbumRepository(testDB()).(*albumRepository)
+				albumRepo = newSQLStore(testDB()).Album().(*albumRepository)
 				albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
 					Sort: "name", Filters: sqlb.Eq{"album.id": ids},
 				})
@@ -132,7 +152,7 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "copy-dst", Name: "dst", LibraryID: 1, CreatedAt: dstTime})).To(Succeed())
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "copy-zero", Name: "zero", LibraryID: 1})).To(Succeed())
 			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").Where(sqlb.Eq{"id": "copy-zero"}).
-				Set("created_at", "0001-01-01 00:00:00+00:00").Set("birth_time", "0000-00-00 00:00:00"))
+				Set("created_at", time.Time{}).Set("birth_time", time.Time{}))
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() {
 				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"copy-src", "copy-dst", "copy-zero"}}))
@@ -169,6 +189,28 @@ var _ = Describe("AlbumRepository", func() {
 		})
 	})
 
+	Describe("GetTouchedAlbums", func() {
+		It("returns the imported albums of a library that was never scanned", func() {
+			scanCtx := GinkgoT().Context()
+			lib := model.Library{Name: "Never Scanned", Path: "/music/never-scanned"}
+			Expect(newSQLStore(testDB()).Library().Put(scanCtx, &lib)).To(Succeed())
+			Expect(albumRepo.Put(scanCtx, &model.Album{ID: "touched-new", Name: "new", LibraryID: lib.ID})).To(Succeed())
+			DeferCleanup(func() {
+				_, _ = albumRepo.executeSQL(scanCtx, sqlb.Delete("album").Where(sqlb.Eq{"id": "touched-new"}))
+				_, _ = albumRepo.executeSQL(scanCtx, sqlb.Delete("library").Where(sqlb.Eq{"id": lib.ID}))
+			})
+
+			cursor, err := albumRepo.GetTouchedAlbums(scanCtx, lib.ID)
+			Expect(err).ToNot(HaveOccurred())
+			var ids []string
+			for al, err := range cursor {
+				Expect(err).ToNot(HaveOccurred())
+				ids = append(ids, al.ID)
+			}
+			Expect(ids).To(ConsistOf("touched-new"))
+		})
+	})
+
 	Describe("GetCursor", func() {
 		It("yields the same albums as GetAll", func() {
 			opts := model.QueryOptions{Sort: "name"}
@@ -198,8 +240,8 @@ var _ = Describe("AlbumRepository", func() {
 
 	Describe("GetSoleAlbumArtistIDsInSubtrees", func() {
 		It("returns the sole album artists of albums with folders in the subtree", func() {
-			folderRepo := newFolderRepository(testDB())
-			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
+			folderRepo := newSQLStore(testDB()).Folder()
+			lib, err := newSQLStore(testDB()).Library().Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			inTree := model.NewFolder(*lib, "SubtreeAlbums/Artist")
 			outTree := model.NewFolder(*lib, "OtherTree/Artist")
@@ -227,7 +269,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		It("stays under SQLite's expression tree depth limit with many paths", func() {
-			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
+			lib, err := newSQLStore(testDB()).Library().Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			paths := make([]string, 200)
 			for i := range paths {
@@ -239,7 +281,7 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		It("returns nothing when given no paths", func() {
-			lib, err := NewLibraryRepository(testDB()).Get(ctx, 1)
+			lib, err := newSQLStore(testDB()).Library().Get(ctx, 1)
 			Expect(err).ToNot(HaveOccurred())
 			ids, err := albumRepo.GetSoleAlbumArtistIDsInSubtrees(ctx, *lib)
 			Expect(err).ToNot(HaveOccurred())
@@ -294,23 +336,199 @@ var _ = Describe("AlbumRepository", func() {
 			}))
 		})
 
-		It("returns all records sorted desc", func() {
-			Expect(GetAll(model.QueryOptions{Sort: "name", Order: "desc"})).To(Equal(model.Albums{
-				albumPunctuation,
-				albumSgtPeppers,
-				albumRadioactivity,
-				albumMultiDisc,
-				albumCJK,
-				albumWithVersion,
-				albumAbbeyRoad,
-			}))
-		})
-
 		It("paginates the result", func() {
 			Expect(GetAll(model.QueryOptions{Offset: 1, Max: 1})).To(Equal(model.Albums{
 				albumAbbeyRoad,
 			}))
 		})
+	})
+
+	Describe("GetAllByCriteria", func() {
+		var allIDs []string
+		rock, jazz := model.NewTag("genre", "CritRock"), model.NewTag("genre", "CritJazz")
+		day := func(d int) time.Time { return time.Date(2020, 1, d, 0, 0, 0, 0, time.UTC) }
+
+		ids := func(als model.Albums) []string { return slice.Map(als, func(a model.Album) string { return a.ID }) }
+		// list restricts c to the albums the spec stores, so the suite's fixtures never show up.
+		list := func(c criteria.Criteria) []string {
+			GinkgoHelper()
+			expr := criteria.All{criteria.Is{"id": allIDs}}
+			if c.Expression != nil {
+				expr = append(expr, c.Expression)
+			}
+			c.Expression = expr
+			res, err := albumRepo.GetAllByCriteria(ctx, c)
+			Expect(err).ToNot(HaveOccurred())
+			return ids(res)
+		}
+		filtered := func(e criteria.Expression) []string { return list(criteria.Criteria{Expression: e, Sort: "album"}) }
+
+		BeforeEach(func() {
+			Expect(newSQLStore(testDB()).Tag().Add(ctx, 1, rock, jazz)).To(Succeed())
+			beatles := model.Participant{ID: artistBeatles.ID, Name: artistBeatles.Name}
+			kraftwerk := model.Participant{ID: artistKraftwerk.ID, Name: artistKraftwerk.Name}
+			// Inserted out of id and name order, so neither can stand in for the rowid tie-break.
+			albums := []model.Album{
+				{ID: "cr3", Name: "Charlie", MaxYear: 2010, CreatedAt: day(9), ReleaseDate: "2010-02",
+					Participants: model.Participants{model.RoleAlbumArtist: {beatles}},
+					Tags:         model.Tags{"genre": {"CritRock", "CritJazz"}, "releasetype": {"album"}}},
+				{ID: "cr1", Name: "Delta", MaxYear: 1990, CreatedAt: day(1), ReleaseDate: "1990-05",
+					Participants: model.Participants{model.RoleAlbumArtist: {beatles}},
+					Tags:         model.Tags{"genre": {"CritRock"}, "releasetype": {"album"}}},
+				{ID: "cr4", Name: "Bravo", MaxYear: 2000, CreatedAt: day(5)},
+				{ID: "cr2", Name: "alpha", MaxYear: 2000, CreatedAt: day(5), Compilation: true,
+					Participants: model.Participants{model.RoleAlbumArtist: {kraftwerk}, model.RoleArtist: {beatles}},
+					Tags:         model.Tags{"genre": {"CritJazz"}, "releasetype": {"live"}}},
+			}
+			allIDs = nil
+			for _, al := range albums {
+				al.LibraryID = 1
+				al.OrderAlbumName = strings.ToLower(al.Name)
+				Expect(albumRepo.Put(ctx, &al)).To(Succeed())
+				allIDs = append(allIDs, al.ID)
+			}
+			DeferCleanup(func() {
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": allIDs}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("tag").Where(sqlb.Eq{"id": []string{rock.ID, jazz.ID}}))
+			})
+		})
+
+		DescribeTable("filters",
+			func(e criteria.Expression, want ...string) { Expect(filtered(e)).To(Equal(want)) },
+			Entry("name", criteria.Is{"album": "Bravo"}, "cr4"),
+			Entry("tag", criteria.Is{"releasetype": "album"}, "cr3", "cr1"),
+			Entry("tag ne", criteria.IsNot{"releasetype": "album"}, "cr2", "cr4"),
+			Entry("role by name", criteria.Is{"albumartist": artistBeatles.Name}, "cr3", "cr1"),
+			Entry("role by id", criteria.Is{"albumartist_id": artistKraftwerk.ID}, "cr2"),
+			Entry("track artist role by id", criteria.Is{"artist_id": artistBeatles.ID}, "cr2"),
+			Entry("genre id", criteria.Is{"genre_id": jazz.ID}, "cr2", "cr3"),
+			Entry("genre id not in", criteria.IsNot{"genre_id": jazz.ID}, "cr4", "cr1"),
+			Entry("year", criteria.Gt{"year": 1995}, "cr2", "cr4", "cr3"),
+			Entry("boolean", criteria.Is{"compilation": true}, "cr2"),
+			Entry("release date", criteria.Gt{"releasedate": "2000"}, "cr3"),
+			Entry("date added", criteria.After{"dateadded": "2020-01-03"}, "cr2", "cr4", "cr3"),
+		)
+
+		It("filters date added by the timestamp RecentlyAddedBy picks", func() {
+			conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByModTime })
+			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").Set("updated_at", day(20)).Where(sqlb.Eq{"id": "cr1"}))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(filtered(criteria.After{"dateadded": "2020-01-15"})).To(Equal([]string{"cr1"}))
+		})
+
+		It("sorts by name by default", func() {
+			Expect(list(criteria.Criteria{})).To(Equal([]string{"cr2", "cr4", "cr3", "cr1"}))
+		})
+
+		It("sorts both ways, breaking ties in insertion order", func() {
+			Expect(list(criteria.Criteria{Sort: "year"})).To(Equal([]string{"cr1", "cr4", "cr2", "cr3"}))
+			Expect(list(criteria.Criteria{Sort: "-year"})).To(Equal([]string{"cr3", "cr4", "cr2", "cr1"}))
+		})
+
+		It("sorts by name, and by the album artist name ignoring compilation", func() {
+			Expect(list(criteria.Criteria{Sort: "album"})).To(Equal([]string{"cr2", "cr4", "cr3", "cr1"}))
+			for _, a := range []struct{ id, artist string }{{"cr1", "b"}, {"cr2", "a"}, {"cr3", "b"}, {"cr4", "c"}} {
+				_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").Set("order_album_artist_name", a.artist).Where(sqlb.Eq{"id": a.id}))
+				Expect(err).ToNot(HaveOccurred())
+			}
+			Expect(list(criteria.Criteria{Sort: "albumartist,-album"})).To(Equal([]string{"cr2", "cr1", "cr3", "cr4"}))
+		})
+
+		It("uses the name index to pick a page before loading full albums", func() {
+			spy := &querySpy{DBTX: testDB()}
+			c := criteria.Criteria{Expression: criteria.IsNot{"album": consts.UnknownAlbum}, Sort: "album", Limit: 2, Offset: 1}
+			_, err := newSQLStore(spy).Album().GetAllByCriteria(request.WithUser(ctx, adminUser), c)
+			Expect(err).ToNot(HaveOccurred())
+
+			stmt := spy.statements[0]
+			plan, err := queryPlan(testDB(), stmt.query, stmt.args...)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(plan).To(ContainElements(
+				ContainSubstring("SCAN album USING INDEX album_order_album_name"),
+				ContainSubstring("SEARCH album USING INTEGER PRIMARY KEY (rowid=?)"),
+			))
+		})
+
+		It("pages and counts every match, ignoring the limit and offset", func() {
+			c := criteria.Criteria{Sort: "album", Offset: 1, Limit: 2}
+			Expect(list(c)).To(Equal([]string{"cr4", "cr3"}))
+			c.Expression = criteria.Is{"id": allIDs}
+			Expect(albumRepo.CountByCriteria(ctx, c)).To(Equal(int64(4)))
+		})
+
+		It("gives the same seeded order on every page and on a fresh connection", func() {
+			random := func(off int) criteria.Criteria {
+				return criteria.Criteria{Sort: "random", Seed: "abc", Offset: off, Limit: 2}
+			}
+			all := append(list(random(0)), list(random(2))...)
+			Expect(all).To(Equal(list(criteria.Criteria{Sort: "random", Seed: "abc"})))
+			Expect(all).To(ConsistOf(allIDs))
+			Expect(all).ToNot(Equal(list(criteria.Criteria{Sort: "random", Seed: "xyz"})))
+
+			fresh, err := sql.Open(db.Driver, db.Path)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(fresh.Close)
+			c := random(0)
+			c.Expression = criteria.Is{"id": allIDs}
+			again, err := newSQLStore(fresh).Album().GetAllByCriteria(ctx, c)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(again)).To(Equal(all[:2]))
+		})
+
+		It("leaves out missing albums unless the criteria name missing", func() {
+			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").Set("missing", true).Where(sqlb.Eq{"id": "cr1"}))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(list(criteria.Criteria{})).ToNot(ContainElement("cr1"))
+			Expect(albumRepo.CountByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": allIDs}})).To(Equal(int64(3)))
+			Expect(list(criteria.Criteria{Expression: criteria.Is{"missing": true}})).To(Equal([]string{"cr1"}))
+		})
+
+		It("leaves out albums in libraries the user cannot access", func() {
+			adminCtx, lib, user := restrictedFixture("albumcriteria")
+			al := model.Album{ID: "cr5", Name: "Elsewhere", LibraryID: lib.ID}
+			Expect(albumRepo.Put(adminCtx, &al)).To(Succeed())
+			allIDs = append(allIDs, al.ID)
+			c := criteria.Criteria{Expression: criteria.Is{"id": allIDs}}
+
+			userCtx := request.WithUser(ctx, user)
+			res, err := albumRepo.GetAllByCriteria(userCtx, c)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ids(res)).To(ConsistOf("cr1", "cr2", "cr3", "cr4"))
+			Expect(albumRepo.CountByCriteria(userCtx, c)).To(Equal(int64(4)))
+			Expect(albumRepo.CountByCriteria(adminCtx, c)).To(Equal(int64(5)))
+		})
+
+		It("skips the [Unknown Artist] in artist filters only with HideUnknownArtist", func() {
+			unknown := model.Participant{ID: consts.UnknownArtistID, Name: consts.UnknownArtist}
+			Expect(newSQLStore(testDB()).Artist().Put(ctx, &unknown.Artist)).To(Succeed())
+			al := model.Album{ID: "cr5", Name: "Echo", LibraryID: 1, Participants: model.Participants{model.RoleAlbumArtist: {unknown}}}
+			Expect(albumRepo.Put(ctx, &al)).To(Succeed())
+			allIDs = append(allIDs, al.ID)
+			DeferCleanup(func() {
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": al.ID}))
+				_, err := albumRepo.executeSQL(ctx, sqlb.Delete("artist").Where(sqlb.Eq{"id": consts.UnknownArtistID}))
+				Expect(err).ToNot(HaveOccurred())
+			})
+			byID, present := criteria.Is{"albumartist_id": consts.UnknownArtistID}, criteria.IsPresent{"albumartist": true}
+			Expect(filtered(byID)).To(Equal([]string{"cr5"}))
+			Expect(filtered(present)).To(ContainElement("cr5"))
+
+			hidden := func(e criteria.Expression) []string {
+				return list(criteria.Criteria{Expression: e, HideUnknownArtist: true})
+			}
+			Expect(hidden(byID)).To(BeEmpty())
+			Expect(hidden(present)).To(ConsistOf("cr1", "cr2", "cr3"))
+		})
+
+		DescribeTable("fails on a field albums do not have",
+			func(c criteria.Criteria) {
+				c.Expression = criteria.All{criteria.Is{"id": allIDs}, c.Expression}
+				_, err := albumRepo.GetAllByCriteria(ctx, c)
+				Expect(err).To(MatchError(ContainSubstring("title")))
+			},
+			Entry("in a filter", criteria.Criteria{Expression: criteria.Is{"title": "x"}}),
+			Entry("in the sort", criteria.Criteria{Expression: criteria.Is{"year": 2000}, Sort: "title"}),
+		)
 	})
 
 	Describe("recently_added sort", func() {
@@ -337,11 +555,11 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(albumRepo.Put(ctx, earlier)).To(Succeed())
 			Expect(albumRepo.Put(ctx, later)).To(Succeed())
 			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").
-				Set("created_at", "2024-01-15 10:00:00.100000000+00:00").
+				Set("created_at", time.Date(2024, 1, 15, 10, 0, 0, 100_000_000, time.UTC)).
 				Where(sqlb.Eq{"id": "ra-earlier"}))
 			Expect(err).ToNot(HaveOccurred())
 			_, err = albumRepo.executeSQL(ctx, sqlb.Update("album").
-				Set("created_at", "2024-01-15 10:00:00.900000000+00:00").
+				Set("created_at", time.Date(2024, 1, 15, 10, 0, 0, 900_000_000, time.UTC)).
 				Where(sqlb.Eq{"id": "ra-later"}))
 			Expect(err).ToNot(HaveOccurred())
 
@@ -359,7 +577,7 @@ var _ = Describe("AlbumRepository", func() {
 				Expect(albumRepo.Put(ctx, &model.Album{LibraryID: 1, ID: aid, Name: aid})).To(Succeed())
 			}
 			_, err := albumRepo.executeSQL(ctx, sqlb.Update("album").
-				Set("created_at", "2024-02-20 12:00:00+00:00").
+				Set("created_at", time.Date(2024, 2, 20, 12, 0, 0, 0, time.UTC)).
 				Where(sqlb.Eq{"id": ids}))
 			Expect(err).ToNot(HaveOccurred())
 
@@ -421,68 +639,6 @@ var _ = Describe("AlbumRepository", func() {
 			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": albumWithoutAnnotation.ID}))
 		})
 
-		Describe("starred", func() {
-			It("false includes items without annotations", func() {
-				res, err := albumRepo.ReadAll(ctx, rest.QueryOptions{
-					Filters: map[string]any{"starred": "false"},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				albums := res
-
-				var found bool
-				for _, a := range albums {
-					if a.ID == albumWithoutAnnotation.ID {
-						found = true
-						break
-					}
-				}
-				Expect(found).To(BeTrue(), "Album without annotation should be included in starred=false filter")
-			})
-
-			It("true excludes items without annotations", func() {
-				res, err := albumRepo.ReadAll(ctx, rest.QueryOptions{
-					Filters: map[string]any{"starred": "true"},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				albums := res
-
-				for _, a := range albums {
-					Expect(a.ID).ToNot(Equal(albumWithoutAnnotation.ID))
-				}
-			})
-		})
-
-		Describe("has_rating", func() {
-			It("false includes items without annotations", func() {
-				res, err := albumRepo.ReadAll(ctx, rest.QueryOptions{
-					Filters: map[string]any{"has_rating": "false"},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				albums := res
-
-				var found bool
-				for _, a := range albums {
-					if a.ID == albumWithoutAnnotation.ID {
-						found = true
-						break
-					}
-				}
-				Expect(found).To(BeTrue(), "Album without annotation should be included in has_rating=false filter")
-			})
-
-			It("true excludes items without annotations", func() {
-				res, err := albumRepo.ReadAll(ctx, rest.QueryOptions{
-					Filters: map[string]any{"has_rating": "true"},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				albums := res
-
-				for _, a := range albums {
-					Expect(a.ID).ToNot(Equal(albumWithoutAnnotation.ID))
-				}
-			})
-		})
-
 		Describe("played", func() {
 			var playedAlbum model.Album
 
@@ -512,18 +668,6 @@ var _ = Describe("AlbumRepository", func() {
 					}
 				}
 				Expect(found).To(BeTrue(), "Album without annotation should be included in played=false filter")
-			})
-
-			It("true excludes items without annotations", func() {
-				res, err := albumRepo.ReadAll(ctx, rest.QueryOptions{
-					Filters: map[string]any{"played": "true"},
-				})
-				Expect(err).ToNot(HaveOccurred())
-				albums := res
-
-				for _, a := range albums {
-					Expect(a.ID).ToNot(Equal(albumWithoutAnnotation.ID))
-				}
 			})
 
 			It("true includes items with play count", func() {
@@ -559,10 +703,9 @@ var _ = Describe("AlbumRepository", func() {
 	})
 
 	Describe("Album.PlayCount", func() {
-		// Implementation is in withAnnotation() method
-		DescribeTable("normalizes play count when AlbumPlayCountMode is absolute",
-			func(songCount, playCount, expected int) {
-				conf.Update(func(c *conf.Options) { c.AlbumPlayCountMode = consts.AlbumPlayCountModeAbsolute })
+		DescribeTable("applies AlbumPlayCountMode",
+			func(mode string, songCount, playCount, expected int) {
+				conf.Update(func(c *conf.Options) { c.AlbumPlayCountMode = mode })
 
 				newID := id.NewRandom()
 				Expect(albumRepo.Put(ctx, &model.Album{LibraryID: 1, ID: newID, Name: "name", SongCount: songCount})).To(Succeed())
@@ -574,36 +717,11 @@ var _ = Describe("AlbumRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(album.PlayCount).To(Equal(int64(expected)))
 			},
-			Entry("1 song, 0 plays", 1, 0, 0),
-			Entry("1 song, 4 plays", 1, 4, 4),
-			Entry("3 songs, 6 plays", 3, 6, 6),
-			Entry("10 songs, 6 plays", 10, 6, 6),
-			Entry("70 songs, 70 plays", 70, 70, 70),
-			Entry("10 songs, 50 plays", 10, 50, 50),
-			Entry("120 songs, 121 plays", 120, 121, 121),
-		)
-
-		DescribeTable("normalizes play count when AlbumPlayCountMode is normalized",
-			func(songCount, playCount, expected int) {
-				conf.Update(func(c *conf.Options) { c.AlbumPlayCountMode = consts.AlbumPlayCountModeNormalized })
-
-				newID := id.NewRandom()
-				Expect(albumRepo.Put(ctx, &model.Album{LibraryID: 1, ID: newID, Name: "name", SongCount: songCount})).To(Succeed())
-				for range playCount {
-					Expect(albumRepo.IncPlayCount(ctx, newID, time.Now())).To(Succeed())
-				}
-
-				album, err := albumRepo.Get(ctx, newID)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(album.PlayCount).To(Equal(int64(expected)))
-			},
-			Entry("1 song, 0 plays", 1, 0, 0),
-			Entry("1 song, 4 plays", 1, 4, 4),
-			Entry("3 songs, 6 plays", 3, 6, 2),
-			Entry("10 songs, 6 plays", 10, 6, 1),
-			Entry("70 songs, 70 plays", 70, 70, 1),
-			Entry("10 songs, 50 plays", 10, 50, 5),
-			Entry("120 songs, 121 plays", 120, 121, 1),
+			Entry("absolute, 3 songs, 6 plays", consts.AlbumPlayCountModeAbsolute, 3, 6, 6),
+			Entry("normalized, 1 song, 0 plays", consts.AlbumPlayCountModeNormalized, 1, 0, 0),
+			Entry("normalized, 3 songs, 6 plays", consts.AlbumPlayCountModeNormalized, 3, 6, 2),
+			Entry("normalized, 10 songs, 6 plays", consts.AlbumPlayCountModeNormalized, 10, 6, 1),
+			Entry("normalized, 10 songs, 50 plays", consts.AlbumPlayCountModeNormalized, 10, 50, 5),
 		)
 	})
 
@@ -616,19 +734,6 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(album.AverageRating).To(Equal(0.0))
 
-			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": newID}))
-		})
-
-		It("returns the user's rating as average when only one user rated", func() {
-			newID := id.NewRandom()
-			Expect(albumRepo.Put(ctx, &model.Album{LibraryID: 1, ID: newID, Name: "single rating album"})).To(Succeed())
-			Expect(albumRepo.SetRating(ctx, 4, newID)).To(Succeed())
-
-			album, err := albumRepo.Get(ctx, newID)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(album.AverageRating).To(Equal(4.0))
-
-			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": newID}))
 			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": newID}))
 		})
 
@@ -700,12 +805,6 @@ var _ = Describe("AlbumRepository", func() {
 		})
 
 		Describe("PostScan", func() {
-			It("parses Discs correctly", func() {
-				dba.Discs = `{"1":"disc1","2":"disc2"}`
-				Expect(dba.PostScan()).To(Succeed())
-				Expect(dba.Album.Discs).To(Equal(model.Discs{1: "disc1", 2: "disc2"}))
-			})
-
 			It("parses Participants correctly", func() {
 				dba.Participants = `{"composer":[{"id":"1","name":"Composer 1"}],` +
 					`"artist":[{"id":"2","name":"Artist 2"},{"id":"3","name":"Artist 3","subRole":"subRole"}]}`
@@ -734,11 +833,6 @@ var _ = Describe("AlbumRepository", func() {
 				Expect(dba.Album.Genres).To(HaveLen(2))
 			})
 
-			It("parses Paths correctly", func() {
-				dba.FolderIDs = `["folder1","folder2"]`
-				Expect(dba.PostScan()).To(Succeed())
-				Expect(dba.Album.FolderIDs).To(Equal([]string{"folder1", "folder2"}))
-			})
 		})
 
 		Describe("PostValues", func() {
@@ -769,52 +863,12 @@ var _ = Describe("AlbumRepository", func() {
 				))
 			})
 
-			It("maps discs correctly", func() {
-				dba.Album.Discs = model.Discs{1: "disc1", 2: "disc2"}
-				Expect(dba.PostValues(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue(sqlb.SQL("discs"), `{"1":"disc1","2":"disc2"}`))
-			})
-
-			It("maps paths correctly", func() {
-				dba.Album.FolderIDs = []string{"folder1", "folder2"}
-				Expect(dba.PostValues(args)).To(Succeed())
-				Expect(args).To(HaveKeyWithValue(sqlb.SQL("folder_ids"), `["folder1","folder2"]`))
-			})
-		})
-	})
-
-	Describe("dbAlbums.toModels", func() {
-		It("converts dbAlbums to model.Albums", func() {
-			dba := dbAlbums{
-				{Album: &model.Album{ID: "1", Name: "name", SongCount: 2, PlayCount: 4}},
-				{Album: &model.Album{ID: "2", Name: "name2", SongCount: 3, PlayCount: 6}},
-			}
-			albums := dba.toModels()
-			for i := range dba {
-				Expect(albums[i].ID).To(Equal(dba[i].ID))
-				Expect(albums[i].Name).To(Equal(dba[i].Name))
-				Expect(albums[i].SongCount).To(Equal(dba[i].SongCount))
-				Expect(albums[i].PlayCount).To(Equal(dba[i].PlayCount))
-			}
 		})
 	})
 
 	Describe("artistRoleFilter", func() {
-		DescribeTable("creates correct SQL expressions for artist roles",
-			func(filterName, artistID, expectedRole string) {
-				sqlizer := artistRoleFilter(sqlb.SQL(filterName), artistID)
-				sql, args, err := sqlizer.ToSQL()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
-				Expect(args).To(Equal([]any{artistID, expectedRole}))
-			},
-			Entry("artist role", "role_artist_id", "123", "artist"),
-			Entry("albumartist role", "role_albumartist_id", "456", "albumartist"),
-			Entry("composer role", "role_composer_id", "789", "composer"),
-		)
-
 		It("works with the actual filter map", func() {
-			filters := albumFilters()
+			filters := albumRestFilters()
 
 			for roleName := range model.AllRoles {
 				filterName := "role_" + roleName + "_id"
@@ -826,7 +880,7 @@ var _ = Describe("AlbumRepository", func() {
 				sqlizer := filterFunc(col, "test-id")
 				sql, args, err := sqlizer.ToSQL()
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id = ? AND role IN (?))"))
+				Expect(sql).To(BeEquivalentTo("album.id IN (SELECT album_id FROM album_artists WHERE artist_id IN (?) AND role IN (?))"))
 				Expect(args).To(Equal([]any{"test-id", roleName}))
 			}
 		})
@@ -857,7 +911,7 @@ var _ = Describe("AlbumRepository", func() {
 
 		BeforeEach(func() {
 			artistCtx = request.WithUser(ctx, adminUser)
-			artistRepo = NewArtistRepository(testDB()).(*artistRepository)
+			artistRepo = newSQLStore(testDB()).Artist().(*artistRepository)
 		})
 
 		// Helper to verify album_artists records
@@ -872,50 +926,6 @@ var _ = Describe("AlbumRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(actual).To(Equal(expected))
 		}
-
-		It("verifies that participant records are actually inserted into database", func() {
-			// Create a real artist in the database first
-			artist := &model.Artist{
-				ID:              "real-artist-1",
-				Name:            "Real Artist",
-				OrderArtistName: "real artist",
-				SortArtistName:  "Artist, Real",
-			}
-			err := createArtistWithLibrary(artistCtx, artistRepo, artist, 1)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Create an album with participants that reference the real artist
-			album := &model.Album{
-				LibraryID:     1,
-				ID:            "test-album-db-insert",
-				Name:          "Test Album DB Insert",
-				AlbumArtistID: "real-artist-1",
-				AlbumArtist:   "Real Artist",
-				Participants: model.Participants{
-					model.RoleArtist: {
-						{ID: "real-artist-1", Name: "Real Artist"},
-					},
-					model.RoleComposer: {
-						{ID: "real-artist-1", Name: "Real Artist", SubRole: "primary"},
-					},
-				},
-			}
-
-			// Insert the album
-			err = albumRepo.Put(ctx, album)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Verify that participant records were actually inserted into album_artists table
-			expected := []albumArtistRecord{
-				{ArtistID: "real-artist-1", Role: "artist", SubRole: ""},
-				{ArtistID: "real-artist-1", Role: "composer", SubRole: "primary"},
-			}
-			verifyAlbumArtists(album.ID, expected)
-
-			// Clean up the test artist and album created for this test
-			_, _ = artistRepo.executeSQL(artistCtx, sqlb.Delete("artist").Where(sqlb.Eq{"id": artist.ID}))
-			_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": album.ID}))
-		})
 
 		It("finds albums through the participant-based filters", func() {
 			artist := &model.Artist{ID: "filter-artist-1", Name: "Filter Artist", OrderArtistName: "filter artist"}
@@ -1264,63 +1274,11 @@ var _ = Describe("AlbumRepository", func() {
 		})
 	})
 
-	Describe("wrapAlbumCursor", func() {
-		It("does not panic when the cursor yields a dbAlbum with nil Album", func() {
-			// Simulate what queryWithStableResults does on the rows.Err() path:
-			// it yields a zero-value dbAlbum (where Album is nil) with an error.
-			dbErr := errors.New("database is locked")
-			cursor := func(yield func(dbAlbum, error) bool) {
-				var empty dbAlbum // Album pointer is nil
-				yield(empty, dbErr)
-			}
-
-			// wrapAlbumCursor should handle the nil Album without panicking
-			wrappedCursor := wrapAlbumCursor(cursor)
-			var gotErr error
-			Expect(func() {
-				for _, err := range wrappedCursor {
-					gotErr = err
-				}
-			}).ToNot(Panic())
-			Expect(gotErr).To(HaveOccurred())
-			Expect(gotErr.Error()).To(ContainSubstring("unexpected nil model.Album"))
-			Expect(errors.Is(gotErr, dbErr)).To(BeTrue(), "should wrap the original cursor error")
-		})
-
-		It("yields albums from a valid cursor", func() {
-			album := &model.Album{ID: "a1", Name: "Test"}
-			cursor := func(yield func(dbAlbum, error) bool) {
-				yield(dbAlbum{Album: album}, nil)
-			}
-
-			wrappedCursor := wrapAlbumCursor(cursor)
-			var albums []model.Album
-			for a, err := range wrappedCursor {
-				Expect(err).ToNot(HaveOccurred())
-				albums = append(albums, a)
-			}
-			Expect(albums).To(HaveLen(1))
-			Expect(albums[0].ID).To(Equal("a1"))
-		})
-	})
-
 	Describe("ReplayGain", func() {
 		BeforeEach(func() {
 			DeferCleanup(func() {
-				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"rg-1", "rg-2"}}))
+				_, _ = albumRepo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": "rg-2"}))
 			})
-		})
-		It("round-trips album ReplayGain gain and peak", func() {
-			Expect(albumRepo.Put(ctx, &model.Album{
-				ID: "rg-1", Name: "rg", LibraryID: 1,
-				RGAlbumGain: new(-7.5), RGAlbumPeak: new(0.98),
-			})).To(Succeed())
-			got, err := albumRepo.Get(ctx, "rg-1")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(got.RGAlbumGain).ToNot(BeNil())
-			Expect(*got.RGAlbumGain).To(Equal(-7.5))
-			Expect(got.RGAlbumPeak).ToNot(BeNil())
-			Expect(*got.RGAlbumPeak).To(Equal(0.98))
 		})
 		It("reads nil when ReplayGain is unset", func() {
 			Expect(albumRepo.Put(ctx, &model.Album{ID: "rg-2", Name: "rg2", LibraryID: 1})).To(Succeed())

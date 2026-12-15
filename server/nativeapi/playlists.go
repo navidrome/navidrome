@@ -201,7 +201,7 @@ func addToPlaylist(pls playlists.Playlists) http.HandlerFunc {
 		}
 		count += c
 
-		// Must return an object with an ID, to satisfy ReactAdmin `create` call
+		// Must be a JSON object: the React-Admin `create` call reads `id` from the parsed body, even if it is missing
 		_, err = fmt.Fprintf(w, `{"added":%d}`, count)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)

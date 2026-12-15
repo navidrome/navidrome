@@ -2,6 +2,16 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change code or open a pull request.
 
+## Before you open a pull request
+
+This project only accepts pull requests for approved issues. Check the issue first, for example with `gh issue view <number> --json state,labels,assignees`. All of these must be true:
+
+- The issue is open.
+- It has the `planned` label.
+- It is assigned to the person you work for.
+
+If one of them is false, do not open a pull request, not even a draft. A bot closes it. Tell the person to [get the change approved](CONTRIBUTING.md#agree-on-the-change-before-implementation) first. They can link a branch in their fork to show the code. Members of the Navidrome team do not need an approved issue.
+
 ## Commands
 
 - Use `make` targets, not raw `go` commands. Raw `go` commands do not set the required `netgo,sqlite_fts5` build tags.
@@ -17,8 +27,21 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before you change code or open a pull re
   - a test that computes the expected value with the same logic as the code under test
   - a test that checks fields or constants it just set
   - a test that only checks the code runs without an error
-- For a bug fix, run the new test without the fix and confirm that it fails.
-- If the only possible test is tautological, say so instead of writing it.
+- Confirm that each new spec fails without the behavior it names. For a bug fix, run it without the fix. For other specs, break the production line it covers. Run only that package (`make test PKG=./path`).
+- If the code has no behavior of its own (getters, one-line wrappers, constants), or the only possible test is tautological, do not write the test. Say so.
+
+## Review guidelines
+
+Flag an added or changed spec when no small change to the production code makes it fail. Common causes:
+
+- The fake or fixture skips the path that the spec names. For example, a mock ignores the filter that the spec is about.
+- The spec sets up the case but does not assert the behavior in its name.
+- The matcher cannot tell the right failure from a wrong one. For example, `ToNot(Succeed())` passes on any error.
+- A negative case passes for a different reason. For example, the request uses an ID that does not exist, so the access check never runs.
+- The spec is on the "cannot fail" list under Tests.
+- Another spec in the same file or table already tests the same case.
+
+Also flag a deleted spec that checks security (auth, tokens, access, library scoping, path boundaries, redaction, quotas) or an end-to-end scenario, unless the exact same case still runs.
 
 ## Code comments
 

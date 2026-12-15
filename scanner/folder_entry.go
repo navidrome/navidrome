@@ -37,7 +37,7 @@ func newFolderEntry(job *scanJob, id, path string, info model.FolderUpdateInfo) 
 type folderEntry struct {
 	job             *scanJob
 	elapsed         chrono.Meter
-	path            string    // Full path
+	path            string    // Relative to the library root
 	id              string    // DB ID
 	modTime         time.Time // From FS
 	updTime         time.Time // from DB
@@ -87,10 +87,16 @@ func (f *folderEntry) imagesChanged() (changed, artistImage bool) {
 	if len(prevNames) == 0 && len(newNames) == 0 {
 		return false, false
 	}
-	if slices.Equal(prevNames, newNames) && f.prevImagesUpdatedAt.Equal(f.imagesUpdatedAt) {
+	if slices.Equal(prevNames, newNames) && storedTime(f.prevImagesUpdatedAt).Equal(storedTime(f.imagesUpdatedAt)) {
 		return false, false
 	}
 	return true, slices.ContainsFunc(slices.Concat(prevNames, newNames), artwork.IsArtistImageFile)
+}
+
+// storedTime is t at the millisecond precision the database keeps, to compare a file time with its
+// stored copy.
+func storedTime(t time.Time) time.Time {
+	return t.Truncate(time.Millisecond)
 }
 
 func (f *folderEntry) toFolder() *model.Folder {
@@ -129,6 +135,12 @@ func (f *folderEntry) hash() string {
 
 	// Changing the lyrics suffixes changes which files are tracked, so it must trigger a rescan
 	_, _ = fmt.Fprintf(h, "lyrics:%q", f.job.lyricsSuffixes)
+
+	// Include whether the folder is in PlaylistsPath, so a quick scan picks up folders whose
+	// playlists were skipped before a PlaylistsPath change or a matching fix.
+	if len(f.playlistFiles) > 0 {
+		_, _ = fmt.Fprintf(h, ":inPlaylistsPath:%t", playlists.InPath(*model.NewFolder(f.job.lib, f.path)))
+	}
 
 	return hex.EncodeToString(h.Sum(nil))
 }

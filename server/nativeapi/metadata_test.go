@@ -129,23 +129,18 @@ var _ = Describe("Metadata API", func() {
 			Expect(w.Code).To(Equal(http.StatusUnauthorized))
 		})
 
-		It("triggers an external info refresh for albums", func() {
-			req := createAuthenticatedRequest("POST", "/metadata/al/al-1/refresh", nil, adminToken)
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
+		DescribeTable("triggers an external info refresh",
+			func(path, call string) {
+				req := createAuthenticatedRequest("POST", "/metadata/"+path+"/refresh", nil, adminToken)
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, req)
 
-			Expect(w.Code).To(Equal(http.StatusNoContent))
-			Eventually(provider.calls).Should(ContainElement("al/al-1"))
-		})
-
-		It("triggers an external info refresh for artists", func() {
-			req := createAuthenticatedRequest("POST", "/metadata/ar/ar-1/refresh", nil, adminToken)
-			w := httptest.NewRecorder()
-			router.ServeHTTP(w, req)
-
-			Expect(w.Code).To(Equal(http.StatusNoContent))
-			Eventually(provider.calls).Should(ContainElement("ar/ar-1"))
-		})
+				Expect(w.Code).To(Equal(http.StatusNoContent))
+				Eventually(provider.calls).Should(ContainElement(call))
+			},
+			Entry("for albums", "al/al-1", "al/al-1"),
+			Entry("for artists", "ar/ar-1", "ar/ar-1"),
+		)
 
 		It("skips the external info refresh for kinds without external info", func() {
 			req := createAuthenticatedRequest("POST", "/metadata/pl/pl-1/refresh", nil, adminToken)

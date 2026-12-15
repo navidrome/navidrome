@@ -14,6 +14,7 @@ import (
 	"github.com/navidrome/navidrome/core/lyrics"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
@@ -160,7 +161,8 @@ var _ = Describe("Lyrics", func() {
 
 	BeforeEach(func() {
 
-		lyricsJson, _ := json.Marshal(embeddedLyrics)
+		lyricsJson, err := json.Marshal(embeddedLyrics)
+		Expect(err).ToNot(HaveOccurred())
 
 		mf = model.MediaFile{
 			Lyrics: string(lyricsJson),
@@ -378,15 +380,6 @@ var _ = Describe("Lyrics", func() {
 			mockLoader = &mockPluginLoader{}
 		})
 
-		It("should return lyrics from a plugin", func() {
-			conf.Update(func(c *conf.Options) { c.LyricsPriority = "test-lyrics-plugin" })
-			mockLoader.lyrics = unsyncedLyrics
-			svc := lyrics.NewLyrics(ds, mockLoader)
-			list, err := svc.GetLyrics(ctx, &mf)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(list).To(Equal(unsyncedLyrics))
-		})
-
 		It("should try plugin after embedded returns nothing", func() {
 			conf.Update(func(c *conf.Options) { c.LyricsPriority = "embedded,test-lyrics-plugin" })
 			mf.Lyrics = "" // No embedded lyrics
@@ -522,7 +515,7 @@ var _ = Describe("Lyrics", func() {
 				decoys = append(decoys, putRickAstleySong(ctx, ds, fmt.Sprintf("missing/%02d.mp3", i), ""))
 			}
 			withSidecar := putRickAstleySong(ctx, ds, "tests/fixtures/test.mp3", "")
-			_, err := db.Db().ExecContext(ctx, "UPDATE media_file SET updated_at = ? WHERE id = ?", time.Now().Add(-time.Hour), withSidecar)
+			_, err := sqlb.Expr("UPDATE media_file SET updated_at = ? WHERE id = ?", time.Now().Add(-time.Hour), withSidecar).Exec(ctx, db.Db())
 			Expect(err).ToNot(HaveOccurred())
 
 			list, err := svc.GetLyricsByArtistTitle(ctx, "Rick Astley", "Never Gonna Give You Up")

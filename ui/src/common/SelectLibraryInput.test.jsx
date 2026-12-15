@@ -52,213 +52,86 @@ vi.mock('react-admin', () => ({
 
 describe('<SelectLibraryInput />', () => {
   const mockOnChange = vi.fn()
+  const twoLibraries = {
+    ids: ['1', '2'],
+    data: {
+      1: { id: '1', name: 'Library 1' },
+      2: { id: '2', name: 'Library 2' },
+    },
+  }
 
   beforeEach(() => {
-    // Reset the mock before each test
     mockOnChange.mockClear()
+    useGetList.mockReturnValue(twoLibraries)
   })
 
   afterEach(cleanup)
 
   it('should render empty message when no libraries available', () => {
-    // Mock empty library response
-    useGetList.mockReturnValue({
-      ids: [],
-      data: {},
-    })
+    useGetList.mockReturnValue({ ids: [], data: {} })
 
     render(<SelectLibraryInput onChange={mockOnChange} value={[]} />)
     expect(screen.getByText('No libraries available')).not.toBeNull()
   })
 
-  it('should render libraries when available', () => {
-    // Mock libraries
-    const mockLibraries = {
-      1: { id: '1', name: 'Library 1' },
-      2: { id: '2', name: 'Library 2' },
-    }
-    useGetList.mockReturnValue({
-      ids: ['1', '2'],
-      data: mockLibraries,
-    })
+  it.each([
+    [[], ['1']],
+    [['1'], []],
+  ])(
+    'with value %j, clicking a library changes it to %j',
+    (value, expected) => {
+      render(<SelectLibraryInput onChange={mockOnChange} value={value} />)
 
-    render(<SelectLibraryInput onChange={mockOnChange} value={[]} />)
-    expect(screen.getByText('Library 1')).not.toBeNull()
-    expect(screen.getByText('Library 2')).not.toBeNull()
-  })
+      fireEvent.click(screen.getByText('Library 1').closest('button'))
+      expect(mockOnChange).toHaveBeenCalledWith(expected)
+    },
+  )
 
-  it('should toggle selection when a library is clicked', () => {
-    // Mock libraries
-    const mockLibraries = {
-      1: { id: '1', name: 'Library 1' },
-      2: { id: '2', name: 'Library 2' },
-    }
+  it.each([
+    ['IDs', ['1'], [true, false]],
+    ['objects', [{ id: '2' }], [false, true]],
+  ])('checks the libraries in a value of %s', (_, value, expected) => {
+    render(<SelectLibraryInput onChange={mockOnChange} value={value} />)
 
-    // Test selecting an item
-    useGetList.mockReturnValue({
-      ids: ['1', '2'],
-      data: mockLibraries,
-    })
-    render(<SelectLibraryInput onChange={mockOnChange} value={[]} />)
-
-    // Find the library buttons by their text content
-    const library1Button = screen.getByText('Library 1').closest('button')
-    fireEvent.click(library1Button)
-    expect(mockOnChange).toHaveBeenCalledWith(['1'])
-
-    // Clean up to avoid DOM duplication
-    cleanup()
-    mockOnChange.mockClear()
-
-    // Test deselecting an item
-    useGetList.mockReturnValue({
-      ids: ['1', '2'],
-      data: mockLibraries,
-    })
-    render(<SelectLibraryInput onChange={mockOnChange} value={['1']} />)
-
-    // Find the library button again and click to deselect
-    const library1ButtonDeselect = screen
-      .getByText('Library 1')
-      .closest('button')
-    fireEvent.click(library1ButtonDeselect)
-    expect(mockOnChange).toHaveBeenCalledWith([])
-  })
-
-  it('should correctly initialize with provided values', () => {
-    // Mock libraries
-    const mockLibraries = {
-      1: { id: '1', name: 'Library 1' },
-      2: { id: '2', name: 'Library 2' },
-    }
-    useGetList.mockReturnValue({
-      ids: ['1', '2'],
-      data: mockLibraries,
-    })
-
-    // Initial value as array of IDs
-    render(<SelectLibraryInput onChange={mockOnChange} value={['1']} />)
-
-    // Check that checkbox for Library 1 is checked
     const checkboxes = screen.getAllByRole('checkbox')
-    // With master checkbox, individual checkboxes start at index 1
-    expect(checkboxes[1].checked).toBe(true) // Library 1
-    expect(checkboxes[2].checked).toBe(false) // Library 2
-  })
-
-  it('should handle value as array of objects', () => {
-    // Mock libraries
-    const mockLibraries = {
-      1: { id: '1', name: 'Library 1' },
-      2: { id: '2', name: 'Library 2' },
-    }
-    useGetList.mockReturnValue({
-      ids: ['1', '2'],
-      data: mockLibraries,
-    })
-
-    // Initial value as array of objects with id property
-    render(<SelectLibraryInput onChange={mockOnChange} value={[{ id: '2' }]} />)
-
-    // Check that checkbox for Library 2 is checked
-    const checkboxes = screen.getAllByRole('checkbox')
-    // With master checkbox, index shifts by 1
-    expect(checkboxes[1].checked).toBe(false) // Library 1
-    expect(checkboxes[2].checked).toBe(true) // Library 2
+    expect(checkboxes.slice(1).map((c) => c.checked)).toEqual(expected)
   })
 
   it('should render master checkbox when there are multiple libraries', () => {
-    // Mock libraries
-    const mockLibraries = {
-      1: { id: '1', name: 'Library 1' },
-      2: { id: '2', name: 'Library 2' },
-    }
-    useGetList.mockReturnValue({
-      ids: ['1', '2'],
-      data: mockLibraries,
-    })
-
     render(<SelectLibraryInput onChange={mockOnChange} value={[]} />)
 
-    // Should render master checkbox plus individual checkboxes
-    const checkboxes = screen.getAllByRole('checkbox')
-    expect(checkboxes).toHaveLength(3) // 1 master + 2 individual
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3)
     expect(
       screen.getByText('resources.user.message.selectAllLibraries'),
     ).not.toBeNull()
   })
 
   it('should not render master checkbox when there is only one library', () => {
-    // Mock single library
-    const mockLibraries = {
-      1: { id: '1', name: 'Library 1' },
-    }
     useGetList.mockReturnValue({
       ids: ['1'],
-      data: mockLibraries,
+      data: { 1: { id: '1', name: 'Library 1' } },
     })
 
     render(<SelectLibraryInput onChange={mockOnChange} value={[]} />)
 
-    // Should render only individual checkbox
-    const checkboxes = screen.getAllByRole('checkbox')
-    expect(checkboxes).toHaveLength(1) // Only 1 individual checkbox
+    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
   })
 
-  it('should handle master checkbox selection and deselection', () => {
-    // Mock libraries
-    const mockLibraries = {
-      1: { id: '1', name: 'Library 1' },
-      2: { id: '2', name: 'Library 2' },
-    }
-    useGetList.mockReturnValue({
-      ids: ['1', '2'],
-      data: mockLibraries,
-    })
+  it.each([
+    [[], ['1', '2']],
+    [['1'], ['1', '2']],
+    [['1', '2'], []],
+  ])(
+    'with value %j, the master checkbox changes it to %j',
+    (value, expected) => {
+      render(<SelectLibraryInput onChange={mockOnChange} value={value} />)
 
-    render(<SelectLibraryInput onChange={mockOnChange} value={[]} />)
-
-    const checkboxes = screen.getAllByRole('checkbox')
-    const masterCheckbox = checkboxes[0] // Master is first
-
-    // Click master checkbox to select all
-    fireEvent.click(masterCheckbox)
-    expect(mockOnChange).toHaveBeenCalledWith(['1', '2'])
-
-    // Clean up and test deselect all
-    cleanup()
-    mockOnChange.mockClear()
-
-    render(<SelectLibraryInput onChange={mockOnChange} value={['1', '2']} />)
-    const checkboxes2 = screen.getAllByRole('checkbox')
-    const masterCheckbox2 = checkboxes2[0]
-
-    // Click master checkbox to deselect all
-    fireEvent.click(masterCheckbox2)
-    expect(mockOnChange).toHaveBeenCalledWith([])
-  })
-
-  it('should show master checkbox as indeterminate when some libraries are selected', () => {
-    // Mock libraries
-    const mockLibraries = {
-      1: { id: '1', name: 'Library 1' },
-      2: { id: '2', name: 'Library 2' },
-    }
-    useGetList.mockReturnValue({
-      ids: ['1', '2'],
-      data: mockLibraries,
-    })
-
-    render(<SelectLibraryInput onChange={mockOnChange} value={['1']} />)
-
-    const checkboxes = screen.getAllByRole('checkbox')
-    const masterCheckbox = checkboxes[0] // Master is first
-
-    // Master checkbox should not be checked when only some libraries are selected
-    expect(masterCheckbox.checked).toBe(false)
-    // Note: Testing indeterminate property directly through JSDOM can be unreliable
-    // The important behavior is that it's not checked when only some are selected
-  })
+      const [masterCheckbox] = screen.getAllByRole('checkbox')
+      expect(masterCheckbox.checked).toBe(value.length === 2)
+      fireEvent.click(masterCheckbox)
+      expect(mockOnChange).toHaveBeenCalledWith(expected)
+    },
+  )
 
   describe('New User Default Library Selection', () => {
     // Helper function to create mock libraries with configurable default settings

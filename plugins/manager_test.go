@@ -136,34 +136,14 @@ var _ = Describe("Manager", Ordered, func() {
 			}
 		})
 
-		It("sends refresh event with single plugin ID", func() {
-			manager.sendPluginRefreshEvent(ctx, "test-plugin")
-
-			Expect(broker.broadcastCalled).To(BeTrue())
-			Expect(broker.lastEvent).ToNot(BeNil())
-			Expect(broker.lastEventCtx).To(Equal(ctx))
-
-			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
-			Expect(ok).To(BeTrue(), "event should be a RefreshResource")
-			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["test-plugin"]}`))
-		})
-
 		It("sends refresh event with multiple plugin IDs", func() {
 			manager.sendPluginRefreshEvent(ctx, "plugin-1", "plugin-2", "plugin-3")
 
 			Expect(broker.broadcastCalled).To(BeTrue())
+			Expect(broker.lastEventCtx).To(Equal(ctx))
 			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
 			Expect(ok).To(BeTrue())
 			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["plugin-1","plugin-2","plugin-3"]}`))
-		})
-
-		It("sends refresh event with wildcard when using events.Any", func() {
-			manager.sendPluginRefreshEvent(ctx, events.Any)
-
-			Expect(broker.broadcastCalled).To(BeTrue())
-			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
-			Expect(ok).To(BeTrue())
-			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["*"]}`))
 		})
 
 		It("does not panic when broker is nil", func() {

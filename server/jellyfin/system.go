@@ -63,7 +63,7 @@ func resolveServerID(ctx context.Context, ds model.DataStore, cached *string) st
 		log.Error(ctx, "Jellyfin API: could not read server id", err)
 		return newServerID()
 	}
-	// Ids persisted before this change are dashed; normalize on read rather than rewriting the DB.
+	// Older versions persisted a dashed id; normalize on read rather than rewriting the DB.
 	*cached = strings.ReplaceAll(id, "-", "")
 	return *cached
 }
@@ -129,7 +129,7 @@ func isInLocalNetwork(ip netip.Addr) bool {
 }
 
 // isSameMachine mirrors Jellyfin's HttpContext.IsLocal(): the caller shares the connection's local
-// address. The local address is missing in tests and unreliable behind a proxy, so fall back to loopback.
+// address. Tests have no local address, so they fall back to loopback.
 func isSameMachine(r *http.Request, remote netip.Addr) bool {
 	local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
 	if !ok {

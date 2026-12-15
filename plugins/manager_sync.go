@@ -41,7 +41,7 @@ func marshalManifest(m *Manifest) (string, error) {
 }
 
 // ComputeFileSHA256 computes the SHA-256 hash of a file without loading it into memory.
-// This is used for quick change detection before full plugin compilation.
+// This is used for quick change detection before the manifest is read again.
 func ComputeFileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {

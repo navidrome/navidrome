@@ -11,10 +11,10 @@ var (
 	ErrTokenStale   = errors.New("transcode token is stale: media file has changed")
 )
 
-// TranscodeOptions controls optional behavior of MakeTranscodeDecision.
+// TranscodeOptions controls optional behavior of MakeDecision.
 type TranscodeOptions struct {
-	// SkipProbe prevents MakeTranscodeDecision from running ffprobe on the media file.
-	// When true, source stream details are derived from tag metadata only.
+	// SkipProbe prevents MakeDecision from running ffprobe on the media file.
+	// Source details then come from probe data already stored, or from tag metadata.
 	SkipProbe bool
 }
 

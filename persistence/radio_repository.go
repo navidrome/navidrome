@@ -15,16 +15,17 @@ import (
 
 type radioRepository struct {
 	sqlRepository
+	artwork      model.ArtworkRepository
+	artworkQueue model.ArtworkQueueRepository
 }
 
-func NewRadioRepository(db DBTX) model.RadioRepository {
-	r := &radioRepository{}
-	r.db = db
-	r.tableName = "radio"
-	r.registerModel[model.Radio](map[string]filterFunc{
-		"name": containsFilter("name"),
+func newRadioRepository(db DBTX, artwork model.ArtworkRepository, artworkQueue model.ArtworkQueueRepository) model.RadioRepository {
+	r := newRepository[model.Radio](db, "radio", tableConfig{
+		filters: map[string]filterFunc{
+			"name": containsFilter("name"),
+		},
 	})
-	return r
+	return &radioRepository{r, artwork, artworkQueue}
 }
 
 func (r *radioRepository) isPermitted(ctx context.Context) bool {
@@ -78,7 +79,7 @@ func (r *radioRepository) GetAll(ctx context.Context, options ...model.QueryOpti
 
 // hydrateArtwork fills each radio's ImageHash/ImageAbsent from one batched item_artwork lookup.
 func (r *radioRepository) hydrateArtwork(ctx context.Context, radios model.Radios) {
-	hydrateItems(ctx, r.db, model.KindRadioArtwork, radios,
+	hydrateItems(ctx, r.artwork, model.KindRadioArtwork, radios,
 		func(rd *model.Radio) (string, *model.ItemImage) { return rd.ID, &rd.ItemImage })
 }
 
@@ -103,7 +104,7 @@ func (r *radioRepository) Put(ctx context.Context, radio *model.Radio, colsToUpd
 	// radio's cover resolves proactively. Never fails the save.
 	item := model.ArtworkQueueItem{ItemKind: model.KindRadioArtwork.Prefix(), ItemID: radio.ID, ImageType: model.ImageTypePrimary,
 		Priority: model.ArtworkPriorityBump}
-	if err := NewArtworkQueueRepository(r.db).Enqueue(ctx, item); err != nil {
+	if err := r.artworkQueue.Enqueue(ctx, item); err != nil {
 		log.Warn(ctx, "could not enqueue radio artwork", "id", radio.ID, err)
 	}
 	return nil

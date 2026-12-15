@@ -74,8 +74,8 @@ func copyDatabase(ctx context.Context, dest, source *sql.DB) error {
 			}
 			defer backupOp.Close()
 
-			// Caution: -1 means that sqlite will hold a read lock until the operation finishes
-			// This will lock out other writes that could happen at the same time
+			// Caution: -1 means that sqlite will hold a read lock until the operation finishes.
+			// Writers can continue in WAL mode (the default), but not in the other journal modes.
 			done, err := backupOp.Step(-1)
 			if err != nil {
 				return fmt.Errorf("error during backup step: %w", err)

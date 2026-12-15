@@ -16,7 +16,7 @@ components:
                     type: string
                     description: |-
                         ScheduleID is the unique identifier for this scheduled task.
-                        This is either the ID provided when scheduling, or an auto-generated UUID if none was specified.
+                        This is either the ID provided when scheduling, or an auto-generated ID if none was specified.
                 payload:
                     type: string
                     description: |-

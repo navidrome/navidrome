@@ -1,0 +1,151 @@
+name: Outside PR checks
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: outside-pr-checks-${{ github.event.pull_request.number }}
+
+jobs:
+  approval:
+    name: Close PRs without an approved issue
+    # Only `opened`: a maintainer can reopen a PR to override the bot, and PRs older than this rule stay open.
+    # A branch in this repository needs write access, so only PRs from forks are checked.
+    if: >-
+      ${{ github.event.action == 'opened'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: read
+      pull-requests: write
+    steps:
+      # Reads only PR metadata; never check out PR code under pull_request_target.
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const plannedLabel = 'planned';
+            const closedLabel = 'not-approved';
+            const teamRoles = ['admin', 'maintain', 'write', 'triage'];
+            const rulesUrl = 'https://github.com/navidrome/navidrome/blob/master/CONTRIBUTING.md#agree-on-the-change-before-implementation';
+            const pr = context.payload.pull_request;
+            const author = pr.user.login;
+
+            // author_association can hide private organization members, so check the repository role too.
+            if (pr.user.type !== 'Bot') {
+              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ ...context.repo, username: author });
+              if (teamRoles.includes(data.role_name)) return;
+            }
+
+            let approved = [];
+            try {
+              const issues = await github.paginate(github.rest.issues.listForRepo, {
+                ...context.repo, state: 'open', labels: plannedLabel, assignee: author, per_page: 100,
+              });
+              approved = issues.filter((i) => !i.pull_request).map((i) => i.number);
+            } catch (e) {
+              // GitHub answers 422 when the author can never be an assignee, such as some agent accounts.
+              if (e.status !== 422) throw e;
+            }
+
+            const text = `${pr.title}\n${pr.body ?? ''}`.replace(/<!--[\s\S]*?-->/g, '');
+            const repoName = `${context.repo.owner}/${context.repo.repo}`;
+            const mentions = (n) =>
+              new RegExp(`(?:(?<![\\w/-])#|${repoName}#|github\\.com/${repoName}/issues/)${n}(?!\\d)`, 'i').test(text);
+            const match = approved.find(mentions);
+            if (match) {
+              core.info(`Approved by issue #${match}`);
+              return;
+            }
+
+            const reason = approved.length
+              ? `The PR does not mention an issue that is approved for you. Your approved issues: ${approved.map((n) => `#${n}`).join(', ')}.`
+              : `You are not assigned to an open issue with the \`${plannedLabel}\` label.`;
+            core.info(`Closing: ${reason}`);
+            const issue = { ...context.repo, issue_number: pr.number };
+            await github.rest.issues.addLabels({ ...issue, labels: [closedLabel] });
+            await github.rest.issues.createComment({
+              ...issue,
+              body: [
+                'Thanks for your interest in Navidrome. This PR was closed automatically, because we only accept PRs for approved issues.',
+                '',
+                `**Why you see this:** ${reason}`,
+                '',
+                `A maintainer must add the \`${plannedLabel}\` label to the issue and assign it to you before you open a PR. Please follow the [steps to get a change approved](${rulesUrl}). You can link this branch in your fork to show the code.`,
+                '',
+                'Please do not open another PR. After the approval, ask in the issue to have this one reopened.',
+              ].join('\n'),
+            });
+            await github.rest.pulls.update({ ...context.repo, pull_number: pr.number, state: 'closed' });
+
+  sync-label:
+    name: Sync review-attestation-missing label
+    needs: approval
+    if: ${{ !cancelled() && github.event.pull_request.state == 'open' && !contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      # Reads only PR metadata; never check out PR code under pull_request_target.
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const label = 'review-attestation-missing';
+            const commentMarker = '<!-- review-attestation-reminder -->';
+            const nonAgentBots = ['dependabot[bot]', 'github-actions[bot]'];
+            const rulesUrl = 'https://github.com/navidrome/navidrome/blob/master/CONTRIBUTING.md#review-your-work-before-opening-a-pr';
+            const templateUrl = 'https://github.com/navidrome/navidrome/blob/master/.github/pull_request_template.md?plain=1';
+            const issue = { ...context.repo, issue_number: context.payload.pull_request.number };
+            // Re-read the PR so a queued run never acts on a stale event payload.
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: issue.issue_number });
+            if (pr.state === 'closed' || pr.draft || nonAgentBots.includes(pr.user.login)) return;
+
+            const body = (pr.body ?? '')
+              .replace(/<!--[\s\S]*?-->/g, '')
+              .replace(/^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1/gm, '');
+            let reason = '';
+            if (pr.user.type === 'Bot') {
+              reason = 'A coding agent account opened this PR, so no person has confirmed a review yet.';
+            } else if (!/^###\s+Checklist\s*$/m.test(body)) {
+              reason = `The PR description does not use the [PR template](${templateUrl}), so the review confirmation is missing.`;
+            } else if (!/^[ \t]*-\s*\[[xX]\]\s*I personally read and reviewed the entire diff/m.test(body)) {
+              reason = 'The "I personally read and reviewed the entire diff..." box is not checked.';
+            }
+
+            const labeled = pr.labels.some((l) => l.name === label);
+            core.info(reason ? `Missing attestation: ${reason}` : 'Attestation present');
+            if (!reason) {
+              if (labeled) {
+                try {
+                  await github.rest.issues.removeLabel({ ...issue, name: label });
+                } catch (e) {
+                  if (e.status !== 404) throw e;
+                }
+              }
+              return;
+            }
+
+            if (!labeled) {
+              await github.rest.issues.addLabels({ ...issue, labels: [label] });
+            }
+            const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 });
+            if (comments.some((c) => c.user?.login === 'github-actions[bot]' && c.body?.includes(commentMarker))) return;
+            await github.rest.issues.createComment({
+              ...issue,
+              body: [
+                commentMarker,
+                'Thanks for the PR. Before it can be reviewed, please follow the [review rule](' + rulesUrl + '):',
+                '',
+                '- Read and review the entire diff and the relevant code yourself.',
+                '- Test the affected behavior yourself.',
+                '',
+                "An AI agent's summary or review does not count. If an agent wrote this code, review it as if someone else wrote it.",
+                '',
+                `**Why you see this:** ${reason}`,
+                '',
+                'When you are done, edit the PR description and check the "I personally read and reviewed the entire diff..." box. The `' + label + '` label then goes away. A PR that looks like unreviewed AI output may be closed without review.',
+              ].join('\n'),
+            });

@@ -49,7 +49,7 @@ var _ = Describe("Auth", func() {
 			BeforeEach(func() {
 				req = httptest.NewRequestWithContext(ctx, http.MethodPost, "/createAdmin", strings.NewReader(`{"username":"johndoe", "password":"secret"}`))
 				resp = httptest.NewRecorder()
-				createdAt = time.Now()
+				createdAt = time.Now().Truncate(time.Millisecond) // as stored
 				createAdmin(ds)(resp, req)
 			})
 
@@ -373,38 +373,17 @@ var _ = Describe("Auth", func() {
 		})
 	})
 
-	Describe("tokenFromHeader", func() {
-		It("returns the token when the Authorization header is set correctly", func() {
+	DescribeTable("tokenFromHeader",
+		func(header, expected string) {
 			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-			req.Header.Set(consts.UIAuthorizationHeader, "Bearer testtoken")
-
-			token := tokenFromHeader(req)
-			Expect(token).To(Equal("testtoken"))
-		})
-
-		It("returns an empty string when the Authorization header is not set", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-
-			token := tokenFromHeader(req)
-			Expect(token).To(BeEmpty())
-		})
-
-		It("returns an empty string when the Authorization header is not a Bearer token", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-			req.Header.Set(consts.UIAuthorizationHeader, "Basic testtoken")
-
-			token := tokenFromHeader(req)
-			Expect(token).To(BeEmpty())
-		})
-
-		It("returns an empty string when the Bearer token is too short", func() {
-			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-			req.Header.Set(consts.UIAuthorizationHeader, "Bearer")
-
-			token := tokenFromHeader(req)
-			Expect(token).To(BeEmpty())
-		})
-	})
+			req.Header.Set(consts.UIAuthorizationHeader, header)
+			Expect(tokenFromHeader(req)).To(Equal(expected))
+		},
+		Entry("Bearer token", "Bearer testtoken", "testtoken"),
+		Entry("header not set", "", ""),
+		Entry("not a Bearer token", "Basic testtoken", ""),
+		Entry("Bearer token too short", "Bearer", ""),
+	)
 
 	Describe("validateIPAgainstList", func() {
 		Context("when provided with empty inputs", func() {

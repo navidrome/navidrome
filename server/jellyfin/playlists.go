@@ -50,7 +50,7 @@ func maxPlaylistBody() int64 { return playlists.MaxRequestBytes(2<<20, 64) }
 
 // resolvePlaylistIDs decodes and expands client ids into track ids, answering 413 or 404 itself on failure.
 func (api *Router) resolvePlaylistIDs(w http.ResponseWriter, r *http.Request, guids []string) ([]string, bool) {
-	// Only an empty album or artist yields no track, so too many ids fail here, before any lookup.
+	// Only an empty container yields no track, so too many ids fail here, before any lookup.
 	if playlists.TooManyTracks(len(guids)) {
 		http.Error(w, "Request Entity Too Large", http.StatusRequestEntityTooLarge)
 		return nil, false
@@ -169,9 +169,7 @@ func (api *Router) playlistTrackPage(ctx context.Context, repo model.PlaylistTra
 		return itemsResult{}, err
 	}
 	opts := model.QueryOptions{Sort: "id", Offset: offset, Max: limit, Filters: notMissing}
-	open := streamCursor(func() (func(func(model.PlaylistTrack, error) bool), error) {
-		return repo.GetCursor(ctx, opts)
-	}, func(t model.PlaylistTrack) dto.BaseItemDto { return trackToBaseItem(t, fields) })
+	open := streamCursor(ctx, repo.GetCursor, opts, func(t model.PlaylistTrack) dto.BaseItemDto { return trackToBaseItem(t, fields) })
 	return streamed(open, int(total), offset), nil
 }
 
@@ -276,7 +274,7 @@ func (api *Router) expandContainerIDs(ctx context.Context, ids []string) ([]stri
 		} else if _, err := api.ds.Album().Get(ctx, id); err == nil {
 			out = append(out, api.songIDs(ctx, filter.SongsByAlbum(id), limit)...)
 		} else if _, err := api.ds.Artist().Get(ctx, id); err == nil {
-			out = append(out, api.songIDs(ctx, filter.SongsByArtistID(id), limit)...)
+			out = append(out, api.songIDs(ctx, filter.SongsByArtistIDs(id), limit)...)
 		} else if repo, err := api.playlists.Tracks(ctx, id); err == nil {
 			out = append(out, playlistSongIDs(ctx, repo, limit)...)
 		} else {
@@ -406,8 +404,7 @@ func (api *Router) movePlaylistItem(w http.ResponseWriter, r *http.Request) {
 }
 
 // getPlaylistUsers answers the probe clients make before offering edits. Navidrome has no per-playlist
-// ACL, so CanEdit carries only editability; ownership is enforced on write, and a lookup error 404s to
-// prevent probing.
+// ACL, so it lists only the caller; a lookup error 404s to prevent probing.
 func (api *Router) getPlaylistUsers(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, ok := itemIDParam(w, r, "playlistId")
@@ -420,9 +417,10 @@ func (api *Router) getPlaylistUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, _ := request.UserFrom(ctx)
-	api.ok(w, r, []dto.PlaylistUserPermissions{{UserId: dto.EncodeID(u.ID), CanEdit: pls.TracksEditable()}})
+	api.ok(w, r, []dto.PlaylistUserPermissions{{UserId: dto.EncodeID(u.ID), CanEdit: pls.WritableBy(u) && pls.TracksEditable()}})
 }
 
+// getPlaylistUser always answers for the caller, whichever user the path names.
 func (api *Router) getPlaylistUser(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id, ok := itemIDParam(w, r, "playlistId")
@@ -434,6 +432,6 @@ func (api *Router) getPlaylistUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Not Found", http.StatusNotFound)
 		return
 	}
-	userId := chi.URLParam(r, "userId")
-	api.ok(w, r, dto.PlaylistUserPermissions{UserId: userId, CanEdit: pls.TracksEditable()})
+	u, _ := request.UserFrom(ctx)
+	api.ok(w, r, dto.PlaylistUserPermissions{UserId: dto.EncodeID(u.ID), CanEdit: pls.WritableBy(u) && pls.TracksEditable()})
 }

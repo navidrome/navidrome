@@ -246,10 +246,8 @@ func runTwoRequests(m func(http.Handler) http.Handler) (firstStatus, secondStatu
 	return firstStatus, secondStatus
 }
 
-// slowTestWriter implements http.ResponseWriter without embedding
-// httptest.ResponseRecorder. This is necessary because ResponseRecorder
-// promotes io.ReaderFrom, which io.Copy prefers over Write — bypassing
-// our blocking Write and defeating the slow-client simulation.
+// slowTestWriter does not embed httptest.ResponseRecorder: io.Copy from a strings.Reader would call the
+// promoted WriteString and bypass the blocking Write.
 type slowTestWriter struct {
 	header    http.Header
 	body      bytes.Buffer

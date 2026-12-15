@@ -437,7 +437,7 @@ func readConfigFile(ctx context.Context, path string) string {
 // applyPluginEdit applies the requested changes on top of the plugin's current
 // state. Like the native API, it reads the existing users/libraries before
 // updating so that flipping one flag (e.g. --write-access) does not wipe
-// unspecified fields, and rejects non-JSON users/libraries values.
+// unspecified fields.
 func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
 	if opts.config == nil && opts.users == nil && opts.allUsers == nil &&
 		opts.libraries == nil && opts.allLibraries == nil && opts.writeAccess == nil {

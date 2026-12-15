@@ -15,7 +15,7 @@ import (
 // plugin represents a loaded plugin
 type plugin struct {
 	name         string // Plugin name (from filename)
-	path         string // Path to the wasm file
+	path         string // Path to the .ndp package
 	manifest     *Manifest
 	compiled     *extism.CompiledPlugin
 	capabilities []Capability // Auto-detected capabilities based on exported functions

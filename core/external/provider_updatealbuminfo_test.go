@@ -102,7 +102,7 @@ var _ = Describe("Provider - UpdateAlbumInfo", func() {
 	})
 
 	It("returns cached info when album exists and info is not expired", func() {
-		now := time.Now()
+		now := time.Now().Truncate(time.Millisecond) // as stored
 		originalAlbum := &model.Album{
 			ID:                    "al-cached",
 			Name:                  "Cached Album",
@@ -124,7 +124,7 @@ var _ = Describe("Provider - UpdateAlbumInfo", func() {
 	})
 
 	It("returns cached info and triggers background refresh when info is expired", func() {
-		now := time.Now()
+		now := time.Now().Truncate(time.Millisecond) // as stored
 		expiredTime := now.Add(-conf.Server().DevAlbumInfoTimeToLive * 2)
 		originalAlbum := &model.Album{
 			ID:                    "al-expired",

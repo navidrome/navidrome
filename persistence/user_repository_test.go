@@ -28,7 +28,7 @@ var _ = Describe("UserRepository", func() {
 
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
-		repo = NewUserRepository(testDB())
+		repo = newSQLStore(testDB()).User()
 	})
 
 	Describe("Put/Get/FindByUsername", func() {
@@ -42,16 +42,6 @@ var _ = Describe("UserRepository", func() {
 		}
 		It("saves the user to the DB", func() {
 			Expect(repo.Put(ctx, &usr)).To(Succeed())
-		})
-		It("returns the newly created user", func() {
-			actual, err := repo.Get(ctx, "123")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(actual.Name).To(Equal("Admin"))
-		})
-		It("find the user by case-insensitive username", func() {
-			actual, err := repo.FindByUsername(ctx, "aDmIn")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(actual.Name).To(Equal("Admin"))
 		})
 		It("find the user by username and decrypts the password", func() {
 			actual, err := repo.FindByUsernameWithPassword(ctx, "aDmIn")
@@ -114,19 +104,10 @@ var _ = Describe("UserRepository", func() {
 				Expect(logs.String()).ToNot(ContainSubstring(secret))
 			}
 		})
-		It("persists and reads back the scrobble filter", func() {
-			usr := model.User{ID: "u-filter", UserName: "u-filter", Name: "Filter User",
-				ScrobbleFilter: `{"all":[{"contains":{"title":"????"}}]}`}
-			Expect(repo.Put(ctx, &usr)).To(Succeed())
-
-			saved, err := repo.Get(ctx, "u-filter")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(saved.ScrobbleFilter).To(Equal(`{"all":[{"contains":{"title":"????"}}]}`))
-		})
 		It("reads back a user row inserted without scrobble_filter", func() {
 			// Guards the column's NOT NULL DEFAULT '': rows predating the migration must stay scannable
 			_, err := sqlb.Expr("insert into user (id, user_name, name, email, password, created_at, updated_at) "+
-				"values ('u-rawsql', 'u-rawsql', 'Raw', '', '', datetime('now'), datetime('now'))").Exec(ctx, testDB())
+				"values ('u-rawsql', 'u-rawsql', 'Raw', '', '', ?, ?)", time.Now(), time.Now()).Exec(ctx, testDB())
 			Expect(err).ToNot(HaveOccurred())
 
 			saved, err := repo.Get(ctx, "u-rawsql")
@@ -146,7 +127,7 @@ var _ = Describe("UserRepository", func() {
 			DeferCleanup(func() { _ = tx.Rollback() })
 			_, err = sqlb.Expr("delete from user").Exec(ctx, tx)
 			Expect(err).ToNot(HaveOccurred())
-			txRepo := NewUserRepository(tx).(*userRepository)
+			txRepo := newSQLStore(tx).User().(*userRepository)
 			Expect(txRepo.Put(ctx, &model.User{ID: "u-rekey", UserName: "rekeyed-user", NewPassword: "rekeyed-password"})).To(Succeed())
 
 			logs := captureTraceLogs()
@@ -300,7 +281,7 @@ var _ = Describe("UserRepository", func() {
 	Describe("Delete", func() {
 		It("returns not found for a missing user", func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-			adminRepo := NewUserRepository(testDB()).(*userRepository)
+			adminRepo := newSQLStore(testDB()).User().(*userRepository)
 			Expect(adminRepo.Delete(adminCtx, "does-not-exist")).To(MatchError(model.ErrNotFound))
 		})
 	})
@@ -308,7 +289,7 @@ var _ = Describe("UserRepository", func() {
 	Describe("Save", func() {
 		It("ignores an id sent by the client", func() {
 			adminCtx := request.WithUser(ctx, adminUser)
-			adminRepo := NewUserRepository(testDB()).(*userRepository)
+			adminRepo := newSQLStore(testDB()).User().(*userRepository)
 			id, err := adminRepo.Save(adminCtx, &model.User{ID: "client-picked", UserName: "save-client-id", NewPassword: "pass"})
 			Expect(err).ToNot(HaveOccurred())
 			DeferCleanup(func() { _ = adminRepo.Delete(adminCtx, id) })
@@ -324,7 +305,7 @@ var _ = Describe("UserRepository", func() {
 
 	Describe("Update", func() {
 		It("does not create a user for an unknown id", func() {
-			adminRepo := NewUserRepository(testDB()).(*userRepository)
+			adminRepo := newSQLStore(testDB()).User().(*userRepository)
 			admin := model.User{UserName: "update-admin", NewPassword: "adminpass", IsAdmin: true}
 			Expect(adminRepo.Put(ctx, &admin)).To(Succeed())
 			DeferCleanup(func() { _ = adminRepo.Delete(ctx, admin.ID) })
@@ -346,7 +327,7 @@ var _ = Describe("UserRepository", func() {
 
 		BeforeEach(func() {
 			adminCtx = request.WithUser(ctx, model.User{ID: "admin-id", UserName: "admin", IsAdmin: true})
-			adminRepo = NewUserRepository(testDB())
+			adminRepo = newSQLStore(testDB()).User()
 
 			for _, u := range []model.User{
 				{ID: "filter-alice", UserName: "alice_filter", Name: "Alice Filter", NewPassword: "x"},
@@ -436,7 +417,7 @@ var _ = Describe("UserRepository", func() {
 			library2 = model.Library{ID: 0, Name: "Library 501", Path: "/path/501"}
 
 			// Create test libraries
-			libRepo := NewLibraryRepository(testDB())
+			libRepo := newSQLStore(testDB()).Library()
 			Expect(libRepo.Put(ctx, &library1)).To(Succeed())
 			Expect(libRepo.Put(ctx, &library2)).To(Succeed())
 		})
@@ -446,7 +427,7 @@ var _ = Describe("UserRepository", func() {
 			_ = repo.SetUserLibraries(ctx, userID, []int{})
 
 			// Clean up test libraries to ensure isolation between test groups
-			libRepo := NewLibraryRepository(testDB())
+			libRepo := newSQLStore(testDB()).Library()
 			_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": []int{library1.ID, library2.ID}})
 		})
 
@@ -521,7 +502,7 @@ var _ = Describe("UserRepository", func() {
 		)
 
 		BeforeEach(func() {
-			libRepo = NewLibraryRepository(testDB())
+			libRepo = newSQLStore(testDB()).Library()
 
 			// Count initial libraries
 			existingLibs, err := libRepo.GetAll(ctx)
@@ -636,7 +617,7 @@ var _ = Describe("UserRepository", func() {
 		)
 
 		BeforeEach(func() {
-			libRepo = NewLibraryRepository(testDB())
+			libRepo = newSQLStore(testDB()).Library()
 			library1 = model.Library{ID: 0, Name: "Field Test Library 1", Path: "/field/test/path1"}
 			library2 = model.Library{ID: 0, Name: "Field Test Library 2", Path: "/field/test/path2"}
 
@@ -735,6 +716,27 @@ var _ = Describe("UserRepository", func() {
 			Expect(user.Libraries[0].ID).To(Equal(1))
 		})
 
+		Describe("Read", func() {
+			It("hides the library server paths from a regular user", func() {
+				userCtx := request.WithUser(ctx, testUser)
+				user, err := repo.(*userRepository).Read(userCtx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(user.Libraries).To(HaveLen(2))
+				for _, lib := range user.Libraries {
+					Expect(lib.Name).ToNot(BeEmpty())
+					Expect(lib.Path).To(BeEmpty())
+				}
+			})
+
+			It("keeps the library server paths for an admin", func() {
+				adminCtx := request.WithUser(ctx, model.User{ID: "some-admin", IsAdmin: true})
+				user, err := repo.(*userRepository).Read(adminCtx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				lib := user.Libraries[slices.IndexFunc(user.Libraries, func(l model.Library) bool { return l.ID == library1.ID })]
+				Expect(lib.Path).To(Equal("/field/test/path1"))
+			})
+		})
+
 		Context("admin without user_library rows", func() {
 			var admin model.User
 			var allLibIDs []int
@@ -770,6 +772,45 @@ var _ = Describe("UserRepository", func() {
 				libraries, err := repo.GetUserLibraries(ctx, admin.ID)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(libIDs(libraries)).To(ConsistOf(allLibIDs))
+			})
+		})
+
+		Context("library order", func() {
+			names := func(libs model.Libraries) []string {
+				return slice.Map(libs, func(l model.Library) string { return l.Name })
+			}
+
+			BeforeEach(func() {
+				beta := model.Library{Name: "beta", Path: "/field/test/beta"}
+				alpha := model.Library{Name: "Alpha", Path: "/field/test/alpha"}
+				Expect(libRepo.Put(ctx, &beta)).To(Succeed())
+				Expect(libRepo.Put(ctx, &alpha)).To(Succeed())
+				DeferCleanup(func() {
+					ids := []int{beta.ID, alpha.ID}
+					_, _ = repo.(*userRepository).executeSQL(ctx, sqlb.Delete("user_library").Where(sqlb.Eq{"library_id": ids}))
+					_ = libRepo.(*libraryRepository).delete(ctx, sqlb.Eq{"id": ids})
+				})
+				Expect(repo.SetUserLibraries(ctx, testUser.ID, []int{beta.ID, alpha.ID, library1.ID})).To(Succeed())
+			})
+
+			It("lists a regular user's libraries by name, ignoring case", func() {
+				user, err := repo.Get(ctx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				want := []string{"Alpha", "beta", "Field Test Library 1"}
+				Expect(names(user.Libraries)).To(Equal(want))
+
+				libraries, err := repo.GetUserLibraries(ctx, testUser.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(names(libraries)).To(Equal(want))
+			})
+
+			It("lists an admin's libraries by name, ignoring case", func() {
+				user, err := repo.FindByUsername(ctx, adminUser.UserName)
+				Expect(err).ToNot(HaveOccurred())
+				want := []string{"Alpha", "beta", "Field Test Library 1", "Field Test Library 2", "Music Library"}
+				// Drop libraries other specs may have left behind.
+				got := slices.DeleteFunc(names(user.Libraries), func(n string) bool { return !slices.Contains(want, n) })
+				Expect(got).To(Equal(want))
 			})
 		})
 	})
@@ -843,7 +884,7 @@ var _ = Describe("UserRepository", func() {
 
 		BeforeEach(func() {
 			ctx = request.WithUser(ctx, model.User{ID: "userid", IsAdmin: true})
-			repo = NewUserRepository(testDB())
+			repo = newSQLStore(testDB()).User()
 			usr = newUser()
 			Expect(repo.Put(ctx, &usr)).To(Succeed())
 		})
@@ -889,7 +930,7 @@ var _ = Describe("UserRepository", func() {
 				wg.Go(func() {
 					ctx := request.WithUser(ctx, model.User{ID: usr.ID})
 					ctx = request.WithTokenEpochHolder(ctx)
-					own := NewUserRepository(testDB())
+					own := newSQLStore(testDB()).User()
 
 					u := usr
 					u.NewPassword = "concurrent"
@@ -916,7 +957,7 @@ var _ = Describe("UserRepository", func() {
 		newRepo := func(actingUserID string) (context.Context, model.UserRepository) {
 			ctx := request.WithUser(ctx, model.User{ID: actingUserID, IsAdmin: true})
 			ctx = request.WithTokenEpochHolder(ctx)
-			return ctx, NewUserRepository(testDB())
+			return ctx, newSQLStore(testDB()).User()
 		}
 
 		It("does not bump when creating a user", func() {

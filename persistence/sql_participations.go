@@ -23,29 +23,6 @@ type flatParticipant struct {
 	SubRole  string `json:"sub_role,omitempty"`
 }
 
-// ParticipantIDFilter matches rows of table where the artist participates in any of the given roles
-// (any role when empty). Semi-joins <table>_artists; json_tree over the JSON is far slower at scale.
-func ParticipantIDFilter(table SQL, artistID any, roles ...model.Role) Sqlizer {
-	return participantIDFilter(table, artistID, false, roles)
-}
-
-// NotParticipantIDFilter is the negation of ParticipantIDFilter.
-func NotParticipantIDFilter(table SQL, artistID any, roles ...model.Role) Sqlizer {
-	return participantIDFilter(table, artistID, true, roles)
-}
-
-func participantIDFilter(table SQL, artistID any, negate bool, roles []model.Role) Sqlizer {
-	sel := Select(table + "_id").From(table + "_artists").Where(Eq{"artist_id": artistID})
-	if len(roles) > 0 {
-		sel = sel.Where(Eq{"role": slice.Map(roles, func(r model.Role) string { return r.String() })})
-	}
-	var op SQL = " IN (?)"
-	if negate {
-		op = " NOT IN (?)"
-	}
-	return Expr(table+".id"+op, sel)
-}
-
 func marshalParticipants(participants model.Participants) (string, error) {
 	dbParticipants := make(map[model.Role][]participant)
 	for role, artists := range participants {
@@ -77,6 +54,8 @@ func unmarshalParticipants(data string) (model.Participants, error) {
 	return participants, nil
 }
 
+// updateParticipants replaces this item's <table>_artists rows. Artists not in the database are skipped,
+// so save them first.
 func (r sqlRepository) updateParticipants(ctx context.Context, itemID string, participants model.Participants) error {
 	// Delete all existing participant entries for this item.
 	// This ensures stale role associations are removed when an artist's role changes
@@ -127,10 +106,10 @@ func (r sqlRepository) updateParticipants(ctx context.Context, itemID string, pa
 	return err
 }
 
-func (r *sqlRepository) getParticipants(ctx context.Context, m *model.MediaFile) (model.Participants, error) {
-	ar := NewArtistRepository(r.db)
+// getParticipants fills the artists in m.Participants, which hold only an id and name when m is loaded.
+func getParticipants(ctx context.Context, artistRepo model.ArtistRepository, m *model.MediaFile) (model.Participants, error) {
 	ids := m.Participants.AllIDs()
-	artists, err := ar.GetAll(ctx, model.QueryOptions{Filters: Eq{"artist.id": ids}})
+	artists, err := artistRepo.GetAll(ctx, model.QueryOptions{Filters: Eq{"artist.id": ids}})
 	if err != nil {
 		return nil, fmt.Errorf("getting participants: %w", err)
 	}

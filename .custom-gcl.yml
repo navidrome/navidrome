@@ -1,5 +1,5 @@
 # golangci-lint built with our own linters; `make lint` and CI build it from this file.
-version: v2.14.0
+version: v2.16.0
 name: golangci-lint
 destination: ./bin
 plugins:

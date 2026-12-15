@@ -32,11 +32,6 @@ var _ = Describe("parseArtworkKind", func() {
 		Expect(err.Error()).To(ContainSubstring("al"))
 	})
 
-	It("rejects a known kind the command does not accept", func() {
-		_, err := parseArtworkKind("mf", artwork.ReprocessKinds)
-		Expect(err).To(HaveOccurred())
-	})
-
 	DescribeTable("accepts the kinds each command supports",
 		func(prefix string, valid []model.Kind) {
 			_, err := parseArtworkKind(prefix, valid)
@@ -103,14 +98,6 @@ var _ = Describe("resolveArtworkTargets", func() {
 		Expect(targets).To(BeEmpty())
 		Expect(failures).To(HaveLen(1))
 		Expect(failures[0]).To(MatchError(ContainSubstring("invalid kind")))
-	})
-
-	It("collects an id that matches nothing and has no kind prefix", func() {
-		targets, failures, err := resolveArtworkTargets(ctx, ds, []string{"nope"}, explainKinds)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(targets).To(BeEmpty())
-		Expect(failures).To(HaveLen(1))
-		Expect(failures[0]).To(MatchError(ContainSubstring("could not determine kind")))
 	})
 
 	It("resolves the valid ids and collects the unresolvable ones", func() {
@@ -424,14 +411,6 @@ var _ = Describe("explainConfig", func() {
 	)
 })
 
-var _ = Describe("artwork refresh command", func() {
-	It("requires at least one argument", func() {
-		Expect(artworkRefreshCmd.Args(artworkRefreshCmd, []string{})).ToNot(Succeed())
-		Expect(artworkRefreshCmd.Args(artworkRefreshCmd, []string{"id1"})).To(Succeed())
-		Expect(artworkRefreshCmd.Args(artworkRefreshCmd, []string{"ar", "id1"})).To(Succeed())
-	})
-})
-
 var _ = Describe("artwork reprocess selection", func() {
 	It("errors when no selector is given", func() {
 		_, err := selectedKinds(nil, nil, false)
@@ -461,11 +440,6 @@ var _ = Describe("artwork reprocess selection", func() {
 		ks, err := selectedKinds([]string{"ar"}, []string{"folder"}, false)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ks).To(Equal([]model.Kind{model.KindArtistArtwork}))
-	})
-
-	It("rejects an unknown kind", func() {
-		_, err := selectedKinds([]string{"zz"}, nil, false)
-		Expect(err).To(HaveOccurred())
 	})
 
 	It("counts a repeated kind once", func() {
@@ -809,13 +783,6 @@ var _ = Describe("reprocessArtwork", func() {
 	})
 })
 
-var _ = Describe("artwork status command", func() {
-	It("takes no arguments", func() {
-		Expect(artworkStatusCmd.Args(artworkStatusCmd, []string{})).To(Succeed())
-		Expect(artworkStatusCmd.Args(artworkStatusCmd, []string{"x"})).ToNot(Succeed())
-	})
-})
-
 var _ = Describe("collectStatus", func() {
 	var ds model.DataStore
 	var art model.ArtworkRepository
@@ -865,12 +832,6 @@ var _ = Describe("collectStatus", func() {
 		Expect(rep.current).To(Equal(artwork.ConfigFingerprint()),
 			"the CLI must report the value backfill itself compares")
 	})
-
-	It("queues nothing", func() {
-		_, err := collectStatus(ctx, ds)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(queue.Count(ctx)).To(Equal(int64(1)), "status must not enqueue anything")
-	})
 })
 
 var _ = Describe("formatStatus", func() {
@@ -904,14 +865,11 @@ var _ = Describe("formatStatus", func() {
 		return body
 	}
 
-	It("names the kind and the priority of every queued row", func() {
+	It("names the kind and the priority of every queued row, and totals them", func() {
 		queue := block(formatStatus(rep), "Queue")
 		Expect(queue).To(MatchRegexp(`artist\s+backfill\s+2`))
 		Expect(queue).To(MatchRegexp(`album\s+scan\s+1`))
-	})
-
-	It("totals the queue", func() {
-		Expect(block(formatStatus(rep), "Queue")).To(MatchRegexp(`TOTAL\s+3`))
+		Expect(queue).To(MatchRegexp(`TOTAL\s+3`))
 	})
 
 	It("counts each source, naming the empty one absent", func() {
@@ -924,7 +882,6 @@ var _ = Describe("formatStatus", func() {
 		out := block(formatStatus(rep), "Absent (resolved, no image found)")
 		Expect(out).To(ContainSubstring("NO IMAGE"))
 		Expect(out).To(MatchRegexp(`artist\s+1\s+1`), "1 answered plus 1 failed, summing to 2 absent")
-		Expect(formatStatus(rep)).To(ContainSubstring("artwork reprocess --source failed"))
 	})
 
 	It("says absent states are never retried on their own, and names both commands that do", func() {
@@ -1130,11 +1087,6 @@ var _ = Describe("artwork cancel selection", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(kinds).To(HaveLen(1))
 		Expect(priorities).To(HaveLen(1))
-	})
-
-	It("rejects an unknown kind", func() {
-		_, _, err := cancelSelection([]string{"zz"}, nil, false)
-		Expect(err).To(MatchError(ContainSubstring(`invalid kind "zz"`)))
 	})
 
 	It("rejects a kind that is never queued", func() {

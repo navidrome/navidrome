@@ -15,17 +15,21 @@ import (
 
 type shareRepository struct {
 	sqlRepository
+	ownership
+	user      model.UserRepository
+	album     model.AlbumRepository
+	mediaFile model.MediaFileRepository
+	playlist  model.PlaylistRepository
 }
 
-func NewShareRepository(db DBTX) model.ShareRepository {
-	r := &shareRepository{}
-	r.db = db
-	r.tableName = "share"
-	r.registerModel[model.Share](nil)
-	r.setSortMappings(map[string]SQL{
-		"username": "username",
+func newShareRepository(db DBTX, user model.UserRepository, album model.AlbumRepository,
+	mediaFile model.MediaFileRepository, playlist model.PlaylistRepository) model.ShareRepository {
+	r := newRepository[model.Share](db, "share", tableConfig{
+		sorts: map[string]SQL{
+			"username": "username",
+		},
 	})
-	return r
+	return &shareRepository{r, ownership{r}, user, album, mediaFile, playlist}
 }
 
 func (r *shareRepository) Delete(ctx context.Context, ids ...string) error {
@@ -84,29 +88,24 @@ func (r *shareRepository) loadMedia(ctx context.Context, share *model.Share) err
 	case "artist":
 		// Match by album-artist participation, not the deprecated album_artist_id
 		// column (first album artist only), so co-album-artists are included too.
-		albumRepo := NewAlbumRepository(r.db)
-		share.Albums, err = albumRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(ParticipantIDFilter("album", ids, model.RoleAlbumArtist)), Sort: "artist"})
+		share.Albums, err = r.album.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(AlbumFilters.ByArtistIDs(ids, model.RoleAlbumArtist)), Sort: "artist"})
 		if err != nil {
 			return err
 		}
-		mfRepo := NewMediaFileRepository(r.db)
-		share.Tracks, err = mfRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(ParticipantIDFilter("media_file", ids, model.RoleAlbumArtist)), Sort: "artist"})
+		share.Tracks, err = r.mediaFile.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(SongFilters.ByArtistIDs(ids, model.RoleAlbumArtist)), Sort: "artist"})
 		return err
 	case "album":
-		albumRepo := NewAlbumRepository(r.db)
-		share.Albums, err = albumRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(Eq{"album.id": ids})})
+		share.Albums, err = r.album.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(Eq{"album.id": ids})})
 		if err != nil {
 			return err
 		}
-		mfRepo := NewMediaFileRepository(r.db)
-		share.Tracks, err = mfRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(Eq{"album_id": ids}), Sort: "album"})
+		share.Tracks, err = r.mediaFile.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(Eq{"album_id": ids}), Sort: "album"})
 		return err
 	case "playlist":
-		plsRepo := NewPlaylistRepository(r.db)
 		// Tracks returns nil when the playlist is no longer visible to the owner
 		// (e.g. it was made private after the share was created); leave the share
 		// with no tracks rather than exposing it.
-		trackRepo := plsRepo.Tracks(ownerCtx, ids[0], true)
+		trackRepo := r.playlist.Tracks(ownerCtx, ids[0], true)
 		if trackRepo == nil {
 			return nil
 		}
@@ -117,8 +116,7 @@ func (r *shareRepository) loadMedia(ctx context.Context, share *model.Share) err
 		share.Tracks = tracks.MediaFiles()
 		return nil
 	case "media_file":
-		mfRepo := NewMediaFileRepository(r.db)
-		tracks, err := mfRepo.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(Eq{"media_file.id": ids})})
+		tracks, err := r.mediaFile.GetAll(ownerCtx, model.QueryOptions{Filters: noMissing(Eq{"media_file.id": ids})})
 		share.Tracks = sortByIdPosition(tracks, ids)
 		return err
 	}
@@ -129,7 +127,7 @@ func (r *shareRepository) loadMedia(ctx context.Context, share *model.Share) err
 // ownerContext returns a context scoped to the share owner, so repository
 // queries apply the owner's library access when a public share is rendered.
 func (r *shareRepository) ownerContext(ctx context.Context, share *model.Share) (context.Context, error) {
-	owner, err := NewUserRepository(r.db).Get(ctx, share.UserID)
+	owner, err := r.user.Get(ctx, share.UserID)
 	if err != nil {
 		return nil, fmt.Errorf("loading share owner %q: %w", share.UserID, err)
 	}

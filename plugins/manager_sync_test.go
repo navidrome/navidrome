@@ -74,8 +74,7 @@ var _ = Describe("removePluginFromDB", func() {
 		plugin := model.Plugin{ID: "my-plugin", Enabled: false}
 		repo := newTestDataStore(plugin).Plugin()
 
-		// No broker: sendPluginRefreshEvent is nil-safe, and testBroker is
-		// defined in manager_test.go, which is excluded on Windows.
+		// No broker: sendPluginRefreshEvent is nil-safe
 		m := &Manager{ds: ds}
 		Expect(m.removePluginFromDB(ctx, repo, &plugin)).To(Succeed())
 

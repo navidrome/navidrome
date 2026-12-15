@@ -17,7 +17,6 @@ func init() {
 }
 
 func upChangePathListSeparator(ctx context.Context, tx *sql.Tx) error {
-	//nolint:gosec
 	rows, err := tx.QueryContext(ctx, `
 	select album_id, group_concat(path, '`+consts.Zwsp+`') from media_file group by album_id
 	`)

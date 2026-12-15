@@ -246,7 +246,7 @@ var _ = Describe("Artwork Serving", Ordered, func() {
 	})
 })
 
-// buildArtworkRouter mirrors setupTestDB's Subsonic wiring but with the real artwork.Artwork.
+// buildArtworkRouter mirrors newRouter, but with the given artwork.Artwork and a noop archiver.
 func buildArtworkRouter(art artwork.Artwork) *subsonic.Router {
 	decider := stream.NewTranscodeDecider(ds, harness.NoopFFmpeg{})
 	s := scanner.New(ctx, ds, events.NoopBroker(),

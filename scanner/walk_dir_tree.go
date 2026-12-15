@@ -210,9 +210,9 @@ func fullReadDir(ctx context.Context, dir fs.ReadDirFile) []fs.DirEntry {
 	return allEntries
 }
 
-// isDirOrSymlinkToDir returns true if and only if the dirEnt represents a file
-// system directory, or a symbolic link to a directory. Note that if the dirEnt
-// is not a directory but is a symbolic link, this method will resolve by
+// isDirOrSymlinkToDir returns true if the dirEnt represents a file system directory, or a
+// symbolic link to a directory when Scanner.FollowSymlinks is enabled. Note that if the dirEnt
+// is not a directory but is a symbolic link, this method will then resolve it by
 // sending a request to the operating system to follow the symbolic link.
 // originally copied from github.com/karrick/godirwalk, modified to use dirEntry for
 // efficiency for go 1.16 and beyond
@@ -300,7 +300,7 @@ func resolveEntryName(ctx context.Context, fsys fs.FS, dirPath string, entry fs.
 	return "", false
 }
 
-// isDirReadable returns true if the directory represented by dirEnt is readable
+// isDirReadable returns true if the directory at dirPath is readable
 func isDirReadable(ctx context.Context, fsys fs.FS, dirPath string) bool {
 	dir, err := fsys.Open(dirPath)
 	if err != nil {

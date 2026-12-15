@@ -131,8 +131,7 @@ type pixels struct {
 	straight bool
 }
 
-// pixelsOf accepts the two types the artwork pipeline produces without copying, and converts
-// anything else.
+// pixelsOf reads RGBA and NRGBA without copying, and converts anything else.
 func pixelsOf(img image.Image) pixels {
 	b := img.Bounds()
 	switch src := img.(type) {

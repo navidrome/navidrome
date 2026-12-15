@@ -204,7 +204,7 @@ extern "C" {
 /// SetString stores a string value in the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 ///   - value: The string value to store
 ///   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 /// 
@@ -234,7 +234,7 @@ pub fn set_string(key: &str, value: &str, ttl_seconds: i64) -> Result<(), Error>
 /// GetString retrieves a string value from the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 /// 
 /// Returns the value and whether the key exists. If the key doesn't exist
 /// or the stored value is not a string, exists will be false.
@@ -266,7 +266,7 @@ pub fn get_string(key: &str) -> Result<Option<String>, Error> {
 /// SetInt stores an integer value in the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 ///   - value: The integer value to store
 ///   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 /// 
@@ -296,7 +296,7 @@ pub fn set_int(key: &str, value: i64, ttl_seconds: i64) -> Result<(), Error> {
 /// GetInt retrieves an integer value from the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 /// 
 /// Returns the value and whether the key exists. If the key doesn't exist
 /// or the stored value is not an integer, exists will be false.
@@ -328,7 +328,7 @@ pub fn get_int(key: &str) -> Result<Option<i64>, Error> {
 /// SetFloat stores a float value in the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 ///   - value: The float value to store
 ///   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 /// 
@@ -358,7 +358,7 @@ pub fn set_float(key: &str, value: f64, ttl_seconds: i64) -> Result<(), Error> {
 /// GetFloat retrieves a float value from the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 /// 
 /// Returns the value and whether the key exists. If the key doesn't exist
 /// or the stored value is not a float, exists will be false.
@@ -390,7 +390,7 @@ pub fn get_float(key: &str) -> Result<Option<f64>, Error> {
 /// SetBytes stores a byte slice in the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 ///   - value: The byte slice to store
 ///   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 /// 
@@ -420,7 +420,7 @@ pub fn set_bytes(key: &str, value: Vec<u8>, ttl_seconds: i64) -> Result<(), Erro
 /// GetBytes retrieves a byte slice from the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 /// 
 /// Returns the value and whether the key exists. If the key doesn't exist
 /// or the stored value is not a byte slice, exists will be false.
@@ -452,7 +452,7 @@ pub fn get_bytes(key: &str) -> Result<Option<Vec<u8>>, Error> {
 /// Has checks if a key exists in the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 /// 
 /// Returns true if the key exists and has not expired.
 ///
@@ -479,7 +479,7 @@ pub fn has(key: &str) -> Result<bool, Error> {
 /// Remove deletes a value from the cache.
 /// 
 /// Parameters:
-///   - key: The cache key (will be namespaced with plugin ID)
+///   - key: The cache key
 /// 
 /// Returns an error if the operation fails. Does not return an error if the key doesn't exist.
 ///

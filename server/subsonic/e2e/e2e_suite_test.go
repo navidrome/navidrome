@@ -110,7 +110,7 @@ var (
 	}
 )
 
-// buildTestFS creates the full test filesystem matching the plan
+// buildTestFS registers the fake library that the whole suite scans.
 func buildTestFS() storagetest.FakeFS {
 	abbeyRoad := template(_t{
 		"albumartist":                "The Beatles",

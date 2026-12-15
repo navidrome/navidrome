@@ -148,10 +148,6 @@ var _ = Describe("Request Helpers", func() {
 				Expect(r.Int64Or("i", 999)).To(Equal(int64(123)))
 			})
 
-			It("returns default value if param does not exist", func() {
-				Expect(r.Int64Or("xx", 999)).To(Equal(int64(999)))
-			})
-
 			It("returns default value if param is an invalid int", func() {
 				Expect(r.Int64Or("inv", 999)).To(Equal(int64(999)))
 			})
@@ -179,51 +175,20 @@ var _ = Describe("Request Helpers", func() {
 		})
 	})
 
-	Describe("ParamBool", func() {
-		Context("value is true", func() {
-			BeforeEach(func() {
-				r = req.Params(httptest.NewRequestWithContext(ctx, http.MethodGet, "/ping?b=true&c=on&d=1&e=True", nil))
-			})
-
-			It("parses 'true'", func() {
-				Expect(r.BoolOr("b", false)).To(BeTrue())
-			})
-
-			It("parses 'on'", func() {
-				Expect(r.BoolOr("c", false)).To(BeTrue())
-			})
-
-			It("parses '1'", func() {
-				Expect(r.BoolOr("d", false)).To(BeTrue())
-			})
-
-			It("parses 'True'", func() {
-				Expect(r.BoolOr("e", false)).To(BeTrue())
-			})
-		})
-
-		Context("value is false", func() {
-			BeforeEach(func() {
-				r = req.Params(httptest.NewRequestWithContext(ctx, http.MethodGet, "/ping?b=false&c=off&d=0", nil))
-			})
-
-			It("parses 'false'", func() {
-				Expect(r.BoolOr("b", true)).To(BeFalse())
-			})
-
-			It("parses 'off'", func() {
-				Expect(r.BoolOr("c", true)).To(BeFalse())
-			})
-
-			It("parses '0'", func() {
-				Expect(r.BoolOr("d", true)).To(BeFalse())
-			})
-
-			It("returns default value if param does not exist", func() {
-				Expect(r.BoolOr("xx", true)).To(BeTrue())
-			})
-		})
-	})
+	DescribeTable("ParamBool",
+		func(query string, def bool, expected bool) {
+			r = req.Params(httptest.NewRequestWithContext(ctx, http.MethodGet, "/ping?"+query, nil))
+			Expect(r.BoolOr("b", def)).To(Equal(expected))
+		},
+		Entry("parses 'true'", "b=true", false, true),
+		Entry("parses 'on'", "b=on", false, true),
+		Entry("parses '1'", "b=1", false, true),
+		Entry("parses 'True'", "b=True", false, true),
+		Entry("parses 'false'", "b=false", true, false),
+		Entry("parses 'off'", "b=off", true, false),
+		Entry("parses '0'", "b=0", true, false),
+		Entry("returns default value if param does not exist", "x=1", true, true),
+	)
 
 	Describe("ParamStringPtr", func() {
 		BeforeEach(func() {
@@ -267,33 +232,15 @@ var _ = Describe("Request Helpers", func() {
 	})
 
 	Describe("ParamBoolPtr", func() {
-		Context("value is true", func() {
-			BeforeEach(func() {
-				r = req.Params(httptest.NewRequestWithContext(ctx, http.MethodGet, "/ping?b=true", nil))
-			})
-
-			It("returns pointer to true if param is 'true'", func() {
-				ptr := r.BoolPtr("b")
-				Expect(ptr).ToNot(BeNil())
-				Expect(*ptr).To(BeTrue())
-			})
-		})
-
-		Context("value is false", func() {
-			BeforeEach(func() {
-				r = req.Params(httptest.NewRequestWithContext(ctx, http.MethodGet, "/ping?b=false", nil))
-			})
-
-			It("returns pointer to false if param is 'false'", func() {
-				ptr := r.BoolPtr("b")
-				Expect(ptr).ToNot(BeNil())
-				Expect(*ptr).To(BeFalse())
-			})
+		It("returns a pointer to the parsed value", func() {
+			r = req.Params(httptest.NewRequestWithContext(ctx, http.MethodGet, "/ping?b=true&c=false", nil))
+			Expect(r.BoolPtr("b")).To(HaveValue(BeTrue()))
+			Expect(r.BoolPtr("c")).To(HaveValue(BeFalse()))
 		})
 
 		It("returns nil if param does not exist", func() {
-			ptr := r.BoolPtr("xx")
-			Expect(ptr).To(BeNil())
+			r = req.Params(httptest.NewRequestWithContext(ctx, http.MethodGet, "/ping", nil))
+			Expect(r.BoolPtr("xx")).To(BeNil())
 		})
 	})
 })

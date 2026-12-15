@@ -77,7 +77,7 @@ var _ = Describe("FileHaunter", func() {
 				g.Expect(fsCache.Exists("stream-5")).To(BeFalse(), "stream-5 (empty file) should have been scrubbed")
 				entries, readErr := os.ReadDir(cacheDir)
 				g.Expect(readErr).ToNot(HaveOccurred())
-				g.Expect(len(entries)).To(BeNumerically("<=", maxItems))
+				g.Expect(entries).To(HaveLen(BeNumerically("<=", maxItems)))
 			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Succeed())
 		})
 	})

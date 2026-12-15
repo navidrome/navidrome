@@ -14,15 +14,13 @@ type pluginRepository struct {
 	sqlRepository
 }
 
-func NewPluginRepository(db DBTX) model.PluginRepository {
-	r := &pluginRepository{}
-	r.db = db
-	r.tableName = "plugin"
-	r.registerModel[model.Plugin](map[string]filterFunc{
-		"id":      idFilter("plugin"),
-		"enabled": booleanFilter,
-	})
-	return r
+func newPluginRepository(db DBTX) model.PluginRepository {
+	return &pluginRepository{newRepository[model.Plugin](db, "plugin", tableConfig{
+		filters: map[string]filterFunc{
+			"id":      idFilter("plugin"),
+			"enabled": booleanFilter,
+		},
+	})}
 }
 
 func (r *pluginRepository) isPermitted(ctx context.Context) bool {

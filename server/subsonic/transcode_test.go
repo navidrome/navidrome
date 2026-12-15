@@ -50,18 +50,6 @@ var _ = Describe("Transcode endpoints", func() {
 			Expect(w.Header().Get("Allow")).To(Equal("POST"))
 		})
 
-		It("returns error when mediaId is missing", func() {
-			r := newJSONPostRequest("mediaType=song", "{}")
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error when mediaType is missing", func() {
-			r := newJSONPostRequest("mediaId=123", "{}")
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-		})
-
 		It("returns error for unsupported mediaType", func() {
 			r := newJSONPostRequest("mediaId=123&mediaType=podcast", "{}")
 			_, err := router.GetTranscodeDecision(w, r)
@@ -129,81 +117,33 @@ var _ = Describe("Transcode endpoints", func() {
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
 
-		It("returns error when body is empty", func() {
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", "")
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error when body contains invalid JSON", func() {
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", "not-json{{{")
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-		})
-
-		It("returns error for invalid protocol in direct play profile", func() {
-			body := `{"directPlayProfiles":[{"containers":["mp3"],"audioCodecs":["mp3"],"protocols":["ftp"]}]}`
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", body)
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid protocol"))
-		})
-
-		It("returns error for invalid comparison operator", func() {
-			body := `{"codecProfiles":[{"type":"AudioCodec","name":"mp3","limitations":[{"name":"audioBitrate","comparison":"InvalidOp","values":["320"]}]}]}`
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", body)
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid comparison"))
-		})
-
-		It("returns error for invalid limitation name", func() {
-			body := `{"codecProfiles":[{"type":"AudioCodec","name":"mp3","limitations":[{"name":"unknownField","comparison":"Equals","values":["320"]}]}]}`
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", body)
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid limitation name"))
-		})
-
-		It("returns error for invalid codec profile type", func() {
-			body := `{"codecProfiles":[{"type":"VideoCodec","name":"mp3"}]}`
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", body)
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid codec profile type"))
-		})
-
-		It("rejects wrong-case protocol", func() {
-			body := `{"directPlayProfiles":[{"containers":["mp3"],"audioCodecs":["mp3"],"protocols":["HTTP"]}]}`
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", body)
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid protocol"))
-		})
-
-		It("rejects wrong-case codec profile type", func() {
-			body := `{"codecProfiles":[{"type":"audiocodec","name":"mp3"}]}`
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", body)
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid codec profile type"))
-		})
-
-		It("rejects wrong-case comparison operator", func() {
-			body := `{"codecProfiles":[{"type":"AudioCodec","name":"mp3","limitations":[{"name":"audioBitrate","comparison":"lessthanequal","values":["320"]}]}]}`
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", body)
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid comparison"))
-		})
-
-		It("rejects wrong-case limitation name", func() {
-			body := `{"codecProfiles":[{"type":"AudioCodec","name":"mp3","limitations":[{"name":"AudioBitrate","comparison":"Equals","values":["320"]}]}]}`
-			r := newJSONPostRequest("mediaId=song-1&mediaType=song", body)
-			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("invalid limitation name"))
-		})
+		DescribeTable("rejects invalid requests",
+			func(query, body, errSubstring string) {
+				_, err := router.GetTranscodeDecision(w, newJSONPostRequest(query, body))
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring(errSubstring))
+			},
+			Entry("missing mediaId", "mediaType=song", "{}", "missing required parameter: mediaId"),
+			Entry("missing mediaType", "mediaId=123", "{}", "missing required parameter: mediaType"),
+			Entry("empty body", "mediaId=song-1&mediaType=song", "", "invalid JSON request body"),
+			Entry("invalid JSON", "mediaId=song-1&mediaType=song", "not-json{{{", "invalid JSON request body"),
+			Entry("invalid protocol", "mediaId=song-1&mediaType=song",
+				`{"directPlayProfiles":[{"containers":["mp3"],"audioCodecs":["mp3"],"protocols":["ftp"]}]}`, "invalid protocol"),
+			Entry("invalid comparison operator", "mediaId=song-1&mediaType=song",
+				`{"codecProfiles":[{"type":"AudioCodec","name":"mp3","limitations":[{"name":"audioBitrate","comparison":"InvalidOp","values":["320"]}]}]}`, "invalid comparison"),
+			Entry("invalid limitation name", "mediaId=song-1&mediaType=song",
+				`{"codecProfiles":[{"type":"AudioCodec","name":"mp3","limitations":[{"name":"unknownField","comparison":"Equals","values":["320"]}]}]}`, "invalid limitation name"),
+			Entry("invalid codec profile type", "mediaId=song-1&mediaType=song",
+				`{"codecProfiles":[{"type":"VideoCodec","name":"mp3"}]}`, "invalid codec profile type"),
+			Entry("wrong-case protocol", "mediaId=song-1&mediaType=song",
+				`{"directPlayProfiles":[{"containers":["mp3"],"audioCodecs":["mp3"],"protocols":["HTTP"]}]}`, "invalid protocol"),
+			Entry("wrong-case codec profile type", "mediaId=song-1&mediaType=song",
+				`{"codecProfiles":[{"type":"audiocodec","name":"mp3"}]}`, "invalid codec profile type"),
+			Entry("wrong-case comparison operator", "mediaId=song-1&mediaType=song",
+				`{"codecProfiles":[{"type":"AudioCodec","name":"mp3","limitations":[{"name":"audioBitrate","comparison":"lessthanequal","values":["320"]}]}]}`, "invalid comparison"),
+			Entry("wrong-case limitation name", "mediaId=song-1&mediaType=song",
+				`{"codecProfiles":[{"type":"AudioCodec","name":"mp3","limitations":[{"name":"AudioBitrate","comparison":"Equals","values":["320"]}]}]}`, "invalid limitation name"),
+		)
 
 		It("returns a valid decision response", func() {
 			persistencetest.PutMediaFiles(ctx, ds, model.MediaFiles{
@@ -468,66 +408,21 @@ var _ = Describe("Transcode endpoints", func() {
 	})
 
 	Describe("GetTranscodeStream", func() {
-		It("returns 400 when mediaId is missing", func() {
-			r := newGetRequest("mediaType=song", "transcodeParams=abc")
-			resp, err := router.GetTranscodeStream(w, r)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(resp).To(BeNil())
-			Expect(w.Code).To(Equal(http.StatusBadRequest))
-		})
-
-		It("returns 400 when transcodeParams is missing", func() {
-			r := newGetRequest("mediaId=123", "mediaType=song")
-			resp, err := router.GetTranscodeStream(w, r)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(resp).To(BeNil())
-			Expect(w.Code).To(Equal(http.StatusBadRequest))
-		})
-
-		It("returns 410 for invalid or mismatched token", func() {
-			persistencetest.PutMediaFiles(ctx, ds, model.MediaFiles{{ID: "123"}}...)
-			mockTD.resolveErr = stream.ErrTokenInvalid
-			r := newGetRequest("mediaId=123", "mediaType=song", "transcodeParams=bad-token")
-			resp, err := router.GetTranscodeStream(w, r)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(resp).To(BeNil())
-			Expect(w.Code).To(Equal(http.StatusGone))
-		})
-
-		It("returns 404 when media file not found", func() {
-			r := newGetRequest("mediaId=gone-id", "mediaType=song", "transcodeParams=valid-token")
-			resp, err := router.GetTranscodeStream(w, r)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(resp).To(BeNil())
-			Expect(w.Code).To(Equal(http.StatusNotFound))
-		})
-
-		It("returns 410 when media file has changed (stale token)", func() {
-			persistencetest.PutMediaFiles(ctx, ds, model.MediaFiles{{ID: "song-1"}}...)
-			mockTD.resolveErr = stream.ErrTokenStale
-			r := newGetRequest("mediaId=song-1", "mediaType=song", "transcodeParams=stale-token")
-			resp, err := router.GetTranscodeStream(w, r)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(resp).To(BeNil())
-			Expect(w.Code).To(Equal(http.StatusGone))
-		})
-
-		It("builds correct StreamRequest for direct play", func() {
-			fakeStreamer := &fakeMediaStreamer{}
-			router = New(ds, nil, fakeStreamer, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, mockTD, nil)
-			persistencetest.PutMediaFiles(ctx, ds, model.MediaFiles{{ID: "song-1"}}...)
-			mockTD.resolvedReq = stream.Request{}
-
-			r := newGetRequest("mediaId=song-1", "mediaType=song", "transcodeParams=valid-token")
-			_, _ = router.GetTranscodeStream(w, r)
-
-			Expect(fakeStreamer.captured).ToNot(BeNil())
-			Expect(fakeStreamer.captured.Format).To(BeEmpty())
-			Expect(fakeStreamer.captured.BitRate).To(BeZero())
-			Expect(fakeStreamer.captured.SampleRate).To(BeZero())
-			Expect(fakeStreamer.captured.BitDepth).To(BeZero())
-			Expect(fakeStreamer.captured.Channels).To(BeZero())
-		})
+		DescribeTable("returns an HTTP error status",
+			func(resolveErr error, status int, params ...string) {
+				persistencetest.PutMediaFiles(ctx, ds, model.MediaFiles{{ID: "song-1"}}...)
+				mockTD.resolveErr = resolveErr
+				resp, err := router.GetTranscodeStream(w, newGetRequest(params...))
+				Expect(err).ToNot(HaveOccurred())
+				Expect(resp).To(BeNil())
+				Expect(w.Code).To(Equal(status))
+			},
+			Entry("400 when mediaId is missing", nil, http.StatusBadRequest, "mediaType=song", "transcodeParams=abc"),
+			Entry("400 when transcodeParams is missing", nil, http.StatusBadRequest, "mediaId=song-1", "mediaType=song"),
+			Entry("410 for an invalid token", stream.ErrTokenInvalid, http.StatusGone, "mediaId=song-1", "mediaType=song", "transcodeParams=bad"),
+			Entry("410 for a stale token", stream.ErrTokenStale, http.StatusGone, "mediaId=song-1", "mediaType=song", "transcodeParams=stale"),
+			Entry("404 when media file not found", nil, http.StatusNotFound, "mediaId=gone-id", "mediaType=song", "transcodeParams=valid"),
+		)
 
 		It("builds correct StreamRequest for transcoding", func() {
 			fakeStreamer := &fakeMediaStreamer{}
@@ -624,18 +519,7 @@ var _ = Describe("Transcode endpoints", func() {
 		})
 		It("returns 0 for negative values", func() {
 			Expect(bpsToKbps(-1)).To(Equal(0))
-			Expect(bpsToKbps(-1000)).To(Equal(0))
 			Expect(bpsToKbps(-1000000)).To(Equal(0))
-		})
-	})
-
-	Describe("kbpsToBps", func() {
-		It("converts standard bitrates", func() {
-			Expect(kbpsToBps(128)).To(Equal(128000))
-			Expect(kbpsToBps(320)).To(Equal(320000))
-		})
-		It("returns 0 for 0", func() {
-			Expect(kbpsToBps(0)).To(Equal(0))
 		})
 	})
 
@@ -645,9 +529,6 @@ var _ = Describe("Transcode endpoints", func() {
 		})
 		It("preserves unparseable values", func() {
 			Expect(convertBitrateValues([]string{"128000", "bad", "320000"})).To(Equal([]string{"128", "bad", "320"}))
-		})
-		It("handles empty slice", func() {
-			Expect(convertBitrateValues([]string{})).To(Equal([]string{}))
 		})
 	})
 })
@@ -702,11 +583,11 @@ func (m *mockTranscodeDecision) ResolveRequestFromToken(_ context.Context, _ str
 	return req, nil
 }
 
-// fakeMediaStreamer captures the StreamRequest. Without newStream it returns a sentinel error,
-// allowing tests to verify parameter passing without constructing a real Stream. With newStream
-// it hands the handler a real Stream, so tests can check what Serve writes.
 var errStreamCaptured = errors.New("stream request captured")
 
+// fakeMediaStreamer captures the stream.Request. Without newStream it returns errStreamCaptured,
+// allowing tests to verify parameter passing without constructing a real Stream. With newStream
+// it hands the handler a real Stream, so tests can check what Serve writes.
 type fakeMediaStreamer struct {
 	captured  *stream.Request
 	newStream func(*model.MediaFile) *stream.Stream

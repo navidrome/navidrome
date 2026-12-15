@@ -76,7 +76,7 @@ func NewFolder(lib Library, folderPath string) *Folder {
 	}
 }
 
-type FolderCursor iter.Seq2[Folder, error]
+type FolderCursor = iter.Seq2[Folder, error]
 
 type FolderUpdateInfo struct {
 	UpdatedAt       time.Time

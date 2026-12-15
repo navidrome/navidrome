@@ -31,7 +31,6 @@ func BenchmarkScan(b *testing.B) {
 	defer goleak.VerifyNone(b,
 		goleak.IgnoreTopFunction("testing.(*B).run1"),
 		goleak.IgnoreAnyFunction("testing.(*B).doBench"),
-		// Ignore database/sql.(*DB).connectionOpener, as we are not closing the database connection
 		goleak.IgnoreAnyFunction("database/sql.(*DB).connectionOpener"),
 		// A preceding TestScanner leaves Ginkgo's interrupt handler running.
 		goleak.IgnoreTopFunction("github.com/onsi/ginkgo/v2/internal/interrupt_handler.(*InterruptHandler).registerForInterrupts.func2"),

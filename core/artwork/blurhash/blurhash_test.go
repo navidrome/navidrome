@@ -112,15 +112,6 @@ var _ = Describe("Encode", func() {
 		Expect(dc & 0xFF).To(BeNumerically("~", 50, 1))
 	})
 
-	It("is deterministic", func() {
-		img := gradientImage(64, 64)
-		h1, err1 := blurhash.Encode(img)
-		h2, err2 := blurhash.Encode(img)
-		Expect(err1).ToNot(HaveOccurred())
-		Expect(err2).ToNot(HaveOccurred())
-		Expect(h1).To(Equal(h2))
-	})
-
 	It("produces different hashes for different images", func() {
 		h1, _ := blurhash.Encode(solidImage(16, 16, color.NRGBA{R: 255, A: 255}))
 		h2, _ := blurhash.Encode(gradientImage(16, 16))

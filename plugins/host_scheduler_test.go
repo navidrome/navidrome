@@ -2,17 +2,13 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
-	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/scheduler"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -35,18 +31,6 @@ var _ = Describe("SchedulerService", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "scheduler-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-scheduler plugin
-		srcPath := filepath.Join(testdataDir, "test-scheduler"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-scheduler"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		// Setup config
 		DeferCleanup(conf.SnapshotConfig())
 		conf.Update(func(c *conf.Options) {
@@ -63,12 +47,7 @@ var _ = Describe("SchedulerService", Ordered, func() {
 		origAfterFn = timeAfterFunc
 		timeAfterFunc = mockTimers.AfterFunc
 
-		dataStore := newTestDataStore(model.Plugin{
-			ID:      "test-scheduler",
-			Path:    destPath,
-			SHA256:  hashHex,
-			Enabled: true,
-		})
+		dataStore := newTestDataStore(installTestPlugins(tmpDir, "test-scheduler"+PackageExtension)...)
 
 		// Create and start manager
 		manager = &Manager{
@@ -103,11 +82,6 @@ var _ = Describe("SchedulerService", Ordered, func() {
 		It("should detect scheduler capability", func() {
 			names := manager.PluginNames(string(CapabilityScheduler))
 			Expect(names).To(ContainElement("test-scheduler"))
-		})
-
-		It("should register scheduler service for plugin", func() {
-			service := findSchedulerService(manager, "test-scheduler")
-			Expect(service).ToNot(BeNil())
 		})
 	})
 
@@ -242,10 +216,12 @@ var _ = Describe("SchedulerService", Ordered, func() {
 			_, err := testService.ScheduleRecurring(GinkgoT().Context(), "@every 1s", "data", "cancel-id")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(testService.GetScheduleCount()).To(Equal(1))
+			Expect(mockSched.GetCallbackCount()).To(Equal(1))
 
 			err = testService.CancelSchedule(GinkgoT().Context(), "cancel-id")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(testService.GetScheduleCount()).To(Equal(0))
+			Expect(mockSched.GetCallbackCount()).To(Equal(0))
 		})
 
 		It("should cancel a one-time task", func() {
@@ -257,16 +233,6 @@ var _ = Describe("SchedulerService", Ordered, func() {
 			err = testService.CancelSchedule(GinkgoT().Context(), "cancel-onetime-id")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(testService.GetScheduleCount()).To(Equal(0))
-		})
-
-		It("should remove callback from scheduler for recurring tasks", func() {
-			_, err := testService.ScheduleRecurring(GinkgoT().Context(), "@every 1s", "data", "cancel-id")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mockSched.GetCallbackCount()).To(Equal(1))
-
-			err = testService.CancelSchedule(GinkgoT().Context(), "cancel-id")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(mockSched.GetCallbackCount()).To(Equal(0))
 		})
 
 		It("should return error for non-existent schedule", func() {

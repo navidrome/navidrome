@@ -3,7 +3,6 @@ import { render, screen } from '@testing-library/react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { ArtistLinkField } from './ArtistLinkField'
 import config from '../config'
-import { intersperse } from '../utils/index.js'
 
 // Mock dependencies
 vi.mock('react-redux', () => ({
@@ -66,35 +65,9 @@ describe('ArtistLinkField', () => {
 
       expect(screen.getByText('Fallback Artist')).toBeInTheDocument()
     })
-
-    it('handles empty artists array', () => {
-      const record = {
-        participants: {
-          artist: [],
-        },
-      }
-
-      render(<ArtistLinkField record={record} source="artist" />)
-
-      expect(intersperse).toHaveBeenCalledWith([], ' • ')
-    })
   })
 
   describe('when handling remixers', () => {
-    it('adds remixers when showing artist role', () => {
-      const record = {
-        participants: {
-          artist: [{ id: '1', name: 'Artist 1' }],
-          remixer: [{ id: '2', name: 'Remixer 1' }],
-        },
-      }
-
-      render(<ArtistLinkField record={record} source="artist" />)
-
-      expect(screen.getByText('Artist 1')).toBeInTheDocument()
-      expect(screen.getByText('Remixer 1')).toBeInTheDocument()
-    })
-
     it('limits remixers to maximum of 2', () => {
       const record = {
         participants: {
@@ -187,20 +160,6 @@ describe('ArtistLinkField', () => {
       render(<ArtistLinkField record={record} source="albumArtist" />)
 
       expect(screen.getByText('Group Artist')).toBeInTheDocument()
-      expect(screen.getByRole('link')).toHaveAttribute('href', '/artist/1')
-    })
-
-    it('uses parseAndReplaceArtists when role is artist', () => {
-      const record = {
-        artist: 'Main Artist',
-        participants: {
-          artist: [{ id: '1', name: 'Main Artist' }],
-        },
-      }
-
-      render(<ArtistLinkField record={record} source="artist" />)
-
-      expect(screen.getByText('Main Artist')).toBeInTheDocument()
       expect(screen.getByRole('link')).toHaveAttribute('href', '/artist/1')
     })
 

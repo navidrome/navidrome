@@ -44,8 +44,8 @@ func classify(err error) ([]any, bool) {
 	return nil, false
 }
 
-// logSQL logs a statement at trace level, or its failure at error level. A query that matched no
-// rows is not a failure.
+// logSQL logs a statement at trace level, or its failure at error level (warning if the caller will
+// retry it). No rows and a canceled context are not failures.
 func logSQL(ctx context.Context, query SQL, args []any, err error, rows int64, start time.Time) {
 	if errors.Is(err, sql.ErrNoRows) {
 		err, rows = nil, 0

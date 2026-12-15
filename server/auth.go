@@ -345,8 +345,7 @@ func (w *refreshingWriter) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
-// JWTRefresher updates the expiry date of the received JWT token, and adds the new one to
-// the Authorization Header.
+// JWTRefresher renews the expiry of the received JWT and returns the new token in the X-ND-Authorization header.
 func JWTRefresher(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, _, err := jwtauth.FromContext(r.Context())

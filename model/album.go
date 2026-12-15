@@ -10,6 +10,7 @@ import (
 	"github.com/deluan/rest"
 	"github.com/gohugoio/hashstructure"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/model/criteria"
 )
 
 type Album struct {
@@ -18,7 +19,7 @@ type Album struct {
 
 	ID            string `db:"id" json:"id"`
 	LibraryID     int    `db:"library_id" json:"libraryId"`
-	LibraryPath   string `db:",readonly" json:"libraryPath" hash:"ignore"`
+	LibraryPath   string `db:",readonly" json:"libraryPath,omitempty" hash:"ignore"`
 	LibraryName   string `db:",readonly" json:"libraryName" hash:"ignore"`
 	Name          string `db:"name" json:"name"`
 	EmbedArtPath  string `db:"embed_art_path" json:"-"`
@@ -63,7 +64,7 @@ type Album struct {
 
 	Genre        string       `db:"genre" json:"genre" hash:"ignore"`               // Easy access to the most common genre
 	Genres       Genres       `db:",readonly" json:"genres" hash:"ignore"`          // Easy access to all genres for this album
-	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // All imported tags for this album
+	Tags         Tags         `db:"tags" json:"tags,omitempty" hash:"ignore"`       // Only the tags in AlbumLevelTags
 	Participants Participants `db:"participants" json:"participants" hash:"ignore"` // All artists that participated in this album
 
 	Missing    bool      `db:"missing" json:"missing"`                             // If all file of the album ar missing
@@ -106,7 +107,7 @@ func (a Album) Equals(other Album) bool {
 	return hash1 == hash2
 }
 
-// AlbumLevelTags contains all Tags marked as `album: true` in the mappings.yml file. They are not
+// AlbumLevelTags contains all Tags marked as `album: true` in the mappings.yaml file. They are not
 // "first-class citizens" in the Album struct, but are still stored in the album table, in the `tags` column.
 var AlbumLevelTags = sync.OnceValue(func() map[TagName]struct{} {
 	tags := make(map[TagName]struct{})
@@ -142,7 +143,7 @@ type DiscID struct {
 
 type Albums []Album
 
-type AlbumCursor iter.Seq2[Album, error]
+type AlbumCursor = iter.Seq2[Album, error]
 
 type AlbumRepository interface {
 	rest.Repository[Album]
@@ -152,13 +153,17 @@ type AlbumRepository interface {
 	UpdateExternalInfo(ctx context.Context, m *Album) error
 	Get(ctx context.Context, id string) (*Album, error)
 	GetAll(ctx context.Context, options ...QueryOptions) (Albums, error)
+	// GetAllByCriteria returns the albums matching c, sorted and paged by it. Missing albums are left out unless c names the missing field.
+	GetAllByCriteria(ctx context.Context, c criteria.Criteria) (Albums, error)
+	// CountByCriteria counts the albums GetAllByCriteria would return without c's limit and offset.
+	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
 	// GetSoleAlbumArtistIDsInSubtrees returns the sole album artists of the albums with folders in
 	// any of the given library-relative subtrees.
 	GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, lib Library, paths ...string) ([]string, error)
 	GetCursor(ctx context.Context, options ...QueryOptions) (AlbumCursor, error)
 	GetYears(ctx context.Context, libraryIDs ...int) ([]int, error)
 
-	// The following methods are used exclusively by the scanner:
+	// The following methods are used by the scanner and core.Maintenance:
 	Touch(ctx context.Context, ids ...string) error
 	TouchByMissingFolder(ctx context.Context) (int64, error)
 	GetTouchedAlbums(ctx context.Context, libID int) (AlbumCursor, error)

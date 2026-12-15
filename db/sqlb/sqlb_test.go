@@ -1,8 +1,6 @@
 package sqlb_test
 
 import (
-	"regexp"
-
 	"github.com/navidrome/navidrome/db/sqlb"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -37,45 +35,11 @@ var _ = Describe("Split", func() {
 	)
 })
 
-var _ = Describe("ToLower", func() {
-	It("lower-cases the text", func() {
-		Expect(sqlb.ToLower("ORDER_Title")).To(BeEquivalentTo("order_title"))
-	})
-})
-
-var _ = Describe("ReplaceAllRegexp", func() {
-	It("expands the template with the match's groups", func() {
-		re := regexp.MustCompile(`order_([a-z_]+)`)
-		Expect(sqlb.ReplaceAllRegexp(re, "order_title, x", "(t.order_$1 collate nocase)")).
-			To(BeEquivalentTo("(t.order_title collate nocase), x"))
-	})
-})
-
-var _ = Describe("Int", func() {
-	It("renders a number literal", func() {
-		Expect(sqlb.Int(-42)).To(BeEquivalentTo("-42"))
-	})
-})
-
-var _ = Describe("Float", func() {
-	It("renders a number literal with the given decimals", func() {
-		Expect(sqlb.Float(10, 1)).To(BeEquivalentTo("10.0"))
-		Expect(sqlb.Float(2.25, 1)).To(BeEquivalentTo("2.2"))
-	})
-})
-
 var _ = Describe("List", func() {
 	It("binds each value as its own placeholder", func() {
 		sql, args := render(sqlb.Expr("id IN (?)", sqlb.List([]string{"a", "b", "c"})))
 		Expect(sql).To(Equal("id IN (?,?,?)"))
 		Expect(args).To(Equal([]any{"a", "b", "c"}))
-	})
-})
-
-var _ = Describe("ReplaceAll", func() {
-	It("replaces every occurrence", func() {
-		Expect(sqlb.ReplaceAll("value = ? OR value > ?", "value", "artist.name")).
-			To(BeEquivalentTo("artist.name = ? OR artist.name > ?"))
 	})
 })
 

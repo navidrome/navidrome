@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -13,9 +15,11 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type phasePlaylists struct {
@@ -63,6 +67,13 @@ func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 	}
 	p.ctx = request.WithUser(p.ctx, *admin)
 
+	if p.scanState.purgeMissing() {
+		if err := p.purgeMissingPlaylists(); err != nil {
+			log.Error(p.ctx, "Scanner: Error purging missing playlists", err)
+			return err
+		}
+	}
+
 	// When recovering a deferred import, scan all playlist folders, not just touched ones.
 	pending, err := p.importPending()
 	if err != nil {
@@ -109,6 +120,77 @@ func (p *phasePlaylists) deferImport() error {
 	}
 	log.Warn(p.ctx, "Playlists will not be imported, as there are no admin users yet. "+
 		"They will be imported automatically once an admin user is created.")
+	return nil
+}
+
+// purgeMissingPlaylists deletes synced playlists whose file is gone, trusting only folders that were
+// scanned in this run and are not marked missing.
+func (p *phasePlaylists) purgeMissingPlaylists() error {
+	synced, err := p.ds.Playlist().GetAll(p.ctx, model.QueryOptions{
+		Filters: sqlb.And{sqlb.Eq{"playlist.sync": true}, sqlb.NotEq{"playlist.path": ""}},
+	})
+	if err != nil {
+		return fmt.Errorf("loading synced playlists: %w", err)
+	}
+	matcher := model.NewLibraryMatcher(p.scanState.libraries)
+	var gone model.Playlists
+	for _, pls := range synced {
+		dir := filepath.Dir(pls.Path)
+		lib, ok := matcher.FindLibrary(dir)
+		if !ok || p.scanState.failedLibs[lib.ID] {
+			continue
+		}
+		if _, err := os.Stat(pls.Path); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		// Joining with "." gives a bare UNC root the trailing separator that Rel needs. Without it,
+		// Rel hangs before Go 1.28 (golang/go#79784).
+		rel, err := filepath.Rel(filepath.Join(lib.Path, "."), dir)
+		if err != nil || !p.scanState.walked(lib.ID, rel) {
+			continue
+		}
+		folder, err := p.ds.Folder().GetByPath(p.ctx, lib, rel)
+		if errors.Is(err, model.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("loading folder of playlist %s: %w", pls.Path, err)
+		}
+		if folder.Missing || !folder.UpdateAt.After(lib.LastScanAt) {
+			continue
+		}
+		gone = append(gone, pls)
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	candidates := slice.Map(gone, func(pls model.Playlist) string { return pls.ID })
+	err = p.ds.WithTxRetry(p.ctx, func(ctx context.Context, tx model.DataStore) error {
+		// The owner may have turned sync off since the candidates were loaded.
+		var err error
+		gone, err = tx.Playlist().GetAll(ctx, model.QueryOptions{
+			Filters: sqlb.And{sqlb.Eq{"playlist.id": candidates}, sqlb.Eq{"playlist.sync": true}},
+		})
+		if err != nil || len(gone) == 0 {
+			return err
+		}
+		return tx.Playlist().Delete(ctx, slice.Map(gone, func(pls model.Playlist) string { return pls.ID })...)
+	}, "scanner: purge missing playlists")
+	if err != nil {
+		return fmt.Errorf("deleting playlists: %w", err)
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	for _, pls := range gone {
+		log.Info(p.ctx, "Scanner: Removed playlist whose file is gone", "name", pls.Name, "path", pls.Path)
+		if path := pls.UploadedImagePath(); path != "" {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				log.Warn(p.ctx, "Scanner: Could not remove playlist image", "path", path, err)
+			}
+		}
+	}
+	p.scanState.changesDetected.Store(true)
 	return nil
 }
 

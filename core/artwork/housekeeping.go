@@ -15,14 +15,13 @@ import (
 	"github.com/zeebo/xxh3"
 )
 
-// ReprocessKinds omits media files: they resolve embedded-only, at scan or on view. Artists lead
-// so bulk enqueues give the most external-dependent kind a queue headstart.
+// ReprocessKinds omits media files: they resolve embedded-only, when viewed or refreshed.
 var ReprocessKinds = []model.Kind{
 	model.KindArtistArtwork, model.KindAlbumArtwork, model.KindPlaylistArtwork, model.KindRadioArtwork,
 }
 
 // KeepsState reports whether a kind is recorded in item_artwork and the artwork queue. Disc
-// artwork is read through on every request and cached by content key, so it has neither.
+// artwork is resolved at request time and cached by id and modification time, so it has neither.
 func KeepsState(kind model.Kind) bool { return kind != model.KindDiscArtwork }
 
 // RefreshableKinds is every kind Refresh can clear and re-queue, so it holds exactly the kinds
@@ -32,13 +31,13 @@ var RefreshableKinds = append(slices.Clone(ReprocessKinds), model.KindMediaFileA
 
 // settlesAbsentOnGiveUp reports whether an exhausted retry budget records an absent state. Media
 // files are excluded because retrying one costs nothing: they resolve embedded-only, from a local
-// read, and only a view ever enqueues them.
+// read, and only a view or an explicit refresh enqueues them.
 func settlesAbsentOnGiveUp(prefix string) bool {
 	kind, ok := model.ParseKind(prefix)
 	return ok && KeepsState(kind) && kind != model.KindMediaFileArtwork
 }
 
-// artworkEpoch invalidates all resolution state when bumped; bump it whenever resolution semantics change.
+// artworkEpoch makes every install report a changed artwork config; bump it whenever resolution semantics change.
 const artworkEpoch = 1
 
 // FingerprintInput is one config value the fingerprint covers, named after the setting it came from.
@@ -59,7 +58,8 @@ func FingerprintInputs() []FingerprintInput {
 	}
 }
 
-// ConfigFingerprint covers the inputs that affect resolution outcomes; a change invalidates stored state.
+// ConfigFingerprint covers the inputs that affect resolution outcomes. A change means that stored state
+// may be stale, but only an explicit reprocess applies it.
 func ConfigFingerprint() string {
 	values := slice.Map(FingerprintInputs(), func(i FingerprintInput) string { return i.Value })
 	raw := fmt.Sprintf("%s|%d", strings.Join(values, "|"), artworkEpoch)

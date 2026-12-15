@@ -74,7 +74,7 @@ var _ = Describe("ListenBrainz Auth Router", func() {
 			Expect(resp.Code).To(Equal(http.StatusBadRequest))
 		})
 
-		It("returns true and the username when the token is valid", func() {
+		It("saves the session key and returns the username when the token is valid", func() {
 			httpClient.Res = http.Response{
 				Body:       io.NopCloser(bytes.NewBufferString(`{"code": 200, "message": "Token valid.", "user_name": "ListenBrainzUser", "valid": true}`)),
 				StatusCode: http.StatusOK,
@@ -87,17 +87,6 @@ var _ = Describe("ListenBrainz Auth Router", func() {
 			Expect(json.Unmarshal(resp.Body.Bytes(), &parsed)).To(Succeed())
 			Expect(parsed["status"]).To(BeTrue())
 			Expect(parsed["user"]).To(Equal("ListenBrainzUser"))
-		})
-
-		It("saves the session key when the token is valid", func() {
-			httpClient.Res = http.Response{
-				Body:       io.NopCloser(bytes.NewBufferString(`{"code": 200, "message": "Token valid.", "user_name": "ListenBrainzUser", "valid": true}`)),
-				StatusCode: http.StatusOK,
-			}
-
-			req = httptest.NewRequestWithContext(ctx, http.MethodPut, "/listenbrainz/link", strings.NewReader(`{"token": "tok-1"}`))
-			r.link(resp, req)
-			Expect(resp.Code).To(Equal(http.StatusOK))
 			Expect(sk.KeyValue).To(Equal("tok-1"))
 		})
 	})

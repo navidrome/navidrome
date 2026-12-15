@@ -15,6 +15,93 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for FieldType.
+const (
+	FieldTypeBoolean  FieldType = "boolean"
+	FieldTypeDate     FieldType = "date"
+	FieldTypeDateTime FieldType = "dateTime"
+	FieldTypeInteger  FieldType = "integer"
+	FieldTypeNumber   FieldType = "number"
+	FieldTypeString   FieldType = "string"
+	FieldTypeUuid     FieldType = "uuid"
+)
+
+// Valid indicates whether the value is a known member of the FieldType enum.
+func (e FieldType) Valid() bool {
+	switch e {
+	case FieldTypeBoolean:
+		return true
+	case FieldTypeDate:
+		return true
+	case FieldTypeDateTime:
+		return true
+	case FieldTypeInteger:
+		return true
+	case FieldTypeNumber:
+		return true
+	case FieldTypeString:
+		return true
+	case FieldTypeUuid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FilterOperator.
+const (
+	FilterOperatorAfter      FilterOperator = "after"
+	FilterOperatorBefore     FilterOperator = "before"
+	FilterOperatorBetween    FilterOperator = "between"
+	FilterOperatorContains   FilterOperator = "contains"
+	FilterOperatorEndsWith   FilterOperator = "endsWith"
+	FilterOperatorEq         FilterOperator = "eq"
+	FilterOperatorGt         FilterOperator = "gt"
+	FilterOperatorGte        FilterOperator = "gte"
+	FilterOperatorIn         FilterOperator = "in"
+	FilterOperatorLt         FilterOperator = "lt"
+	FilterOperatorLte        FilterOperator = "lte"
+	FilterOperatorNe         FilterOperator = "ne"
+	FilterOperatorNotIn      FilterOperator = "notIn"
+	FilterOperatorStartsWith FilterOperator = "startsWith"
+)
+
+// Valid indicates whether the value is a known member of the FilterOperator enum.
+func (e FilterOperator) Valid() bool {
+	switch e {
+	case FilterOperatorAfter:
+		return true
+	case FilterOperatorBefore:
+		return true
+	case FilterOperatorBetween:
+		return true
+	case FilterOperatorContains:
+		return true
+	case FilterOperatorEndsWith:
+		return true
+	case FilterOperatorEq:
+		return true
+	case FilterOperatorGt:
+		return true
+	case FilterOperatorGte:
+		return true
+	case FilterOperatorIn:
+		return true
+	case FilterOperatorLt:
+		return true
+	case FilterOperatorLte:
+		return true
+	case FilterOperatorNe:
+		return true
+	case FilterOperatorNotIn:
+		return true
+	case FilterOperatorStartsWith:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProblemCode.
 const (
 	ProblemCodeForbidden                 ProblemCode = "forbidden"
@@ -63,6 +150,24 @@ func (e ProblemCode) Valid() bool {
 	}
 }
 
+// Defines values for ReleaseExplicitStatus.
+const (
+	ReleaseExplicitStatusClean    ReleaseExplicitStatus = "clean"
+	ReleaseExplicitStatusExplicit ReleaseExplicitStatus = "explicit"
+)
+
+// Valid indicates whether the value is a known member of the ReleaseExplicitStatus enum.
+func (e ReleaseExplicitStatus) Valid() bool {
+	switch e {
+	case ReleaseExplicitStatusClean:
+		return true
+	case ReleaseExplicitStatusExplicit:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Scope.
 const (
 	ScopeAll      Scope = "all"
@@ -86,6 +191,138 @@ func (e Scope) Valid() bool {
 		return false
 	}
 }
+
+// Defines values for ListFieldsParamsEntity.
+const (
+	ListFieldsParamsEntityArtist  ListFieldsParamsEntity = "artist"
+	ListFieldsParamsEntityRelease ListFieldsParamsEntity = "release"
+	ListFieldsParamsEntityTrack   ListFieldsParamsEntity = "track"
+)
+
+// Valid indicates whether the value is a known member of the ListFieldsParamsEntity enum.
+func (e ListFieldsParamsEntity) Valid() bool {
+	switch e {
+	case ListFieldsParamsEntityArtist:
+		return true
+	case ListFieldsParamsEntityRelease:
+		return true
+	case ListFieldsParamsEntityTrack:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListGenresParamsSort.
+const (
+	ListGenresParamsSortMinusName ListGenresParamsSort = "-name"
+	ListGenresParamsSortName      ListGenresParamsSort = "name"
+)
+
+// Valid indicates whether the value is a known member of the ListGenresParamsSort enum.
+func (e ListGenresParamsSort) Valid() bool {
+	switch e {
+	case ListGenresParamsSortMinusName:
+		return true
+	case ListGenresParamsSortName:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListTagValuesParamsSort.
+const (
+	ListTagValuesParamsSortMinusName ListTagValuesParamsSort = "-name"
+	ListTagValuesParamsSortName      ListTagValuesParamsSort = "name"
+)
+
+// Valid indicates whether the value is a known member of the ListTagValuesParamsSort enum.
+func (e ListTagValuesParamsSort) Valid() bool {
+	switch e {
+	case ListTagValuesParamsSortMinusName:
+		return true
+	case ListTagValuesParamsSortName:
+		return true
+	default:
+		return false
+	}
+}
+
+// Artist An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
+// roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
+// to request optional fields. Sorting or filtering by a count does not add it to the response.
+type Artist struct {
+	// AddedAt When the server first added the artist. Null if unknown.
+	AddedAt *time.Time `json:"addedAt"`
+
+	// Biography Biography already stored on the server. Null when absent.
+	Biography **string `json:"biography,omitempty"`
+
+	// Id Artist id, as used in track and release credits.
+	Id string `json:"id"`
+
+	// Libraries Accessible libraries that match the library filter and credit the artist in a selected role.
+	Libraries *[]EntityRef `json:"libraries,omitempty"`
+
+	// Missing Whether all the artist's releases were missing from the last scan.
+	Missing *bool `json:"missing,omitempty"`
+
+	// MusicBrainzId MusicBrainz artist id from the artist's tags. Null when absent.
+	MusicBrainzId **string `json:"musicBrainzId,omitempty"`
+
+	// Name Artist name.
+	Name string `json:"name"`
+
+	// ReleaseCount Number of distinct releases that credit the artist. Tracks without an album tag add no release.
+	ReleaseCount *int `json:"releaseCount,omitempty"`
+
+	// Roles All roles in the matching libraries, in alphabetical order, even when a filter selects one role.
+	Roles *[]ArtistRole `json:"roles,omitempty"`
+
+	// SortName Artist sort tag. Null when absent.
+	SortName **string `json:"sortName,omitempty"`
+
+	// TrackCount Number of distinct tracks that credit the artist.
+	TrackCount *int `json:"trackCount,omitempty"`
+
+	// UpdatedAt When the server last updated the artist. Null if unknown.
+	UpdatedAt *time.Time `json:"updatedAt"`
+}
+
+// ArtistList A page of artists.
+type ArtistList struct {
+	// Items Artists on this page, in the requested order.
+	Items []Artist `json:"items"`
+
+	// Limit Maximum number of items in this page.
+	Limit int `json:"limit"`
+
+	// Offset Zero-based index of the first returned item.
+	Offset int `json:"offset"`
+
+	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
+	Seed *string `json:"seed,omitempty"`
+
+	// Total Total number of artists matching the request, ignoring pagination.
+	Total int `json:"total"`
+}
+
+// ArtistResponse One artist, under `item`, so the response can gain top-level members later without breaking clients.
+type ArtistResponse struct {
+	// Item An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
+	// roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
+	// to request optional fields. Sorting or filtering by a count does not add it to the response.
+	Item Artist `json:"item"`
+}
+
+// ArtistRole A role credited to an artist. Tracks and releases use these names as keys in `participants`.
+// Current roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,
+// `lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.
+//
+// To discover the roles a server supports, look for `participants.<role>.name` in
+// `GET /fields?entity=track` or `GET /fields?entity=release`.
+type ArtistRole = string
 
 // AuthUser The user a grant belongs to.
 type AuthUser struct {
@@ -117,6 +354,9 @@ type Capabilities struct {
 
 	// Password The password login module (login, first-admin setup, password change).
 	Password *PasswordCapability `json:"password,omitempty"`
+
+	// Tags Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
+	Tags *TagsCapability `json:"tags,omitempty"`
 }
 
 // CoreCapability The mandatory core module.
@@ -144,6 +384,93 @@ type CredentialsRequest struct {
 
 	// Username Login name.
 	Username string `json:"username"`
+}
+
+// EntityRef A reference to another resource by id, with its display name.
+type EntityRef struct {
+	// Id Id of the referenced resource.
+	Id string `json:"id"`
+
+	// Name Display name of the referenced resource.
+	Name string `json:"name"`
+}
+
+// Field A field of an entity, by the name `include`, `sort` and `filter` use for it.
+type Field struct {
+	// Base Whether every item carries the field. Other fields are sent only when named in `include`.
+	Base bool `json:"base"`
+
+	// Browsable For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields.
+	Browsable bool `json:"browsable"`
+
+	// Filterable Whether `filter` accepts the field.
+	Filterable bool `json:"filterable"`
+
+	// Name Dotted path of the field in the entity, for example `release.name` or `tags.mood`.
+	Name string `json:"name"`
+
+	// Operators Filter operators the field allows. Empty when it is not filterable.
+	Operators []FilterOperator `json:"operators"`
+
+	// Sortable Whether `sort` accepts the field.
+	Sortable bool `json:"sortable"`
+
+	// Type The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
+	// is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
+	// `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
+	// as a UUID. New types may be added.
+	Type FieldType `json:"type"`
+}
+
+// FieldList All of an entity's fields.
+type FieldList struct {
+	// Items The fields, sorted by name.
+	Items []Field `json:"items"`
+}
+
+// FieldType The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
+// is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
+// `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
+// as a UUID. New types may be added.
+type FieldType string
+
+// FilterOperator A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`
+// lists each field's operators. New operators may be added.
+type FilterOperator string
+
+// Filters Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type Filters = []string
+
+// GenreList A page of genres.
+type GenreList struct {
+	// Items Each genre appears once, even when several tracks or libraries share it.
+	Items []EntityRef `json:"items"`
+
+	// Limit Maximum number of genres in this page.
+	Limit int `json:"limit"`
+
+	// Offset Zero-based index of the first returned genre.
+	Offset int `json:"offset"`
+
+	// Total Number of matching genres before pagination.
+	Total int `json:"total"`
 }
 
 // Grant A long-lived grant held by one client of one user.
@@ -226,6 +553,18 @@ type LogoutResponse struct {
 	LogoutUrl *string `json:"logoutUrl"`
 }
 
+// Participant An artist credited in a given role.
+type Participant struct {
+	// Id Artist id.
+	Id string `json:"id"`
+
+	// Name Artist name.
+	Name string `json:"name"`
+
+	// SubRole Refinement of the role, for example the instrument of a `performer`. Null when the credit has none.
+	SubRole *string `json:"subRole"`
+}
+
 // PasswordCapability The password login module (login, first-admin setup, password change).
 type PasswordCapability struct {
 	// Version Module version. Bumped only on semantic change.
@@ -276,6 +615,156 @@ type Problem struct {
 // ProblemCode Machine-readable error code, and the value clients switch on. New codes may be added.
 type ProblemCode string
 
+// Release A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
+// The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
+// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
+// properties a release list can sort and filter by, with the same rules as on `Track`.
+type Release struct {
+	// AddedAt When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead.
+	AddedAt time.Time `json:"addedAt"`
+
+	// Artists Release artists, in tag order. Empty when the release has none. The same list as `participants.releaseartist`; the artists of its tracks are in `participants.artist`.
+	Artists []EntityRef `json:"artists"`
+
+	// Compilation Whether the release is a compilation.
+	Compilation bool `json:"compilation"`
+
+	// Dates Dates from the tracks' tags.
+	Dates *ReleaseDates `json:"dates,omitempty"`
+
+	// DisplayArtist Release artists as one display string, for example `Artist A & Artist B`. Null when the release has no release artist.
+	DisplayArtist *string `json:"displayArtist"`
+
+	// Duration Total duration in seconds.
+	Duration float32 `json:"duration"`
+
+	// ExplicitStatus Explicit-content advisory of the release. Null when its tracks have none. Open enum.
+	ExplicitStatus *ReleaseExplicitStatus `json:"explicitStatus"`
+
+	// Genres Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
+	// `notIn` ignores case.
+	Genres *[]EntityRef `json:"genres,omitempty"`
+
+	// Id Release id.
+	Id string `json:"id"`
+
+	// Library The library holding the release.
+	Library *ReleaseLibrary `json:"library,omitempty"`
+
+	// Missing Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`.
+	Missing *bool `json:"missing,omitempty"`
+
+	// MusicBrainz MusicBrainz identifiers.
+	MusicBrainz *ReleaseMusicBrainz `json:"musicBrainz,omitempty"`
+
+	// Name Release name, from the album tag.
+	Name string `json:"name"`
+
+	// Participants Every artist credited on the release or its tracks, keyed by `ArtistRole` (for example `releaseartist` or `composer`).
+	// New roles may appear. `include=participants.<role>` sends only the named roles, with an empty array for a
+	// role the release does not have. `participants.<role>.name` sorts by the role's first artist. The
+	// `releaseartist` role holds the same list as `artists`, and filters the same way.
+	Participants *map[string][]Participant `json:"participants,omitempty"`
+
+	// ReplayGain ReplayGain values.
+	ReplayGain *ReleaseReplayGain `json:"replayGain,omitempty"`
+
+	// Size Total size of the release's files in bytes.
+	Size *int64 `json:"size,omitempty"`
+
+	// Tags Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
+	// tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
+	// have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
+	// For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+	// `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+	// `in` or `notIn` matches values ignoring case.
+	Tags *map[string][]string `json:"tags,omitempty"`
+
+	// TrackCount Number of tracks.
+	TrackCount int `json:"trackCount"`
+
+	// UpdatedAt When the newest of its files was last modified.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Year The latest year of the release's tracks. Null when none has a date.
+	Year *int `json:"year"`
+}
+
+// ReleaseExplicitStatus Explicit-content advisory of the release. Null when its tracks have none. Open enum.
+type ReleaseExplicitStatus string
+
+// ReleaseDates Dates from the tracks' tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the release has none.
+type ReleaseDates struct {
+	// OriginalDate Original release date.
+	OriginalDate **string `json:"originalDate,omitempty"`
+
+	// RecordingDate Recording date, read as on `Track`.
+	RecordingDate **string `json:"recordingDate,omitempty"`
+
+	// ReleaseDate Release date of this edition.
+	ReleaseDate **string `json:"releaseDate,omitempty"`
+}
+
+// ReleaseLibrary The library holding the release. Each member is sent only when asked.
+type ReleaseLibrary struct {
+	// Id Library id.
+	Id *string `json:"id,omitempty"`
+
+	// Name Library name.
+	Name *string `json:"name,omitempty"`
+
+	// Path Absolute path of the library's root on the server, sent only to admins.
+	Path *string `json:"path,omitempty"`
+}
+
+// ReleaseList A page of releases.
+type ReleaseList struct {
+	// Items Releases on this page, in the requested order.
+	Items []Release `json:"items"`
+
+	// Limit Maximum number of items in this page.
+	Limit int `json:"limit"`
+
+	// Offset Zero-based index of the first returned item.
+	Offset int `json:"offset"`
+
+	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
+	Seed *string `json:"seed,omitempty"`
+
+	// Total Total number of releases matching the request, ignoring pagination.
+	Total int `json:"total"`
+}
+
+// ReleaseMusicBrainz MusicBrainz identifiers read from the tracks' tags. Each single id is null when the release has none.
+type ReleaseMusicBrainz struct {
+	// AlbumId MusicBrainz release id.
+	AlbumId **string `json:"albumId,omitempty"`
+
+	// ArtistIds MusicBrainz artist id of each of the release's artists and other participants that has one, keyed by its `id` in `artists` and `participants`.
+	ArtistIds *map[string]string `json:"artistIds,omitempty"`
+
+	// ReleaseGroupId MusicBrainz release group id.
+	ReleaseGroupId **string `json:"releaseGroupId,omitempty"`
+}
+
+// ReleaseReplayGain ReplayGain values read from the tracks' tags.
+type ReleaseReplayGain struct {
+	// AlbumGain Album gain in dB. Null when the release has none.
+	AlbumGain **float64 `json:"albumGain,omitempty"`
+
+	// AlbumPeak Album peak, as a linear amplitude. Null when the release has none.
+	AlbumPeak **float64 `json:"albumPeak,omitempty"`
+}
+
+// ReleaseResponse One release, under `item`, so the response can gain top-level members later without breaking clients.
+type ReleaseResponse struct {
+	// Item A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
+	// The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
+	// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
+	// properties a release list can sort and filter by, with the same rules as on `Track`.
+	Item Release `json:"item"`
+}
+
 // Scope A permission scope. Scopes mirror capability modules; `x:write` includes `x`. `all` appears only on
 // grants and means every scope the user is entitled to, now and in future releases. New scopes may be added.
 type Scope string
@@ -303,6 +792,243 @@ type ServerInfo struct {
 	SpecVersion string `json:"specVersion"`
 }
 
+// TagValueList A page of distinct values for one tag.
+type TagValueList struct {
+	// Items Each value appears once, even when several tracks or libraries share it.
+	Items []EntityRef `json:"items"`
+
+	// Limit Maximum number of values in this page.
+	Limit int `json:"limit"`
+
+	// Offset Zero-based index of the first returned value.
+	Offset int `json:"offset"`
+
+	// Total Number of distinct matching values before pagination.
+	Total int `json:"total"`
+}
+
+// TagsCapability Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
+type TagsCapability struct {
+	// Version Module version. Bumped only on semantic change.
+	Version int `json:"version"`
+}
+
+// Track A track: one audio file in a library. The required properties are always sent. The optional ones are
+// extras, sent only when named in `include`. An object extra sends only the members named, as in
+// `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
+// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
+// maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+// entry, as in `participants.<role>.name`.
+type Track struct {
+	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
+	AddedAt time.Time `json:"addedAt"`
+
+	// Artists Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
+	Artists []EntityRef `json:"artists"`
+
+	// Audio Properties of the audio stream.
+	Audio *TrackAudio `json:"audio,omitempty"`
+
+	// Compilation Whether the track is part of a compilation.
+	Compilation *bool `json:"compilation,omitempty"`
+
+	// Dates Dates from the file's tags.
+	Dates *TrackDates `json:"dates,omitempty"`
+
+	// DiscNumber Disc number within the release. Null when the file has none.
+	DiscNumber *int `json:"discNumber"`
+
+	// DiscSubtitle Subtitle of the track's disc. Null when the file has none.
+	DiscSubtitle **string `json:"discSubtitle,omitempty"`
+
+	// DisplayArtist Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag.
+	DisplayArtist *string `json:"displayArtist"`
+
+	// DisplayReleaseArtist Release artists as one display string. Null when the track has no release artist.
+	DisplayReleaseArtist **string `json:"displayReleaseArtist,omitempty"`
+
+	// Duration Duration in seconds.
+	Duration float32 `json:"duration"`
+
+	// ExplicitStatus Explicit-content advisory from the file's tags. Null when the file has none. Open enum.
+	ExplicitStatus **string `json:"explicitStatus,omitempty"`
+
+	// File The file holding the track.
+	File *TrackFile `json:"file,omitempty"`
+
+	// Genres Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with
+	// `eq`, `ne`, `in` or `notIn` ignores case.
+	Genres *[]EntityRef `json:"genres,omitempty"`
+
+	// Id Track id.
+	Id string `json:"id"`
+
+	// Library The library holding the track.
+	Library *TrackLibrary `json:"library,omitempty"`
+
+	// Missing Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`.
+	Missing *bool `json:"missing,omitempty"`
+
+	// MusicBrainz MusicBrainz identifiers.
+	MusicBrainz *TrackMusicBrainz `json:"musicBrainz,omitempty"`
+
+	// Participants Every artist credited on the track, keyed by `ArtistRole` (for example `artist`, `releaseartist` or `composer`).
+	// New roles may appear.
+	// `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
+	// have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
+	// artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
+	// filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
+	Participants *map[string][]Participant `json:"participants,omitempty"`
+
+	// Release The release (album) the track belongs to. Null when the file has no album tag.
+	Release *EntityRef `json:"release"`
+
+	// ReleaseArtists Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
+	ReleaseArtists *[]EntityRef `json:"releaseArtists,omitempty"`
+
+	// ReplayGain ReplayGain values.
+	ReplayGain *TrackReplayGain `json:"replayGain,omitempty"`
+
+	// Tags Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
+	// only the named tags, with an empty array for a tag the track does not have, for example
+	// `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
+	// repeated here, but `genre` is: `genres` sends the same genres with their ids.
+	// For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+	// `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+	// `in` or `notIn` matches values ignoring case.
+	Tags *map[string][]string `json:"tags,omitempty"`
+
+	// Title Track title. Falls back to the file name when the file has no title tag.
+	Title string `json:"title"`
+
+	// TrackNumber Track number within its disc. Null when the file has none.
+	TrackNumber *int `json:"trackNumber"`
+
+	// UpdatedAt When the file was last modified.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Year Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags.
+	Year *int `json:"year"`
+}
+
+// TrackAudio Properties of the audio stream in the file. Each is null when unknown.
+type TrackAudio struct {
+	// BitDepth Bits per sample. Null for lossy formats.
+	BitDepth **int `json:"bitDepth,omitempty"`
+
+	// BitRate Bit rate in kbps.
+	BitRate **int `json:"bitRate,omitempty"`
+
+	// Channels Number of audio channels.
+	Channels **int `json:"channels,omitempty"`
+
+	// Codec Codec name, for example `alac` or `aac`, both found in `m4a` files.
+	Codec **string `json:"codec,omitempty"`
+
+	// SampleRate Sample rate in Hz.
+	SampleRate **int `json:"sampleRate,omitempty"`
+}
+
+// TrackDates Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none.
+type TrackDates struct {
+	// OriginalDate Original release date.
+	OriginalDate **string `json:"originalDate,omitempty"`
+
+	// RecordingDate Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here.
+	RecordingDate **string `json:"recordingDate,omitempty"`
+
+	// ReleaseDate Release date of this edition.
+	ReleaseDate **string `json:"releaseDate,omitempty"`
+}
+
+// TrackFile The file holding the track. Each member is sent only when asked.
+type TrackFile struct {
+	// Path Path of the file, relative to its library's root.
+	Path *string `json:"path,omitempty"`
+
+	// Size File size in bytes.
+	Size *int64 `json:"size,omitempty"`
+
+	// Suffix File name suffix, lowercase, for example `flac` or `m4a`. One container can have several suffixes.
+	Suffix *string `json:"suffix,omitempty"`
+}
+
+// TrackLibrary The library holding the track. Each member is sent only when asked.
+type TrackLibrary struct {
+	// Id Library id.
+	Id *string `json:"id,omitempty"`
+
+	// Name Library name.
+	Name *string `json:"name,omitempty"`
+
+	// Path Absolute path of the library's root on the server, sent only to admins. Join it with `file.path` to get the file's location.
+	Path *string `json:"path,omitempty"`
+}
+
+// TrackList A page of tracks.
+type TrackList struct {
+	// Items Tracks on this page, in the requested order.
+	Items []Track `json:"items"`
+
+	// Limit Maximum number of items in this page.
+	Limit int `json:"limit"`
+
+	// Offset Zero-based index of the first returned item.
+	Offset int `json:"offset"`
+
+	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
+	Seed *string `json:"seed,omitempty"`
+
+	// Total Total number of tracks matching the request, ignoring pagination.
+	Total int `json:"total"`
+}
+
+// TrackMusicBrainz MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.
+type TrackMusicBrainz struct {
+	// AlbumId MusicBrainz release id.
+	AlbumId **string `json:"albumId,omitempty"`
+
+	// ArtistIds MusicBrainz artist id of each of the track's artists, release artists and other participants that has one, keyed by its `id` in `artists`, `releaseArtists` and `participants`.
+	ArtistIds *map[string]string `json:"artistIds,omitempty"`
+
+	// RecordingId MusicBrainz recording id.
+	RecordingId **string `json:"recordingId,omitempty"`
+
+	// ReleaseGroupId MusicBrainz release group id.
+	ReleaseGroupId **string `json:"releaseGroupId,omitempty"`
+
+	// ReleaseTrackId MusicBrainz release track id.
+	ReleaseTrackId **string `json:"releaseTrackId,omitempty"`
+}
+
+// TrackReplayGain ReplayGain values read from the file's tags.
+type TrackReplayGain struct {
+	// AlbumGain Album gain in dB. Null when the file has none.
+	AlbumGain **float64 `json:"albumGain,omitempty"`
+
+	// AlbumPeak Album peak, as a linear amplitude. Null when the file has none.
+	AlbumPeak **float64 `json:"albumPeak,omitempty"`
+
+	// TrackGain Track gain in dB. Null when the file has none.
+	TrackGain **float64 `json:"trackGain,omitempty"`
+
+	// TrackPeak Track peak, as a linear amplitude. Null when the file has none.
+	TrackPeak **float64 `json:"trackPeak,omitempty"`
+}
+
+// TrackResponse One track, under `item`, so the response can gain top-level members later without breaking clients.
+type TrackResponse struct {
+	// Item A track: one audio file in a library. The required properties are always sent. The optional ones are
+	// extras, sent only when named in `include`. An object extra sends only the members named, as in
+	// `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+	// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
+	// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
+	// maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+	// entry, as in `participants.<role>.name`.
+	Item Track `json:"item"`
+}
+
 // ValidationError One field-level validation failure.
 type ValidationError struct {
 	// Field Name of the offending query parameter, path parameter, or body field (dotted for nested).
@@ -312,11 +1038,95 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
+// ArtistFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type ArtistFilter = Filters
+
+// ArtistInclude Example: ["trackCount","releaseCount","roles"]
+type ArtistInclude = []string
+
+// ArtistSort defines model for artistSort.
+type ArtistSort = string
+
+// Filter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type Filter = Filters
+
+// Ids defines model for ids.
+type Ids = []string
+
+// Include defines model for include.
+type Include = []string
+
 // LimitParam defines model for limit.
 type LimitParam = int
 
 // OffsetParam defines model for offset.
 type OffsetParam = int
+
+// ReleaseFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type ReleaseFilter = Filters
+
+// ReleaseInclude Example: ["dates","participants.composer"]
+type ReleaseInclude = []string
+
+// ReleaseSort defines model for releaseSort.
+type ReleaseSort = string
+
+// Seed defines model for seed.
+type Seed = string
+
+// Sort defines model for sort.
+type Sort = string
 
 // BadRequest RFC 9457 problem details, returned for every 4xx and 5xx response.
 type BadRequest = Problem
@@ -342,6 +1152,63 @@ type TooManyRequests = Problem
 // Unauthorized RFC 9457 problem details, returned for every 4xx and 5xx response.
 type Unauthorized = Problem
 
+// ListArtistsParams defines parameters for ListArtists.
+type ListArtistsParams struct {
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Sort Sort by `name` (the default), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
+	// Separate keys with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.
+	// For `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.
+	// `sortName` always uses the explicit sort tag. `roles` (alias `role`) uses the first matching role in
+	// alphabetical order. The server adds a stable tie-breaker to every order.
+	// Use `random` alone for a random order. See `seed` to repeat it.
+	Sort *ArtistSort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Seed Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
+	// Without one, the server picks a seed and returns it in the list's `seed`. Ignored for other sorts.
+	Seed *Seed `form:"seed,omitempty" json:"seed,omitempty"`
+
+	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+	// absent from the result. It composes with `sort` and paging like any filter.
+	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// Filter Filter artists by `field:operator:value` or `field:value`, for example
+	// `filter=roles:composer&filter=libraries.id:1`.
+	// `GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.
+	//
+	// `libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's
+	// credits in other selected libraries. `library.id` is an alias for `libraries.id`.
+	//
+	// `roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on
+	// `filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the
+	// artist. `role` is an alias for `roles`.
+	//
+	// `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
+	// roles and libraries. Filters, sorting, and the response use the same counts.
+	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
+	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
+	// `include=roles` returns all of the artist's roles in those libraries.
+	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
+	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
+}
+
+// GetArtistParams defines parameters for GetArtist.
+type GetArtistParams struct {
+	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
+	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
+	// `include=roles` returns all of the artist's roles in those libraries.
+	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
+	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
+}
+
 // ListGrantsParams defines parameters for ListGrants.
 type ListGrantsParams struct {
 	// OffsetParam Zero-based index of the first item to return.
@@ -349,6 +1216,177 @@ type ListGrantsParams struct {
 
 	// LimitParam Maximum number of items to return.
 	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListFieldsParams defines parameters for ListFields.
+type ListFieldsParams struct {
+	// Entity The entity whose fields to list.
+	Entity ListFieldsParamsEntity `form:"entity" json:"entity"`
+}
+
+// ListFieldsParamsEntity defines parameters for ListFields.
+type ListFieldsParamsEntity string
+
+// ListGenresParams defines parameters for ListGenres.
+type ListGenresParams struct {
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+	// absent from the result. It composes with `sort` and paging like any filter.
+	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// Q Returns only genres whose name contains this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Sort Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+	Sort *ListGenresParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// ListGenresParamsSort defines parameters for ListGenres.
+type ListGenresParamsSort string
+
+// ListReleasesParams defines parameters for ListReleases.
+type ListReleasesParams struct {
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,
+	// `artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre,
+	// `tags.<name>` for a single release-level tag, and `participants.<role>.name` for the first artist in a role.
+	// For example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`.
+	// `artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.
+	// `name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the
+	// server prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by
+	// release artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,
+	// so every order is total and stable. The default is `name`. `random` gives a random order and must be the only
+	// key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+	Sort *ReleaseSort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Seed Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
+	// Without one, the server picks a seed and returns it in the list's `seed`. Ignored for other sorts.
+	Seed *Seed `form:"seed,omitempty" json:"seed,omitempty"`
+
+	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+	// absent from the result. It composes with `sort` and paging like any filter.
+	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// Filter Filter releases by `field:operator:value` or `field:value`, for example
+	// `filter=year:gte:2000&filter=tags.releasetype:album`.
+	// `GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.
+	//
+	// `tags.<name>` accepts only release-level tags. Filter credits on the release or its tracks by
+	// `participants.<role>.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+	Filter *ReleaseFilter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
+	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
+	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
+	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
+	Include *ReleaseInclude `form:"include,omitempty" json:"include,omitempty"`
+}
+
+// GetReleaseParams defines parameters for GetRelease.
+type GetReleaseParams struct {
+	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
+	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
+	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
+	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
+	Include *ReleaseInclude `form:"include,omitempty" json:"include,omitempty"`
+}
+
+// ListTagValuesParams defines parameters for ListTagValues.
+type ListTagValuesParams struct {
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+	// absent from the result. It composes with `sort` and paging like any filter.
+	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// Q Returns only values that contain this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Sort Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+	Sort *ListTagValuesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// ListTagValuesParamsSort defines parameters for ListTagValues.
+type ListTagValuesParamsSort string
+
+// ListTracksParams defines parameters for ListTracks.
+type ListTracksParams struct {
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
+	// `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,
+	// `duration`, `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,
+	// `audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a
+	// lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
+	// `sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort
+	// the same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as
+	// `displayReleaseArtist`.
+	// `title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and
+	// accents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort
+	// tags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and
+	// `displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total
+	// and stable. The default is `title`. `random` gives a
+	// random order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+	Sort *Sort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Seed Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
+	// Without one, the server picks a seed and returns it in the list's `seed`. Ignored for other sorts.
+	Seed *Seed `form:"seed,omitempty" json:"seed,omitempty"`
+
+	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+	// absent from the result. It composes with `sort` and paging like any filter.
+	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// Filter Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`.
+	// `GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.
+	//
+	// Use `tags.<name>` for a mapped lowercase tag. Filter credits by `participants.<role>.id`, `.name`,
+	// or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+	// Tracks without a release never match a `release.id` or `release.name` filter.
+	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
+	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
+	// An object extra followed by `.` and a member name sends only that member, for example
+	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
+	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
+	// `validation` problem on field `include`.
+	Include *Include `form:"include,omitempty" json:"include,omitempty"`
+}
+
+// GetTrackParams defines parameters for GetTrack.
+type GetTrackParams struct {
+	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
+	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
+	// An object extra followed by `.` and a member name sends only that member, for example
+	// `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
+	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
+	// `validation` problem on field `include`.
+	Include *Include `form:"include,omitempty" json:"include,omitempty"`
 }
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
@@ -362,6 +1400,12 @@ type SetupFirstAdminJSONRequestBody = CredentialsRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListArtists List artists
+	// (GET /artists)
+	ListArtists(w http.ResponseWriter, r *http.Request, params ListArtistsParams)
+	// GetArtist Get an artist
+	// (GET /artists/{id})
+	GetArtist(w http.ResponseWriter, r *http.Request, id string, params GetArtistParams)
 	// ListGrants List my grants
 	// (GET /auth/grants)
 	ListGrants(w http.ResponseWriter, r *http.Request, params ListGrantsParams)
@@ -383,13 +1427,46 @@ type ServerInterface interface {
 	// GetCapabilities List implemented capability modules
 	// (GET /capabilities)
 	GetCapabilities(w http.ResponseWriter, r *http.Request)
+	// ListFields List the fields of an entity
+	// (GET /fields)
+	ListFields(w http.ResponseWriter, r *http.Request, params ListFieldsParams)
+	// ListGenres List genres
+	// (GET /genres)
+	ListGenres(w http.ResponseWriter, r *http.Request, params ListGenresParams)
+	// ListReleases List releases
+	// (GET /releases)
+	ListReleases(w http.ResponseWriter, r *http.Request, params ListReleasesParams)
+	// GetRelease Get a release
+	// (GET /releases/{id})
+	GetRelease(w http.ResponseWriter, r *http.Request, id string, params GetReleaseParams)
 	// GetServerInfo Describe the server
 	// (GET /server)
 	GetServerInfo(w http.ResponseWriter, r *http.Request)
+	// ListTagValues List the values of a tag
+	// (GET /tags/{name})
+	ListTagValues(w http.ResponseWriter, r *http.Request, name string, params ListTagValuesParams)
+	// ListTracks List tracks
+	// (GET /tracks)
+	ListTracks(w http.ResponseWriter, r *http.Request, params ListTracksParams)
+	// GetTrack Get a track
+	// (GET /tracks/{id})
+	GetTrack(w http.ResponseWriter, r *http.Request, id string, params GetTrackParams)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
 type Unimplemented struct{}
+
+// ListArtists List artists
+// (GET /artists)
+func (_ Unimplemented) ListArtists(w http.ResponseWriter, r *http.Request, params ListArtistsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetArtist Get an artist
+// (GET /artists/{id})
+func (_ Unimplemented) GetArtist(w http.ResponseWriter, r *http.Request, id string, params GetArtistParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
 
 // ListGrants List my grants
 // (GET /auth/grants)
@@ -433,9 +1510,51 @@ func (_ Unimplemented) GetCapabilities(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListFields List the fields of an entity
+// (GET /fields)
+func (_ Unimplemented) ListFields(w http.ResponseWriter, r *http.Request, params ListFieldsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListGenres List genres
+// (GET /genres)
+func (_ Unimplemented) ListGenres(w http.ResponseWriter, r *http.Request, params ListGenresParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListReleases List releases
+// (GET /releases)
+func (_ Unimplemented) ListReleases(w http.ResponseWriter, r *http.Request, params ListReleasesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetRelease Get a release
+// (GET /releases/{id})
+func (_ Unimplemented) GetRelease(w http.ResponseWriter, r *http.Request, id string, params GetReleaseParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetServerInfo Describe the server
 // (GET /server)
 func (_ Unimplemented) GetServerInfo(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTagValues List the values of a tag
+// (GET /tags/{name})
+func (_ Unimplemented) ListTagValues(w http.ResponseWriter, r *http.Request, name string, params ListTagValuesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTracks List tracks
+// (GET /tracks)
+func (_ Unimplemented) ListTracks(w http.ResponseWriter, r *http.Request, params ListTracksParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTrack Get a track
+// (GET /tracks/{id})
+func (_ Unimplemented) GetTrack(w http.ResponseWriter, r *http.Request, id string, params GetTrackParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -447,6 +1566,159 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// ListArtists operation middleware
+func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListArtistsParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "seed" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "seed", r.URL.Query(), &params.Seed, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "seed"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "seed", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtists(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetArtist operation middleware
+func (siw *ServerInterfaceWrapper) GetArtist(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetArtistParams
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetArtist(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // ListGrants operation middleware
 func (siw *ServerInterfaceWrapper) ListGrants(w http.ResponseWriter, r *http.Request) {
@@ -590,11 +1862,529 @@ func (siw *ServerInterfaceWrapper) GetCapabilities(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ListFields operation middleware
+func (siw *ServerInterfaceWrapper) ListFields(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListFieldsParams
+
+	// ------------- Required query parameter "entity" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "entity", r.URL.Query(), &params.Entity, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "entity"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "entity", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFields(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGenres operation middleware
+func (siw *ServerInterfaceWrapper) ListGenres(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGenresParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGenres(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListReleases operation middleware
+func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListReleasesParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "seed" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "seed", r.URL.Query(), &params.Seed, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "seed"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "seed", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListReleases(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRelease operation middleware
+func (siw *ServerInterfaceWrapper) GetRelease(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetReleaseParams
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRelease(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetServerInfo operation middleware
 func (siw *ServerInterfaceWrapper) GetServerInfo(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetServerInfo(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTagValues operation middleware
+func (siw *ServerInterfaceWrapper) ListTagValues(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", chi.URLParam(r, "name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTagValuesParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTagValues(w, r, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTracks operation middleware
+func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTracksParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "seed" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "seed", r.URL.Query(), &params.Seed, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "seed"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "seed", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ids" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTracks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTrack operation middleware
+func (siw *ServerInterfaceWrapper) GetTrack(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTrackParams
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrack(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -719,6 +2509,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/artists", wrapper.ListArtists)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/artists/{id}", wrapper.GetArtist)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/grants", wrapper.ListGrants)
 	})
 	r.Group(func(r chi.Router) {
@@ -740,7 +2536,28 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/capabilities", wrapper.GetCapabilities)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/fields", wrapper.ListFields)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/genres", wrapper.ListGenres)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/releases", wrapper.ListReleases)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/releases/{id}", wrapper.GetRelease)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/server", wrapper.GetServerInfo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/tags/{name}", wrapper.ListTagValues)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/tracks", wrapper.ListTracks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/tracks/{id}", wrapper.GetTrack)
 	})
 
 	return r
@@ -781,6 +2598,231 @@ type UnauthorizedApplicationProblemPlusJSONResponse struct {
 	Body Problem
 
 	Headers UnauthorizedResponseHeaders
+}
+
+type ListArtistsRequestObject struct {
+	Params ListArtistsParams
+}
+
+type ListArtistsResponseObject interface {
+	VisitListArtistsResponse(w http.ResponseWriter) error
+}
+
+type ListArtists200JSONResponse ArtistList
+
+func (response ListArtists200JSONResponse) VisitListArtistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtists400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListArtists400ApplicationProblemPlusJSONResponse) VisitListArtistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtists401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListArtists401ApplicationProblemPlusJSONResponse) VisitListArtistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtists403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListArtists403ApplicationProblemPlusJSONResponse) VisitListArtistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtists500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListArtists500ApplicationProblemPlusJSONResponse) VisitListArtistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtistRequestObject struct {
+	Id     string `json:"id"`
+	Params GetArtistParams
+}
+
+type GetArtistResponseObject interface {
+	VisitGetArtistResponse(w http.ResponseWriter) error
+}
+
+type GetArtist200JSONResponse ArtistResponse
+
+func (response GetArtist200JSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtist400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetArtist400ApplicationProblemPlusJSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtist401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetArtist401ApplicationProblemPlusJSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtist403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetArtist403ApplicationProblemPlusJSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtist404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetArtist404ApplicationProblemPlusJSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetArtist500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetArtist500ApplicationProblemPlusJSONResponse) VisitGetArtistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListGrantsRequestObject struct {
@@ -1568,6 +3610,439 @@ func (response GetCapabilities500ApplicationProblemPlusJSONResponse) VisitGetCap
 	return err
 }
 
+type ListFieldsRequestObject struct {
+	Params ListFieldsParams
+}
+
+type ListFieldsResponseObject interface {
+	VisitListFieldsResponse(w http.ResponseWriter) error
+}
+
+type ListFields200JSONResponse FieldList
+
+func (response ListFields200JSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFields400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListFields400ApplicationProblemPlusJSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFields401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListFields401ApplicationProblemPlusJSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFields403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListFields403ApplicationProblemPlusJSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFields500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListFields500ApplicationProblemPlusJSONResponse) VisitListFieldsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGenresRequestObject struct {
+	Params ListGenresParams
+}
+
+type ListGenresResponseObject interface {
+	VisitListGenresResponse(w http.ResponseWriter) error
+}
+
+type ListGenres200JSONResponse GenreList
+
+func (response ListGenres200JSONResponse) VisitListGenresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGenres400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListGenres400ApplicationProblemPlusJSONResponse) VisitListGenresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGenres401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListGenres401ApplicationProblemPlusJSONResponse) VisitListGenresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGenres403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListGenres403ApplicationProblemPlusJSONResponse) VisitListGenresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGenres500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListGenres500ApplicationProblemPlusJSONResponse) VisitListGenresResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleasesRequestObject struct {
+	Params ListReleasesParams
+}
+
+type ListReleasesResponseObject interface {
+	VisitListReleasesResponse(w http.ResponseWriter) error
+}
+
+type ListReleases200JSONResponse ReleaseList
+
+func (response ListReleases200JSONResponse) VisitListReleasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleases400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListReleases400ApplicationProblemPlusJSONResponse) VisitListReleasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleases401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListReleases401ApplicationProblemPlusJSONResponse) VisitListReleasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleases403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListReleases403ApplicationProblemPlusJSONResponse) VisitListReleasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleases500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListReleases500ApplicationProblemPlusJSONResponse) VisitListReleasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetReleaseRequestObject struct {
+	Id     string `json:"id"`
+	Params GetReleaseParams
+}
+
+type GetReleaseResponseObject interface {
+	VisitGetReleaseResponse(w http.ResponseWriter) error
+}
+
+type GetRelease200JSONResponse ReleaseResponse
+
+func (response GetRelease200JSONResponse) VisitGetReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRelease400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetRelease400ApplicationProblemPlusJSONResponse) VisitGetReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRelease401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRelease401ApplicationProblemPlusJSONResponse) VisitGetReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRelease403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetRelease403ApplicationProblemPlusJSONResponse) VisitGetReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRelease404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetRelease404ApplicationProblemPlusJSONResponse) VisitGetReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRelease500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetRelease500ApplicationProblemPlusJSONResponse) VisitGetReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetServerInfoRequestObject struct {
 }
 
@@ -1605,8 +4080,344 @@ func (response GetServerInfo500ApplicationProblemPlusJSONResponse) VisitGetServe
 	return err
 }
 
+type ListTagValuesRequestObject struct {
+	Name   string `json:"name"`
+	Params ListTagValuesParams
+}
+
+type ListTagValuesResponseObject interface {
+	VisitListTagValuesResponse(w http.ResponseWriter) error
+}
+
+type ListTagValues200JSONResponse TagValueList
+
+func (response ListTagValues200JSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTagValues400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListTagValues400ApplicationProblemPlusJSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTagValues401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListTagValues401ApplicationProblemPlusJSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTagValues403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListTagValues403ApplicationProblemPlusJSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTagValues500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListTagValues500ApplicationProblemPlusJSONResponse) VisitListTagValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTracksRequestObject struct {
+	Params ListTracksParams
+}
+
+type ListTracksResponseObject interface {
+	VisitListTracksResponse(w http.ResponseWriter) error
+}
+
+type ListTracks200JSONResponse TrackList
+
+func (response ListTracks200JSONResponse) VisitListTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTracks400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListTracks400ApplicationProblemPlusJSONResponse) VisitListTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTracks401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListTracks401ApplicationProblemPlusJSONResponse) VisitListTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTracks403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListTracks403ApplicationProblemPlusJSONResponse) VisitListTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTracks500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListTracks500ApplicationProblemPlusJSONResponse) VisitListTracksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackRequestObject struct {
+	Id     string `json:"id"`
+	Params GetTrackParams
+}
+
+type GetTrackResponseObject interface {
+	VisitGetTrackResponse(w http.ResponseWriter) error
+}
+
+type GetTrack200JSONResponse TrackResponse
+
+func (response GetTrack200JSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrack400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTrack400ApplicationProblemPlusJSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrack401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTrack401ApplicationProblemPlusJSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrack403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetTrack403ApplicationProblemPlusJSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrack404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetTrack404ApplicationProblemPlusJSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrack500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response GetTrack500ApplicationProblemPlusJSONResponse) VisitGetTrackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListArtists List artists
+	// (GET /artists)
+	ListArtists(ctx context.Context, request ListArtistsRequestObject) (ListArtistsResponseObject, error)
+	// GetArtist Get an artist
+	// (GET /artists/{id})
+	GetArtist(ctx context.Context, request GetArtistRequestObject) (GetArtistResponseObject, error)
 	// ListGrants List my grants
 	// (GET /auth/grants)
 	ListGrants(ctx context.Context, request ListGrantsRequestObject) (ListGrantsResponseObject, error)
@@ -1628,9 +4439,30 @@ type StrictServerInterface interface {
 	// GetCapabilities List implemented capability modules
 	// (GET /capabilities)
 	GetCapabilities(ctx context.Context, request GetCapabilitiesRequestObject) (GetCapabilitiesResponseObject, error)
+	// ListFields List the fields of an entity
+	// (GET /fields)
+	ListFields(ctx context.Context, request ListFieldsRequestObject) (ListFieldsResponseObject, error)
+	// ListGenres List genres
+	// (GET /genres)
+	ListGenres(ctx context.Context, request ListGenresRequestObject) (ListGenresResponseObject, error)
+	// ListReleases List releases
+	// (GET /releases)
+	ListReleases(ctx context.Context, request ListReleasesRequestObject) (ListReleasesResponseObject, error)
+	// GetRelease Get a release
+	// (GET /releases/{id})
+	GetRelease(ctx context.Context, request GetReleaseRequestObject) (GetReleaseResponseObject, error)
 	// GetServerInfo Describe the server
 	// (GET /server)
 	GetServerInfo(ctx context.Context, request GetServerInfoRequestObject) (GetServerInfoResponseObject, error)
+	// ListTagValues List the values of a tag
+	// (GET /tags/{name})
+	ListTagValues(ctx context.Context, request ListTagValuesRequestObject) (ListTagValuesResponseObject, error)
+	// ListTracks List tracks
+	// (GET /tracks)
+	ListTracks(ctx context.Context, request ListTracksRequestObject) (ListTracksResponseObject, error)
+	// GetTrack Get a track
+	// (GET /tracks/{id})
+	GetTrack(ctx context.Context, request GetTrackRequestObject) (GetTrackResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -1673,6 +4505,59 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// ListArtists operation middleware
+func (sh *strictHandler) ListArtists(w http.ResponseWriter, r *http.Request, params ListArtistsParams) {
+	var request ListArtistsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListArtists(ctx, request.(ListArtistsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArtists")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArtistsResponseObject); ok {
+		if err := validResponse.VisitListArtistsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetArtist operation middleware
+func (sh *strictHandler) GetArtist(w http.ResponseWriter, r *http.Request, id string, params GetArtistParams) {
+	var request GetArtistRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetArtist(ctx, request.(GetArtistRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetArtist")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetArtistResponseObject); ok {
+		if err := validResponse.VisitGetArtistResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // ListGrants operation middleware
@@ -1868,6 +4753,111 @@ func (sh *strictHandler) GetCapabilities(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// ListFields operation middleware
+func (sh *strictHandler) ListFields(w http.ResponseWriter, r *http.Request, params ListFieldsParams) {
+	var request ListFieldsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListFields(ctx, request.(ListFieldsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFields")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFieldsResponseObject); ok {
+		if err := validResponse.VisitListFieldsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGenres operation middleware
+func (sh *strictHandler) ListGenres(w http.ResponseWriter, r *http.Request, params ListGenresParams) {
+	var request ListGenresRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListGenres(ctx, request.(ListGenresRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGenres")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGenresResponseObject); ok {
+		if err := validResponse.VisitListGenresResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListReleases operation middleware
+func (sh *strictHandler) ListReleases(w http.ResponseWriter, r *http.Request, params ListReleasesParams) {
+	var request ListReleasesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListReleases(ctx, request.(ListReleasesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListReleases")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListReleasesResponseObject); ok {
+		if err := validResponse.VisitListReleasesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRelease operation middleware
+func (sh *strictHandler) GetRelease(w http.ResponseWriter, r *http.Request, id string, params GetReleaseParams) {
+	var request GetReleaseRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRelease(ctx, request.(GetReleaseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRelease")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetReleaseResponseObject); ok {
+		if err := validResponse.VisitGetReleaseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetServerInfo operation middleware
 func (sh *strictHandler) GetServerInfo(w http.ResponseWriter, r *http.Request) {
 	var request GetServerInfoRequestObject
@@ -1885,6 +4875,86 @@ func (sh *strictHandler) GetServerInfo(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetServerInfoResponseObject); ok {
 		if err := validResponse.VisitGetServerInfoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTagValues operation middleware
+func (sh *strictHandler) ListTagValues(w http.ResponseWriter, r *http.Request, name string, params ListTagValuesParams) {
+	var request ListTagValuesRequestObject
+
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTagValues(ctx, request.(ListTagValuesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTagValues")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTagValuesResponseObject); ok {
+		if err := validResponse.VisitListTagValuesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTracks operation middleware
+func (sh *strictHandler) ListTracks(w http.ResponseWriter, r *http.Request, params ListTracksParams) {
+	var request ListTracksRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTracks(ctx, request.(ListTracksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTracks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTracksResponseObject); ok {
+		if err := validResponse.VisitListTracksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTrack operation middleware
+func (sh *strictHandler) GetTrack(w http.ResponseWriter, r *http.Request, id string, params GetTrackParams) {
+	var request GetTrackRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTrack(ctx, request.(GetTrackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTrack")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTrackResponseObject); ok {
+		if err := validResponse.VisitGetTrackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
