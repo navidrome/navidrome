@@ -48,6 +48,13 @@ var _ = Describe("filters", func() {
 		Entry("text matching keeps the value", "tags.mood:contains:Cal", criteria.Contains{"mood": "Cal"}),
 	)
 
+	It("matches a tag's values when another tag already owns its id field name", func() {
+		criteria.AddTagNames([]string{"filterclash_id", "filterclash"})
+		all, err := f.parseFilters([]string{"tags.filterclash:Calm"})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(all).To(Equal(criteria.All{criteria.Any{criteria.Is{"filterclash": "Calm"}}}))
+	})
+
 	It("rejects operators a tag id does not allow", func() {
 		_, err := f.parseFilters([]string{"tags.mood.id:contains:a"})
 		Expect(err).To(HaveOccurred())

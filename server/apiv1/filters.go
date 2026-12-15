@@ -120,7 +120,8 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	if f.float32[path] {
 		v = toFloat32(v)
 	}
-	if (key == "tags.*" || key == "genres.name") && t == FieldTypeString && slices.Contains(tagIDOperators, op) {
+	if (key == "tags.*" || key == "genres.name") && t == FieldTypeString && slices.Contains(tagIDOperators, op) &&
+		hasTagIDs(field) {
 		// Stored ids fold case, so matching the value's id ignores case, for every alphabet.
 		field, v = field+"_id", tagIDs(field, v)
 	}
