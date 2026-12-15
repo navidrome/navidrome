@@ -155,7 +155,7 @@ func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 // criteriaSearch is the text search of a criteria query: its match and its relevance order.
 type criteriaSearch struct {
 	match Sqlizer
-	fts   *ftsSearch // set when FTS ranks the matches
+	rank  func(SelectBuilder) SelectBuilder // set when FTS ranks the matches: joins what order reads
 	order SQL
 }
 
@@ -170,7 +170,10 @@ func (e criteriaEntity) newSearch(q string) *criteriaSearch {
 	}
 	strategy := getSearchStrategy(e.table, q)
 	if fts, ok := strategy.(*ftsSearch); ok {
-		return &criteriaSearch{match: fts, fts: fts, order: "search_rank.rank"}
+		if e.grouped {
+			return &criteriaSearch{match: fts, rank: fts.rankCTE, order: "search_rank.rank"}
+		}
+		return &criteriaSearch{match: fts, rank: fts.rankJoin, order: fts.rankExpr}
 	}
 	if strategy == nil {
 		return &criteriaSearch{match: Expr("1 = 0"), order: e.searchOrder()}
@@ -192,8 +195,8 @@ func (c smartPlaylistCriteria) withSearch(sq SelectBuilder, rank bool) SelectBui
 	switch {
 	case c.search == nil:
 		return sq
-	case rank && c.search.fts != nil:
-		return c.search.fts.rankJoin(sq)
+	case rank && c.search.rank != nil:
+		return c.search.rank(sq)
 	}
 	return sq.Where(c.search.match)
 }

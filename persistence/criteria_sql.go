@@ -55,6 +55,7 @@ type criteriaEntity struct {
 	hiddenArtist       string // the artist id that role subqueries skip
 	columnsOnly        bool   // resolves names only to its own columns, never to tags or roles
 	participantFilters bool
+	grouped            bool         // its queries GROUP BY, where bm25 cannot run
 	search             searchConfig // shared with the repository's search3
 }
 
@@ -64,7 +65,7 @@ var (
 	albumEntity = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album",
 		search: albumSearchConfig}
 	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true,
-		search: artistSearchConfig}
+		grouped: true, search: artistSearchConfig}
 )
 
 type smartPlaylistCriteria struct {
