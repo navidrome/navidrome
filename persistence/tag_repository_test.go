@@ -151,7 +151,7 @@ var _ = Describe("TagRepository", func() {
 		}
 		values := func() []string {
 			GinkgoHelper()
-			rows, err := sqlb.Expr("SELECT tag_value FROM browse_tag_value").Column[string](ctx, tx)
+			rows, err := sqlb.Expr("SELECT tag_value FROM browse_tag_value JOIN tag USING (id)").Column[string](ctx, tx)
 			Expect(err).ToNot(HaveOccurred())
 			return rows
 		}
@@ -167,6 +167,7 @@ var _ = Describe("TagRepository", func() {
 
 		insert := func(trackID string, missing bool, tags model.Tags) {
 			GinkgoHelper()
+			Expect(repo.Add(ctx, 1, tags.FlattenAll()...)).To(Succeed())
 			stored, err := marshalTags(tags)
 			Expect(err).ToNot(HaveOccurred())
 			_, err = sqlb.Expr("INSERT INTO media_file (id, path, missing, tags) VALUES (?, ?, ?, ?)", trackID, trackID, missing, stored).Exec(ctx, tx)
@@ -183,13 +184,13 @@ var _ = Describe("TagRepository", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(counts).To(ConsistOf(id.NewTagID("mood", "calm") + ":2"))
 		exec("DELETE FROM media_file WHERE id = 'a'")
-		Expect(values()).To(ConsistOf("CALM"))
+		Expect(values()).To(ConsistOf("calm"))
 
 		exec(`CREATE TRIGGER keep_mood BEFORE DELETE ON browse_tag_value WHEN OLD.tag_name = 'mood'
 			BEGIN SELECT RAISE(ABORT, 'unchanged mood was deleted'); END`)
 		browsable(model.TagISRC, model.TagMood)
 		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
-		Expect(values()).To(ConsistOf("CALM", "EX2"))
+		Expect(values()).To(ConsistOf("calm", "EX2"))
 		exec("DROP TRIGGER keep_mood")
 		browsable(model.TagISRC)
 		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
@@ -201,11 +202,16 @@ var _ = Describe("TagRepository", func() {
 			BEGIN SELECT RAISE(ABORT, 'language failed'); END`)
 		browsable(model.TagISRC, model.TagMood, "language")
 		Expect(repo.SyncBrowsableTags(ctx)).To(MatchError(ContainSubstring("indexing tag language")))
-		Expect(values()).To(ConsistOf("EX2", "CALM", "bright"))
+		Expect(values()).To(ConsistOf("EX2", "calm", "bright"))
 	})
 
 	Describe("ListValues", func() {
 		var store *SQLStore
+		put := func(track *model.MediaFile) {
+			GinkgoHelper()
+			Expect(repo.Add(ctx, track.LibraryID, track.Tags.FlattenAll()...)).To(Succeed())
+			Expect(store.MediaFile().Put(ctx, track)).To(Succeed())
+		}
 
 		BeforeEach(func() {
 			tx, err := testDB().BeginTx(ctx, nil)
@@ -227,8 +233,7 @@ var _ = Describe("TagRepository", func() {
 				{ID: "tag-missing", LibraryID: 1, Missing: true, Tags: model.Tags{"genre": {"pop"}, "mood": {"energetic"}}},
 			} {
 				track.Path = track.ID + ".mp3"
-				Expect(repo.Add(ctx, track.LibraryID, track.Tags.FlattenAll()...)).To(Succeed())
-				Expect(store.MediaFile().Put(ctx, &track)).To(Succeed())
+				put(&track)
 			}
 		})
 
@@ -278,11 +283,11 @@ var _ = Describe("TagRepository", func() {
 					Expect(groups[i].ID).To(Equal(id.NewTagID("grouping", name)))
 				}
 			}
-			Expect(tracks.Put(ctx, &a)).To(Succeed())
-			Expect(tracks.Put(ctx, &b)).To(Succeed())
+			put(&a)
+			put(&b)
 			expectGroups("A", "B")
 			a.Tags = model.Tags{"grouping": {"C"}}
-			Expect(tracks.Put(ctx, &a)).To(Succeed())
+			put(&a)
 			expectGroups("A", "C")
 			Expect(tracks.MarkMissing(ctx, true, &b)).To(Succeed())
 			expectGroups("C")
@@ -296,7 +301,7 @@ var _ = Describe("TagRepository", func() {
 
 		It("moves values between library grants without duplicating a shared value", func() {
 			track := model.MediaFile{ID: "move", Path: "move.mp3", LibraryID: 1, Tags: model.Tags{"mood": {"sad", "bright"}}}
-			Expect(store.MediaFile().Put(ctx, &track)).To(Succeed())
+			put(&track)
 			restricted := request.WithUser(ctx, regularUser)
 			moods := func(user context.Context) model.TagList {
 				GinkgoHelper()
@@ -307,19 +312,19 @@ var _ = Describe("TagRepository", func() {
 			Expect(moods(restricted)).To(ContainElement(HaveField("TagValue", "bright")))
 			Expect(moods(ctx)).To(HaveLen(4))
 			track.LibraryID = 987
-			Expect(store.MediaFile().Put(ctx, &track)).To(Succeed())
+			put(&track)
 			Expect(moods(restricted)).To(Equal(model.TagList{model.NewTag("mood", "calm"), model.NewTag("mood", "happy")}))
 			Expect(store.User().SetUserLibraries(ctx, regularUser.ID, []int{987})).To(Succeed())
 			Expect(moods(restricted)).To(Equal(model.TagList{model.NewTag("mood", "bright"), model.NewTag("mood", "sad")}))
 		})
 
-		It("lists case variants of a value once, under its stored id, until the last variant is gone", func() {
+		It("lists case variants of a value once, named by its first spelling, until the last variant is gone", func() {
 			tracks := store.MediaFile()
 			for _, t := range []model.MediaFile{
 				{ID: "variant-a", Path: "variant-a.mp3", LibraryID: 1, Tags: model.Tags{"mood": {"CALM"}}},
 				{ID: "variant-b", Path: "variant-b.mp3", LibraryID: 987, Tags: model.Tags{"mood": {"Calm"}}},
 			} {
-				Expect(tracks.Put(ctx, &t)).To(Succeed())
+				put(&t)
 			}
 			calm := func() model.TagList {
 				GinkgoHelper()
@@ -328,7 +333,7 @@ var _ = Describe("TagRepository", func() {
 				Expect(total).To(Equal(int64(len(values))))
 				return values
 			}
-			Expect(calm()).To(ConsistOf(SatisfyAll(HaveField("ID", id.NewTagID("mood", "calm")), HaveField("TagValue", "CALM"))))
+			Expect(calm()).To(ConsistOf(SatisfyAll(HaveField("ID", id.NewTagID("mood", "calm")), HaveField("TagValue", "calm"))))
 			Expect(tracks.Delete(ctx, "tag-visible")).To(Succeed())
 			Expect(tracks.Delete(ctx, "variant-a")).To(Succeed())
 			Expect(calm()).To(HaveLen(1))

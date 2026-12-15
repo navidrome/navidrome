@@ -133,8 +133,8 @@ func backfillBrowsableTag(ctx context.Context, tx DBTX, name model.TagName) (int
 		return 0, err
 	}
 	result, err := Expr(`
-		INSERT INTO browse_tag_value (tag_name, id, library_id, tag_value, track_count)
-		SELECT t.key, v.value ->> '$.id', mf.library_id, min(v.value ->> '$.value'), count(DISTINCT mf.rowid)
+		INSERT INTO browse_tag_value (tag_name, id, library_id, track_count)
+		SELECT t.key, v.value ->> '$.id', mf.library_id, count(DISTINCT mf.rowid)
 		FROM media_file mf
 		JOIN json_each(mf.tags) t
 		JOIN json_each(t.value) v
@@ -159,9 +159,10 @@ func (r *tagRepository) ListValues(ctx context.Context, name model.TagName, opts
 		tracks = r.applyLibraryFilter(ctx, tracks, "media_file")
 		values = Select("tag.id", "tag.tag_value").From("tag").Where(Eq{"tag.tag_name": name}).Where(Expr("EXISTS (?)", tracks))
 	} else {
-		values = Select("id", "min(tag_value) AS tag_value").
-			From("browse_tag_value").Where(Eq{"tag_name": name}).GroupBy("id")
-		values = r.applyLibraryFilter(ctx, values, "browse_tag_value")
+		browsed := Select("1").From("browse_tag_value").Where(Eq{"browse_tag_value.tag_name": name}).
+			Where(Expr("browse_tag_value.id = tag.id"))
+		browsed = r.applyLibraryFilter(ctx, browsed, "browse_tag_value")
+		values = Select("tag.id", "tag.tag_value").From("tag").Where(Eq{"tag.tag_name": name}).Where(Expr("EXISTS (?)", browsed))
 	}
 	sq := Select("id", "tag_value", "count(*) over () as total").ColumnExpr("? AS tag_name", name).
 		With("tag_values AS (?)", values).From("tag_values")

@@ -75,7 +75,7 @@ var _ = Describe("GET /tags/{name}", func() {
 		}
 
 		page := list("mood", grant)
-		calm := EntityRef{Id: model.NewTag("mood", "calm").ID, Name: "CALM"}
+		calm := EntityRef{Id: model.NewTag("mood", "calm").ID, Name: "calm"}
 		Expect(page.Items).To(ConsistOf(calm, HaveField("Name", "becalmed")))
 		Expect(tracks("tags.mood.id:" + calm.Id)).To(ConsistOf("a", "b"))
 		Expect(tracks("tags.mood:Calm")).To(ConsistOf("a", "b"))
