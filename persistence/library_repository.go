@@ -144,9 +144,7 @@ func (r *libraryRepository) Put(ctx context.Context, l *model.Library, colsToUpd
 			return updateErr
 		}
 		if oldPath != "" {
-			if err := r.moveArtworkSources(ctx, oldPath, l.Path); err != nil {
-				return err
-			}
+			r.moveArtworkSources(ctx, oldPath, l.Path)
 		}
 
 		// If no rows were affected, the record doesn't exist, so insert it
@@ -209,24 +207,28 @@ func (r *libraryRepository) StoreMusicFolder(ctx context.Context) error {
 	libLock.Lock()
 	libCache[model.DefaultLibraryID] = folder
 	libLock.Unlock()
-	return r.moveArtworkSources(ctx, defaultLib.Path, folder)
+	r.moveArtworkSources(ctx, defaultLib.Path, folder)
+	return nil
 }
 
 // moveArtworkSources repoints the item_artwork sources under a library's oldPath to its newPath.
-func (r *libraryRepository) moveArtworkSources(ctx context.Context, oldPath, newPath string) error {
+// It is best-effort: a row it misses is re-resolved when it fails to open.
+func (r *libraryRepository) moveArtworkSources(ctx context.Context, oldPath, newPath string) {
 	// Sources are stored as OS paths, so a storage URL root has no matching prefix.
 	if strings.Contains(oldPath, "://") || strings.Contains(newPath, "://") {
-		return nil
+		return
 	}
 	oldPrefix, newPrefix := dirPrefix(oldPath), dirPrefix(newPath)
-	if oldPrefix == newPrefix {
-		return nil
+	// A root moved into or out of itself was re-pointed, not moved: its rows may still be valid.
+	if strings.HasPrefix(oldPrefix, newPrefix) || strings.HasPrefix(newPrefix, oldPrefix) {
+		return
 	}
 	sq := Update(itemArtworkTable).
 		Set("source_path", Expr("? || substr(source_path, length(?) + 1)", newPrefix, oldPrefix)).
-		Where(Expr("substr(source_path, 1, length(?)) = ?", oldPrefix, oldPrefix))
-	_, err := r.executeSQL(ctx, sq)
-	return err
+		Where(And{Expr("substr(source_path, 1, length(?)) = ?", oldPrefix, oldPrefix), NotEq{"source": "upload"}})
+	if _, err := r.executeSQL(ctx, sq); err != nil {
+		log.Warn(ctx, "Could not move artwork sources to the new library path", "oldPath", oldPath, "newPath", newPath, err)
+	}
 }
 
 // dirPrefix matches the start of the paths filepath.Join builds under root, whatever separator root ends with.

@@ -117,12 +117,16 @@ var _ = Describe("LibraryRepository", func() {
 					"sibling":   filepath.Join(oldRoot+"2", "Album", "cover.jpg"),
 					"unrelated": filepath.FromSlash("/uploads/cover.jpg"),
 				})
+				_, err := sqlb.Expr("INSERT INTO item_artwork (item_kind, item_id, source, source_path) VALUES ('ar', 'upload', 'upload', ?)",
+					filepath.Join(oldRoot, "data", "artist.jpg")).Exec(ctx, conn)
+				Expect(err).ToNot(HaveOccurred())
 			})
 			unmoved := func() map[string]string {
 				return map[string]string{
 					"under":     filepath.Join(oldRoot, "Album", "cover.jpg"),
 					"sibling":   filepath.Join(oldRoot+"2", "Album", "cover.jpg"),
 					"unrelated": filepath.FromSlash("/uploads/cover.jpg"),
+					"upload":    filepath.Join(oldRoot, "data", "artist.jpg"),
 				}
 			}
 
@@ -144,6 +148,30 @@ var _ = Describe("LibraryRepository", func() {
 				Expect(repo.Put(ctx, &model.Library{ID: lib.ID, Name: "Renamed", Path: newRoot}, "name")).To(Succeed())
 
 				Expect(artworkSources()).To(Equal(unmoved()))
+			})
+
+			DescribeTable("stay when the library is re-pointed inside or around its old path",
+				func(newPath string) {
+					Expect(repo.Put(ctx, &model.Library{ID: lib.ID, Name: lib.Name, Path: newPath})).To(Succeed())
+
+					Expect(artworkSources()).To(Equal(unmoved()))
+				},
+				Entry("to a subfolder", filepath.Join(oldRoot, "Album")),
+				Entry("to the parent folder", filepath.Dir(oldRoot)),
+			)
+
+			It("do not block the path change when they cannot be moved", func() {
+				_, err := sqlb.Expr("CREATE TRIGGER fail_artwork_move BEFORE UPDATE ON item_artwork BEGIN SELECT RAISE(ABORT, 'blocked'); END").Exec(ctx, conn)
+				Expect(err).ToNot(HaveOccurred())
+				DeferCleanup(func(ctx SpecContext) {
+					_, _ = sqlb.Expr("DROP TRIGGER fail_artwork_move").Exec(ctx, conn)
+				})
+
+				Expect(repo.Put(ctx, &model.Library{ID: lib.ID, Name: lib.Name, Path: newRoot})).To(Succeed())
+
+				saved, err := repo.Get(ctx, lib.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(saved.Path).To(Equal(newRoot))
 			})
 
 			It("stay when the new path is rejected", func() {
