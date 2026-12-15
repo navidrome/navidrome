@@ -17,6 +17,7 @@ import (
 	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/core/storage"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/metadata"
@@ -210,7 +211,7 @@ func queueCount(ctx context.Context, ds model.DataStore) int64 {
 // expireQueued ages a row past the retry budget, so the next drain settles it instead of retrying.
 func expireQueued(kind, id string) {
 	GinkgoHelper()
-	_, err := db.Db().ExecContext(GinkgoT().Context(), "UPDATE artwork_queue SET enqueued_at = ? WHERE item_kind = ? AND item_id = ?",
-		time.Now().Add(-(giveUpAfter + time.Hour)), kind, id)
+	_, err := sqlb.Expr("UPDATE artwork_queue SET enqueued_at = ? WHERE item_kind = ? AND item_id = ?",
+		time.Now().Add(-(giveUpAfter+time.Hour)), kind, id).Exec(GinkgoT().Context(), db.Db())
 	Expect(err).ToNot(HaveOccurred())
 }

@@ -1,6 +1,6 @@
 type: object
 description: A field of an entity, by the name `include`, `sort` and `filter` use for it.
-required: [name, type, operators, sortable, filterable, base]
+required: [name, type, operators, sortable, filterable, browsable, base]
 properties:
   name:
     type: string
@@ -18,6 +18,9 @@ properties:
   filterable:
     type: boolean
     description: Whether `filter` accepts the field.
+  browsable:
+    type: boolean
+    description: "For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields."
   base:
     type: boolean
     description: "Whether every item carries the field. Other fields are sent only when named in `include`."

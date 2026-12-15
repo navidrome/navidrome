@@ -23,6 +23,7 @@ const defaultConfig = {
   uiCoverArtSize: 600,
   uiAppendRemixers: true,
   enableUserEditing: true,
+  enableReportRealPaths: true,
   enableArtworkUpload: true,
   enableSharing: true,
   shareURL: '',

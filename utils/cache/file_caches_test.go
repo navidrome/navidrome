@@ -326,9 +326,7 @@ var _ = Describe("File Caches", func() {
 				Expect(calls.Load()).To(BeNumerically("==", 2))
 			})
 
-			It("removes a failed entry promptly, without eating its replacement", func() {
-				// Cancel closes the failed entry's readers, so its removal no longer defers
-				// past the point where a new entry re-creates the same file.
+			It("removes the failed file with its reader still open and caches the retry", func() {
 				var n atomic.Int32
 				fc := callNewFileCache("test", "10MB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
 					if n.Add(1) == 1 {
@@ -341,23 +339,22 @@ var _ = Describe("File Caches", func() {
 				s1, err := fc.Get(ctx, &testArg{"deferred"})
 				Expect(err).ToNot(HaveOccurred())
 
-				Eventually(func() bool { return fc.cache.Exists(key) }).Should(BeFalse())
+				// fscache drops the key from its map before unlinking the file.
+				dataPath := fcSpreadFS(fc).KeyMapper(key)
+				Eventually(func() error { _, err := os.Stat(dataPath); return err }).Should(MatchError(os.ErrNotExist))
 
 				s2, err := fc.Get(ctx, &testArg{"deferred"})
 				Expect(err).ToNot(HaveOccurred())
 				Expect(io.ReadAll(s2)).To(Equal([]byte("GOOD")))
 				Expect(s2.Close()).To(Succeed())
-
 				Expect(s1.Close()).To(Succeed())
 
-				dataPath := fcSpreadFS(fc).KeyMapper(key)
-				Consistently(func() error {
-					_, e := os.Stat(dataPath)
-					return e
-				}).Should(Succeed(), "the replacement entry's file must survive the failed entry's cleanup")
+				Expect(dataPath).To(BeAnExistingFile())
+				Expect(dataPath + ".complete").To(BeAnExistingFile())
 
 				s3, err := fc.Get(ctx, &testArg{"deferred"})
 				Expect(err).ToNot(HaveOccurred())
+				Expect(s3.Cached).To(BeTrue())
 				Expect(io.ReadAll(s3)).To(Equal([]byte("GOOD")))
 				_ = s3.Close()
 				Expect(n.Load()).To(Equal(int32(2)), "the third Get must be served from cache")

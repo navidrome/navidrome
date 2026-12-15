@@ -9,7 +9,8 @@ info:
     Enums are open: new values may be added to any enum within v1. Clients must
     accept values they do not recognise instead of failing.
 
-    Timestamps are RFC 3339 in UTC, in whole seconds, for example `2026-12-07T03:29:33Z`.
+    Timestamps are RFC 3339 in UTC, in milliseconds with exactly 3 fraction digits, for example
+    `2026-12-07T03:29:33.806Z`.
 
     Every operation declares `x-stability-level`: `alpha` operations may change or
     disappear without notice, `beta` and `stable` operations only change additively.
@@ -33,6 +34,14 @@ tags:
     description: Grants and login methods.
   - name: tracks
     description: Tracks, one per audio file.
+  - name: releases
+    description: Releases (albums), the tracks grouped by their album tags.
+  - name: artists
+    description: Artists credited on tracks and releases.
+  - name: genres
+    description: Genres of the tracks the caller can access.
+  - name: tags
+    description: Distinct tag values in the libraries the caller can access.
   - name: fields
     description: What each entity's lists can include, sort and filter by.
 paths:
@@ -60,6 +69,18 @@ paths:
     $ref: ./paths/tracks.yaml#/tracks
   /tracks/{id}:
     $ref: ./paths/tracks.yaml#/track
+  /releases:
+    $ref: ./paths/releases.yaml#/releases
+  /releases/{id}:
+    $ref: ./paths/releases.yaml#/release
+  /artists:
+    $ref: ./paths/artists.yaml#/artists
+  /artists/{id}:
+    $ref: ./paths/artists.yaml#/artist
+  /genres:
+    $ref: ./paths/genres.yaml
+  /tags/{name}:
+    $ref: ./paths/tags.yaml
   /fields:
     $ref: ./paths/fields.yaml#/fields
 components:

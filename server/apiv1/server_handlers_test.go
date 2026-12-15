@@ -77,7 +77,7 @@ var _ = Describe("GET /capabilities", func() {
 		Expect(w.Code).To(Equal(http.StatusUnauthorized))
 	})
 
-	It("lists core and password for any valid grant, even one with no scopes", func() {
+	It("lists the supported modules for any valid grant, even one with no scopes", func() {
 		api.setup()
 		gc := api.login([]string{})
 		Expect(gc.Grant.Scopes).To(BeEmpty())
@@ -89,6 +89,7 @@ var _ = Describe("GET /capabilities", func() {
 		Expect(caps.Core.Version).To(Equal(1))
 		Expect(caps.Password.Version).To(Equal(1))
 		Expect(caps.Grants.Version).To(Equal(1))
+		Expect(caps.Tags).To(HaveValue(HaveField("Version", 1)))
 	})
 })
 

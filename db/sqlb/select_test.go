@@ -21,15 +21,29 @@ var _ = Describe("SelectBuilder", func() {
 			Where(sqlb.Eq{"a.name": "x"}).
 			Where(sqlb.Expr("a.year > ?", 2000)).
 			GroupBy("a.id", "a.name").
+			Having(sqlb.Gt{"count(*)": 2}).
+			Having(sqlb.Lt{"count(*)": 10}).
 			OrderBy("a.name", "a.id desc").
 			Limit(10).
 			Offset(20))
 		Expect(sql).To(Equal("SELECT a.id, count(*) FROM album a " +
 			"JOIN artist r ON r.id = a.artist_id AND r.x = ? " +
 			"LEFT JOIN annotation n ON n.item_id = a.id AND n.user_id = ? " +
-			"WHERE a.name = ? AND a.year > ? GROUP BY a.id, a.name ORDER BY a.name, a.id desc " +
+			"WHERE a.name = ? AND a.year > ? GROUP BY a.id, a.name " +
+			"HAVING count(*) > ? AND count(*) < ? ORDER BY a.name, a.id desc " +
 			"LIMIT 10 OFFSET 20"))
-		Expect(args).To(Equal([]any{1, "u1", "x", 2000}))
+		Expect(args).To(Equal([]any{1, "u1", "x", 2000, 2, 10}))
+	})
+
+	It("binds common table expressions in order before parameters in the main query", func() {
+		albums := sqlb.Select("id").From("album").Where(sqlb.Eq{"library_id": 2})
+		sql, args := render(sqlb.Select("id").From("visible").
+			With("albums AS (?)", albums).
+			With("visible AS (SELECT id FROM albums WHERE id <> ?)", "hidden").
+			Where(sqlb.Eq{"id": "a"}))
+		Expect(sql).To(Equal("WITH albums AS (SELECT id FROM album WHERE library_id = ?), " +
+			"visible AS (SELECT id FROM albums WHERE id <> ?) SELECT id FROM visible WHERE id = ?"))
+		Expect(args).To(Equal([]any{2, "hidden", "a"}))
 	})
 
 	It("never changes a builder it was derived from", func() {

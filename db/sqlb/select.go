@@ -8,11 +8,13 @@ import (
 // SelectBuilder builds a SELECT statement. Every method returns a new builder and leaves the
 // receiver unchanged, so a partial query can be shared and extended.
 type SelectBuilder struct {
+	ctes     []Sqlizer
 	columns  []Sqlizer
 	from     SQL
 	joins    []Sqlizer
 	where    []Sqlizer
 	groupBys []Sqlizer
+	having   []Sqlizer
 	orderBys []Sqlizer
 	limit    *uint64
 	offset   *uint64
@@ -21,6 +23,12 @@ type SelectBuilder struct {
 // Select starts a SELECT statement with the given result columns.
 func Select(columns ...SQL) SelectBuilder {
 	return SelectBuilder{}.Columns(columns...)
+}
+
+// With adds a common table expression visible to the query and its subqueries.
+func (b SelectBuilder) With(cte SQL, args ...any) SelectBuilder {
+	b.ctes = with[Sqlizer](b.ctes, Expr(cte, args...))
+	return b
 }
 
 func (b SelectBuilder) Columns(columns ...SQL) SelectBuilder {
@@ -71,6 +79,14 @@ func (b SelectBuilder) GroupBy(groupBys ...SQL) SelectBuilder {
 	return b
 }
 
+// Having filters groups after aggregation, joining successive conditions with AND.
+func (b SelectBuilder) Having(cond Sqlizer) SelectBuilder {
+	if cond != nil {
+		b.having = with(b.having, cond)
+	}
+	return b
+}
+
 func (b SelectBuilder) OrderBy(orderBys ...SQL) SelectBuilder {
 	b.orderBys = with(b.orderBys, exprs(orderBys)...)
 	return b
@@ -117,6 +133,12 @@ func (b SelectBuilder) ToSQL() (SQL, []any, error) {
 	var buf strings.Builder
 	var args []any
 	var err error
+	if len(b.ctes) > 0 {
+		if args, err = appendClause(&buf, "WITH ", b.ctes, ", ", args); err != nil {
+			return "", nil, err
+		}
+		buf.WriteByte(' ')
+	}
 	buf.WriteString("SELECT ")
 	if args, err = appendParts(&buf, b.columns, ", ", args); err != nil {
 		return "", nil, err
@@ -131,6 +153,9 @@ func (b SelectBuilder) ToSQL() (SQL, []any, error) {
 		return "", nil, err
 	}
 	if args, err = appendClause(&buf, " GROUP BY ", b.groupBys, ", ", args); err != nil {
+		return "", nil, err
+	}
+	if args, err = appendClause(&buf, " HAVING ", b.having, " AND ", args); err != nil {
 		return "", nil, err
 	}
 	if args, err = appendClause(&buf, " ORDER BY ", b.orderBys, ", ", args); err != nil {

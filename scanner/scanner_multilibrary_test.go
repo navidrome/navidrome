@@ -647,9 +647,8 @@ var _ = Describe("Scanner - Multi-Library", func() {
 			}
 			interrupted := func(fullScan bool) func() {
 				return func() {
-					_, err := db.Db().ExecContext(ctx,
-						"UPDATE library SET last_scan_started_at = ?, full_scan_in_progress = ? WHERE id = ?",
-						time.Now().Add(-time.Hour), fullScan, lib1.ID)
+					_, err := sqlb.Expr("UPDATE library SET last_scan_started_at = ?, full_scan_in_progress = ? WHERE id = ?",
+						time.Now().Add(-time.Hour), fullScan, lib1.ID).Exec(ctx, db.Db())
 					Expect(err).ToNot(HaveOccurred())
 				}
 			}
@@ -816,8 +815,8 @@ var _ = Describe("Scanner - Multi-Library", func() {
 
 			// Simulate a quick scan of jazz that was interrupted after it had processed every folder:
 			// the folders were updated after the (old) scan start time
-			_, err := db.Db().ExecContext(ctx, "update library set last_scan_started_at = ?, full_scan_in_progress = false where id = ?",
-				time.Now().Add(-time.Hour), lib2.ID)
+			_, err := sqlb.Expr("update library set last_scan_started_at = ?, full_scan_in_progress = false where id = ?",
+				time.Now().Add(-time.Hour), lib2.ID).Exec(ctx, db.Db())
 			Expect(err).ToNot(HaveOccurred())
 
 			lib2.PIDAlbum = "folder"

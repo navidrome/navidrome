@@ -19,6 +19,7 @@ type DBTX interface {
 func ExecWith(ctx context.Context, db DBTX, q Sqlizer) (sql.Result, error) {
 	start := time.Now()
 	text, args, err := q.ToSQL()
+	args = timeArgs(args)
 	var res sql.Result
 	var n int64
 	if err == nil {
@@ -40,6 +41,7 @@ func query[T any](ctx context.Context, db DBTX, q Sqlizer, read func(*sql.Rows) 
 		var zero T
 		return zero, err
 	}
+	args = timeArgs(args)
 	res, n, err := readQuery(ctx, db, text, args, read)
 	logSQL(ctx, text, args, err, n, start)
 	return res, err
@@ -151,7 +153,7 @@ func scanColumn[E any](rows *sql.Rows, limit int) ([]E, error) {
 	all := []E{}
 	for len(all) != limit && rows.Next() {
 		var v E
-		refs[0] = &v
+		refs[0] = scanTarget(&v)
 		if err := rows.Scan(refs...); err != nil {
 			return nil, err
 		}

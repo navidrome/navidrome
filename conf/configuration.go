@@ -90,6 +90,7 @@ type Options struct {
 	EnableFavourites                bool
 	EnableStarRating                bool
 	EnableUserEditing               bool
+	EnableReportRealPaths           bool
 	EnableArtworkUpload             bool
 	MaxImageUploadSize              string
 	MaxImageSize                    string
@@ -206,6 +207,7 @@ type TagConf struct {
 	MaxLength int      `yaml:"maxLength" json:",omitempty"`
 	Split     []string `yaml:"split" json:",omitempty"`
 	Album     bool     `yaml:"album" json:",omitempty"`
+	Browsable *bool    `yaml:"browsable" json:",omitempty"`
 }
 
 type lastfmOptions struct {
@@ -1121,6 +1123,7 @@ func setViperDefaults() {
 	viper.SetDefault("enablefavourites", true)
 	viper.SetDefault("enablestarrating", true)
 	viper.SetDefault("enableuserediting", true)
+	viper.SetDefault("enablereportrealpaths", true)
 	viper.SetDefault("defaulttheme", "Dark")
 	viper.SetDefault("defaultlanguage", "")
 	viper.SetDefault("defaultuivolume", consts.DefaultUIVolume)

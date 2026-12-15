@@ -1,0 +1,17 @@
+name: filter
+in: query
+description: |
+  Filter releases by `field:operator:value` or `field:value`, for example
+  `filter=year:gte:2000&filter=tags.releasetype:album`.
+  `GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.
+
+  `tags.<name>` accepts only release-level tags. Filter credits on the release or its tracks by
+  `participants.<role>.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+  `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+  require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+required: false
+style: form
+explode: true
+example: ["year:gte:2000", "tags.releasetype:album"]
+schema:
+  $ref: ../schemas/Filters.yaml

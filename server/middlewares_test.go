@@ -294,7 +294,7 @@ var _ = Describe("middlewares", func() {
 			ctx = GinkgoT().Context()
 			id = uuid.NewString()
 			ds = persistence.New(db.Db())
-			lastAccessTime = time.Now().Add(-time.Hour)
+			lastAccessTime = time.Now().Add(-time.Hour).Truncate(time.Millisecond) // as stored
 			Expect(ds.User().Put(ctx, &model.User{ID: id, UserName: "johndoe", LastAccessAt: &lastAccessTime})).
 				To(Succeed())
 

@@ -17,8 +17,8 @@ func loadSpec() *openapi3.T {
 	return doc
 }
 
-var _ = Describe("trackFields", func() {
-	var f trackFields
+var _ = Describe("entityFields", func() {
+	var f entityFields
 
 	BeforeEach(func() {
 		var err error
@@ -33,6 +33,12 @@ var _ = Describe("trackFields", func() {
 		Expect(f.extras["genres"]).To(BeNil())
 	})
 
+	It("allows new role names in artist responses but rejects non-string roles", func() {
+		roles := loadSpec().Components.Schemas["Artist"].Value.Properties["roles"].Value
+		Expect(roles.VisitJSON([]any{"artist", "masteringengineer"})).To(Succeed())
+		Expect(roles.VisitJSON([]any{"artist", 42.0})).To(MatchError(ContainSubstring("value must be a string")))
+	})
+
 	It("reads the type of every scalar field, also inside objects and lists of objects", func() {
 		Expect(f.types).To(ContainMap(map[string]FieldType{
 			"title":                   FieldTypeString,
@@ -43,10 +49,10 @@ var _ = Describe("trackFields", func() {
 			"addedAt":                 FieldTypeDateTime,
 			"dates.releaseDate":       FieldTypeDate,
 			"musicBrainz.recordingId": FieldTypeUuid,
+			"musicBrainz.artistIds":   FieldTypeUuid,
 			"compilation":             FieldTypeBoolean,
 		}))
 		Expect(f.types).ToNot(HaveKey("release"))
-		Expect(f.types).ToNot(HaveKey("musicBrainz.artistIds"))
 	})
 
 	It("fails when the spec has no Track schema", func() {
@@ -104,6 +110,18 @@ var _ = Describe("trackFields", func() {
 			Expect(f.checkFieldMap(m)).To(MatchError(ContainSubstring("artists.name")))
 		})
 
+		DescribeTable("rejects a criteria field the entity's SQL does not know",
+			func(path, field string) {
+				cfg := trackConfig
+				cfg.criteria = maps.Clone(trackCriteriaFields)
+				cfg.criteria[path] = field
+				_, err := newEntityFields(loadSpec(), cfg)
+				Expect(err).To(MatchError(ContainSubstring(path)))
+			},
+			Entry("misspelled", "year", "yearz"),
+			Entry("role suffix", "participants.*.id", "_nosuch"),
+		)
+
 		It("rejects a map key the spec marks neither sortable nor filterable", func() {
 			m := maps.Clone(trackCriteriaFields)
 			m["file.bitRate"] = "bitrate"
@@ -122,7 +140,7 @@ var _ = Describe("trackFields", func() {
 		Entry("an unknown operator", "title", []any{"like"}),
 		Entry("false", "title", false),
 		Entry("a member the object lacks", "audio", map[string]any{"nosuch": true}),
-		Entry("a member that is not a scalar", "musicBrainz", map[string]any{"artistIds": true}),
+		Entry("a text operator on UUID values", "musicBrainz", map[string]any{"artistIds": []any{"contains"}}),
 		Entry("an object as a whole", "audio", true),
 	)
 
@@ -162,7 +180,7 @@ var _ = Describe("trackFields", func() {
 			Entry("empty tag", "tags."),
 			Entry("empty key", "title,,year"),
 			Entry("internal name", "albumartist"),
-			Entry("filterable only", "genres.name"),
+			Entry("filterable only", "genres.id"),
 			Entry("role id", "participants.composer.id"),
 			Entry("role sub-role", "participants.performer.subRole"),
 			Entry("unknown role", "participants.nosuch.name"),

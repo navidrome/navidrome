@@ -23,6 +23,22 @@ tracks:
           application/json:
             schema:
               $ref: ../components/schemas/TrackList.yaml
+            example:
+              items:
+                - id: 8CVKH765t6qS0oxXsJvd2Y
+                  title: So What
+                  release: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                  displayArtist: Miles Davis
+                  artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                  trackNumber: 1
+                  discNumber: 1
+                  year: 1959
+                  duration: 562.4
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-11-30T18:02:11.000Z'
+              total: 1
+              offset: 0
+              limit: 100
       '400':
         $ref: ../components/responses/BadRequest.yaml
       '401':
@@ -39,7 +55,10 @@ track:
     x-stability-level: alpha
     tags: [tracks]
     summary: Get a track
-    description: "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it."
+    description: |
+      Returns 404 if the track is unknown, inaccessible, or its file is missing.
+      To get a missing track, list it with `ids` and a `missing` filter: `GET /tracks?ids={id}&filter=missing:true`.
+      The example requests `include=dates,audio`.
     security: [{bearerAuth: []}]
     parameters:
       - name: id
@@ -57,6 +76,21 @@ track:
           application/json:
             schema:
               $ref: ../components/schemas/TrackResponse.yaml
+            example:
+              item:
+                id: 8CVKH765t6qS0oxXsJvd2Y
+                title: So What
+                release: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                displayArtist: Miles Davis
+                artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                trackNumber: 1
+                discNumber: 1
+                year: 1959
+                duration: 562.4
+                addedAt: '2026-12-07T03:29:33.806Z'
+                updatedAt: '2026-11-30T18:02:11.000Z'
+                dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
+                audio: {codec: flac, bitRate: 921, sampleRate: 44100, bitDepth: 16, channels: 2}
       '400':
         $ref: ../components/responses/BadRequest.yaml
       '401':
