@@ -101,14 +101,15 @@ var _ = Describe("GET /artists", func() {
 			"trackCount": 2.0, "releaseCount": 1.0, "roles": []any{"artist", "releaseartist"},
 		}))
 		page = list("limit=1&include=roles&sort=-trackCount,name&filter=trackCount:gte:2")
-		Expect(page.Total).To(Equal(2))
+		Expect(page.Total).To(HaveValue(Equal(2)))
 		Expect(ids(page)).To(Equal([]string{"ann"}))
 		Expect(page.Items[0].Roles).To(HaveValue(Equal([]ArtistRole{"artist", "releaseartist"})))
 		Expect(page.Items[0].TrackCount).To(BeNil())
 		Expect(page.Items[0].ReleaseCount).To(BeNil())
-		Expect(list("limit=1&offset=2").Total).To(Equal(2))
+		Expect(list("limit=1&offset=2").Total).To(HaveValue(Equal(2)))
 		Expect(ids(list("ids=ann,bob,zoe"))).To(Equal([]string{"ann", "zoe"}))
-		Expect(list("filter=releaseCount:gt:1&offset=1").Total).To(BeZero())
+		Expect(list("filter=releaseCount:gt:1&offset=1").Total).To(HaveValue(BeZero()))
+		Expect(list("limit=1&total=false").Total).To(BeNil())
 	})
 
 	Describe("artist credits", func() {
@@ -137,11 +138,11 @@ var _ = Describe("GET /artists", func() {
 
 		It("ranks and filters composers using only their composition credits, even without include", func() {
 			page := list("filter=roles:composer&sort=-trackCount&limit=1")
-			Expect(page.Total).To(Equal(2))
+			Expect(page.Total).To(HaveValue(Equal(2)))
 			Expect(ids(page)).To(Equal([]string{"zoe"}))
 			Expect(page.Items[0].TrackCount).To(BeNil())
 			page = list("filter=roles:composer&filter=trackCount:1&filter=releaseCount:1&limit=1&include=trackCount,releaseCount,roles")
-			Expect(page.Total).To(Equal(1))
+			Expect(page.Total).To(HaveValue(Equal(1)))
 			Expect(ids(page)).To(Equal([]string{"ann"}))
 			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(1)))
 			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
@@ -152,7 +153,7 @@ var _ = Describe("GET /artists", func() {
 			for _, filter := range []string{"roles:in:artist,releaseartist", "roles:artist&filter=roles:releaseartist"} {
 				page := list("filter=" + filter + "&include=trackCount,releaseCount&filter=trackCount:3&sort=-releaseCount&limit=1")
 				Expect(ids(page)).To(Equal([]string{"ann"}))
-				Expect(page.Total).To(Equal(1))
+				Expect(page.Total).To(HaveValue(Equal(1)))
 				Expect(page.Items[0].TrackCount).To(HaveValue(Equal(3)))
 				Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
 			}
@@ -192,7 +193,7 @@ var _ = Describe("GET /artists", func() {
 			second := map[string]any{"id": "2", "name": "Library 2"}
 			Expect(get("ann?include=libraries")["libraries"]).To(Equal([]any{first, second}))
 			page := list("filter=library.id:2&filter=trackCount:1&include=libraries,trackCount,roles&limit=1")
-			Expect(page.Total).To(Equal(1))
+			Expect(page.Total).To(HaveValue(Equal(1)))
 			Expect(ids(page)).To(Equal([]string{"ann"}))
 			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(1)))
 			Expect(page.Items[0].Roles).To(HaveValue(Equal([]ArtistRole{"composer", "producer"})))
@@ -202,7 +203,7 @@ var _ = Describe("GET /artists", func() {
 			Expect(ids(list("filter=libraries.id:1&filter=roles:composer"))).To(Equal([]string{"zoe"}))
 			grant = defaultLibraryUserGrant(ctx, api)
 			Expect(get("ann?include=libraries")["libraries"]).To(Equal([]any{first}))
-			Expect(list("filter=library.id:2&limit=1").Total).To(BeZero())
+			Expect(list("filter=library.id:2&limit=1").Total).To(HaveValue(BeZero()))
 			Expect(ids(list("filter=roles:composer&limit=1"))).To(Equal([]string{"zoe"}))
 		})
 
@@ -227,7 +228,7 @@ var _ = Describe("GET /artists", func() {
 			Expect(err).NotTo(HaveOccurred())
 
 			page := list("filter=roles:in:artist,composer,producer&filter=releaseCount:4&sort=-trackCount&include=trackCount,releaseCount&limit=1")
-			Expect(page.Total).To(Equal(1))
+			Expect(page.Total).To(HaveValue(Equal(1)))
 			Expect(ids(page)).To(Equal([]string{"ann"}))
 			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(6)))
 			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(4)))
@@ -242,7 +243,7 @@ var _ = Describe("GET /artists", func() {
 
 			grant = defaultLibraryUserGrant(ctx, api)
 			page = list(query)
-			Expect(page.Total).To(Equal(2))
+			Expect(page.Total).To(HaveValue(Equal(2)))
 			Expect(ids(page)).To(Equal([]string{"ann"}))
 			Expect(page.Items[0].TrackCount).To(HaveValue(Equal(3)))
 			Expect(page.Items[0].ReleaseCount).To(HaveValue(Equal(1)))
@@ -288,7 +289,7 @@ var _ = Describe("GET /artists", func() {
 		Expect(ids(page)).To(Equal([]string{"ann"}))
 		Expect(page.Items[0].ReleaseCount).To(HaveValue(BeZero()))
 		Expect(page.Items[0].TrackCount).To(BeNil())
-		Expect(page.Total).To(Equal(1))
+		Expect(page.Total).To(HaveValue(Equal(1)))
 		page = list("sort=-releaseCount,name&limit=1")
 		Expect(ids(page)).To(Equal([]string{"zoe"}))
 		Expect(page.Items[0].ReleaseCount).To(BeNil())
@@ -302,7 +303,7 @@ var _ = Describe("GET /artists", func() {
 			Expect(api.call(http.MethodGet, "/api/v1/artists/"+id, grant, nil).Code).To(Equal(http.StatusNotFound))
 		}
 		page := list("ids=ann,legacy," + consts.UnknownArtistID + "&limit=1")
-		Expect(page.Total).To(Equal(1))
+		Expect(page.Total).To(HaveValue(Equal(1)))
 		Expect(ids(page)).To(Equal([]string{"ann"}))
 	})
 
@@ -328,7 +329,7 @@ var _ = Describe("GET /artists", func() {
 		Expect(ids(page)).To(Equal([]string{"ann"}))
 		Expect(page.Offset).To(Equal(2))
 		Expect(page.Limit).To(Equal(1))
-		Expect(page.Total).To(Equal(3))
+		Expect(page.Total).To(HaveValue(Equal(3)))
 		Expect(page.Seed).To(BeNil())
 	})
 
