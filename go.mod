@@ -5,6 +5,9 @@ go 1.27
 // Fork to implement raw tags support
 replace go.senan.xyz/taglib => github.com/deluan/go-taglib v0.0.0-20260926163408-32d7614f30ec
 
+// Fork to skip unreadable subfolders (like lost+found) in recursive watches
+replace github.com/rjeczalik/notify => github.com/deluan/notify v0.9.4-0.20261213143510-bc186333f435
+
 require (
 	github.com/andybalholm/cascadia v1.3.5
 	github.com/bmatcuk/doublestar/v4 v4.10.7
