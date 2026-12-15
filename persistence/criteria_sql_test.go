@@ -90,6 +90,8 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Entry("numeric tag", criteria.Lt{"rate": 6}, "exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and CAST(value AS REAL) < ?)", 6),
 		Entry("numeric tag range, one value within both bounds", criteria.InTheRange{"rate": []int{1, 5}},
 			"exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and (CAST(value AS REAL) >= ? AND CAST(value AS REAL) <= ?))", 1, 5),
+		Entry("tag id", criteria.Is{"mood_id": "x1"}, "exists (select 1 from json_tree(media_file.tags, '$.mood') where key='id' and value = ?)", "x1"),
+		Entry("tag id not", criteria.IsNot{"mood_id": "x1"}, "not exists (select 1 from json_tree(media_file.tags, '$.mood') where key='id' and value = ?)", "x1"),
 		Entry("tag alias", criteria.Is{"albumtype": "album"}, "exists (select 1 from json_tree(media_file.tags, '$.releasetype') where key='value' and value = ?)", "album"),
 		Entry("role not contains", criteria.NotContains{"artist": "u2"}, "not exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name LIKE ? ESCAPE '\\')", "artist", "%u2%"),
 		// isMissing — roles
@@ -445,6 +447,23 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\')))"))
 			Expect(args).To(HaveExactElements("%Rock%", "%Metal%", "%Punk%"))
+		})
+
+		It("keeps conditions on a tag's ids apart from conditions on its values", func() {
+			expr := criteria.Any{
+				criteria.Is{"mood_id": "x1"},
+				criteria.Is{"mood_id": "x2"},
+				criteria.Is{"mood": "calm"},
+				criteria.Is{"mood": "dark"},
+			}
+			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
+			Expect(err).ToNot(HaveOccurred())
+
+			sql, args, err := sqlizer.ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.mood') where key='id' and (value = ? OR value = ?)) OR " +
+				"exists (select 1 from json_tree(media_file.tags, '$.mood') where key='value' and (value = ? OR value = ?)))"))
+			Expect(args).To(HaveExactElements("x1", "x2", "calm", "dark"))
 		})
 
 		It("merges role and tag conditions independently", func() {

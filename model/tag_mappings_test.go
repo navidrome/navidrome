@@ -7,6 +7,24 @@ import (
 )
 
 var _ = Describe("TagConf", func() {
+	It("inherits browsing defaults and respects explicit overrides", func() {
+		conf.Update(func(c *conf.Options) {
+			c.Tags = map[string]conf.TagConf{
+				"mood":     {Browsable: new(false)},
+				"grouping": {Split: []string{";"}},
+				"isrc":     {Browsable: new(true)},
+				"custom":   {Aliases: []string{"custom"}},
+			}
+		})
+		var mappings mappingsConf
+		mappings.load()
+
+		Expect(mappings.Main[TagMood].Browsable).To(BeFalse())
+		Expect(mappings.Additional["grouping"].Browsable).To(BeTrue())
+		Expect(mappings.Additional["isrc"].Browsable).To(BeTrue())
+		Expect(mappings.Additional["custom"].Browsable).To(BeFalse())
+	})
+
 	Describe("SplitTagValue", func() {
 		var conf TagConf
 

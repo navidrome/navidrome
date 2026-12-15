@@ -163,11 +163,23 @@ func (t Tags) Add(name TagName, v string) {
 	t[name] = append(t[name], v)
 }
 
+type TagValueOptions struct {
+	IDs        []string
+	Contains   string
+	Offset     int
+	Limit      int
+	Descending bool
+}
+
 type TagRepository interface {
 	rest.Repository[Tag]
 	Add(ctx context.Context, libraryID int, tags ...Tag) error
 	UpdateCounts(ctx context.Context) error
+	// SyncBrowsableTags indexes the browsable tags of TagMappings that have no join table of their own.
+	SyncBrowsableTags(ctx context.Context) error
 	GetAll(ctx context.Context, name TagName, options ...QueryOptions) (TagList, error)
+	// ListValues returns distinct values on visible, non-missing tracks and the total before pagination.
+	ListValues(ctx context.Context, name TagName, opts TagValueOptions) (TagList, int64, error)
 }
 
 type TagName string
