@@ -276,7 +276,7 @@ func (q artistQuery) filter(sq SelectBuilder) (SelectBuilder, error) {
 		sq = sq.Where(Eq{"artist.missing": false})
 	}
 	cond, err := q.where()
-	return sq.Having(cond), err
+	return q.withSearch(sq).Having(cond), err
 }
 
 func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria, include model.ArtistFields) (model.Artists, error) {
@@ -296,7 +296,11 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 	if c.Limit > 0 {
 		// Load full rows only for the page, preserving its order and library scope.
 		page := sq.Columns("artist.rowid").Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
-		sq = base.Where(Expr("artist.rowid IN (?)", page))
+		if ranked(fields) {
+			sq = r.joinRowidPage(q.base, page)
+		} else {
+			sq = base.Where(Expr("artist.rowid IN (?)", page))
+		}
 	}
 	sq = q.withRoleScope(sq)
 	if include.AlbumCount {
@@ -618,20 +622,23 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 // searchCfg builds the per-search config. scope is the set of library IDs the search must
 // restrict artists to, or nil to skip the filter (fast-path). See [artistRepository.searchScope].
 func (r *artistRepository) searchCfg(scope []int) searchConfig {
-	return searchConfig{
-		// Natural order for artists is more performant by ID, due to GROUP BY clause in selectArtist
-		NaturalOrder: "artist.id",
-		OrderBy:      []SQL{"sum(json_extract(stats, '$.total.m')) desc", "name"},
-		MBIDFields:   []SQL{"mbz_artist_id"},
-		// scope==nil is the fast-path: no filter (and orphans must not exist — see markOrphansMissing).
-		// Otherwise the join-free [artistLibraryFilter].
-		LibraryFilter: func(query SelectBuilder) SelectBuilder {
-			if scope == nil {
-				return query
-			}
-			return query.Where(artistLibraryFilter(scope))
-		},
+	cfg := artistSearchConfig
+	// scope==nil is the fast-path: no filter (and orphans must not exist — see markOrphansMissing).
+	// Otherwise the join-free [artistLibraryFilter].
+	cfg.LibraryFilter = func(query SelectBuilder) SelectBuilder {
+		if scope == nil {
+			return query
+		}
+		return query.Where(artistLibraryFilter(scope))
 	}
+	return cfg
+}
+
+var artistSearchConfig = searchConfig{
+	// Natural order for artists is more performant by ID, due to GROUP BY clause in selectArtist
+	NaturalOrder: "artist.id",
+	OrderBy:      []SQL{"sum(json_extract(stats, '$.total.m')) desc", "name"},
+	MBIDFields:   []SQL{"mbz_artist_id"},
 }
 
 // artistLibraryFilter restricts artists to the given libraries via a correlated EXISTS over the

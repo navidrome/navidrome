@@ -28,6 +28,9 @@ type Criteria struct {
 	Seed string
 	// HideUnknownArtist makes artist filters skip the [Unknown Artist] placeholder, as if it were absent. Not in the JSON form.
 	HideUnknownArtist bool
+	// Search keeps only the items that match this text, as search3 matches it, and enables the relevance sort. Not in
+	// the JSON form.
+	Search string
 }
 
 // EffectiveLimit resolves the effective limit for a query. If a fixed Limit is

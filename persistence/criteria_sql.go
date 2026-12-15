@@ -55,18 +55,23 @@ type criteriaEntity struct {
 	hiddenArtist       string // the artist id that role subqueries skip
 	columnsOnly        bool   // resolves names only to its own columns, never to tags or roles
 	participantFilters bool
+	search             searchConfig // shared with the repository's search3
 }
 
 var (
-	trackEntity  = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
-	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album"}
-	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true}
+	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title",
+		search: mediaFileSearchConfig}
+	albumEntity = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album",
+		search: albumSearchConfig}
+	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true,
+		search: artistSearchConfig}
 )
 
 type smartPlaylistCriteria struct {
 	criteria.Criteria
 	owner  model.User
 	entity criteriaEntity
+	search *criteriaSearch
 }
 
 func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCriteria)) smartPlaylistCriteria {
@@ -80,11 +85,13 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	if c.HideUnknownArtist {
 		cSQL.entity.hiddenArtist = consts.UnknownArtistID
 	}
+	cSQL.search = cSQL.entity.newSearch(c.Search)
 	return cSQL
 }
 
-// whereCriteria adds the criteria, and leaves out missing items unless the criteria name the missing field.
+// whereCriteria adds the criteria and search, and leaves out missing items unless the criteria name the missing field.
 func whereCriteria(sq sqlb.SelectBuilder, cSQL smartPlaylistCriteria, sort []criteria.SortField) (sqlb.SelectBuilder, error) {
+	sq = cSQL.withSearch(sq)
 	cSQL.entity.participantFilters = true
 	cond, err := cSQL.where()
 	if err != nil {
@@ -118,6 +125,9 @@ func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
 
 func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
 	key := strings.ToLower(name)
+	if key == relevanceSort {
+		return criteria.ColumnField(key), true
+	}
 	if e.columnsOnly {
 		_, ok := e.fields[key]
 		return criteria.ColumnField(key), ok
@@ -1148,8 +1158,8 @@ func (c smartPlaylistCriteria) names(field string) bool {
 
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
-	for _, name := range c.SortFieldNames() {
-		joins |= c.entity.fieldJoinType(name)
+	for _, f := range c.OrderByFields() {
+		joins |= c.entity.fieldJoinType(f.Field)
 	}
 	return joins
 }
@@ -1211,9 +1221,9 @@ func (c smartPlaylistCriteria) OrderByFields() []criteria.SortField {
 
 // criteriaPage chooses rows within the user's libraries before adding the columns needed to load each model.
 func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
-	sq := r.applyLibraryFilter(ctx, r.newSelect(ctx))
+	base := r.applyLibraryFilter(ctx, r.newSelect(ctx))
 	fields := c.OrderByFields()
-	sq, err := c.orderPage(sq, fields)
+	sq, err := c.orderPage(base, fields)
 	if err != nil {
 		return sq, err
 	}
@@ -1223,9 +1233,12 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 		return matches, err
 	}
 
-	// IN loses the page order, so the outer query uses the same sort and rowid tie-break.
+	// IN loses the page order, so the outer query uses the same sort and rowid tie-break, or for relevance the page's.
 	page := c.applyRequiredJoins(matches.Columns(rowID), loggedUser(ctx).ID).
 		Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	if ranked(fields) {
+		return r.joinRowidPage(base, page), nil
+	}
 	return sq.Where(sqlb.Expr(rowID+" IN (?)", page)), nil
 }
 
@@ -1262,6 +1275,14 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 	var parts []sqlb.SQL
 	var errs []error
 	for i, sf := range fields {
+		if sf.Field == relevanceSort {
+			if c.search == nil {
+				errs = append(errs, errors.New("sorting by relevance needs a search"))
+			} else {
+				parts = append(parts, c.search.order)
+			}
+			continue
+		}
 		mapped, err := c.entity.sortExpr(sf.Field, i == len(fields)-1)
 		if err != nil {
 			errs = append(errs, err)

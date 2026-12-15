@@ -1,6 +1,7 @@
 package persistence
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/str"
 )
 
@@ -125,17 +127,16 @@ func (r sqlRepository) executeTwoPhase(ctx context.Context, sq SelectBuilder, fe
 	if options.Filters != nil {
 		rowidQuery = rowidQuery.Where(options.Filters)
 	}
-	return r.hydrateRowidPage(ctx, sq, rowidQuery, fetch)
+	return fetch(r.joinRowidPage(sq, rowidQuery))
 }
 
-// hydrateRowidPage joins sq to the ordered rowid set produced by rowidQuery, preserving its
+// joinRowidPage joins sq to the ordered rowid set produced by rowidQuery, preserving its
 // ordering. rowidQuery must handle pagination itself; sq's LIMIT/OFFSET are stripped.
-func (r sqlRepository) hydrateRowidPage(ctx context.Context, sq SelectBuilder, rowidQuery SelectBuilder, fetch searchFetchFunc) error {
+func (r sqlRepository) joinRowidPage(sq SelectBuilder, rowidQuery SelectBuilder) SelectBuilder {
 	sq = sq.RemoveLimit().RemoveOffset()
 	sq = sq.Join("(SELECT rowid as _rid, row_number() OVER () AS _rn FROM (?)) AS _ranked"+
 		" ON "+r.tableName+".rowid = _ranked._rid", rowidQuery)
-	sq = sq.OrderBy("_ranked._rn")
-	return fetch(sq)
+	return sq.OrderBy("_ranked._rn")
 }
 
 // mbidExpr matches the rows that carry mbid in any of mbidFields. It unions one lookup per column: with an OR, SQLite
@@ -150,4 +151,58 @@ func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 		lookups[i] = Select("rowid").From(tableName).Where(Eq{mbidField: mbid})
 	}
 	return Expr(tableName+".rowid IN ("+Join(slices.Repeat([]SQL{"?"}, len(lookups)), " UNION ")+")", lookups...)
+}
+
+// relevanceSort is the criteria sort key that orders a search by how well each item matches.
+const relevanceSort = "relevance"
+
+// criteriaSearch is the text search of a criteria query: its match and its relevance order.
+type criteriaSearch struct {
+	cond  Sqlizer    // the match, unless fts holds it
+	fts   *ftsSearch // the match, joined as search_rank
+	order SQL
+}
+
+// newSearch matches q as search3 does, but runs a one-letter q too.
+func (e criteriaEntity) newSearch(q string) *criteriaSearch {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return nil
+	}
+	orders := make([]SQL, len(e.search.OrderBy))
+	for i, ob := range e.search.OrderBy {
+		orders[i] = cmp.Or(qualifyOrderBy(e.table, ob), ob)
+	}
+	s := &criteriaSearch{cond: mbidExpr(e.table, q, e.search.MBIDFields...), order: Join(orders, ", ")}
+	if s.cond != nil {
+		return s
+	}
+	switch strategy := getSearchStrategy(e.table, q).(type) {
+	case nil:
+		s.cond = Expr("1 = 0")
+	case *ftsSearch:
+		s.fts, s.order = strategy, "search_rank.rank"
+	default:
+		s.cond = strategy
+	}
+	return s
+}
+
+// withSearch adds the search's match. FTS ranks in a CTE, because bm25 fails in a grouped query.
+func (c smartPlaylistCriteria) withSearch(sq SelectBuilder) SelectBuilder {
+	switch {
+	case c.search == nil:
+		return sq
+	case c.search.fts == nil:
+		return sq.Where(c.search.cond)
+	}
+	f := c.search.fts
+	return sq.With("search_rank AS MATERIALIZED (SELECT rowid AS rid, "+f.rankExpr+" AS rank FROM "+f.ftsTable+
+		" WHERE "+f.ftsTable+" MATCH ?)", f.matchExpr).
+		Join("search_rank ON search_rank.rid = " + c.entity.table + ".rowid")
+}
+
+// ranked reports whether the order uses the search's relevance, which only the matching query can compute.
+func ranked(fields []criteria.SortField) bool {
+	return slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == relevanceSort })
 }
