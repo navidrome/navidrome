@@ -1124,7 +1124,7 @@
           "tags"
         ],
         "summary": "List the values of a tag",
-        "description": "Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.\u003cname\u003e`\nfields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.\nSpellings that differ only in case, such as `calm` and `CALM`, are one value with one id. Filter by its id\nwith `filter=tags.mood.id:\u003cid\u003e`, or by its name with `filter=tags.mood:calm`, which ignores case. For genres,\nuse `GET /genres`.\n\nA supported tag with no visible values returns an empty page. An unsupported name\nreturns a 400 validation error on `name`.\n",
+        "description": "Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.\u003cname\u003e`\nfields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.\nSpellings that differ only in case, such as `calm` and `CALM`, are one value with one id. When `GET /fields`\nlists `tags.mood.id`, filter by its id with `filter=tags.mood.id:\u003cid\u003e`, or by its name with\n`filter=tags.mood:calm`, which ignores case. For genres, use `GET /genres`.\n\nA supported tag with no visible values returns an empty page. An unsupported name\nreturns a 400 validation error on `name`.\n",
         "security": [
           {
             "bearerAuth": []
