@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -32,6 +33,24 @@ var _ = Describe("LibraryRepository", func() {
 		// Clean up test libraries (keep ID 1 which is the default library)
 		_, _ = sqlb.Expr("DELETE FROM library WHERE id > 1").Exec(ctx, conn)
 	})
+
+	seedArtworkSources := func(sources map[string]string) {
+		clearArtworkTables(ctx)
+		DeferCleanup(clearArtworkTables)
+		for id, path := range sources {
+			_, err := sqlb.Expr("INSERT INTO item_artwork (item_kind, item_id, source_path) VALUES ('al', ?, ?)", id, path).Exec(ctx, conn)
+			Expect(err).ToNot(HaveOccurred())
+		}
+	}
+	artworkSources := func() map[string]string {
+		rows, err := sqlb.Expr("SELECT item_id, source_path FROM item_artwork").All[[]struct{ ItemID, SourcePath string }](ctx, conn)
+		Expect(err).ToNot(HaveOccurred())
+		got := map[string]string{}
+		for _, r := range rows {
+			got[r.ItemID] = r.SourcePath
+		}
+		return got
+	}
 
 	Describe("GetAll", func() {
 		names := func(libs model.Libraries) []string {
@@ -83,6 +102,58 @@ var _ = Describe("LibraryRepository", func() {
 			saved.LastScanAt, saved.LastScanStartedAt = lib.LastScanAt, lib.LastScanStartedAt
 			saved.CreatedAt, saved.UpdatedAt = lib.CreatedAt, lib.UpdatedAt
 			Expect(*saved).To(Equal(*lib))
+		})
+
+		Describe("artwork sources", func() {
+			oldRoot := filepath.FromSlash("/moved/old")
+			newRoot := filepath.FromSlash("/moved/new")
+			var lib *model.Library
+
+			BeforeEach(func() {
+				lib = &model.Library{Name: "Moved", Path: oldRoot}
+				Expect(repo.Put(ctx, lib)).To(Succeed())
+				seedArtworkSources(map[string]string{
+					"under":     filepath.Join(oldRoot, "Album", "cover.jpg"),
+					"sibling":   filepath.Join(oldRoot+"2", "Album", "cover.jpg"),
+					"unrelated": filepath.FromSlash("/uploads/cover.jpg"),
+				})
+			})
+			unmoved := func() map[string]string {
+				return map[string]string{
+					"under":     filepath.Join(oldRoot, "Album", "cover.jpg"),
+					"sibling":   filepath.Join(oldRoot+"2", "Album", "cover.jpg"),
+					"unrelated": filepath.FromSlash("/uploads/cover.jpg"),
+				}
+			}
+
+			DescribeTable("move from the old path to the new one",
+				func(suffix string) {
+					Expect(repo.Put(ctx, &model.Library{ID: lib.ID, Name: lib.Name, Path: lib.Path + suffix})).To(Succeed())
+
+					Expect(repo.Put(ctx, &model.Library{ID: lib.ID, Name: lib.Name, Path: newRoot + suffix})).To(Succeed())
+
+					want := unmoved()
+					want["under"] = filepath.Join(newRoot, "Album", "cover.jpg")
+					Expect(artworkSources()).To(Equal(want))
+				},
+				Entry("with clean paths", ""),
+				Entry("with paths ending in a separator", string(filepath.Separator)),
+			)
+
+			It("stay when the path is not among the updated columns", func() {
+				Expect(repo.Put(ctx, &model.Library{ID: lib.ID, Name: "Renamed", Path: newRoot}, "name")).To(Succeed())
+
+				Expect(artworkSources()).To(Equal(unmoved()))
+			})
+
+			It("stay when the new path is rejected", func() {
+				other := &model.Library{Name: "Other", Path: newRoot}
+				Expect(repo.Put(ctx, other)).To(Succeed())
+
+				Expect(repo.Put(ctx, &model.Library{ID: lib.ID, Name: lib.Name, Path: newRoot})).ToNot(Succeed())
+
+				Expect(artworkSources()).To(Equal(unmoved()))
+			})
 		})
 
 		Context("when colsToUpdate is specified", func() {
@@ -218,6 +289,16 @@ var _ = Describe("LibraryRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(libAfter.Path).To(Equal(conf.Server().MusicFolder))
 			Expect(libAfter.UpdatedAt).ToNot(Equal(libBefore.UpdatedAt))
+		})
+
+		It("moves the default library's artwork sources to the new MusicFolder", func() {
+			newRoot := libBefore.Path + "-moved"
+			seedArtworkSources(map[string]string{"under": filepath.Join(libBefore.Path, "Album", "cover.jpg")})
+			conf.Update(func(c *conf.Options) { c.MusicFolder = newRoot })
+
+			Expect(repo.StoreMusicFolder(ctx)).To(Succeed())
+
+			Expect(artworkSources()).To(Equal(map[string]string{"under": filepath.Join(newRoot, "Album", "cover.jpg")}))
 		})
 
 		It("fails with an actionable error when another library already uses the configured path", func() {
