@@ -137,14 +137,18 @@ func (r sqlRepository) hydrateRowidPage(ctx context.Context, sq SelectBuilder, r
 	return fetch(sq)
 }
 
+// mbidExpr matches the rows that carry mbid in any of mbidFields. It unions one lookup per column: with an OR, SQLite
+// drops the indexes when one column holds the same value on most rows, and then walks the sort index instead.
 func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 	if uuid.Validate(mbid) != nil || len(mbidFields) == 0 {
 		return nil
 	}
 	mbid = strings.ToLower(mbid)
-	var cond []Sqlizer
-	for _, mbidField := range mbidFields {
-		cond = append(cond, Eq{tableName + "." + mbidField: mbid})
+	lookups := make([]SQL, len(mbidFields))
+	args := make([]any, len(mbidFields))
+	for i, mbidField := range mbidFields {
+		lookups[i] = "SELECT rowid FROM " + tableName + " WHERE " + mbidField + " = ?"
+		args[i] = mbid
 	}
-	return Or(cond)
+	return Expr(tableName+".rowid IN ("+Join(lookups, " UNION ")+")", args...)
 }
