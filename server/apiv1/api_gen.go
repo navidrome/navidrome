@@ -675,8 +675,8 @@ type Release struct {
 	// Tags Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
 	// tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
 	// have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
-	// To filter, `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,
-	// and `tags.<name>.id` matches the ids from `GET /tags/{name}`.
+	// For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids from `GET /tags/{name}`,
+	// and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case.
 	Tags *map[string][]string `json:"tags,omitempty"`
 
 	// TrackCount Number of tracks.
@@ -893,8 +893,8 @@ type Track struct {
 	// only the named tags, with an empty array for a tag the track does not have, for example
 	// `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
 	// repeated here, but `genre` is: `genres` sends the same genres with their ids.
-	// To filter, `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,
-	// and `tags.<name>.id` matches the ids from `GET /tags/{name}`.
+	// For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids from `GET /tags/{name}`,
+	// and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case.
 	Tags *map[string][]string `json:"tags,omitempty"`
 
 	// Title Track title. Falls back to the file name when the file has no title tag.

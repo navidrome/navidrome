@@ -94,8 +94,8 @@ properties:
       Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
       tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
       have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
-      To filter, `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,
-      and `tags.<name>.id` matches the ids from `GET /tags/{name}`.
+      For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids from `GET /tags/{name}`,
+      and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case.
     additionalProperties:
       type: array
       items:

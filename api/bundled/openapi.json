@@ -1223,7 +1223,7 @@
           "fields"
         ],
         "summary": "List the fields of an entity",
-        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it, with\n`tags.\u003cname\u003e.id` for filtering by the ids of its values.\nWhen `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it, with\n`tags.\u003cname\u003e.id` when the server can filter by the ids of its values.\nWhen `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1988,7 +1988,7 @@
             "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
-            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\nTo filter, `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,\nand `tags.\u003cname\u003e.id` matches the ids from `GET /tags/{name}`.\n",
+            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\nFor a tag that `GET /fields` lists with `tags.\u003cname\u003e.id`, that field matches the ids from `GET /tags/{name}`,\nand `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case.\n",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -2503,7 +2503,7 @@
             "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
-            "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\nTo filter, `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,\nand `tags.\u003cname\u003e.id` matches the ids from `GET /tags/{name}`.\n",
+            "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\nFor a tag that `GET /fields` lists with `tags.\u003cname\u003e.id`, that field matches the ids from `GET /tags/{name}`,\nand `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case.\n",
             "additionalProperties": {
               "type": "array",
               "items": {
