@@ -122,7 +122,7 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	}
 	if (key == "tags.*" || key == "genres.name") && t == FieldTypeString && slices.Contains(tagIDOperators, op) &&
 		hasTagIDs(field) {
-		// Stored ids fold case, so matching the value's id ignores case, for every alphabet.
+		// Stored ids hash the lowercased value, so matching the value's id ignores case.
 		field, v = field+"_id", tagIDs(field, v)
 	}
 	expr := filterExprs[op](field, v)

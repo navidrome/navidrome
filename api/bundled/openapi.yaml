@@ -1338,8 +1338,9 @@ components:
             only the named tags, with an empty array for a tag the track does not have, for example
             `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
             repeated here, but `genre` is: `genres` sends the same genres with their ids.
-            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids from `GET /tags/{name}`,
-            and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case.
+            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+            `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+            `in` or `notIn` matches values ignoring case.
           additionalProperties:
             type: array
             items:
@@ -1687,8 +1688,9 @@ components:
             Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
             tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
             have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
-            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids from `GET /tags/{name}`,
-            and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case.
+            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+            `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+            `in` or `notIn` matches values ignoring case.
           additionalProperties:
             type: array
             items:
