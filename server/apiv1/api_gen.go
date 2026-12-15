@@ -1096,6 +1096,9 @@ type LimitParam = int
 // OffsetParam defines model for offset.
 type OffsetParam = int
 
+// Q defines model for q.
+type Q = string
+
 // ReleaseFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
@@ -1167,11 +1170,11 @@ type ListArtistsParams struct {
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
-	// Sort Sort by `name` (the default), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
+	// Sort Sort by `relevance` (the default with `q`), `name` (the default without), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
 	// Separate keys with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.
 	// For `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.
 	// `sortName` always uses the explicit sort tag. `roles` (alias `role`) uses the first matching role in
-	// alphabetical order. The server adds a stable tie-breaker to every order.
+	// alphabetical order. `relevance` puts the best matches of `q` first, in an order the server defines; it needs `q` and takes no `-`, and keys after it order its ties. The server adds a stable tie-breaker to every order.
 	// Use `random` alone for a random order. See `seed` to repeat it.
 	Sort *ArtistSort `form:"sort,omitempty" json:"sort,omitempty"`
 
@@ -1197,6 +1200,14 @@ type ListArtistsParams struct {
 	// `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
 	// roles and libraries. Filters, sorting, and the response use the same counts.
 	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Q Returns only items that match this text. An item matches when each word of `q` matches the start of a word in the
+	// item's searchable text, ignoring case and accents. That text holds at least the title, release name and artist
+	// names of a track, the name and release artist names of a release, and the name of an artist, so `beat abb`
+	// matches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or
+	// any part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`
+	// together. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.
+	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
 	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
@@ -1276,8 +1287,9 @@ type ListReleasesParams struct {
 	// `name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the
 	// server prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by
 	// release artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,
-	// so every order is total and stable. The default is `name`. `random` gives a random order and must be the only
-	// key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+	// so every order is total and stable. The default is `relevance` with `q`, else `name`. `relevance` puts the best matches of `q` first, in an order the server defines; it needs `q` and takes no `-`, and keys after it order its ties.
+	// `random` gives a random order and must be the only key; see `seed`. An unknown or repeated key is a `validation`
+	// problem on field `sort`.
 	Sort *ReleaseSort `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// Seed Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
@@ -1297,6 +1309,14 @@ type ListReleasesParams struct {
 	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
 	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
 	Filter *ReleaseFilter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Q Returns only items that match this text. An item matches when each word of `q` matches the start of a word in the
+	// item's searchable text, ignoring case and accents. That text holds at least the title, release name and artist
+	// names of a track, the name and release artist names of a release, and the name of an artist, so `beat abb`
+	// matches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or
+	// any part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`
+	// together. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.
+	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
 	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
@@ -1362,8 +1382,9 @@ type ListTracksParams struct {
 	// accents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort
 	// tags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and
 	// `displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total
-	// and stable. The default is `title`. `random` gives a
-	// random order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+	// and stable. The default is `relevance` with `q`, else `title`. `relevance` puts the best matches of `q` first, in an order the server defines; it needs `q` and takes no `-`, and keys after it order its ties.
+	// `random` gives a random order and must be the only key; see `seed`. An unknown or repeated key is a `validation`
+	// problem on field `sort`.
 	Sort *Sort `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// Seed Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
@@ -1383,6 +1404,14 @@ type ListTracksParams struct {
 	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
 	// Tracks without a release never match a `release.id` or `release.name` filter.
 	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Q Returns only items that match this text. An item matches when each word of `q` matches the start of a word in the
+	// item's searchable text, ignoring case and accents. That text holds at least the title, release name and artist
+	// names of a track, the name and release artist names of a release, and the name of an artist, so `beat abb`
+	// matches a track of The Beatles' Abbey Road. The server may match more, such as sort names, other participants or
+	// any part of a word. A MusicBrainz id matches the items that carry it. An item must match `q`, `filter` and `ids`
+	// together. An empty or blank `q` is ignored. With `q`, the default sort is `relevance`.
+	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
 	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
@@ -1678,6 +1707,19 @@ func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		}
 		return
 	}
@@ -2108,6 +2150,19 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "include" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
@@ -2378,6 +2433,19 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		}
 		return
 	}

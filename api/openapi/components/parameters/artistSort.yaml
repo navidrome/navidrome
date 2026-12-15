@@ -1,11 +1,11 @@
 name: sort
 in: query
 description: |
-  Sort by `name` (the default), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
+  Sort by `relevance` (the default with `q`), `name` (the default without), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
   Separate keys with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.
   For `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.
   `sortName` always uses the explicit sort tag. `roles` (alias `role`) uses the first matching role in
-  alphabetical order. The server adds a stable tie-breaker to every order.
+  alphabetical order. `relevance` puts the best matches of `q` first, in an order the server defines; it needs `q` and takes no `-`, and keys after it order its ties. The server adds a stable tie-breaker to every order.
   Use `random` alone for a random order. See `seed` to repeat it.
 required: false
 schema:

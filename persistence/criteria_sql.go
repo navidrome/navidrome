@@ -125,7 +125,7 @@ func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
 
 func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
 	key := strings.ToLower(name)
-	if key == relevanceSort {
+	if key == criteria.RelevanceSort {
 		return criteria.ColumnField(key), true
 	}
 	if e.columnsOnly {
@@ -1275,7 +1275,7 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 	var parts []sqlb.SQL
 	var errs []error
 	for i, sf := range fields {
-		if sf.Field == relevanceSort {
+		if sf.Field == criteria.RelevanceSort {
 			if c.search == nil {
 				errs = append(errs, errors.New("sorting by relevance needs a search"))
 			} else {

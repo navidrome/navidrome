@@ -153,9 +153,6 @@ func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 	return Expr(tableName+".rowid IN ("+Join(slices.Repeat([]SQL{"?"}, len(lookups)), " UNION ")+")", lookups...)
 }
 
-// relevanceSort is the criteria sort key that orders a search by how well each item matches.
-const relevanceSort = "relevance"
-
 // criteriaSearch is the text search of a criteria query: its match and its relevance order.
 type criteriaSearch struct {
 	cond  Sqlizer    // the match, unless fts holds it
@@ -204,5 +201,5 @@ func (c smartPlaylistCriteria) withSearch(sq SelectBuilder) SelectBuilder {
 
 // ranked reports whether the order uses the search's relevance, which only the matching query can compute.
 func ranked(fields []criteria.SortField) bool {
-	return slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == relevanceSort })
+	return slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == criteria.RelevanceSort })
 }

@@ -155,7 +155,7 @@ var _ = Describe("entityFields", func() {
 	Describe("sort", func() {
 		DescribeTable("parseSort",
 			func(raw, want string) {
-				sort, err := f.parseSort(raw)
+				sort, err := f.parseSort(raw, false)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sort).To(Equal(want))
 			},
@@ -168,7 +168,7 @@ var _ = Describe("entityFields", func() {
 
 		DescribeTable("parseSort rejects",
 			func(raw string) {
-				_, err := f.parseSort(raw)
+				_, err := f.parseSort(raw, false)
 				Expect(err).To(MatchError(model.ErrValidation))
 			},
 			Entry("unknown", "nosuch"),
@@ -189,7 +189,7 @@ var _ = Describe("entityFields", func() {
 
 		It("rejects a tag the database cannot sort by", func() {
 			criteria.AddTagNames([]string{"odd]tag"})
-			_, err := f.parseSort("tags.odd]tag")
+			_, err := f.parseSort("tags.odd]tag", false)
 			Expect(err).To(MatchError(model.ErrValidation))
 		})
 	})

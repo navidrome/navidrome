@@ -737,3 +737,68 @@ var _ = Describe("GET /tracks filters", func() {
 		expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+url.Values{"filter": filters}.Encode(), grant, nil), "filter")
 	})
 })
+
+var _ = Describe("GET /tracks?q", func() {
+	const mbid = "6a1f0e2b-8c4d-4e5f-9a0b-1c2d3e4f5a6b"
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	search := func(query string) TrackList {
+		GinkgoHelper()
+		w := api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		return tl
+	}
+	list := func(query string) []string {
+		GinkgoHelper()
+		return slice.Map(search(query).Items, func(t Track) string { return t.Id })
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir())
+		// Title order: s1, s2, s3. Only s2 has the exact word love.
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "s1", Title: "A Lovesick Dawn", OrderTitle: "a lovesick dawn", Year: 2000},
+			model.MediaFile{ID: "s2", Title: "Love", OrderTitle: "love", Year: 1990},
+			model.MediaFile{ID: "s3", Title: "Other", OrderTitle: "other", Year: 2000, MbzRecordingID: mbid},
+		)
+	})
+
+	It("lists the matches best first when no sort is given", func() {
+		Expect(list("q=love")).To(Equal([]string{"s2", "s1"}))
+		Expect(list("q=love&sort=title")).To(Equal([]string{"s1", "s2"}))
+	})
+
+	It("keeps only the matches that also pass the filters", func() {
+		Expect(list("q=love&filter=year:2000")).To(Equal([]string{"s1"}))
+	})
+
+	It("counts every match in the total", func() {
+		tl := search("q=love&limit=1")
+		Expect(tl.Items).To(ConsistOf(HaveField("Id", "s2")))
+		Expect(tl.Total).To(HaveValue(Equal(2)))
+	})
+
+	It("matches a MusicBrainz id", func() {
+		Expect(list("q=" + strings.ToUpper(mbid))).To(Equal([]string{"s3"}))
+	})
+
+	It("ignores a blank q", func() {
+		Expect(list("q=%20%20")).To(Equal([]string{"s1", "s2", "s3"}))
+	})
+
+	DescribeTable("rejects a relevance sort it cannot apply",
+		func(query string) {
+			expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), "sort")
+		},
+		Entry("without q", "sort=relevance"),
+		Entry("with a blank q", "q=%20&sort=relevance"),
+		Entry("descending", "q=love&sort=-relevance"),
+	)
+})

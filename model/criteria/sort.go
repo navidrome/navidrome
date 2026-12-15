@@ -6,6 +6,9 @@ import (
 	"github.com/navidrome/navidrome/log"
 )
 
+// RelevanceSort orders a Search by how well each item matches, best first.
+const RelevanceSort = "relevance"
+
 type SortField struct {
 	Field string
 	Desc  bool
