@@ -658,12 +658,16 @@ func (e criteriaEntity) jsonExpr(info criteria.FieldInfo, cond sqlb.Sqlizer, neg
 	if info.IsRole {
 		return roleCond{table: e.table, role: info.Name(), hidden: e.hiddenArtist, cond: cond, not: negate}
 	}
-	return tagCond{table: e.table, tag: info.Name(), numeric: info.Numeric, cond: cond, not: negate}
+	if info.IsTagID {
+		return tagCond{table: e.table, tag: strings.TrimSuffix(info.Name(), "_id"), key: "id", cond: cond, not: negate}
+	}
+	return tagCond{table: e.table, tag: info.Name(), key: "value", numeric: info.Numeric, cond: cond, not: negate}
 }
 
 type tagCond struct {
 	table   sqlb.SQL
 	tag     string
+	key     sqlb.SQL // the member of each stored tag value the condition reads: value or id
 	numeric bool
 	cond    sqlb.Sqlizer
 	not     bool
@@ -681,7 +685,7 @@ func (e tagCond) ToSQL() (sqlb.SQL, []any, error) {
 			inner = castTagValue(inner)
 		}
 	}
-	cond, err := tagExistsSQL(e.table, e.tag, inner)
+	cond, err := tagExistsSQL(e.table, e.tag, e.key, inner)
 	if err != nil {
 		return "", nil, err
 	}
@@ -695,13 +699,14 @@ func castTagValue(cond sqlb.SQL) sqlb.SQL {
 	return sqlb.ReplaceAll(cond, "value", "CAST(value AS REAL)")
 }
 
-// tagExistsSQL wraps an optional condition fragment in the tag's json_tree EXISTS subquery.
-func tagExistsSQL(table sqlb.SQL, tag string, innerCond sqlb.SQL) (sqlb.SQL, error) {
+// tagExistsSQL wraps an optional condition fragment in the tag's json_tree EXISTS subquery, over the given member
+// of each stored value.
+func tagExistsSQL(table sqlb.SQL, tag string, key sqlb.SQL, innerCond sqlb.SQL) (sqlb.SQL, error) {
 	path, err := sqlb.JSONPath(tag)
 	if err != nil {
 		return "", err
 	}
-	cond := "exists (select 1 from json_tree(" + table + ".tags, " + path + ") where key='value'"
+	cond := "exists (select 1 from json_tree(" + table + ".tags, " + path + ") where key='" + key + "'"
 	if innerCond != "" {
 		cond += " and " + innerCond
 	}
@@ -801,6 +806,7 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 		isRole  bool
 		numeric bool
 		tag     string
+		key     sqlb.SQL
 	}
 	groups := make(map[string]*group)
 	for i, s := range conds {
@@ -819,10 +825,11 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 			if c.not != negated || c.cond == nil {
 				continue
 			}
-			g, exists := groups["tag:"+c.tag]
+			gk := "tag:" + c.tag + ":" + string(c.key)
+			g, exists := groups[gk]
 			if !exists {
-				g = &group{table: c.table, tag: c.tag, numeric: c.numeric}
-				groups["tag:"+c.tag] = g
+				g = &group{table: c.table, tag: c.tag, key: c.key, numeric: c.numeric}
+				groups[gk] = g
 			}
 			g.entries = append(g.entries, condEntry{index: i, cond: c.cond})
 		}
@@ -847,7 +854,7 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 			}
 		} else {
 			for batch := range slices.Chunk(batchConds, jsonCondBatchSize) {
-				additions = append(additions, tagCondGroup{table: g.table, tag: g.tag, numeric: g.numeric, conds: batch, not: negated})
+				additions = append(additions, tagCondGroup{table: g.table, tag: g.tag, key: g.key, numeric: g.numeric, conds: batch, not: negated})
 			}
 		}
 	}
@@ -898,6 +905,7 @@ func (g roleCondGroup) ToSQL() (sqlb.SQL, []any, error) {
 type tagCondGroup struct {
 	table   sqlb.SQL
 	tag     string
+	key     sqlb.SQL
 	numeric bool
 	conds   []sqlb.Sqlizer
 	not     bool
@@ -917,7 +925,7 @@ func (g tagCondGroup) ToSQL() (sqlb.SQL, []any, error) {
 		innerParts = append(innerParts, part)
 		allArgs = append(allArgs, args...)
 	}
-	cond, err := tagExistsSQL(g.table, g.tag, "("+sqlb.Join(innerParts, " OR ")+")")
+	cond, err := tagExistsSQL(g.table, g.tag, g.key, "("+sqlb.Join(innerParts, " OR ")+")")
 	if err != nil {
 		return "", nil, err
 	}

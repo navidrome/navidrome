@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -10,6 +11,7 @@ import (
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type tagRepository struct {
@@ -74,9 +76,124 @@ DO UPDATE SET {table}_count = excluded.{table}_count;
 	return nil
 }
 
+func (r *tagRepository) SyncBrowsableTags(ctx context.Context) error {
+	var names []model.TagName
+	for name, c := range model.TagMappings() {
+		if c.Browsable && !slices.Contains(indexedTagNames, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	current, err := Select("name").From("browse_tag").Column[model.TagName](ctx, r.db)
+	if err != nil {
+		return err
+	}
+	added := slice.Filter(names, func(name model.TagName) bool { return !slices.Contains(current, name) })
+	removed := slice.Filter(current, func(name model.TagName) bool { return !slices.Contains(names, name) })
+	if len(added) == 0 && len(removed) == 0 {
+		return nil
+	}
+
+	start := time.Now()
+	log.Info(ctx, "Updating browsable tags", "added", added, "removed", removed)
+	// One transaction per tag keeps each write lock short, so a scan running at the same time waits less.
+	var errs []error
+	var indexed int64
+	for _, name := range removed {
+		err := InTx(ctx, r.db, func(tx DBTX) error {
+			if _, err := Delete("browse_tag_value").Where(Eq{"tag_name": name}).Exec(ctx, tx); err != nil {
+				return err
+			}
+			_, err := Delete("browse_tag").Where(Eq{"name": name}).Exec(ctx, tx)
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("removing tag %s: %w", name, err))
+		}
+	}
+	for _, name := range added {
+		err := InTx(ctx, r.db, func(tx DBTX) error {
+			n, err := backfillBrowsableTag(ctx, tx, name)
+			indexed += n
+			return err
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("indexing tag %s: %w", name, err))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	log.Info(ctx, "Updated browsable tags", "valuesAdded", indexed, "elapsed", time.Since(start))
+	return nil
+}
+
+func backfillBrowsableTag(ctx context.Context, tx DBTX, name model.TagName) (int64, error) {
+	if _, err := Insert("browse_tag").Columns("name").Values(name).Exec(ctx, tx); err != nil {
+		return 0, err
+	}
+	result, err := Expr(`
+		INSERT INTO browse_tag_value (tag_name, id, library_id, track_count)
+		SELECT t.key, v.value ->> '$.id', mf.library_id, count(DISTINCT mf.rowid)
+		FROM media_file mf
+		JOIN json_each(mf.tags) t
+		JOIN json_each(t.value) v
+		WHERE mf.missing = 0 AND t.key = ?
+		GROUP BY t.key, v.value ->> '$.id', mf.library_id`, name).Exec(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (r *tagRepository) GetAll(ctx context.Context, name model.TagName, options ...model.QueryOptions) (model.TagList, error) {
 	sq := r.newSelect(ctx, options...).Where(Eq{"tag.tag_name": name})
 	return r.queryAll[model.TagList](ctx, sq)
+}
+
+func (r *tagRepository) ListValues(ctx context.Context, name model.TagName, opts model.TagValueOptions) (model.TagList, int64, error) {
+	var values SelectBuilder
+	if slices.Contains(indexedTagNames, name) {
+		tracks := Select("1").From("media_file").Where(Eq{"media_file.missing": false}).
+			Join("media_file_tags mt ON mt.media_file_id = media_file.id AND mt.tag_id = tag.id")
+		tracks = r.applyLibraryFilter(ctx, tracks, "media_file")
+		values = Select("tag.id", "tag.tag_value").From("tag").Where(Eq{"tag.tag_name": name}).Where(Expr("EXISTS (?)", tracks))
+	} else {
+		browsed := Select("1").From("browse_tag_value").Where(Eq{"browse_tag_value.tag_name": name}).
+			Where(Expr("browse_tag_value.id = tag.id"))
+		browsed = r.applyLibraryFilter(ctx, browsed, "browse_tag_value")
+		values = Select("tag.id", "tag.tag_value").From("tag").Where(Eq{"tag.tag_name": name}).Where(Expr("EXISTS (?)", browsed))
+	}
+	sq := Select("id", "tag_value", "count(*) over () as total").ColumnExpr("? AS tag_name", name).
+		With("tag_values AS (?)", values).From("tag_values")
+	if len(opts.IDs) > 0 {
+		sq = sq.Where(Eq{"id": opts.IDs})
+	}
+	if opts.Contains != "" {
+		sq = sq.Where(likeCond("tag_value", "%"+likeEscaper.Replace(opts.Contains)+"%", false))
+	}
+
+	var order SQL = "tag_value COLLATE NOCASE"
+	if opts.Descending {
+		order += " DESC"
+	}
+	page := r.applyOptions(ctx, sq.OrderBy(order, "id"), model.QueryOptions{Offset: opts.Offset, Max: opts.Limit})
+	type row struct {
+		model.Tag
+		Total int64
+	}
+	rows, err := r.queryAll[[]row](ctx, page)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(rows) == 0 {
+		if opts.Offset > 0 {
+			total, err := r.queryValue[int64](ctx, sq.RemoveColumns().Columns("count(*)"))
+			return nil, total, err
+		}
+		return nil, 0, nil
+	}
+	return slice.Map(rows, func(v row) model.Tag { return v.Tag }), rows[0].Total, nil
 }
 
 func (r *tagRepository) purgeUnused(ctx context.Context) error {

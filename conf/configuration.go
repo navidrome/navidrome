@@ -207,6 +207,7 @@ type TagConf struct {
 	MaxLength int      `yaml:"maxLength" json:",omitempty"`
 	Split     []string `yaml:"split" json:",omitempty"`
 	Album     bool     `yaml:"album" json:",omitempty"`
+	Browsable *bool    `yaml:"browsable" json:",omitempty"`
 }
 
 type lastfmOptions struct {

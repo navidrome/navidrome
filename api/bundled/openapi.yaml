@@ -38,6 +38,10 @@ tags:
     description: Releases (albums), the tracks grouped by their album tags.
   - name: artists
     description: Artists credited on tracks and releases.
+  - name: genres
+    description: Genres of the tracks the caller can access.
+  - name: tags
+    description: Distinct tag values in the libraries the caller can access.
   - name: fields
     description: What each entity's lists can include, sort and filter by.
 paths:
@@ -76,6 +80,11 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Capabilities'}
+              example:
+                core: {version: 1}
+                tags: {version: 1}
+                password: {version: 1}
+                grants: {version: 1}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '500': {$ref: '#/components/responses/InternalError'}
   /openapi.json:
@@ -615,6 +624,125 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /genres:
+    get:
+      operationId: listGenres
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [genres]
+      summary: List genres
+      description: |
+        Lists the distinct genres of non-missing tracks in the libraries the caller can access. The ids match the
+        `genres` references on tracks and releases. Use `filter=genres.id:<id>` to browse either list.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/ids'
+        - name: q
+          in: query
+          description: Returns only genres whose name contains this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+          schema:
+            type: string
+            maxLength: 256
+          example: rock
+        - name: sort
+          in: query
+          description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+          schema:
+            type: string
+            enum: [name, -name]
+            default: name
+          example: name
+      responses:
+        '200':
+          description: A page of genres.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenreList'
+              example:
+                items:
+                  - id: 7bLYq0Np81m1Wgy5N31nuG
+                    name: Electronic
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tags/{name}:
+    get:
+      operationId: listTagValues
+      x-module: tags
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tags]
+      summary: List the values of a tag
+      description: |
+        Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.<name>`
+        fields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.
+        Spellings that differ only in case, such as `calm` and `CALM`, are one value with one id. When `GET /fields`
+        lists `tags.mood.id`, filter by its id with `filter=tags.mood.id:<id>`, or by its name with
+        `filter=tags.mood:calm`, which ignores case. For genres, use `GET /genres`.
+
+        A supported tag with no visible values returns an empty page. An unsupported name
+        returns a 400 validation error on `name`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: Lowercase tag name without the `tags.` prefix.
+          schema:
+            type: string
+          example: mood
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/ids'
+        - name: q
+          in: query
+          description: Returns only values that contain this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+          schema:
+            type: string
+            maxLength: 256
+          example: rock
+        - name: sort
+          in: query
+          description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+          schema:
+            type: string
+            enum: [name, -name]
+            default: name
+          example: name
+      responses:
+        '200':
+          description: A page of tag values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TagValueList'
+              example:
+                items:
+                  - id: 7bLYq0Np81m1Wgy5N31nuG
+                    name: calm
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /fields:
     get:
       operationId: listFields
@@ -626,7 +754,9 @@ paths:
       summary: List the fields of an entity
       description: |
         The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
-        path, and `tags.<name>` once for each tag the entity can have, even when no item has it.
+        path, and `tags.<name>` once for each tag the entity can have, even when no item has it, with
+        `tags.<name>.id` when the server can filter by the ids of its values.
+        When `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.
         For tracks and releases, `participants.<role>.name` lists each role the server supports.
         The list is unpaged and independent of the contents of the library.
       security: [{bearerAuth: []}]
@@ -765,6 +895,8 @@ components:
       properties:
         core:
           $ref: '#/components/schemas/CoreCapability'
+        tags:
+          $ref: '#/components/schemas/TagsCapability'
         password:
           $ref: '#/components/schemas/PasswordCapability'
         grants:
@@ -772,6 +904,15 @@ components:
     CoreCapability:
       type: object
       description: The mandatory core module.
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          description: Module version. Bumped only on semantic change.
+    TagsCapability:
+      type: object
+      description: Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
       required:
         - version
       properties:
@@ -1148,7 +1289,9 @@ components:
           type: array
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          description: Genres from the file's tags. Empty when it has none.
+          description: |
+            Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with
+            `eq`, `ne`, `in` or `notIn` ignores case.
           items:
             $ref: '#/components/schemas/EntityRef'
         duration:
@@ -1187,7 +1330,7 @@ components:
           description: When the file was last modified.
         tags:
           type: object
-          x-module: custom-tags
+          x-module: tags
           x-sortable: true
           x-filterable: true
           description: |
@@ -1195,6 +1338,9 @@ components:
             only the named tags, with an empty array for a tag the track does not have, for example
             `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
             repeated here, but `genre` is: `genres` sends the same genres with their ids.
+            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+            `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+            `in` or `notIn` matches values ignoring case.
           additionalProperties:
             type: array
             items:
@@ -1493,7 +1639,9 @@ components:
           type: array
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          description: Genres of the release's tracks. Empty when they have none.
+          description: |
+            Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
+            `notIn` ignores case.
           items:
             $ref: '#/components/schemas/EntityRef'
         trackCount:
@@ -1533,13 +1681,16 @@ components:
           description: When the newest of its files was last modified.
         tags:
           type: object
-          x-module: custom-tags
+          x-module: tags
           x-sortable: true
           x-filterable: true
           description: |
             Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
             tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
             have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
+            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+            `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+            `in` or `notIn` matches values ignoring case.
           additionalProperties:
             type: array
             items:
@@ -1778,6 +1929,52 @@ components:
 
         To discover the roles a server supports, look for `participants.<role>.name` in
         `GET /fields?entity=track` or `GET /fields?entity=release`.
+    GenreList:
+      type: object
+      description: A page of genres.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Each genre appears once, even when several tracks or libraries share it.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        total:
+          type: integer
+          description: Number of matching genres before pagination.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned genre.
+        limit:
+          type: integer
+          description: Maximum number of genres in this page.
+    TagValueList:
+      type: object
+      description: A page of distinct values for one tag.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Each value appears once, even when several tracks or libraries share it.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        total:
+          type: integer
+          description: Number of distinct matching values before pagination.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned value.
+        limit:
+          type: integer
+          description: Maximum number of values in this page.
     FieldList:
       type: object
       description: All of an entity's fields.
@@ -1798,6 +1995,7 @@ components:
         - operators
         - sortable
         - filterable
+        - browsable
         - base
       properties:
         name:
@@ -1816,6 +2014,9 @@ components:
         filterable:
           type: boolean
           description: Whether `filter` accepts the field.
+        browsable:
+          type: boolean
+          description: "For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields."
         base:
           type: boolean
           description: "Whether every item carries the field. Other fields are sent only when named in `include`."

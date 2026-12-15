@@ -1,0 +1,65 @@
+get:
+  operationId: listTagValues
+  x-module: tags
+  x-scope: read
+  x-stability-level: alpha
+  tags: [tags]
+  summary: List the values of a tag
+  description: |
+    Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.<name>`
+    fields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.
+    Spellings that differ only in case, such as `calm` and `CALM`, are one value with one id. When `GET /fields`
+    lists `tags.mood.id`, filter by its id with `filter=tags.mood.id:<id>`, or by its name with
+    `filter=tags.mood:calm`, which ignores case. For genres, use `GET /genres`.
+
+    A supported tag with no visible values returns an empty page. An unsupported name
+    returns a 400 validation error on `name`.
+  security: [{bearerAuth: []}]
+  parameters:
+    - name: name
+      in: path
+      required: true
+      description: Lowercase tag name without the `tags.` prefix.
+      schema:
+        type: string
+      example: mood
+    - $ref: ../components/parameters/offset.yaml
+    - $ref: ../components/parameters/limit.yaml
+    - $ref: ../components/parameters/ids.yaml
+    - name: q
+      in: query
+      description: Returns only values that contain this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+      schema:
+        type: string
+        maxLength: 256
+      example: rock
+    - name: sort
+      in: query
+      description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+      schema:
+        type: string
+        enum: [name, -name]
+        default: name
+      example: name
+  responses:
+    '200':
+      description: A page of tag values.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/TagValueList.yaml
+          example:
+            items:
+              - id: 7bLYq0Np81m1Wgy5N31nuG
+                name: calm
+            total: 1
+            offset: 0
+            limit: 100
+    '400':
+      $ref: ../components/responses/BadRequest.yaml
+    '401':
+      $ref: ../components/responses/Unauthorized.yaml
+    '403':
+      $ref: ../components/responses/Forbidden.yaml
+    '500':
+      $ref: ../components/responses/InternalError.yaml

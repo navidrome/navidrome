@@ -33,6 +33,7 @@ type TagConf struct {
 	MaxLength    int            `yaml:"maxLength"`
 	Split        []string       `yaml:"split"`
 	Album        bool           `yaml:"album"`
+	Browsable    bool           `yaml:"browsable"`
 	SplitRx      *regexp.Regexp `yaml:"-"`
 	ExceptionsRx *regexp.Regexp `yaml:"-"`
 }
@@ -323,39 +324,39 @@ func numericTagNames() []string {
 	return names
 }
 
-func loadTagMappings() {
+func (m *mappingsConf) load() {
 	mappingsFile, err := resources.FS().Open("mappings.yaml")
 	if err != nil {
 		log.Error("Error opening mappings.yaml", err)
 	}
 	decoder := yaml.NewDecoder(mappingsFile)
-	err = decoder.Decode(&_mappings)
+	err = decoder.Decode(m)
 	if err != nil {
 		log.Error("Error decoding mappings.yaml", err)
 	}
-	if len(_mappings.Main) == 0 {
+	if len(m.Main) == 0 {
 		log.Error("No tag mappings found in mappings.yaml, check the format")
 	}
 
 	// Use Scanner.GenreSeparators if specified and Tags.genre has no aliases
 	if conf.Server().Scanner.GenreSeparators != "" && len(conf.Server().Tags["genre"].Aliases) == 0 {
-		genreConf := _mappings.Main[TagName("genre")]
+		genreConf := m.Main[TagName("genre")]
 		genreConf.Split = strings.Split(conf.Server().Scanner.GenreSeparators, "")
 		genreConf.SplitRx = compileSplitRegex("genre", genreConf.Split)
-		_mappings.Main[TagName("genre")] = genreConf
+		m.Main[TagName("genre")] = genreConf
 		log.Debug("Loading deprecated list of genre separators", "separators", genreConf.Split)
 	}
 
 	// Overwrite the default mappings with the ones from the config
 	for tag, cfg := range conf.Server().Tags {
 		if cfg.Ignore {
-			delete(_mappings.Main, TagName(tag))
-			delete(_mappings.Additional, TagName(tag))
+			delete(m.Main, TagName(tag))
+			delete(m.Additional, TagName(tag))
 			continue
 		}
-		oldValue, ok := _mappings.Main[TagName(tag)]
+		oldValue, ok := m.Main[TagName(tag)]
 		if !ok {
-			oldValue = _mappings.Additional[TagName(tag)]
+			oldValue = m.Additional[TagName(tag)]
 		}
 		aliases := cfg.Aliases
 		if len(aliases) == 0 {
@@ -371,19 +372,23 @@ func loadTagMappings() {
 			Type:      cmp.Or(TagType(cfg.Type), oldValue.Type),
 			MaxLength: cmp.Or(cfg.MaxLength, oldValue.MaxLength),
 			Album:     cmp.Or(cfg.Album, oldValue.Album),
+			Browsable: oldValue.Browsable,
+		}
+		if cfg.Browsable != nil {
+			c.Browsable = *cfg.Browsable
 		}
 		c.SplitRx = compileSplitRegex(TagName(tag), c.Split)
-		if _, ok := _mappings.Main[TagName(tag)]; ok {
-			_mappings.Main[TagName(tag)] = c
+		if _, ok := m.Main[TagName(tag)]; ok {
+			m.Main[TagName(tag)] = c
 		} else {
-			_mappings.Additional[TagName(tag)] = c
+			m.Additional[TagName(tag)] = c
 		}
 	}
 }
 
 func init() {
 	conf.AddHook(func() {
-		loadTagMappings()
+		_mappings.load()
 
 		// This is here to avoid cyclic imports. The criteria package needs to know all tag names, so they can be
 		// used in smart playlists
