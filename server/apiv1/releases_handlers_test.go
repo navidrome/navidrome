@@ -412,6 +412,15 @@ var _ = Describe("GET /releases filters", func() {
 		Entry("release-level tag", "tags.releasetype:live", func(al *model.Album, i int) {
 			al.Tags = model.Tags{"releasetype": {[]string{"album", "live", "album"}[i]}}
 		}),
+		Entry("release-level tag, ignoring case", "tags.releasetype:LIVE", func(al *model.Album, i int) {
+			al.Tags = model.Tags{"releasetype": {[]string{"album", "Live", "album"}[i]}}
+		}),
+		Entry("release-level tag id", "tags.releasetype.id:"+model.NewTag("releasetype", "live").ID, func(al *model.Album, i int) {
+			al.Tags = model.Tags{"releasetype": {[]string{"album", "Live", "album"}[i]}}
+		}),
+		Entry("genre name, ignoring case", "genres.name:JAZZ", func(al *model.Album, i int) {
+			al.Tags = model.Tags{"genre": {[]string{"Rock", "Jazz", "Rock"}[i]}}
+		}),
 		Entry("participant id", "participants.composer.id:ann", func(al *model.Album, i int) {
 			al.Participants = model.Participants{
 				model.RoleComposer:    {[]model.Participant{bob, ann, bob}[i]},

@@ -47,7 +47,9 @@ properties:
     type: array
     x-sortable: [name]
     x-filterable: {id: [eq, ne, in, notIn], name: true}
-    description: Genres of the release's tracks. Empty when they have none.
+    description: |
+      Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
+      `notIn` ignores case.
     items:
       $ref: ./EntityRef.yaml
   trackCount:
@@ -92,6 +94,8 @@ properties:
       Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
       tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
       have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
+      To filter, `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,
+      and `tags.<name>.id` matches the ids from `GET /tags/{name}`.
     additionalProperties:
       type: array
       items:

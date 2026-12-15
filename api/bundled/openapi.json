@@ -1124,7 +1124,7 @@
           "tags"
         ],
         "summary": "List the values of a tag",
-        "description": "Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.\u003cname\u003e`\nfields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.\nUse the returned name in a filter such as `filter=tags.mood:calm`. Values keep their exact spelling, so\n`calm` and `CALM` have separate ids. For genres, use `GET /genres`.\n\nA supported tag with no visible values returns an empty page. An unsupported name\nreturns a 400 validation error on `name`.\n",
+        "description": "Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.\u003cname\u003e`\nfields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.\nSpellings that differ only in case, such as `calm` and `CALM`, are one value with one id. Filter by its id\nwith `filter=tags.mood.id:\u003cid\u003e`, or by its name with `filter=tags.mood:calm`, which ignores case. For genres,\nuse `GET /genres`.\n\nA supported tag with no visible values returns an empty page. An unsupported name\nreturns a 400 validation error on `name`.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1223,7 +1223,7 @@
           "fields"
         ],
         "summary": "List the fields of an entity",
-        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it.\nWhen `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it, with\n`tags.\u003cname\u003e.id` for filtering by the ids of its values.\nWhen `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1932,7 +1932,7 @@
               ],
               "name": true
             },
-            "description": "Genres from the file's tags. Empty when it has none. `GET /genres` lists them all.",
+            "description": "Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with\n`eq`, `ne`, `in` or `notIn` ignores case.\n",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -1988,7 +1988,7 @@
             "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
-            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\n",
+            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\nTo filter, `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,\nand `tags.\u003cname\u003e.id` matches the ids from `GET /tags/{name}`.\n",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -2446,7 +2446,7 @@
               ],
               "name": true
             },
-            "description": "Genres of the release's tracks. Empty when they have none.",
+            "description": "Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or\n`notIn` ignores case.\n",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -2503,7 +2503,7 @@
             "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
-            "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\n",
+            "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\nTo filter, `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,\nand `tags.\u003cname\u003e.id` matches the ids from `GET /tags/{name}`.\n",
             "additionalProperties": {
               "type": "array",
               "items": {

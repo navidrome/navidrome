@@ -8,8 +8,9 @@ get:
   description: |
     Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.<name>`
     fields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.
-    Use the returned name in a filter such as `filter=tags.mood:calm`. Values keep their exact spelling, so
-    `calm` and `CALM` have separate ids. For genres, use `GET /genres`.
+    Spellings that differ only in case, such as `calm` and `CALM`, are one value with one id. Filter by its id
+    with `filter=tags.mood.id:<id>`, or by its name with `filter=tags.mood:calm`, which ignores case. For genres,
+    use `GET /genres`.
 
     A supported tag with no visible values returns an empty page. An unsupported name
     returns a 400 validation error on `name`.

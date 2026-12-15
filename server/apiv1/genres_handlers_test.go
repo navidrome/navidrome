@@ -56,6 +56,20 @@ var _ = Describe("GET /genres", func() {
 		Expect(*tracks.Items[0].Genres).To(Equal(page.Items))
 	})
 
+	It("filters tracks by genre name ignoring case", func() {
+		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, model.NewTag("genre", "Rock"))).To(Succeed())
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Tags: model.Tags{"genre": {"Rock"}}},
+			model.MediaFile{ID: "b", Tags: model.Tags{"genre": {"rock"}}},
+			model.MediaFile{ID: "c", Tags: model.Tags{"genre": {"Jazz"}}},
+		)
+		w := api.call(http.MethodGet, "/api/v1/tracks?filter=genres.name:ROCK", grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tracks TrackList
+		decodeJSON(w, &tracks)
+		Expect(tracks.Items).To(ConsistOf(HaveField("Id", "a"), HaveField("Id", "b")))
+	})
+
 	It("applies q, ids and descending order before paging", func() {
 		putGenres("Acid Rock", "Hard Rock", "Jazz", "Rock")
 		acid, hard, jazz := model.NewTag("genre", "Acid Rock"), model.NewTag("genre", "Hard Rock"), model.NewTag("genre", "Jazz")

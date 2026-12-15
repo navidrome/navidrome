@@ -165,16 +165,23 @@ var _ = Describe("TagRepository", func() {
 			}
 		}
 
-		exec(`INSERT INTO media_file (id, path, missing, tags) VALUES
-			('a', 'a', 0, '{"mood":[{"value":"calm"},{"value":"calm"}],"isrc":[{"value":"EX1"}],"genre":[{"value":"rock"}]}'),
-			('b', 'b', 0, '{"mood":[{"value":"CALM"}],"isrc":[{"value":"EX2"}]}'),
-			('c', 'c', 1, '{"mood":[{"value":"missing"}]}')`)
+		insert := func(trackID string, missing bool, tags model.Tags) {
+			GinkgoHelper()
+			stored, err := marshalTags(tags)
+			Expect(err).ToNot(HaveOccurred())
+			_, err = sqlb.Expr("INSERT INTO media_file (id, path, missing, tags) VALUES (?, ?, ?, ?)", trackID, trackID, missing, stored).Exec(ctx, tx)
+			Expect(err).ToNot(HaveOccurred())
+		}
+
+		insert("a", false, model.Tags{"mood": {"calm", "calm"}, "isrc": {"EX1"}, "genre": {"rock"}})
+		insert("b", false, model.Tags{"mood": {"CALM"}, "isrc": {"EX2"}})
+		insert("c", true, model.Tags{"mood": {"missing"}})
 		Expect(values()).To(BeEmpty())
 		browsable(model.TagMood, model.TagGenre)
 		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
-		ids, err := sqlb.Select("id").From("browse_tag_value").Column[string](ctx, tx)
+		counts, err := sqlb.Select("id || ':' || track_count").From("browse_tag_value").Column[string](ctx, tx)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(ids).To(ConsistOf(id.NewHash("mood", "calm"), id.NewHash("mood", "CALM")))
+		Expect(counts).To(ConsistOf(id.NewTagID("mood", "calm") + ":2"))
 		exec("DELETE FROM media_file WHERE id = 'a'")
 		Expect(values()).To(ConsistOf("CALM"))
 
@@ -186,10 +193,10 @@ var _ = Describe("TagRepository", func() {
 		exec("DROP TRIGGER keep_mood")
 		browsable(model.TagISRC)
 		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
-		exec(`INSERT INTO media_file (id, path, missing, tags) VALUES ('d', 'd', 0, '{"mood":[{"value":"bright"}]}')`)
+		insert("d", false, model.Tags{"mood": {"bright"}})
 		Expect(values()).To(ConsistOf("EX2"))
 
-		exec(`INSERT INTO media_file (id, path, missing, tags) VALUES ('e', 'e', 0, '{"language":[{"value":"eng"}]}')`)
+		insert("e", false, model.Tags{"language": {"eng"}})
 		exec(`CREATE TRIGGER fail_language BEFORE INSERT ON browse_tag WHEN NEW.name = 'language'
 			BEGIN SELECT RAISE(ABORT, 'language failed'); END`)
 		browsable(model.TagISRC, model.TagMood, "language")
@@ -268,7 +275,7 @@ var _ = Describe("TagRepository", func() {
 				Expect(total).To(Equal(int64(len(names))))
 				for i, name := range names {
 					Expect(groups[i].TagValue).To(Equal(name))
-					Expect(groups[i].ID).To(Equal(id.NewHash("grouping", name)))
+					Expect(groups[i].ID).To(Equal(id.NewTagID("grouping", name)))
 				}
 			}
 			Expect(tracks.Put(ctx, &a)).To(Succeed())
@@ -306,20 +313,27 @@ var _ = Describe("TagRepository", func() {
 			Expect(moods(restricted)).To(Equal(model.TagList{model.NewTag("mood", "bright"), model.NewTag("mood", "sad")}))
 		})
 
-		It("persists exact ids after the scan without changing ids issued during it", func() {
-			track := model.MediaFile{ID: "variant", Path: "variant.mp3", LibraryID: 1, Tags: model.Tags{"mood": {"CALM"}}}
-			Expect(store.MediaFile().Put(ctx, &track)).To(Succeed())
-			opts := model.TagValueOptions{IDs: []string{id.NewHash("mood", "CALM")}}
-			before, _, err := repo.ListValues(ctx, model.TagMood, opts)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(before).To(ConsistOf(HaveField("TagValue", "CALM")))
-			Expect(repo.UpdateCounts(ctx)).To(Succeed())
-			stored, err := sqlb.Expr("SELECT id FROM browse_tag_value WHERE tag_name = 'mood' AND tag_value = 'CALM'").Value[string](ctx, store.db)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(stored).To(Equal(before[0].ID))
-			after, _, err := repo.ListValues(ctx, model.TagMood, opts)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(after).To(Equal(before))
+		It("lists case variants of a value once, under its stored id, until the last variant is gone", func() {
+			tracks := store.MediaFile()
+			for _, t := range []model.MediaFile{
+				{ID: "variant-a", Path: "variant-a.mp3", LibraryID: 1, Tags: model.Tags{"mood": {"CALM"}}},
+				{ID: "variant-b", Path: "variant-b.mp3", LibraryID: 987, Tags: model.Tags{"mood": {"Calm"}}},
+			} {
+				Expect(tracks.Put(ctx, &t)).To(Succeed())
+			}
+			calm := func() model.TagList {
+				GinkgoHelper()
+				values, total, err := repo.ListValues(ctx, model.TagMood, model.TagValueOptions{IDs: []string{id.NewTagID("mood", "calm")}})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(total).To(Equal(int64(len(values))))
+				return values
+			}
+			Expect(calm()).To(ConsistOf(SatisfyAll(HaveField("ID", id.NewTagID("mood", "calm")), HaveField("TagValue", "CALM"))))
+			Expect(tracks.Delete(ctx, "tag-visible")).To(Succeed())
+			Expect(tracks.Delete(ctx, "variant-a")).To(Succeed())
+			Expect(calm()).To(HaveLen(1))
+			Expect(tracks.Delete(ctx, "variant-b")).To(Succeed())
+			Expect(calm()).To(BeEmpty())
 		})
 
 		It("keeps the filtered total when the offset is past the last value", func() {

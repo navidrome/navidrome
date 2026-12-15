@@ -101,7 +101,19 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 			return entityFields{}, err
 		}
 	}
+	if _, ok := f.filterable["tags.*"]; ok {
+		f.filterable["tags.*.id"] = tagIDOperators
+	}
 	return f, errors.Join(f.checkFieldMap(cfg.criteria), f.checkCriteria())
+}
+
+// tagIDOperators are the operators of tags.<name>.id, and the ones a filter on a tag's or genre's name runs on ids.
+var tagIDOperators = []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn}
+
+// hasTagIDs reports whether the criteria can match the stored ids of the tag's values.
+func hasTagIDs(name string) bool {
+	f, ok := criteria.LookupField(name + "_id")
+	return ok && (f.IsTagID || name == string(model.TagGenre))
 }
 
 // addTypes records the type of the scalar at path, or of each scalar member when path holds objects.
@@ -238,6 +250,9 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 	for _, tag := range tags {
 		if name := string(tag); f.validTag(name) {
 			add("tags."+name, "tags.*", tagType(name), f.sortable["tags.*"], f.queryableTagName(name))
+			if _, filterable := f.filterable["tags.*.id"]; filterable && hasTagIDs(name) {
+				add("tags."+name+".id", "tags.*.id", FieldTypeString, false, f.queryableTagName(name))
+			}
 		}
 	}
 	slices.SortFunc(fields, func(a, b Field) int { return strings.Compare(a.Name, b.Name) })
@@ -401,6 +416,7 @@ var trackCriteriaFields = map[string]string{
 	"addedAt":                    "dateadded",
 	"updatedAt":                  "datemodified",
 	"tags.*":                     "",
+	"tags.*.id":                  "_id",
 	"participants.*.name":        "",
 	"participants.*.id":          "_id",
 	"participants.*.subRole":     ".subrole",
@@ -432,6 +448,7 @@ var releaseCriteriaFields = map[string]string{
 	"addedAt":                    "dateadded",
 	"updatedAt":                  "datemodified",
 	"tags.*":                     "",
+	"tags.*.id":                  "_id",
 	"participants.*.name":        "",
 	"participants.*.id":          "_id",
 	"participants.*.subRole":     ".subrole",
@@ -454,10 +471,14 @@ var apiRoles = sync.OnceValue(func() map[string]model.Role {
 	return roles
 })
 
-// expand resolves a tags.<name> or participants.<role>.<member> path to its spec path, empty when unusable, and
-// its criteria field.
+// expand resolves a tags.<name>[.name|.id] or participants.<role>.<member> path to its spec path, empty when
+// unusable, and its criteria field.
 func (f entityFields) expand(path string) (key, field string, dynamic bool) {
 	if tag, isTag := strings.CutPrefix(path, "tags."); isTag {
+		if name, isID := strings.CutSuffix(tag, ".id"); isID {
+			return gg.If(f.queryableTagName(name) && hasTagIDs(name), "tags.*.id", ""), name + "_id", true
+		}
+		tag = strings.TrimSuffix(tag, ".name")
 		return gg.If(f.queryableTagName(tag), "tags.*", ""), tag, true
 	}
 	if rest, isRole := strings.CutPrefix(path, "participants."); isRole {
@@ -496,7 +517,7 @@ func (f entityFields) checkCriteria() error {
 	for _, path := range slices.Sorted(maps.Keys(f.criteria)) {
 		field := f.criteria[path]
 		switch {
-		case path == "tags.*":
+		case strings.HasPrefix(path, "tags.*"):
 			continue
 		case strings.HasPrefix(path, "participants.*."):
 			for _, r := range apiRoles() {

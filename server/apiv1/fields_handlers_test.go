@@ -94,6 +94,10 @@ var _ = Describe("GET /fields", func() {
 			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 		}))
+		Expect(f).To(HaveKeyWithValue("tags.mood.id", Field{
+			Name: "tags.mood.id", Type: FieldTypeString, Filterable: true,
+			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+		}))
 		Expect(f).To(HaveKeyWithValue("tags.musicbrainz_workid", HaveField("Type", FieldTypeUuid)))
 		for _, tag := range []string{"genre", "grouping", "language", "recordlabel", "releasetype", "media", "releasecountry", "releasestatus"} {
 			Expect(f).To(HaveKeyWithValue("tags."+tag, HaveField("Browsable", BeTrue())))

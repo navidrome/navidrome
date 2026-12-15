@@ -55,20 +55,31 @@ var _ = Describe("GET /tags/{name}", func() {
 		Expect(list("mood?q=_", grant).Items).To(ConsistOf(HaveField("Name", "a_b")))
 	})
 
-	It("returns distinct ids for case variants of a tag value", func() {
-		tags := model.Tags{"mood": {"calm", "CALM"}}
-		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, tags.FlattenAll()...)).To(Succeed())
+	It("lists case variants as one value whose id and name filter the same tracks, ignoring case", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
-			model.MediaFile{ID: "a", Tags: model.Tags{"mood": {"calm"}}},
-			model.MediaFile{ID: "b", Tags: model.Tags{"mood": {"CALM"}}},
+			model.MediaFile{ID: "a", Title: "A", Tags: model.Tags{"mood": {"calm"}}},
+			model.MediaFile{ID: "b", Title: "B", Tags: model.Tags{"mood": {"CALM"}}},
+			model.MediaFile{ID: "c", Title: "C", Tags: model.Tags{"mood": {"becalmed"}}},
 		)
+		tracks := func(filter string) []string {
+			GinkgoHelper()
+			w := api.call(http.MethodGet, "/api/v1/tracks?filter="+filter, grant, nil)
+			Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+			var page TrackList
+			decodeJSON(w, &page)
+			ids := make([]string, len(page.Items))
+			for i, t := range page.Items {
+				ids[i] = t.Id
+			}
+			return ids
+		}
 
 		page := list("mood", grant)
-		Expect(page.Items).To(ConsistOf(HaveField("Name", "calm"), HaveField("Name", "CALM")))
-		Expect(page.Items[0].Id < page.Items[1].Id).To(BeTrue())
-		for _, value := range page.Items {
-			Expect(list("mood?ids="+value.Id, grant).Items).To(ConsistOf(value))
-		}
+		calm := EntityRef{Id: model.NewTag("mood", "calm").ID, Name: "CALM"}
+		Expect(page.Items).To(ConsistOf(calm, HaveField("Name", "becalmed")))
+		Expect(tracks("tags.mood.id:" + calm.Id)).To(ConsistOf("a", "b"))
+		Expect(tracks("tags.mood:Calm")).To(ConsistOf("a", "b"))
+		Expect(tracks("tags.mood.name:ne:calm")).To(ConsistOf("c"))
 	})
 
 	It("shows an empty page for a supported tag with no values in the caller's libraries", func() {

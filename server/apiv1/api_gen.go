@@ -641,7 +641,8 @@ type Release struct {
 	// ExplicitStatus Explicit-content advisory of the release. Null when its tracks have none. Open enum.
 	ExplicitStatus *ReleaseExplicitStatus `json:"explicitStatus"`
 
-	// Genres Genres of the release's tracks. Empty when they have none.
+	// Genres Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
+	// `notIn` ignores case.
 	Genres *[]EntityRef `json:"genres,omitempty"`
 
 	// Id Release id.
@@ -674,6 +675,8 @@ type Release struct {
 	// Tags Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
 	// tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
 	// have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
+	// To filter, `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,
+	// and `tags.<name>.id` matches the ids from `GET /tags/{name}`.
 	Tags *map[string][]string `json:"tags,omitempty"`
 
 	// TrackCount Number of tracks.
@@ -853,7 +856,8 @@ type Track struct {
 	// File The file holding the track.
 	File *TrackFile `json:"file,omitempty"`
 
-	// Genres Genres from the file's tags. Empty when it has none. `GET /genres` lists them all.
+	// Genres Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with
+	// `eq`, `ne`, `in` or `notIn` ignores case.
 	Genres *[]EntityRef `json:"genres,omitempty"`
 
 	// Id Track id.
@@ -889,6 +893,8 @@ type Track struct {
 	// only the named tags, with an empty array for a tag the track does not have, for example
 	// `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
 	// repeated here, but `genre` is: `genres` sends the same genres with their ids.
+	// To filter, `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`, `in` or `notIn` matches values ignoring case,
+	// and `tags.<name>.id` matches the ids from `GET /tags/{name}`.
 	Tags *map[string][]string `json:"tags,omitempty"`
 
 	// Title Track title. Falls back to the file name when the file has no title tag.
