@@ -35,7 +35,7 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 		return nil, err
 	}
 	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.ListLimitParam, total: p.Total,
-		sections: p.Sections, index: p.Index}
+		sections: p.Sections, index: p.Index, facets: p.Facets, facetLimit: p.FacetLimit, facetMode: p.FacetMode}
 	q, err := rt.tracks.listQuery(lp)
 	if err != nil {
 		return nil, err
@@ -59,5 +59,5 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	}
 	items := slice.Map(mfs, func(mf model.MediaFile) Track { return toTrack(mf, inc, mbids) })
 	return ListTracks200JSONResponse{Items: items, Total: total, Offset: q.Offset, Limit: q.Limit, Seed: nullable(q.Seed),
-		Sections: blocks.sections, Index: blocks.index}, nil
+		Sections: blocks.sections, Index: blocks.index, Facets: blocks.facets}, nil
 }

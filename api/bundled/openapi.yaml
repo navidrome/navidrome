@@ -340,6 +340,9 @@ paths:
         - $ref: '#/components/parameters/include'
         - $ref: '#/components/parameters/sections'
         - $ref: '#/components/parameters/index'
+        - $ref: '#/components/parameters/facets'
+        - $ref: '#/components/parameters/facetLimit'
+        - $ref: '#/components/parameters/facetMode'
       responses:
         '200':
           description: A page of tracks.
@@ -447,6 +450,9 @@ paths:
         - $ref: '#/components/parameters/releaseInclude'
         - $ref: '#/components/parameters/sections'
         - $ref: '#/components/parameters/index'
+        - $ref: '#/components/parameters/facets'
+        - $ref: '#/components/parameters/facetLimit'
+        - $ref: '#/components/parameters/facetMode'
       responses:
         '200':
           description: A page of releases.
@@ -564,6 +570,9 @@ paths:
         - $ref: '#/components/parameters/artistInclude'
         - $ref: '#/components/parameters/sections'
         - $ref: '#/components/parameters/index'
+        - $ref: '#/components/parameters/facets'
+        - $ref: '#/components/parameters/facetLimit'
+        - $ref: '#/components/parameters/facetMode'
       responses:
         '200':
           description: A page of artists.
@@ -1187,6 +1196,11 @@ components:
             $ref: '#/components/schemas/Section'
         index:
           $ref: '#/components/schemas/BucketIndex'
+        facets:
+          type: object
+          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+          additionalProperties:
+            $ref: '#/components/schemas/Facet'
     TrackResponse:
       type: object
       description: "One track, under `item`, so the response can gain top-level members later without breaking clients."
@@ -1220,6 +1234,15 @@ components:
       items:
         type: string
         maxLength: 1024
+    FacetMode:
+      type: string
+      description: |
+        How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows
+        how many items picking it too would add; `conjunctive` counts within the filtered list.
+      enum:
+        - disjunctive
+        - conjunctive
+      default: disjunctive
     Track:
       type: object
       description: |
@@ -1478,6 +1501,30 @@ components:
         hasMore:
           type: boolean
           description: Whether the list has more buckets than `buckets` holds.
+    Facet:
+      type: object
+      description: |
+        The top values of a bucket field over the list, by count, with the values an active filter selects wherever they
+        rank. Buckets have a null `offset`, since they do not follow the list order, and say whether a filter selects them
+        in `selected`.
+      required:
+        - buckets
+        - totalValues
+        - hasMore
+      properties:
+        buckets:
+          type: array
+          description: |
+            At most `facetLimit` values, most items first and ties by label, then each selected value past them. A
+            selected value no item has comes last, with `count` 0.
+          items:
+            $ref: '#/components/schemas/Bucket'
+        totalValues:
+          type: integer
+          description: Values with at least one item.
+        hasMore:
+          type: boolean
+          description: Whether some values with items are not in `buckets`.
     EntityRef:
       type: object
       description: A reference to another resource by id, with its display name.
@@ -1723,6 +1770,11 @@ components:
             $ref: '#/components/schemas/Section'
         index:
           $ref: '#/components/schemas/BucketIndex'
+        facets:
+          type: object
+          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+          additionalProperties:
+            $ref: '#/components/schemas/Facet'
     ReleaseResponse:
       type: object
       description: "One release, under `item`, so the response can gain top-level members later without breaking clients."
@@ -2004,6 +2056,11 @@ components:
             $ref: '#/components/schemas/Section'
         index:
           $ref: '#/components/schemas/BucketIndex'
+        facets:
+          type: object
+          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+          additionalProperties:
+            $ref: '#/components/schemas/Facet'
     ArtistResponse:
       type: object
       description: "One artist, under `item`, so the response can gain top-level members later without breaking clients."
@@ -2501,6 +2558,43 @@ components:
       schema:
         type: string
         maxLength: 64
+    facets:
+      name: facets
+      in: query
+      description: |
+        Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+        `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+        item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+        out. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so
+        they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+        is a `validation` problem on field `facets`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 10
+        items:
+          type: string
+          maxLength: 64
+      example: [genres]
+    facetLimit:
+      name: facetLimit
+      in: query
+      description: Values per facet in `facets`, besides the selected ones.
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+    facetMode:
+      name: facetMode
+      in: query
+      description: How `facets` count. By default each facet ignores the list's filters on its own field.
+      required: false
+      schema:
+        $ref: '#/components/schemas/FacetMode'
     releaseSort:
       name: sort
       in: query

@@ -1,0 +1,20 @@
+type: object
+description: |
+  The top values of a bucket field over the list, by count, with the values an active filter selects wherever they
+  rank. Buckets have a null `offset`, since they do not follow the list order, and say whether a filter selects them
+  in `selected`.
+required: [buckets, totalValues, hasMore]
+properties:
+  buckets:
+    type: array
+    description: |
+      At most `facetLimit` values, most items first and ties by label, then each selected value past them. A
+      selected value no item has comes last, with `count` 0.
+    items:
+      $ref: ./Bucket.yaml
+  totalValues:
+    type: integer
+    description: Values with at least one item.
+  hasMore:
+    type: boolean
+    description: Whether some values with items are not in `buckets`.

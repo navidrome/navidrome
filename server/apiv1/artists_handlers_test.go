@@ -65,6 +65,12 @@ var _ = Describe("GET /artists", func() {
 		Expect(slice.Map(index.Buckets, func(b Bucket) int { return *b.Offset })).To(Equal([]int{0, 1, 2}))
 	})
 
+	It("counts artists per facet value", func() {
+		letters := (*list("facets=name:letter").Facets)["name:letter"]
+		Expect(slice.Map(letters.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"A", "Z"}))
+		Expect(letters.TotalValues).To(Equal(2))
+	})
+
 	It("sends only base fields by default and adds the selected artist metadata", func() {
 		base := get("ann")
 		Expect(base).To(HaveLen(4))

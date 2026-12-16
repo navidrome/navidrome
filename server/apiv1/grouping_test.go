@@ -77,6 +77,11 @@ var _ = Describe("GET /tracks grouping", func() {
 		tracks[0].ReleaseDate, tracks[3].ReleaseDate, tracks[5].ReleaseDate = "1969-09-26", "1965-08-06", "1975"
 		tracks[5].CreatedAt, tracks[6].CreatedAt = feb, feb
 		tracks[6].LibraryID = 2
+		for _, i := range []int{0, 1, 2, 3, 5} {
+			tracks[i].Tags = model.Tags{"genre": {"Rock"}}
+		}
+		tracks[3].Tags["genre"] = append(tracks[3].Tags["genre"], "Pop")
+		tracks[4].Tags, tracks[6].Tags = model.Tags{"genre": {"Pop"}}, model.Tags{"genre": {"Pop"}}
 		for i := range tracks {
 			tracks[i].Artist = artists[tracks[i].AlbumID]
 			tracks[i].OrderArtistName = strings.ToLower(tracks[i].Artist)
@@ -258,6 +263,148 @@ var _ = Describe("GET /tracks grouping", func() {
 		Expect(index.HasMore).To(BeTrue())
 	})
 
+	Describe("facets", func() {
+		rock, pop := model.NewTag("genre", "Rock").ID, model.NewTag("genre", "Pop").ID
+		facet := func(query, field string) Facet {
+			GinkgoHelper()
+			facets := list(query).Facets
+			Expect(facets).ToNot(BeNil())
+			Expect(*facets).To(HaveKey(field))
+			return (*facets)[field]
+		}
+		counts := func(f Facet) map[string]int {
+			res := map[string]int{}
+			for _, b := range f.Buckets {
+				res[*b.Label] = b.Count
+			}
+			return res
+		}
+		selected := func(f Facet) []bool {
+			return slice.Map(f.Buckets, func(b Bucket) bool { return *b.Selected })
+		}
+
+		It("returns top genres with counts and filters", func() {
+			genres := facet("facets=genres&limit=0", "genres")
+			Expect(genres.Buckets[0]).To(Equal(Bucket{Key: rock, Label: new("Rock"), Ref: &EntityRef{Id: rock, Name: "Rock"},
+				Count: 5, Filter: new("genres.id:" + rock), Selected: new(false)}))
+			Expect(genres.TotalValues).To(Equal(2))
+			Expect(genres.HasMore).To(BeFalse())
+		})
+
+		It("counts each facet without its own filters", func() {
+			page := list("filter=genres.name:Rock&facets=genres,year:decade")
+			genres, decades := (*page.Facets)["genres"], (*page.Facets)["year:decade"]
+			Expect(counts(genres)).To(Equal(map[string]int{"Rock": 5, "Pop": 3}))
+			Expect(selected(genres)).To(Equal([]bool{true, false}))
+			Expect(counts(decades)).To(Equal(map[string]int{"1960s": 4, "1970s": 1}))
+		})
+
+		It("counts within the filtered list in conjunctive mode", func() {
+			genres := facet("filter=genres.name:Rock&facets=genres&facetMode=conjunctive", "genres")
+			Expect(counts(genres)).To(Equal(map[string]int{"Rock": 5, "Pop": 1}))
+		})
+
+		It("returns a selected value outside the top N", func() {
+			genres := facet("facetLimit=1&filter=genres.id:"+pop+"&facets=genres", "genres")
+			Expect(slice.Map(genres.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{rock, pop}))
+			Expect(slice.Map(genres.Buckets, func(b Bucket) int { return b.Count })).To(Equal([]int{5, 3}))
+			Expect(selected(genres)).To(Equal([]bool{false, true}))
+			Expect(genres.TotalValues).To(Equal(2))
+			Expect(genres.HasMore).To(BeFalse())
+		})
+
+		It("returns a selected value no item has, with count 0", func() {
+			genres := facet("filter=genres.id:"+pop+"&filter=year:1969&facets=genres", "genres")
+			Expect(genres.Buckets).To(Equal([]Bucket{
+				{Key: rock, Label: new("Rock"), Ref: &EntityRef{Id: rock, Name: "Rock"}, Count: 3,
+					Filter: new("genres.id:" + rock), Selected: new(false)},
+				{Key: pop, Label: new("Pop"), Ref: &EntityRef{Id: pop, Name: "Pop"}, Count: 0,
+					Filter: new("genres.id:" + pop), Selected: new(true)},
+			}))
+			Expect(genres.TotalValues).To(Equal(1))
+		})
+
+		It("has more when a selected value no item has stands in for a value", func() {
+			jazz := model.NewTag("genre", "Jazz").ID
+			dancing := track("dancing", "Dancing Queen", "al-gh2", "Greatest Hits", 1976, 1, 1)
+			dancing.LibraryID, dancing.Tags = 2, model.Tags{"genre": {"Pop", "Jazz"}}
+			persistencetest.PutMediaFiles(ctx, realDS, dancing)
+			genres := facet("facetLimit=1&filter=genres.id:"+jazz+"&filter=year:1965&facets=genres", "genres")
+			Expect(slice.Map(genres.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{pop, jazz}))
+			Expect(genres.TotalValues).To(Equal(2))
+			Expect(genres.HasMore).To(BeTrue())
+		})
+
+		It("returns 10 values by default", func() {
+			persistencetest.PutMediaFiles(ctx, realDS, track("x1", "X1", "al-ar", "Abbey Road", 1969, 2, 1),
+				track("x2", "X2", "al-ar", "Abbey Road", 1969, 2, 2), track("x3", "X3", "al-ar", "Abbey Road", 1969, 2, 3))
+			titles := facet("facets=title", "title")
+			Expect(titles.Buckets).To(HaveLen(10))
+			Expect(titles.TotalValues).To(Equal(11))
+			Expect(titles.HasMore).To(BeTrue())
+		})
+
+		It("selects a text value whatever its case, past the top N", func() {
+			mp3 := track("mp3", "Mp3", "al-ar", "Abbey Road", 1969, 2, 1)
+			mp3.Codec = "MP3"
+			mp3b := track("mp3b", "Mp3b", "al-ar", "Abbey Road", 1969, 2, 2)
+			mp3b.Codec = "MP3"
+			flac := track("flac", "Flac", "al-ar", "Abbey Road", 1969, 2, 3)
+			flac.Codec = "FLAC"
+			persistencetest.PutMediaFiles(ctx, realDS, mp3, mp3b, flac)
+			codecs := facet("facetLimit=1&filter=audio.codec:FLAC&facets=audio.codec", "audio.codec")
+			Expect(slice.Map(codecs.Buckets, func(b Bucket) string { return *b.Label })).To(Equal([]string{"MP3", "FLAC"}))
+			Expect(selected(codecs)).To(Equal([]bool{false, true}))
+		})
+
+		It("selects the refs a name filter picks, past the top N", func() {
+			releases := facet("facetLimit=1&filter=release.name:greatest%20hits&facets=release", "release")
+			Expect(slice.Map(releases.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"al-ar", "al-gh1", "al-gh2"}))
+			Expect(selected(releases)).To(Equal([]bool{false, true, true}))
+			Expect(releases.HasMore).To(BeTrue())
+		})
+
+		It("selects a stored value past the top N", func() {
+			statuses := facet("facetLimit=1&filter=explicitStatus:explicit&facets=explicitStatus", "explicitStatus")
+			Expect(slice.Map(statuses.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"clean", "explicit"}))
+			Expect(selected(statuses)).To(Equal([]bool{false, true}))
+		})
+
+		It("selects no value a negated filter names", func() {
+			statuses := facet("filter=explicitStatus:ne:explicit&facets=explicitStatus", "explicitStatus")
+			Expect(statuses.Buckets).To(HaveLen(2))
+			Expect(selected(statuses)).To(Equal([]bool{false, false}))
+		})
+
+		It("selects the period bucket a filter equals", func() {
+			decades := facet("filter=year:between:1960,1969&facets=year:decade", "year:decade")
+			Expect(slice.Map(decades.Buckets, func(b Bucket) string { return *b.Label })).To(Equal([]string{"1960s", "1970s"}))
+			Expect(selected(decades)).To(Equal([]bool{true, false}))
+		})
+
+		It("keeps q and ids in every facet", func() {
+			genres := facet("q=yesterday&facets=genres", "genres")
+			Expect(counts(genres)).To(Equal(map[string]int{"Pop": 1}))
+			Expect(genres.TotalValues).To(Equal(1))
+			Expect(counts(facet("ids=because,help&facets=genres", "genres"))).To(Equal(map[string]int{"Rock": 2, "Pop": 1}))
+		})
+
+		It("works with a random sort", func() {
+			Expect(counts(facet("sort=random&facets=genres", "genres"))).To(Equal(map[string]int{"Rock": 5, "Pop": 3}))
+		})
+
+		DescribeTable("rejects bad facets", func(query, field string) {
+			expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), field)
+		},
+			Entry("more than 10 facets", "facets=year,title,genres,release,library,artists,releaseArtists,explicitStatus,"+
+				"addedAt:year,addedAt:month,addedAt:day", "facets"),
+			Entry("a field that cannot group", "facets=lyrics", "facets"),
+			Entry("no values", "facets=genres&facetLimit=0", "facetLimit"),
+			Entry("more than 100 values", "facets=genres&facetLimit=101", "facetLimit"),
+			Entry("an unknown mode", "facets=genres&facetMode=x", "facetMode"),
+		)
+	})
+
 	DescribeTable("rejects grouping that breaks a rule", func(query, field string) {
 		expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), field)
 	},
@@ -274,4 +421,36 @@ var _ = Describe("GET /tracks grouping", func() {
 		Entry("sections with a random sort", "sections=title&sort=random", "sections"),
 		Entry("three levels", "sections=a,b,c", "sections"),
 	)
+})
+
+var _ = Describe("bucketField.owns", func() {
+	It("owns the filters on its ref, its members and the paths that name the same values", func() {
+		f, err := newTrackFields(loadSpec())
+		Expect(err).ToNot(HaveOccurred())
+		artists, err := f.parseBucketField("artists", "facets")
+		Expect(err).ToNot(HaveOccurred())
+		paths := []string{"artists.id", "artists.name", "participants.artist.id", "participants.artist.subRole",
+			"releaseArtists.id", "participants.composer.name", "artistsX.id", "release.id"}
+		Expect(slices.DeleteFunc(paths, func(p string) bool { return !artists.owns(p) })).To(Equal(
+			[]string{"artists.id", "artists.name", "participants.artist.id", "participants.artist.subRole"}))
+	})
+
+	It("owns the filters on a tag that holds the same values", func() {
+		f, err := newTrackFields(loadSpec())
+		Expect(err).ToNot(HaveOccurred())
+		genres, err := f.parseBucketField("genres", "facets")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(genres.owns("tags.genre")).To(BeTrue())
+		Expect(genres.owns("tags.genre.id")).To(BeTrue())
+		Expect(genres.owns("tags.mood")).To(BeFalse())
+	})
+
+	It("owns only its own path on a scalar field", func() {
+		f, err := newTrackFields(loadSpec())
+		Expect(err).ToNot(HaveOccurred())
+		decades, err := f.parseBucketField("year:decade", "facets")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(decades.owns("year")).To(BeTrue())
+		Expect(decades.owns("release.year")).To(BeFalse())
+	})
 })

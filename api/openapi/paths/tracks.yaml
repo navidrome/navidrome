@@ -20,6 +20,9 @@ tracks:
       - $ref: ../components/parameters/include.yaml
       - $ref: ../components/parameters/sections.yaml
       - $ref: ../components/parameters/index.yaml
+      - $ref: ../components/parameters/facets.yaml
+      - $ref: ../components/parameters/facetLimit.yaml
+      - $ref: ../components/parameters/facetMode.yaml
     responses:
       '200':
         description: A page of tracks.

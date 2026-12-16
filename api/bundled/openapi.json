@@ -548,6 +548,15 @@
           },
           {
             "$ref": "#/components/parameters/index"
+          },
+          {
+            "$ref": "#/components/parameters/facets"
+          },
+          {
+            "$ref": "#/components/parameters/facetLimit"
+          },
+          {
+            "$ref": "#/components/parameters/facetMode"
           }
         ],
         "responses": {
@@ -748,6 +757,15 @@
           },
           {
             "$ref": "#/components/parameters/index"
+          },
+          {
+            "$ref": "#/components/parameters/facets"
+          },
+          {
+            "$ref": "#/components/parameters/facetLimit"
+          },
+          {
+            "$ref": "#/components/parameters/facetMode"
           }
         ],
         "responses": {
@@ -947,6 +965,15 @@
           },
           {
             "$ref": "#/components/parameters/index"
+          },
+          {
+            "$ref": "#/components/parameters/facets"
+          },
+          {
+            "$ref": "#/components/parameters/facetLimit"
+          },
+          {
+            "$ref": "#/components/parameters/facetMode"
           }
         ],
         "responses": {
@@ -1816,6 +1843,13 @@
           },
           "index": {
             "$ref": "#/components/schemas/BucketIndex"
+          },
+          "facets": {
+            "type": "object",
+            "description": "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Facet"
+            }
           }
         }
       },
@@ -1839,6 +1873,15 @@
           "type": "string",
           "maxLength": 1024
         }
+      },
+      "FacetMode": {
+        "type": "string",
+        "description": "How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows\nhow many items picking it too would add; `conjunctive` counts within the filtered list.\n",
+        "enum": [
+          "disjunctive",
+          "conjunctive"
+        ],
+        "default": "disjunctive"
       },
       "Track": {
         "type": "object",
@@ -2345,6 +2388,32 @@
           }
         }
       },
+      "Facet": {
+        "type": "object",
+        "description": "The top values of a bucket field over the list, by count, with the values an active filter selects wherever they\nrank. Buckets have a null `offset`, since they do not follow the list order, and say whether a filter selects them\nin `selected`.\n",
+        "required": [
+          "buckets",
+          "totalValues",
+          "hasMore"
+        ],
+        "properties": {
+          "buckets": {
+            "type": "array",
+            "description": "At most `facetLimit` values, most items first and ties by label, then each selected value past them. A\nselected value no item has comes last, with `count` 0.\n",
+            "items": {
+              "$ref": "#/components/schemas/Bucket"
+            }
+          },
+          "totalValues": {
+            "type": "integer",
+            "description": "Values with at least one item."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether some values with items are not in `buckets`."
+          }
+        }
+      },
       "EntityRef": {
         "type": "object",
         "description": "A reference to another resource by id, with its display name.",
@@ -2648,6 +2717,13 @@
           },
           "index": {
             "$ref": "#/components/schemas/BucketIndex"
+          },
+          "facets": {
+            "type": "object",
+            "description": "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Facet"
+            }
           }
         }
       },
@@ -3107,6 +3183,13 @@
           },
           "index": {
             "$ref": "#/components/schemas/BucketIndex"
+          },
+          "facets": {
+            "type": "object",
+            "description": "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Facet"
+            }
           }
         }
       },
@@ -3706,6 +3789,46 @@
         "schema": {
           "type": "string",
           "maxLength": 64
+        }
+      },
+      "facets": {
+        "name": "facets",
+        "in": "query",
+        "description": "Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example\n`facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by\nitem count. Each count is of distinct items: a track with two genres counts once in each. Null values are left\nout. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so\nthey work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity\nis a `validation` problem on field `facets`.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "example": [
+          "genres"
+        ]
+      },
+      "facetLimit": {
+        "name": "facetLimit",
+        "in": "query",
+        "description": "Values per facet in `facets`, besides the selected ones.",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 10
+        }
+      },
+      "facetMode": {
+        "name": "facetMode",
+        "in": "query",
+        "description": "How `facets` count. By default each facet ignores the list's filters on its own field.",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/FacetMode"
         }
       },
       "releaseSort": {

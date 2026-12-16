@@ -19,6 +19,8 @@ import (
 // maxIndexBuckets is the most buckets an index returns; past it, the index has more.
 const maxIndexBuckets = 500
 
+const defaultFacetLimit = 10
+
 // bucketField is a parsed field[:granularity] of a grouping param.
 type bucketField struct {
 	path        string // as requested: "year", "release", "participants.composer", "tags.mood"
@@ -27,7 +29,8 @@ type bucketField struct {
 	multi       bool
 	t           FieldType // FieldTypeRef for refs
 	model       model.BucketField
-	filterable  bool // whether the list accepts the filter its buckets would send
+	filterable  bool     // whether the list accepts the filter its buckets would send
+	refPaths    []string // the ref paths whose ids are a ref's values: artists and participants.artist on tracks
 }
 
 // parseBucketField parses raw, failing with a validation problem on param.
@@ -43,7 +46,7 @@ func (f entityFields) parseBucketField(raw, param string) (bucketField, error) {
 	}
 	b.multi, b.t = f.multi[key], f.types[key]
 	if ref, isRef := f.refs[key]; isRef {
-		b.ref, b.t = &ref, FieldTypeRef
+		b.ref, b.t, b.refPaths = &ref, FieldTypeRef, f.refPaths(field)
 	}
 	b.model = model.BucketField{Field: field, Granularity: model.Granularity(b.granularity), NullValues: f.nullValues(key)}
 	b.filterable = f.allowsFilter(b.filterPath(), gg.If(b.granularity == GranularityValue, FilterOperatorEq, FilterOperatorBetween))
@@ -53,6 +56,63 @@ func (f entityFields) parseBucketField(raw, param string) (bucketField, error) {
 // filterPath is the path the bucket's filter names: a ref's id, or the field itself.
 func (b bucketField) filterPath() string {
 	return b.path + gg.If(b.ref != nil, ".id", "")
+}
+
+// refPaths lists the ref paths whose ids are the values of field.
+func (f entityFields) refPaths(field string) []string {
+	var paths []string
+	for path, ref := range f.refs {
+		if ref.idField == field {
+			paths = append(paths, path)
+		}
+	}
+	for name, role := range apiRoles() {
+		if role.String()+"_id" == field {
+			paths = append(paths, "participants."+name)
+		}
+	}
+	if tag, ok := strings.CutSuffix(field, "_id"); ok && f.queryableTagName(tag) {
+		paths = append(paths, "tags."+tag)
+	}
+	return paths
+}
+
+// owns reports whether a filter on path narrows b's own values: its field, or a ref's id, name or subRole under
+// any path naming the same refs.
+func (b bucketField) owns(path string) bool {
+	if b.ref == nil {
+		return path == b.path
+	}
+	return slices.ContainsFunc(b.refPaths, func(ref string) bool {
+		member, ok := strings.CutPrefix(path, ref)
+		return ok && slices.Contains([]string{"", ".id", ".name", ".subRole"}, member)
+	})
+}
+
+// selection returns what the eq and in filters on b pick: the keys of its values, and a ref's names.
+func (b bucketField) selection(groups []filterGroup) (keys, names []string) {
+	for _, g := range groups {
+		if !b.owns(g.path) {
+			continue
+		}
+		for _, t := range g.terms {
+			values, isList := t.value.([]any)
+			if !isList {
+				values = []any{t.value}
+			}
+			switch {
+			case t.op != FilterOperatorEq && t.op != FilterOperatorIn:
+			case t.field == b.model.Field && b.granularity == GranularityValue:
+				for _, v := range values {
+					// Text keys are lowercased sort forms, which plain stored values like codecs match.
+					keys = append(keys, gg.If(b.ref == nil && b.t == FieldTypeString, strings.ToLower(valueText(v)), valueText(v)))
+				}
+			case b.ref != nil && strings.HasSuffix(g.path, ".name"):
+				names = append(names, slice.Map(values, valueText)...)
+			}
+		}
+	}
+	return keys, names
 }
 
 func (f entityFields) allowsFilter(path string, op FilterOperator) bool {
@@ -263,6 +323,7 @@ type bucketRepo interface {
 type listBlocks struct {
 	sections *[]Section
 	index    *BucketIndex
+	facets   *map[string]Facet
 }
 
 // blocks computes the grouping blocks q asks for.
@@ -280,6 +341,17 @@ func (q listQuery) blocks(ctx context.Context, repo bucketRepo) (listBlocks, err
 			Buckets: slice.Map(buckets, func(m model.Bucket) Bucket { return q.index.toBucket(m, true) }),
 		}
 	}
+	if len(q.facets) > 0 {
+		facets := make(map[string]Facet, len(q.facets))
+		for raw, b := range q.facets {
+			facet, err := q.facet(ctx, repo, b)
+			if err != nil {
+				return res, err
+			}
+			facets[raw] = facet
+		}
+		res.facets = &facets
+	}
 	if len(q.sections) > 0 {
 		res.sections = new([]Section{})
 		// A Limit of 0 is the whole list to the criteria, but no items to the client.
@@ -293,5 +365,33 @@ func (q listQuery) blocks(ctx context.Context, repo bucketRepo) (listBlocks, err
 		}
 		*res.sections = slice.Map(sections, q.sections[0].toSection)
 	}
+	return res, nil
+}
+
+// facet counts the list's items per value of b, without the list's filters on b unless the mode is conjunctive.
+func (q listQuery) facet(ctx context.Context, repo bucketRepo, b bucketField) (Facet, error) {
+	c := q.Criteria
+	if !q.conjunctive {
+		c = q.without(b.owns)
+	}
+	keys, names := b.selection(q.groups)
+	page, err := repo.BucketsByCriteria(ctx, c, model.BucketRequest{Field: b.model, Order: model.BucketOrderCountDesc,
+		Limit: q.facetLimit, Selected: keys, SelectedNames: names, Total: true})
+	if err != nil {
+		return Facet{}, err
+	}
+	var raws []string
+	for _, g := range q.groups {
+		raws = append(raws, slice.Map(g.terms, func(t filterTerm) string { return t.raw })...)
+	}
+	res := Facet{Buckets: make([]Bucket, len(page.Buckets)), TotalValues: int(page.Total)}
+	withItems := 0
+	for i, m := range page.Buckets {
+		out := b.toBucket(m, false)
+		out.Selected = new(m.Selected || out.Filter != nil && slices.Contains(raws, *out.Filter))
+		res.Buckets[i] = out
+		withItems += gg.If(m.Count > 0, 1, 0)
+	}
+	res.HasMore = res.TotalValues > withItems
 	return res, nil
 }

@@ -36,6 +36,24 @@ func (e Aggregate) Valid() bool {
 	}
 }
 
+// Defines values for FacetMode.
+const (
+	FacetModeConjunctive FacetMode = "conjunctive"
+	FacetModeDisjunctive FacetMode = "disjunctive"
+)
+
+// Valid indicates whether the value is a known member of the FacetMode enum.
+func (e FacetMode) Valid() bool {
+	switch e {
+	case FacetModeConjunctive:
+		return true
+	case FacetModeDisjunctive:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FieldType.
 const (
 	FieldTypeBoolean  FieldType = "boolean"
@@ -349,6 +367,9 @@ type Artist struct {
 
 // ArtistList A page of artists.
 type ArtistList struct {
+	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
+	Facets *map[string]Facet `json:"facets,omitempty"`
+
 	// Index The buckets of the whole list, in list order, each with the offset of its first item.
 	Index *BucketIndex `json:"index,omitempty"`
 
@@ -505,6 +526,25 @@ type EntityRef struct {
 	// Name Display name of the referenced resource.
 	Name string `json:"name"`
 }
+
+// Facet The top values of a bucket field over the list, by count, with the values an active filter selects wherever they
+// rank. Buckets have a null `offset`, since they do not follow the list order, and say whether a filter selects them
+// in `selected`.
+type Facet struct {
+	// Buckets At most `facetLimit` values, most items first and ties by label, then each selected value past them. A
+	// selected value no item has comes last, with `count` 0.
+	Buckets []Bucket `json:"buckets"`
+
+	// HasMore Whether some values with items are not in `buckets`.
+	HasMore bool `json:"hasMore"`
+
+	// TotalValues Values with at least one item.
+	TotalValues int `json:"totalValues"`
+}
+
+// FacetMode How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows
+// how many items picking it too would add; `conjunctive` counts within the filtered list.
+type FacetMode string
 
 // Field A field of an entity, by the name `include`, `sort` and `filter` use for it.
 type Field struct {
@@ -847,6 +887,9 @@ type ReleaseLibrary struct {
 
 // ReleaseList A page of releases.
 type ReleaseList struct {
+	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
+	Facets *map[string]Facet `json:"facets,omitempty"`
+
 	// Index The buckets of the whole list, in list order, each with the offset of its first item.
 	Index *BucketIndex `json:"index,omitempty"`
 
@@ -1138,6 +1181,9 @@ type TrackLibrary struct {
 
 // TrackList A page of tracks.
 type TrackList struct {
+	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
+	Facets *map[string]Facet `json:"facets,omitempty"`
+
 	// Index The buckets of the whole list, in list order, each with the offset of its first item.
 	Index *BucketIndex `json:"index,omitempty"`
 
@@ -1241,6 +1287,12 @@ type ArtistInclude = []string
 
 // ArtistSort defines model for artistSort.
 type ArtistSort = string
+
+// FacetLimit defines model for facetLimit.
+type FacetLimit = int
+
+// Facets defines model for facets.
+type Facets = []string
 
 // Filter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
@@ -1424,6 +1476,20 @@ type ListArtistsParams struct {
 	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
 	// is a `validation` problem on field `index`.
 	Index *Index `form:"index,omitempty" json:"index,omitempty"`
+
+	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+	// out. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so
+	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+	// is a `validation` problem on field `facets`.
+	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`
+
+	// FacetLimit Values per facet in `facets`, besides the selected ones.
+	FacetLimit *FacetLimit `form:"facetLimit,omitempty" json:"facetLimit,omitempty"`
+
+	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
+	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
 }
 
 // GetArtistParams defines parameters for GetArtist.
@@ -1554,6 +1620,20 @@ type ListReleasesParams struct {
 	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
 	// is a `validation` problem on field `index`.
 	Index *Index `form:"index,omitempty" json:"index,omitempty"`
+
+	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+	// out. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so
+	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+	// is a `validation` problem on field `facets`.
+	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`
+
+	// FacetLimit Values per facet in `facets`, besides the selected ones.
+	FacetLimit *FacetLimit `form:"facetLimit,omitempty" json:"facetLimit,omitempty"`
+
+	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
+	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
 }
 
 // GetReleaseParams defines parameters for GetRelease.
@@ -1672,6 +1752,20 @@ type ListTracksParams struct {
 	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
 	// is a `validation` problem on field `index`.
 	Index *Index `form:"index,omitempty" json:"index,omitempty"`
+
+	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+	// out. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so
+	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+	// is a `validation` problem on field `facets`.
+	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`
+
+	// FacetLimit Values per facet in `facets`, besides the selected ones.
+	FacetLimit *FacetLimit `form:"facetLimit,omitempty" json:"facetLimit,omitempty"`
+
+	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
+	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
 }
 
 // GetTrackParams defines parameters for GetTrack.
@@ -2011,6 +2105,45 @@ func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "index"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facets" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "facets", r.URL.Query(), &params.Facets, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facets"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facets", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetLimit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetLimit", r.URL.Query(), &params.FacetLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetLimit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetLimit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
 		}
 		return
 	}
@@ -2480,6 +2613,45 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// ------------- Optional query parameter "facets" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "facets", r.URL.Query(), &params.Facets, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facets"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facets", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetLimit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetLimit", r.URL.Query(), &params.FacetLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetLimit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetLimit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListReleases(w, r, params)
 	}))
@@ -2789,6 +2961,45 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "index"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facets" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "facets", r.URL.Query(), &params.Facets, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facets"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facets", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetLimit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetLimit", r.URL.Query(), &params.FacetLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetLimit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetLimit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
 		}
 		return
 	}

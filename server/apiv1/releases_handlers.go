@@ -39,7 +39,7 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 		return nil, err
 	}
 	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.ListLimitParam, total: p.Total,
-		sections: p.Sections, index: p.Index}
+		sections: p.Sections, index: p.Index, facets: p.Facets, facetLimit: p.FacetLimit, facetMode: p.FacetMode}
 	q, err := rt.releases.listQuery(lp,
 		criteria.IsNot{"album": consts.UnknownAlbum})
 	if err != nil {
@@ -64,5 +64,5 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	}
 	items := slice.Map(albums, func(al model.Album) Release { return toRelease(al, inc, mbids) })
 	return ListReleases200JSONResponse{Items: items, Total: total, Offset: q.Offset, Limit: q.Limit, Seed: nullable(q.Seed),
-		Sections: blocks.sections, Index: blocks.index}, nil
+		Sections: blocks.sections, Index: blocks.index, Facets: blocks.facets}, nil
 }

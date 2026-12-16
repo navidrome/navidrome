@@ -17,19 +17,23 @@ import (
 
 // listParams holds the query parameters every list takes.
 type listParams struct {
-	q, sort, seed, index  *string
-	filter, ids, sections *[]string
-	offset, limit         *int
-	total                 *bool
+	q, sort, seed, index          *string
+	filter, ids, sections, facets *[]string
+	offset, limit, facetLimit     *int
+	facetMode                     *FacetMode
+	total                         *bool
 }
 
 // listQuery is a parsed list request.
 type listQuery struct {
 	criteria.Criteria
-	groups   []filterGroup         // the filter param
-	fixed    []criteria.Expression // ids and the handler's own filters, which facets always keep
-	sections []bucketField
-	index    *bucketField
+	groups      []filterGroup         // the filter param
+	fixed       []criteria.Expression // ids and the handler's own filters, which facets always keep
+	sections    []bucketField
+	index       *bucketField
+	facets      map[string]bucketField // by the field as sent
+	facetLimit  int
+	conjunctive bool
 }
 
 // listQuery compiles a list request: its sort, filters, ids, page, grouping blocks and, for a random order, its seed.
@@ -46,11 +50,18 @@ func (f entityFields) listQuery(p listParams, fixed ...criteria.Expression) (lis
 	if err != nil {
 		return listQuery{}, err
 	}
+	facets := make(map[string]bucketField)
+	for _, raw := range gg.V(p.facets) {
+		if facets[raw], err = f.parseBucketField(raw, "facets"); err != nil {
+			return listQuery{}, err
+		}
+	}
 	if p.ids != nil {
 		fixed = append([]criteria.Expression{criteria.Is{"id": *p.ids}}, fixed...)
 	}
-	q := listQuery{groups: groups, fixed: fixed, sections: sections, index: index, Text: gg.V(p.q),
-		Sort: f.sortString(keys), Offset: gg.V(p.offset), Limit: defaultPageSize, HideUnknownArtist: true}
+	q := listQuery{groups: groups, fixed: fixed, sections: sections, index: index, facets: facets,
+		facetLimit: cmp.Or(gg.V(p.facetLimit), defaultFacetLimit), conjunctive: gg.V(p.facetMode) == FacetModeConjunctive,
+		Text: gg.V(p.q), Sort: f.sortString(keys), Offset: gg.V(p.offset), Limit: defaultPageSize, HideUnknownArtist: true}
 	if p.limit != nil {
 		q.Limit = *p.limit
 	}

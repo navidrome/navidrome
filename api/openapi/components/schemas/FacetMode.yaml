@@ -1,0 +1,6 @@
+type: string
+description: |
+  How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows
+  how many items picking it too would add; `conjunctive` counts within the filtered list.
+enum: [disjunctive, conjunctive]
+default: disjunctive

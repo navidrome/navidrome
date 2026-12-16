@@ -221,6 +221,12 @@ var _ = Describe("GET /releases", func() {
 		Expect(slice.Map(index.Buckets, func(b Bucket) int { return *b.Offset })).To(Equal([]int{0, 10}))
 	})
 
+	It("counts releases per facet value, leaving out [Unknown Album]", func() {
+		letters := (*list("facets=name:letter&limit=0").Facets)["name:letter"]
+		Expect(slice.Map(letters.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"A", "S"}))
+		Expect(slice.Map(letters.Buckets, func(b Bucket) int { return b.Count })).To(Equal([]int{10, 2}))
+	})
+
 	It("pages by name with total, breaking ties in insertion order, leaving out [Unknown Album]", func() {
 		first := list("limit=3")
 		Expect(first.Total).To(HaveValue(Equal(12)))
