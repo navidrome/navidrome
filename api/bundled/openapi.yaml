@@ -454,7 +454,7 @@ paths:
         - $ref: '#/components/parameters/facetQ'
         - $ref: '#/components/parameters/facetSort'
         - $ref: '#/components/parameters/listSort'
-        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/facetValueMode'
         - $ref: '#/components/parameters/offset'
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/total'
@@ -621,7 +621,7 @@ paths:
         - $ref: '#/components/parameters/facetQ'
         - $ref: '#/components/parameters/facetSort'
         - $ref: '#/components/parameters/listSort'
-        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/facetValueMode'
         - $ref: '#/components/parameters/offset'
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/total'
@@ -784,7 +784,7 @@ paths:
         - $ref: '#/components/parameters/facetQ'
         - $ref: '#/components/parameters/facetSort'
         - $ref: '#/components/parameters/listSort'
-        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/facetValueMode'
         - $ref: '#/components/parameters/offset'
         - $ref: '#/components/parameters/limit'
         - $ref: '#/components/parameters/total'
@@ -2872,6 +2872,16 @@ components:
         type: string
         maxLength: 512
       example: -release.year
+    facetValueMode:
+      name: facetMode
+      in: query
+      description: |
+        How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+        ignores them, so it counts the items that picking it would add. `conjunctive` counts within the filtered list.
+        Ignored with `sort=list`, which always counts within it.
+      required: false
+      schema:
+        $ref: '#/components/schemas/FacetMode'
     item:
       name: item
       in: query

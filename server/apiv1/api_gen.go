@@ -1357,6 +1357,10 @@ type FacetQ = string
 // FacetSort defines model for facetSort.
 type FacetSort = string
 
+// FacetValueMode How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows
+// how many items picking it too would add; `conjunctive` counts within the filtered list.
+type FacetValueMode = FacetMode
+
 // Facets defines model for facets.
 type Facets = []string
 
@@ -1614,8 +1618,10 @@ type ListArtistFacetValuesParams struct {
 	// or `listSort` without `sort=list`, is a `validation` problem on field `listSort`.
 	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
 
-	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
-	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+	// FacetMode How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+	// ignores them, so it counts the items that picking it would add. `conjunctive` counts within the filtered list.
+	// Ignored with `sort=list`, which always counts within it.
+	FacetMode *FacetValueMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
 
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
@@ -1824,8 +1830,10 @@ type ListReleaseFacetValuesParams struct {
 	// or `listSort` without `sort=list`, is a `validation` problem on field `listSort`.
 	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
 
-	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
-	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+	// FacetMode How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+	// ignores them, so it counts the items that picking it would add. `conjunctive` counts within the filtered list.
+	// Ignored with `sort=list`, which always counts within it.
+	FacetMode *FacetValueMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
 
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
@@ -2022,8 +2030,10 @@ type ListTrackFacetValuesParams struct {
 	// or `listSort` without `sort=list`, is a `validation` problem on field `listSort`.
 	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
 
-	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
-	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+	// FacetMode How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+	// ignores them, so it counts the items that picking it would add. `conjunctive` counts within the filtered list.
+	// Ignored with `sort=list`, which always counts within it.
+	FacetMode *FacetValueMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
 
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`

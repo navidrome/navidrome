@@ -754,7 +754,7 @@
             "$ref": "#/components/parameters/listSort"
           },
           {
-            "$ref": "#/components/parameters/facetMode"
+            "$ref": "#/components/parameters/facetValueMode"
           },
           {
             "$ref": "#/components/parameters/offset"
@@ -1067,7 +1067,7 @@
             "$ref": "#/components/parameters/listSort"
           },
           {
-            "$ref": "#/components/parameters/facetMode"
+            "$ref": "#/components/parameters/facetValueMode"
           },
           {
             "$ref": "#/components/parameters/offset"
@@ -1342,7 +1342,7 @@
             "$ref": "#/components/parameters/listSort"
           },
           {
-            "$ref": "#/components/parameters/facetMode"
+            "$ref": "#/components/parameters/facetValueMode"
           },
           {
             "$ref": "#/components/parameters/offset"
@@ -4263,6 +4263,15 @@
           "maxLength": 512
         },
         "example": "-release.year"
+      },
+      "facetValueMode": {
+        "name": "facetMode",
+        "in": "query",
+        "description": "How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value\nignores them, so it counts the items that picking it would add. `conjunctive` counts within the filtered list.\nIgnored with `sort=list`, which always counts within it.\n",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/FacetMode"
+        }
       },
       "item": {
         "name": "item",

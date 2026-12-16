@@ -51,7 +51,7 @@ func (rt *Router) facetValues(ctx context.Context, f entityFields, field string,
 		return FacetValueList{}, err
 	}
 	positional := gg.V(p.Sort) == "list"
-	lp := listParams{q: p.ListQ, filter: p.Filter, ids: p.Ids}
+	lp := listParams{q: p.ListQ, filter: p.Filter, ids: p.Ids, facetMode: p.FacetMode}
 	switch {
 	case positional && b.multi:
 		return FacetValueList{}, groupingFailed("sort", "a multi-valued field has no list order")

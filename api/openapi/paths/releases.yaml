@@ -132,7 +132,7 @@ facets:
       - $ref: ../components/parameters/facetQ.yaml
       - $ref: ../components/parameters/facetSort.yaml
       - $ref: ../components/parameters/listSort.yaml
-      - $ref: ../components/parameters/facetMode.yaml
+      - $ref: ../components/parameters/facetValueMode.yaml
       - $ref: ../components/parameters/offset.yaml
       - $ref: ../components/parameters/limit.yaml
       - $ref: ../components/parameters/total.yaml

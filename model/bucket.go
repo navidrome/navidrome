@@ -39,8 +39,8 @@ type BucketRequest struct {
 	Order   BucketOrder
 	RefSort string // with BucketOrderRef: a criteria sort of the ref's entity ("-year", "album")
 	Text    string // keeps buckets whose label has a word starting with each word of Text
-	// Selected keys are always returned, even past Limit, and with Count 0 when no match has them; not with
-	// BucketOrderList.
+	// Selected keys are always returned, even past Limit, and with Count 0 when no match has them, unless
+	// SelectedInPlace; not with BucketOrderList.
 	Selected      []string
 	SelectedNames []string // ref names whose keys Selected gets, matched ignoring case
 	// SelectedValues, with GranularityValue, selects the buckets of the rows whose stored value is one of them, like

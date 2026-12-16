@@ -3,7 +3,9 @@ package apiv1
 import (
 	"context"
 	"net/http"
+	"time"
 
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -107,6 +109,12 @@ var _ = Describe("GET /{entity}/facets/{field}", func() {
 		Expect(keys(values("tracks/facets/release?listQ=yesterday"))).To(Equal([]string{"al-help"}))
 	})
 
+	It("counts within the filtered list in conjunctive mode", func() {
+		page := values("tracks/facets/genres?filter=genres.name:Rock&facetMode=conjunctive")
+		Expect(labels(page)).To(Equal([]string{"Rock", "Pop"}))
+		Expect(slice.Map(page.Items, func(v FacetValue) int { return v.Count })).To(Equal([]int{5, 1}))
+	})
+
 	It("marks a selected value without adding it to another page", func() {
 		pop := model.NewTag("genre", "Pop").ID
 		page := values("tracks/facets/genres?filter=genres.id:" + pop + "&limit=1")
@@ -133,7 +141,20 @@ var _ = Describe("GET /{entity}/facets/{field}", func() {
 		Expect(labels(values("artists/facets/name?granularity=letter&sort=label"))).To(Equal([]string{"A", "B", "Q"}))
 	})
 
-	DescribeTable("orders release values by each release sort key", func(key string) {
+	It("orders release values by the releases' year", func() {
+		Expect(keys(values("tracks/facets/release?sort=year"))).To(Equal([]string{"al-help", "al-ar", "al-gh1", "al-gh2"}))
+	})
+
+	It("orders release values by the releases' added time", func() {
+		for id, month := range map[string]int{"al-help": 1, "al-gh2": 2, "al-ar": 3, "al-gh1": 4} {
+			added := time.Date(2026, time.Month(month), 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+			_, err := db.Db().ExecContext(ctx, "UPDATE album SET created_at = ? WHERE id = ?", added, id)
+			Expect(err).ToNot(HaveOccurred())
+		}
+		Expect(keys(values("tracks/facets/release?sort=-addedAt"))).To(Equal([]string{"al-gh1", "al-ar", "al-gh2", "al-help"}))
+	})
+
+	DescribeTable("answers every release sort key without a server error", func(key string) {
 		Expect(values("tracks/facets/release?sort=" + key).Items).To(HaveLen(4))
 	},
 		Entry(nil, "name"), Entry(nil, "-displayArtist"), Entry(nil, "artists.name"), Entry(nil, "year"),
