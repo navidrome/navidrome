@@ -1,0 +1,9 @@
+name: total
+in: query
+description: |
+  Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
+  which makes a page faster to get. Use it when you only show the first page, or page until a short page.
+required: false
+schema:
+  type: boolean
+  default: true

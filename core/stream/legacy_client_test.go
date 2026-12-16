@@ -18,7 +18,7 @@ var _ = Describe("buildLegacyClientInfo", func() {
 	var mf *model.MediaFile
 
 	BeforeEach(func() {
-		mf = &model.MediaFile{Suffix: "flac", BitRate: 960}
+		mf = &model.MediaFile{Suffix: "flac", Codec: "flac", BitRate: 960}
 	})
 
 	It("sets transcoding profile for explicit format without bitrate", func() {
@@ -41,7 +41,7 @@ var _ = Describe("buildLegacyClientInfo", func() {
 		Expect(ci.TranscodingProfiles[0].Container).To(Equal("flac"))
 		Expect(ci.DirectPlayProfiles).To(HaveLen(1))
 		Expect(ci.DirectPlayProfiles[0].Containers).To(Equal([]string{"flac"}))
-		Expect(ci.DirectPlayProfiles[0].AudioCodecs).To(Equal([]string{mf.AudioCodec()}))
+		Expect(ci.DirectPlayProfiles[0].AudioCodecs).To(Equal([]string{"flac"}))
 	})
 
 	It("sets transcoding profile and bitrate for explicit format with bitrate", func() {
@@ -79,7 +79,7 @@ var _ = Describe("buildLegacyClientInfo", func() {
 		Expect(ci.MaxTranscodingAudioBitrate).To(Equal(128))
 		Expect(ci.DirectPlayProfiles).To(HaveLen(1))
 		Expect(ci.DirectPlayProfiles[0].Containers).To(Equal([]string{"flac"}))
-		Expect(ci.DirectPlayProfiles[0].AudioCodecs).To(Equal([]string{mf.AudioCodec()}))
+		Expect(ci.DirectPlayProfiles[0].AudioCodecs).To(Equal([]string{"flac"}))
 	})
 
 	It("returns direct play when bitrate >= source bitrate", func() {
