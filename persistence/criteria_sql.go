@@ -57,11 +57,18 @@ type criteriaEntity struct {
 	hiddenArtist       string // the artist id that role subqueries skip
 	columnsOnly        bool   // resolves names only to its own columns, never to tags or roles
 	participantFilters bool
-	buckets            map[string]bucketColumn // the fields the entity can group by, besides a tag's id fields
+	buckets            map[string]bucketColumn       // the fields the entity can group by, besides a tag's id fields
+	listFields         map[string]smartPlaylistField // fields of API v1 lists that smart playlists lack
 }
 
 var (
-	trackEntity  = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title", buckets: trackBuckets}
+	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title", buckets: trackBuckets}
+	// trackListEntity is the track entity of API v1 lists, which also sort by their release's year and added time.
+	trackListEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title",
+		buckets: trackBuckets, listFields: map[string]smartPlaylistField{
+			"albumadded": {joinType: smartPlaylistJoinAlbum},
+			"albumyear":  {expr: "album.max_year", joinType: smartPlaylistJoinAlbum},
+		}}
 	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album", buckets: albumBuckets}
 	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true, buckets: artistBuckets}
 )
@@ -136,7 +143,7 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 }
 
 // TrackCriteriaField reports whether tracks can be filtered and sorted by the named criteria field.
-func TrackCriteriaField(name string) bool { return trackEntity.knows(name) }
+func TrackCriteriaField(name string) bool { return trackListEntity.knows(name) }
 
 // AlbumCriteriaField reports whether albums can be filtered and sorted by the named criteria field.
 func AlbumCriteriaField(name string) bool { return albumEntity.knows(name) }
@@ -146,6 +153,9 @@ func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
 
 func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
 	key := strings.ToLower(name)
+	if _, ok := e.listFields[key]; ok {
+		return criteria.ColumnField(key), true
+	}
 	if e.columnsOnly {
 		_, ok := e.fields[key]
 		return criteria.ColumnField(key), ok
@@ -170,7 +180,7 @@ func (e criteriaEntity) knows(name string) bool {
 	if !ok {
 		return false
 	}
-	_, ok = e.fields[info.Name()]
+	_, ok = e.fieldFor(info.Name())
 	return ok || info.IsTag || info.IsRole
 }
 
@@ -233,8 +243,6 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"albumdateloved":       {expr: "album_annotation.starred_at", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdaterated":       {expr: "album_annotation.rated_at", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdateadded":       {expr: "album.created_at", joinType: smartPlaylistJoinAlbum},
-	"albumadded":           {joinType: smartPlaylistJoinAlbum},
-	"albumyear":            {expr: "album.max_year", joinType: smartPlaylistJoinAlbum},
 	"albumdatemodified":    {expr: "album.updated_at", joinType: smartPlaylistJoinAlbum},
 	"albumduration":        {expr: "album.duration", joinType: smartPlaylistJoinAlbum},
 	"albumsongcount":       {expr: "album.song_count", joinType: smartPlaylistJoinAlbum},
@@ -323,6 +331,9 @@ var normalizedAlbumPlayCount sqlb.SQL = "cast(" + normalizedAlbumPlayCountExpr("
 // fieldFor resolves the fields whose SQL value depends on server configuration.
 func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 	field, ok := e.fields[name]
+	if !ok {
+		field, ok = e.listFields[name]
+	}
 	if ok && name == "albumplaycount" && conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized {
 		field.expr = normalizedAlbumPlayCount
 		field.joinType |= smartPlaylistJoinAlbum
@@ -1199,8 +1210,8 @@ func (c smartPlaylistCriteria) names(field string) bool {
 
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
-	for _, name := range c.SortFieldNames() {
-		joins |= c.entity.fieldJoinType(name)
+	for _, f := range c.OrderByFields() {
+		joins |= c.entity.fieldJoinType(f.Field)
 	}
 	return joins
 }

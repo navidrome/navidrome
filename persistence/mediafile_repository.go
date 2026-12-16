@@ -228,7 +228,7 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 
 func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.MediaFiles, error) {
 	usr := loggedUser(ctx)
-	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(trackListEntity), withSmartPlaylistOwner(*usr))
 	sq, err := r.criteriaPage(ctx, cSQL)
 	if err != nil {
 		return nil, err
@@ -248,7 +248,7 @@ func (r *mediaFileRepository) loadMediaFiles(ctx context.Context, sq SelectBuild
 }
 
 func (r *mediaFileRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
-	return r.itemSet(ctx, newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*loggedUser(ctx))))
+	return r.itemSet(ctx, newSmartPlaylistCriteria(c, withCriteriaEntity(trackListEntity), withSmartPlaylistOwner(*loggedUser(ctx))))
 }
 
 func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
