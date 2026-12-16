@@ -23,7 +23,7 @@ type bucketSet struct {
 	// read it, since SQLite probes an unused LEFT JOIN for every row of an aggregate.
 	rows   sqlb.SelectBuilder
 	sorted sqlb.SelectBuilder // the same matches, with the joins and ORDER BY of the list
-	// paged is sorted with the list page's own WHERE, so page scans take the page's index and whole-set scans don't.
+	// paged is the list page's own query, so page scans take the page's plan and whole-set scans don't.
 	paged  sqlb.SelectBuilder
 	order  []sortTerm // the ORDER BY terms of sorted
 	item   sqlb.SQL   // the item's rowid, which count(DISTINCT) compares faster than its text id
@@ -89,7 +89,7 @@ func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bu
 	return bucketSet{
 		rows:   c.applyFilterJoins(base, c.expressionJoins(), userID),
 		sorted: c.applyFilterJoins(orderBy(base, terms), c.requiredJoins(), userID),
-		paged:  c.applyFilterJoins(orderBy(listed, terms), c.requiredJoins(), userID),
+		paged:  c.applyRequiredJoins(orderBy(listed, terms), userID),
 		order:  terms, item: c.entity.table + ".rowid", entity: c.entity, expand: c.Expand, expanded: expanded,
 	}, nil
 }
