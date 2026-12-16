@@ -39,7 +39,8 @@ func (j smartPlaylistJoinType) has(other smartPlaylistJoinType) bool {
 type smartPlaylistField struct {
 	expr            sqlb.SQL
 	order           sqlb.SQL
-	sortKey         string // a key of the entity's sorts, so the field sorts like the entity's list
+	sortKey         string   // a key of the entity's sorts, so the field sorts like the entity's list
+	added           sqlb.SQL // the table whose added time, as RecentlyAddedBy picks it, is the field's value
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
@@ -68,7 +69,7 @@ var (
 	trackListEntity = func() criteriaEntity {
 		e := trackEntity
 		e.buckets, e.listFields = trackBuckets, map[string]smartPlaylistField{
-			"albumadded": {joinType: smartPlaylistJoinAlbum},
+			"albumadded": {added: "album", joinType: smartPlaylistJoinAlbum},
 			"albumyear":  {expr: "album.max_year", joinType: smartPlaylistJoinAlbum},
 		}
 		return e
@@ -213,7 +214,7 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"compilation":          {expr: "media_file.compilation"},
 	"missing":              {expr: "media_file.missing"},
 	"explicitstatus":       {expr: "media_file.explicit_status"},
-	"dateadded":            {expr: "media_file.created_at", sortKey: "recently_added"},
+	"dateadded":            {added: "media_file", sortKey: "recently_added"},
 	"datemodified":         {expr: "media_file.updated_at"},
 	"discsubtitle":         {expr: "media_file.disc_subtitle"},
 	"comment":              {expr: "media_file.comment"},
@@ -290,7 +291,7 @@ var albumCriteriaFields = map[string]smartPlaylistField{
 	"explicitstatus":       {expr: "album.explicit_status"},
 	"duration":             {expr: "album.duration"},
 	"albumsongcount":       {expr: "album.song_count"},
-	"dateadded":            {expr: "album.created_at", sortKey: "recently_added"},
+	"dateadded":            {added: "album", sortKey: "recently_added"},
 	"datemodified":         {expr: "album.updated_at"},
 	"mbz_album_id":         {expr: "album.mbz_album_id"},
 	"mbz_release_group_id": {expr: "album.mbz_release_group_id"},
@@ -342,11 +343,8 @@ func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 		field.expr = normalizedAlbumPlayCount
 		field.joinType |= smartPlaylistJoinAlbum
 	}
-	if field.sortKey == "recently_added" {
-		field.expr = recentlyAddedColumn(e.table)
-	}
-	if name == "albumadded" {
-		field.expr = recentlyAddedColumn("album")
+	if field.added != "" {
+		field.expr = recentlyAddedColumn(field.added)
 	}
 	return field, ok
 }
