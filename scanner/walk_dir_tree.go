@@ -60,7 +60,7 @@ func walkDirTree(ctx context.Context, job *scanJob, targetFolders ...string) (<-
 			}
 
 			// Recursively walk this folder and all its children
-			err = walkFolder(ctx, job, folderPath, checker, results)
+			err = walkFolder(ctx, job, folderPath, folderRealPath(job.fs, folderPath), checker, results, map[string]struct{}{})
 			if utils.IsCtxDone(ctx) {
 				return
 			}
@@ -74,18 +74,25 @@ func walkDirTree(ctx context.Context, job *scanJob, targetFolders ...string) (<-
 	return results, nil
 }
 
-func walkFolder(ctx context.Context, job *scanJob, currentFolder string, checker *IgnoreChecker, results chan<- *folderEntry) error {
+func walkFolder(ctx context.Context, job *scanJob, currentFolder, realPath string, checker *IgnoreChecker, results chan<- *folderEntry, walked map[string]struct{}) error {
+	// Keep the real path of this folder for as long as we are inside it, so a symlink found
+	// further down that leads back here is not followed again (#5334)
+	if realPath != "" {
+		walked[realPath] = struct{}{}
+		defer delete(walked, realPath)
+	}
+
 	// Push patterns for this folder onto the stack
 	_ = checker.Push(ctx, currentFolder)
 	defer checker.Pop() // Pop patterns when leaving this folder
 
-	folder, children, err := loadDir(ctx, job, currentFolder, checker)
+	folder, children, err := loadDir(ctx, job, currentFolder, realPath, checker, walked)
 	if err != nil {
 		log.Warn(ctx, "Scanner: Error loading dir. Skipping", "path", currentFolder, err)
 		return nil
 	}
 	for _, c := range children {
-		err := walkFolder(ctx, job, c, checker, results)
+		err := walkFolder(ctx, job, c.path, c.realPath, checker, results, walked)
 		if err != nil {
 			return err
 		}
@@ -106,7 +113,7 @@ func walkFolder(ctx context.Context, job *scanJob, currentFolder string, checker
 	}
 }
 
-func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreChecker) (folder *folderEntry, children []string, err error) {
+func loadDir(ctx context.Context, job *scanJob, dirPath, realPath string, checker *IgnoreChecker, walked map[string]struct{}) (folder *folderEntry, children []childFolder, err error) {
 	// Check if directory exists before creating the folder entry
 	// This is important to avoid removing the folder from lastUpdates if it doesn't exist
 	dirInfo, err := fs.Stat(job.fs, dirPath)
@@ -132,7 +139,7 @@ func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreC
 	}
 
 	entries := fullReadDir(ctx, dirFile)
-	children = make([]string, 0, len(entries))
+	children = make([]childFolder, 0, len(entries))
 	for _, entry := range entries {
 		entryPath := path.Join(dirPath, entry.Name())
 		if checker.ShouldIgnore(ctx, entryPath) {
@@ -152,7 +159,14 @@ func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreC
 			continue
 		}
 		if isDir && isDirReadable(ctx, job.fs, entryPath) {
-			children = append(children, entryPath)
+			childRealPath := childFolderRealPath(job.fs, realPath, entryPath, entry)
+			if childRealPath != "" {
+				if _, seen := walked[childRealPath]; seen {
+					log.Warn(ctx, "Scanner: Skipping symlinked folder that leads back into the tree", "path", entryPath, "target", childRealPath)
+					continue
+				}
+			}
+			children = append(children, childFolder{path: entryPath, realPath: childRealPath})
 			folder.numSubFolders++
 		} else {
 			fileInfo, err := entry.Info()
@@ -208,6 +222,41 @@ func fullReadDir(ctx context.Context, dir fs.ReadDirFile) []fs.DirEntry {
 	}
 	sort.Slice(allEntries, func(i, j int) bool { return allEntries[i].Name() < allEntries[j].Name() })
 	return allEntries
+}
+
+// childFolder is a subfolder found while reading a directory, along with the real path it
+// resolves to, which is empty when the filesystem can't resolve symlinks.
+type childFolder struct {
+	path     string
+	realPath string
+}
+
+// folderRealPath returns the path that folderPath resolves to at the OS level, so folders
+// reached through symlinks can be compared against the folders already on the current branch.
+// It returns "" when the filesystem can't resolve symlinks (non-local storage), which turns
+// the cycle check off.
+func folderRealPath(fsys storage.MusicFS, folderPath string) string {
+	resolver, ok := fsys.(storage.SymlinkResolverFS)
+	if !ok {
+		return ""
+	}
+	realPath, err := resolver.ResolveSymlink(folderPath)
+	if err != nil {
+		return ""
+	}
+	return realPath
+}
+
+// childFolderRealPath returns the real path of a subfolder. A plain folder just extends its
+// parent's real path, so the only extra OS call is one resolution per symlink.
+func childFolderRealPath(fsys storage.MusicFS, parentRealPath, entryPath string, entry fs.DirEntry) string {
+	if entry.Type()&fs.ModeSymlink != 0 {
+		return folderRealPath(fsys, entryPath)
+	}
+	if parentRealPath == "" {
+		return ""
+	}
+	return filepath.Join(parentRealPath, entry.Name())
 }
 
 // isDirOrSymlinkToDir returns true if the dirEnt represents a file system directory, or a
