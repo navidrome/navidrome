@@ -541,12 +541,13 @@ func facetOrder(req model.BucketRequest, ref refTable, label sqlb.SQL) (sqlb.SQL
 	return "", fmt.Errorf("facets cannot take bucket order %q", req.Order)
 }
 
-// facetText keeps the buckets whose label has a word starting with each word of text, in sort form or as spelled.
+// facetText keeps the buckets whose label, folded like a sort form, or whose ref's own sort form has a word starting
+// with each word of text.
 func facetText(text string, ref refTable, label sqlb.SQL) sqlb.And {
 	var conds sqlb.And
 	for w := range strings.FieldsSeq(str.SanitizeFieldForSorting(text)) {
 		pattern := "% " + likeEscaper.Replace(w) + "%"
-		match := sqlb.Or{likeCond("' ' || lower("+label+")", pattern, false)}
+		match := sqlb.Or{likeCond("' ' || SORTFOLD(CAST("+label+" AS TEXT))", pattern, false)}
 		if ref.words != "" {
 			match = append(match, likeCond("' ' || "+ref.words, pattern, false))
 		}

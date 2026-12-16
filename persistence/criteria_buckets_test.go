@@ -360,6 +360,20 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(keys(facets(req))).To(Equal([]string{"gb-bjork"}))
 		})
 
+		It("folds the accents of a tag's label", func() {
+			electro := model.NewTag("genre", "Électro")
+			Expect(newSQLStore(testDB()).Tag().Add(ctx, 1, electro)).To(Succeed())
+			DeferCleanup(func() { _, _ = sqlb.Delete("tag").Where(sqlb.Eq{"id": electro.ID}).Exec(ctx, testDB()) })
+			mf := track("robot", "Robot", "gb-al-machine", "Machine", "abba", 1978, feb)
+			mf.Tags = model.Tags{"genre": {"Électro"}}
+			Expect(repo.Put(ctx, &mf)).To(Succeed())
+			ids = append(ids, mf.ID)
+
+			req := facet("genre_id", model.BucketOrderLabel)
+			req.Text = "elec"
+			Expect(keys(facets(req))).To(Equal([]string{electro.ID}))
+		})
+
 		It("folds the accents of the text", func() {
 			req := facet("genre_id", model.BucketOrderLabel)
 			req.Text = "röck"
