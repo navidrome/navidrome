@@ -22,6 +22,12 @@ var _ = Describe("fields", func() {
 			gomega.Expect(field.IsTag).To(gomega.BeTrue())
 		})
 
+		It("recognizes genre even when the scanner has no genre mapping", func() {
+			field, ok := LookupField("genre")
+			gomega.Expect(ok).To(gomega.BeTrue())
+			gomega.Expect(field.IsTag).To(gomega.BeTrue())
+		})
+
 		It("finds registered tag names", func() {
 			AddTagNames([]string{"custom_mood"})
 
@@ -30,6 +36,16 @@ var _ = Describe("fields", func() {
 			gomega.Expect(ok).To(gomega.BeTrue())
 			gomega.Expect(field.Name()).To(gomega.Equal("custom_mood"))
 			gomega.Expect(field.IsTag).To(gomega.BeTrue())
+		})
+
+		It("gives each registered tag an id field without replacing an existing one", func() {
+			AddTagNames([]string{"custom_mood", "genre"})
+
+			id, ok := LookupField("custom_mood_id")
+			gomega.Expect(ok).To(gomega.BeTrue())
+			gomega.Expect(id.IsTagID).To(gomega.BeTrue())
+			genreID, _ := LookupField("genre_id")
+			gomega.Expect(genreID.IsTagID).To(gomega.BeFalse())
 		})
 
 		It("marks registered numeric tags", func() {

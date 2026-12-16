@@ -276,7 +276,7 @@ func (q artistQuery) filter(sq SelectBuilder) (SelectBuilder, error) {
 		sq = sq.Where(Eq{"artist.missing": false})
 	}
 	cond, err := q.where()
-	return sq.Having(cond), err
+	return q.withText(sq).Having(cond), err
 }
 
 func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria, include model.ArtistFields) (model.Artists, error) {

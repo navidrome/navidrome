@@ -50,6 +50,7 @@ func PutMediaFiles(ctx context.Context, ds model.DataStore, mfs ...model.MediaFi
 			mf.ID = cmp.Or(mf.ID, id.NewRandom())
 			mf.Path = mf.ID + ".mp3"
 		}
+		gomega.Expect(ds.Tag().Add(ctx, mf.LibraryID, mf.Tags.FlattenAll()...)).To(gomega.Succeed())
 		gomega.Expect(ds.MediaFile().Put(ctx, &mf)).To(gomega.Succeed())
 		stored[i] = mf
 	}

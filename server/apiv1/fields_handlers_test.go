@@ -90,12 +90,21 @@ var _ = Describe("GET /fields", func() {
 	It("lists every mapped tag, even with no track carrying it", func() {
 		f := fields(grant)
 		Expect(f).To(HaveKeyWithValue("tags.mood", Field{
-			Name: "tags.mood", Type: FieldTypeString, Sortable: true, Filterable: true,
+			Name: "tags.mood", Type: FieldTypeString, Sortable: true, Filterable: true, Browsable: true,
 			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 		}))
+		Expect(f).To(HaveKeyWithValue("tags.mood.id", Field{
+			Name: "tags.mood.id", Type: FieldTypeString, Filterable: true,
+			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
+		}))
 		Expect(f).To(HaveKeyWithValue("tags.musicbrainz_workid", HaveField("Type", FieldTypeUuid)))
-		Expect(f).To(HaveKey("tags.grouping"))
+		for _, tag := range []string{"genre", "grouping", "language", "recordlabel", "releasetype", "media", "releasecountry", "releasestatus"} {
+			Expect(f).To(HaveKeyWithValue("tags."+tag, HaveField("Browsable", BeTrue())))
+		}
+		for _, tag := range []string{"isrc", "barcode", "musicbrainz_workid"} {
+			Expect(f).To(HaveKeyWithValue("tags."+tag, HaveField("Browsable", BeFalse())))
+		}
 		Expect(f).ToNot(HaveKey("tags.title"))
 	})
 
@@ -121,7 +130,9 @@ var _ = Describe("GET /fields", func() {
 			"participants.performer.subRole": HaveField("Filterable", BeTrue()),
 			"musicBrainz.artistIds":          SatisfyAll(HaveField("Type", FieldTypeUuid), HaveField("Filterable", BeTrue())),
 			"genres.name":                    HaveField("Sortable", BeTrue()),
-			"tags.releasetype":               SatisfyAll(HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
+			"tags.recordlabel":               HaveField("Browsable", BeTrue()),
+			"tags.releasetype":               HaveField("Browsable", BeTrue()),
+			"tags.albumversion":              SatisfyAll(HaveField("Browsable", BeFalse()), HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
 		}))
 		Expect(f).ToNot(HaveKey("title"))
 		Expect(f).ToNot(HaveKey("audio.codec"))

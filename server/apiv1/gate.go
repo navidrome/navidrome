@@ -52,7 +52,7 @@ type gate struct {
 var moduleScope = map[string]string{
 	"core":            apiauth.ScopeRead,
 	"transcoding":     "streaming",
-	"custom-tags":     apiauth.ScopeRead,
+	"tags":            apiauth.ScopeRead,
 	"grouping":        apiauth.ScopeRead,
 	"smart-playlists": "playlists:write",
 }
