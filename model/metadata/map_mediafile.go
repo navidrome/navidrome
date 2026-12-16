@@ -74,10 +74,10 @@ func (md Metadata) ToMediaFile(ctx context.Context, lib model.Library, folderID 
 		mf.BitDepth = new(bd)
 	}
 	mf.Channels = md.AudioProperties().Channels
-	mf.Codec = md.AudioProperties().Codec
 	mf.Path = md.FilePath()
 	mf.Suffix = md.Suffix()
-	// AudioCodec lowercases and falls back to the suffix, so the stored column matches what it serves.
+	// AudioCodec lowercases TagLib's codec and falls back to the suffix, so the column matches what it serves.
+	mf.Codec = md.AudioProperties().Codec
 	mf.Codec = mf.AudioCodec()
 	mf.Size = md.Size()
 	mf.BirthTime = md.BirthTime()
