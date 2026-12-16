@@ -490,6 +490,14 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(counts(page)).To(Equal([]int64{2, 5}))
 		})
 
+		It("counts every non-letter title in one # bucket", func() {
+			req := facet("title", model.BucketOrderLabel)
+			req.Field.Granularity = model.GranularityLetter
+			page := facets(req)
+			Expect(keys(page)).To(Equal([]string{"#", "B", "C", "D", "H", "S", "Y"}))
+			Expect(counts(page)).To(Equal([]int64{2, 2, 1, 1, 1, 1, 1}))
+		})
+
 		It("never returns a null facet bucket", func() {
 			page := facets(facet("album_id", model.BucketOrderCountDesc))
 			Expect(keys(page)).To(Equal([]string{"gb-al-ar", "gb-al-help", "gb-al-gh1", "gb-al-gh2"}))

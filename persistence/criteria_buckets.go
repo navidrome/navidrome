@@ -654,6 +654,10 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func()
 	if err != nil {
 		return model.BucketPage{}, err
 	}
+	if req.Field.Granularity == model.GranularityLetter {
+		// Only list order keeps the non-letters between two letters apart, so facets count every non-letter as #.
+		src.key = "substr(" + src.key + ", 1, 1)"
+	}
 	selected, err := r.selectedKeys(ctx, src.ref, req)
 	if err != nil {
 		return model.BucketPage{}, err
