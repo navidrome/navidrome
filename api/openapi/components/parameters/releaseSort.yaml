@@ -2,9 +2,12 @@ name: sort
 in: query
 description: |
   Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,
-  `artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre,
-  `tags.<name>` for a single release-level tag, and `participants.<role>.name` for the first artist in a role.
-  For example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`.
+  `artists.name`, `year`, `dates.recordingDate`, `dates.originalDate`, `dates.releaseDate`, `trackCount`,
+  `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre, `tags.<name>` for a single
+  release-level tag, and `participants.<role>.name` for the first artist in a role.
+  For example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`. The
+  `dates` keys sort dates as tagged: a date with only a year comes before the full dates of that year, and releases
+  without the date come first in ascending order.
   `artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.
   `name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the
   server prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by

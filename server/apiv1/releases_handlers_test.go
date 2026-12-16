@@ -295,6 +295,15 @@ var _ = Describe("GET /releases", func() {
 			al.OrderAlbumArtistName = []string{"x", "y", "z"}[r]
 		}),
 		Entry("year", "year", func(al *model.Album, r int) { al.MaxYear = 2000 + r }),
+		Entry("dates.recordingDate", "dates.recordingDate", func(al *model.Album, r int) {
+			al.Date = []string{"", "1999", "1999-05-01"}[r]
+		}),
+		Entry("dates.originalDate", "dates.originalDate", func(al *model.Album, r int) {
+			al.OriginalDate = []string{"", "1999", "1999-05-01"}[r]
+		}),
+		Entry("dates.releaseDate", "dates.releaseDate", func(al *model.Album, r int) {
+			al.ReleaseDate = []string{"", "1999", "1999-05-01"}[r]
+		}),
 		Entry("trackCount", "trackCount", func(al *model.Album, r int) { al.SongCount = 3 + r }),
 		Entry("duration", "duration", func(al *model.Album, r int) { al.Duration = float32(100 + r) }),
 		Entry("size", "size", func(al *model.Album, r int) { al.Size = int64(1000 + r) }),

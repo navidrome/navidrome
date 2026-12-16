@@ -393,6 +393,15 @@ var _ = Describe("GET /tracks", func() {
 		Entry("discNumber", "discNumber", func(mf *model.MediaFile, r int) { mf.DiscNumber = r + 1 }),
 		Entry("year", "year", func(mf *model.MediaFile, r int) { mf.Year = 2000 + r }),
 		Entry("duration", "duration", func(mf *model.MediaFile, r int) { mf.Duration = float32(100 + r) }),
+		Entry("dates.recordingDate", "dates.recordingDate", func(mf *model.MediaFile, r int) {
+			mf.Date = []string{"", "1999", "1999-05-01"}[r]
+		}),
+		Entry("dates.originalDate", "dates.originalDate", func(mf *model.MediaFile, r int) {
+			mf.OriginalDate = []string{"", "1999", "1999-05-01"}[r]
+		}),
+		Entry("dates.releaseDate", "dates.releaseDate", func(mf *model.MediaFile, r int) {
+			mf.ReleaseDate = []string{"", "1999", "1999-05-01"}[r]
+		}),
 		Entry("first genre", "genres.name", func(mf *model.MediaFile, r int) {
 			mf.Tags = model.Tags{"genre": {[]string{"Jazz", "Pop", "Rock"}[r], []string{"Soul", "Folk", "Blues"}[r]}}
 		}),

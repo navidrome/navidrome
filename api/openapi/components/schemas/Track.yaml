@@ -201,6 +201,7 @@ properties:
       - $ref: ./TrackAudio.yaml
   dates:
     description: Dates from the file's tags.
+    x-sortable: [recordingDate, originalDate, releaseDate]
     x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
     x-buckets: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
     allOf:

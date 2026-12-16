@@ -193,7 +193,7 @@ var _ = Describe("GET /fields", func() {
 			Buckets: noBuckets, Aggregates: []Aggregate{AggregateSum, AggregateMin, AggregateMax},
 		}),
 		Entry("a partial date by decade and year", "track", "dates.releaseDate", Field{
-			Name: "dates.releaseDate", Type: FieldTypeDate, Filterable: true, Operators: operatorsByType[FieldTypeDate],
+			Name: "dates.releaseDate", Type: FieldTypeDate, Sortable: true, Filterable: true, Operators: operatorsByType[FieldTypeDate],
 			Buckets: []Granularity{GranularityDecade, GranularityYear}, Aggregates: noAggregates,
 		}),
 		Entry("a member of a list", "track", "artists.name", Field{
