@@ -1,0 +1,16 @@
+name: q
+in: query
+description: |
+  A text filter: returns only items that match this text, in the list's usual order. An item matches when each word
+  of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
+  title, release name and artist names of a track, the name and release artist names of a release, and the name of an
+  artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
+  other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+  with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+  display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+  empty or blank `q` is ignored.
+required: false
+schema:
+  type: string
+  maxLength: 256
+example: beat abb

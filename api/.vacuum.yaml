@@ -26,7 +26,7 @@ rules:
           - annotations
           - playback
           - queue
-          - custom-tags
+          - tags
           - grouping
           - playlists
           - smart-playlists
