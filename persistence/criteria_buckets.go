@@ -557,7 +557,8 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 		}
 	}
 	outerKeys := slices.Compact(slice.Map(paths, func(p sectionPath) string { return p.K1 }))
-	outer, err := r.queryBuckets(ctx, grouped(srcs[0].rows(set.rows)).Where(sqlb.Eq{"k": outerKeys}))
+	outer, err := r.queryBuckets(ctx, grouped(srcs[0].rows(set.rows).Where(srcs[0].lookup(outerKeys))).
+		Where(sqlb.Eq{"k": outerKeys}))
 	if err != nil {
 		return nil, err
 	}
@@ -567,9 +568,11 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 	}
 	inner := map[sectionPath]model.Bucket{}
 	if nested {
-		rows := srcs[1].rows(set.rows).Columns(srcs[0].key + " AS p")
+		innerKeys := slice.Map(paths, func(p sectionPath) string { return p.K2 })
+		rows := srcs[1].rows(set.rows).Columns(srcs[0].key + " AS p").
+			Where(srcs[0].lookup(outerKeys)).Where(srcs[1].lookup(innerKeys))
 		groups, err := r.queryAll[[]sectionRow](ctx, grouped(rows).Columns("p AS parent").GroupBy("p").
-			Where(sqlb.Eq{"p": outerKeys, "k": slice.Map(paths, func(p sectionPath) string { return p.K2 })}))
+			Where(sqlb.Eq{"p": outerKeys, "k": innerKeys}))
 		if err != nil {
 			return nil, err
 		}
@@ -593,6 +596,17 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 		}
 	}
 	return res, nil
+}
+
+// lookup narrows rows to keys through the key's own column, so an index can find them instead of a scan of the set.
+func (src bucketSource) lookup(keys []string) sqlb.Sqlizer {
+	if src.match == "" {
+		return sqlb.And{}
+	}
+	if slices.Contains(keys, "") {
+		return sqlb.Or{sqlb.Eq{src.match: keys}, sqlb.Eq{src.match: nil}}
+	}
+	return sqlb.Eq{src.match: keys}
 }
 
 // sectionRow is a second-level section's bucket, with its first-level key.
