@@ -56,12 +56,3 @@ func (c Criteria) OrderByFieldsWith(lookup func(string) (FieldInfo, bool)) []Sor
 	}
 	return fields
 }
-
-func (c Criteria) SortFieldNames() []string {
-	sortFields := c.OrderByFields()
-	names := make([]string, len(sortFields))
-	for i, sf := range sortFields {
-		names[i] = sf.Field
-	}
-	return names
-}
