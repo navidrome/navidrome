@@ -65,7 +65,7 @@ type criteriaEntity struct {
 
 var (
 	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
-	// trackListEntity is the track entity of API v1 lists, which also group and sort by their release's year and added time.
+	// trackListEntity is the track entity of API v1 lists, which group, and also sort by their release's year and added time.
 	trackListEntity = func() criteriaEntity {
 		e := trackEntity
 		e.buckets, e.listFields = trackBuckets, map[string]smartPlaylistField{
