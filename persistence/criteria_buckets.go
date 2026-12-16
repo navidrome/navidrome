@@ -3,14 +3,17 @@ package persistence
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/str"
 )
 
 // bucketSet is what the engine groups: the matches of c in list order, before paging.
@@ -115,7 +118,21 @@ type bucketColumn struct {
 	name     sqlb.SQL // a ref's display name
 	join     sqlb.SQL // the join name reads
 	null     sqlb.SQL // a ref value the API sends as null
+	ref      refTable
 }
+
+// refTable is the row a ref bucket's key points to, joined to each facet bucket after grouping.
+type refTable struct {
+	table  sqlb.SQL        // joined on its id
+	name   sqlb.SQL        // the display name, for refs whose rows carry none
+	words  sqlb.SQL        // the name in sort form, whose words a facet text matches
+	entity *criteriaEntity // the ref's own list, which BucketOrderRef sorts by
+}
+
+var (
+	artistRef = refTable{table: "artist", name: "artist.name", words: "artist.order_artist_name", entity: &artistEntity}
+	tagRef    = refTable{table: "tag", name: "tag.tag_value"}
+)
 
 var (
 	unknownAlbum = sqlb.SQL("media_file.album = '" + consts.UnknownAlbum + "'")
@@ -138,9 +155,10 @@ var (
 		"releasedate":    {kind: bucketDate},
 		"dateadded":      {kind: bucketTime},
 		"datemodified":   {kind: bucketTime},
-		"album_id":       {kind: bucketRef, name: "media_file.album", null: unknownAlbum},
-		"library_id":     {kind: bucketRef, name: "library.name", join: "library ON library.id = media_file.library_id"},
-		"genre_id":       {kind: bucketRefs},
+		"album_id": {kind: bucketRef, name: "media_file.album", null: unknownAlbum,
+			ref: refTable{table: "album", words: "album.order_album_name", entity: &albumEntity}},
+		"library_id": {kind: bucketRef, name: "library.name", join: "library ON library.id = media_file.library_id"},
+		"genre_id":   {kind: bucketRefs},
 	}
 	albumBuckets = map[string]bucketColumn{
 		"album":          {kind: bucketText},
@@ -212,6 +230,9 @@ type bucketSource struct {
 	name  sqlb.SQL     // a ref's name
 	null  sqlb.Sqlizer // whether the API sends the row's value as null
 	join  sqlb.SQL
+	args  []any
+	multi bool // a row per item and value, so counts take distinct items
+	ref   refTable
 }
 
 func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) {
@@ -219,9 +240,12 @@ func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) 
 	if err != nil {
 		return bucketSource{}, err
 	}
+	if col.kind == bucketRefs {
+		return e.refsSource(f.Field)
+	}
 	field, _ := e.fieldFor(f.Field)
 	raw := cmp.Or(col.spelling, field.expr)
-	src := bucketSource{value: "NULL", name: "NULL", join: col.join}
+	src := bucketSource{value: "NULL", name: "NULL", join: col.join, ref: col.ref}
 	nulls := sqlb.Or{sqlb.Eq{raw: nil}, sqlb.Eq{raw: ""}}
 	if len(f.NullValues) > 0 {
 		nulls = append(nulls, sqlb.Eq{raw: f.NullValues})
@@ -256,11 +280,37 @@ func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) 
 		if col.null != "" {
 			nulls = append(nulls, sqlb.Expr(col.null))
 		}
-	default:
-		return bucketSource{}, fmt.Errorf("grouping %s by %s is not supported yet", e.table, f.Field)
 	}
 	src.key = cmp.Or(src.key, "coalesce(CAST("+src.value+" AS TEXT), '')")
 	src.null = nulls
+	return src, nil
+}
+
+// refsSource is the SQL of a multi-valued ref: a row per item and value, from a join table or the tags JSON, and one
+// null row for an item with no value.
+func (e criteriaEntity) refsSource(field string) (bucketSource, error) {
+	t := e.table
+	name := strings.TrimSuffix(field, "_id")
+	src := bucketSource{value: "NULL", name: "NULL", multi: true, ref: tagRef}
+	var key sqlb.SQL
+	switch _, isRole := model.AllRoles[name]; {
+	case isRole:
+		src.join, src.args = t+"_artists ba ON ba."+t+"_id = "+t+".id AND ba.role = ?", []any{name}
+		if e.hiddenArtist != "" {
+			src.join, src.args = src.join+" AND ba.artist_id <> ?", append(src.args, e.hiddenArtist)
+		}
+		key, src.ref = "ba.artist_id", artistRef
+	case slices.Contains(indexedTagNames, model.TagName(name)):
+		src.join, key = t+"_tags bt ON bt."+t+"_id = "+t+".id", "bt.tag_id"
+	default:
+		info, _ := criteria.LookupField(field)
+		path, err := sqlb.JSONPath(strings.TrimSuffix(info.Name(), "_id"))
+		if err != nil {
+			return bucketSource{}, err
+		}
+		src.join, key = "json_each("+t+".tags, "+path+") bt ON true", "json_extract(bt.value, '$.id')"
+	}
+	src.key, src.null = "coalesce("+key+", '')", sqlb.Eq{key: nil}
 	return src, nil
 }
 
@@ -279,11 +329,13 @@ func letterKey(v sqlb.SQL) sqlb.SQL {
 
 // buckets groups set by req.Field into runs of the list order, with the offset of each run's first row.
 func (r sqlRepository) buckets(ctx context.Context, set bucketSet, req model.BucketRequest) (model.BucketPage, error) {
-	if req.Order != model.BucketOrderList || req.Text != "" || len(req.Selected) > 0 {
-		return model.BucketPage{}, fmt.Errorf("unsupported bucket request: order %q, text %q, %d selected",
-			req.Order, req.Text, len(req.Selected))
+	if req.Order != model.BucketOrderList {
+		return r.facets(ctx, set, req)
 	}
-	src, err := set.entity.bucketSource(req.Field)
+	if req.Text != "" || len(req.Selected) > 0 {
+		return model.BucketPage{}, errors.New("list order takes no text or selected keys")
+	}
+	src, err := set.entity.listSource(req.Field)
 	if err != nil {
 		return model.BucketPage{}, err
 	}
@@ -314,7 +366,7 @@ func (r sqlRepository) buckets(ctx context.Context, set bucketSet, req model.Buc
 func (src bucketSource) rows(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
 	sq = sq.Columns(src.key+" AS k", src.value+" AS v", src.name+" AS n").ColumnExpr("? AS z", src.null)
 	if src.join != "" {
-		sq = sq.LeftJoin(src.join)
+		sq = sq.LeftJoin(src.join, src.args...)
 	}
 	return sq
 }
@@ -353,7 +405,7 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 	if len(levels) != 1 {
 		return nil, fmt.Errorf("sections need one level, got %d", len(levels))
 	}
-	src, err := set.entity.bucketSource(levels[0])
+	src, err := set.entity.listSource(levels[0])
 	if err != nil {
 		return nil, err
 	}
@@ -395,4 +447,110 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 		res[i].Offset, offset = offset, offset+res[i].Count
 	}
 	return res, nil
+}
+
+// listSource is bucketSource for list order, which a multi-valued field cannot take until lists expand by it.
+func (e criteriaEntity) listSource(f model.BucketField) (bucketSource, error) {
+	src, err := e.bucketSource(f)
+	if err == nil && src.multi {
+		err = fmt.Errorf("cannot group %s by %s in list order", e.table, f.Field)
+	}
+	return src, err
+}
+
+// facets counts the distinct items of each non-null value of req.Field, in req.Order, with the selected keys
+// wherever they rank.
+func (r sqlRepository) facets(ctx context.Context, set bucketSet, req model.BucketRequest) (model.BucketPage, error) {
+	src, err := set.entity.bucketSource(req.Field)
+	if err != nil {
+		return model.BucketPage{}, err
+	}
+	count := gg.If[sqlb.SQL](src.multi, "count(DISTINCT i)", "count(*)")
+	groups := sqlb.Select("k", "min(v) AS v", "min(n) AS n", count+" AS c", "count(DISTINCT v) > 1 AS m").
+		From("bucket_rows").Where(sqlb.Expr("NOT z")).GroupBy("k")
+	label := "coalesce(" + gg.If(src.ref.name != "", src.ref.name+", ", "") + "facet.n, facet.v, facet.k)"
+	order, err := facetOrder(req, src.ref, label)
+	if err != nil {
+		return model.BucketPage{}, err
+	}
+	ranked := sqlb.Select("k AS key", "v AS value", "coalesce("+label+", '') AS name", "c AS count", "m AS mixed",
+		"row_number() OVER (ORDER BY "+order+") AS rn", "count(*) OVER () AS total").
+		With("bucket_rows AS (?)", src.rows(set.rows).Columns(set.item+" AS i")).
+		With("facet AS (?)", groups).From("facet").Where(facetText(req.Text, src.ref, label))
+	if src.ref.table != "" {
+		ranked = ranked.LeftJoin(src.ref.table + " ON " + src.ref.table + ".id = facet.k")
+	}
+
+	page := sqlb.And{sqlb.Gt{"rn": req.Offset}}
+	if req.Limit > 0 {
+		page = append(page, sqlb.LtOrEq{"rn": req.Offset + req.Limit})
+	}
+	picked := sqlb.Or{page}
+	if len(req.Selected) > 0 {
+		picked = append(picked, sqlb.Eq{"key": req.Selected})
+	}
+	rows, err := r.queryAll[[]facetRow](ctx,
+		sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").Where(picked).OrderBy("rn"))
+	if err != nil {
+		return model.BucketPage{}, err
+	}
+	res := model.BucketPage{Buckets: make([]model.Bucket, len(rows))}
+	for i := range rows {
+		res.Buckets[i] = rows[i].Bucket
+	}
+	switch {
+	case !req.Total:
+	case len(rows) > 0:
+		res.Total = rows[0].Total
+	default:
+		res.Total, err = r.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?)", ranked))
+	}
+	return res, err
+}
+
+// facetRow is a facet bucket with the number of buckets of every page.
+type facetRow struct {
+	model.Bucket
+	Total int64
+}
+
+// facetOrder is the ORDER BY of facet buckets, which ends with the key so ties keep one order.
+func facetOrder(req model.BucketRequest, ref refTable, label sqlb.SQL) (sqlb.SQL, error) {
+	byLabel := label + " COLLATE NOCASE"
+	switch req.Order {
+	case model.BucketOrderCountDesc:
+		return "facet.c DESC, " + byLabel + ", facet.k", nil
+	case model.BucketOrderCount:
+		return "facet.c, " + byLabel + ", facet.k", nil
+	case model.BucketOrderLabel:
+		return byLabel + ", facet.k", nil
+	case model.BucketOrderLabelDesc:
+		return byLabel + " DESC, facet.k DESC", nil
+	case model.BucketOrderRef:
+		if ref.entity == nil {
+			return "", fmt.Errorf("%s buckets have no ref order", req.Field.Field)
+		}
+		c := newSmartPlaylistCriteria(criteria.Criteria{Sort: req.RefSort}, withCriteriaEntity(*ref.entity))
+		order, err := c.sortSQL(c.OrderByFields())
+		if err != nil {
+			return "", err
+		}
+		return order + ", facet.k", nil
+	case model.BucketOrderList:
+	}
+	return "", fmt.Errorf("facets cannot take bucket order %q", req.Order)
+}
+
+// facetText keeps the buckets whose label has a word starting with each word of text, in sort form or as spelled.
+func facetText(text string, ref refTable, label sqlb.SQL) sqlb.And {
+	var conds sqlb.And
+	for w := range strings.FieldsSeq(str.SanitizeFieldForSorting(text)) {
+		pattern := "% " + likeEscaper.Replace(w) + "%"
+		match := sqlb.Or{likeCond("' ' || lower("+label+")", pattern, false)}
+		if ref.words != "" {
+			match = append(match, likeCond("' ' || "+ref.words, pattern, false))
+		}
+		conds = append(conds, match)
+	}
+	return conds
 }

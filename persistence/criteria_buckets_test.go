@@ -2,6 +2,8 @@ package persistence
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,18 +28,46 @@ var _ = Describe("Criteria buckets", func() {
 
 	jan := time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC)
 	feb := time.Date(2026, 2, 3, 10, 0, 0, 0, time.UTC)
+	rock, pop, calm := model.NewTag("genre", "Rock"), model.NewTag("genre", "Pop"), model.NewTag("mood", "calm")
+	tagIDs := []string{rock.ID, pop.ID, calm.ID}
+	artists := []model.Artist{
+		{ID: "gb-the beatles", Name: "The Beatles", OrderArtistName: "beatles"},
+		{ID: "gb-queen", Name: "Queen", OrderArtistName: "queen"},
+		{ID: "gb-abba", Name: "ABBA", OrderArtistName: "abba"},
+		{ID: "gb-prince", Name: "Prince", OrderArtistName: "prince"},
+		{ID: "gb-c-john", Name: "John Lennon", OrderArtistName: "john lennon"},
+		{ID: "gb-c-paul", Name: "Paul McCartney", OrderArtistName: "paul mccartney"},
+		{ID: "gb-c-george", Name: "George Harrison", OrderArtistName: "george harrison"},
+	}
+	artistIDs := make([]string, len(artists))
+	for i := range artists {
+		artistIDs[i] = artists[i].ID
+	}
+	participant := func(id string, subRole string) model.Participant {
+		return model.Participant{ID: id, SubRole: subRole}
+	}
+
 	track := func(id, title, albumID, album, albumArtist string, year int, created time.Time) model.MediaFile {
 		return model.MediaFile{
 			ID: "gb-" + id, Path: "gb/" + id + ".mp3", LibraryID: 1, Title: title, OrderTitle: strings.ToLower(title),
 			AlbumID: albumID, Album: album, OrderAlbumName: strings.ToLower(album), AlbumArtist: albumArtist,
 			AlbumArtistID: "gb-" + albumArtist, OrderAlbumArtistName: strings.ToLower(albumArtist), Year: year, CreatedAt: created,
+			Participants: model.Participants{model.RoleAlbumArtist: {participant("gb-"+albumArtist, "")}},
 		}
 	}
 
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 		_, lib, restricted = restrictedFixture("buckets")
-		repo = newSQLStore(testDB()).MediaFile()
+		ds := newSQLStore(testDB())
+		repo = ds.MediaFile()
+		// Other specs leave these tags behind with another spelling.
+		_, err := sqlb.Delete("tag").Where(sqlb.Eq{"id": tagIDs}).Exec(ctx, testDB())
+		Expect(err).ToNot(HaveOccurred())
+		Expect(ds.Tag().Add(ctx, 1, rock, pop, calm)).To(Succeed())
+		for i := range artists {
+			Expect(ds.Artist().Put(ctx, &artists[i])).To(Succeed())
+		}
 		tracks := []model.MediaFile{
 			track("1999", "1999", "gb-al-unknown", consts.UnknownAlbum, "prince", 0, jan),
 			track("because", "Because", "gb-al-ar", "Abbey Road", "the beatles", 1969, jan),
@@ -51,6 +81,17 @@ var _ = Describe("Criteria buckets", func() {
 		}
 		tracks[1].Date, tracks[4].Date = "1969-09-26", "1965-08-06"
 		tracks[7].LibraryID = lib.ID
+		for _, i := range []int{1, 2, 3, 4, 6} {
+			tracks[i].Tags = model.Tags{"genre": {"Rock"}}
+		}
+		tracks[4].Tags["genre"] = append(tracks[4].Tags["genre"], "Pop")
+		tracks[5].Tags = model.Tags{"genre": {"Pop"}, "mood": {"CALM"}}
+		tracks[7].Tags = model.Tags{"genre": {"Pop"}}
+		tracks[1].Tags["mood"] = []string{"calm"}
+		// John twice, with a sub-role, so his composer rows outnumber his tracks.
+		tracks[5].Participants[model.RoleComposer] = model.ParticipantList{
+			participant("gb-c-john", ""), participant("gb-c-john", "lyricist"), participant("gb-c-paul", "")}
+		tracks[3].Participants[model.RoleComposer] = model.ParticipantList{participant("gb-c-george", "")}
 		ids = nil
 		for i := range tracks {
 			Expect(repo.Put(ctx, &tracks[i])).To(Succeed())
@@ -58,6 +99,8 @@ var _ = Describe("Criteria buckets", func() {
 		}
 		DeferCleanup(func() {
 			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": ids}).Exec(ctx, testDB())
+			_, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": artistIDs}).Exec(ctx, testDB())
+			_, _ = sqlb.Delete("tag").Where(sqlb.Eq{"id": tagIDs}).Exec(ctx, testDB())
 		})
 	})
 
@@ -221,10 +264,176 @@ var _ = Describe("Criteria buckets", func() {
 		Expect(ArtistBucketField(model.BucketField{Field: "mood_id"})).ToNot(Succeed())
 	})
 
-	It("rejects an order it cannot group in yet", func() {
+	It("rejects list order on a multi-valued field", func() {
 		_, err := repo.BucketsByCriteria(ctx, list("title"),
-			model.BucketRequest{Field: model.BucketField{Field: "title", Granularity: model.GranularityValue}, Order: model.BucketOrderCountDesc})
+			model.BucketRequest{Field: model.BucketField{Field: "genre_id"}, Order: model.BucketOrderList})
 		Expect(err).To(HaveOccurred())
+	})
+
+	Describe("facets", func() {
+		facet := func(fieldName string, order model.BucketOrder) model.BucketRequest {
+			return model.BucketRequest{Field: model.BucketField{Field: fieldName}, Order: order}
+		}
+		facets := func(req model.BucketRequest) model.BucketPage {
+			GinkgoHelper()
+			page, err := repo.BucketsByCriteria(ctx, list("title"), req)
+			Expect(err).ToNot(HaveOccurred())
+			return page
+		}
+		names := func(page model.BucketPage) []string {
+			res := make([]string, len(page.Buckets))
+			for i, b := range page.Buckets {
+				res[i] = b.Name
+			}
+			return res
+		}
+
+		It("counts distinct tracks per genre, most first, ties by label", func() {
+			page := facets(facet("genre_id", model.BucketOrderCountDesc))
+			Expect(keys(page)).To(Equal([]string{rock.ID, pop.ID}))
+			Expect(names(page)).To(Equal([]string{"Rock", "Pop"}))
+			Expect(counts(page)).To(Equal([]int64{5, 3}))
+		})
+
+		It("counts a track once per composer", func() {
+			page := facets(facet("composer_id", model.BucketOrderCountDesc))
+			Expect(keys(page)).To(Equal([]string{"gb-c-george", "gb-c-john", "gb-c-paul"}))
+			Expect(counts(page)).To(Equal([]int64{1, 1, 1}))
+		})
+
+		It("orders by count or label, either way", func() {
+			Expect(names(facets(facet("genre_id", model.BucketOrderCount)))).To(Equal([]string{"Pop", "Rock"}))
+			Expect(names(facets(facet("composer_id", model.BucketOrderLabel)))).To(
+				Equal([]string{"George Harrison", "John Lennon", "Paul McCartney"}))
+			Expect(names(facets(facet("composer_id", model.BucketOrderLabelDesc)))).To(
+				Equal([]string{"Paul McCartney", "John Lennon", "George Harrison"}))
+		})
+
+		It("folds a JSON tag's case into one bucket", func() {
+			criteria.AddTagNames([]string{"mood"})
+			page := facets(facet("mood_id", model.BucketOrderCountDesc))
+			Expect(page.Buckets).To(HaveLen(1))
+			Expect(page.Buckets[0]).To(And(HaveField("Key", calm.ID), HaveField("Name", "calm"), HaveField("Count", int64(2))))
+		})
+
+		It("returns selected keys past the limit", func() {
+			req := facet("genre_id", model.BucketOrderCountDesc)
+			req.Limit, req.Selected = 1, []string{pop.ID}
+			Expect(keys(facets(req))).To(Equal([]string{rock.ID, pop.ID}))
+		})
+
+		It("pages buckets and counts every value", func() {
+			req := facet("composer_id", model.BucketOrderLabel)
+			req.Offset, req.Limit, req.Total = 1, 1, true
+			page := facets(req)
+			Expect(keys(page)).To(Equal([]string{"gb-c-john"}))
+			Expect(page.Total).To(Equal(int64(3)))
+
+			req.Offset = 5
+			page = facets(req)
+			Expect(page.Buckets).To(BeEmpty())
+			Expect(page.Total).To(Equal(int64(3)))
+		})
+
+		It("keeps buckets whose label has a word starting with the text", func() {
+			search := func(text string) []string {
+				req := facet("albumartist_id", model.BucketOrderLabel)
+				req.Text = text
+				return keys(facets(req))
+			}
+			Expect(search("bea")).To(Equal([]string{"gb-the beatles"}))
+			Expect(search("THE")).To(Equal([]string{"gb-the beatles"}))
+			Expect(search("eat")).To(BeEmpty())
+			Expect(search("pri%")).To(BeEmpty())
+		})
+
+		It("matches the text against an artist's sort form, which has no accents", func() {
+			bjork := model.Artist{ID: "gb-bjork", Name: "Björk", OrderArtistName: "bjork"}
+			Expect(newSQLStore(testDB()).Artist().Put(ctx, &bjork)).To(Succeed())
+			DeferCleanup(func() { _, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": bjork.ID}).Exec(ctx, testDB()) })
+			mf := track("joga", "Jóga", "gb-al-homogenic", "Homogenic", "bjork", 1997, feb)
+			Expect(repo.Put(ctx, &mf)).To(Succeed())
+			ids = append(ids, mf.ID)
+
+			req := facet("albumartist_id", model.BucketOrderLabel)
+			req.Text = "bjo"
+			Expect(keys(facets(req))).To(Equal([]string{"gb-bjork"}))
+		})
+
+		It("folds the accents of the text", func() {
+			req := facet("genre_id", model.BucketOrderLabel)
+			req.Text = "röck"
+			Expect(keys(facets(req))).To(Equal([]string{rock.ID}))
+		})
+
+		It("orders releases by their own year", func() {
+			alr := newSQLStore(testDB()).Album()
+			years := map[string]int{"gb-al-ar": 1969, "gb-al-help": 1965, "gb-al-gh1": 1975, "gb-al-gh2": 1976}
+			for id, year := range years {
+				Expect(alr.Put(ctx, &model.Album{ID: id, Name: id, LibraryID: 1, MaxYear: year})).To(Succeed())
+			}
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("album").Where(sqlb.Eq{"id": slices.Collect(maps.Keys(years))}).Exec(ctx, testDB())
+			})
+			req := facet("album_id", model.BucketOrderRef)
+			req.RefSort = "-year"
+			Expect(keys(facets(req))).To(Equal([]string{"gb-al-gh2", "gb-al-gh1", "gb-al-ar", "gb-al-help"}))
+		})
+
+		It("counts scalar values, leaving out the null ones", func() {
+			req := facet("year", model.BucketOrderLabelDesc)
+			req.Field.Granularity, req.Field.NullValues = model.GranularityDecade, []any{0}
+			page := facets(req)
+			Expect([]any{page.Buckets[0].Value, page.Buckets[1].Value}).To(Equal([]any{int64(1970), int64(1960)}))
+			Expect(counts(page)).To(Equal([]int64{2, 5}))
+		})
+
+		It("never returns a null facet bucket", func() {
+			page := facets(facet("album_id", model.BucketOrderCountDesc))
+			Expect(keys(page)).To(Equal([]string{"gb-al-ar", "gb-al-help", "gb-al-gh1", "gb-al-gh2"}))
+		})
+
+		It("leaves out the [Unknown Artist] when the list hides it", func() {
+			Expect(newSQLStore(testDB()).Artist().Put(ctx, &model.Artist{ID: consts.UnknownArtistID, Name: consts.UnknownArtist})).To(Succeed())
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": consts.UnknownArtistID}).Exec(ctx, testDB())
+			})
+			mf := track("nobody", "Nobody", "gb-al-nobody", "Nobody", "nobody", 2000, jan)
+			mf.Participants = model.Participants{model.RoleAlbumArtist: {participant(consts.UnknownArtistID, "")}}
+			Expect(repo.Put(ctx, &mf)).To(Succeed())
+			ids = append(ids, mf.ID)
+
+			c := list("title")
+			c.HideUnknownArtist = true
+			page, err := repo.BucketsByCriteria(ctx, c, facet("albumartist_id", model.BucketOrderCountDesc))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(keys(page)).To(Equal([]string{"gb-the beatles", "gb-prince", "gb-abba", "gb-queen"}))
+		})
+
+		It("counts only libraries the user can access", func() {
+			ctx = request.WithUser(ctx, restricted)
+			page := facets(facet("genre_id", model.BucketOrderCountDesc))
+			Expect(page.Buckets[1]).To(And(HaveField("Key", pop.ID), HaveField("Count", int64(2))))
+		})
+
+		It("counts the releases of each release artist", func() {
+			alr := newSQLStore(testDB()).Album()
+			albumIDs := []string{"gb-al-x", "gb-al-y", "gb-al-z"}
+			for i, artistID := range []string{"gb-queen", "gb-the beatles", "gb-queen"} {
+				al := model.Album{ID: albumIDs[i], Name: albumIDs[i], LibraryID: 1,
+					Participants: model.Participants{model.RoleAlbumArtist: {participant(artistID, "")}}}
+				Expect(alr.Put(ctx, &al)).To(Succeed())
+			}
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("album").Where(sqlb.Eq{"id": albumIDs}).Exec(ctx, testDB())
+			})
+			page, err := alr.BucketsByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": albumIDs}},
+				facet("albumartist_id", model.BucketOrderCountDesc))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(keys(page)).To(Equal([]string{"gb-queen", "gb-the beatles"}))
+			Expect(counts(page)).To(Equal([]int64{2, 1}))
+		})
+
 	})
 
 	Describe("sections", func() {
