@@ -2147,6 +2147,10 @@
             "type": "string",
             "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
           },
+          "expandedBy": {
+            "type": "string",
+            "description": "With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is\nexpanded: a track appears once per value of the field, in each value's section, and `offset`, `limit`,\n`total` and every `count` count these rows.\n"
+          },
           "sections": {
             "type": "array",
             "description": "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.",
@@ -2989,7 +2993,7 @@
           },
           "count": {
             "type": "integer",
-            "description": "Items in the bucket."
+            "description": "Items in the bucket, or rows in an expanded list."
           },
           "offset": {
             "type": "integer",
@@ -3615,6 +3619,10 @@
             "type": "string",
             "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
           },
+          "expandedBy": {
+            "type": "string",
+            "description": "With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is\nexpanded: a release appears once per value of the field, in each value's section, and `offset`, `limit`,\n`total` and every `count` count these rows.\n"
+          },
           "sections": {
             "type": "array",
             "description": "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.",
@@ -3844,7 +3852,7 @@
           },
           "multiValued": {
             "type": "boolean",
-            "description": "Whether an item can have more than one value of the field."
+            "description": "Whether an item can have more than one value of the field. Sections on it expand the list."
           },
           "aggregates": {
             "type": "array",
@@ -4134,7 +4142,7 @@
       "sections": {
         "name": "sections",
         "in": "query",
-        "description": "Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example\n`sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The\nresponse's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the\n`offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar\nfield, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a\nref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order\nthe sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,\nso same-name groups stay apart. A field the sort names in another place, `sort=random`, or an unknown field or\ngranularity is a `validation` problem on field `sections`.\n",
+        "description": "Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example\n`sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The\nresponse's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the\n`offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar\nfield, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a\nref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order\nthe sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,\nso same-name groups stay apart. A multi-valued field, such as `genres` or `participants.composer`, expands the list:\neach item appears once per value, in each value's section, and the response's `expandedBy` names the field. The\nsections then follow the values' names: a leading `\u003cfield\u003e.name` key (`tags.\u003cname\u003e` for a tag) sets their\ndirection, and without one the server puts them first, ascending. A field the sort names in another place,\n`sort=random`, or an unknown field or granularity is a `validation` problem on field `sections`.\n",
         "required": false,
         "style": "form",
         "explode": false,
@@ -4153,7 +4161,7 @@
       "index": {
         "name": "index",
         "in": "query",
-        "description": "A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example\n`index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its\nfirst item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the\nfirst `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref\nfield). At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with\nits own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity\nis a `validation` problem on field `index`.\n",
+        "description": "A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example\n`index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its\nfirst item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the\nfirst `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref\nfield). A multi-valued field must be the `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with\nits own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity\nis a `validation` problem on field `index`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -4245,7 +4253,7 @@
       "facetSort": {
         "name": "sort",
         "in": "query",
-        "description": "The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal\ncounts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,\ncomma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or\n`updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the\norder of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any\nsize; it counts the items of that list, with every filter, and ignores `facetMode`. `list` takes neither a\nmulti-valued field nor `q`. Any other value is a `validation` problem on field `sort`.\n",
+        "description": "The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal\ncounts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,\ncomma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or\n`updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the\norder of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any\nsize; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it\ncounts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value\nis a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -4256,7 +4264,7 @@
       "listSort": {
         "name": "listSort",
         "in": "query",
-        "description": "With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must\nlead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as\n`release.year`. Without it, the list's default sort, which must also meet that rule. A sort that breaks the rule,\nor `listSort` without `sort=list`, is a `validation` problem on field `listSort`.\n",
+        "description": "With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must\nlead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as\n`release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the\nlist's default sort, which must also meet the rule. A sort that breaks the rule,\nor `listSort` without `sort=list`, is a `validation` problem on field `listSort`.\n",
         "required": false,
         "schema": {
           "type": "string",

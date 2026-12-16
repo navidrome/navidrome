@@ -20,6 +20,12 @@ properties:
   seed:
     type: string
     description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+  expandedBy:
+    type: string
+    description: |
+      With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is
+      expanded: a release appears once per value of the field, in each value's section, and `offset`, `limit`,
+      `total` and every `count` count these rows.
   sections:
     type: array
     description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."

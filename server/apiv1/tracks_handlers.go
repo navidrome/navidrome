@@ -59,5 +59,5 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	}
 	items := slice.Map(mfs, func(mf model.MediaFile) Track { return toTrack(mf, inc, mbids) })
 	return ListTracks200JSONResponse{Items: items, Total: total, Offset: q.Offset, Limit: q.Limit, Seed: nullable(q.Seed),
-		Sections: blocks.sections, Index: blocks.index, Facets: blocks.facets}, nil
+		ExpandedBy: blocks.expandedBy, Sections: blocks.sections, Index: blocks.index, Facets: blocks.facets}, nil
 }

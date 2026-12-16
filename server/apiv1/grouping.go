@@ -145,18 +145,19 @@ func (f entityFields) grouping(p listParams, keys []sortKey) ([]bucketField, *bu
 		}
 		sections = append(sections, b)
 	}
+	var err error
 	switch {
 	case len(sections) > 1:
 		return nil, nil, nil, groupingFailed("sections", "two levels are not supported yet")
-	case len(sections) == 1 && sections[0].multi:
-		return nil, nil, nil, groupingFailed("sections", "a multi-valued field is not supported yet")
 	case len(sections) == 1 && keys[0].path == "random":
 		return nil, nil, nil, groupingFailed("sections", "a random order has no sections")
+	case len(sections) == 1 && sections[0].multi:
+		keys, err = expandWith(keys, sections[0])
 	case len(sections) == 1:
-		var err error
-		if keys, err = f.leadWith(keys, sections[0]); err != nil {
-			return nil, nil, nil, err
-		}
+		keys, err = f.leadWith(keys, sections[0])
+	}
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	if p.index == nil {
 		return sections, nil, keys, nil
@@ -165,8 +166,12 @@ func (f entityFields) grouping(p listParams, keys []sortKey) ([]bucketField, *bu
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// A random key and a multi-valued field never lead.
-	if !f.leads(keys[0], index) {
+	// A random key never leads, and a multi-valued field leads only the list it expands.
+	leads := f.leads(keys[0], index)
+	if index.multi {
+		leads = len(sections) == 1 && sections[0].path == index.path
+	}
+	if !leads {
 		return nil, nil, nil, groupingFailed("index", "must be the first sections field or the first sort key")
 	}
 	return sections, &index, keys, nil
@@ -187,6 +192,20 @@ func (f entityFields) leadWith(keys []sortKey, b bucketField) ([]sortKey, error)
 	lead := sortKey{path: b.path, field: b.ref.idField}
 	if name := b.path + ".name"; f.sortable[name] {
 		lead = sortKey{path: name, field: f.criteria[name]}
+	}
+	return append([]sortKey{lead}, keys...), nil
+}
+
+// expandWith returns keys led by the multi-valued section field b, whose criteria field sorts by its values' names. A
+// leading name key sets the direction; without one, b leads ascending. A name key elsewhere would split a value's rows.
+func expandWith(keys []sortKey, b bucketField) ([]sortKey, error) {
+	byName := func(k sortKey) bool { return k.path == b.path+".name" || k.path == b.path }
+	if slices.ContainsFunc(keys[1:], byName) {
+		return nil, groupingFailed("sections", "the sort must start with "+b.path+".name")
+	}
+	lead := sortKey{path: b.path + ".name", field: b.model.Field}
+	if byName(keys[0]) {
+		lead.desc, keys = keys[0].desc, keys[1:]
 	}
 	return append([]sortKey{lead}, keys...), nil
 }
@@ -334,9 +353,10 @@ type bucketRepo interface {
 
 // listBlocks holds the grouping blocks of a list response.
 type listBlocks struct {
-	sections *[]Section
-	index    *BucketIndex
-	facets   *map[string]Facet
+	expandedBy *string
+	sections   *[]Section
+	index      *BucketIndex
+	facets     *map[string]Facet
 }
 
 // blocks computes the grouping blocks q asks for.
@@ -366,6 +386,9 @@ func (q listQuery) blocks(ctx context.Context, repo bucketRepo) (listBlocks, err
 		res.facets = &facets
 	}
 	if len(q.sections) > 0 {
+		if q.Expand != "" {
+			res.expandedBy = &q.sections[0].path
+		}
 		res.sections = new([]Section{})
 		// A Limit of 0 is the whole list to the criteria, but no items to the client.
 		if q.Limit == 0 {

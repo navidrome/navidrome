@@ -66,5 +66,5 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	}
 	items := slice.Map(albums, func(al model.Album) Release { return toRelease(al, inc, mbids) })
 	return ListReleases200JSONResponse{Items: items, Total: total, Offset: q.Offset, Limit: q.Limit, Seed: nullable(q.Seed),
-		Sections: blocks.sections, Index: blocks.index, Facets: blocks.facets}, nil
+		ExpandedBy: blocks.expandedBy, Sections: blocks.sections, Index: blocks.index, Facets: blocks.facets}, nil
 }

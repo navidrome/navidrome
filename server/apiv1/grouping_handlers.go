@@ -53,18 +53,19 @@ func (rt *Router) facetValues(ctx context.Context, f entityFields, field string,
 	positional := gg.V(p.Sort) == "list"
 	lp := listParams{q: p.ListQ, filter: p.Filter, ids: p.Ids, facetMode: p.FacetMode}
 	switch {
-	case positional && b.multi:
-		return FacetValueList{}, groupingFailed("sort", "a multi-valued field has no list order")
 	case positional && gg.V(p.Q) != "":
 		return FacetValueList{}, groupingFailed("q", "list order takes every value")
 	case positional:
 		lp.sort, lp.index = p.ListSort, new(field+":"+string(b.granularity))
+		if b.multi {
+			lp.sections = &[]string{field}
+		}
 	case p.ListSort != nil:
 		return FacetValueList{}, groupingFailed("listSort", "only sort=list takes a list sort")
 	}
 	q, err := f.listQuery(lp, fixed...)
 	if err != nil {
-		return FacetValueList{}, onParam(err, "listSort", "sort", "index")
+		return FacetValueList{}, onParam(err, "listSort", "sort", "index", "sections")
 	}
 	req := model.BucketRequest{Field: b.model, Text: gg.V(p.Q), Offset: gg.V(p.OffsetParam),
 		Limit: cmp.Or(gg.V(p.LimitParam), defaultPageSize), Total: p.Total == nil || *p.Total}

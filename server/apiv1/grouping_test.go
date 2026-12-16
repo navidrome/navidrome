@@ -13,6 +13,7 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
+	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -70,6 +71,7 @@ var _ = Describe("GET /tracks grouping", func() {
 	var ctx context.Context
 	var api testClient
 	var grant string
+	var tracks []model.MediaFile
 	track := groupingTrack
 
 	list := func(query string) TrackList {
@@ -94,7 +96,7 @@ var _ = Describe("GET /tracks grouping", func() {
 		ctx = GinkgoT().Context()
 		api = testClient{ctx: ctx, router: New(realDS)}
 		grant = api.setup().Secret
-		putGroupingLibrary(ctx)
+		tracks = putGroupingLibrary(ctx)
 	})
 
 	It("jumps to each letter's offset on a plain list request", func() {
@@ -271,6 +273,56 @@ var _ = Describe("GET /tracks grouping", func() {
 		Expect(index.HasMore).To(BeTrue())
 	})
 
+	Describe("expanded sections", func() {
+		label := func(s Section) string { return gg.V(s.Label) }
+
+		BeforeEach(func() {
+			persistencetest.PutArtists(ctx, realDS, 1,
+				model.Artist{ID: "george", Name: "George Harrison", OrderArtistName: "george harrison"},
+				model.Artist{ID: "john", Name: "John Lennon", OrderArtistName: "john lennon"},
+				model.Artist{ID: "paul", Name: "Paul McCartney", OrderArtistName: "paul mccartney"})
+			something, yesterday := tracks[2], tracks[4]
+			something.Participants = model.Participants{model.RoleComposer: {{ID: "george"}}}
+			yesterday.Participants = model.Participants{model.RoleComposer: {{ID: "john"}, {ID: "paul"}}}
+			persistencetest.PutMediaFiles(ctx, realDS, something, yesterday)
+		})
+
+		It("shows a song with two composers under both", func() {
+			page := list("sections=participants.composer&sort=title")
+			Expect(page.ExpandedBy).To(HaveValue(Equal("participants.composer")))
+			Expect(titles(page)).To(Equal([]string{"1999", "Because", "Bohemian Rhapsody", "Come Together", "Dancing Queen",
+				"Help!", "Something", "Yesterday", "Yesterday"}))
+			Expect(page.Total).To(HaveValue(Equal(9)))
+			Expect(slice.Map(*page.Sections, label)).To(Equal([]string{"", "George Harrison", "John Lennon", "Paul McCartney"}))
+			Expect(slice.Map(*page.Sections, func(s Section) int { return s.Count })).To(Equal([]int{6, 1, 1, 1}))
+			Expect(slice.Map(*page.Sections, func(s Section) int { return *s.Offset })).To(Equal([]int{0, 6, 7, 8}))
+			Expect(list("sort=title").ExpandedBy).To(BeNil())
+		})
+
+		It("sets the expanded sections' direction with a leading name key", func() {
+			all := sections("sections=participants.composer&sort=-participants.composer.name,title")
+			Expect(slice.Map(all, label)).To(Equal([]string{"Paul McCartney", "John Lennon", "George Harrison", ""}))
+		})
+
+		It("counts distinct tracks in facets of an expanded list", func() {
+			releases := list("sections=participants.composer&facets=release").Facets
+			help := slice.Filter((*releases)["release"].Buckets, func(b Bucket) bool { return b.Key == "al-help" })
+			Expect(help).To(ConsistOf(HaveField("Count", 2)))
+		})
+
+		It("puts a track whose only release artist is unknown in the null section", func() {
+			persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: consts.UnknownArtistID, Name: consts.UnknownArtist})
+			persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "queen", Name: "Queen", OrderArtistName: "queen"})
+			because, bohemian := tracks[0], tracks[5]
+			because.Participants = model.Participants{model.RoleAlbumArtist: {{ID: consts.UnknownArtistID}}}
+			bohemian.Participants = model.Participants{model.RoleAlbumArtist: {{ID: "queen"}}}
+			persistencetest.PutMediaFiles(ctx, realDS, because, bohemian)
+			all := sections("sections=releaseArtists")
+			Expect(slice.Map(all, label)).To(Equal([]string{"", "Queen"}))
+			Expect(all[0]).To(And(HaveField("Count", 7), HaveField("Ref", BeNil())))
+		})
+	})
+
 	Describe("facets", func() {
 		rock, pop := model.NewTag("genre", "Rock").ID, model.NewTag("genre", "Pop").ID
 		facet := func(query, field string) Facet {
@@ -433,7 +485,7 @@ var _ = Describe("GET /tracks grouping", func() {
 		Entry("a field that cannot group", "sections=lyrics", "sections"),
 		Entry("a granularity the field lacks", "sections=year:letter", "sections"),
 		Entry("an unknown granularity", "sections=year:week", "sections"),
-		Entry("a multi-valued section", "sections=genres", "sections"),
+		Entry("a name key after the first sort key on an expanded section", "sections=genres&sort=title,genres.name", "sections"),
 		Entry("two levels", "sections=release,year", "sections"),
 		Entry("an index on another field than the first sort key", "index=year&sort=title", "index"),
 		Entry("an index on another field than the first section", "index=title:letter&sections=release&sort=title", "index"),

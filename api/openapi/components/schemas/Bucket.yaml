@@ -17,7 +17,7 @@ properties:
     $ref: ./EntityRef.yaml
   count:
     type: integer
-    description: Items in the bucket.
+    description: Items in the bucket, or rows in an expanded list.
   offset:
     type: integer
     nullable: true

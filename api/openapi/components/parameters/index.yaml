@@ -5,7 +5,7 @@ description: |
   `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
   first item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the
   first `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref
-  field). At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
+  field). A multi-valued field must be the `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
   its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
   is a `validation` problem on field `index`.
 required: false

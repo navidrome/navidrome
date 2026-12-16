@@ -31,7 +31,7 @@ properties:
       $ref: ./Granularity.yaml
   multiValued:
     type: boolean
-    description: Whether an item can have more than one value of the field.
+    description: Whether an item can have more than one value of the field. Sections on it expand the list.
   aggregates:
     type: array
     description: The statistics the field supports. Empty when it has none.

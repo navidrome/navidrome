@@ -30,6 +30,9 @@ type Criteria struct {
 	HideUnknownArtist bool
 	// Text keeps only the items that match this text, as search3 matches it. Not in the JSON form.
 	Text string
+	// Expand repeats each item once per value of a multi-valued field (a <role>_id, genre_id or <tag>_id field). The
+	// rows sort by the value's name, then its id, where Sort names the field (its direction), else first. Not in the JSON form.
+	Expand string
 }
 
 // EffectiveLimit resolves the effective limit for a query. If a fixed Limit is

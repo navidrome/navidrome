@@ -430,7 +430,7 @@ type AuthUser struct {
 // Bucket A group of a list's items by a bucket field: one value, ref, letter or period. In `sections` and `index`, the
 // buckets follow the list order and are contiguous: rows `offset` to `offset + count - 1` are exactly the bucket.
 type Bucket struct {
-	// Count Items in the bucket.
+	// Count Items in the bucket, or rows in an expanded list.
 	Count int `json:"count"`
 
 	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
@@ -549,7 +549,7 @@ type FacetMode string
 
 // FacetValue A value of the field, with the number of the base list's items that have it.
 type FacetValue struct {
-	// Count Items in the bucket.
+	// Count Items in the bucket, or rows in an expanded list.
 	Count int `json:"count"`
 
 	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
@@ -617,7 +617,7 @@ type Field struct {
 	// Filterable Whether `filter` accepts the field.
 	Filterable bool `json:"filterable"`
 
-	// MultiValued Whether an item can have more than one value of the field.
+	// MultiValued Whether an item can have more than one value of the field. Sections on it expand the list.
 	MultiValued bool `json:"multiValued"`
 
 	// Name Dotted path of the field in the entity, for example `release.name` or `tags.mood`.
@@ -941,6 +941,11 @@ type ReleaseLibrary struct {
 
 // ReleaseList A page of releases.
 type ReleaseList struct {
+	// ExpandedBy With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is
+	// expanded: a release appears once per value of the field, in each value's section, and `offset`, `limit`,
+	// `total` and every `count` count these rows.
+	ExpandedBy *string `json:"expandedBy,omitempty"`
+
 	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
 	Facets *map[string]Facet `json:"facets,omitempty"`
 
@@ -1006,7 +1011,7 @@ type ScopeRequest = string
 
 // Section A bucket that overlaps the page, with its whole `count` and the `offset` of its first item, even when it started on an earlier page.
 type Section struct {
-	// Count Items in the bucket.
+	// Count Items in the bucket, or rows in an expanded list.
 	Count int `json:"count"`
 
 	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
@@ -1235,6 +1240,11 @@ type TrackLibrary struct {
 
 // TrackList A page of tracks.
 type TrackList struct {
+	// ExpandedBy With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is
+	// expanded: a track appears once per value of the field, in each value's section, and `offset`, `limit`,
+	// `total` and every `count` count these rows.
+	ExpandedBy *string `json:"expandedBy,omitempty"`
+
 	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
 	Facets *map[string]Facet `json:"facets,omitempty"`
 
@@ -1543,15 +1553,18 @@ type ListArtistsParams struct {
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
 	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
 	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
-	// so same-name groups stay apart. A field the sort names in another place, `sort=random`, or an unknown field or
-	// granularity is a `validation` problem on field `sections`.
+	// so same-name groups stay apart. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
+	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
+	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
+	// direction, and without one the server puts them first, ascending. A field the sort names in another place,
+	// `sort=random`, or an unknown field or granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
 
 	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
 	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
 	// first item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the
 	// first `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref
-	// field). At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
+	// field). A multi-valued field must be the `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
 	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
 	// is a `validation` problem on field `index`.
 	Index *Index `form:"index,omitempty" json:"index,omitempty"`
@@ -1608,13 +1621,15 @@ type ListArtistFacetValuesParams struct {
 	// comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
 	// `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
 	// order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
-	// size; it counts the items of that list, with every filter, and ignores `facetMode`. `list` takes neither a
-	// multi-valued field nor `q`. Any other value is a `validation` problem on field `sort`.
+	// size; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it
+	// counts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value
+	// is a `validation` problem on field `sort`.
 	Sort *FacetSort `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// ListSort With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
 	// lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
-	// `release.year`. Without it, the list's default sort, which must also meet that rule. A sort that breaks the rule,
+	// `release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the
+	// list's default sort, which must also meet the rule. A sort that breaks the rule,
 	// or `listSort` without `sort=list`, is a `validation` problem on field `listSort`.
 	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
 
@@ -1760,15 +1775,18 @@ type ListReleasesParams struct {
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
 	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
 	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
-	// so same-name groups stay apart. A field the sort names in another place, `sort=random`, or an unknown field or
-	// granularity is a `validation` problem on field `sections`.
+	// so same-name groups stay apart. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
+	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
+	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
+	// direction, and without one the server puts them first, ascending. A field the sort names in another place,
+	// `sort=random`, or an unknown field or granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
 
 	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
 	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
 	// first item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the
 	// first `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref
-	// field). At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
+	// field). A multi-valued field must be the `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
 	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
 	// is a `validation` problem on field `index`.
 	Index *Index `form:"index,omitempty" json:"index,omitempty"`
@@ -1820,13 +1838,15 @@ type ListReleaseFacetValuesParams struct {
 	// comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
 	// `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
 	// order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
-	// size; it counts the items of that list, with every filter, and ignores `facetMode`. `list` takes neither a
-	// multi-valued field nor `q`. Any other value is a `validation` problem on field `sort`.
+	// size; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it
+	// counts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value
+	// is a `validation` problem on field `sort`.
 	Sort *FacetSort `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// ListSort With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
 	// lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
-	// `release.year`. Without it, the list's default sort, which must also meet that rule. A sort that breaks the rule,
+	// `release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the
+	// list's default sort, which must also meet the rule. A sort that breaks the rule,
 	// or `listSort` without `sort=list`, is a `validation` problem on field `listSort`.
 	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
 
@@ -1960,15 +1980,18 @@ type ListTracksParams struct {
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
 	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
 	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
-	// so same-name groups stay apart. A field the sort names in another place, `sort=random`, or an unknown field or
-	// granularity is a `validation` problem on field `sections`.
+	// so same-name groups stay apart. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
+	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
+	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
+	// direction, and without one the server puts them first, ascending. A field the sort names in another place,
+	// `sort=random`, or an unknown field or granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
 
 	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
 	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
 	// first item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the
 	// first `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref
-	// field). At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
+	// field). A multi-valued field must be the `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
 	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
 	// is a `validation` problem on field `index`.
 	Index *Index `form:"index,omitempty" json:"index,omitempty"`
@@ -2020,13 +2043,15 @@ type ListTrackFacetValuesParams struct {
 	// comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
 	// `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
 	// order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
-	// size; it counts the items of that list, with every filter, and ignores `facetMode`. `list` takes neither a
-	// multi-valued field nor `q`. Any other value is a `validation` problem on field `sort`.
+	// size; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it
+	// counts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value
+	// is a `validation` problem on field `sort`.
 	Sort *FacetSort `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// ListSort With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
 	// lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
-	// `release.year`. Without it, the list's default sort, which must also meet that rule. A sort that breaks the rule,
+	// `release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the
+	// list's default sort, which must also meet the rule. A sort that breaks the rule,
 	// or `listSort` without `sort=list`, is a `validation` problem on field `listSort`.
 	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
 

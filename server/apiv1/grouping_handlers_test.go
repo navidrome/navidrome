@@ -104,6 +104,22 @@ var _ = Describe("GET /{entity}/facets/{field}", func() {
 		Expect(page.Items[4].Item).To(BeNil())
 	})
 
+	It("pages an expanded jump map", func() {
+		persistencetest.PutArtists(ctx, realDS, 1,
+			model.Artist{ID: "george", Name: "George Harrison", OrderArtistName: "george harrison"},
+			model.Artist{ID: "john", Name: "John Lennon", OrderArtistName: "john lennon"},
+			model.Artist{ID: "paul", Name: "Paul McCartney", OrderArtistName: "paul mccartney"})
+		tracks[2].Participants = model.Participants{model.RoleComposer: {{ID: "george"}}}
+		tracks[4].Participants = model.Participants{model.RoleComposer: {{ID: "john"}, {ID: "paul"}}}
+		persistencetest.PutMediaFiles(ctx, realDS, tracks[2], tracks[4])
+
+		page := values("tracks/facets/participants.composer?sort=list&listSort=participants.composer.name")
+		Expect(keys(page)).To(Equal([]string{"", "george", "john", "paul"}))
+		Expect(slice.Map(page.Items, func(v FacetValue) int { return v.Count })).To(Equal([]int{6, 1, 1, 1}))
+		Expect(slice.Map(page.Items, func(v FacetValue) int { return *v.Offset })).To(Equal([]int{0, 6, 7, 8}))
+		Expect(page.Total).To(HaveValue(Equal(4)))
+	})
+
 	It("keeps the base list's filters", func() {
 		Expect(keys(values("tracks/facets/release?filter=year:1969"))).To(Equal([]string{"al-ar"}))
 		Expect(keys(values("tracks/facets/release?listQ=yesterday"))).To(Equal([]string{"al-help"}))
@@ -172,7 +188,7 @@ var _ = Describe("GET /{entity}/facets/{field}", func() {
 		Entry("a list sort the field does not lead", "tracks/facets/year?sort=list&listSort=title", "listSort"),
 		Entry("an unknown list sort key", "tracks/facets/year?sort=list&listSort=nope", "listSort"),
 		Entry("a list sort without sort=list", "tracks/facets/year?listSort=year", "listSort"),
-		Entry("list order on a multi-valued field", "tracks/facets/genres?sort=list", "sort"),
+		Entry("a name key after the first list sort key", "tracks/facets/genres?sort=list&listSort=title,genres.name", "listSort"),
 		Entry("list order with a label search", "tracks/facets/year?sort=list&listSort=year&q=19", "q"),
 		Entry("an item of a field with no entity", "tracks/facets/year?item=true", "item"),
 		Entry("include without item", "tracks/facets/release?include=dates", "include"),

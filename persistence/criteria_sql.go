@@ -1255,15 +1255,23 @@ func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userI
 	return sq
 }
 
-// OrderByFields resolves sort keys against the entity's fields.
+// OrderByFields resolves sort keys against the entity's fields, with the field the criteria expand by first unless
+// the sort names it.
 func (c smartPlaylistCriteria) OrderByFields() []criteria.SortField {
-	return c.OrderByFieldsWith(c.entity.lookupField)
+	fields := c.OrderByFieldsWith(c.entity.lookupField)
+	if c.Expand != "" && !slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == c.Expand }) {
+		fields = slices.Insert(fields, 0, criteria.SortField{Field: c.Expand})
+	}
+	return fields
 }
 
 // criteriaPage chooses rows within the user's libraries before adding the columns needed to load each model.
 func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
 	sq := r.applyLibraryFilter(ctx, r.newSelect(ctx))
 	fields := c.OrderByFields()
+	if c.Expand != "" {
+		return r.expandedPage(ctx, c, sq, fields)
+	}
 	sq, err := c.orderPage(sq, fields)
 	if err != nil {
 		return sq, err
@@ -1278,6 +1286,35 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 	page := c.applyRequiredJoins(matches.Columns(rowID), loggedUser(ctx).ID).
 		Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 	return sq.Where(sqlb.Expr(rowID+" IN (?)", page)), nil
+}
+
+// expandedPage pages the (item, value) pairs of c in list order, then loads the item of each pair.
+func (r sqlRepository) expandedPage(ctx context.Context, c smartPlaylistCriteria, sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
+	terms, err := c.sortTerms(fields)
+	if err != nil {
+		return sq, err
+	}
+	x, err := c.entity.expansion(c.Expand)
+	if err != nil {
+		return sq, err
+	}
+	matches, err := whereCriteria(sq.LeftJoin(x.join, x.args...), c, fields)
+	if err != nil {
+		return sq, err
+	}
+	rowID := c.entity.table + ".rowid"
+	pairs := orderBy(c.applyRequiredJoins(matches, loggedUser(ctx).ID).Columns(rowID+" AS item"), terms)
+	if c.Limit > 0 {
+		pairs = pairs.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	}
+	// The pairs carry their sort values, since the items have no expansion join to sort by.
+	page := r.newSelect(ctx)
+	for i, t := range terms {
+		col := "o" + sqlb.Int(i)
+		pairs = pairs.Columns(t.expr + " AS " + col)
+		page = page.OrderBy(sortTerm{expr: "pair." + col, desc: t.desc}.sql())
+	}
+	return page.Join("(?) AS pair ON pair.item = "+rowID, pairs), nil
 }
 
 func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
@@ -1313,7 +1350,7 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 	var parts []sqlb.SQL
 	var errs []error
 	for i, sf := range fields {
-		mapped, err := c.entity.sortExpr(sf.Field, i == len(fields)-1)
+		mapped, err := c.sortExpr(sf.Field, i == len(fields)-1)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -1321,6 +1358,15 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 		parts = append(parts, applySortDirection(mapped, gg.If(sf.Desc, "desc", "asc")))
 	}
 	return sqlb.Join(parts, ", "), errors.Join(errs...)
+}
+
+// sortExpr is the entity's sortExpr, but the field the criteria expand by sorts by its expanded value.
+func (c smartPlaylistCriteria) sortExpr(sortField string, last bool) (sqlb.SQL, error) {
+	if c.Expand == "" || sortField != c.Expand {
+		return c.entity.sortExpr(sortField, last)
+	}
+	x, err := c.entity.expansion(sortField)
+	return x.order, err
 }
 
 // sortExpr expands a list sort into all its columns only for the last key: the extra columns

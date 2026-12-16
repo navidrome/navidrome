@@ -15,6 +15,7 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/utils/gg"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -597,6 +598,96 @@ var _ = Describe("Criteria buckets", func() {
 		It("rejects anything but one level", func() {
 			_, err := repo.SectionsByCriteria(ctx, releasePage(0, 3), nil)
 			Expect(err).To(HaveOccurred())
+		})
+	})
+
+	Describe("expanded by composer", func() {
+		composer := model.BucketField{Field: "composer_id", Granularity: model.GranularityValue}
+		expanded := func(sort string, offset, limit int) criteria.Criteria {
+			c := list(sort)
+			c.Expand, c.Offset, c.Limit = "composer_id", offset, limit
+			return c
+		}
+		titles := func(c criteria.Criteria) []string {
+			GinkgoHelper()
+			mfs, err := repo.GetAllByCriteria(ctx, c)
+			Expect(err).ToNot(HaveOccurred())
+			res := make([]string, len(mfs))
+			for i := range mfs {
+				res[i] = mfs[i].Title
+			}
+			return res
+		}
+
+		It("returns a track once per composer", func() {
+			Expect(titles(expanded("composer_id,title", 0, 0))).To(Equal([]string{"1999", "Because", "Bohemian Rhapsody",
+				"Come Together", "Dancing Queen", "Help!", "Ølsen", "Something", "Yesterday", "Yesterday"}))
+			Expect(repo.CountByCriteria(ctx, expanded("title", 0, 0))).To(Equal(int64(10)))
+			Expect(titles(expanded("title", 6, 3))).To(Equal([]string{"Ølsen", "Something", "Yesterday"}))
+		})
+
+		It("orders the composers by the sort's direction, with tracks without one last", func() {
+			Expect(titles(expanded("-composer_id,title", 0, 4))).To(Equal([]string{"Yesterday", "Yesterday", "Something", "1999"}))
+		})
+
+		It("gives expanded sections row counts and offsets", func() {
+			all, err := repo.SectionsByCriteria(ctx, expanded("title", 0, 0), []model.BucketField{composer})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(HaveLen(4))
+			Expect(all[0]).To(And(HaveField("Key", ""), HaveField("Null", true), HaveField("Count", int64(7))))
+			Expect(all[1:]).To(Equal([]model.Section{
+				{Key: "gb-c-george", Name: "George Harrison", Count: 1, Offset: 7},
+				{Key: "gb-c-john", Name: "John Lennon", Count: 1, Offset: 8},
+				{Key: "gb-c-paul", Name: "Paul McCartney", Count: 1, Offset: 9},
+			}))
+			page, err := repo.SectionsByCriteria(ctx, expanded("title", 8, 2), []model.BucketField{composer})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(page).To(Equal(all[2:]))
+		})
+
+		It("keeps same-name composers apart", func() {
+			other := model.Artist{ID: "gb-c-john2", Name: "John Lennon", OrderArtistName: "john lennon"}
+			Expect(newSQLStore(testDB()).Artist().Put(ctx, &other)).To(Succeed())
+			DeferCleanup(func() { _, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": other.ID}).Exec(ctx, testDB()) })
+			mfs, err := repo.GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"media_file.id": []string{"gb-because", "gb-help", "gb-come-together"}}})
+			Expect(err).ToNot(HaveOccurred())
+			for i := range mfs {
+				id := gg.If(mfs[i].ID == "gb-come-together", "gb-c-john", other.ID)
+				mfs[i].Participants[model.RoleComposer] = model.ParticipantList{participant(id, "")}
+				Expect(repo.Put(ctx, &mfs[i])).To(Succeed())
+			}
+
+			Expect(titles(expanded("composer_id,title", 4, 6))).To(Equal([]string{"Something", "Come Together", "Yesterday",
+				"Because", "Help!", "Yesterday"}))
+		})
+
+		It("returns a release once per release artist", func() {
+			alr := newSQLStore(testDB()).Album()
+			duet := model.Album{ID: "gb-al-duet", Name: "Duet", LibraryID: 1, Participants: model.Participants{
+				model.RoleAlbumArtist: {participant("gb-queen", ""), participant("gb-abba", "")}}}
+			solo := model.Album{ID: "gb-al-solo", Name: "Solo", LibraryID: 1}
+			Expect(alr.Put(ctx, &duet)).To(Succeed())
+			Expect(alr.Put(ctx, &solo)).To(Succeed())
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("album").Where(sqlb.Eq{"id": []string{duet.ID, solo.ID}}).Exec(ctx, testDB())
+			})
+			albums, err := alr.GetAllByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": []string{duet.ID, solo.ID}},
+				Sort: "-albumartist_id", Expand: "albumartist_id"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(albums).To(HaveExactElements(HaveField("ID", duet.ID), HaveField("ID", duet.ID), HaveField("ID", solo.ID)))
+		})
+
+		It("maps the expanded list in list order", func() {
+			page := buckets(expanded("title", 0, 0), model.BucketRequest{Field: composer})
+			Expect(keys(page)).To(Equal([]string{"", "gb-c-george", "gb-c-john", "gb-c-paul"}))
+			Expect(offsets(page)).To(Equal([]int64{0, 7, 8, 9}))
+		})
+
+		It("counts distinct tracks in facets", func() {
+			page, err := repo.BucketsByCriteria(ctx, expanded("-composer_id,title", 0, 0),
+				model.BucketRequest{Field: model.BucketField{Field: "album_id"}, Order: model.BucketOrderCountDesc})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(page.Buckets[1]).To(And(HaveField("Key", "gb-al-help"), HaveField("Count", int64(2))))
 		})
 	})
 

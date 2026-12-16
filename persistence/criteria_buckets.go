@@ -28,6 +28,9 @@ type bucketSet struct {
 	order  []sortTerm // the ORDER BY terms of sorted
 	item   sqlb.SQL   // the item id column
 	entity criteriaEntity
+	expand string // the multi-valued field whose join every query of the set has, repeating each item per value
+	// expanded is the source of expand, with no join of its own.
+	expanded bucketSource
 }
 
 type sortTerm struct {
@@ -66,6 +69,14 @@ func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bu
 		return bucketSet{}, err
 	}
 	from := r.applyLibraryFilter(ctx, sqlb.Select().From(r.tableName))
+	var expanded bucketSource
+	if c.Expand != "" {
+		if expanded, err = c.entity.expansion(c.Expand); err != nil {
+			return bucketSet{}, err
+		}
+		from = from.LeftJoin(expanded.join, expanded.args...)
+		expanded.join, expanded.args = "", nil
+	}
 	base, err := whereCriteria(from, c, nil)
 	if err != nil {
 		return bucketSet{}, err
@@ -79,7 +90,7 @@ func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bu
 		rows:   c.applyFilterJoins(base, c.expressionJoins(), userID),
 		sorted: c.applyFilterJoins(orderBy(base, terms), c.requiredJoins(), userID),
 		paged:  c.applyFilterJoins(orderBy(listed, terms), c.requiredJoins(), userID),
-		order:  terms, item: c.entity.table + ".id", entity: c.entity,
+		order:  terms, item: c.entity.table + ".id", entity: c.entity, expand: c.Expand, expanded: expanded,
 	}, nil
 }
 
@@ -235,6 +246,7 @@ type bucketSource struct {
 	args  []any
 	multi bool // a row per item and value, so counts take distinct items
 	ref   refTable
+	order sqlb.SQL // an expansion's sort: its value's name in sort form, then its id
 }
 
 func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) {
@@ -316,6 +328,35 @@ func (e criteriaEntity) refsSource(field string) (bucketSource, error) {
 	return src, nil
 }
 
+// expansion is the source of a multi-valued field that a list expands by: a row per item and distinct value, with the
+// value's name, and a null row for an item with none.
+func (e criteriaEntity) expansion(field string) (bucketSource, error) {
+	col, _, err := e.bucketColumn(model.BucketField{Field: field})
+	if err == nil && col.kind != bucketRefs {
+		err = fmt.Errorf("cannot expand %s by %s", e.table, field)
+	}
+	if err != nil {
+		return bucketSource{}, err
+	}
+	src, err := e.refsSource(field)
+	if err != nil {
+		return bucketSource{}, err
+	}
+	t := e.table
+	if src.ref.table == artistRef.table {
+		// Each sub-role of a credit has its own row, which must not repeat the item.
+		src.join += " AND NOT EXISTS (SELECT 1 FROM " + t + "_artists d WHERE d.artist_id = ba.artist_id" +
+			" AND d." + t + "_id = ba." + t + "_id AND d.role = ba.role AND d.sub_role < ba.sub_role)"
+		src.join += " LEFT JOIN artist xv ON xv.id = " + src.match
+		src.name, src.order = "xv.name", mapSortOrder("xv", "order_artist_name")
+	} else {
+		src.join += " LEFT JOIN tag xv ON xv.id = " + src.match
+		src.name, src.order = "xv.tag_value", "(xv.tag_value collate nocase)"
+	}
+	src.order += ", " + src.match
+	return src, nil
+}
+
 // letterKey is the letter of a sort form v: A to Z, or # with the last letter that sorts before v, so non-letters
 // between two letters keep a run of their own under any collation.
 func letterKey(v sqlb.SQL) sqlb.SQL {
@@ -332,6 +373,10 @@ func letterKey(v sqlb.SQL) sqlb.SQL {
 // buckets groups the matches of c by req.Field. setOf builds an entity's bucket set.
 func (r sqlRepository) buckets(ctx context.Context, setOf func(context.Context, criteria.Criteria) (bucketSet, error),
 	c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
+	if req.Order != model.BucketOrderList {
+		// Facets count distinct items in their own order, so neither the list's expansion nor its sort apply.
+		c.Expand, c.Sort = "", ""
+	}
 	set, err := setOf(ctx, c)
 	if err != nil {
 		return model.BucketPage{}, err
@@ -350,7 +395,7 @@ func (r sqlRepository) listBuckets(ctx context.Context, set bucketSet, req model
 	if req.Text != "" || len(req.Selected) > 0 {
 		return model.BucketPage{}, errors.New("list order takes no text or selected keys")
 	}
-	src, err := set.entity.listSource(req.Field)
+	src, err := set.listSource(req.Field)
 	if err != nil {
 		return model.BucketPage{}, err
 	}
@@ -420,7 +465,7 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 	if len(levels) != 1 {
 		return nil, fmt.Errorf("sections need one level, got %d", len(levels))
 	}
-	src, err := set.entity.listSource(levels[0])
+	src, err := set.listSource(levels[0])
 	if err != nil {
 		return nil, err
 	}
@@ -464,13 +509,17 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 	return res, nil
 }
 
-// listSource is bucketSource for list order, which a multi-valued field cannot take until lists expand by it.
-func (e criteriaEntity) listSource(f model.BucketField) (bucketSource, error) {
-	src, err := e.bucketSource(f)
-	if err == nil && src.multi {
-		err = fmt.Errorf("cannot group %s by %s in list order", e.table, f.Field)
+// listSource is bucketSource for list order, which keeps the values of a multi-valued field together only when the
+// set expands by it.
+func (s bucketSet) listSource(f model.BucketField) (bucketSource, error) {
+	src, err := s.entity.bucketSource(f)
+	switch {
+	case err != nil || !src.multi:
+		return src, err
+	case f.Field == s.expand:
+		return s.expanded, nil
 	}
-	return src, err
+	return src, fmt.Errorf("cannot group %s by %s in list order", s.entity.table, f.Field)
 }
 
 // facets counts the distinct items of each non-null value of req.Field, in req.Order, with the selected buckets
