@@ -793,9 +793,13 @@ var _ = Describe("GET /tracks?q", func() {
 		Expect(list("q=l")).To(Equal([]string{"s1", "s2"}))
 	})
 
-	It("treats a run of stars as one", func() {
-		Expect(list("q=love***")).To(Equal([]string{"s1", "s2"}))
-	})
+	DescribeTable("treats a run of stars as one",
+		func(query string) {
+			Expect(list(query)).To(Equal([]string{"s1", "s2"}))
+		},
+		Entry("stars", "q=love***"),
+		Entry("stars split by a quote", "q=love*%22**"),
+	)
 
 	DescribeTable("ignores a q with no text",
 		func(query string) {

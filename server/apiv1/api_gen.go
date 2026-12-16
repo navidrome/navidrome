@@ -1205,8 +1205,10 @@ type ListArtistsParams struct {
 	// of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
 	// title, release name and artist names of a track, the name and release artist names of a release, and the name of an
 	// artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
-	// other participants or any part of a word. When `q` has Chinese, Japanese or Korean characters, the server may match
-	// case and accents exactly. An item must match `q`, `filter` and `ids` together. An empty or blank `q` is ignored.
+	// other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+	// with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+	// display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+	// empty or blank `q` is ignored.
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
@@ -1313,8 +1315,10 @@ type ListReleasesParams struct {
 	// of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
 	// title, release name and artist names of a track, the name and release artist names of a release, and the name of an
 	// artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
-	// other participants or any part of a word. When `q` has Chinese, Japanese or Korean characters, the server may match
-	// case and accents exactly. An item must match `q`, `filter` and `ids` together. An empty or blank `q` is ignored.
+	// other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+	// with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+	// display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+	// empty or blank `q` is ignored.
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
@@ -1407,8 +1411,10 @@ type ListTracksParams struct {
 	// of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
 	// title, release name and artist names of a track, the name and release artist names of a release, and the name of an
 	// artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
-	// other participants or any part of a word. When `q` has Chinese, Japanese or Korean characters, the server may match
-	// case and accents exactly. An item must match `q`, `filter` and `ids` together. An empty or blank `q` is ignored.
+	// other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+	// with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+	// display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+	// empty or blank `q` is ignored.
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,

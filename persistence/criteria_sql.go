@@ -84,8 +84,8 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	return cSQL
 }
 
-// repeatedStars matches a run of *, which FTS5 rejects as a syntax error.
-var repeatedStars = regexp.MustCompile(`\*{2,}`)
+// repeatedStars matches a run of *, also one split by quotes the FTS query drops, which FTS5 rejects as a syntax error.
+var repeatedStars = regexp.MustCompile(`\*(?:"*\*)+`)
 
 // withText keeps the rows that match Text as search3 matches it, but runs a one-letter text too. Text with no words
 // keeps every row.
