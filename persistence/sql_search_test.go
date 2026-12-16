@@ -88,6 +88,12 @@ var _ = Describe("Criteria text filter", func() {
 			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(2)))
 		})
 
+		It("keeps quoted phrases when it drops a run of stars", func() {
+			put(ctx, model.MediaFile{ID: "zs5", Title: "Hello Distant World Foo Bar"})
+			c := criteria.Criteria{Text: `"hello*"*world "foo bar"`, Limit: 10}
+			Expect(list(ctx, c)).To(Equal([]string{"zs5"}))
+		})
+
 		It("finds CJK text inside a word", func() {
 			c := criteria.Criteria{Text: "京ゾ", Limit: 10}
 			Expect(list(ctx, c)).To(Equal([]string{"zs3"}))
