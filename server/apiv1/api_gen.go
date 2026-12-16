@@ -1464,10 +1464,9 @@ type ListTracksParams struct {
 	// `displayReleaseArtist` sort by normalized names that ignore case and accents (release and artist names also ignore
 	// leading articles); when the server prefers sort tags, by the sort tags. As the last key, `release.name` also orders
 	// each release by disc and track number, and `displayArtist` and `displayReleaseArtist` by release, disc and track
-	// number. Keys through `release` keep each release's tracks together; tracks whose names normalize the same keep each
-	// exact name together. The server adds a hidden final key, so every order is total and stable. The default is `title`.
-	// `random` gives a random order and must be the only key; see `seed`. An unknown or repeated key is a `validation`
-	// problem on field `sort`.
+	// number. Keys through `release` keep each release's tracks together. The server adds a hidden final key, so every
+	// order is total and stable. The default is `title`. `random` gives a random order and must be the only key; see
+	// `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
 	Sort *Sort `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// Seed Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.

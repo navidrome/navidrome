@@ -285,22 +285,6 @@ var _ = Describe("GET /releases", func() {
 		}),
 	)
 
-	// Inserted as Same, SAME, Same with one normalized value: the exact value groups them, binary "SAME" first.
-	DescribeTable("keeps exact values together when they normalize the same",
-		func(key string, set func(al *model.Album, value string)) {
-			for i, value := range []string{"Same", "SAME", "Same"} {
-				al := model.Album{ID: fmt.Sprintf("x%d", i+1), Name: "x"}
-				set(&al, value)
-				persistencetest.PutAlbums(ctx, realDS, al)
-			}
-			Expect(releaseIDs(list("ids=x1,x2,x3&sort=" + key).Items)).To(Equal([]string{"x2", "x1", "x3"}))
-		},
-		Entry("name", "name", func(al *model.Album, v string) { al.Name, al.OrderAlbumName = v, "same" }),
-		Entry("displayArtist", "displayArtist", func(al *model.Album, v string) {
-			al.AlbumArtist, al.OrderAlbumArtistName = v, "same"
-		}),
-	)
-
 	DescribeTable("rejects a bad sort with a 400 on field sort",
 		func(sort string) { expectInvalid("sort="+sort, "sort") },
 		Entry("track key", "title"),

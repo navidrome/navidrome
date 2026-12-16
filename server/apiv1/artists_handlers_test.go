@@ -268,13 +268,6 @@ var _ = Describe("GET /artists", func() {
 		Expect(ids(list("ids=ann,bob&sort=sortName"))).To(Equal([]string{"bob", "ann"}))
 	})
 
-	It("keeps exact names together when they normalize the same", func() {
-		for i, name := range []string{"Same", "SAME", "Same"} {
-			persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: fmt.Sprintf("x%d", i+1), Name: name, OrderArtistName: "same"})
-		}
-		Expect(ids(list("ids=x1,x2,x3&sort=name"))).To(Equal([]string{"x2", "x1", "x3"}))
-	})
-
 	It("rejects internal role names and a duplicate sort under its alias", func() {
 		for _, role := range []string{"maincredit", "albumartist", "artist,total"} {
 			expectValidationError(api.call(http.MethodGet, "/api/v1/artists?filter=roles:in:"+role, grant, nil), "filter")

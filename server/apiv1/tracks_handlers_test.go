@@ -492,24 +492,6 @@ var _ = Describe("GET /tracks", func() {
 				To(Equal([]string{"ar-Because", "gh1-A", "gh1-B", "gh2-A", "gh2-B"}))
 		})
 	})
-
-	// Inserted as Same, SAME, Same with one normalized value: the exact value groups them, binary "SAME" first.
-	DescribeTable("keeps exact values together when they normalize the same",
-		func(key string, set func(mf *model.MediaFile, value string)) {
-			for i, value := range []string{"Same", "SAME", "Same"} {
-				mf := model.MediaFile{ID: fmt.Sprintf("x%d", i+1), AlbumID: fmt.Sprintf("al-x%d", i+1)}
-				set(&mf, value)
-				persistencetest.PutMediaFiles(ctx, realDS, mf)
-			}
-			Expect(trackIDs(list("ids=x1,x2,x3&sort=" + key).Items)).To(Equal([]string{"x2", "x1", "x3"}))
-		},
-		Entry("title", "title", func(mf *model.MediaFile, v string) { mf.Title, mf.OrderTitle = v, "same" }),
-		Entry("release.name", "release.name", func(mf *model.MediaFile, v string) { mf.Album, mf.OrderAlbumName = v, "same" }),
-		Entry("displayArtist", "displayArtist", func(mf *model.MediaFile, v string) { mf.Artist, mf.OrderArtistName = v, "same" }),
-		Entry("displayReleaseArtist", "displayReleaseArtist", func(mf *model.MediaFile, v string) {
-			mf.AlbumArtist, mf.OrderAlbumArtistName = v, "same"
-		}),
-	)
 })
 
 var _ = Describe("GET /tracks filters", func() {

@@ -30,9 +30,6 @@ type Criteria struct {
 	HideUnknownArtist bool
 	// Text keeps only the items that match this text, as search3 matches it. Not in the JSON form.
 	Text string
-	// ExactTies makes a sort key with a normalized order column break its ties by the exact value, so rows with one
-	// exact value stay together. Not in the JSON form.
-	ExactTies bool
 }
 
 // EffectiveLimit resolves the effective limit for a query. If a fixed Limit is
