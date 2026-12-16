@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,10 +84,13 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	return cSQL
 }
 
+// repeatedStars matches a run of *, which FTS5 rejects as a syntax error.
+var repeatedStars = regexp.MustCompile(`\*{2,}`)
+
 // withText keeps the rows that match Text as search3 matches it, but runs a one-letter text too. Text with no words
 // keeps every row.
 func (c smartPlaylistCriteria) withText(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
-	text := searchText(c.Text)
+	text := repeatedStars.ReplaceAllString(searchText(c.Text), "*")
 	if text == "" {
 		return sq
 	}

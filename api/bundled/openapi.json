@@ -3221,7 +3221,7 @@
       "q": {
         "name": "q",
         "in": "query",
-        "description": "A text filter: returns only items that match this text, in the list's usual order. An item matches when each word\nof `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the\ntitle, release name and artist names of a track, the name and release artist names of a release, and the name of an\nartist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,\nother participants or any part of a word. An item must match `q`, `filter` and `ids` together. An empty or blank\n`q` is ignored.\n",
+        "description": "A text filter: returns only items that match this text, in the list's usual order. An item matches when each word\nof `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the\ntitle, release name and artist names of a track, the name and release artist names of a release, and the name of an\nartist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,\nother participants or any part of a word. When `q` has Chinese, Japanese or Korean characters, the server may match\ncase and accents exactly. An item must match `q`, `filter` and `ids` together. An empty or blank `q` is ignored.\n",
         "required": false,
         "schema": {
           "type": "string",
