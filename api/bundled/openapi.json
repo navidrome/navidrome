@@ -728,7 +728,7 @@
           "grouping"
         ],
         "summary": "List the values of a track field",
-        "description": "Pages the values of one bucket field over the track list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the\nreleases or artists of the list. For example, `GET /tracks/facets/release?sort=-year\u0026item=true` pages the releases of the tracks, newest first. As in `facets`, counts are of distinct items, null values are left out,\neach value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the\nvalues an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "description": "Pages the values of one bucket field over the track list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the releases\nor artists of the list. For example, `GET /tracks/facets/release?sort=-year\u0026item=true` pages the releases of the\ntracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each value ignores\nthe list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an active\nfilter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1044,7 +1044,7 @@
           "grouping"
         ],
         "summary": "List the values of a release field",
-        "description": "Pages the values of one bucket field over the release list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the\nreleases or artists of the list. As in `facets`, counts are of distinct items, null values are left out,\neach value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the\nvalues an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "description": "Pages the values of one bucket field over the release list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the releases\nor artists of the list. As in `facets`, counts are of distinct items, null values are left out, each value\nignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an\nactive filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1322,7 +1322,7 @@
           "grouping"
         ],
         "summary": "List the values of an artist field",
-        "description": "Pages the values of one bucket field over the artist list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct items,\nnull values are left out, each value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the\nvalues an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "description": "Pages the values of one bucket field over the artist list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct items,\nnull values are left out, each value ignores the list's filters on its own field unless `facetMode=conjunctive`,\nand `selected` marks the values an active filter picks. With `sort=list`, the values follow the list order and\ncarry offsets instead.\n",
         "security": [
           {
             "bearerAuth": []
@@ -4227,7 +4227,7 @@
       "index": {
         "name": "index",
         "in": "query",
-        "description": "A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example\n`index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its\nfirst item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the\nfirst `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref\nfield). A multi-valued field must be the `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with\nits own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity\nis a `validation` problem on field `index`.\n",
+        "description": "A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example\n`index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its\nfirst item, so a client can jump to a letter by paging from its offset with the same `sort` and `sections`. A\ndescending sort returns the buckets in descending order. The field must be the first `sections` field, or else the\nfirst sort key (a key through the ref, such as `release.year`, for a ref field). A multi-valued field must be the\n`sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have\nmore than one `#` bucket, each with its own `key`. Ask for it on the first page only. Another field, `sort=random`,\nor an unknown field or granularity is a `validation` problem on field `index`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -4349,7 +4349,7 @@
       "listSort": {
         "name": "listSort",
         "in": "query",
-        "description": "With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must\nlead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as\n`release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the\nlist's default sort, which must also meet the rule. A sort that breaks the rule,\nor `listSort` without `sort=list`, is a `validation` problem on field `listSort`.\n",
+        "description": "With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must\nlead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as\n`release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the\nlist's default sort, which must also meet the rule. A sort that breaks the rule, or `listSort` without `sort=list`,\nis a `validation` problem on field `listSort`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -4360,7 +4360,7 @@
       "facetValueMode": {
         "name": "facetMode",
         "in": "query",
-        "description": "How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value\nignores them, so it counts the items that picking it would add. `conjunctive` counts within the filtered list.\nIgnored with `sort=list`, which always counts within it.\n",
+        "description": "How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value\nignores them, so it counts the items that have it, as if this field were not filtered. `conjunctive` counts within\nthe filtered list. Ignored with `sort=list`, which always counts within it.\n",
         "required": false,
         "schema": {
           "$ref": "#/components/schemas/FacetMode"

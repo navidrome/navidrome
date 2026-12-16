@@ -119,10 +119,10 @@ facets:
     summary: List the values of a release field
     description: |
       Pages the values of one bucket field over the release list that `filter`, `ids` and `listQ` describe, each with
-      the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the
-      releases or artists of the list. As in `facets`, counts are of distinct items, null values are left out,
-      each value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the
-      values an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
+      the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the releases
+      or artists of the list. As in `facets`, counts are of distinct items, null values are left out, each value
+      ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an
+      active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
     security: [{bearerAuth: []}]
     parameters:
       - $ref: ../components/parameters/facetField.yaml
