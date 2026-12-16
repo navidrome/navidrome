@@ -502,14 +502,14 @@ var _ = Describe("GET /tracks grouping", func() {
 
 		It("selects a filtered text value past the top N", func() {
 			mp3 := track("mp3", "Mp3", "al-ar", "Abbey Road", 1969, 2, 1)
-			mp3.Codec = "MP3"
+			mp3.Codec = "mp3"
 			mp3b := track("mp3b", "Mp3b", "al-ar", "Abbey Road", 1969, 2, 2)
-			mp3b.Codec = "MP3"
+			mp3b.Codec = "mp3"
 			flac := track("flac", "Flac", "al-ar", "Abbey Road", 1969, 2, 3)
-			flac.Codec = "FLAC"
+			flac.Codec = "flac"
 			persistencetest.PutMediaFiles(ctx, realDS, mp3, mp3b, flac)
 			codecs := facet("facetLimit=1&filter=audio.codec:FLAC&facets=audio.codec", "audio.codec")
-			Expect(slice.Map(codecs.Buckets, func(b Bucket) string { return *b.Label })).To(Equal([]string{"MP3", "FLAC"}))
+			Expect(slice.Map(codecs.Buckets, func(b Bucket) string { return *b.Label })).To(Equal([]string{"mp3", "flac"}))
 			Expect(selected(codecs)).To(Equal([]bool{false, true}))
 		})
 

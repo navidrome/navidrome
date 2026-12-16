@@ -398,6 +398,25 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(page.Buckets[1].Selected).To(BeTrue())
 		})
 
+		It("selects the codec bucket a value in another case picks, as the codec filter matches in any case", func() {
+			mf := track("codec-flac", "Codec", "gb-al-codec", "Codecs", "abba", 1980, feb)
+			mf.Codec = "flac"
+			Expect(repo.Put(ctx, &mf)).To(Succeed())
+			ids = append(ids, mf.ID)
+
+			req := facet("codec", model.BucketOrderCountDesc)
+			req.SelectedValues = []any{"FLAC"}
+			page := facets(req)
+			Expect(keys(page)).To(ContainElement("flac"))
+			Expect(slice.Filter(page.Buckets, func(b model.Bucket) bool { return b.Selected })).
+				To(ConsistOf(HaveField("Key", "flac")))
+
+			unmatched, err := repo.BucketsByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": "gb-because"}}, req)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(unmatched.Buckets).To(ConsistOf(And(HaveField("Key", "flac"), HaveField("Count", int64(0)),
+				HaveField("Selected", true))))
+		})
+
 		It("returns a selected value no match has, with count 0", func() {
 			req := facet("title", model.BucketOrderCountDesc)
 			req.SelectedValues = []any{"Yesterday"}
