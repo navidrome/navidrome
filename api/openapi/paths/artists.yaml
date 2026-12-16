@@ -134,7 +134,6 @@ facets:
       - $ref: ../components/parameters/offset.yaml
       - $ref: ../components/parameters/limit.yaml
       - $ref: ../components/parameters/total.yaml
-      - $ref: ../components/parameters/item.yaml
       - $ref: ../components/parameters/facetInclude.yaml
     responses:
       '200':

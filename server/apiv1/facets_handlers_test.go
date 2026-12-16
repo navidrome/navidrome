@@ -84,7 +84,7 @@ var _ = Describe("API facet values", func() {
 			model.MediaFile{ID: "c", Title: "Two", AlbumID: "n", Album: "Zebra"},
 			model.MediaFile{ID: "d", Title: "One", AlbumID: "h", Album: "Hidden", LibraryID: 2})
 		grant = defaultLibraryUserGrant(ctx, api)
-		page := get("tracks/facets/release?sort=-year&item=true&include=dates&limit=1&listQ=one")
+		page := get("tracks/facets/release?sort=-year&include=item.dates&limit=1&listQ=one")
 		Expect(page.Total).To(HaveValue(Equal(2)))
 		Expect(page.Items).To(HaveExactElements(SatisfyAll(HaveField("Key", "n"), HaveField("Count", 1), HaveField("Offset", BeNil()))))
 		Expect(page.Items[0].Item).NotTo(BeNil())
@@ -229,7 +229,7 @@ var _ = Describe("API facet values", func() {
 		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "r", Name: "Live", Participants: model.Participants{
 			model.RolePerformer: {{ID: "ann", Name: "Ann", SubRole: "Piano"}, {ID: "ann", Name: "Ann", SubRole: "Vocals"}},
 		}})
-		page := get("releases/facets/participants.performer?item=true&include=biography")
+		page := get("releases/facets/participants.performer?include=item.biography")
 		Expect(page.Items).To(HaveExactElements(SatisfyAll(HaveField("Count", 1), HaveField("Filter", HaveValue(Equal("participants.performer.id:ann"))))))
 		Expect(page.Items[0].Item).NotTo(BeNil())
 		artist, err := page.Items[0].Item.AsArtist()
@@ -266,8 +266,9 @@ var _ = Describe("API facet values", func() {
 		Entry("unknown field", "bad", "field"),
 		Entry("unsupported granularity", "year?granularity=letter", "granularity"),
 		Entry("bad base list filter", "year?listFilter=nosuch:1", "listFilter"),
-		Entry("scalar items", "year?item=true", "item"),
-		Entry("extras without items", "release?include=dates", "include"),
+		Entry("scalar items", "year?include=item", "include"),
+		Entry("an include outside item", "release?include=dates", "include"),
+		Entry("an extra the item lacks", "release?include=item.audio", "include"),
 		Entry("non-leading key", "year?sort=list&listSort=title", "listSort"),
 		Entry("list search conflicts with positions", "title?sort=list&q=a", "q"),
 		Entry("random references", "release?sort=random", "sort"),

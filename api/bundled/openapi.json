@@ -728,7 +728,7 @@
           "grouping"
         ],
         "summary": "List the values of a track field",
-        "description": "Pages the values of one bucket field over the track list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the\nreleases or artists of the list. For example, `GET /tracks/facets/release?sort=-year\u0026item=true` pages the releases\nof the tracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each value\nignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an\nactive filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "description": "Pages the values of one bucket field over the track list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`, and with `include=item` a grid of the\nreleases or artists of the list. For example, `GET /tracks/facets/release?sort=-year\u0026include=item` pages the\nreleases of the tracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each\nvalue ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values\nan active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
         "security": [
           {
             "bearerAuth": []
@@ -770,9 +770,6 @@
           },
           {
             "$ref": "#/components/parameters/total"
-          },
-          {
-            "$ref": "#/components/parameters/item"
           },
           {
             "$ref": "#/components/parameters/facetInclude"
@@ -1044,7 +1041,7 @@
           "grouping"
         ],
         "summary": "List the values of a release field",
-        "description": "Pages the values of one bucket field over the release list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the\nreleases or artists of the list. As in `facets`, counts are of distinct items, null values are left out, each\nvalue ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values\nan active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "description": "Pages the values of one bucket field over the release list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`, and with `include=item` a grid of the\nreleases or artists of the list. As in `facets`, counts are of distinct items, null values are left out, each\nvalue ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values\nan active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1086,9 +1083,6 @@
           },
           {
             "$ref": "#/components/parameters/total"
-          },
-          {
-            "$ref": "#/components/parameters/item"
           },
           {
             "$ref": "#/components/parameters/facetInclude"
@@ -1364,9 +1358,6 @@
           },
           {
             "$ref": "#/components/parameters/total"
-          },
-          {
-            "$ref": "#/components/parameters/item"
           },
           {
             "$ref": "#/components/parameters/facetInclude"
@@ -3090,7 +3081,7 @@
             "type": "object",
             "properties": {
               "item": {
-                "description": "With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.",
+                "description": "With `include=item`, the release or artist the value names. Absent when it does not exist or is hidden.",
                 "anyOf": [
                   {
                     "$ref": "#/components/schemas/Release"
@@ -4410,20 +4401,10 @@
           "$ref": "#/components/schemas/FacetMode"
         }
       },
-      "item": {
-        "name": "item",
-        "in": "query",
-        "description": "For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`\nreturns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field\n`item`.\n",
-        "required": false,
-        "schema": {
-          "type": "boolean",
-          "default": false
-        }
-      },
       "facetInclude": {
         "name": "include",
         "in": "query",
-        "description": "With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for\nexample `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field\n`include`.\n",
+        "description": "For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or\n`/artists` returns it. `item.\u003cextra\u003e` adds it with that extra, as the `include` of `/releases` or `/artists` takes\nit, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a\n`validation` problem on field `include`.\n",
         "required": false,
         "style": "form",
         "explode": false,
@@ -4431,7 +4412,7 @@
           "type": "array",
           "maxItems": 32,
           "example": [
-            "dates"
+            "item.dates"
           ],
           "items": {
             "type": "string",

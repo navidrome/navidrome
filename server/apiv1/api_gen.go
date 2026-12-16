@@ -566,7 +566,7 @@ type FacetValue struct {
 	// the list cannot filter by (`GET /fields` lists the filterable ones).
 	Filter *string `json:"filter"`
 
-	// Item With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.
+	// Item With `include=item`, the release or artist the value names. Absent when it does not exist or is hidden.
 	Item *FacetValue_Item `json:"item,omitempty"`
 
 	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
@@ -589,7 +589,7 @@ type FacetValue struct {
 	Value any `json:"value,omitempty"`
 }
 
-// FacetValue_Item With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.
+// FacetValue_Item With `include=item`, the release or artist the value names. Absent when it does not exist or is hidden.
 type FacetValue_Item struct {
 	union json.RawMessage
 }
@@ -1391,7 +1391,7 @@ type ArtistSort = string
 // FacetField defines model for facetField.
 type FacetField = string
 
-// FacetInclude Example: ["dates"]
+// FacetInclude Example: ["item.dates"]
 type FacetInclude = []string
 
 // FacetLimit defines model for facetLimit.
@@ -1438,9 +1438,6 @@ type Include = []string
 
 // Index defines model for index.
 type Index = string
-
-// Item defines model for item.
-type Item = bool
 
 // LimitParam defines model for limit.
 type LimitParam = int
@@ -1713,14 +1710,10 @@ type ListArtistFacetValuesParams struct {
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
-	// Item For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`
-	// returns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field
-	// `item`.
-	Item *Item `form:"item,omitempty" json:"item,omitempty"`
-
-	// Include With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for
-	// example `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field
-	// `include`.
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
 	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
@@ -1941,14 +1934,10 @@ type ListReleaseFacetValuesParams struct {
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
-	// Item For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`
-	// returns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field
-	// `item`.
-	Item *Item `form:"item,omitempty" json:"item,omitempty"`
-
-	// Include With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for
-	// example `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field
-	// `include`.
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
 	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
@@ -2156,14 +2145,10 @@ type ListTrackFacetValuesParams struct {
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
-	// Item For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`
-	// returns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field
-	// `item`.
-	Item *Item `form:"item,omitempty" json:"item,omitempty"`
-
-	// Include With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for
-	// example `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field
-	// `include`.
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
 	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
@@ -2817,19 +2802,6 @@ func (siw *ServerInterfaceWrapper) ListArtistFacetValues(w http.ResponseWriter, 
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "total"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "total", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "item" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "item", r.URL.Query(), &params.Item, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "item"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
 		}
 		return
 	}
@@ -3536,19 +3508,6 @@ func (siw *ServerInterfaceWrapper) ListReleaseFacetValues(w http.ResponseWriter,
 		return
 	}
 
-	// ------------- Optional query parameter "item" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "item", r.URL.Query(), &params.Item, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "item"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
-		}
-		return
-	}
-
 	// ------------- Optional query parameter "include" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
@@ -4095,19 +4054,6 @@ func (siw *ServerInterfaceWrapper) ListTrackFacetValues(w http.ResponseWriter, r
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "total"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "total", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "item" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "item", r.URL.Query(), &params.Item, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "item"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
 		}
 		return
 	}

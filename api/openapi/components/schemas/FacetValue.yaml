@@ -4,7 +4,7 @@ allOf:
   - type: object
     properties:
       item:
-        description: With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.
+        description: With `include=item`, the release or artist the value names. Absent when it does not exist or is hidden.
         anyOf:
           - $ref: ./Release.yaml
           - $ref: ./Artist.yaml

@@ -42,23 +42,40 @@ func (rt *Router) facetValues(ctx context.Context, f entityFields, repo model.Cr
 	if path == "release" {
 		itemFields = rt.releases
 	}
-	if gg.V(p.Item) && !b.hasItems() {
-		return page, groupError("item", "only releases and artists have items")
-	}
-	if p.Include != nil && !gg.V(p.Item) {
-		return page, groupError("include", "include requires item=true")
-	}
-	inc, err := rt.includes(ctx, itemFields, p.Include)
+	withItems, inc, err := rt.itemIncludes(ctx, b, itemFields, p.Include)
 	if err != nil {
 		return page, err
 	}
 	if err := b.loadValues(ctx, f, repo, itemFields, p, &page); err != nil {
 		return page, err
 	}
-	if gg.V(p.Item) && len(page.Items) > 0 {
+	if withItems && len(page.Items) > 0 {
 		err = rt.facetItems(ctx, page.Items, path, inc)
 	}
 	return page, err
+}
+
+// itemIncludes parses include, where item adds each value's release or artist and item.<extra> adds it with that
+// extra.
+func (rt *Router) itemIncludes(ctx context.Context, b bucketField, itemFields entityFields, include *[]string) (bool, includeSet, error) {
+	if include == nil {
+		return false, nil, nil
+	}
+	var extras []string
+	for _, name := range *include {
+		extra, nested := strings.CutPrefix(name, "item.")
+		switch {
+		case nested:
+			extras = append(extras, extra)
+		case name != "item":
+			return false, nil, groupError("include", "unknown field")
+		}
+	}
+	if !b.hasItems() {
+		return false, nil, groupError("include", "only releases and artists have items")
+	}
+	inc, err := rt.includes(ctx, itemFields, &extras)
+	return true, inc, err
 }
 
 func (b bucketField) hasItems() bool {
