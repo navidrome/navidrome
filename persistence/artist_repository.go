@@ -267,16 +267,16 @@ func artistCount(role, stat SQL) SQL {
 	return "coalesce(sum(json_extract(library_artist.stats, '$." + role + "." + stat + "')), 0)"
 }
 
-func (q artistQuery) filter(sq SelectBuilder, sort []criteria.SortField) (SelectBuilder, error) {
+func (q artistQuery) filter(sq SelectBuilder) (SelectBuilder, error) {
 	if !q.names("artistsongcount") && !q.names("artistalbumcount") {
-		return whereCriteria(sq, q.smartPlaylistCriteria, sort)
+		return whereCriteria(sq, q.smartPlaylistCriteria, nil)
 	}
 	// Keep mixed OR expressions intact when a predicate depends on a group total.
 	if !q.names("missing") {
 		sq = sq.Where(Eq{"artist.missing": false})
 	}
 	cond, err := q.where()
-	return q.withSearch(sq, ranked(sort)).Having(cond), err
+	return q.withText(sq).Having(cond), err
 }
 
 func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria, include model.ArtistFields) (model.Artists, error) {
@@ -289,14 +289,14 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 	if err != nil {
 		return nil, err
 	}
-	sq, err := q.filter(base, fields)
+	sq, err := q.filter(base)
 	if err != nil {
 		return nil, err
 	}
 	if c.Limit > 0 {
 		// Load full rows only for the page, preserving its order and library scope.
 		page := sq.Columns("artist.rowid").Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
-		sq = r.rowidPage(q.base, base, page, fields)
+		sq = base.Where(Expr("artist.rowid IN (?)", page))
 	}
 	sq = q.withRoleScope(sq)
 	if include.AlbumCount {
@@ -321,7 +321,7 @@ func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Crite
 	if err != nil {
 		return 0, err
 	}
-	sq, err := q.filter(q.base, nil)
+	sq, err := q.filter(q.base)
 	if err != nil {
 		return 0, err
 	}
@@ -618,23 +618,20 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 // searchCfg builds the per-search config. scope is the set of library IDs the search must
 // restrict artists to, or nil to skip the filter (fast-path). See [artistRepository.searchScope].
 func (r *artistRepository) searchCfg(scope []int) searchConfig {
-	cfg := artistSearchConfig
-	// scope==nil is the fast-path: no filter (and orphans must not exist — see markOrphansMissing).
-	// Otherwise the join-free [artistLibraryFilter].
-	cfg.LibraryFilter = func(query SelectBuilder) SelectBuilder {
-		if scope == nil {
-			return query
-		}
-		return query.Where(artistLibraryFilter(scope))
+	return searchConfig{
+		// Natural order for artists is more performant by ID, due to GROUP BY clause in selectArtist
+		NaturalOrder: "artist.id",
+		OrderBy:      []SQL{"sum(json_extract(stats, '$.total.m')) desc", "name"},
+		MBIDFields:   []SQL{"mbz_artist_id"},
+		// scope==nil is the fast-path: no filter (and orphans must not exist — see markOrphansMissing).
+		// Otherwise the join-free [artistLibraryFilter].
+		LibraryFilter: func(query SelectBuilder) SelectBuilder {
+			if scope == nil {
+				return query
+			}
+			return query.Where(artistLibraryFilter(scope))
+		},
 	}
-	return cfg
-}
-
-var artistSearchConfig = searchConfig{
-	// Natural order for artists is more performant by ID, due to GROUP BY clause in selectArtist
-	NaturalOrder: "artist.id",
-	OrderBy:      []SQL{"sum(json_extract(stats, '$.total.m')) desc", "name"},
-	MBIDFields:   []SQL{"mbz_artist_id"},
 }
 
 // artistLibraryFilter restricts artists to the given libraries via a correlated EXISTS over the

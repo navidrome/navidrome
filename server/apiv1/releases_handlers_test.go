@@ -206,12 +206,11 @@ var _ = Describe("GET /releases", func() {
 		persistencetest.PutAlbums(ctx, realDS, albums...)
 	})
 
-	It("searches with q, best match first, within the filters", func() {
+	It("filters by text with q, in the list's order and within the filters", func() {
 		persistencetest.PutAlbums(ctx, realDS,
 			model.Album{ID: "x1", Name: "A Lovesick Dawn", MaxYear: 2000}, model.Album{ID: "x2", Name: "Love", MaxYear: 1990})
-		Expect(releaseIDs(list("q=love").Items)).To(Equal([]string{"x2", "x1"}))
+		Expect(releaseIDs(list("q=love").Items)).To(Equal([]string{"x1", "x2"}))
 		Expect(releaseIDs(list("q=love&filter=year:2000").Items)).To(Equal([]string{"x1"}))
-		expectInvalid("sort=relevance", "sort")
 	})
 
 	It("pages by name with total, breaking ties in insertion order, leaving out [Unknown Album]", func() {

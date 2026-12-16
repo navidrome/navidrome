@@ -55,24 +55,19 @@ type criteriaEntity struct {
 	hiddenArtist       string // the artist id that role subqueries skip
 	columnsOnly        bool   // resolves names only to its own columns, never to tags or roles
 	participantFilters bool
-	grouped            bool         // its queries GROUP BY, where bm25 cannot run
-	search             searchConfig // shared with the repository's search3
 }
 
 var (
-	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title",
-		search: mediaFileSearchConfig}
-	albumEntity = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album",
-		search: albumSearchConfig}
-	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true,
-		grouped: true, search: artistSearchConfig}
+	trackEntity  = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
+	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album"}
+	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true}
 )
 
 type smartPlaylistCriteria struct {
 	criteria.Criteria
 	owner  model.User
 	entity criteriaEntity
-	search *criteriaSearch
+	text   sqlb.Sqlizer
 }
 
 func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCriteria)) smartPlaylistCriteria {
@@ -86,13 +81,30 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	if c.HideUnknownArtist {
 		cSQL.entity.hiddenArtist = consts.UnknownArtistID
 	}
-	cSQL.search = cSQL.entity.newSearch(c.Search)
+	cSQL.text = textMatch(cSQL.entity.table, c.Text)
 	return cSQL
 }
 
-// whereCriteria adds the criteria and search, and leaves out missing items unless the criteria name the missing field.
+// textMatch matches text as search3 does, but runs a one-letter text too. It is nil for text with no words.
+func textMatch(table sqlb.SQL, text string) sqlb.Sqlizer {
+	if text = searchText(text); text == "" {
+		return nil
+	}
+	return getSearchStrategy(table, text)
+}
+
+// withText keeps only the rows that match the text filter, if any.
+func (c smartPlaylistCriteria) withText(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
+	if c.text == nil {
+		return sq
+	}
+	return sq.Where(c.text)
+}
+
+// whereCriteria adds the criteria and text filter, and leaves out missing items unless the criteria name the missing
+// field.
 func whereCriteria(sq sqlb.SelectBuilder, cSQL smartPlaylistCriteria, sort []criteria.SortField) (sqlb.SelectBuilder, error) {
-	sq = cSQL.withSearch(sq, ranked(sort))
+	sq = cSQL.withText(sq)
 	cSQL.entity.participantFilters = true
 	cond, err := cSQL.where()
 	if err != nil {
@@ -1156,8 +1168,8 @@ func (c smartPlaylistCriteria) names(field string) bool {
 
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
-	for _, f := range c.OrderByFields() {
-		joins |= c.entity.fieldJoinType(f.Field)
+	for _, name := range c.SortFieldNames() {
+		joins |= c.entity.fieldJoinType(name)
 	}
 	return joins
 }
@@ -1212,21 +1224,16 @@ func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userI
 	return sq
 }
 
-// OrderByFields resolves sort keys against the entity's fields and relevance.
+// OrderByFields resolves sort keys against the entity's fields.
 func (c smartPlaylistCriteria) OrderByFields() []criteria.SortField {
-	return c.OrderByFieldsWith(func(name string) (criteria.FieldInfo, bool) {
-		if strings.EqualFold(name, criteria.RelevanceSort) {
-			return criteria.ColumnField(criteria.RelevanceSort), true
-		}
-		return c.entity.lookupField(name)
-	})
+	return c.OrderByFieldsWith(c.entity.lookupField)
 }
 
 // criteriaPage chooses rows within the user's libraries before adding the columns needed to load each model.
 func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
-	base := r.applyLibraryFilter(ctx, r.newSelect(ctx))
+	sq := r.applyLibraryFilter(ctx, r.newSelect(ctx))
 	fields := c.OrderByFields()
-	sq, err := c.orderPage(base, fields)
+	sq, err := c.orderPage(sq, fields)
 	if err != nil {
 		return sq, err
 	}
@@ -1236,9 +1243,10 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 		return matches, err
 	}
 
+	// IN loses the page order, so the outer query uses the same sort and rowid tie-break.
 	page := c.applyRequiredJoins(matches.Columns(rowID), loggedUser(ctx).ID).
 		Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
-	return r.rowidPage(base, sq, page, fields), nil
+	return sq.Where(sqlb.Expr(rowID+" IN (?)", page)), nil
 }
 
 func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
@@ -1274,14 +1282,6 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 	var parts []sqlb.SQL
 	var errs []error
 	for i, sf := range fields {
-		if sf.Field == criteria.RelevanceSort {
-			if c.search == nil {
-				errs = append(errs, errors.New("sorting by relevance needs a search"))
-			} else {
-				parts = append(parts, c.search.order)
-			}
-			continue
-		}
 		mapped, err := c.entity.sortExpr(sf.Field, i == len(fields)-1)
 		if err != nil {
 			errs = append(errs, err)

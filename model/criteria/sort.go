@@ -6,9 +6,6 @@ import (
 	"github.com/navidrome/navidrome/log"
 )
 
-// RelevanceSort orders a Search by how well each item matches, best first.
-const RelevanceSort = "relevance"
-
 type SortField struct {
 	Field string
 	Desc  bool
@@ -58,4 +55,13 @@ func (c Criteria) OrderByFieldsWith(lookup func(string) (FieldInfo, bool)) []Sor
 		return []SortField{{Field: "title", Desc: false}}
 	}
 	return fields
+}
+
+func (c Criteria) SortFieldNames() []string {
+	sortFields := c.OrderByFields()
+	names := make([]string, len(sortFields))
+	for i, sf := range sortFields {
+		names[i] = sf.Field
+	}
+	return names
 }

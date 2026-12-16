@@ -34,3 +34,15 @@ var _ = Describe("OrderByFields", func() {
 		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "date", Desc: false}}))
 	})
 })
+
+var _ = Describe("SortFieldNames", func() {
+	It("returns canonical field names", func() {
+		c := Criteria{Sort: "title,-rating,albumtype"}
+		gomega.Expect(c.SortFieldNames()).To(gomega.Equal([]string{"title", "rating", "releasetype"}))
+	})
+
+	It("defaults to title when Sort is empty", func() {
+		c := Criteria{}
+		gomega.Expect(c.SortFieldNames()).To(gomega.Equal([]string{"title"}))
+	})
+})

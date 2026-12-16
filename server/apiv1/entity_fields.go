@@ -533,11 +533,10 @@ func (f entityFields) checkCriteria() error {
 	return fmt.Errorf("%s criteria fields unknown to its entity: %v", f.schema, unknown)
 }
 
-// parseSort returns the criteria sort of raw. Only a search has a relevance order, which is always best first. It is
-// not a response field, so no x-sortable marks it.
-func (f entityFields) parseSort(raw string, searching bool) (string, error) {
+// parseSort returns the criteria sort of raw.
+func (f entityFields) parseSort(raw string) (string, error) {
 	if raw == "" {
-		return gg.If(searching, criteria.RelevanceSort, f.defaultSort), nil
+		return f.defaultSort, nil
 	}
 	if raw == "random" {
 		return raw, nil
@@ -555,14 +554,6 @@ func (f entityFields) parseSort(raw string, searching bool) (string, error) {
 		switch {
 		case name == "random":
 			return "", invalidSort("random must be the only key, without -")
-		case name == criteria.RelevanceSort:
-			if !searching {
-				return "", invalidSort("relevance needs q")
-			}
-			if desc {
-				return "", invalidSort("relevance takes no -")
-			}
-			field = name
 		case !f.sortable[spec]:
 			return "", invalidSort("unknown sort key")
 		}

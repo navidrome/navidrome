@@ -40,7 +40,7 @@ var _ = Describe("sqlRepository", func() {
 	)
 })
 
-var _ = Describe("Criteria search", func() {
+var _ = Describe("Criteria text filter", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
@@ -48,7 +48,6 @@ var _ = Describe("Criteria search", func() {
 	})
 
 	Describe("tracks", func() {
-		const mbid = "6a1f0e2b-8c4d-4e5f-9a0b-1c2d3e4f5a6b"
 		var mr model.MediaFileRepository
 		var ids []string
 
@@ -56,7 +55,7 @@ var _ = Describe("Criteria search", func() {
 			GinkgoHelper()
 			for _, mf := range mfs {
 				mf.LibraryID = max(mf.LibraryID, 1)
-				mf.Path = "criteria-search/" + mf.ID + ".mp3"
+				mf.Path = "criteria-text/" + mf.ID + ".mp3"
 				Expect(mr.Put(ctx, &mf)).To(Succeed())
 				ids = append(ids, mf.ID)
 			}
@@ -74,16 +73,15 @@ var _ = Describe("Criteria search", func() {
 			DeferCleanup(func() {
 				_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": ids}).Exec(ctx, testDB())
 			})
-			// The prefix-only match comes first by title and by insertion.
 			put(ctx,
-				model.MediaFile{ID: "zs1", Title: "A Zorblaxian Dawn", AlbumID: albumAbbeyRoad.ID},
-				model.MediaFile{ID: "zs2", Title: "Zorblax", AlbumID: albumSgtPeppers.ID, MbzRecordingID: mbid},
+				model.MediaFile{ID: "zs1", Title: "A Zorblaxian Dawn", OrderTitle: "a zorblaxian dawn", AlbumID: albumAbbeyRoad.ID},
+				model.MediaFile{ID: "zs2", Title: "Zorblax", OrderTitle: "zorblax", AlbumID: albumSgtPeppers.ID},
 				model.MediaFile{ID: "zs3", Title: "東京ゾルブラックス"},
 			)
 		})
 
-		It("ranks an exact word above a prefix, on every page", func() {
-			c := criteria.Criteria{Search: "zorblax", Sort: "relevance"}
+		It("keeps the matches in the requested order, on every page", func() {
+			c := criteria.Criteria{Text: "zorblax", Sort: "-title"}
 			Expect(list(ctx, c)).To(Equal([]string{"zs2", "zs1"}))
 			c.Limit, c.Offset = 1, 1
 			Expect(list(ctx, c)).To(Equal([]string{"zs1"}))
@@ -91,14 +89,9 @@ var _ = Describe("Criteria search", func() {
 		})
 
 		It("finds CJK text inside a word", func() {
-			c := criteria.Criteria{Search: "京ゾ", Sort: "relevance", Limit: 10}
+			c := criteria.Criteria{Text: "京ゾ", Limit: 10}
 			Expect(list(ctx, c)).To(Equal([]string{"zs3"}))
 			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(1)))
-		})
-
-		It("matches the track with a MusicBrainz id", func() {
-			c := criteria.Criteria{Search: "6A1F0E2B-8C4D-4E5F-9A0B-1C2D3E4F5A6B", Sort: "relevance", Limit: 10}
-			Expect(list(ctx, c)).To(Equal([]string{"zs2"}))
 		})
 
 		It("matches only tracks that also pass a filter on a joined field", func() {
@@ -108,16 +101,16 @@ var _ = Describe("Criteria search", func() {
 				_ = alr.SetRating(ctx, 0, albumSgtPeppers.ID)
 				_, _ = sqlb.Delete("annotation").Where(sqlb.Eq{"item_id": albumSgtPeppers.ID}).Exec(ctx, testDB())
 			})
-			c := criteria.Criteria{Search: "zorblax", Expression: criteria.Gt{"albumrating": 3}, Sort: "title", Limit: 10}
+			c := criteria.Criteria{Text: "zorblax", Expression: criteria.Gt{"albumrating": 3}, Sort: "title", Limit: 10}
 			Expect(list(ctx, c)).To(Equal([]string{"zs2"}))
 			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(1)))
 		})
 
 		It("leaves out tracks in libraries the user cannot access", func() {
-			adminCtx, lib, user := restrictedFixture("criteria-search")
+			adminCtx, lib, user := restrictedFixture("criteria-text")
 			put(adminCtx, model.MediaFile{ID: "zs4", Title: "Zorblax Hidden", LibraryID: lib.ID})
 			userCtx := request.WithUser(ctx, user)
-			c := criteria.Criteria{Search: "zorblax", Sort: "relevance", Limit: 10}
+			c := criteria.Criteria{Text: "zorblax", Limit: 10}
 			Expect(list(userCtx, c)).To(ConsistOf("zs1", "zs2"))
 			Expect(mr.CountByCriteria(userCtx, c)).To(Equal(int64(2)))
 			Expect(list(adminCtx, c)).To(ConsistOf("zs1", "zs2", "zs4"))
@@ -125,34 +118,29 @@ var _ = Describe("Criteria search", func() {
 
 		It("leaves out missing tracks", func() {
 			Expect(mr.MarkMissing(ctx, true, &model.MediaFile{ID: "zs2"})).To(Succeed())
-			c := criteria.Criteria{Search: "zorblax", Sort: "relevance", Limit: 10}
+			c := criteria.Criteria{Text: "zorblax", Limit: 10}
 			Expect(list(ctx, c)).To(Equal([]string{"zs1"}))
 			Expect(mr.CountByCriteria(ctx, c)).To(Equal(int64(1)))
 		})
-
-		It("fails to sort by relevance without a search", func() {
-			_, err := mr.GetAllByCriteria(ctx, criteria.Criteria{Sort: "relevance", Limit: 10})
-			Expect(err).To(HaveOccurred())
-		})
 	})
 
-	It("ranks releases by an exact word above a prefix", func() {
+	It("keeps only the matching releases", func() {
 		alr := newSQLStore(testDB()).Album()
-		for _, al := range []model.Album{{ID: "za1", Name: "A Zorblaxian Dawn"}, {ID: "za2", Name: "Zorblax"}} {
+		for _, al := range []model.Album{{ID: "za1", Name: "A Zorblaxian Dawn"}, {ID: "za2", Name: "Zorblax"}, {ID: "za3", Name: "Other"}} {
 			al.LibraryID = 1
 			Expect(alr.Put(ctx, &al)).To(Succeed())
 		}
 		DeferCleanup(func() {
-			_, _ = sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"za1", "za2"}}).Exec(ctx, testDB())
+			_, _ = sqlb.Delete("album").Where(sqlb.Eq{"id": []string{"za1", "za2", "za3"}}).Exec(ctx, testDB())
 		})
-		c := criteria.Criteria{Search: "zorblax", Sort: "relevance", Limit: 10}
+		c := criteria.Criteria{Text: "zorblax", Limit: 10}
 		albums, err := alr.GetAllByCriteria(ctx, c)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(slice.Map(albums, func(al model.Album) string { return al.ID })).To(Equal([]string{"za2", "za1"}))
+		Expect(slice.Map(albums, func(al model.Album) string { return al.ID })).To(ConsistOf("za1", "za2"))
 		Expect(alr.CountByCriteria(ctx, c)).To(Equal(int64(2)))
 	})
 
-	DescribeTable("ranks artists by an exact word above a prefix",
+	DescribeTable("keeps only the matching artists",
 		func(filter criteria.Expression) {
 			ds := newSQLStore(testDB())
 			ar := ds.Artist()
@@ -163,10 +151,10 @@ var _ = Describe("Criteria search", func() {
 			DeferCleanup(func() {
 				_, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": []string{"zr1", "zr2"}}).Exec(ctx, testDB())
 			})
-			c := criteria.Criteria{Search: "zorblax", Expression: filter, Sort: "relevance", Limit: 10}
+			c := criteria.Criteria{Text: "zorblax", Expression: filter, Limit: 10}
 			artists, err := ar.GetAllByCriteria(ctx, c, model.ArtistFields{SongCount: true})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(slice.Map(artists, func(a model.Artist) string { return a.ID })).To(Equal([]string{"zr2", "zr1"}))
+			Expect(slice.Map(artists, func(a model.Artist) string { return a.ID })).To(ConsistOf("zr1", "zr2"))
 			Expect(ar.CountByCriteria(ctx, c)).To(Equal(int64(2)))
 		},
 		Entry("with no filter", nil),

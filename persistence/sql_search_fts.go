@@ -279,21 +279,11 @@ func (s *ftsSearch) execute(ctx context.Context, r sqlRepository, sq SelectBuild
 		}
 	}
 
-	rowidCore := s.rankJoin(Select(s.tableName + ".rowid").From(s.tableName)).OrderBy(qualifiedOrderBys...)
+	rowidCore := Select(s.tableName+".rowid").
+		From(s.tableName).
+		Join(s.ftsTable+" ON "+s.ftsTable+".rowid = "+s.tableName+".rowid AND "+s.ftsTable+" MATCH ?", s.matchExpr).
+		OrderBy(qualifiedOrderBys...)
 	return r.executeTwoPhase(ctx, sq, fetch, rowidCore, cfg, options)
-}
-
-// rankJoin joins sq to its matches in the FTS table, for an ungrouped query.
-func (s *ftsSearch) rankJoin(sq SelectBuilder) SelectBuilder {
-	return sq.Join(s.ftsTable+" ON "+s.ftsTable+".rowid = "+s.tableName+".rowid AND "+s.ftsTable+" MATCH ?", s.matchExpr)
-}
-
-// rankCTE joins sq to the matches, with their bm25 rank as search_rank.rank, for a grouped query, where bm25 fails.
-// It ranks every match, even those the query's filters drop.
-func (s *ftsSearch) rankCTE(sq SelectBuilder) SelectBuilder {
-	return sq.With("search_rank AS MATERIALIZED (SELECT rowid AS rid, "+s.rankExpr+" AS rank FROM "+s.ftsTable+
-		" WHERE "+s.ftsTable+" MATCH ?)", s.matchExpr).
-		Join("search_rank ON search_rank.rid = " + s.tableName + ".rowid")
 }
 
 // qualifyOrderBy prepends tableName to a simple column name. Returns empty string for
