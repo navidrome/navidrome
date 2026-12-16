@@ -101,8 +101,19 @@ func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bu
 	}, nil
 }
 
-func (r sqlRepository) countSet(ctx context.Context, set bucketSet) (int64, error) {
-	return r.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?)", set.rows.Columns(set.item)))
+// grouping gives a repository the criteria queries that read its whole item set: counts, buckets, sections and stats.
+type grouping struct {
+	sqlRepository
+	setOf func(context.Context, criteria.Criteria) (bucketSet, error) // the repository's items that a criteria matches
+}
+
+// CountByCriteria counts the items c matches.
+func (g grouping) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+	set, err := g.setOf(ctx, c)
+	if err != nil {
+		return 0, err
+	}
+	return g.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?)", set.rows.Columns(set.item)))
 }
 
 // bucketKind is how the values of a field group, which decides its granularities and their SQL.
@@ -388,35 +399,33 @@ func letterKey(v sqlb.SQL) sqlb.SQL {
 	return key + " ELSE '#A' END"
 }
 
-// buckets groups the matches of c by req.Field. setOf builds an entity's bucket set.
-func (r sqlRepository) buckets(ctx context.Context, setOf func(context.Context, criteria.Criteria) (bucketSet, error),
-	c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
+// BucketsByCriteria groups the matches of c by req.Field.
+func (g grouping) BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
 	if req.Order != model.BucketOrderList {
 		// Facets count distinct items in their own order, so neither the list's expansion nor its sort apply.
 		c.Expand, c.Sort = "", ""
 	}
-	set, err := setOf(ctx, c)
+	set, err := g.setOf(ctx, c)
 	if err != nil {
 		return model.BucketPage{}, err
 	}
 	if req.Order != model.BucketOrderList {
 		visible := func() (bucketSet, error) {
-			return setOf(ctx, criteria.Criteria{HideUnknownArtist: c.HideUnknownArtist})
+			return g.setOf(ctx, criteria.Criteria{HideUnknownArtist: c.HideUnknownArtist})
 		}
-		return r.facets(ctx, set, visible, req)
+		return g.facets(ctx, set, visible, req)
 	}
-	return r.listBuckets(ctx, set, req)
+	return g.listBuckets(ctx, set, req)
 }
 
-// stats aggregates fields over the distinct items c matches, with a row per field. setOf builds an entity's bucket set.
-func (r sqlRepository) stats(ctx context.Context, setOf func(context.Context, criteria.Criteria) (bucketSet, error),
-	c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
+// StatsByCriteria aggregates fields over the distinct items c matches, with a row per field.
+func (g grouping) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
 	res := make(map[string]model.FieldStats, len(fields))
 	if len(fields) == 0 {
 		return res, nil
 	}
 	c.Expand, c.Sort = "", ""
-	set, err := setOf(ctx, c)
+	set, err := g.setOf(ctx, c)
 	if err != nil {
 		return nil, err
 	}
@@ -440,7 +449,7 @@ func (r sqlRepository) stats(ctx context.Context, setOf func(context.Context, cr
 	}
 	q := sqlb.Expr("WITH stat_rows AS MATERIALIZED (?) "+sqlb.Join(slices.Repeat([]sqlb.SQL{"?"}, len(arms)), " UNION ALL "),
 		append([]any{values}, arms...)...)
-	rows, err := q.All[[]statRow](ctx, r.db)
+	rows, err := q.All[[]statRow](ctx, g.db)
 	if err != nil {
 		return nil, err
 	}
@@ -526,11 +535,10 @@ func pageOf(s []model.Bucket, offset, limit int) []model.Bucket {
 // sectionPath is the section keys of a row, outer level first; K2 is "" for one level.
 type sectionPath struct{ K1, K2 string }
 
-// sections returns the buckets of levels on page's rows, with whole counts, first-row offsets and the second level
-// nested. Like list-order buckets, it trusts the list to sort by the levels first. setOf builds an entity's bucket set.
-func (r sqlRepository) sections(ctx context.Context, setOf func(context.Context, criteria.Criteria) (bucketSet, error),
-	page criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
-	set, err := setOf(ctx, page)
+// SectionsByCriteria returns the buckets of levels on page's rows, with whole counts, first-row offsets and the
+// second level nested. Like list-order buckets, it trusts the list to sort by the levels first.
+func (g grouping) SectionsByCriteria(ctx context.Context, page criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
+	set, err := g.setOf(ctx, page)
 	if err != nil {
 		return nil, err
 	}
@@ -552,7 +560,7 @@ func (r sqlRepository) sections(ctx context.Context, setOf func(context.Context,
 	if page.Limit > 0 {
 		listed, start = keyed.Limit(uint64(page.Limit)).Offset(uint64(page.Offset)), page.Offset
 	}
-	paths, err := r.queryAll[[]sectionPath](ctx, listed)
+	paths, err := g.queryAll[[]sectionPath](ctx, listed)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +579,7 @@ func (r sqlRepository) sections(ctx context.Context, setOf func(context.Context,
 	paths = slices.Compact(paths)
 
 	outerKeys := slices.Compact(slice.Map(paths, func(p sectionPath) string { return p.K1 }))
-	outer, err := r.queryBuckets(ctx, grouped(srcs[0].rows(set.rows).Where(srcs[0].lookup(outerKeys))).
+	outer, err := g.queryBuckets(ctx, grouped(srcs[0].rows(set.rows).Where(srcs[0].lookup(outerKeys))).
 		Where(sqlb.Eq{"k": outerKeys}))
 	if err != nil {
 		return nil, err
@@ -582,7 +590,7 @@ func (r sqlRepository) sections(ctx context.Context, setOf func(context.Context,
 		innerKeys := slice.Map(paths, func(p sectionPath) string { return p.K2 })
 		rows := srcs[1].rows(set.rows).Columns(srcs[0].key + " AS p").
 			Where(srcs[0].lookup(outerKeys)).Where(srcs[1].lookup(innerKeys))
-		groups, err := r.queryAll[[]sectionRow](ctx, grouped(rows).Columns("p AS parent").GroupBy("p").
+		groups, err := g.queryAll[[]sectionRow](ctx, grouped(rows).Columns("p AS parent").GroupBy("p").
 			Where(sqlb.Eq{"p": outerKeys, "k": innerKeys}))
 		if err != nil {
 			return nil, err
@@ -601,7 +609,7 @@ func (r sqlRepository) sections(ctx context.Context, setOf func(context.Context,
 		before = skippedRows{byKey[first.K1].Count - int64(run1), inner[first].Count - int64(run2)}
 	default:
 		// The first sections may start before the page: count their rows among the rows the page skips.
-		before, err = r.queryOne[skippedRows](ctx, sqlb.Select().
+		before, err = g.queryOne[skippedRows](ctx, sqlb.Select().
 			ColumnExpr("coalesce(sum(k1 = ?), 0) AS k1", first.K1).
 			ColumnExpr("coalesce(sum(k1 = ? AND k2 = ?), 0) AS k2", first.K1, first.K2).
 			With("skipped AS (?)", keyed.Limit(uint64(start))).From("skipped"))

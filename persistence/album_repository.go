@@ -22,6 +22,7 @@ import (
 type albumRepository struct {
 	sqlRepository
 	annotations
+	grouping
 	artwork model.ArtworkRepository
 }
 
@@ -101,7 +102,9 @@ func newAlbumRepository(db DBTX, artwork model.ArtworkRepository) model.AlbumRep
 		filters: albumRestFilters(),
 		sorts:   albumSorts(),
 	})
-	return &albumRepository{r, annotations{r}, artwork}
+	repo := &albumRepository{sqlRepository: r, annotations: annotations{r}, artwork: artwork}
+	repo.grouping = grouping{r, repo.criteriaSet}
+	return repo
 }
 
 // albumSorts is shared by the album list and the album criteria sorts, and built per call since some entries
@@ -273,26 +276,6 @@ func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Crite
 
 func (r *albumRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
 	return r.itemSet(ctx, newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx))))
-}
-
-func (r *albumRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	set, err := r.criteriaSet(ctx, c)
-	if err != nil {
-		return 0, err
-	}
-	return r.countSet(ctx, set)
-}
-
-func (r *albumRepository) BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
-	return r.buckets(ctx, r.criteriaSet, c, req)
-}
-
-func (r *albumRepository) SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
-	return r.sections(ctx, r.criteriaSet, c, levels)
-}
-
-func (r *albumRepository) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
-	return r.stats(ctx, r.criteriaSet, c, fields)
 }
 
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {

@@ -27,6 +27,7 @@ import (
 type artistRepository struct {
 	sqlRepository
 	annotations
+	grouping
 	artwork     model.ArtworkRepository
 	indexGroups utils.IndexGroups
 }
@@ -149,7 +150,10 @@ func newArtistRepository(db DBTX, artwork model.ArtworkRepository) model.ArtistR
 			"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
 		},
 	})
-	return &artistRepository{r, annotations{r}, artwork, utils.ParseIndexGroups(conf.Server().IndexGroups)}
+	repo := &artistRepository{sqlRepository: r, annotations: annotations{r}, artwork: artwork,
+		indexGroups: utils.ParseIndexGroups(conf.Server().IndexGroups)}
+	repo.grouping = grouping{r, repo.criteriaSet}
+	return repo
 }
 
 func roleFilter(_ SQL, role any) Sqlizer {
@@ -331,26 +335,6 @@ func (r *artistRepository) criteriaSet(ctx context.Context, c criteria.Criteria)
 	}
 	rows = q.withRoleScope(rows)
 	return bucketSet{rows: rows, joined: rows, paged: orderBy(rows, terms), order: terms, item: "artist.rowid", entity: q.entity}, nil
-}
-
-func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	set, err := r.criteriaSet(ctx, c)
-	if err != nil {
-		return 0, err
-	}
-	return r.countSet(ctx, set)
-}
-
-func (r *artistRepository) BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
-	return r.buckets(ctx, r.criteriaSet, c, req)
-}
-
-func (r *artistRepository) SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
-	return r.sections(ctx, r.criteriaSet, c, levels)
-}
-
-func (r *artistRepository) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
-	return r.stats(ctx, r.criteriaSet, c, fields)
 }
 
 // getAllIDs returns just the artist IDs for the same row set as GetAll, skipping the

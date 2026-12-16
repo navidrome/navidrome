@@ -23,6 +23,7 @@ type mediaFileRepository struct {
 	sqlRepository
 	annotations
 	bookmarks
+	grouping
 	artist  model.ArtistRepository
 	artwork model.ArtworkRepository
 }
@@ -83,7 +84,9 @@ func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork mode
 		filters: mediaFileRestFilters(),
 		sorts:   mediaFileSorts(),
 	})
-	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
+	repo := &mediaFileRepository{sqlRepository: r, annotations: annotations{r}, bookmarks: bookmarks{r}, artist: artist, artwork: artwork}
+	repo.grouping = grouping{r, repo.criteriaSet}
+	return repo
 }
 
 // mediaFileSorts is shared by the track list and smart playlist sorts, and built per call since some entries
@@ -249,26 +252,6 @@ func (r *mediaFileRepository) loadMediaFiles(ctx context.Context, sq SelectBuild
 
 func (r *mediaFileRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
 	return r.itemSet(ctx, newSmartPlaylistCriteria(c, withCriteriaEntity(trackListEntity), withSmartPlaylistOwner(*loggedUser(ctx))))
-}
-
-func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	set, err := r.criteriaSet(ctx, c)
-	if err != nil {
-		return 0, err
-	}
-	return r.countSet(ctx, set)
-}
-
-func (r *mediaFileRepository) BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
-	return r.buckets(ctx, r.criteriaSet, c, req)
-}
-
-func (r *mediaFileRepository) SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
-	return r.sections(ctx, r.criteriaSet, c, levels)
-}
-
-func (r *mediaFileRepository) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
-	return r.stats(ctx, r.criteriaSet, c, fields)
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {
