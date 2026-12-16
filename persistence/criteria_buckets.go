@@ -226,6 +226,7 @@ func (e criteriaEntity) bucketColumn(f model.BucketField) (bucketColumn, model.G
 // bucketSource is the SQL of a bucket field, per row.
 type bucketSource struct {
 	key   sqlb.SQL     // the bucket's key, as text and never NULL
+	match sqlb.SQL     // the key's column, which an index can look up; "" for a computed key
 	value sqlb.SQL     // the typed value
 	name  sqlb.SQL     // a ref's name
 	null  sqlb.Sqlizer // whether the API sends the row's value as null
@@ -276,7 +277,7 @@ func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) 
 			src.value = "CAST(" + src.value + " AS INTEGER)"
 		}
 	case col.kind == bucketRef:
-		src.key, src.name = "coalesce(CAST("+raw+" AS TEXT), '')", col.name
+		src.key, src.match, src.name = "coalesce(CAST("+raw+" AS TEXT), '')", raw, col.name
 		if col.null != "" {
 			nulls = append(nulls, sqlb.Expr(col.null))
 		}
@@ -310,7 +311,7 @@ func (e criteriaEntity) refsSource(field string) (bucketSource, error) {
 		}
 		src.join, key = "json_each("+t+".tags, "+path+") bt ON true", "json_extract(bt.value, '$.id')"
 	}
-	src.key, src.null = "coalesce("+key+", '')", sqlb.Eq{key: nil}
+	src.key, src.match, src.null = "coalesce("+key+", '')", key, sqlb.Eq{key: nil}
 	return src, nil
 }
 
@@ -327,11 +328,24 @@ func letterKey(v sqlb.SQL) sqlb.SQL {
 	return key + " ELSE '#A' END"
 }
 
-// buckets groups set by req.Field into runs of the list order, with the offset of each run's first row.
-func (r sqlRepository) buckets(ctx context.Context, set bucketSet, req model.BucketRequest) (model.BucketPage, error) {
-	if req.Order != model.BucketOrderList {
-		return r.facets(ctx, set, req)
+// buckets groups the matches of c by req.Field. setOf builds an entity's bucket set.
+func (r sqlRepository) buckets(ctx context.Context, setOf func(context.Context, criteria.Criteria) (bucketSet, error),
+	c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
+	set, err := setOf(ctx, c)
+	if err != nil {
+		return model.BucketPage{}, err
 	}
+	if req.Order != model.BucketOrderList {
+		visible := func() (bucketSet, error) {
+			return setOf(ctx, criteria.Criteria{HideUnknownArtist: c.HideUnknownArtist})
+		}
+		return r.facets(ctx, set, visible, req)
+	}
+	return r.listBuckets(ctx, set, req)
+}
+
+// listBuckets groups set by req.Field into runs of the list order, with the offset of each run's first row.
+func (r sqlRepository) listBuckets(ctx context.Context, set bucketSet, req model.BucketRequest) (model.BucketPage, error) {
 	if req.Text != "" || len(req.Selected) > 0 {
 		return model.BucketPage{}, errors.New("list order takes no text or selected keys")
 	}
@@ -459,35 +473,27 @@ func (e criteriaEntity) listSource(f model.BucketField) (bucketSource, error) {
 }
 
 // facets counts the distinct items of each non-null value of req.Field, in req.Order, with the selected keys
-// wherever they rank.
-func (r sqlRepository) facets(ctx context.Context, set bucketSet, req model.BucketRequest) (model.BucketPage, error) {
+// wherever they rank. A selected key no match has comes last, with count 0, when the user can see it at all.
+func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func() (bucketSet, error), req model.BucketRequest) (model.BucketPage, error) {
 	src, err := set.entity.bucketSource(req.Field)
 	if err != nil {
 		return model.BucketPage{}, err
 	}
-	count := gg.If[sqlb.SQL](src.multi, "count(DISTINCT i)", "count(*)")
-	groups := sqlb.Select("k", "min(v) AS v", "min(n) AS n", count+" AS c", "count(DISTINCT v) > 1 AS m").
-		From("bucket_rows").Where(sqlb.Expr("NOT z")).GroupBy("k")
-	label := "coalesce(" + gg.If(src.ref.name != "", src.ref.name+", ", "") + "facet.n, facet.v, facet.k)"
-	order, err := facetOrder(req, src.ref, label)
+	selected, err := r.selectedKeys(ctx, src.ref, req)
 	if err != nil {
 		return model.BucketPage{}, err
 	}
-	ranked := sqlb.Select("k AS key", "v AS value", "coalesce("+label+", '') AS name", "c AS count", "m AS mixed",
-		"row_number() OVER (ORDER BY "+order+") AS rn", "count(*) OVER () AS total").
-		With("bucket_rows AS (?)", src.rows(set.rows).Columns(set.item+" AS i")).
-		With("facet AS (?)", groups).From("facet").Where(facetText(req.Text, src.ref, label))
-	if src.ref.table != "" {
-		ranked = ranked.LeftJoin(src.ref.table + " ON " + src.ref.table + ".id = facet.k")
+	ranked, err := src.ranked(set, req)
+	if err != nil {
+		return model.BucketPage{}, err
 	}
-
 	page := sqlb.And{sqlb.Gt{"rn": req.Offset}}
 	if req.Limit > 0 {
 		page = append(page, sqlb.LtOrEq{"rn": req.Offset + req.Limit})
 	}
 	picked := sqlb.Or{page}
-	if len(req.Selected) > 0 {
-		picked = append(picked, sqlb.Eq{"key": req.Selected})
+	if len(selected) > 0 {
+		picked = append(picked, sqlb.Eq{"key": selected})
 	}
 	rows, err := r.queryAll[[]facetRow](ctx,
 		sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").Where(picked).OrderBy("rn"))
@@ -497,15 +503,72 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, req model.Buck
 	res := model.BucketPage{Buckets: make([]model.Bucket, len(rows))}
 	for i := range rows {
 		res.Buckets[i] = rows[i].Bucket
+		res.Buckets[i].Selected = slices.Contains(selected, rows[i].Key)
 	}
 	switch {
 	case !req.Total:
 	case len(rows) > 0:
 		res.Total = rows[0].Total
 	default:
-		res.Total, err = r.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?)", ranked))
+		if res.Total, err = r.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?)", ranked)); err != nil {
+			return model.BucketPage{}, err
+		}
 	}
-	return res, err
+	missing := slices.DeleteFunc(selected, func(k string) bool {
+		return slices.ContainsFunc(res.Buckets, func(b model.Bucket) bool { return b.Key == k })
+	})
+	if len(missing) == 0 {
+		return res, nil
+	}
+	all, err := visible()
+	if err != nil {
+		return model.BucketPage{}, err
+	}
+	all.rows = all.rows.Where(sqlb.Eq{cmp.Or(src.match, src.key): missing})
+	if ranked, err = src.ranked(all, req); err != nil {
+		return model.BucketPage{}, err
+	}
+	unmatched, err := r.queryAll[[]facetRow](ctx, sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").OrderBy("rn"))
+	if err != nil {
+		return model.BucketPage{}, err
+	}
+	for _, row := range unmatched {
+		row.Count, row.Selected = 0, true
+		res.Buckets = append(res.Buckets, row.Bucket)
+	}
+	return res, nil
+}
+
+// ranked numbers the facet buckets of set in req.Order, as rn, next to the number of buckets, as total.
+func (src bucketSource) ranked(set bucketSet, req model.BucketRequest) (sqlb.SelectBuilder, error) {
+	count := gg.If[sqlb.SQL](src.multi, "count(DISTINCT i)", "count(*)")
+	groups := sqlb.Select("k", "min(v) AS v", "min(n) AS n", count+" AS c", "count(DISTINCT v) > 1 AS m").
+		From("bucket_rows").Where(sqlb.Expr("NOT z")).GroupBy("k")
+	label := "coalesce(" + gg.If(src.ref.name != "", src.ref.name+", ", "") + "facet.n, facet.v, facet.k)"
+	order, err := facetOrder(req, src.ref, label)
+	if err != nil {
+		return sqlb.SelectBuilder{}, err
+	}
+	ranked := sqlb.Select("k AS key", "v AS value", "coalesce("+label+", '') AS name", "c AS count", "m AS mixed",
+		"row_number() OVER (ORDER BY "+order+") AS rn", "count(*) OVER () AS total").
+		With("bucket_rows AS (?)", src.rows(set.rows).Columns(set.item+" AS i")).
+		With("facet AS (?)", groups).From("facet").Where(facetText(req.Text, src.ref, label))
+	if src.ref.table != "" {
+		ranked = ranked.LeftJoin(src.ref.table + " ON " + src.ref.table + ".id = facet.k")
+	}
+	return ranked, nil
+}
+
+// selectedKeys returns req.Selected with the ids of the refs req.SelectedNames names.
+func (r sqlRepository) selectedKeys(ctx context.Context, ref refTable, req model.BucketRequest) ([]string, error) {
+	selected := slices.Clone(req.Selected)
+	if len(req.SelectedNames) == 0 || ref.table == "" {
+		return selected, nil
+	}
+	name := cmp.Or(ref.name, ref.table+".name")
+	ids, err := sqlb.Select(ref.table + ".id").From(ref.table).
+		Where(sqlb.Eq{name + " COLLATE NOCASE": req.SelectedNames}).Column[string](ctx, r.db)
+	return append(selected, ids...), err
 }
 
 // facetRow is a facet bucket with the number of buckets of every page.

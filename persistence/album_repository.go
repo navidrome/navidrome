@@ -284,11 +284,7 @@ func (r *albumRepository) CountByCriteria(ctx context.Context, c criteria.Criter
 }
 
 func (r *albumRepository) BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
-	set, err := r.criteriaSet(ctx, c)
-	if err != nil {
-		return model.BucketPage{}, err
-	}
-	return r.buckets(ctx, set, req)
+	return r.buckets(ctx, r.criteriaSet, c, req)
 }
 
 func (r *albumRepository) SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {

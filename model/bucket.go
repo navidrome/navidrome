@@ -35,14 +35,17 @@ const (
 
 // BucketRequest asks for one page of the buckets of a field.
 type BucketRequest struct {
-	Field    BucketField
-	Order    BucketOrder
-	RefSort  string   // with BucketOrderRef: a criteria sort of the ref's entity ("-year", "album")
-	Text     string   // keeps buckets whose label has a word starting with each word of Text
-	Selected []string // keys always returned, even past Limit; not with BucketOrderList
-	Offset   int
-	Limit    int  // 0 returns every bucket
-	Total    bool // fills BucketPage.Total with the number of distinct keys
+	Field   BucketField
+	Order   BucketOrder
+	RefSort string // with BucketOrderRef: a criteria sort of the ref's entity ("-year", "album")
+	Text    string // keeps buckets whose label has a word starting with each word of Text
+	// Selected keys are always returned, even past Limit, and with Count 0 when no match has them; not with
+	// BucketOrderList.
+	Selected      []string
+	SelectedNames []string // ref names whose keys Selected gets, matched ignoring case
+	Offset        int
+	Limit         int  // 0 returns every bucket
+	Total         bool // fills BucketPage.Total with the number of distinct keys
 }
 
 // Bucket is one group of the matches. In list order, rows Offset to Offset+Count-1 of the list are exactly its rows.
@@ -51,10 +54,11 @@ type Bucket struct {
 	Value any    // int64, float64 or string for scalar value, decade, year, month and day; nil otherwise
 	Name  string // a ref's display name
 	// Null: the API sends the bucket's value as null. In list order such runs keep their own keys, as they can sort apart.
-	Null   bool
-	Mixed  bool  // a text value bucket holds several spellings, so no single value selects exactly its rows
-	Count  int64 // rows in list order and sections; distinct items otherwise
-	Offset int64 // first row of the bucket, in list order and sections
+	Null     bool
+	Mixed    bool  // a text value bucket holds several spellings, so no single value selects exactly its rows
+	Selected bool  // the request's Selected or SelectedNames picks it
+	Count    int64 // rows in list order and sections; distinct items otherwise
+	Offset   int64 // first row of the bucket, in list order and sections
 }
 
 // BucketPage is a page of buckets.

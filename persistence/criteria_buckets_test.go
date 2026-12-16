@@ -322,6 +322,33 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(keys(facets(req))).To(Equal([]string{rock.ID, pop.ID}))
 		})
 
+		It("returns a selected key no match has, with count 0 and its name", func() {
+			req := facet("genre_id", model.BucketOrderCountDesc)
+			req.Selected = []string{pop.ID}
+			page, err := repo.BucketsByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": "gb-because"}}, req)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(page.Buckets).To(Equal([]model.Bucket{
+				{Key: rock.ID, Name: "Rock", Count: 1},
+				{Key: pop.ID, Name: "Pop", Count: 0, Selected: true},
+			}))
+		})
+
+		It("leaves out a selected key outside the user's libraries", func() {
+			ctx = request.WithUser(ctx, restricted)
+			req := facet("albumartist_id", model.BucketOrderCountDesc)
+			req.Selected = []string{"gb-abba"}
+			Expect(keys(facets(req))).ToNot(ContainElement("gb-abba"))
+		})
+
+		It("returns the buckets of selected names past the limit, ignoring case", func() {
+			req := facet("albumartist_id", model.BucketOrderCountDesc)
+			req.Limit, req.SelectedNames = 1, []string{"QUEEN"}
+			page := facets(req)
+			Expect(keys(page)).To(Equal([]string{"gb-the beatles", "gb-queen"}))
+			Expect(page.Buckets[0].Selected).To(BeFalse())
+			Expect(page.Buckets[1].Selected).To(BeTrue())
+		})
+
 		It("pages buckets and counts every value", func() {
 			req := facet("composer_id", model.BucketOrderLabel)
 			req.Offset, req.Limit, req.Total = 1, 1, true
