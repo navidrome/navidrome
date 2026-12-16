@@ -1734,7 +1734,7 @@ components:
         in `selected`.
       required:
         - buckets
-        - totalValues
+        - total
         - hasMore
       properties:
         buckets:
@@ -1745,7 +1745,7 @@ components:
             `count` 0. A selected value that no item in the user's libraries has is left out.
           items:
             $ref: '#/components/schemas/Bucket'
-        totalValues:
+        total:
           type: integer
           description: Values with at least one item.
         hasMore:

@@ -252,7 +252,7 @@ var _ = Describe("Grouped API lists", func() {
 		Expect(page.Sections).To(HaveValue(BeEmpty()))
 		Expect(page.Index.Buckets).To(HaveExactElements(HaveField("Label", HaveValue(Equal("2000s"))), SatisfyAll(HaveField("Offset", HaveValue(Equal(1))), HaveField("Count", 2), HaveField("Filter", HaveValue(Equal("year:between:1990,1999"))))))
 		Expect((*page.Stats)["duration"].Sum).To(HaveValue(Equal(11.0)))
-		Expect((*page.Facets)["year:decade"].TotalValues).To(Equal(2))
+		Expect((*page.Facets)["year:decade"].Total).To(Equal(2))
 	})
 
 	It("pins the codec selected by a mixed-case filter beyond the facet limit", func() {
@@ -321,9 +321,9 @@ var _ = Describe("Grouped API lists", func() {
 		Expect((*p.Stats)["duration"].Sum).To(HaveValue(Equal(10.0)))
 		Expect((*p.Stats)["year"].Min).To(Equal(1995.0))
 		Expect((*p.Stats)["file.size"].Max).To(Equal(100.0))
-		Expect((*p.Facets)["genres"].TotalValues).To(Equal(1))
+		Expect((*p.Facets)["genres"].Total).To(Equal(1))
 		Expect((*p.Facets)["genres"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Count", 1), HaveField("Label", HaveValue(Equal("Rock"))))))
-		Expect((*p.Facets)["year:decade"].TotalValues).To(Equal(1))
+		Expect((*p.Facets)["year:decade"].Total).To(Equal(1))
 		Expect((*p.Facets)["participants.composer"].Buckets).To(HaveExactElements(HaveField("Count", 1)))
 		Expect(p.Index.Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "A"), HaveField("Count", 1))))
 	})

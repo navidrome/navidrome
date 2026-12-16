@@ -2782,7 +2782,7 @@
         "description": "The top values of a bucket field over the list, by count, with the values an active filter selects wherever they\nrank. Buckets have a null `offset`, since they do not follow the list order, and say whether a filter selects them\nin `selected`.\n",
         "required": [
           "buckets",
-          "totalValues",
+          "total",
           "hasMore"
         ],
         "properties": {
@@ -2793,7 +2793,7 @@
               "$ref": "#/components/schemas/Bucket"
             }
           },
-          "totalValues": {
+          "total": {
             "type": "integer",
             "description": "Values with at least one item."
           },

@@ -68,7 +68,7 @@ var _ = Describe("Facets on lists", func() {
 			return (*page.Facets)["genres"]
 		}
 		all := facet("")
-		Expect(all.TotalValues).To(Equal(3))
+		Expect(all.Total).To(Equal(3))
 		Expect(all.HasMore).To(BeTrue())
 		Expect(all.Buckets).To(HaveLen(3))
 		Expect(all.Buckets[0].Ref.Name).To(Equal("Jazz"))
@@ -78,6 +78,6 @@ var _ = Describe("Facets on lists", func() {
 		Expect(all.Buckets[1].Selected).To(HaveValue(BeTrue()))
 		Expect(all.Buckets[2].Ref.Name).To(Equal("Pop"))
 		Expect(all.Buckets[2].Count).To(Equal(0))
-		Expect(facet("&facetMode=conjunctive").TotalValues).To(Equal(2))
+		Expect(facet("&facetMode=conjunctive").Total).To(Equal(2))
 	})
 })

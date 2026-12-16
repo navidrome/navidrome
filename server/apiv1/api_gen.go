@@ -547,8 +547,8 @@ type Facet struct {
 	// HasMore Whether some values with items are not in `buckets`.
 	HasMore bool `json:"hasMore"`
 
-	// TotalValues Values with at least one item.
-	TotalValues int `json:"totalValues"`
+	// Total Values with at least one item.
+	Total int `json:"total"`
 }
 
 // FacetMode `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the

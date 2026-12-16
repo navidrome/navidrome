@@ -107,7 +107,7 @@ func (plan listPlan) response(f entityFields, p listParams, result browse.Page) 
 		for i, v := range result.Facets {
 			facets[(*p.Facets)[i]] = Facet{
 				Buckets: slice.Map(v.Buckets, plan.facets[i].bucket),
-				HasMore: v.HasMore, TotalValues: v.TotalValues,
+				HasMore: v.HasMore, Total: v.TotalValues,
 			}
 		}
 		page.facets = &facets
