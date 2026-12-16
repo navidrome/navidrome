@@ -132,8 +132,7 @@ var codecByFormat = map[string]string{
 	"musepack": "mpc",
 }
 
-// codecName returns an empty codec when TagLib cannot name it, so model.MediaFile.AudioCodec
-// falls back to the file suffix.
+// codecName returns an empty codec when TagLib cannot name it, so the mapper falls back to the file suffix.
 func codecName(format, innerCodec string) string {
 	if innerCodec != "" {
 		return innerCodec

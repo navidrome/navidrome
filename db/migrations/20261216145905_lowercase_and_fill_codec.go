@@ -18,7 +18,7 @@ func upLowercaseAndFillCodec(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE media_file SET codec = lower(codec) WHERE codec <> lower(codec)`); err != nil {
 		return fmt.Errorf("lowercasing codecs: %w", err)
 	}
-	// Same mapping as MediaFile.inferCodecFromSuffix, which AudioCodec already returned for these rows.
+	// Same mapping as codecFromSuffix in model/metadata, which a scan uses for these files.
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE media_file SET codec = CASE lower(suffix)
 			WHEN 'mp3' THEN 'mp3' WHEN 'mpga' THEN 'mp3'

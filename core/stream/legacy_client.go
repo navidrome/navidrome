@@ -36,7 +36,7 @@ func buildLegacyClientInfo(mf *model.MediaFile, reqFormat string, reqBitRate int
 		// source — otherwise the source is returned untranscoded.
 		if reqFormat == "" || strings.EqualFold(reqFormat, mf.Suffix) {
 			ci.DirectPlayProfiles = []DirectPlayProfile{
-				{Containers: []string{mf.Suffix}, AudioCodecs: []string{mf.AudioCodec()}, Protocols: []string{ProtocolHTTP}},
+				{Containers: []string{mf.Suffix}, AudioCodecs: []string{mf.Codec}, Protocols: []string{ProtocolHTTP}},
 			}
 		}
 		ci.TranscodingProfiles = []Profile{
