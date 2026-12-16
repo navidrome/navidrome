@@ -468,7 +468,7 @@ var _ = Describe("GET /tracks grouping", func() {
 			Expect(titles.HasMore).To(BeTrue())
 		})
 
-		It("selects a text value whatever its case, past the top N", func() {
+		It("selects a filtered text value past the top N", func() {
 			mp3 := track("mp3", "Mp3", "al-ar", "Abbey Road", 1969, 2, 1)
 			mp3.Codec = "MP3"
 			mp3b := track("mp3b", "Mp3b", "al-ar", "Abbey Road", 1969, 2, 2)

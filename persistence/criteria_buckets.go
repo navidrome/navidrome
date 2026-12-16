@@ -519,9 +519,8 @@ func pageOf(s []model.Bucket, offset, limit int) []model.Bucket {
 // sectionPath is the section keys of a row, outer level first; K2 is "" for one level.
 type sectionPath struct{ K1, K2 string }
 
-// sections returns the buckets of levels that overlap page's rows, each with its whole count and the offset of its
-// first row, and the second level nested under the first. Like list-order buckets, it trusts the list to sort by the
-// levels first.
+// sections returns the buckets of levels on page's rows, with whole counts, first-row offsets and the second level
+// nested. Like list-order buckets, it trusts the list to sort by the levels first.
 func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
 	if len(levels) == 0 || len(levels) > 2 {
 		return nil, fmt.Errorf("sections need one or two levels, got %d", len(levels))

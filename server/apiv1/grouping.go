@@ -185,9 +185,8 @@ func (f entityFields) grouping(p listParams, keys []sortKey) ([]bucketField, *bu
 	return sections, &index, keys, nil
 }
 
-// leadWith splits keys into the section field b's leading keys and the rest. A scalar field first keeps its direction;
-// without a key, it leads ascending. A ref leads with the keys that go through it, or else with its name, and
-// sortString adds its id.
+// leadWith splits keys into the section field b's leading keys and the rest. A scalar leads in its key's direction,
+// else ascending; a ref leads with the keys through it, else its name, and sortString adds its id.
 func (f entityFields) leadWith(keys []sortKey, b bucketField) (lead, rest []sortKey, err error) {
 	run := 0
 	for run < len(keys) && f.leads(keys[run], b) {
@@ -208,9 +207,8 @@ func (f entityFields) leadWith(keys []sortKey, b bucketField) (lead, rest []sort
 	return []sortKey{first}, keys, nil
 }
 
-// expandWith splits keys into the lead of the multi-valued section field b, whose criteria field sorts by its values'
-// names, and the rest. A leading name key sets the direction; without one, b leads ascending. A name key elsewhere
-// would split a value's rows.
+// expandWith splits keys into the lead of the multi-valued section field b, sorted by its values' names, and the rest.
+// A leading name key sets the direction, else ascending; a name key elsewhere would split a value's rows.
 func expandWith(keys []sortKey, b bucketField) (lead, rest []sortKey, err error) {
 	byName := func(k sortKey) bool { return k.path == b.path+".name" || k.path == b.path }
 	first := sortKey{path: b.path + ".name", field: b.model.Field}
