@@ -35,6 +35,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(args).To(HaveExactElements(expectedArgs...))
 		},
 		Entry("is bool", criteria.Is{"loved": true}, "annotation.starred = ?", true),
+		Entry("is codec in any case", criteria.Is{"codec": "MP3"}, "media_file.codec = ?", "mp3"),
+		Entry("isNot codec list in any case", criteria.IsNot{"codec": []string{"MP3", "Flac"}}, "media_file.codec NOT IN (?,?)", "mp3", "flac"),
+		Entry("is codec JSON list in any case", criteria.Is{"codec": []any{"AAC", "alac"}}, "media_file.codec IN (?,?)", "aac", "alac"),
 		Entry("is numeric list", criteria.Is{"library_id": []int{1, 2}}, "media_file.library_id IN (?,?)", 1, 2),
 		Entry("in playlist [path]", criteria.InPlaylist{"path": "lacuslacus.nsp"}, "media_file.id IN (SELECT media_file_id FROM playlist_tracks pl LEFT JOIN playlist on pl.playlist_id = playlist.id WHERE (playlist.path IN (?) AND playlist.public = ?))", "lacuslacus.nsp", 1),
 		Entry("in playlist [id]", criteria.InPlaylist{"id": "deadbeef-dead-beef"}, "media_file.id IN (SELECT media_file_id FROM playlist_tracks pl LEFT JOIN playlist on pl.playlist_id = playlist.id WHERE (pl.playlist_id = ? AND playlist.public = ?))", "deadbeef-dead-beef", 1),
@@ -90,6 +93,8 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Entry("numeric tag", criteria.Lt{"rate": 6}, "exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and CAST(value AS REAL) < ?)", 6),
 		Entry("numeric tag range, one value within both bounds", criteria.InTheRange{"rate": []int{1, 5}},
 			"exists (select 1 from json_tree(media_file.tags, '$.rate') where key='value' and (CAST(value AS REAL) >= ? AND CAST(value AS REAL) <= ?))", 1, 5),
+		Entry("tag id", criteria.Is{"mood_id": "x1"}, "exists (select 1 from json_tree(media_file.tags, '$.mood') where key='id' and value = ?)", "x1"),
+		Entry("tag id not", criteria.IsNot{"mood_id": "x1"}, "not exists (select 1 from json_tree(media_file.tags, '$.mood') where key='id' and value = ?)", "x1"),
 		Entry("tag alias", criteria.Is{"albumtype": "album"}, "exists (select 1 from json_tree(media_file.tags, '$.releasetype') where key='value' and value = ?)", "album"),
 		Entry("role not contains", criteria.NotContains{"artist": "u2"}, "not exists (select 1 from media_file_artists mfa join artist on artist.id = mfa.artist_id where mfa.media_file_id = media_file.id and mfa.role = ? and artist.name LIKE ? ESCAPE '\\')", "artist", "%u2%"),
 		// isMissing — roles
@@ -445,6 +450,23 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.genre') where key='value' and (value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\' OR value LIKE ? ESCAPE '\\')))"))
 			Expect(args).To(HaveExactElements("%Rock%", "%Metal%", "%Punk%"))
+		})
+
+		It("keeps conditions on a tag's ids apart from conditions on its values", func() {
+			expr := criteria.Any{
+				criteria.Is{"mood_id": "x1"},
+				criteria.Is{"mood_id": "x2"},
+				criteria.Is{"mood": "calm"},
+				criteria.Is{"mood": "dark"},
+			}
+			sqlizer, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: expr}).where()
+			Expect(err).ToNot(HaveOccurred())
+
+			sql, args, err := sqlizer.ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			Expect(sql).To(BeEquivalentTo("(exists (select 1 from json_tree(media_file.tags, '$.mood') where key='id' and (value = ? OR value = ?)) OR " +
+				"exists (select 1 from json_tree(media_file.tags, '$.mood') where key='value' and (value = ? OR value = ?)))"))
+			Expect(args).To(HaveExactElements("x1", "x2", "calm", "dark"))
 		})
 
 		It("merges role and tag conditions independently", func() {

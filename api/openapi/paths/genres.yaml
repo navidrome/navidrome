@@ -1,0 +1,52 @@
+get:
+  operationId: listGenres
+  x-module: core
+  x-scope: read
+  x-stability-level: alpha
+  tags: [genres]
+  summary: List genres
+  description: |
+    Lists the distinct genres of non-missing tracks in the libraries the caller can access. The ids match the
+    `genres` references on tracks and releases. Use `filter=genres.id:<id>` to browse either list.
+  security: [{bearerAuth: []}]
+  parameters:
+    - $ref: ../components/parameters/offset.yaml
+    - $ref: ../components/parameters/limit.yaml
+    - $ref: ../components/parameters/ids.yaml
+    - name: q
+      in: query
+      description: Returns only genres whose name contains this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+      schema:
+        type: string
+        maxLength: 256
+      example: rock
+    - name: sort
+      in: query
+      description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+      schema:
+        type: string
+        enum: [name, -name]
+        default: name
+      example: name
+  responses:
+    '200':
+      description: A page of genres.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/GenreList.yaml
+          example:
+            items:
+              - id: 7bLYq0Np81m1Wgy5N31nuG
+                name: Electronic
+            total: 1
+            offset: 0
+            limit: 100
+    '400':
+      $ref: ../components/responses/BadRequest.yaml
+    '401':
+      $ref: ../components/responses/Unauthorized.yaml
+    '403':
+      $ref: ../components/responses/Forbidden.yaml
+    '500':
+      $ref: ../components/responses/InternalError.yaml

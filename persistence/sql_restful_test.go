@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"strings"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
@@ -137,16 +136,17 @@ var _ = Describe("sqlRestful", func() {
 			filter = fullTextFilter(tableName, mbidFields...)
 		})
 
+		const mbidSQL sqlb.SQL = "test_table.rowid IN (SELECT rowid FROM test_table WHERE mbid = ? UNION SELECT rowid FROM test_table WHERE artist_mbid = ?)"
+
 		Context("when value is a valid UUID", func() {
 			It("returns only the mbid filter (precedence over full text)", func() {
 				uuid := "550e8400-e29b-41d4-a716-446655440000"
 				result := filter("search", uuid)
 
-				expected := sqlb.Or{
-					sqlb.Eq{"test_table.mbid": uuid},
-					sqlb.Eq{"test_table.artist_mbid": uuid},
-				}
-				Expect(result).To(Equal(expected))
+				sql, args, err := result.ToSQL()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sql).To(Equal(mbidSQL))
+				Expect(args).To(Equal([]any{uuid, uuid}))
 			})
 
 			It("falls back to full text when no mbid fields are provided", func() {
@@ -243,11 +243,11 @@ var _ = Describe("sqlRestful", func() {
 				result := filter("search", uuid)
 
 				// Should return only mbid filter (uppercase UUID should work)
-				expected := sqlb.Or{
-					sqlb.Eq{"test_table.mbid": strings.ToLower(uuid)},
-					sqlb.Eq{"test_table.artist_mbid": strings.ToLower(uuid)},
-				}
-				Expect(result).To(Equal(expected))
+				sql, args, err := result.ToSQL()
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sql).To(Equal(mbidSQL))
+				lower := "550e8400-e29b-41d4-a716-446655440000"
+				Expect(args).To(Equal([]any{lower, lower}))
 			})
 
 			It("handles invalid UUID format gracefully", func() {

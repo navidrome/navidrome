@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model/criteria"
-	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/model/id"
 )
 
 // operatorsByType lists the filter operators each field type allows, in the order clients see them.
@@ -103,7 +103,7 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	if !hasOp || unknownOp {
 		op, value = FilterOperatorEq, rest
 	}
-	field, t, ops, ok := f.filterField(path)
+	key, field, t, ops, ok := f.filterField(path)
 	if !ok {
 		return "", nil, invalidFilter(filter, "unknown field")
 	}
@@ -119,6 +119,11 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	}
 	if f.float32[path] {
 		v = toFloat32(v)
+	}
+	if (key == "tags.*" || key == "genres.name") && t == FieldTypeString && slices.Contains(tagIDOperators, op) &&
+		hasTagIDs(field) {
+		// Stored ids hash the lowercased value, so matching the value's id ignores case.
+		field, v = field+"_id", tagIDs(field, v)
 	}
 	expr := filterExprs[op](field, v)
 	if zero, ok := zeroValues[t]; ok && f.nullable[path] && !nullColumns[path] {
@@ -143,15 +148,34 @@ var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, Fiel
 var nullColumns = map[string]bool{"replayGain.trackGain": true, "replayGain.trackPeak": true,
 	"replayGain.albumGain": true, "replayGain.albumPeak": true}
 
-// filterField resolves a filter path to its criteria field, its type and its operators.
-func (f entityFields) filterField(path string) (field string, t FieldType, ops []FilterOperator, ok bool) {
+// filterField resolves a filter path to its spec path, its criteria field, its type and its operators.
+func (f entityFields) filterField(path string) (key, field string, t FieldType, ops []FilterOperator, ok bool) {
 	key, field, dynamic := f.expand(path)
 	if !dynamic {
 		key, field = path, f.criteria[path]
 	}
-	t = gg.If(key == "tags.*", tagType(field), f.types[key])
+	switch key {
+	case "tags.*":
+		t = tagType(field)
+	case "tags.*.id":
+		t = FieldTypeString
+	default:
+		t = f.types[key]
+	}
 	ops, ok = f.operators(key, t)
-	return field, t, ops, ok
+	return key, field, t, ops, ok
+}
+
+// tagIDs returns the stored ids of the tag values in v, a value or a list of values.
+func tagIDs(tag string, v any) any {
+	if values, isList := v.([]any); isList {
+		ids := make([]any, len(values))
+		for i, value := range values {
+			ids[i] = id.NewTagID(tag, fmt.Sprint(value))
+		}
+		return ids
+	}
+	return id.NewTagID(tag, fmt.Sprint(v))
 }
 
 func parseFilterValue(path string, t FieldType, op FilterOperator, raw string) (any, error) {

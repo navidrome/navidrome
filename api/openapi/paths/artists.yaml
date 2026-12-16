@@ -21,10 +21,12 @@ artists:
     parameters:
       - $ref: ../components/parameters/offset.yaml
       - $ref: ../components/parameters/limit.yaml
+      - $ref: ../components/parameters/total.yaml
       - $ref: ../components/parameters/artistSort.yaml
       - $ref: ../components/parameters/seed.yaml
       - $ref: ../components/parameters/ids.yaml
       - $ref: ../components/parameters/artistFilter.yaml
+      - $ref: ../components/parameters/q.yaml
       - $ref: ../components/parameters/artistInclude.yaml
     responses:
       '200':

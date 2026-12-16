@@ -12,5 +12,10 @@ get:
       content:
         application/json:
           schema: {$ref: ../components/schemas/Capabilities.yaml}
+          example:
+            core: {version: 1}
+            tags: {version: 1}
+            password: {version: 1}
+            grants: {version: 1}
     '401': {$ref: ../components/responses/Unauthorized.yaml}
     '500': {$ref: ../components/responses/InternalError.yaml}
