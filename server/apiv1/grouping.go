@@ -89,30 +89,43 @@ func (b bucketField) owns(path string) bool {
 	})
 }
 
-// selection returns what the eq and in filters on b pick: the keys of its values, and a ref's names.
-func (b bucketField) selection(groups []filterGroup) (keys, names []string) {
+// selection returns what the filters on b pick: a ref's keys and names, a scalar's values, and the periods whose
+// bucket filters a filter equals.
+func (b bucketField) selection(groups []filterGroup) (keys, names []string, values []any) {
 	for _, g := range groups {
 		if !b.owns(g.path) {
 			continue
 		}
 		for _, t := range g.terms {
-			values, isList := t.value.([]any)
+			list, isList := t.value.([]any)
 			if !isList {
-				values = []any{t.value}
+				list = []any{t.value}
 			}
 			switch {
-			case t.op != FilterOperatorEq && t.op != FilterOperatorIn:
-			case t.field == b.model.Field && b.granularity == GranularityValue:
-				for _, v := range values {
-					// Text keys are lowercased sort forms, which plain stored values like codecs match.
-					keys = append(keys, gg.If(b.ref == nil && b.t == FieldTypeString, strings.ToLower(valueText(v)), valueText(v)))
+			case t.op == FilterOperatorBetween && b.granularity != GranularityValue:
+				if key, ok := b.periodKey(list[0]); ok && gg.V(b.filter(model.Bucket{Key: key, Value: key})) == t.raw {
+					keys = append(keys, key)
 				}
+			case t.op != FilterOperatorEq && t.op != FilterOperatorIn:
+			case t.field == b.model.Field && b.ref != nil:
+				keys = append(keys, slice.Map(list, valueText)...)
+			case t.field == b.model.Field && b.granularity == GranularityValue:
+				values = append(values, list...)
 			case b.ref != nil && strings.HasSuffix(g.path, ".name"):
-				names = append(names, slice.Map(values, valueText)...)
+				names = append(names, slice.Map(list, valueText)...)
 			}
 		}
 	}
-	return keys, names
+	return keys, names, values
+}
+
+// periodKey returns the key of the period that starts at low, a filter value.
+func (b bucketField) periodKey(low any) (string, bool) {
+	if t, ok := low.(time.Time); ok {
+		p, ok := periods[b.granularity]
+		return t.Format(p.layout), ok
+	}
+	return valueText(low), true
 }
 
 func (f entityFields) allowsFilter(path string, op FilterOperator) bool {
@@ -374,21 +387,17 @@ func (q listQuery) facet(ctx context.Context, repo bucketRepo, b bucketField) (F
 	if !q.conjunctive {
 		c = q.without(b.owns)
 	}
-	keys, names := b.selection(q.groups)
+	keys, names, values := b.selection(q.groups)
 	page, err := repo.BucketsByCriteria(ctx, c, model.BucketRequest{Field: b.model, Order: model.BucketOrderCountDesc,
-		Limit: q.facetLimit, Selected: keys, SelectedNames: names, Total: true})
+		Limit: q.facetLimit, Selected: keys, SelectedNames: names, SelectedValues: values, Total: true})
 	if err != nil {
 		return Facet{}, err
-	}
-	var raws []string
-	for _, g := range q.groups {
-		raws = append(raws, slice.Map(g.terms, func(t filterTerm) string { return t.raw })...)
 	}
 	res := Facet{Buckets: make([]Bucket, len(page.Buckets)), TotalValues: int(page.Total)}
 	withItems := 0
 	for i, m := range page.Buckets {
 		out := b.toBucket(m, false)
-		out.Selected = new(m.Selected || out.Filter != nil && slices.Contains(raws, *out.Filter))
+		out.Selected = new(m.Selected)
 		res.Buckets[i] = out
 		withItems += gg.If(m.Count > 0, 1, 0)
 	}

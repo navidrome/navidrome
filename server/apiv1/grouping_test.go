@@ -370,6 +370,19 @@ var _ = Describe("GET /tracks grouping", func() {
 			Expect(selected(statuses)).To(Equal([]bool{false, true}))
 		})
 
+		It("returns the period bucket a filter equals past the top N", func() {
+			decades := facet("facetLimit=1&filter=year:between:1970,1979&facets=year:decade", "year:decade")
+			Expect(slice.Map(decades.Buckets, func(b Bucket) string { return *b.Label })).To(Equal([]string{"1960s", "1970s"}))
+			Expect(selected(decades)).To(Equal([]bool{false, true}))
+
+			months := facet("facetLimit=1&filter=addedAt:between:2026-02-01,2026-02-28T23:59:59.999Z&facets=addedAt:month", "addedAt:month")
+			Expect(slice.Map(months.Buckets, func(b Bucket) string { return *b.Label })).To(Equal([]string{"2026-01", "2026-02"}))
+			Expect(selected(months)).To(Equal([]bool{false, true}))
+
+			wider := facet("filter=year:between:1960,1975&facets=year:decade", "year:decade")
+			Expect(selected(wider)).To(Equal([]bool{false, false}))
+		})
+
 		It("selects no value a negated filter names", func() {
 			statuses := facet("filter=explicitStatus:ne:explicit&facets=explicitStatus", "explicitStatus")
 			Expect(statuses.Buckets).To(HaveLen(2))

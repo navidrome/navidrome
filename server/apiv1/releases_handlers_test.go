@@ -227,6 +227,18 @@ var _ = Describe("GET /releases", func() {
 		Expect(slice.Map(letters.Buckets, func(b Bucket) int { return b.Count })).To(Equal([]int{10, 2}))
 	})
 
+	It("returns a selected name whose sort form drops its article, past the top N and with no match", func() {
+		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "beatles", Name: "The Beatles", OrderAlbumName: "beatles"})
+		names := (*list("facetLimit=1&filter=name:The%20Beatles&facets=name&limit=0").Facets)["name"]
+		Expect(slice.Map(names.Buckets, func(b Bucket) string { return *b.Label })).To(Equal([]string{"Same", "The Beatles"}))
+		Expect(names.Buckets[1].Selected).To(HaveValue(BeTrue()))
+
+		none := (*list("filter=name:The%20Beatles&filter=year:1990&facets=name&limit=0").Facets)["name"]
+		Expect(none.Buckets).To(HaveLen(1))
+		Expect(none.Buckets[0]).To(And(HaveField("Label", HaveValue(Equal("The Beatles"))), HaveField("Count", 0),
+			HaveField("Selected", HaveValue(BeTrue()))))
+	})
+
 	It("pages by name with total, breaking ties in insertion order, leaving out [Unknown Album]", func() {
 		first := list("limit=3")
 		Expect(first.Total).To(HaveValue(Equal(12)))
