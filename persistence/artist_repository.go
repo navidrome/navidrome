@@ -354,6 +354,10 @@ func (r *artistRepository) SectionsByCriteria(ctx context.Context, c criteria.Cr
 	return r.sections(ctx, set, c, levels)
 }
 
+func (r *artistRepository) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
+	return r.stats(ctx, r.criteriaSet, c, fields)
+}
+
 // getAllIDs returns just the artist IDs for the same row set as GetAll, skipping the
 // heavy stats columns and JSON post-processing.
 func (r *artistRepository) getAllIDs(ctx context.Context, options ...model.QueryOptions) ([]string, error) {

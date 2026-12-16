@@ -77,3 +77,15 @@ type Section struct {
 	Bucket
 	Sections []Section // the second level, nested
 }
+
+// StatField is a field to aggregate.
+type StatField struct {
+	Field      string // a criteria column field
+	NullValues []any  // values the API sends as null, left out of Min and Max
+}
+
+// FieldStats holds the aggregates of a field over distinct items.
+type FieldStats struct {
+	Sum      float64 // 0 when no item has a value
+	Min, Max any     // int64, float64 or string; nil when every value is null
+}

@@ -23,6 +23,7 @@ tracks:
       - $ref: ../components/parameters/facets.yaml
       - $ref: ../components/parameters/facetLimit.yaml
       - $ref: ../components/parameters/facetMode.yaml
+      - $ref: ../components/parameters/stats.yaml
     responses:
       '200':
         description: A page of tracks.

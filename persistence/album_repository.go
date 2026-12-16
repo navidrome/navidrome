@@ -295,6 +295,10 @@ func (r *albumRepository) SectionsByCriteria(ctx context.Context, c criteria.Cri
 	return r.sections(ctx, set, c, levels)
 }
 
+func (r *albumRepository) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
+	return r.stats(ctx, r.criteriaSet, c, fields)
+}
+
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {
 	hydrateItems(ctx, r.artwork, model.KindAlbumArtwork, albums,
 		func(a *model.Album) (string, *model.ItemImage) { return a.ID, &a.ItemImage })

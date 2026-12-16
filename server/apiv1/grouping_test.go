@@ -52,6 +52,9 @@ func putGroupingLibrary(ctx context.Context) []model.MediaFile {
 	tracks[0].ExplicitStatus, tracks[3].ExplicitStatus = "e", "c"
 	tracks[0].ReleaseDate, tracks[3].ReleaseDate, tracks[5].ReleaseDate = "1969-09-26", "1965-08-06", "1975"
 	tracks[5].CreatedAt, tracks[6].CreatedAt = feb, feb
+	for i, d := range []float32{165.3, 259.9, 182.4, 138.5, 125, 354, 230.5, 379.5} {
+		tracks[i].Duration = d
+	}
 	tracks[6].LibraryID = 2
 	for _, i := range []int{0, 1, 2, 3, 5} {
 		tracks[i].Tags = model.Tags{"genre": {"Rock"}}
@@ -536,6 +539,60 @@ var _ = Describe("GET /tracks grouping", func() {
 			Entry("no values", "facets=genres&facetLimit=0", "facetLimit"),
 			Entry("more than 100 values", "facets=genres&facetLimit=101", "facetLimit"),
 			Entry("an unknown mode", "facets=genres&facetMode=x", "facetMode"),
+		)
+	})
+
+	Describe("stats", func() {
+		stats := func(path, grant string) map[string]any {
+			GinkgoHelper()
+			w := api.call(http.MethodGet, path, grant, nil)
+			Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+			Expect(bodyMap(w)).To(HaveKey("stats"))
+			return bodyMap(w)["stats"].(map[string]any)
+		}
+
+		It("returns the totals of the filtered list", func() {
+			Expect(stats("/api/v1/tracks?stats=duration,year,addedAt&filter=year:1969&limit=0", grant)).To(Equal(map[string]any{
+				"duration": map[string]any{"sum": 607.6, "min": 165.3, "max": 259.9},
+				"year":     map[string]any{"min": 1969.0, "max": 1969.0},
+				"addedAt":  map[string]any{"min": "2026-01-15T10:00:00.000Z", "max": "2026-01-15T10:00:00.000Z"},
+			}))
+		})
+
+		It("counts each track once in an expanded list", func() {
+			persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "john", Name: "John Lennon"},
+				model.Artist{ID: "paul", Name: "Paul McCartney"})
+			yesterday := tracks[4]
+			yesterday.Participants = model.Participants{model.RoleComposer: {{ID: "john"}, {ID: "paul"}}}
+			persistencetest.PutMediaFiles(ctx, realDS, yesterday)
+			all := stats("/api/v1/tracks?stats=duration&sections=participants.composer&filter=year:1965", grant)
+			Expect(all["duration"]).To(HaveKeyWithValue("sum", 263.5))
+		})
+
+		It("leaves null values out of min and max", func() {
+			Expect(stats("/api/v1/tracks?stats=year", grant)).To(Equal(map[string]any{
+				"year": map[string]any{"min": 1965.0, "max": 1976.0}}))
+		})
+
+		It("never counts a library the user cannot access", func() {
+			user := defaultLibraryUserGrant(ctx, api)
+			Expect(stats("/api/v1/tracks?stats=duration", grant)["duration"]).To(HaveKeyWithValue("sum", 1835.1))
+			Expect(stats("/api/v1/tracks?stats=duration", user)["duration"]).To(HaveKeyWithValue("sum", 1604.6))
+		})
+
+		It("returns stats on releases and artists", func() {
+			Expect(stats("/api/v1/releases?stats=year", grant)).To(Equal(map[string]any{
+				"year": map[string]any{"min": 1965.0, "max": 1976.0}}))
+			persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "queen", Name: "Queen"})
+			Expect(stats("/api/v1/artists?stats=addedAt", grant)["addedAt"]).To(HaveKeyWithValue("min", BeAssignableToTypeOf("")))
+		})
+
+		DescribeTable("rejects bad stats", func(query string) {
+			expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), "stats")
+		},
+			Entry("a field without aggregates", "stats=title"),
+			Entry("an unknown field", "stats=nope"),
+			Entry("more than 10 fields", "stats=duration,year,addedAt,updatedAt,audio.bitRate,file.size,duration,year,addedAt,updatedAt,file.size"),
 		)
 	})
 

@@ -82,6 +82,9 @@ var _ = Describe("Criteria buckets", func() {
 			track("olsen", "Ølsen", "gb-al-unknown", consts.UnknownAlbum, "prince", 0, feb),
 		}
 		tracks[1].Date, tracks[4].Date = "1969-09-26", "1965-08-06"
+		for i, d := range []float32{379.5, 165.25, 259, 182.75, 138.5, 125, 354, 230.5, 60} {
+			tracks[i].Duration = d
+		}
 		tracks[7].LibraryID = lib.ID
 		for _, i := range []int{1, 2, 3, 4, 6} {
 			tracks[i].Tags = model.Tags{"genre": {"Rock"}}
@@ -799,6 +802,35 @@ var _ = Describe("Criteria buckets", func() {
 
 			agreeWithList(titleBuckets(), 11)
 			agreeWithList(titleSections(), 11)
+		})
+	})
+
+	Describe("stats", func() {
+		fields := []model.StatField{{Field: "duration"}, {Field: "year", NullValues: []any{0}}}
+
+		It("sums, and takes min and max without null values", func() {
+			stats, err := repo.StatsByCriteria(ctx, list("title"), fields)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stats).To(Equal(map[string]model.FieldStats{
+				"duration": {Sum: 1894.5, Min: float64(60), Max: 379.5},
+				"year":     {Sum: 13788, Min: int64(1965), Max: int64(1976)},
+			}))
+		})
+
+		It("ignores Expand", func() {
+			plain, err := repo.StatsByCriteria(ctx, list("title"), fields)
+			Expect(err).ToNot(HaveOccurred())
+			c := list("title")
+			c.Expand = "composer_id"
+			expanded, err := repo.StatsByCriteria(ctx, c, fields)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(expanded).To(Equal(plain))
+		})
+
+		It("leaves out min and max when every value is null", func() {
+			stats, err := repo.StatsByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": "gb-1999"}}, fields)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stats["year"]).To(Equal(model.FieldStats{}))
 		})
 	})
 

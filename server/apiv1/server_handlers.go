@@ -28,5 +28,6 @@ func (rt *Router) GetCapabilities(context.Context, GetCapabilitiesRequestObject)
 		Tags:     &TagsCapability{Version: 1},
 		Password: &PasswordCapability{Version: 1},
 		Grants:   &GrantsCapability{Version: 1},
+		Grouping: &GroupingCapability{Version: 1},
 	}, nil
 }

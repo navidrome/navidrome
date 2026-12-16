@@ -38,3 +38,8 @@ properties:
     description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
     additionalProperties:
       $ref: ./Facet.yaml
+  stats:
+    type: object
+    description: "With `stats`: each requested field with its aggregates."
+    additionalProperties:
+      $ref: ./FieldStats.yaml

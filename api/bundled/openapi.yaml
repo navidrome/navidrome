@@ -87,6 +87,7 @@ paths:
                 tags: {version: 1}
                 password: {version: 1}
                 grants: {version: 1}
+                grouping: {version: 1}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '500': {$ref: '#/components/responses/InternalError'}
   /openapi.json:
@@ -345,6 +346,7 @@ paths:
         - $ref: '#/components/parameters/facets'
         - $ref: '#/components/parameters/facetLimit'
         - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/stats'
       responses:
         '200':
           description: A page of tracks.
@@ -512,6 +514,7 @@ paths:
         - $ref: '#/components/parameters/facets'
         - $ref: '#/components/parameters/facetLimit'
         - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/stats'
       responses:
         '200':
           description: A page of releases.
@@ -689,6 +692,7 @@ paths:
         - $ref: '#/components/parameters/facets'
         - $ref: '#/components/parameters/facetLimit'
         - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/stats'
       responses:
         '200':
           description: A page of artists.
@@ -1094,6 +1098,8 @@ components:
           $ref: '#/components/schemas/PasswordCapability'
         grants:
           $ref: '#/components/schemas/GrantsCapability'
+        grouping:
+          $ref: '#/components/schemas/GroupingCapability'
     CoreCapability:
       type: object
       description: The mandatory core module.
@@ -1124,6 +1130,15 @@ components:
     GrantsCapability:
       type: object
       description: The grants module (listing and revoking the user's own grants). Logout stays in core and needs no scope.
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          description: Module version. Bumped only on semantic change.
+    GroupingCapability:
+      type: object
+      description: Sections, index, facets and stats on lists, and the facet endpoints.
       required:
         - version
       properties:
@@ -1379,6 +1394,11 @@ components:
           description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
           additionalProperties:
             $ref: '#/components/schemas/Facet'
+        stats:
+          type: object
+          description: "With `stats`: each requested field with its aggregates."
+          additionalProperties:
+            $ref: '#/components/schemas/FieldStats'
     TrackResponse:
       type: object
       description: "One track, under `item`, so the response can gain top-level members later without breaking clients."
@@ -1727,6 +1747,20 @@ components:
         hasMore:
           type: boolean
           description: Whether some values with items are not in `buckets`.
+    FieldStats:
+      type: object
+      description: |
+        The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's
+        type: a number, or a string for dates and times.
+      properties:
+        sum:
+          type: number
+          format: double
+          description: The total of the field's values.
+        min:
+          description: The lowest value. Absent when no item has a value.
+        max:
+          description: The highest value. Absent when no item has a value.
     EntityRef:
       type: object
       description: A reference to another resource by id, with its display name.
@@ -2326,6 +2360,11 @@ components:
           description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
           additionalProperties:
             $ref: '#/components/schemas/Facet'
+        stats:
+          type: object
+          description: "With `stats`: each requested field with its aggregates."
+          additionalProperties:
+            $ref: '#/components/schemas/FieldStats'
     ReleaseResponse:
       type: object
       description: "One release, under `item`, so the response can gain top-level members later without breaking clients."
@@ -2373,6 +2412,11 @@ components:
           description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
           additionalProperties:
             $ref: '#/components/schemas/Facet'
+        stats:
+          type: object
+          description: "With `stats`: each requested field with its aggregates."
+          additionalProperties:
+            $ref: '#/components/schemas/FieldStats'
     ArtistResponse:
       type: object
       description: "One artist, under `item`, so the response can gain top-level members later without breaking clients."
@@ -2820,6 +2864,25 @@ components:
       required: false
       schema:
         $ref: '#/components/schemas/FacetMode'
+    stats:
+      name: stats
+      in: query
+      description: |
+        Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+        maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+        list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+        positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+        aggregates is a `validation` problem on field `stats`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 10
+        items:
+          type: string
+          maxLength: 64
+      example: [duration]
     facetField:
       name: field
       in: path

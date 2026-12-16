@@ -411,6 +411,17 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(list(userCtx, c)).To(BeEmpty())
 		})
 
+		It("aggregates each artist's grouped total, in the user's libraries", func() {
+			c := criteria.Criteria{Expression: criteria.Is{"id": ids}}
+			fields := []model.StatField{{Field: "artistsongcount"}}
+			stats, err := repo.StatsByCriteria(adminCtx, c, fields)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stats).To(Equal(map[string]model.FieldStats{"artistsongcount": {Sum: 33, Min: int64(0), Max: int64(9)}}))
+			stats, err = repo.StatsByCriteria(userCtx, c, fields)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stats).To(Equal(map[string]model.FieldStats{"artistsongcount": {Sum: 19, Min: int64(0), Max: int64(8)}}))
+		})
+
 		It("loads only the requested statistics even when a different count determines the page", func() {
 			c := criteria.Criteria{Expression: criteria.Is{"id": ids}, Sort: "-artistalbumcount,artistname", Limit: 1}
 			page, err := repo.GetAllByCriteria(adminCtx, c, model.ArtistFields{SongCount: true})

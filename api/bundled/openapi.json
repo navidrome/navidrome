@@ -116,6 +116,9 @@
                   },
                   "grants": {
                     "version": 1
+                  },
+                  "grouping": {
+                    "version": 1
                   }
                 }
               }
@@ -561,6 +564,9 @@
           },
           {
             "$ref": "#/components/parameters/facetMode"
+          },
+          {
+            "$ref": "#/components/parameters/stats"
           }
         ],
         "responses": {
@@ -875,6 +881,9 @@
           },
           {
             "$ref": "#/components/parameters/facetMode"
+          },
+          {
+            "$ref": "#/components/parameters/stats"
           }
         ],
         "responses": {
@@ -1185,6 +1194,9 @@
           },
           {
             "$ref": "#/components/parameters/facetMode"
+          },
+          {
+            "$ref": "#/components/parameters/stats"
           }
         ],
         "responses": {
@@ -1791,6 +1803,9 @@
           },
           "grants": {
             "$ref": "#/components/schemas/GrantsCapability"
+          },
+          "grouping": {
+            "$ref": "#/components/schemas/GroupingCapability"
           }
         }
       },
@@ -1836,6 +1851,19 @@
       "GrantsCapability": {
         "type": "object",
         "description": "The grants module (listing and revoking the user's own grants). Logout stays in core and needs no scope.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Module version. Bumped only on semantic change."
+          }
+        }
+      },
+      "GroupingCapability": {
+        "type": "object",
+        "description": "Sections, index, facets and stats on lists, and the facet endpoints.",
         "required": [
           "version"
         ],
@@ -2166,6 +2194,13 @@
             "description": "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.",
             "additionalProperties": {
               "$ref": "#/components/schemas/Facet"
+            }
+          },
+          "stats": {
+            "type": "object",
+            "description": "With `stats`: each requested field with its aggregates.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldStats"
             }
           }
         }
@@ -2760,6 +2795,23 @@
           "hasMore": {
             "type": "boolean",
             "description": "Whether some values with items are not in `buckets`."
+          }
+        }
+      },
+      "FieldStats": {
+        "type": "object",
+        "description": "The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's\ntype: a number, or a string for dates and times.\n",
+        "properties": {
+          "sum": {
+            "type": "number",
+            "format": "double",
+            "description": "The total of the field's values."
+          },
+          "min": {
+            "description": "The lowest value. Absent when no item has a value."
+          },
+          "max": {
+            "description": "The highest value. Absent when no item has a value."
           }
         }
       },
@@ -3639,6 +3691,13 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/Facet"
             }
+          },
+          "stats": {
+            "type": "object",
+            "description": "With `stats`: each requested field with its aggregates.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldStats"
+            }
           }
         }
       },
@@ -3703,6 +3762,13 @@
             "description": "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.",
             "additionalProperties": {
               "$ref": "#/components/schemas/Facet"
+            }
+          },
+          "stats": {
+            "type": "object",
+            "description": "With `stats`: each requested field with its aggregates.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldStats"
             }
           }
         }
@@ -4207,6 +4273,25 @@
         "schema": {
           "$ref": "#/components/schemas/FacetMode"
         }
+      },
+      "stats": {
+        "name": "stats",
+        "in": "query",
+        "description": "Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`\nmaps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole\nlist: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not\npositional, so they work with any sort, `random` included. Ask for them on the first page only. A field without\naggregates is a `validation` problem on field `stats`.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "example": [
+          "duration"
+        ]
       },
       "facetField": {
         "name": "field",

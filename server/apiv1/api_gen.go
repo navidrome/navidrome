@@ -389,6 +389,9 @@ type ArtistList struct {
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
 
+	// Stats With `stats`: each requested field with its aggregates.
+	Stats *map[string]FieldStats `json:"stats,omitempty"`
+
 	// Total Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`.
 	Total *int `json:"total"`
 }
@@ -484,6 +487,9 @@ type Capabilities struct {
 
 	// Grants The grants module (listing and revoking the user's own grants). Logout stays in core and needs no scope.
 	Grants *GrantsCapability `json:"grants,omitempty"`
+
+	// Grouping Sections, index, facets and stats on lists, and the facet endpoints.
+	Grouping *GroupingCapability `json:"grouping,omitempty"`
 
 	// Password The password login module (login, first-admin setup, password change).
 	Password *PasswordCapability `json:"password,omitempty"`
@@ -643,6 +649,19 @@ type FieldList struct {
 	Items []Field `json:"items"`
 }
 
+// FieldStats The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's
+// type: a number, or a string for dates and times.
+type FieldStats struct {
+	// Max The highest value. Absent when no item has a value.
+	Max any `json:"max,omitempty"`
+
+	// Min The lowest value. Absent when no item has a value.
+	Min any `json:"min,omitempty"`
+
+	// Sum The total of the field's values.
+	Sum *float64 `json:"sum,omitempty"`
+}
+
 // FieldType The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
 // is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
 // `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
@@ -759,6 +778,12 @@ type GrantsCapability struct {
 // first letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a
 // number or date. New granularities may be added.
 type Granularity string
+
+// GroupingCapability Sections, index, facets and stats on lists, and the facet endpoints.
+type GroupingCapability struct {
+	// Version Module version. Bumped only on semantic change.
+	Version int `json:"version"`
+}
 
 // LoginMethods Login methods this server accepts, keyed by method. A missing key means the method is not offered.
 // Keys are optional on purpose: discovery is read by clients of any version against servers of any
@@ -966,6 +991,9 @@ type ReleaseList struct {
 
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
+
+	// Stats With `stats`: each requested field with its aggregates.
+	Stats *map[string]FieldStats `json:"stats,omitempty"`
 
 	// Total Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`.
 	Total *int `json:"total"`
@@ -1266,6 +1294,9 @@ type TrackList struct {
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
 
+	// Stats With `stats`: each requested field with its aggregates.
+	Stats *map[string]FieldStats `json:"stats,omitempty"`
+
 	// Total Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`.
 	Total *int `json:"total"`
 }
@@ -1459,6 +1490,9 @@ type Seed = string
 // Sort defines model for sort.
 type Sort = string
 
+// Stats defines model for stats.
+type Stats = []string
+
 // Total defines model for total.
 type Total = bool
 
@@ -1585,6 +1619,13 @@ type ListArtistsParams struct {
 
 	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
 	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// Stats Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+	// maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+	// list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+	// positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+	// aggregates is a `validation` problem on field `stats`.
+	Stats *Stats `form:"stats,omitempty" json:"stats,omitempty"`
 }
 
 // ListArtistFacetValuesParams defines parameters for ListArtistFacetValues.
@@ -1810,6 +1851,13 @@ type ListReleasesParams struct {
 
 	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
 	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// Stats Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+	// maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+	// list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+	// positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+	// aggregates is a `validation` problem on field `stats`.
+	Stats *Stats `form:"stats,omitempty" json:"stats,omitempty"`
 }
 
 // ListReleaseFacetValuesParams defines parameters for ListReleaseFacetValues.
@@ -2018,6 +2066,13 @@ type ListTracksParams struct {
 
 	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
 	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// Stats Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+	// maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+	// list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+	// positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+	// aggregates is a `validation` problem on field `stats`.
+	Stats *Stats `form:"stats,omitempty" json:"stats,omitempty"`
 }
 
 // ListTrackFacetValuesParams defines parameters for ListTrackFacetValues.
@@ -2555,6 +2610,19 @@ func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stats" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "stats", r.URL.Query(), &params.Stats, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stats"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stats", Err: err})
 		}
 		return
 	}
@@ -3261,6 +3329,19 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// ------------- Optional query parameter "stats" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "stats", r.URL.Query(), &params.Stats, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stats"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stats", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListReleases(w, r, params)
 	}))
@@ -3807,6 +3888,19 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stats" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "stats", r.URL.Query(), &params.Stats, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stats"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stats", Err: err})
 		}
 		return
 	}

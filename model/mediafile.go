@@ -531,6 +531,8 @@ type MediaFileRepository interface {
 	BucketsByCriteria(ctx context.Context, c criteria.Criteria, req BucketRequest) (BucketPage, error)
 	// SectionsByCriteria returns the buckets of levels that overlap the page of tracks c matches, in list order.
 	SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []BucketField) ([]Section, error)
+	// StatsByCriteria aggregates fields over the distinct tracks c matches, ignoring its Offset, Limit and Expand.
+	StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []StatField) (map[string]FieldStats, error)
 	// MatchesCriteria reports whether the media file matches the criteria's rule
 	// expression, using the logged user's annotations. Limit and offset are ignored.
 	MatchesCriteria(ctx context.Context, id string, c criteria.Criteria) (bool, error)

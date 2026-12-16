@@ -91,6 +91,12 @@ var _ = Describe("GET /capabilities", func() {
 		Expect(caps.Grants.Version).To(Equal(1))
 		Expect(caps.Tags).To(HaveValue(HaveField("Version", 1)))
 	})
+
+	It("advertises the grouping module", func() {
+		w := api.call(http.MethodGet, "/api/v1/capabilities", api.setup().Secret, nil)
+		Expect(w.Code).To(Equal(http.StatusOK))
+		Expect(bodyMap(w)).To(HaveKeyWithValue("grouping", map[string]any{"version": 1.0}))
+	})
 })
 
 type countErrorUserRepo struct {

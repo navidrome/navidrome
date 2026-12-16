@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -375,6 +376,7 @@ var periods = map[Granularity]struct {
 type bucketRepo interface {
 	BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error)
 	SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error)
+	StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error)
 }
 
 // listBlocks holds the grouping blocks of a list response.
@@ -383,6 +385,7 @@ type listBlocks struct {
 	sections   *[]Section
 	index      *BucketIndex
 	facets     *map[string]Facet
+	stats      *map[string]FieldStats
 }
 
 // blocks computes the grouping blocks q asks for.
@@ -410,6 +413,17 @@ func (q listQuery) blocks(ctx context.Context, repo bucketRepo) (listBlocks, err
 			facets[raw] = facet
 		}
 		res.facets = &facets
+	}
+	if len(q.stats) > 0 {
+		all, err := repo.StatsByCriteria(ctx, q.Criteria, slice.Map(q.stats, func(s statField) model.StatField { return s.model }))
+		if err != nil {
+			return res, err
+		}
+		stats := make(map[string]FieldStats, len(q.stats))
+		for _, s := range q.stats {
+			stats[s.path] = s.toStats(all[s.model.Field])
+		}
+		res.stats = &stats
 	}
 	if len(q.sections) > 0 {
 		if b := expansion(q.sections); b != nil {
@@ -452,4 +466,58 @@ func (q listQuery) facet(ctx context.Context, repo bucketRepo, b bucketField) (F
 	}
 	res.HasMore = res.TotalValues > withItems
 	return res, nil
+}
+
+// statField is a parsed field of the stats param.
+type statField struct {
+	path       string
+	t          FieldType
+	float32    bool
+	aggregates []Aggregate
+	model      model.StatField
+}
+
+// parseStats parses the stats param, failing on a field with no aggregates.
+func (f entityFields) parseStats(paths []string) ([]statField, error) {
+	res := make([]statField, 0, len(paths))
+	for _, path := range paths {
+		if len(f.aggregates[path]) == 0 {
+			return nil, groupingFailed("stats", fmt.Sprintf("%q has no stats", path))
+		}
+		res = append(res, statField{path: path, t: f.types[path], float32: f.float32[path], aggregates: f.aggregates[path],
+			model: model.StatField{Field: f.criteria[path], NullValues: f.nullValues(path)}})
+	}
+	return res, nil
+}
+
+// toStats converts the field's aggregates, keeping only those the catalog lists.
+func (s statField) toStats(m model.FieldStats) FieldStats {
+	var out FieldStats
+	for _, a := range s.aggregates {
+		switch a {
+		case AggregateSum:
+			// Float32 values carry binary noise that their sum would show.
+			out.Sum = new(gg.If(s.float32, math.Round(m.Sum*1000)/1000, m.Sum))
+		case AggregateMin:
+			out.Min = s.apiValue(m.Min)
+		case AggregateMax:
+			out.Max = s.apiValue(m.Max)
+		}
+	}
+	return out
+}
+
+// apiValue maps a stored min or max to the field's type: unix milliseconds to a time, float32 storage to float32.
+func (s statField) apiValue(v any) any {
+	switch n := v.(type) {
+	case int64:
+		if s.t == FieldTypeDateTime {
+			return time.UnixMilli(n)
+		}
+	case float64:
+		if s.float32 {
+			return float32(n)
+		}
+	}
+	return v
 }

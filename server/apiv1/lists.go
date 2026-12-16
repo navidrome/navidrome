@@ -19,6 +19,7 @@ import (
 type listParams struct {
 	q, sort, seed, index          *string
 	filter, ids, sections, facets *[]string
+	stats                         *[]string
 	offset, limit, facetLimit     *int
 	facetMode                     *FacetMode
 	total                         *bool
@@ -32,6 +33,7 @@ type listQuery struct {
 	sections    []bucketField
 	index       *bucketField
 	facets      map[string]bucketField // by the field as sent
+	stats       []statField
 	facetLimit  int
 	conjunctive bool
 }
@@ -56,10 +58,14 @@ func (f entityFields) listQuery(p listParams, fixed ...criteria.Expression) (lis
 			return listQuery{}, err
 		}
 	}
+	stats, err := f.parseStats(gg.V(p.stats))
+	if err != nil {
+		return listQuery{}, err
+	}
 	if p.ids != nil {
 		fixed = append([]criteria.Expression{criteria.Is{"id": *p.ids}}, fixed...)
 	}
-	q := listQuery{groups: groups, fixed: fixed, sections: sections, index: index, facets: facets,
+	q := listQuery{groups: groups, fixed: fixed, sections: sections, index: index, facets: facets, stats: stats,
 		facetLimit: cmp.Or(gg.V(p.facetLimit), defaultFacetLimit), conjunctive: gg.V(p.facetMode) == FacetModeConjunctive,
 		Text: gg.V(p.q), Sort: f.sortString(keys), Offset: gg.V(p.offset), Limit: defaultPageSize, HideUnknownArtist: true}
 	if p.limit != nil {

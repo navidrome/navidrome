@@ -271,6 +271,10 @@ func (r *mediaFileRepository) SectionsByCriteria(ctx context.Context, c criteria
 	return r.sections(ctx, set, c, levels)
 }
 
+func (r *mediaFileRepository) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
+	return r.stats(ctx, r.criteriaSet, c, fields)
+}
+
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {
 	hydrateMediaFileArtwork(ctx, r.artwork, mfs)
 }

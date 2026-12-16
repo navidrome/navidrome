@@ -111,6 +111,8 @@ type ArtistRepository interface {
 	BucketsByCriteria(ctx context.Context, c criteria.Criteria, req BucketRequest) (BucketPage, error)
 	// SectionsByCriteria returns the buckets of levels that overlap the page of artists c matches, in list order.
 	SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []BucketField) ([]Section, error)
+	// StatsByCriteria aggregates fields over the distinct artists c matches, ignoring its Offset, Limit and Expand.
+	StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []StatField) (map[string]FieldStats, error)
 	GetCursor(ctx context.Context, options ...QueryOptions) (ArtistCursor, error)
 	GetIndex(ctx context.Context, includeMissing bool, libraryIds []int, roles ...Role) (ArtistIndexes, error)
 

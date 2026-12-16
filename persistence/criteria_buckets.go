@@ -390,6 +390,50 @@ func (r sqlRepository) buckets(ctx context.Context, setOf func(context.Context, 
 	return r.listBuckets(ctx, set, req)
 }
 
+// stats aggregates fields over the distinct items c matches, with a row per field. setOf builds an entity's bucket set.
+func (r sqlRepository) stats(ctx context.Context, setOf func(context.Context, criteria.Criteria) (bucketSet, error),
+	c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
+	res := make(map[string]model.FieldStats, len(fields))
+	if len(fields) == 0 {
+		return res, nil
+	}
+	c.Expand, c.Sort = "", ""
+	set, err := setOf(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	// A subquery, since an artist's row groups its libraries and its counts are aggregates.
+	values := set.rows
+	arms := make([]any, len(fields))
+	for i, f := range fields {
+		field, _ := set.entity.fieldFor(f.Field)
+		v := "v" + sqlb.Int(i)
+		values = values.Columns(field.expr + " AS " + v)
+		nulls := sqlb.Or{sqlb.Eq{v: ""}}
+		if len(f.NullValues) > 0 {
+			nulls = append(nulls, sqlb.Eq{v: f.NullValues})
+		}
+		kept := sqlb.Expr("CASE WHEN ? THEN NULL ELSE "+v+" END", nulls)
+		arms[i] = sqlb.Select(sqlb.Int(i)+" AS field", "total("+v+") AS sum").
+			ColumnExpr("min(?) AS min", kept).ColumnExpr("max(?) AS max", kept).From("stat_rows")
+	}
+	q := sqlb.Expr("WITH stat_rows AS MATERIALIZED (?) "+sqlb.Join(slices.Repeat([]sqlb.SQL{"?"}, len(arms)), " UNION ALL "),
+		append([]any{values}, arms...)...)
+	rows, err := q.All[[]statRow](ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		res[fields[row.Field].Field] = row.FieldStats
+	}
+	return res, nil
+}
+
+type statRow struct {
+	Field int
+	model.FieldStats
+}
+
 // listBuckets groups set by req.Field into runs of the list order, with the offset of each run's first row.
 func (r sqlRepository) listBuckets(ctx context.Context, set bucketSet, req model.BucketRequest) (model.BucketPage, error) {
 	if req.Text != "" || len(req.Selected) > 0 {
