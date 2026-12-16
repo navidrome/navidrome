@@ -1445,6 +1445,29 @@ type Item = bool
 // LimitParam defines model for limit.
 type LimitParam = int
 
+// ListFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on `filter`.
+type ListFilter = Filters
+
+// ListIds defines model for listIds.
+type ListIds = []string
+
 // ListLimit defines model for listLimit.
 type ListLimit = int
 
@@ -1644,24 +1667,12 @@ type ListArtistFacetValuesParams struct {
 	// field `granularity`.
 	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
 
-	// Filter Filter artists by `field:operator:value` or `field:value`, for example
-	// `filter=roles:composer&filter=libraries.id:1`.
-	// `GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.
-	//
-	// `libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's
-	// credits in other selected libraries. `library.id` is an alias for `libraries.id`.
-	//
-	// `roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on
-	// `filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the
-	// artist. `role` is an alias for `roles`.
-	//
-	// `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
-	// roles and libraries. Filters, sorting, and the response use the same counts.
-	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
 
-	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
-	// absent from the result. It composes with `sort` and paging like any filter.
-	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
 
 	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
 	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
@@ -1884,19 +1895,12 @@ type ListReleaseFacetValuesParams struct {
 	// field `granularity`.
 	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
 
-	// Filter Filter releases by `field:operator:value` or `field:value`, for example
-	// `filter=year:gte:2000&filter=tags.releasetype:album`.
-	// `GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.
-	//
-	// `tags.<name>` accepts only release-level tags. Filter credits on the release or its tracks by
-	// `participants.<role>.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
-	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
-	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
-	Filter *ReleaseFilter `form:"filter,omitempty" json:"filter,omitempty"`
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
 
-	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
-	// absent from the result. It composes with `sort` and paging like any filter.
-	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
 
 	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
 	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
@@ -2106,19 +2110,12 @@ type ListTrackFacetValuesParams struct {
 	// field `granularity`.
 	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
 
-	// Filter Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`.
-	// `GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.
-	//
-	// Use `tags.<name>` for a mapped lowercase tag. Filter credits by `participants.<role>.id`, `.name`,
-	// or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
-	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
-	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
-	// Tracks without a release never match a `release.id` or `release.name` filter.
-	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
 
-	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
-	// absent from the result. It composes with `sort` and paging like any filter.
-	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
 
 	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
 	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
@@ -2694,28 +2691,28 @@ func (siw *ServerInterfaceWrapper) ListArtistFacetValues(w http.ResponseWriter, 
 		return
 	}
 
-	// ------------- Optional query parameter "filter" -------------
+	// ------------- Optional query parameter "listFilter" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
 		}
 		return
 	}
 
-	// ------------- Optional query parameter "ids" -------------
+	// ------------- Optional query parameter "listIds" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
 		}
 		return
 	}
@@ -3409,28 +3406,28 @@ func (siw *ServerInterfaceWrapper) ListReleaseFacetValues(w http.ResponseWriter,
 		return
 	}
 
-	// ------------- Optional query parameter "filter" -------------
+	// ------------- Optional query parameter "listFilter" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
 		}
 		return
 	}
 
-	// ------------- Optional query parameter "ids" -------------
+	// ------------- Optional query parameter "listIds" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
 		}
 		return
 	}
@@ -3972,28 +3969,28 @@ func (siw *ServerInterfaceWrapper) ListTrackFacetValues(w http.ResponseWriter, r
 		return
 	}
 
-	// ------------- Optional query parameter "filter" -------------
+	// ------------- Optional query parameter "listFilter" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
 		}
 		return
 	}
 
-	// ------------- Optional query parameter "ids" -------------
+	// ------------- Optional query parameter "listIds" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
 		}
 		return
 	}

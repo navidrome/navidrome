@@ -728,7 +728,7 @@
           "grouping"
         ],
         "summary": "List the values of a track field",
-        "description": "Pages the values of one bucket field over the track list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the releases\nor artists of the list. For example, `GET /tracks/facets/release?sort=-year\u0026item=true` pages the releases of the\ntracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each value ignores\nthe list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an active\nfilter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "description": "Pages the values of one bucket field over the track list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the\nreleases or artists of the list. For example, `GET /tracks/facets/release?sort=-year\u0026item=true` pages the releases\nof the tracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each value\nignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an\nactive filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
         "security": [
           {
             "bearerAuth": []
@@ -742,10 +742,10 @@
             "$ref": "#/components/parameters/granularity"
           },
           {
-            "$ref": "#/components/parameters/filter"
+            "$ref": "#/components/parameters/listFilter"
           },
           {
-            "$ref": "#/components/parameters/ids"
+            "$ref": "#/components/parameters/listIds"
           },
           {
             "$ref": "#/components/parameters/listQ"
@@ -1044,7 +1044,7 @@
           "grouping"
         ],
         "summary": "List the values of a release field",
-        "description": "Pages the values of one bucket field over the release list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the releases\nor artists of the list. As in `facets`, counts are of distinct items, null values are left out, each value\nignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an\nactive filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "description": "Pages the values of one bucket field over the release list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the\nreleases or artists of the list. As in `facets`, counts are of distinct items, null values are left out, each\nvalue ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values\nan active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1058,10 +1058,10 @@
             "$ref": "#/components/parameters/granularity"
           },
           {
-            "$ref": "#/components/parameters/releaseFilter"
+            "$ref": "#/components/parameters/listFilter"
           },
           {
-            "$ref": "#/components/parameters/ids"
+            "$ref": "#/components/parameters/listIds"
           },
           {
             "$ref": "#/components/parameters/listQ"
@@ -1322,7 +1322,7 @@
           "grouping"
         ],
         "summary": "List the values of an artist field",
-        "description": "Pages the values of one bucket field over the artist list that `filter`, `ids` and `listQ` describe, each with\nthe number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct items,\nnull values are left out, each value ignores the list's filters on its own field unless `facetMode=conjunctive`,\nand `selected` marks the values an active filter picks. With `sort=list`, the values follow the list order and\ncarry offsets instead.\n",
+        "description": "Pages the values of one bucket field over the artist list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct\nitems, null values are left out, each value ignores the list's filters on its own field unless\n`facetMode=conjunctive`, and `selected` marks the values an active filter picks. With `sort=list`, the values\nfollow the list order and carry offsets instead.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1336,10 +1336,10 @@
             "$ref": "#/components/parameters/granularity"
           },
           {
-            "$ref": "#/components/parameters/artistFilter"
+            "$ref": "#/components/parameters/listFilter"
           },
           {
-            "$ref": "#/components/parameters/ids"
+            "$ref": "#/components/parameters/listIds"
           },
           {
             "$ref": "#/components/parameters/listQ"
@@ -4321,6 +4321,40 @@
         "required": false,
         "schema": {
           "$ref": "#/components/schemas/Granularity"
+        }
+      },
+      "listFilter": {
+        "name": "listFilter",
+        "in": "query",
+        "description": "The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each\ncondition, for example `listFilter=year:gte:2000\u0026listFilter=tags.mood:calm`.\n",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "example": [
+          "year:gte:2000"
+        ],
+        "schema": {
+          "$ref": "#/components/schemas/Filters"
+        }
+      },
+      "listIds": {
+        "name": "listIds",
+        "in": "query",
+        "description": "The base list's `ids`, with the same rules as the list's own `ids`.",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "example": [
+          "7Hc1q5H3nJcQbV6jZxW0aL",
+          "2X5BgBNyjPAbR6ufzrv2IR"
+        ],
+        "schema": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
         }
       },
       "listQ": {

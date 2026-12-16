@@ -3,6 +3,7 @@ package apiv1
 import (
 	"cmp"
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/navidrome/navidrome/core/browse"
@@ -66,7 +67,7 @@ func (b bucketField) hasItems() bool {
 
 func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.CriteriaGrouper, itemFields entityFields, p ListTrackFacetValuesParams, page *FacetValueList) error {
 	order := cmp.Or(gg.V(p.Sort), "-count")
-	lp := listParams{Total: p.Total, Filter: p.Filter, Ids: p.Ids, Q: p.ListQ, Sort: p.ListSort, FacetMode: p.FacetMode}
+	lp := listParams{Total: p.Total, Filter: p.ListFilter, Ids: p.ListIds, Q: p.ListQ, Sort: p.ListSort, FacetMode: p.FacetMode}
 	if p.ListSort != nil && order != "list" {
 		return groupError("listSort", "listSort requires sort=list")
 	}
@@ -77,7 +78,7 @@ func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.
 		return groupError("listSort", "invalid list order")
 	}
 	if _, err := f.parseFilters(gg.V(lp.Filter)); err != nil {
-		return err
+		return onListFilter(err)
 	}
 	req, err := f.valueRequest(lp, b, itemFields, order)
 	if err != nil {
@@ -180,4 +181,14 @@ func (rt *Router) facetItems(ctx context.Context, values []FacetValue, path stri
 		values[i].Item = items[values[i].Key]
 	}
 	return nil
+}
+
+// onListFilter reports a base list filter error on listFilter, the param that carries the filter here.
+func onListFilter(err error) error {
+	if fe, ok := errors.AsType[*fieldErrors](err); ok {
+		for i := range fe.fields {
+			fe.fields[i].Field = "listFilter"
+		}
+	}
+	return err
 }

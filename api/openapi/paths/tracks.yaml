@@ -118,18 +118,18 @@ facets:
     tags: [grouping]
     summary: List the values of a track field
     description: |
-      Pages the values of one bucket field over the track list that `filter`, `ids` and `listQ` describe, each with
-      the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the releases
-      or artists of the list. For example, `GET /tracks/facets/release?sort=-year&item=true` pages the releases of the
-      tracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each value ignores
-      the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an active
-      filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
+      Pages the values of one bucket field over the track list that `listFilter`, `listIds` and `listQ` describe, each
+      with the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the
+      releases or artists of the list. For example, `GET /tracks/facets/release?sort=-year&item=true` pages the releases
+      of the tracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each value
+      ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values an
+      active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
     security: [{bearerAuth: []}]
     parameters:
       - $ref: ../components/parameters/facetField.yaml
       - $ref: ../components/parameters/granularity.yaml
-      - $ref: ../components/parameters/filter.yaml
-      - $ref: ../components/parameters/ids.yaml
+      - $ref: ../components/parameters/listFilter.yaml
+      - $ref: ../components/parameters/listIds.yaml
       - $ref: ../components/parameters/listQ.yaml
       - $ref: ../components/parameters/facetQ.yaml
       - $ref: ../components/parameters/facetSort.yaml
