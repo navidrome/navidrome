@@ -23,8 +23,7 @@ type listParams struct {
 	total         *bool
 }
 
-// listCriteria compiles a list request to criteria: its text filter, sort, filters, ids, page and, for a random
-// order, its seed.
+// listCriteria compiles a list request to criteria: its sort, filters, ids, page and, for a random order, its seed.
 func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression) (criteria.Criteria, error) {
 	sort, err := f.parseSort(gg.V(p.sort))
 	if err != nil {

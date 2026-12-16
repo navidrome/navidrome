@@ -67,7 +67,6 @@ type smartPlaylistCriteria struct {
 	criteria.Criteria
 	owner  model.User
 	entity criteriaEntity
-	text   sqlb.Sqlizer
 }
 
 func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCriteria)) smartPlaylistCriteria {
@@ -81,24 +80,20 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	if c.HideUnknownArtist {
 		cSQL.entity.hiddenArtist = consts.UnknownArtistID
 	}
-	cSQL.text = textMatch(cSQL.entity.table, c.Text)
 	return cSQL
 }
 
-// textMatch matches text as search3 does, but runs a one-letter text too. It is nil for text with no words.
-func textMatch(table sqlb.SQL, text string) sqlb.Sqlizer {
-	if text = searchText(text); text == "" {
-		return nil
-	}
-	return getSearchStrategy(table, text)
-}
-
-// withText keeps only the rows that match the text filter, if any.
+// withText keeps the rows that match Text as search3 matches it, but runs a one-letter text too. Text with no words
+// keeps every row.
 func (c smartPlaylistCriteria) withText(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
-	if c.text == nil {
+	text := searchText(c.Text)
+	if text == "" {
 		return sq
 	}
-	return sq.Where(c.text)
+	if match := getSearchStrategy(c.entity.table, text); match != nil {
+		return sq.Where(match)
+	}
+	return sq
 }
 
 // whereCriteria adds the criteria and text filter, and leaves out missing items unless the criteria name the missing

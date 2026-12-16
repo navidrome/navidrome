@@ -142,11 +142,9 @@ var _ = Describe("Criteria text filter", func() {
 
 	DescribeTable("keeps only the matching artists",
 		func(filter criteria.Expression) {
-			ds := newSQLStore(testDB())
-			ar := ds.Artist()
+			ar := newSQLStore(testDB()).Artist()
 			for _, a := range []model.Artist{{ID: "zr1", Name: "A Zorblaxian Dawn"}, {ID: "zr2", Name: "Zorblax"}} {
-				Expect(ar.Put(ctx, &a)).To(Succeed())
-				Expect(ds.Library().AddArtist(ctx, 1, a.ID)).To(Succeed())
+				Expect(createArtistWithLibrary(ctx, ar, &a, 1)).To(Succeed())
 			}
 			DeferCleanup(func() {
 				_, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": []string{"zr1", "zr2"}}).Exec(ctx, testDB())
