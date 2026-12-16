@@ -13,6 +13,7 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
 )
 
@@ -472,8 +473,8 @@ func (e criteriaEntity) listSource(f model.BucketField) (bucketSource, error) {
 	return src, err
 }
 
-// facets counts the distinct items of each non-null value of req.Field, in req.Order, with the selected keys
-// wherever they rank. A selected key no match has comes last, with count 0, when the user can see it at all.
+// facets counts the distinct items of each non-null value of req.Field, in req.Order, with the selected buckets
+// wherever they rank. A selected bucket no match has comes last, with count 0, when the user can see it at all.
 func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func() (bucketSet, error), req model.BucketRequest) (model.BucketPage, error) {
 	src, err := set.entity.bucketSource(req.Field)
 	if err != nil {
@@ -483,7 +484,7 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func()
 	if err != nil {
 		return model.BucketPage{}, err
 	}
-	ranked, err := src.ranked(set, req)
+	ranked, err := src.ranked(set, req, selected)
 	if err != nil {
 		return model.BucketPage{}, err
 	}
@@ -491,19 +492,14 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func()
 	if req.Limit > 0 {
 		page = append(page, sqlb.LtOrEq{"rn": req.Offset + req.Limit})
 	}
-	picked := sqlb.Or{page}
-	if len(selected) > 0 {
-		picked = append(picked, sqlb.Eq{"key": selected})
-	}
-	rows, err := r.queryAll[[]facetRow](ctx,
-		sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").Where(picked).OrderBy("rn"))
+	rows, err := r.queryAll[[]facetRow](ctx, sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").
+		Where(sqlb.Or{page, sqlb.Expr("selected")}).OrderBy("rn"))
 	if err != nil {
 		return model.BucketPage{}, err
 	}
 	res := model.BucketPage{Buckets: make([]model.Bucket, len(rows))}
 	for i := range rows {
 		res.Buckets[i] = rows[i].Bucket
-		res.Buckets[i].Selected = slices.Contains(selected, rows[i].Key)
 	}
 	switch {
 	case !req.Total:
@@ -514,35 +510,52 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func()
 			return model.BucketPage{}, err
 		}
 	}
-	missing := slices.DeleteFunc(selected, func(k string) bool {
-		return slices.ContainsFunc(res.Buckets, func(b model.Bucket) bool { return b.Key == k })
-	})
-	if len(missing) == 0 {
-		return res, nil
+	unmatched, err := r.unmatchedFacets(ctx, src, visible, req, selected, res.Buckets)
+	res.Buckets = append(res.Buckets, unmatched...)
+	return res, err
+}
+
+// unmatchedFacets returns, with count 0, the selected buckets that the user can see but facets did not return.
+func (r sqlRepository) unmatchedFacets(ctx context.Context, src bucketSource, visible func() (bucketSet, error),
+	req model.BucketRequest, selected []string, returned []model.Bucket) ([]model.Bucket, error) {
+	keys := slice.Map(returned, func(b model.Bucket) string { return b.Key })
+	var lookup sqlb.Or
+	if missing := slices.DeleteFunc(slices.Clone(selected), func(k string) bool { return slices.Contains(keys, k) }); len(missing) > 0 {
+		lookup = append(lookup, sqlb.Eq{cmp.Or(src.match, src.key): missing})
+	}
+	// Each value usually has its own bucket, so fewer value buckets than values means some value matched nothing.
+	byValue := slice.Filter(returned, func(b model.Bucket) bool { return b.Selected && !slices.Contains(selected, b.Key) })
+	if len(byValue) < len(req.SelectedValues) {
+		lookup = append(lookup, sqlb.Eq{src.value: req.SelectedValues})
+	}
+	if len(lookup) == 0 {
+		return nil, nil
 	}
 	all, err := visible()
 	if err != nil {
-		return model.BucketPage{}, err
+		return nil, err
 	}
-	all.rows = all.rows.Where(sqlb.Eq{cmp.Or(src.match, src.key): missing})
-	if ranked, err = src.ranked(all, req); err != nil {
-		return model.BucketPage{}, err
-	}
-	unmatched, err := r.queryAll[[]facetRow](ctx, sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").OrderBy("rn"))
+	all.rows = all.rows.Where(lookup)
+	ranked, err := src.ranked(all, req, nil)
 	if err != nil {
-		return model.BucketPage{}, err
+		return nil, err
 	}
-	for _, row := range unmatched {
-		row.Count, row.Selected = 0, true
-		res.Buckets = append(res.Buckets, row.Bucket)
+	rows, err := r.queryAll[[]facetRow](ctx, sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").
+		Where(sqlb.NotEq{"key": keys}).OrderBy("rn"))
+	res := make([]model.Bucket, len(rows))
+	for i, row := range rows {
+		res[i] = row.Bucket
+		res[i].Count, res[i].Selected = 0, true
 	}
-	return res, nil
+	return res, err
 }
 
-// ranked numbers the facet buckets of set in req.Order, as rn, next to the number of buckets, as total.
-func (src bucketSource) ranked(set bucketSet, req model.BucketRequest) (sqlb.SelectBuilder, error) {
+// ranked numbers the facet buckets of set in req.Order, as rn, next to the number of buckets, as total, and whether
+// selected or req.SelectedValues picks each.
+func (src bucketSource) ranked(set bucketSet, req model.BucketRequest, selected []string) (sqlb.SelectBuilder, error) {
 	count := gg.If[sqlb.SQL](src.multi, "count(DISTINCT i)", "count(*)")
 	groups := sqlb.Select("k", "min(v) AS v", "min(n) AS n", count+" AS c", "count(DISTINCT v) > 1 AS m").
+		ColumnExpr("max(?) AS s", sqlb.Eq{"v": req.SelectedValues}).
 		From("bucket_rows").Where(sqlb.Expr("NOT z")).GroupBy("k")
 	label := "coalesce(" + gg.If(src.ref.name != "", src.ref.name+", ", "") + "facet.n, facet.v, facet.k)"
 	order, err := facetOrder(req, src.ref, label)
@@ -551,6 +564,7 @@ func (src bucketSource) ranked(set bucketSet, req model.BucketRequest) (sqlb.Sel
 	}
 	ranked := sqlb.Select("k AS key", "v AS value", "coalesce("+label+", '') AS name", "c AS count", "m AS mixed",
 		"row_number() OVER (ORDER BY "+order+") AS rn", "count(*) OVER () AS total").
+		ColumnExpr("(? OR facet.s) AS selected", sqlb.Eq{"facet.k": selected}).
 		With("bucket_rows AS (?)", src.rows(set.rows).Columns(set.item+" AS i")).
 		With("facet AS (?)", groups).From("facet").Where(facetText(req.Text, src.ref, label))
 	if src.ref.table != "" {

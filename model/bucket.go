@@ -43,9 +43,12 @@ type BucketRequest struct {
 	// BucketOrderList.
 	Selected      []string
 	SelectedNames []string // ref names whose keys Selected gets, matched ignoring case
-	Offset        int
-	Limit         int  // 0 returns every bucket
-	Total         bool // fills BucketPage.Total with the number of distinct keys
+	// SelectedValues, with GranularityValue, selects the buckets of the rows whose stored value is one of them, like
+	// Selected.
+	SelectedValues []any
+	Offset         int
+	Limit          int  // 0 returns every bucket
+	Total          bool // fills BucketPage.Total with the number of distinct keys
 }
 
 // Bucket is one group of the matches. In list order, rows Offset to Offset+Count-1 of the list are exactly its rows.
@@ -56,7 +59,7 @@ type Bucket struct {
 	// Null: the API sends the bucket's value as null. In list order such runs keep their own keys, as they can sort apart.
 	Null     bool
 	Mixed    bool  // a text value bucket holds several spellings, so no single value selects exactly its rows
-	Selected bool  // the request's Selected or SelectedNames picks it
+	Selected bool  // the request's Selected, SelectedNames or SelectedValues picks it
 	Count    int64 // rows in list order and sections; distinct items otherwise
 	Offset   int64 // first row of the bucket, in list order and sections
 }

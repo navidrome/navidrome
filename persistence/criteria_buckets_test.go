@@ -349,6 +349,25 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(page.Buckets[1].Selected).To(BeTrue())
 		})
 
+		It("returns the buckets of selected values past the limit, keyed like their rows", func() {
+			req := facet("title", model.BucketOrderCountDesc)
+			req.Limit, req.SelectedValues = 1, []any{"Something", "Nothing at all"}
+			page := facets(req)
+			Expect(keys(page)).To(Equal([]string{"1999", "something"}))
+			Expect(counts(page)).To(Equal([]int64{1, 1}))
+			Expect(page.Buckets[1].Selected).To(BeTrue())
+		})
+
+		It("returns a selected value no match has, with count 0", func() {
+			req := facet("title", model.BucketOrderCountDesc)
+			req.SelectedValues = []any{"Yesterday"}
+			page, err := repo.BucketsByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": "gb-because"}}, req)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(keys(page)).To(Equal([]string{"because", "yesterday"}))
+			Expect(counts(page)).To(Equal([]int64{1, 0}))
+			Expect(page.Buckets[1].Selected).To(BeTrue())
+		})
+
 		It("pages buckets and counts every value", func() {
 			req := facet("composer_id", model.BucketOrderLabel)
 			req.Offset, req.Limit, req.Total = 1, 1, true
