@@ -690,7 +690,8 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func()
 	case !req.Total:
 	case len(rows) > 0:
 		res.Total = rows[0].Total
-	default:
+	case req.Offset > 0:
+		// A page past the last bucket still has buckets before it.
 		if res.Total, err = r.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?)", ranked)); err != nil {
 			return model.BucketPage{}, err
 		}
