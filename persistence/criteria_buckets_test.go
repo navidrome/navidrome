@@ -16,6 +16,7 @@ import (
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -595,7 +596,60 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(plan).To(ContainElement(ContainSubstring("media_file_visible_title")))
 		})
 
-		It("rejects anything but one level", func() {
+		Describe("two levels", func() {
+			albumArtist := model.BucketField{Field: "albumartist_id", Granularity: model.GranularityValue}
+			byArtist := func(offset, limit int) criteria.Criteria {
+				c := releasePage(offset, limit)
+				c.Sort, c.Expand = "albumartist_id,album,album_id,title", "albumartist_id"
+				return c
+			}
+			inner := func(s model.Section) []model.Bucket {
+				return slice.Map(s.Sections, func(in model.Section) model.Bucket {
+					return model.Bucket{Key: in.Key, Count: in.Count, Offset: in.Offset}
+				})
+			}
+
+			It("nests the second level under the first", func() {
+				page := sections(byArtist(0, 0), albumArtist, release)
+				Expect(sectionKeys(page)).To(Equal([]string{"gb-abba", "gb-the beatles", "gb-prince", "gb-queen"}))
+				beatles := page[1]
+				Expect(beatles).To(And(HaveField("Count", int64(5)), HaveField("Offset", int64(1))))
+				Expect(inner(beatles)).To(Equal([]model.Bucket{
+					{Key: "gb-al-ar", Count: 3, Offset: 1},
+					{Key: "gb-al-help", Count: 2, Offset: 4},
+				}))
+				Expect(beatles.Sections[0].Name).To(Equal("Abbey Road"))
+				Expect(page[2].Sections).To(HaveExactElements(And(HaveField("Null", true), HaveField("Count", int64(2)),
+					HaveField("Offset", int64(6)))))
+			})
+
+			It("keeps the first level's whole count on a page that starts inside it", func() {
+				page := sections(byArtist(5, 2), albumArtist, release)
+				Expect(sectionKeys(page)).To(Equal([]string{"gb-the beatles", "gb-prince"}))
+				Expect(page[0]).To(And(HaveField("Count", int64(5)), HaveField("Offset", int64(1))))
+				Expect(inner(page[0])).To(Equal([]model.Bucket{{Key: "gb-al-help", Count: 2, Offset: 4}}))
+				Expect(page[1].Offset).To(Equal(int64(6)))
+				Expect(inner(page[1])).To(Equal([]model.Bucket{{Key: "gb-al-unknown", Count: 2, Offset: 6}}))
+			})
+
+			It("counts a second-level value apart under each first-level value", func() {
+				mf, err := repo.Get(ctx, "gb-dancing")
+				Expect(err).ToNot(HaveOccurred())
+				mf.Participants[model.RoleAlbumArtist] = model.ParticipantList{participant("gb-abba", ""), participant("gb-queen", "")}
+				Expect(repo.Put(ctx, mf)).To(Succeed())
+
+				page := sections(byArtist(0, 0), albumArtist, release)
+				queen := page[len(page)-1]
+				Expect(queen).To(And(HaveField("Key", "gb-queen"), HaveField("Count", int64(2))))
+				Expect(inner(page[0])).To(Equal([]model.Bucket{{Key: "gb-al-gh2", Count: 1, Offset: 0}}))
+				Expect(inner(queen)).To(Equal([]model.Bucket{
+					{Key: "gb-al-gh1", Count: 1, Offset: 8},
+					{Key: "gb-al-gh2", Count: 1, Offset: 9},
+				}))
+			})
+		})
+
+		It("rejects anything but one or two levels", func() {
 			_, err := repo.SectionsByCriteria(ctx, releasePage(0, 3), nil)
 			Expect(err).To(HaveOccurred())
 		})

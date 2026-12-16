@@ -323,6 +323,67 @@ var _ = Describe("GET /tracks grouping", func() {
 		})
 	})
 
+	Describe("two-level sections", func() {
+		label := func(b Bucket) string { return gg.V(b.Label) }
+		const artistBrowser = "sections=releaseArtists,release&sort=releaseArtists.name,release.year"
+
+		BeforeEach(func() {
+			persistencetest.PutArtists(ctx, realDS, 1,
+				model.Artist{ID: "abba", Name: "ABBA", OrderArtistName: "abba"},
+				model.Artist{ID: "beatles", Name: "The Beatles", OrderArtistName: "beatles"},
+				model.Artist{ID: "queen", Name: "Queen", OrderArtistName: "queen"})
+			byRelease := map[string]string{"al-ar": "beatles", "al-help": "beatles", "al-gh1": "queen", "al-gh2": "abba"}
+			var credited []model.MediaFile
+			for _, t := range tracks {
+				if id, ok := byRelease[t.AlbumID]; ok {
+					t.Participants = model.Participants{model.RoleAlbumArtist: {{ID: id}}}
+					credited = append(credited, t)
+				}
+			}
+			persistencetest.PutMediaFiles(ctx, realDS, credited...)
+		})
+
+		It("returns the artist browser's two levels", func() {
+			page := list(artistBrowser)
+			Expect(page.ExpandedBy).To(HaveValue(Equal("releaseArtists")))
+			all := *page.Sections
+			Expect(slice.Map(all, func(s Section) string { return gg.V(s.Label) })).To(Equal([]string{"", "ABBA", "The Beatles", "Queen"}))
+			Expect(slice.Map(all, func(s Section) int { return *s.Offset })).To(Equal([]int{0, 1, 2, 7}))
+			beatles := gg.V(all[2].Sections)
+			Expect(slice.Map(beatles, label)).To(Equal([]string{"Help!", "Abbey Road"}))
+			Expect(beatles).To(HaveExactElements(
+				And(HaveField("Count", 2), HaveField("Offset", HaveValue(Equal(2))), HaveField("Filter", HaveValue(Equal("release.id:al-help")))),
+				And(HaveField("Count", 3), HaveField("Offset", HaveValue(Equal(4))))))
+			Expect(gg.V(all[0].Sections)).To(HaveExactElements(And(HaveField("Label", BeNil()), HaveField("Offset", HaveValue(Equal(0))))))
+		})
+
+		It("keeps the first level's whole count on a page that starts inside it", func() {
+			page := list(artistBrowser + "&offset=3&limit=2")
+			Expect(page.Items).To(HaveLen(2))
+			Expect(*page.Sections).To(HaveExactElements(And(HaveField("Label", HaveValue(Equal("The Beatles"))),
+				HaveField("Count", 5), HaveField("Offset", HaveValue(Equal(2))))))
+			inner := gg.V((*page.Sections)[0].Sections)
+			Expect(slice.Map(inner, label)).To(Equal([]string{"Help!", "Abbey Road"}))
+			Expect(slice.Map(inner, func(b Bucket) int { return b.Count })).To(Equal([]int{2, 3}))
+			Expect(slice.Map(inner, func(b Bucket) int { return *b.Offset })).To(Equal([]int{2, 4}))
+		})
+
+		It("leads the first level with every sort key through its ref", func() {
+			all := sections("sections=release,discNumber&sort=-release.year,release.name,discNumber,trackNumber")
+			Expect(slice.Map(all, func(s Section) string { return s.Key })).To(Equal([]string{"al-gh2", "al-gh1", "al-ar", "al-help", "al-unknown"}))
+			Expect(all[2].Sections).To(HaveValue(HaveExactElements(And(HaveField("Key", "1"), HaveField("Count", 3),
+				HaveField("Offset", HaveValue(Equal(2)))))))
+		})
+
+		It("lets the second level expand the list", func() {
+			page := list("sections=release,releaseArtists&sort=release.name")
+			Expect(page.ExpandedBy).To(HaveValue(Equal("releaseArtists")))
+			ar := slice.Filter(*page.Sections, func(s Section) bool { return s.Key == "al-ar" })
+			Expect(ar).To(HaveExactElements(HaveField("Sections", HaveValue(HaveExactElements(
+				And(HaveField("Label", HaveValue(Equal("The Beatles"))), HaveField("Count", 3)))))))
+		})
+	})
+
 	Describe("facets", func() {
 		rock, pop := model.NewTag("genre", "Rock").ID, model.NewTag("genre", "Pop").ID
 		facet := func(query, field string) Facet {
@@ -486,13 +547,14 @@ var _ = Describe("GET /tracks grouping", func() {
 		Entry("a granularity the field lacks", "sections=year:letter", "sections"),
 		Entry("an unknown granularity", "sections=year:week", "sections"),
 		Entry("a name key after the first sort key on an expanded section", "sections=genres&sort=title,genres.name", "sections"),
-		Entry("two levels", "sections=release,year", "sections"),
+		Entry("two multi-valued levels", "sections=genres,releaseArtists", "sections"),
+		Entry("a second level after another sort key", "sections=release,year&sort=release.name,title,year", "sections"),
 		Entry("an index on another field than the first sort key", "index=year&sort=title", "index"),
 		Entry("an index on another field than the first section", "index=title:letter&sections=release&sort=title", "index"),
 		Entry("an index on a multi-valued field", "index=genres", "index"),
 		Entry("an index with a random sort", "index=title:letter&sort=random", "index"),
 		Entry("sections with a random sort", "sections=title&sort=random", "sections"),
-		Entry("three levels", "sections=a,b,c", "sections"),
+		Entry("three levels", "sections=year,title,release", "sections"),
 	)
 })
 

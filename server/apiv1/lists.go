@@ -65,8 +65,8 @@ func (f entityFields) listQuery(p listParams, fixed ...criteria.Expression) (lis
 	if p.limit != nil {
 		q.Limit = *p.limit
 	}
-	if len(sections) == 1 && sections[0].multi {
-		q.Expand = sections[0].model.Field
+	if b := expansion(sections); b != nil {
+		q.Expand = b.model.Field
 	}
 	if q.Sort == "random" {
 		q.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))

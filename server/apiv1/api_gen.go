@@ -1556,8 +1556,11 @@ type ListArtistsParams struct {
 	// so same-name groups stay apart. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
 	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
 	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
-	// direction, and without one the server puts them first, ascending. A field the sort names in another place,
-	// `sort=random`, or an unknown field or granularity is a `validation` problem on field `sections`.
+	// direction, and without one the server puts them first, ascending. A second field, as in
+	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
+	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
 
 	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
@@ -1778,8 +1781,11 @@ type ListReleasesParams struct {
 	// so same-name groups stay apart. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
 	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
 	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
-	// direction, and without one the server puts them first, ascending. A field the sort names in another place,
-	// `sort=random`, or an unknown field or granularity is a `validation` problem on field `sections`.
+	// direction, and without one the server puts them first, ascending. A second field, as in
+	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
+	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
 
 	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
@@ -1983,8 +1989,11 @@ type ListTracksParams struct {
 	// so same-name groups stay apart. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
 	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
 	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
-	// direction, and without one the server puts them first, ascending. A field the sort names in another place,
-	// `sort=random`, or an unknown field or granularity is a `validation` problem on field `sections`.
+	// direction, and without one the server puts them first, ascending. A second field, as in
+	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
+	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
 
 	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example

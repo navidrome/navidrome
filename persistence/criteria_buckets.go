@@ -442,11 +442,16 @@ func grouped(rows sqlb.SelectBuilder) sqlb.SelectBuilder {
 func (r sqlRepository) queryBuckets(ctx context.Context, sq sqlb.SelectBuilder) ([]model.Bucket, error) {
 	res, err := r.queryAll[[]model.Bucket](ctx, sq)
 	for i := range res {
-		if res[i].Null {
-			res[i].Value, res[i].Name = nil, ""
-		}
+		res[i] = clearNull(res[i])
 	}
 	return res, err
+}
+
+func clearNull(b model.Bucket) model.Bucket {
+	if b.Null {
+		b.Value, b.Name = nil, ""
+	}
+	return b
 }
 
 // pageOf returns the window of s at offset, with every bucket after it when limit is 0.
@@ -459,54 +464,97 @@ func pageOf(s []model.Bucket, offset, limit int) []model.Bucket {
 	return s[start:end]
 }
 
+// sectionPath is the section keys of a row, outer level first; K2 is "" for one level.
+type sectionPath struct{ K1, K2 string }
+
 // sections returns the buckets of levels that overlap page's rows, each with its whole count and the offset of its
-// first row. Like list-order buckets, it trusts the list to sort by the levels first.
+// first row, and the second level nested under the first. Like list-order buckets, it trusts the list to sort by the
+// levels first.
 func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
-	if len(levels) != 1 {
-		return nil, fmt.Errorf("sections need one level, got %d", len(levels))
+	if len(levels) == 0 || len(levels) > 2 {
+		return nil, fmt.Errorf("sections need one or two levels, got %d", len(levels))
 	}
-	src, err := set.listSource(levels[0])
-	if err != nil {
-		return nil, err
+	srcs := make([]bucketSource, len(levels))
+	for i, l := range levels {
+		var err error
+		if srcs[i], err = set.listSource(l); err != nil {
+			return nil, err
+		}
 	}
-	listed := set.paged.Columns(src.key + " AS k")
-	start := 0
+	nested, k2 := len(srcs) == 2, sqlb.SQL("''")
+	if nested {
+		k2 = srcs[1].key
+	}
+	keyed := set.paged.Columns(srcs[0].key+" AS k1", k2+" AS k2")
+	listed, start := keyed, 0
 	if page.Limit > 0 {
-		listed, start = listed.Limit(uint64(page.Limit)).Offset(uint64(page.Offset)), page.Offset
+		listed, start = keyed.Limit(uint64(page.Limit)).Offset(uint64(page.Offset)), page.Offset
 	}
-	keys, err := listed.Column[string](ctx, r.db)
+	paths, err := r.queryAll[[]sectionPath](ctx, listed)
 	if err != nil {
 		return nil, err
 	}
-	keys = slices.Compact(keys)
-	if len(keys) == 0 {
+	paths = slices.Compact(paths)
+	if len(paths) == 0 {
 		return []model.Section{}, nil
 	}
 
-	offset := int64(start)
+	type skippedRows struct{ K1, K2 int64 }
+	var before skippedRows
 	if start > 0 {
-		// The first section may start before the page: count its rows among the rows the page skips.
-		skipped := set.paged.Columns(src.key + " AS k").Limit(uint64(start))
-		before, err := r.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?) WHERE k = ?", skipped, keys[0]))
+		// The first sections may start before the page: count their rows among the rows the page skips.
+		first := paths[0]
+		before, err = r.queryOne[skippedRows](ctx, sqlb.Select().
+			ColumnExpr("coalesce(sum(k1 = ?), 0) AS k1", first.K1).
+			ColumnExpr("coalesce(sum(k1 = ? AND k2 = ?), 0) AS k2", first.K1, first.K2).
+			With("skipped AS (?)", keyed.Limit(uint64(start))).From("skipped"))
 		if err != nil {
 			return nil, err
 		}
-		offset -= before
 	}
-	groups, err := r.queryBuckets(ctx, grouped(src.rows(set.rows)).Where(sqlb.Eq{"k": keys}))
+	outerKeys := slices.Compact(slice.Map(paths, func(p sectionPath) string { return p.K1 }))
+	outer, err := r.queryBuckets(ctx, grouped(srcs[0].rows(set.rows)).Where(sqlb.Eq{"k": outerKeys}))
 	if err != nil {
 		return nil, err
 	}
-	byKey := make(map[string]model.Bucket, len(groups))
-	for _, b := range groups {
+	byKey := make(map[string]model.Bucket, len(outer))
+	for _, b := range outer {
 		byKey[b.Key] = b
 	}
-	res := make([]model.Section, len(keys))
-	for i, k := range keys {
-		res[i].Bucket = byKey[k]
-		res[i].Offset, offset = offset, offset+res[i].Count
+	inner := map[sectionPath]model.Bucket{}
+	if nested {
+		rows := srcs[1].rows(set.rows).Columns(srcs[0].key + " AS p")
+		groups, err := r.queryAll[[]sectionRow](ctx, grouped(rows).Columns("p AS parent").GroupBy("p").
+			Where(sqlb.Eq{"p": outerKeys, "k": slice.Map(paths, func(p sectionPath) string { return p.K2 })}))
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range groups {
+			inner[sectionPath{g.Parent, g.Key}] = clearNull(g.Bucket)
+		}
+	}
+
+	res := make([]model.Section, 0, len(outerKeys))
+	next := [2]int64{int64(start) - before.K1, int64(start) - before.K2}
+	for i, p := range paths {
+		if i == 0 || p.K1 != paths[i-1].K1 {
+			s := model.Section{Bucket: byKey[p.K1]}
+			s.Offset, next[0] = next[0], next[0]+s.Count
+			res = append(res, s)
+		}
+		if nested {
+			s := model.Section{Bucket: inner[p]}
+			s.Offset, next[1] = next[1], next[1]+s.Count
+			res[len(res)-1].Sections = append(res[len(res)-1].Sections, s)
+		}
 	}
 	return res, nil
+}
+
+// sectionRow is a second-level section's bucket, with its first-level key.
+type sectionRow struct {
+	model.Bucket
+	Parent string
 }
 
 // listSource is bucketSource for list order, which keeps the values of a multi-valued field together only when the
