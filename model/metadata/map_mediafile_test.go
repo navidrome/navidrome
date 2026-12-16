@@ -206,4 +206,18 @@ var _ = Describe("ToMediaFile", func() {
 			Expect(mf.BitDepth).To(BeNil())
 		})
 	})
+
+	DescribeTable("Codec",
+		func(file, codec string, bitDepth int, expected string) {
+			props.AudioProperties = metadata.AudioProperties{Codec: codec, BitDepth: bitDepth}
+			md = metadata.New(file, props)
+			mf = md.ToMediaFile(GinkgoT().Context(), model.Library{ID: 1}, "folderID")
+			Expect(mf.Codec).To(Equal(expected))
+		},
+		Entry("keeps the codec TagLib reports", "song.m4a", "aac", 16, "aac"),
+		Entry("lowercases the codec", "song.mp3", "MP3", 0, "mp3"),
+		Entry("falls back to the suffix when TagLib reports none", "song.flac", "", 16, "flac"),
+		Entry("falls back to alac for an m4a with a bit depth", "song.m4a", "", 16, "alac"),
+		Entry("stays empty for an unknown suffix", "song.xyz", "", 0, ""),
+	)
 })
