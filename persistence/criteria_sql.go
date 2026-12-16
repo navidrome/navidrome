@@ -42,6 +42,7 @@ type smartPlaylistField struct {
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
+	lowercase       bool     // the column is stored lowercase, so string operands match in any case
 	// members selects the ids of the tracks linked to any of ids, for a field kept in a join table.
 	members func(ids []string) sqlb.SelectBuilder
 	artists bool // members reads the <table>_artists table
@@ -210,7 +211,7 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"catalognumber":        {expr: "media_file.catalog_num"},
 	"filepath":             {expr: "media_file.path"},
 	"filetype":             {expr: "media_file.suffix"},
-	"codec":                {expr: "media_file.codec"},
+	"codec":                {expr: "media_file.codec", lowercase: true},
 	"duration":             {expr: "media_file.duration"},
 	"bitrate":              {expr: "media_file.bit_rate"},
 	"bitdepth":             {expr: "media_file.bit_depth"},
@@ -982,18 +983,36 @@ func (e criteriaEntity) sqlFields(values map[string]any) (map[sqlb.SQL]any, erro
 		if info.IsTag || info.IsRole {
 			return nil, fmt.Errorf("tag and role criteria must contain exactly one field: %s", field)
 		}
-		sqlField, ok := e.fieldExpr(info.Name())
-		if !ok || sqlField == "" {
+		f, ok := e.fieldFor(strings.ToLower(info.Name()))
+		if !ok || f.expr == "" {
 			return nil, fmt.Errorf("invalid field in criteria: %s", field)
 		}
-		fields[sqlField] = value
+		if f.lowercase {
+			value = lowercaseOperand(value)
+		}
+		fields[f.expr] = value
 	}
 	return fields, nil
 }
 
-func (e criteriaEntity) fieldExpr(name string) (sqlb.SQL, bool) {
-	field, ok := e.fieldFor(strings.ToLower(name))
-	return field.expr, ok
+func lowercaseOperand(value any) any {
+	switch v := value.(type) {
+	case string:
+		return strings.ToLower(v)
+	case []string:
+		out := make([]string, len(v))
+		for i, s := range v {
+			out[i] = strings.ToLower(s)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = lowercaseOperand(item)
+		}
+		return out
+	}
+	return value
 }
 
 // comparator is a scalar SQL comparison operator used by smart playlist criteria.

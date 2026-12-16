@@ -35,6 +35,9 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			Expect(args).To(HaveExactElements(expectedArgs...))
 		},
 		Entry("is bool", criteria.Is{"loved": true}, "annotation.starred = ?", true),
+		Entry("is codec in any case", criteria.Is{"codec": "MP3"}, "media_file.codec = ?", "mp3"),
+		Entry("isNot codec list in any case", criteria.IsNot{"codec": []string{"MP3", "Flac"}}, "media_file.codec NOT IN (?,?)", "mp3", "flac"),
+		Entry("is codec JSON list in any case", criteria.Is{"codec": []any{"AAC", "alac"}}, "media_file.codec IN (?,?)", "aac", "alac"),
 		Entry("is numeric list", criteria.Is{"library_id": []int{1, 2}}, "media_file.library_id IN (?,?)", 1, 2),
 		Entry("in playlist [path]", criteria.InPlaylist{"path": "lacuslacus.nsp"}, "media_file.id IN (SELECT media_file_id FROM playlist_tracks pl LEFT JOIN playlist on pl.playlist_id = playlist.id WHERE (playlist.path IN (?) AND playlist.public = ?))", "lacuslacus.nsp", 1),
 		Entry("in playlist [id]", criteria.InPlaylist{"id": "deadbeef-dead-beef"}, "media_file.id IN (SELECT media_file_id FROM playlist_tracks pl LEFT JOIN playlist on pl.playlist_id = playlist.id WHERE (pl.playlist_id = ? AND playlist.public = ?))", "deadbeef-dead-beef", 1),
