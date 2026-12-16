@@ -411,7 +411,10 @@ func (r sqlRepository) stats(ctx context.Context, setOf func(context.Context, cr
 	values := set.rows
 	arms := make([]any, len(fields))
 	for i, f := range fields {
-		field, _ := set.entity.fieldFor(f.Field)
+		field, ok := set.entity.fieldFor(f.Field)
+		if !ok || field.expr == "" || field.joinType != smartPlaylistJoinNone {
+			return nil, fmt.Errorf("cannot aggregate %s by %s", set.entity.table, f.Field)
+		}
 		v := "v" + sqlb.Int(i)
 		values = values.Columns(field.expr + " AS " + v)
 		nulls := sqlb.Or{sqlb.Eq{v: ""}}

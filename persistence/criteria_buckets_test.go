@@ -864,6 +864,7 @@ var _ = Describe("Criteria buckets", func() {
 		It("leaves out min and max when every value is null", func() {
 			stats, err := repo.StatsByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": "gb-1999"}}, fields)
 			Expect(err).ToNot(HaveOccurred())
+			Expect(stats["duration"]).To(Equal(model.FieldStats{Sum: 379.5, Min: 379.5, Max: 379.5}))
 			Expect(stats["year"]).To(Equal(model.FieldStats{}))
 		})
 	})
