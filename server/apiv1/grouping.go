@@ -62,8 +62,8 @@ func (b bucketField) filterPath() string {
 // refPaths lists the ref paths whose ids are the values of field.
 func (f entityFields) refPaths(field string) []string {
 	var paths []string
-	for path, ref := range f.refs {
-		if ref.idField == field {
+	for path := range f.refs {
+		if f.criteria[path+".id"] == field {
 			paths = append(paths, path)
 		}
 	}
@@ -200,7 +200,7 @@ func (f entityFields) leadWith(keys []sortKey, b bucketField) (lead, rest []sort
 	case b.ref == nil:
 		return []sortKey{{path: b.path, field: b.model.Field}}, keys, nil
 	}
-	first := sortKey{path: b.path, field: b.ref.idField}
+	first := sortKey{path: b.path, field: b.model.Field}
 	if name := b.path + ".name"; f.sortable[name] {
 		first = sortKey{path: name, field: f.criteria[name]}
 	}
@@ -229,17 +229,13 @@ func (f entityFields) leads(k sortKey, b bucketField) bool {
 	return k.field == b.model.Field
 }
 
-// bucketKey resolves a bucket field path to its catalog key and its criteria field.
+// bucketKey resolves a bucket field path to its catalog key and its criteria field: a ref's id field.
 func (f entityFields) bucketKey(path string) (key, field string) {
-	if tag, isTag := strings.CutPrefix(path, "tags."); isTag {
-		return gg.If(f.queryableTagName(tag) && hasTagIDs(tag), "tags.*", ""), tag + "_id"
+	if key, field, dynamic := f.expand(path + ".id"); dynamic {
+		return strings.TrimSuffix(key, ".id"), field
 	}
-	if name, isRole := strings.CutPrefix(path, "participants."); isRole {
-		role, known := apiRoles()[name]
-		return gg.If(known, "participants.*", ""), role.String() + "_id"
-	}
-	if ref, isRef := f.refs[path]; isRef {
-		return path, ref.idField
+	if _, isRef := f.refs[path]; isRef {
+		return path, f.criteria[path+".id"]
 	}
 	return path, f.criteria[path]
 }

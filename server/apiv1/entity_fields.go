@@ -34,10 +34,9 @@ type entityConfig struct {
 	refSchemas map[string]string
 }
 
-// refConfig is a ref bucket field: its criteria id field, and the entity its ids name ("" when none).
+// refConfig is a ref bucket field, whose criteria id field is the one <path>.id maps to.
 type refConfig struct {
-	idField string                 // "album_id"; for participants.* and tags.* the suffix "_id" after the role or tag
-	entity  ListFieldsParamsEntity // ListFieldsParamsEntityRelease, ListFieldsParamsEntityArtist or ""
+	entity ListFieldsParamsEntity // the entity its ids name: ListFieldsParamsEntityRelease, ListFieldsParamsEntityArtist or ""
 }
 
 // entityFields is what a spec schema declares. Paths are dotted, and "<map>.*" stands for any key of a map property.
@@ -60,13 +59,13 @@ var trackConfig = entityConfig{
 	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName, knows: persistence.TrackCriteriaField,
 	groups: persistence.TrackBucketField, placeholders: trackPlaceholders, defaultSort: "title", refSchemas: map[string]string{"release": "Release"},
 	refs: map[string]refConfig{
-		"release":        {idField: "album_id", entity: ListFieldsParamsEntityRelease},
-		"library":        {idField: "library_id"},
-		"artists":        {idField: "artist_id", entity: ListFieldsParamsEntityArtist},
-		"releaseArtists": {idField: "albumartist_id", entity: ListFieldsParamsEntityArtist},
-		"genres":         {idField: "genre_id"},
-		"participants.*": {idField: "_id", entity: ListFieldsParamsEntityArtist},
-		"tags.*":         {idField: "_id"},
+		"release":        {entity: ListFieldsParamsEntityRelease},
+		"library":        {},
+		"artists":        {entity: ListFieldsParamsEntityArtist},
+		"releaseArtists": {entity: ListFieldsParamsEntityArtist},
+		"genres":         {},
+		"participants.*": {entity: ListFieldsParamsEntityArtist},
+		"tags.*":         {},
 	},
 }
 
@@ -76,11 +75,11 @@ var releaseConfig = entityConfig{
 	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
 	groups: persistence.AlbumBucketField, defaultSort: "name",
 	refs: map[string]refConfig{
-		"library":        {idField: "library_id"},
-		"artists":        {idField: "albumartist_id", entity: ListFieldsParamsEntityArtist},
-		"genres":         {idField: "genre_id"},
-		"participants.*": {idField: "_id", entity: ListFieldsParamsEntityArtist},
-		"tags.*":         {idField: "_id"},
+		"library":        {},
+		"artists":        {entity: ListFieldsParamsEntityArtist},
+		"genres":         {},
+		"participants.*": {entity: ListFieldsParamsEntityArtist},
+		"tags.*":         {},
 	},
 }
 
@@ -690,25 +689,24 @@ func (f entityFields) checkCriteria() error {
 func (f entityFields) checkBuckets() error {
 	var errs []error
 	for _, path := range slices.Sorted(maps.Keys(f.buckets)) {
-		ref, isRef := f.refs[path]
-		fields := []string{f.criteria[path]}
-		switch {
-		case path == "participants.*":
-			fields = nil
-			for _, r := range apiRoles() {
-				fields = append(fields, r.String()+ref.idField)
+		paths := []string{path}
+		switch path {
+		case "participants.*":
+			paths = nil
+			for name := range apiRoles() {
+				paths = append(paths, "participants."+name)
 			}
-		case path == "tags.*":
-			fields = nil
+		case "tags.*":
+			paths = nil
 			for tag := range model.TagMappings() {
-				if name := string(tag); f.queryableTagName(name) && hasTagIDs(name) {
-					fields = append(fields, name+ref.idField)
-				}
+				paths = append(paths, "tags."+string(tag))
 			}
-		case isRef:
-			fields = []string{ref.idField}
 		}
-		for _, field := range fields {
+		for _, p := range paths {
+			key, field := f.bucketKey(p)
+			if key != path {
+				continue // a tag the entity cannot query or that has no ids
+			}
 			for _, g := range f.buckets[path] {
 				if err := f.groups(model.BucketField{Field: field, Granularity: model.Granularity(g)}); err != nil {
 					errs = append(errs, fmt.Errorf("%s field %s: %w", f.schema, path, err))
@@ -772,7 +770,7 @@ func (f entityFields) sortString(keys []sortKey) string {
 		if i == len(keys)-1 && k.path == ref+".name" {
 			continue
 		}
-		fields = append(fields, gg.If(k.desc, "-", "")+f.refs[ref].idField)
+		fields = append(fields, gg.If(k.desc, "-", "")+f.criteria[ref+".id"])
 	}
 	return strings.Join(fields, ",")
 }
