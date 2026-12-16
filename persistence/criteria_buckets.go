@@ -718,35 +718,45 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func()
 func (r sqlRepository) unmatchedFacets(ctx context.Context, src bucketSource, visible func() (bucketSet, error),
 	req model.BucketRequest, selected []string, returned []model.Bucket) ([]model.Bucket, error) {
 	keys := slice.Map(returned, func(b model.Bucket) string { return b.Key })
-	var lookup sqlb.Or
-	if missing := slices.DeleteFunc(slices.Clone(selected), func(k string) bool { return slices.Contains(keys, k) }); len(missing) > 0 {
-		lookup = append(lookup, sqlb.Eq{cmp.Or(src.match, src.key): missing})
+	var lookups []sqlb.Sqlizer
+	for _, k := range slices.DeleteFunc(slices.Clone(selected), func(k string) bool { return slices.Contains(keys, k) }) {
+		lookups = append(lookups, sqlb.Eq{cmp.Or(src.match, src.key): k})
 	}
 	// Each value usually has its own bucket, so fewer value buckets than values means some value matched nothing.
 	byValue := slice.Filter(returned, func(b model.Bucket) bool { return b.Selected && !slices.Contains(selected, b.Key) })
 	if len(byValue) < len(req.SelectedValues) {
-		lookup = append(lookup, sqlb.Eq{src.value: req.SelectedValues})
+		for _, v := range req.SelectedValues {
+			lookups = append(lookups, sqlb.Eq{src.value: v})
+		}
 	}
-	if len(lookup) == 0 {
+	if len(lookups) == 0 {
 		return nil, nil
 	}
 	all, err := visible()
 	if err != nil {
 		return nil, err
 	}
-	all.rows = all.rows.Where(lookup)
-	ranked, err := src.ranked(all, req, nil)
-	if err != nil {
-		return nil, err
+	var res []model.Bucket
+	for _, lookup := range lookups {
+		// One row proves the bucket exists, so the scan stops at the first match instead of counting them all.
+		one := all
+		one.rows = all.rows.Where(lookup).Limit(1)
+		ranked, err := src.ranked(one, req, nil)
+		if err != nil {
+			return nil, err
+		}
+		rows, err := r.queryAll[[]facetRow](ctx, sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").
+			Where(sqlb.NotEq{"key": keys}))
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			keys = append(keys, row.Key)
+			row.Count, row.Selected = 0, true
+			res = append(res, row.Bucket)
+		}
 	}
-	rows, err := r.queryAll[[]facetRow](ctx, sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").
-		Where(sqlb.NotEq{"key": keys}).OrderBy("rn"))
-	res := make([]model.Bucket, len(rows))
-	for i, row := range rows {
-		res[i] = row.Bucket
-		res[i].Count, res[i].Selected = 0, true
-	}
-	return res, err
+	return res, nil
 }
 
 // ranked numbers the facet buckets of set in req.Order, as rn, next to the number of buckets, as total, and whether
