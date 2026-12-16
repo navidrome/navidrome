@@ -347,17 +347,26 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(search("pri%")).To(BeEmpty())
 		})
 
-		It("matches the text against an artist's sort form, which has no accents", func() {
-			bjork := model.Artist{ID: "gb-bjork", Name: "Björk", OrderArtistName: "bjork"}
-			Expect(newSQLStore(testDB()).Artist().Put(ctx, &bjork)).To(Succeed())
-			DeferCleanup(func() { _, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": bjork.ID}).Exec(ctx, testDB()) })
-			mf := track("joga", "Jóga", "gb-al-homogenic", "Homogenic", "bjork", 1997, feb)
+		It("matches the text against the sort form of an artist or release", func() {
+			sakamoto := model.Artist{ID: "gb-sakamoto", Name: "坂本龍一", OrderArtistName: "sakamoto ryuichi"}
+			Expect(newSQLStore(testDB()).Artist().Put(ctx, &sakamoto)).To(Succeed())
+			release := model.Album{ID: "gb-al-merry", Name: "戦場のメリークリスマス", OrderAlbumName: "merry christmas mr lawrence", LibraryID: 1}
+			Expect(newSQLStore(testDB()).Album().Put(ctx, &release)).To(Succeed())
+			DeferCleanup(func() {
+				_, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": sakamoto.ID}).Exec(ctx, testDB())
+				_, _ = sqlb.Delete("album").Where(sqlb.Eq{"id": release.ID}).Exec(ctx, testDB())
+			})
+			mf := track("merry", "Merry Christmas Mr. Lawrence", release.ID, release.Name, "sakamoto", 1983, feb)
 			Expect(repo.Put(ctx, &mf)).To(Succeed())
 			ids = append(ids, mf.ID)
 
-			req := facet("albumartist_id", model.BucketOrderLabel)
-			req.Text = "bjo"
-			Expect(keys(facets(req))).To(Equal([]string{"gb-bjork"}))
+			search := func(field, text string) []string {
+				req := facet(field, model.BucketOrderLabel)
+				req.Text = text
+				return keys(facets(req))
+			}
+			Expect(search("albumartist_id", "saka")).To(Equal([]string{sakamoto.ID}))
+			Expect(search("album_id", "merry")).To(Equal([]string{release.ID}))
 		})
 
 		It("folds the accents of a tag's label", func() {
