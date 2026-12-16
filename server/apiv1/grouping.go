@@ -245,7 +245,7 @@ func (f entityFields) nullValues(key string) []any {
 	if key == "displayArtist" || key == "displayReleaseArtist" {
 		return []any{consts.UnknownArtist}
 	}
-	if zero, ok := zeroValues[f.types[key]]; ok && f.nullable[key] && !nullColumns[key] {
+	if zero, ok := f.nullZero(key, f.types[key]); ok {
 		return []any{zero}
 	}
 	return nil

@@ -144,7 +144,7 @@ func (f entityFields) parseFilter(filter string) (string, filterTerm, error) {
 		field, v = field+"_id", tagIDs(field, v)
 	}
 	expr := filterExprs[op](field, v)
-	if zero, ok := zeroValues[t]; ok && f.nullable[path] && !nullColumns[path] {
+	if zero, ok := f.nullZero(path, t); ok {
 		// The response sends a nullable field's zero value as null, which no filter matches.
 		expr = criteria.All{expr, criteria.IsNot{field: zero}}
 	}
@@ -165,6 +165,12 @@ var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, Fiel
 // nullColumns holds the nullable fields stored as NULL when absent, so their zero is a real value.
 var nullColumns = map[string]bool{"replayGain.trackGain": true, "replayGain.trackPeak": true,
 	"replayGain.albumGain": true, "replayGain.albumPeak": true}
+
+// nullZero returns the zero value of type t that the response sends as null for path, if it sends one.
+func (f entityFields) nullZero(path string, t FieldType) (any, bool) {
+	zero, ok := zeroValues[t]
+	return zero, ok && f.nullable[path] && !nullColumns[path]
+}
 
 // filterField resolves a filter path to its spec path, its criteria field and its type.
 func (f entityFields) filterField(path string) (key, field string, t FieldType) {
