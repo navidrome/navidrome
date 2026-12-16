@@ -330,7 +330,8 @@ func (r *artistRepository) criteriaSet(ctx context.Context, c criteria.Criteria)
 		return bucketSet{}, err
 	}
 	rows = q.withRoleScope(rows)
-	return bucketSet{rows: rows, sorted: orderBy(rows, terms), order: terms, item: "artist.id", entity: q.entity}, nil
+	sorted := orderBy(rows, terms)
+	return bucketSet{rows: rows, sorted: sorted, paged: sorted, order: terms, item: "artist.id", entity: q.entity}, nil
 }
 
 func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
@@ -347,6 +348,14 @@ func (r *artistRepository) BucketsByCriteria(ctx context.Context, c criteria.Cri
 		return model.BucketPage{}, err
 	}
 	return r.buckets(ctx, set, req)
+}
+
+func (r *artistRepository) SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
+	set, err := r.criteriaSet(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return r.sections(ctx, set, c, levels)
 }
 
 // getAllIDs returns just the artist IDs for the same row set as GetAll, skipping the

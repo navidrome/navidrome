@@ -62,3 +62,9 @@ type BucketPage struct {
 	Buckets []Bucket
 	Total   int64
 }
+
+// Section is a bucket that overlaps a list page, with its whole count and the offset of its first row.
+type Section struct {
+	Bucket
+	Sections []Section // the second level, nested
+}

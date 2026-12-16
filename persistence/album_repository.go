@@ -291,6 +291,14 @@ func (r *albumRepository) BucketsByCriteria(ctx context.Context, c criteria.Crit
 	return r.buckets(ctx, set, req)
 }
 
+func (r *albumRepository) SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
+	set, err := r.criteriaSet(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return r.sections(ctx, set, c, levels)
+}
+
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {
 	hydrateItems(ctx, r.artwork, model.KindAlbumArtwork, albums,
 		func(a *model.Album) (string, *model.ItemImage) { return a.ID, &a.ItemImage })

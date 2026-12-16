@@ -267,6 +267,14 @@ func (r *mediaFileRepository) BucketsByCriteria(ctx context.Context, c criteria.
 	return r.buckets(ctx, set, req)
 }
 
+func (r *mediaFileRepository) SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
+	set, err := r.criteriaSet(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return r.sections(ctx, set, c, levels)
+}
+
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {
 	hydrateMediaFileArtwork(ctx, r.artwork, mfs)
 }

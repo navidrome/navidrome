@@ -19,8 +19,10 @@ type bucketSet struct {
 	// read it, since SQLite probes an unused LEFT JOIN for every row of an aggregate.
 	rows   sqlb.SelectBuilder
 	sorted sqlb.SelectBuilder // the same matches, with the joins and ORDER BY of the list
-	order  []sortTerm         // the ORDER BY terms of sorted
-	item   sqlb.SQL           // the item id column
+	// paged is sorted with the list page's own WHERE, so page scans take the page's index and whole-set scans don't.
+	paged  sqlb.SelectBuilder
+	order  []sortTerm // the ORDER BY terms of sorted
+	item   sqlb.SQL   // the item id column
 	entity criteriaEntity
 }
 
@@ -54,11 +56,17 @@ func orderBy(sq sqlb.SelectBuilder, terms []sortTerm) sqlb.SelectBuilder {
 
 // itemSet is the bucket set of an entity whose rows are its items: tracks and albums.
 func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bucketSet, error) {
-	terms, err := c.sortTerms(c.OrderByFields())
+	fields := c.OrderByFields()
+	terms, err := c.sortTerms(fields)
 	if err != nil {
 		return bucketSet{}, err
 	}
-	base, err := whereCriteria(r.applyLibraryFilter(ctx, sqlb.Select().From(r.tableName)), c, nil)
+	from := r.applyLibraryFilter(ctx, sqlb.Select().From(r.tableName))
+	base, err := whereCriteria(from, c, nil)
+	if err != nil {
+		return bucketSet{}, err
+	}
+	listed, err := whereCriteria(from, c, fields)
 	if err != nil {
 		return bucketSet{}, err
 	}
@@ -66,6 +74,7 @@ func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bu
 	return bucketSet{
 		rows:   c.applyFilterJoins(base, c.expressionJoins(), userID),
 		sorted: c.applyFilterJoins(orderBy(base, terms), c.requiredJoins(), userID),
+		paged:  c.applyFilterJoins(orderBy(listed, terms), c.requiredJoins(), userID),
 		order:  terms, item: c.entity.table + ".id", entity: c.entity,
 	}, nil
 }
@@ -277,11 +286,7 @@ func (r sqlRepository) buckets(ctx context.Context, set bucketSet, req model.Buc
 	if err != nil {
 		return model.BucketPage{}, err
 	}
-	rows := set.sorted.RemoveOrderBy().Columns(src.key+" AS k", src.value+" AS v", src.name+" AS n").
-		ColumnExpr("? AS z", src.null)
-	if src.join != "" {
-		rows = rows.LeftJoin(src.join)
-	}
+	rows := src.rows(set.sorted.RemoveOrderBy())
 	// A run's first row holds the least value of each ascending term and the greatest of each descending one.
 	groupOrder := make([]sqlb.SQL, 0, len(set.order)+1)
 	for i, t := range set.order {
@@ -289,25 +294,46 @@ func (r sqlRepository) buckets(ctx context.Context, set bucketSet, req model.Buc
 		rows = rows.Columns(t.expr + " AS " + col)
 		groupOrder = append(groupOrder, sortTerm{expr: gg.If[sqlb.SQL](t.desc, "max(", "min(") + col + ")", desc: t.desc}.sql())
 	}
-	sq := sqlb.Select("k AS key", "min(v) AS value", "coalesce(min(n), '') AS name", "count(*) AS count",
-		`min(z) AS "null"`, "count(DISTINCT v) > 1 AS mixed").
-		With("bucket_rows AS (?)", rows).From("bucket_rows").GroupBy("k").OrderBy(append(groupOrder, "k")...)
-	all, err := r.queryAll[[]model.Bucket](ctx, sq)
+	all, err := r.queryBuckets(ctx, grouped(rows).OrderBy(append(groupOrder, "k")...))
 	if err != nil {
 		return model.BucketPage{}, err
 	}
 	var offset int64
 	for i := range all {
 		all[i].Offset, offset = offset, offset+all[i].Count
-		if all[i].Null {
-			all[i].Value, all[i].Name = nil, ""
-		}
 	}
 	page := model.BucketPage{Buckets: pageOf(all, req.Offset, req.Limit)}
 	if req.Total {
 		page.Total = int64(len(all))
 	}
 	return page, nil
+}
+
+// rows adds the per-row bucket columns to sq: k, v, n and z.
+func (src bucketSource) rows(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
+	sq = sq.Columns(src.key+" AS k", src.value+" AS v", src.name+" AS n").ColumnExpr("? AS z", src.null)
+	if src.join != "" {
+		sq = sq.LeftJoin(src.join)
+	}
+	return sq
+}
+
+// grouped groups rows, built by bucketSource.rows, into buckets.
+func grouped(rows sqlb.SelectBuilder) sqlb.SelectBuilder {
+	return sqlb.Select("k AS key", "min(v) AS value", "coalesce(min(n), '') AS name", "count(*) AS count",
+		`min(z) AS "null"`, "count(DISTINCT v) > 1 AS mixed").
+		With("bucket_rows AS (?)", rows).From("bucket_rows").GroupBy("k")
+}
+
+// queryBuckets runs a grouped query, leaving out the value and name of null buckets.
+func (r sqlRepository) queryBuckets(ctx context.Context, sq sqlb.SelectBuilder) ([]model.Bucket, error) {
+	res, err := r.queryAll[[]model.Bucket](ctx, sq)
+	for i := range res {
+		if res[i].Null {
+			res[i].Value, res[i].Name = nil, ""
+		}
+	}
+	return res, err
 }
 
 // pageOf returns the window of s at offset, with every bucket after it when limit is 0.
@@ -318,4 +344,54 @@ func pageOf(s []model.Bucket, offset, limit int) []model.Bucket {
 		end = min(start+limit, end)
 	}
 	return s[start:end]
+}
+
+// sections returns the buckets of levels that overlap page's rows, each with its whole count and the offset of its
+// first row. Like list-order buckets, it trusts the list to sort by the levels first.
+func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
+	if len(levels) != 1 {
+		return nil, fmt.Errorf("sections need one level, got %d", len(levels))
+	}
+	src, err := set.entity.bucketSource(levels[0])
+	if err != nil {
+		return nil, err
+	}
+	listed := set.paged.Columns(src.key + " AS k")
+	start := 0
+	if page.Limit > 0 {
+		listed, start = listed.Limit(uint64(page.Limit)).Offset(uint64(page.Offset)), page.Offset
+	}
+	keys, err := listed.Column[string](ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	keys = slices.Compact(keys)
+	if len(keys) == 0 {
+		return []model.Section{}, nil
+	}
+
+	offset := int64(start)
+	if start > 0 {
+		// The first section may start before the page: count its rows among the rows the page skips.
+		skipped := set.paged.Columns(src.key + " AS k").Limit(uint64(start))
+		before, err := r.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?) WHERE k = ?", skipped, keys[0]))
+		if err != nil {
+			return nil, err
+		}
+		offset -= before
+	}
+	groups, err := r.queryBuckets(ctx, grouped(src.rows(set.rows)).Where(sqlb.Eq{"k": keys}))
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[string]model.Bucket, len(groups))
+	for _, b := range groups {
+		byKey[b.Key] = b
+	}
+	res := make([]model.Section, len(keys))
+	for i, k := range keys {
+		res[i].Bucket = byKey[k]
+		res[i].Offset, offset = offset, offset+res[i].Count
+	}
+	return res, nil
 }

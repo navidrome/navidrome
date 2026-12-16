@@ -227,6 +227,85 @@ var _ = Describe("Criteria buckets", func() {
 		Expect(err).To(HaveOccurred())
 	})
 
+	Describe("sections", func() {
+		sections := func(c criteria.Criteria, levels ...model.BucketField) []model.Section {
+			GinkgoHelper()
+			res, err := repo.SectionsByCriteria(ctx, c, levels)
+			Expect(err).ToNot(HaveOccurred())
+			return res
+		}
+		releasePage := func(offset, limit int) criteria.Criteria {
+			c := list("album,album_id,title")
+			c.Offset, c.Limit = offset, limit
+			return c
+		}
+		release := model.BucketField{Field: "album_id", Granularity: model.GranularityValue}
+		sectionKeys := func(s []model.Section) []string {
+			res := make([]string, len(s))
+			for i := range s {
+				res[i] = s[i].Key
+			}
+			return res
+		}
+
+		It("returns the page's sections with whole counts and first offsets", func() {
+			page := sections(releasePage(4, 4), release)
+			Expect(sectionKeys(page)).To(Equal([]string{"gb-al-ar", "gb-al-gh1", "gb-al-gh2", "gb-al-help"}))
+			Expect([]int64{page[0].Count, page[1].Count, page[2].Count, page[3].Count}).To(Equal([]int64{3, 1, 1, 2}))
+			Expect([]int64{page[0].Offset, page[1].Offset, page[2].Offset, page[3].Offset}).To(Equal([]int64{2, 5, 6, 7}))
+			Expect(page[0].Name).To(Equal("Abbey Road"))
+		})
+
+		It("returns no sections past the end", func() {
+			page := sections(releasePage(50, 10), release)
+			Expect(page).ToNot(BeNil())
+			Expect(page).To(BeEmpty())
+		})
+
+		It("starts at the first row when the page does", func() {
+			page := sections(releasePage(0, 3), release)
+			Expect(sectionKeys(page)).To(Equal([]string{"gb-al-unknown", "gb-al-ar"}))
+			Expect(page[0]).To(And(HaveField("Offset", BeZero()), HaveField("Count", int64(2)), HaveField("Null", true)))
+			Expect(page[1].Offset).To(Equal(int64(2)))
+		})
+
+		It("agrees with BucketsByCriteria in list order", func() {
+			letter := model.BucketField{Field: "title", Granularity: model.GranularityLetter}
+			all := buckets(list("title"), model.BucketRequest{Field: letter})
+			byKey := map[string]model.Bucket{}
+			for _, b := range all.Buckets {
+				byKey[b.Key] = b
+			}
+			for _, offset := range []int{0, 3, 6} {
+				c := list("title")
+				c.Offset, c.Limit = offset, 3
+				page := sections(c, letter)
+				Expect(page).ToNot(BeEmpty())
+				for _, s := range page {
+					Expect(s.Bucket).To(Equal(byKey[s.Key]), "offset %d, key %q", offset, s.Key)
+				}
+			}
+		})
+
+		It("scans the page of a title list on the visible title index", func() {
+			spy := &querySpy{DBTX: testDB()}
+			c := criteria.Criteria{Sort: "title", Offset: 2, Limit: 2}
+			_, err := newSQLStore(spy).MediaFile().SectionsByCriteria(ctx, c,
+				[]model.BucketField{{Field: "title", Granularity: model.GranularityLetter}})
+			Expect(err).ToNot(HaveOccurred())
+
+			stmt := spy.statements[0]
+			plan, err := queryPlan(testDB(), stmt.query, stmt.args...)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(plan).To(ContainElement(ContainSubstring("media_file_visible_title")))
+		})
+
+		It("rejects anything but one level", func() {
+			_, err := repo.SectionsByCriteria(ctx, releasePage(0, 3), nil)
+			Expect(err).To(HaveOccurred())
+		})
+	})
+
 	DescribeTable("checks the fields an entity can group by",
 		func(check func(model.BucketField) error, f model.BucketField, ok bool) {
 			if ok {
