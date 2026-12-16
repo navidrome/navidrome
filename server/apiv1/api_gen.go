@@ -1084,8 +1084,8 @@ type ServerInfo struct {
 	// version, so new methods are added as new optional keys. Clients ignore keys they do not know.
 	LoginMethods LoginMethods `json:"loginMethods"`
 
-	// Name Human-readable server product name.
-	Name string `json:"name"`
+	// Product Name of the server software, for example `Navidrome`. Not the name of this server instance.
+	Product string `json:"product"`
 
 	// ServerVersion Version of the running server build.
 	ServerVersion string `json:"serverVersion"`
