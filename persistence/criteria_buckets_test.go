@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -660,6 +661,14 @@ var _ = Describe("Criteria buckets", func() {
 					HaveField("Offset", int64(6)))))
 			})
 
+			It("counts the second level's rows before a page that starts inside it", func() {
+				page := sections(byArtist(3, 4), albumArtist, release)
+				Expect(inner(page[0])).To(Equal([]model.Bucket{
+					{Key: "gb-al-ar", Count: 3, Offset: 1},
+					{Key: "gb-al-help", Count: 2, Offset: 4},
+				}))
+			})
+
 			It("keeps the first level's whole count on a page that starts inside it", func() {
 				page := sections(byArtist(5, 2), albumArtist, release)
 				Expect(sectionKeys(page)).To(Equal([]string{"gb-the beatles", "gb-prince"}))
@@ -715,6 +724,18 @@ var _ = Describe("Criteria buckets", func() {
 				"Come Together", "Dancing Queen", "Help!", "Ølsen", "Something", "Yesterday", "Yesterday"}))
 			Expect(repo.CountByCriteria(ctx, expanded("title", 0, 0))).To(Equal(int64(10)))
 			Expect(titles(expanded("title", 6, 3))).To(Equal([]string{"Ølsen", "Something", "Yesterday"}))
+		})
+
+		It("returns a whole expanded list in list order, whatever order its rows and ids are in", func() {
+			var stored, want []string
+			for i := 1; i <= 40; i++ {
+				mf := track(fmt.Sprintf("order-%02d", i), fmt.Sprintf("Order %02d", 41-i), "gb-al-order", "Order", "abba", 1980, feb)
+				Expect(repo.Put(ctx, &mf)).To(Succeed())
+				ids, stored = append(ids, mf.ID), append(stored, mf.ID)
+				want = append([]string{mf.Title}, want...)
+			}
+			c := criteria.Criteria{Expression: criteria.Is{"id": stored}, Sort: "title", Expand: "composer_id"}
+			Expect(titles(c)).To(Equal(want))
 		})
 
 		It("orders the composers by the sort's direction, with tracks without one last", func() {
