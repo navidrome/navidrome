@@ -38,7 +38,8 @@ func (j smartPlaylistJoinType) has(other smartPlaylistJoinType) bool {
 type smartPlaylistField struct {
 	expr            sqlb.SQL
 	order           sqlb.SQL
-	sortKey         string // a key of the entity's sorts, so the field sorts like the entity's list
+	exact           sqlb.SQL // the exact value that breaks ties of the order's normalized first column
+	sortKey         string   // a key of the entity's sorts, so the field sorts like the entity's list
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
@@ -181,10 +182,10 @@ func withCriteriaEntity(e criteriaEntity) func(*smartPlaylistCriteria) {
 
 var smartPlaylistFields = map[string]smartPlaylistField{
 	"id":                   {expr: "media_file.id"},
-	"title":                {expr: "media_file.title", sortKey: "title"},
-	"album":                {expr: "media_file.album", sortKey: "album"},
-	"artist":               {sortKey: "artist"},
-	"albumartist":          {sortKey: "album_artist"},
+	"title":                {expr: "media_file.title", sortKey: "title", exact: "media_file.title"},
+	"album":                {expr: "media_file.album", sortKey: "album", exact: "media_file.album"},
+	"artist":               {sortKey: "artist", exact: "media_file.artist"},
+	"albumartist":          {sortKey: "album_artist", exact: "media_file.album_artist"},
 	"hascoverart":          {expr: "media_file.has_cover_art"},
 	"tracknumber":          {expr: "media_file.track_number"},
 	"discnumber":           {expr: "media_file.disc_number"},
@@ -232,6 +233,8 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"albumdateloved":       {expr: "album_annotation.starred_at", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdaterated":       {expr: "album_annotation.rated_at", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdateadded":       {expr: "album.created_at", joinType: smartPlaylistJoinAlbum},
+	"albumadded":           {joinType: smartPlaylistJoinAlbum},
+	"albumyear":            {expr: "album.max_year", joinType: smartPlaylistJoinAlbum},
 	"albumdatemodified":    {expr: "album.updated_at", joinType: smartPlaylistJoinAlbum},
 	"albumduration":        {expr: "album.duration", joinType: smartPlaylistJoinAlbum},
 	"albumsongcount":       {expr: "album.song_count", joinType: smartPlaylistJoinAlbum},
@@ -262,9 +265,9 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 // albumCriteriaFields has no annotation fields yet. Tags and roles need no entry: they read album.tags and album_artists.
 var albumCriteriaFields = map[string]smartPlaylistField{
 	"id":    {expr: "album.id"},
-	"album": {expr: "album.name", sortKey: "name"},
+	"album": {expr: "album.name", sortKey: "name", exact: "album.name"},
 	// Not the album_artist sort, which puts compilations last and, before another key, sorts by nothing else.
-	"albumartist":          {order: "order_album_artist_name, order_album_name"},
+	"albumartist":          {order: "order_album_artist_name, order_album_name", exact: "album.album_artist"},
 	"year":                 {expr: "album.max_year"},
 	"date":                 {expr: "album.date"},
 	"originaldate":         {expr: "album.original_date"},
@@ -289,7 +292,7 @@ var albumCriteriaFields = map[string]smartPlaylistField{
 
 var artistCriteriaFields = map[string]smartPlaylistField{
 	"id":               {expr: "artist.id"},
-	"artistname":       {expr: "artist.name", order: "order_artist_name"},
+	"artistname":       {expr: "artist.name", order: "order_artist_name", exact: "artist.name"},
 	"artistrole":       {order: artistRoleOrder("")},
 	"library_id":       {expr: "library_artist.library_id"},
 	"artistsongcount":  {expr: artistCount("total", "m")},
@@ -326,6 +329,9 @@ func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 	}
 	if field.sortKey == "recently_added" {
 		field.expr = recentlyAddedColumn(e.table)
+	}
+	if name == "albumadded" {
+		field.expr = recentlyAddedColumn("album")
 	}
 	return field, ok
 }
@@ -1307,7 +1313,7 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 	var parts []sqlb.SQL
 	var errs []error
 	for i, sf := range fields {
-		mapped, err := c.entity.sortExpr(sf.Field, i == len(fields)-1)
+		mapped, err := c.entity.sortExpr(sf.Field, i == len(fields)-1, c.ExactTies)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -1319,7 +1325,7 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 
 // sortExpr expands a list sort into all its columns only for the last key: the extra columns
 // of an earlier key would decide every tie before the next key could.
-func (e criteriaEntity) sortExpr(sortField string, last bool) (sqlb.SQL, error) {
+func (e criteriaEntity) sortExpr(sortField string, last, exactTies bool) (sqlb.SQL, error) {
 	info, ok := e.lookupField(sortField)
 	if !ok {
 		return "", fmt.Errorf("invalid sort field: %s", sortField)
@@ -1331,10 +1337,14 @@ func (e criteriaEntity) sortExpr(sortField string, last bool) (sqlb.SQL, error) 
 			order = e.sorts()[field.sortKey]
 		}
 		if order != "" {
+			columns := sqlb.Split(order, ',')
 			if !last {
-				order = sqlb.Split(order, ',')[0]
+				columns = columns[:1]
 			}
-			return mapSortOrder(e.table, order), nil
+			if exactTies && field.exact != "" {
+				columns = slices.Insert(columns, 1, field.exact)
+			}
+			return mapSortOrder(e.table, sqlb.Join(columns, ", ")), nil
 		}
 	}
 	var mapped sqlb.SQL

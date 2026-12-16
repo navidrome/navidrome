@@ -27,8 +27,10 @@ type entityConfig struct {
 	validTag     func(name string) bool // which names tags.<name> accepts
 	knows        func(field string) bool
 	placeholders map[string]criteria.Expression
-	defaultSort  string
+	defaultSort  string               // a spec sort key
 	refs         map[string]refConfig // each ref bucket field, by spec path
+	// refSchemas names the schema each ref points to, which types the sort keys through the ref that it lacks.
+	refSchemas map[string]string
 }
 
 // refConfig is a ref bucket field: its criteria id field, and the entity its ids name ("" when none).
@@ -55,7 +57,7 @@ type entityFields struct {
 
 var trackConfig = entityConfig{
 	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName, knows: persistence.TrackCriteriaField,
-	placeholders: trackPlaceholders, defaultSort: "title",
+	placeholders: trackPlaceholders, defaultSort: "title", refSchemas: map[string]string{"release": "Release"},
 	refs: map[string]refConfig{
 		"release":        {idField: "album_id", entity: ListFieldsParamsEntityRelease},
 		"library":        {idField: "library_id"},
@@ -71,7 +73,7 @@ func newTrackFields(doc *openapi3.T) (entityFields, error) { return newEntityFie
 
 var releaseConfig = entityConfig{
 	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
-	defaultSort: "album",
+	defaultSort: "name",
 	refs: map[string]refConfig{
 		"library":        {idField: "library_id"},
 		"artists":        {idField: "albumartist_id", entity: ListFieldsParamsEntityArtist},
@@ -86,7 +88,7 @@ func newReleaseFields(doc *openapi3.T) (entityFields, error) {
 }
 
 var artistConfig = entityConfig{
-	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "artistname",
+	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "name",
 	validTag: func(string) bool { return false },
 	aliases:  map[string]string{"role": "roles", "library.id": "libraries.id"},
 	criteria: map[string]string{
@@ -135,7 +137,28 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 		f.filterable["tags.*.id"] = tagIDOperators
 		f.multi["tags.*.id"] = true
 	}
+	errs = append(errs, f.addRefSortTypes(doc))
 	return f, errors.Join(append(errs, f.checkFieldMap(cfg.criteria), f.checkCriteria())...)
+}
+
+// addRefSortTypes types each sort key through a ref that the ref's own schema lacks, by the referenced schema.
+func (f entityFields) addRefSortTypes(doc *openapi3.T) error {
+	for path := range f.sortable {
+		ref, member, _ := strings.Cut(path, ".")
+		if _, typed := f.types[path]; typed || f.refSchemas[ref] == "" {
+			continue
+		}
+		var t FieldType
+		ok := false
+		if s := doc.Components.Schemas[f.refSchemas[ref]]; s != nil && s.Value != nil && s.Value.Properties[member] != nil {
+			t, ok = scalarType(s.Value.Properties[member].Value)
+		}
+		if !ok {
+			return fmt.Errorf("%s field %s: x-sortable names no scalar member of %s", f.schema, path, f.refSchemas[ref])
+		}
+		f.types[path] = t
+	}
+	return nil
 }
 
 // tagIDOperators are the operators of tags.<name>.id, and the ones a filter on a tag's or genre's name runs on ids.
@@ -503,6 +526,8 @@ var trackCriteriaFields = map[string]string{
 	"title":                      "title",
 	"release.id":                 "album_id",
 	"release.name":               "album",
+	"release.year":               "albumyear",
+	"release.addedAt":            "albumadded",
 	"displayArtist":              "artist",
 	"displayReleaseArtist":       "albumartist",
 	"artists.id":                 "artist_id",
@@ -660,18 +685,24 @@ func (f entityFields) checkCriteria() error {
 	return fmt.Errorf("%s criteria fields unknown to its entity: %v", f.schema, unknown)
 }
 
-// parseSort returns the criteria sort of raw.
-func (f entityFields) parseSort(raw string) (string, error) {
+type sortKey struct {
+	path  string // spec path after aliases, e.g. "release.year"; "random" alone
+	field string // criteria field
+	desc  bool
+}
+
+// parseSortKeys parses raw, or the default sort when raw is empty.
+func (f entityFields) parseSortKeys(raw string) ([]sortKey, error) {
 	if raw == "" {
-		return f.defaultSort, nil
+		raw = f.defaultSort
 	}
 	if raw == "random" {
-		return raw, nil
+		return []sortKey{{path: raw, field: raw}}, nil
 	}
-	keys := strings.Split(raw, ",")
-	fields := make([]string, 0, len(keys))
-	seen := make(map[string]bool, len(keys))
-	for _, key := range keys {
+	names := strings.Split(raw, ",")
+	keys := make([]sortKey, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, key := range names {
 		name, desc := strings.CutPrefix(key, "-")
 		name = cmp.Or(f.aliases[name], name)
 		spec, field, dynamic := f.expand(name)
@@ -680,17 +711,45 @@ func (f entityFields) parseSort(raw string) (string, error) {
 		}
 		switch {
 		case name == "random":
-			return "", invalidSort("random must be the only key, without -")
+			return nil, invalidSort("random must be the only key, without -")
 		case !f.sortable[spec]:
-			return "", invalidSort("unknown sort key")
+			return nil, invalidSort("unknown sort key")
 		}
 		if seen[name] {
-			return "", invalidSort("repeated sort key")
+			return nil, invalidSort("repeated sort key")
 		}
 		seen[name] = true
-		fields = append(fields, gg.If(desc, "-", "")+field)
+		keys = append(keys, sortKey{path: name, field: field, desc: desc})
 	}
-	return strings.Join(fields, ","), nil
+	return keys, nil
+}
+
+// sortString returns the criteria sort of keys. After each run of keys through a single-value ref it adds the ref's
+// id, so two refs that tie on those keys keep their rows apart.
+func (f entityFields) sortString(keys []sortKey) string {
+	fields := make([]string, 0, len(keys)+1)
+	for i, k := range keys {
+		fields = append(fields, gg.If(k.desc, "-", "")+k.field)
+		ref := f.singleRef(k.path)
+		if ref == "" || (i+1 < len(keys) && f.singleRef(keys[i+1].path) == ref) {
+			continue
+		}
+		// As the last key, release.name's own order already holds the release id.
+		if i == len(keys)-1 && k.path == ref+".name" {
+			continue
+		}
+		fields = append(fields, gg.If(k.desc, "-", "")+f.refs[ref].idField)
+	}
+	return strings.Join(fields, ",")
+}
+
+// singleRef returns the single-value ref a sort key goes through, or "".
+func (f entityFields) singleRef(path string) string {
+	ref, _, through := strings.Cut(path, ".")
+	if _, ok := f.refs[ref]; !ok || !through || f.multi[ref] {
+		return ""
+	}
+	return ref
 }
 
 // queryableTagName reports whether sort and filter can use the tag, which needs its name in a JSON path.

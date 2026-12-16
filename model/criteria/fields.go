@@ -77,6 +77,8 @@ var fieldMap = map[string]FieldInfo{
 	"albumdaterated":       {Timestamp: true},
 	"albumdateadded":       {Timestamp: true},
 	"albumdatemodified":    {Timestamp: true},
+	"albumadded":           {Timestamp: true},
+	"albumyear":            {},
 	"albumduration":        {},
 	"albumsongcount":       {},
 	"albumsize":            {},

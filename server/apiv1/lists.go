@@ -25,10 +25,11 @@ type listParams struct {
 
 // listCriteria compiles a list request to criteria: its sort, filters, ids, page and, for a random order, its seed.
 func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression) (criteria.Criteria, error) {
-	sort, err := f.parseSort(gg.V(p.sort))
+	keys, err := f.parseSortKeys(gg.V(p.sort))
 	if err != nil {
 		return criteria.Criteria{}, err
 	}
+	sort := f.sortString(keys)
 	parsed, err := f.parseFilters(gg.V(p.filter))
 	if err != nil {
 		return criteria.Criteria{}, err
@@ -38,7 +39,7 @@ func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression)
 		filters = append(filters, criteria.Is{"id": *p.ids})
 	}
 	c := criteria.Criteria{Expression: criteria.All(filters), Text: gg.V(p.q), Sort: sort, Offset: gg.V(p.offset),
-		Limit: cmp.Or(gg.V(p.limit), defaultPageSize), HideUnknownArtist: true}
+		Limit: cmp.Or(gg.V(p.limit), defaultPageSize), HideUnknownArtist: true, ExactTies: true}
 	if sort == "random" {
 		c.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))
 	}

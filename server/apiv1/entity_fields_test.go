@@ -186,22 +186,29 @@ var _ = Describe("entityFields", func() {
 	})
 
 	Describe("sort", func() {
-		DescribeTable("parseSort",
+		DescribeTable("sortString",
 			func(raw, want string) {
-				sort, err := f.parseSort(raw)
+				keys, err := f.parseSortKeys(raw)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sort).To(Equal(want))
+				Expect(f.sortString(keys)).To(Equal(want))
 			},
 			Entry("default", "", "title"),
-			Entry("several keys, one descending", "-release.name,year", "-album,year"),
+			Entry("several keys, one descending", "-year,title", "-year,title"),
 			Entry("tag", "tags.mood", "mood"),
 			Entry("role, by its model name", "-participants.releaseartist.name", "-albumartist"),
 			Entry("random", "random", "random"),
+			Entry("release key, then the release id", "release.year,title", "albumyear,album_id,title"),
+			Entry("release id in the run's last direction", "-release.year,discNumber", "-albumyear,-album_id,discnumber"),
+			Entry("release name alone", "release.name", "album"),
+			Entry("release name last", "title,release.name", "title,album"),
+			Entry("release name before another key", "release.name,title", "album,album_id,title"),
+			Entry("one id after a run of release keys", "release.year,-release.name,title", "albumyear,-album,-album_id,title"),
+			Entry("release run ending in release.name last", "release.year,release.name", "albumyear,album"),
 		)
 
-		DescribeTable("parseSort rejects",
+		DescribeTable("parseSortKeys rejects",
 			func(raw string) {
-				_, err := f.parseSort(raw)
+				_, err := f.parseSortKeys(raw)
 				Expect(err).To(MatchError(model.ErrValidation))
 			},
 			Entry("unknown", "nosuch"),
@@ -218,11 +225,25 @@ var _ = Describe("entityFields", func() {
 			Entry("role sub-role", "participants.performer.subRole"),
 			Entry("unknown role", "participants.nosuch.name"),
 			Entry("role wildcard", "participants.*.name"),
+			Entry("a release member it cannot sort by", "release.trackCount"),
+			Entry("the release itself", "release"),
 		)
+
+		It("types a sort key through a ref by the referenced schema's member", func() {
+			byName := map[string]Field{}
+			for _, field := range f.catalog(nil) {
+				byName[field.Name] = field
+			}
+			year := byName["release.year"]
+			Expect(year.Type).To(Equal(FieldTypeInteger))
+			Expect(year.Sortable).To(BeTrue())
+			Expect(year.Filterable).To(BeFalse())
+			Expect(byName["release.addedAt"].Type).To(Equal(FieldTypeDateTime))
+		})
 
 		It("rejects a tag the database cannot sort by", func() {
 			criteria.AddTagNames([]string{"odd]tag"})
-			_, err := f.parseSort("tags.odd]tag")
+			_, err := f.parseSortKeys("tags.odd]tag")
 			Expect(err).To(MatchError(model.ErrValidation))
 		})
 	})

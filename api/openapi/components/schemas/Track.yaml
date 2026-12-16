@@ -34,7 +34,7 @@ properties:
   release:
     description: The release (album) the track belongs to. Null when the file has no album tag.
     nullable: true
-    x-sortable: [name]
+    x-sortable: [name, year, addedAt]
     x-filterable: {id: [eq, ne, in, notIn], name: true}
     x-buckets: [value]
     allOf:
