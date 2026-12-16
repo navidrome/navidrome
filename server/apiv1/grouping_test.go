@@ -31,6 +31,7 @@ var _ = Describe("GET /tracks grouping", func() {
 			OrderAlbumName: strings.ToLower(album), Year: year, DiscNumber: disc, TrackNumber: number, CreatedAt: jan,
 		}
 	}
+	artists := map[string]string{"al-ar": "The Beatles", "al-help": "The Beatles", "al-gh1": "Queen", "al-gh2": "ABBA"}
 
 	list := func(query string) TrackList {
 		GinkgoHelper()
@@ -76,6 +77,10 @@ var _ = Describe("GET /tracks grouping", func() {
 		tracks[0].ReleaseDate, tracks[3].ReleaseDate, tracks[5].ReleaseDate = "1969-09-26", "1965-08-06", "1975"
 		tracks[5].CreatedAt, tracks[6].CreatedAt = feb, feb
 		tracks[6].LibraryID = 2
+		for i := range tracks {
+			tracks[i].Artist = artists[tracks[i].AlbumID]
+			tracks[i].OrderArtistName = strings.ToLower(tracks[i].Artist)
+		}
 		persistencetest.PutMediaFiles(ctx, realDS, tracks...)
 	})
 
@@ -191,8 +196,15 @@ var _ = Describe("GET /tracks grouping", func() {
 		unknown.Artist, unknown.OrderArtistName = consts.UnknownArtist, "[unknown artist]"
 		persistencetest.PutMediaFiles(ctx, realDS, unknown)
 		all := sections("sections=displayArtist")
-		Expect(slice.Map(all, func(s Section) *string { return s.Label })).To(Equal([]*string{nil, nil}))
-		Expect(slice.Map(all, func(s Section) int { return s.Count })).To(Equal([]int{8, 1}))
+		Expect(slice.Map(all, func(s Section) *string { return s.Label })).To(ConsistOf(
+			BeNil(), BeNil(), HaveValue(Equal("ABBA")), HaveValue(Equal("Queen")), HaveValue(Equal("The Beatles"))))
+		Expect(slice.Filter(all, func(s Section) bool { return s.Label == nil })).To(HaveEach(HaveField("Count", 1)))
+	})
+
+	It("sends no filter for a field the list cannot filter by", func() {
+		all := sections("sections=displayArtist")
+		Expect(slice.Filter(all, func(s Section) bool { return s.Label != nil })).To(HaveLen(3))
+		Expect(all).To(HaveEach(HaveField("Filter", BeNil())))
 	})
 
 	DescribeTable("filters to a bucket with its filter", func(field string, filtered int) {
@@ -208,6 +220,10 @@ var _ = Describe("GET /tracks grouping", func() {
 		Expect(n).To(Equal(filtered))
 	},
 		Entry("year", "year", 4),
+		Entry("titles", "title", 8),
+		Entry("explicit statuses", "explicitStatus", 2),
+		Entry("libraries", "library", 2),
+		Entry("display artists, which the list cannot filter by", "displayArtist", 0),
 		Entry("decades of a year", "year:decade", 2),
 		Entry("releases", "release", 4),
 		Entry("decades of a partial date", "dates.releaseDate:decade", 2),

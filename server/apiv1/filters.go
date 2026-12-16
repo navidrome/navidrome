@@ -121,7 +121,8 @@ func (f entityFields) parseFilter(filter string) (string, filterTerm, error) {
 	if !hasOp || unknownOp {
 		op, value = FilterOperatorEq, rest
 	}
-	key, field, t, ops, ok := f.filterField(path)
+	key, field, t := f.filterField(path)
+	ops, ok := f.operators(key, t)
 	if !ok {
 		return "", filterTerm{}, invalidFilter(filter, "unknown field")
 	}
@@ -166,8 +167,8 @@ var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, Fiel
 var nullColumns = map[string]bool{"replayGain.trackGain": true, "replayGain.trackPeak": true,
 	"replayGain.albumGain": true, "replayGain.albumPeak": true}
 
-// filterField resolves a filter path to its spec path, its criteria field, its type and its operators.
-func (f entityFields) filterField(path string) (key, field string, t FieldType, ops []FilterOperator, ok bool) {
+// filterField resolves a filter path to its spec path, its criteria field and its type.
+func (f entityFields) filterField(path string) (key, field string, t FieldType) {
 	key, field, dynamic := f.expand(path)
 	if !dynamic {
 		key, field = path, f.criteria[path]
@@ -180,8 +181,7 @@ func (f entityFields) filterField(path string) (key, field string, t FieldType, 
 	default:
 		t = f.types[key]
 	}
-	ops, ok = f.operators(key, t)
-	return key, field, t, ops, ok
+	return key, field, t
 }
 
 // tagIDs returns the stored ids of the tag values in v, a value or a list of values.

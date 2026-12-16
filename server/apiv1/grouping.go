@@ -27,6 +27,7 @@ type bucketField struct {
 	multi       bool
 	t           FieldType // FieldTypeRef for refs
 	model       model.BucketField
+	filterable  bool // whether the list accepts the filter its buckets would send
 }
 
 // parseBucketField parses raw, failing with a validation problem on param.
@@ -45,7 +46,19 @@ func (f entityFields) parseBucketField(raw, param string) (bucketField, error) {
 		b.ref, b.t = &ref, FieldTypeRef
 	}
 	b.model = model.BucketField{Field: field, Granularity: model.Granularity(b.granularity), NullValues: f.nullValues(key)}
+	b.filterable = f.allowsFilter(b.filterPath(), gg.If(b.granularity == GranularityValue, FilterOperatorEq, FilterOperatorBetween))
 	return b, nil
+}
+
+// filterPath is the path the bucket's filter names: a ref's id, or the field itself.
+func (b bucketField) filterPath() string {
+	return b.path + gg.If(b.ref != nil, ".id", "")
+}
+
+func (f entityFields) allowsFilter(path string, op FilterOperator) bool {
+	key, _, t := f.filterField(path)
+	ops, _ := f.operators(key, t)
+	return slices.Contains(ops, op)
 }
 
 // grouping parses the sections and index params, and returns the sort keys with each section's field leading, so
@@ -194,11 +207,11 @@ func valueText(v any) string {
 
 // filter returns the list filter that selects exactly the bucket's rows, or nil when none does.
 func (b bucketField) filter(m model.Bucket) *string {
-	if m.Null || m.Mixed || b.granularity == GranularityLetter {
+	if !b.filterable || m.Null || m.Mixed || b.granularity == GranularityLetter {
 		return nil
 	}
 	if b.ref != nil {
-		return new(b.path + ".id:" + m.Key)
+		return new(b.filterPath() + ":" + m.Key)
 	}
 	v := valueText(b.apiValue(m.Value))
 	if b.granularity == GranularityValue {

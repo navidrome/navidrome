@@ -413,7 +413,8 @@ type Bucket struct {
 
 	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
 	// `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
-	// `letter` bucket, and a text bucket whose items spell the value in more than one way.
+	// `letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field
+	// the list cannot filter by (`GET /fields` lists the filterable ones).
 	Filter *string `json:"filter"`
 
 	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id.
@@ -913,7 +914,8 @@ type Section struct {
 
 	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
 	// `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
-	// `letter` bucket, and a text bucket whose items spell the value in more than one way.
+	// `letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field
+	// the list cannot filter by (`GET /fields` lists the filterable ones).
 	Filter *string `json:"filter"`
 
 	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id.

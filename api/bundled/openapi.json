@@ -2585,7 +2585,7 @@
           "filter": {
             "type": "string",
             "nullable": true,
-            "description": "A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or\n`year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every\n`letter` bucket, and a text bucket whose items spell the value in more than one way.\n"
+            "description": "A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or\n`year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every\n`letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field\nthe list cannot filter by (`GET /fields` lists the filterable ones).\n"
           },
           "selected": {
             "type": "boolean",
