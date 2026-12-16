@@ -38,14 +38,19 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam, total: p.Total}
+	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.ListLimitParam, total: p.Total,
+		sections: p.Sections, index: p.Index}
 	q, err := rt.releases.listQuery(lp,
 		criteria.IsNot{"album": consts.UnknownAlbum})
 	if err != nil {
 		return nil, err
 	}
 	repo := rt.ds.Album()
-	albums, err := repo.GetAllByCriteria(ctx, q.Criteria)
+	albums, err := pageItems(ctx, q, func(ctx context.Context) ([]model.Album, error) { return repo.GetAllByCriteria(ctx, q.Criteria) })
+	if err != nil {
+		return nil, err
+	}
+	blocks, err := q.blocks(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -58,5 +63,6 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 		return nil, err
 	}
 	items := slice.Map(albums, func(al model.Album) Release { return toRelease(al, inc, mbids) })
-	return ListReleases200JSONResponse{Items: items, Total: total, Offset: q.Offset, Limit: q.Limit, Seed: nullable(q.Seed)}, nil
+	return ListReleases200JSONResponse{Items: items, Total: total, Offset: q.Offset, Limit: q.Limit, Seed: nullable(q.Seed),
+		Sections: blocks.sections, Index: blocks.index}, nil
 }

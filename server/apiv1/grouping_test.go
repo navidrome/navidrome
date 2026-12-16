@@ -1,0 +1,261 @@
+package apiv1
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
+	"github.com/navidrome/navidrome/utils/slice"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
+
+var _ = Describe("GET /tracks grouping", func() {
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	jan := time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC)
+	feb := time.Date(2026, 2, 3, 10, 0, 0, 0, time.UTC)
+	track := func(id, title, albumID, album string, year, disc, number int) model.MediaFile {
+		return model.MediaFile{
+			ID: id, Title: title, OrderTitle: strings.ToLower(title), AlbumID: albumID, Album: album,
+			OrderAlbumName: strings.ToLower(album), Year: year, DiscNumber: disc, TrackNumber: number, CreatedAt: jan,
+		}
+	}
+
+	list := func(query string) TrackList {
+		GinkgoHelper()
+		w := api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var page TrackList
+		decodeJSON(w, &page)
+		return page
+	}
+	titles := func(page TrackList) []string {
+		return slice.Map(page.Items, func(t Track) string { return t.Title })
+	}
+	sections := func(query string) []Section {
+		GinkgoHelper()
+		page := list(query)
+		Expect(page.Sections).ToNot(BeNil())
+		return *page.Sections
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
+		persistencetest.PutAlbums(ctx, realDS,
+			model.Album{ID: "al-ar", Name: "Abbey Road", MaxYear: 1969},
+			model.Album{ID: "al-help", Name: "Help!", MaxYear: 1965},
+			model.Album{ID: "al-gh1", Name: "Greatest Hits", MaxYear: 1975},
+			model.Album{ID: "al-gh2", Name: "Greatest Hits", MaxYear: 1976, LibraryID: 2},
+			model.Album{ID: "al-unknown", Name: consts.UnknownAlbum},
+		)
+		tracks := []model.MediaFile{
+			track("because", "Because", "al-ar", "Abbey Road", 1969, 1, 1),
+			track("come-together", "Come Together", "al-ar", "Abbey Road", 1969, 1, 2),
+			track("something", "Something", "al-ar", "Abbey Road", 1969, 1, 3),
+			track("help", "Help!", "al-help", "Help!", 1965, 1, 1),
+			track("yesterday", "Yesterday", "al-help", "Help!", 1965, 1, 2),
+			track("bohemian", "Bohemian Rhapsody", "al-gh1", "Greatest Hits", 1975, 1, 1),
+			track("dancing", "Dancing Queen", "al-gh2", "Greatest Hits", 1976, 1, 1),
+			track("1999", "1999", "al-unknown", consts.UnknownAlbum, 0, 1, 1),
+		}
+		tracks[0].ExplicitStatus, tracks[3].ExplicitStatus = "e", "c"
+		tracks[0].ReleaseDate, tracks[3].ReleaseDate, tracks[5].ReleaseDate = "1969-09-26", "1965-08-06", "1975"
+		tracks[5].CreatedAt, tracks[6].CreatedAt = feb, feb
+		tracks[6].LibraryID = 2
+		persistencetest.PutMediaFiles(ctx, realDS, tracks...)
+	})
+
+	It("jumps to each letter's offset on a plain list request", func() {
+		index := list("index=title:letter&sort=title&limit=0").Index
+		Expect(index).ToNot(BeNil())
+		Expect(index.Field).To(Equal("title"))
+		Expect(index.Granularity).To(Equal(GranularityLetter))
+		Expect(index.HasMore).To(BeFalse())
+		keys := slice.Map(index.Buckets, func(b Bucket) string { return b.Key })
+		Expect(keys).To(Equal([]string{"#", "B", "C", "D", "H", "S", "Y"}))
+		next := 0
+		for _, b := range index.Buckets {
+			Expect(b.Filter).To(BeNil())
+			Expect(b.Offset).To(HaveValue(Equal(next)), "bucket %s", b.Key)
+			next += b.Count
+			page := list(fmt.Sprintf("sort=title&offset=%d&limit=%d", *b.Offset, b.Count))
+			for _, title := range titles(page) {
+				letter := strings.ToUpper(title[:1])
+				if !unicode.IsLetter(rune(title[0])) {
+					letter = "#"
+				}
+				Expect(letter).To(Equal(b.Key), "%q in bucket %s", title, b.Key)
+			}
+		}
+		Expect(next).To(Equal(8))
+	})
+
+	It("returns the album view's sections, newest release first", func() {
+		page := list("sections=release&sort=-release.year,discNumber,trackNumber&limit=3&offset=1")
+		Expect(titles(page)).To(Equal([]string{"Bohemian Rhapsody", "Because", "Come Together"}))
+		Expect(page.Sections).To(HaveValue(Equal([]Section{
+			{Key: "al-gh1", Label: new("Greatest Hits"), Ref: &EntityRef{Id: "al-gh1", Name: "Greatest Hits"}, Count: 1,
+				Offset: new(1), Filter: new("release.id:al-gh1")},
+			{Key: "al-ar", Label: new("Abbey Road"), Ref: &EntityRef{Id: "al-ar", Name: "Abbey Road"}, Count: 3,
+				Offset: new(2), Filter: new("release.id:al-ar")},
+		})))
+	})
+
+	It("keeps two same-name releases as two sections", func() {
+		hits := slice.Filter(sections("sections=release&sort=release.name"), func(s Section) bool {
+			return s.Ref != nil && s.Ref.Name == "Greatest Hits"
+		})
+		Expect(slice.Map(hits, func(s Section) string { return s.Key })).To(Equal([]string{"al-gh1", "al-gh2"}))
+		Expect(slice.Map(hits, func(s Section) int { return s.Count })).To(Equal([]int{1, 1}))
+	})
+
+	It("puts the unknown album in a null section", func() {
+		page := list("sections=release&sort=release.name")
+		i := slices.Index(titles(page), "1999")
+		unknown := slice.Filter(*page.Sections, func(s Section) bool { return *s.Offset <= i && i < *s.Offset+s.Count })
+		Expect(unknown).To(HaveLen(1))
+		Expect(unknown[0].Label).To(BeNil())
+		Expect(unknown[0].Filter).To(BeNil())
+		Expect(unknown[0].Ref).To(BeNil())
+	})
+
+	It("keeps two unknown albums that sort apart in two null sections", func() {
+		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "al-unknown2", Name: consts.UnknownAlbum, MaxYear: 1970})
+		persistencetest.PutMediaFiles(ctx, realDS, track("untitled", "Untitled", "al-unknown2", consts.UnknownAlbum, 1970, 1, 1))
+		all := sections("sections=release&sort=-release.year,trackNumber")
+		Expect(slice.Map(all, func(s Section) *string { return s.Label })).To(Equal([]*string{
+			new("Greatest Hits"), new("Greatest Hits"), nil, new("Abbey Road"), new("Help!"), nil}))
+		Expect(slice.Map(all, func(s Section) int { return s.Count })).To(Equal([]int{1, 1, 1, 3, 2, 1}))
+		Expect(slice.Map(all, func(s Section) int { return *s.Offset })).To(Equal([]int{0, 1, 2, 3, 6, 8}))
+	})
+
+	It("orders library sections by library", func() {
+		page := list("sections=library&sort=title")
+		Expect(titles(page)).To(Equal([]string{"1999", "Because", "Bohemian Rhapsody", "Come Together", "Help!",
+			"Something", "Yesterday", "Dancing Queen"}))
+		Expect(slice.Map(*page.Sections, func(s Section) string { return s.Key })).To(Equal([]string{"1", "2"}))
+		Expect((*page.Sections)[1]).To(And(HaveField("Count", 1), HaveField("Offset", HaveValue(Equal(7))),
+			HaveField("Ref", &EntityRef{Id: "2", Name: "Library 2"}), HaveField("Filter", HaveValue(Equal("library.id:2")))))
+	})
+
+	It("puts a scalar section field first when the sort does not name it", func() {
+		page := list("sections=year:decade&sort=title")
+		Expect(titles(page)).To(Equal([]string{"1999", "Help!", "Yesterday", "Because", "Come Together", "Something",
+			"Bohemian Rhapsody", "Dancing Queen"}))
+		Expect(slice.Map(*page.Sections, func(s Section) *string { return s.Label })).To(Equal([]*string{nil, new("1960s"), new("1970s")}))
+		Expect(slice.Map(*page.Sections, func(s Section) any { return s.Value })).To(Equal([]any{nil, 1960.0, 1970.0}))
+		Expect(slice.Map(*page.Sections, func(s Section) *string { return s.Filter })).To(Equal([]*string{
+			nil, new("year:between:1960,1969"), new("year:between:1970,1979")}))
+	})
+
+	It("sends explicit status buckets as the API values", func() {
+		all := sections("sections=explicitStatus")
+		Expect(all).To(HaveLen(3))
+		Expect(all[0].Label).To(BeNil())
+		Expect(all[1:]).To(Equal([]Section{
+			{Key: "clean", Label: new("clean"), Value: "clean", Count: 1, Offset: new(6), Filter: new("explicitStatus:eq:clean")},
+			{Key: "explicit", Label: new("explicit"), Value: "explicit", Count: 1, Offset: new(7), Filter: new("explicitStatus:eq:explicit")},
+		}))
+	})
+
+	It("filters partial date periods from the year to the last day", func() {
+		filters := slice.Map(sections("sections=dates.releaseDate:decade"), func(s Section) *string { return s.Filter })
+		Expect(filters).To(Equal([]*string{nil, new("dates.releaseDate:between:1960,1969-12-31"),
+			new("dates.releaseDate:between:1970,1979-12-31")}))
+	})
+
+	It("sends no filter for a text bucket spelled more than one way", func() {
+		persistencetest.PutMediaFiles(ctx, realDS, track("help-loud", "HELP!", "al-help", "Help!", 1965, 1, 3))
+		help := slice.Filter(sections("sections=title"), func(s Section) bool { return s.Key == "help!" })
+		Expect(help).To(HaveLen(1))
+		Expect(help[0].Count).To(Equal(2))
+		Expect(help[0].Filter).To(BeNil())
+	})
+
+	It("sends the unknown artist placeholder as a null section", func() {
+		unknown := track("unknown-artist", "Anonymous", "al-ar", "Abbey Road", 1969, 2, 1)
+		unknown.Artist, unknown.OrderArtistName = consts.UnknownArtist, "[unknown artist]"
+		persistencetest.PutMediaFiles(ctx, realDS, unknown)
+		all := sections("sections=displayArtist")
+		Expect(slice.Map(all, func(s Section) *string { return s.Label })).To(Equal([]*string{nil, nil}))
+		Expect(slice.Map(all, func(s Section) int { return s.Count })).To(Equal([]int{8, 1}))
+	})
+
+	DescribeTable("filters to a bucket with its filter", func(field string, filtered int) {
+		n := 0
+		for _, s := range sections("sections=" + field) {
+			if s.Filter == nil {
+				continue
+			}
+			n++
+			total := list("total=true&filter=" + url.QueryEscape(*s.Filter)).Total
+			Expect(total).To(HaveValue(Equal(s.Count)), "filter %s", *s.Filter)
+		}
+		Expect(n).To(Equal(filtered))
+	},
+		Entry("year", "year", 4),
+		Entry("decades of a year", "year:decade", 2),
+		Entry("releases", "release", 4),
+		Entry("decades of a partial date", "dates.releaseDate:decade", 2),
+		Entry("years of a partial date", "dates.releaseDate:year", 3),
+		Entry("years of a timestamp", "addedAt:year", 1),
+		Entry("months of a timestamp", "addedAt:month", 2),
+		Entry("days of a timestamp", "addedAt:day", 2),
+	)
+
+	It("returns empty sections past the end", func() {
+		Expect(list("sections=release&offset=50").Sections).To(HaveValue(BeEmpty()))
+	})
+
+	It("returns only blocks with limit=0", func() {
+		page := list("limit=0&index=title:letter")
+		Expect(page.Items).To(BeEmpty())
+		Expect(page.Limit).To(Equal(0))
+		Expect(page.Total).To(HaveValue(Equal(8)))
+		Expect(page.Index.Buckets).To(HaveLen(7))
+		Expect(list("limit=0&sections=release").Sections).To(HaveValue(BeEmpty()))
+		Expect(list("limit=0&total=false").Total).To(BeNil())
+	})
+
+	It("caps the index at 500 buckets", func() {
+		many := make([]model.MediaFile, 500)
+		for i := range many {
+			many[i] = track(fmt.Sprintf("many-%03d", i), fmt.Sprintf("Many %03d", i), "al-ar", "Abbey Road", 1969, 2, i)
+		}
+		persistencetest.PutMediaFiles(ctx, realDS, many...)
+		index := list("index=title&limit=0").Index
+		Expect(index.Buckets).To(HaveLen(500))
+		Expect(index.HasMore).To(BeTrue())
+	})
+
+	DescribeTable("rejects grouping that breaks a rule", func(query, field string) {
+		expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), field)
+	},
+		Entry("a section field after the first sort key", "sections=year&sort=title,year", "sections"),
+		Entry("a field that cannot group", "sections=lyrics", "sections"),
+		Entry("a granularity the field lacks", "sections=year:letter", "sections"),
+		Entry("an unknown granularity", "sections=year:week", "sections"),
+		Entry("a multi-valued section", "sections=genres", "sections"),
+		Entry("two levels", "sections=release,year", "sections"),
+		Entry("an index on another field than the first sort key", "index=year&sort=title", "index"),
+		Entry("an index on another field than the first section", "index=title:letter&sections=release&sort=title", "index"),
+		Entry("an index on a multi-valued field", "index=genres", "index"),
+		Entry("an index with a random sort", "index=title:letter&sort=random", "index"),
+		Entry("sections with a random sort", "sections=title&sort=random", "sections"),
+		Entry("three levels", "sections=a,b,c", "sections"),
+	)
+})

@@ -213,6 +213,14 @@ var _ = Describe("GET /releases", func() {
 		Expect(releaseIDs(list("q=love&filter=year:2000").Items)).To(Equal([]string{"x1"}))
 	})
 
+	It("indexes releases by letter", func() {
+		index := list("index=name:letter&sort=name&limit=1").Index
+		Expect(index).ToNot(BeNil())
+		Expect(slice.Map(index.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"A", "S"}))
+		Expect(slice.Map(index.Buckets, func(b Bucket) int { return b.Count })).To(Equal([]int{10, 2}))
+		Expect(slice.Map(index.Buckets, func(b Bucket) int { return *b.Offset })).To(Equal([]int{0, 10}))
+	})
+
 	It("pages by name with total, breaking ties in insertion order, leaving out [Unknown Album]", func() {
 		first := list("limit=3")
 		Expect(first.Total).To(HaveValue(Equal(12)))

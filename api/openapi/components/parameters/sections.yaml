@@ -1,0 +1,22 @@
+name: sections
+in: query
+description: |
+  Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+  `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+  response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+  `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+  field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+  ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+  the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+  so same-name groups stay apart. A field the sort names in another place, `sort=random`, or an unknown field or
+  granularity is a `validation` problem on field `sections`.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 2
+  items:
+    type: string
+    maxLength: 64
+example: [release]

@@ -10,7 +10,7 @@ releases:
     security: [{bearerAuth: []}]
     parameters:
       - $ref: ../components/parameters/offset.yaml
-      - $ref: ../components/parameters/limit.yaml
+      - $ref: ../components/parameters/listLimit.yaml
       - $ref: ../components/parameters/total.yaml
       - $ref: ../components/parameters/releaseSort.yaml
       - $ref: ../components/parameters/seed.yaml
@@ -18,6 +18,8 @@ releases:
       - $ref: ../components/parameters/releaseFilter.yaml
       - $ref: ../components/parameters/q.yaml
       - $ref: ../components/parameters/releaseInclude.yaml
+      - $ref: ../components/parameters/sections.yaml
+      - $ref: ../components/parameters/index.yaml
     responses:
       '200':
         description: A page of releases.

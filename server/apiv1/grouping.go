@@ -1,0 +1,284 @@
+package apiv1
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/slice"
+)
+
+// maxIndexBuckets is the most buckets an index returns; past it, the index has more.
+const maxIndexBuckets = 500
+
+// bucketField is a parsed field[:granularity] of a grouping param.
+type bucketField struct {
+	path        string // as requested: "year", "release", "participants.composer", "tags.mood"
+	granularity Granularity
+	ref         *refConfig // nil for scalars
+	multi       bool
+	t           FieldType // FieldTypeRef for refs
+	model       model.BucketField
+}
+
+// parseBucketField parses raw, failing with a validation problem on param.
+func (f entityFields) parseBucketField(raw, param string) (bucketField, error) {
+	path, g, _ := strings.Cut(raw, ":")
+	b := bucketField{path: path, granularity: Granularity(cmp.Or(g, string(GranularityValue)))}
+	key, field := f.bucketKey(path)
+	if len(f.buckets[key]) == 0 {
+		return b, groupingFailed(param, fmt.Sprintf("%q cannot group", path))
+	}
+	if !slices.Contains(f.buckets[key], b.granularity) {
+		return b, groupingFailed(param, fmt.Sprintf("%q has no granularity %q", path, b.granularity))
+	}
+	b.multi, b.t = f.multi[key], f.types[key]
+	if ref, isRef := f.refs[key]; isRef {
+		b.ref, b.t = &ref, FieldTypeRef
+	}
+	b.model = model.BucketField{Field: field, Granularity: model.Granularity(b.granularity), NullValues: f.nullValues(key)}
+	return b, nil
+}
+
+// grouping parses the sections and index params, and returns the sort keys with each section's field leading, so
+// every section and index bucket is one run of the list.
+func (f entityFields) grouping(p listParams, keys []sortKey) ([]bucketField, *bucketField, []sortKey, error) {
+	var sections []bucketField
+	for _, raw := range gg.V(p.sections) {
+		b, err := f.parseBucketField(raw, "sections")
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		sections = append(sections, b)
+	}
+	switch {
+	case len(sections) > 1:
+		return nil, nil, nil, groupingFailed("sections", "two levels are not supported yet")
+	case len(sections) == 1 && sections[0].multi:
+		return nil, nil, nil, groupingFailed("sections", "a multi-valued field is not supported yet")
+	case len(sections) == 1 && keys[0].path == "random":
+		return nil, nil, nil, groupingFailed("sections", "a random order has no sections")
+	case len(sections) == 1:
+		var err error
+		if keys, err = f.leadWith(keys, sections[0]); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	if p.index == nil {
+		return sections, nil, keys, nil
+	}
+	index, err := f.parseBucketField(*p.index, "index")
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	// A random key and a multi-valued field never lead.
+	if !f.leads(keys[0], index) {
+		return nil, nil, nil, groupingFailed("index", "must be the first sections field or the first sort key")
+	}
+	return sections, &index, keys, nil
+}
+
+// leadWith returns keys with the section field b first. A scalar field first keeps its direction; without a key, it
+// leads ascending. A ref leads with the keys that go through it, or else with its name, and sortString adds its id.
+func (f entityFields) leadWith(keys []sortKey, b bucketField) ([]sortKey, error) {
+	i := slices.IndexFunc(keys, func(k sortKey) bool { return f.leads(k, b) })
+	switch {
+	case i == 0:
+		return keys, nil
+	case i > 0 && b.ref == nil:
+		return nil, groupingFailed("sections", "the sort must start with "+b.path)
+	case b.ref == nil:
+		return append([]sortKey{{path: b.path, field: b.model.Field}}, keys...), nil
+	}
+	lead := sortKey{path: b.path, field: b.ref.idField}
+	if name := b.path + ".name"; f.sortable[name] {
+		lead = sortKey{path: name, field: f.criteria[name]}
+	}
+	return append([]sortKey{lead}, keys...), nil
+}
+
+// leads reports whether sorting by k first keeps each bucket of b together.
+func (f entityFields) leads(k sortKey, b bucketField) bool {
+	if b.ref != nil {
+		return k.path == b.path || f.singleRef(k.path) == b.path
+	}
+	return k.field == b.model.Field
+}
+
+// bucketKey resolves a bucket field path to its catalog key and its criteria field.
+func (f entityFields) bucketKey(path string) (key, field string) {
+	if tag, isTag := strings.CutPrefix(path, "tags."); isTag {
+		return gg.If(f.queryableTagName(tag) && hasTagIDs(tag), "tags.*", ""), tag + "_id"
+	}
+	if name, isRole := strings.CutPrefix(path, "participants."); isRole {
+		role, known := apiRoles()[name]
+		return gg.If(known, "participants.*", ""), role.String() + "_id"
+	}
+	if ref, isRef := f.refs[path]; isRef {
+		return path, ref.idField
+	}
+	return path, f.criteria[path]
+}
+
+// nullValues lists the stored values the response sends as null, besides NULL and "".
+func (f entityFields) nullValues(key string) []any {
+	if key == "displayArtist" || key == "displayReleaseArtist" {
+		return []any{consts.UnknownArtist}
+	}
+	if zero, ok := zeroValues[f.types[key]]; ok && f.nullable[key] && !nullColumns[key] {
+		return []any{zero}
+	}
+	return nil
+}
+
+func groupingFailed(param, msg string) error {
+	return validationFailed(ValidationError{Field: param, Message: msg})
+}
+
+// toBucket converts a bucket of the field; positional buckets follow the list order and carry their offset.
+func (b bucketField) toBucket(m model.Bucket, positional bool) Bucket {
+	out := Bucket{Key: b.apiText(m.Key), Count: int(m.Count), Filter: b.filter(m)}
+	if positional {
+		out.Offset = new(int(m.Offset))
+	}
+	switch {
+	case m.Null:
+	case b.ref != nil:
+		out.Ref, out.Label = &EntityRef{Id: m.Key, Name: m.Name}, new(m.Name)
+	case b.granularity == GranularityLetter:
+		out.Label = new(gg.If(strings.HasPrefix(m.Key, "#"), "#", m.Key))
+	default:
+		out.Value = b.apiValue(m.Value)
+		out.Label = new(valueText(out.Value) + gg.If(b.granularity == GranularityDecade, "s", ""))
+	}
+	return out
+}
+
+func (b bucketField) toSection(m model.Section) Section {
+	o := b.toBucket(m.Bucket, true)
+	return Section{Key: o.Key, Label: o.Label, Value: o.Value, Ref: o.Ref, Count: o.Count, Offset: o.Offset, Filter: o.Filter}
+}
+
+// apiValue maps a stored value to the one the response sends.
+func (b bucketField) apiValue(v any) any {
+	if s, ok := v.(string); ok {
+		return b.apiText(s)
+	}
+	return v
+}
+
+func (b bucketField) apiText(s string) string {
+	if sent, ok := explicitStatuses[s]; ok && b.path == "explicitStatus" {
+		return sent
+	}
+	return s
+}
+
+func valueText(v any) string {
+	switch v := v.(type) {
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	case string:
+		return v
+	}
+	return fmt.Sprint(v)
+}
+
+// filter returns the list filter that selects exactly the bucket's rows, or nil when none does.
+func (b bucketField) filter(m model.Bucket) *string {
+	if m.Null || m.Mixed || b.granularity == GranularityLetter {
+		return nil
+	}
+	if b.ref != nil {
+		return new(b.path + ".id:" + m.Key)
+	}
+	v := valueText(b.apiValue(m.Value))
+	if b.granularity == GranularityValue {
+		return new(b.path + ":eq:" + v)
+	}
+	low, high, ok := b.period(v)
+	if !ok {
+		return nil
+	}
+	return new(b.path + ":between:" + low + "," + high)
+}
+
+// period returns the first and last values of the period v names, in the filter syntax of the field's type.
+func (b bucketField) period(v string) (low, high string, ok bool) {
+	if b.t == FieldTypeInteger {
+		start, err := strconv.Atoi(v)
+		return v, strconv.Itoa(start + 9), err == nil
+	}
+	p := periods[b.granularity]
+	start, err := time.Parse(p.layout, v)
+	if err != nil {
+		return "", "", false
+	}
+	end := start.AddDate(p.years, p.months, p.days)
+	if b.t == FieldTypeDate {
+		// Partial dates compare as text, so the year alone is the lowest value of its period.
+		return v, end.AddDate(0, 0, -1).Format(time.DateOnly), true
+	}
+	return start.Format(time.DateOnly), end.Add(-time.Millisecond).Format("2006-01-02T15:04:05.000Z"), true
+}
+
+// periods holds the layout of each date granularity's values, and the length of its periods.
+var periods = map[Granularity]struct {
+	layout              string
+	years, months, days int
+}{
+	GranularityDecade: {"2006", 10, 0, 0},
+	GranularityYear:   {"2006", 1, 0, 0},
+	GranularityMonth:  {"2006-01", 0, 1, 0},
+	GranularityDay:    {time.DateOnly, 0, 0, 1},
+}
+
+type bucketRepo interface {
+	BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error)
+	SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error)
+}
+
+// listBlocks holds the grouping blocks of a list response.
+type listBlocks struct {
+	sections *[]Section
+	index    *BucketIndex
+}
+
+// blocks computes the grouping blocks q asks for.
+func (q listQuery) blocks(ctx context.Context, repo bucketRepo) (listBlocks, error) {
+	var res listBlocks
+	if q.index != nil {
+		page, err := repo.BucketsByCriteria(ctx, q.Criteria,
+			model.BucketRequest{Field: q.index.model, Order: model.BucketOrderList, Limit: maxIndexBuckets + 1})
+		if err != nil {
+			return res, err
+		}
+		buckets := page.Buckets[:min(len(page.Buckets), maxIndexBuckets)]
+		res.index = &BucketIndex{
+			Field: q.index.path, Granularity: q.index.granularity, HasMore: len(page.Buckets) > maxIndexBuckets,
+			Buckets: slice.Map(buckets, func(m model.Bucket) Bucket { return q.index.toBucket(m, true) }),
+		}
+	}
+	if len(q.sections) > 0 {
+		res.sections = new([]Section{})
+		// A Limit of 0 is the whole list to the criteria, but no items to the client.
+		if q.Limit == 0 {
+			return res, nil
+		}
+		levels := slice.Map(q.sections, func(b bucketField) model.BucketField { return b.model })
+		sections, err := repo.SectionsByCriteria(ctx, q.Criteria, levels)
+		if err != nil {
+			return res, err
+		}
+		*res.sections = slice.Map(sections, q.sections[0].toSection)
+	}
+	return res, nil
+}

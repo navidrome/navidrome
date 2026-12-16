@@ -20,3 +20,10 @@ properties:
   seed:
     type: string
     description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+  sections:
+    type: array
+    description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
+    items:
+      $ref: ./Section.yaml
+  index:
+    $ref: ./BucketIndex.yaml

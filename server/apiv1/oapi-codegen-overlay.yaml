@@ -10,6 +10,9 @@ actions:
   - target: $.components.parameters.limit
     update:
       x-go-name: LimitParam
+  - target: $.components.parameters.listLimit
+    update:
+      x-go-name: ListLimitParam
   # An optional nullable field must tell "not asked" (nil, left out) from "asked, no value" (points to nil, sent as null).
   - target: "$.components.schemas['TrackAudio','TrackDates','TrackReplayGain','TrackMusicBrainz','ReleaseDates','ReleaseReplayGain','ReleaseMusicBrainz'].properties[?(@.nullable == true && @.type == 'string')]"
     update:

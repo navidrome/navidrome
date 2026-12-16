@@ -349,6 +349,9 @@ type Artist struct {
 
 // ArtistList A page of artists.
 type ArtistList struct {
+	// Index The buckets of the whole list, in list order, each with the offset of its first item.
+	Index *BucketIndex `json:"index,omitempty"`
+
 	// Items Artists on this page, in the requested order.
 	Items []Artist `json:"items"`
 
@@ -357,6 +360,9 @@ type ArtistList struct {
 
 	// Offset Zero-based index of the first returned item.
 	Offset int `json:"offset"`
+
+	// Sections With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.
+	Sections *[]Section `json:"sections,omitempty"`
 
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
@@ -397,6 +403,53 @@ type AuthUser struct {
 
 	// UserName Login name.
 	UserName string `json:"userName"`
+}
+
+// Bucket A group of a list's items by a bucket field: one value, ref, letter or period. In `sections` and `index`, the
+// buckets follow the list order and are contiguous: rows `offset` to `offset + count - 1` are exactly the bucket.
+type Bucket struct {
+	// Count Items in the bucket.
+	Count int `json:"count"`
+
+	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
+	// `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
+	// `letter` bucket, and a text bucket whose items spell the value in more than one way.
+	Filter *string `json:"filter"`
+
+	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id.
+	Key string `json:"key"`
+
+	// Label Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value.
+	Label *string `json:"label"`
+
+	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
+	Offset *int `json:"offset"`
+
+	// Ref A reference to another resource by id, with its display name.
+	Ref *EntityRef `json:"ref,omitempty"`
+
+	// Selected For facets, whether an active filter selects this bucket.
+	Selected *bool `json:"selected,omitempty"`
+
+	// Value The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket.
+	Value any `json:"value,omitempty"`
+}
+
+// BucketIndex The buckets of the whole list, in list order, each with the offset of its first item.
+type BucketIndex struct {
+	// Buckets At most 500 buckets, in list order.
+	Buckets []Bucket `json:"buckets"`
+
+	// Field The bucket field, as requested.
+	Field string `json:"field"`
+
+	// Granularity How a bucket field groups its values: `value` gives one bucket per distinct value or ref id, `letter` one per
+	// first letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a
+	// number or date. New granularities may be added.
+	Granularity Granularity `json:"granularity"`
+
+	// HasMore Whether the list has more buckets than `buckets` holds.
+	HasMore bool `json:"hasMore"`
 }
 
 // Capabilities Capability modules this server implements, keyed by module. Keys are optional; a missing key means the
@@ -793,6 +846,9 @@ type ReleaseLibrary struct {
 
 // ReleaseList A page of releases.
 type ReleaseList struct {
+	// Index The buckets of the whole list, in list order, each with the offset of its first item.
+	Index *BucketIndex `json:"index,omitempty"`
+
 	// Items Releases on this page, in the requested order.
 	Items []Release `json:"items"`
 
@@ -801,6 +857,9 @@ type ReleaseList struct {
 
 	// Offset Zero-based index of the first returned item.
 	Offset int `json:"offset"`
+
+	// Sections With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.
+	Sections *[]Section `json:"sections,omitempty"`
 
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
@@ -846,6 +905,38 @@ type Scope string
 
 // ScopeRequest A requested scope. Scopes the server does not know are dropped, not rejected, so newer clients keep working.
 type ScopeRequest = string
+
+// Section A bucket that overlaps the page, with its whole `count` and the `offset` of its first item, even when it started on an earlier page.
+type Section struct {
+	// Count Items in the bucket.
+	Count int `json:"count"`
+
+	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
+	// `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
+	// `letter` bucket, and a text bucket whose items spell the value in more than one way.
+	Filter *string `json:"filter"`
+
+	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id.
+	Key string `json:"key"`
+
+	// Label Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value.
+	Label *string `json:"label"`
+
+	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
+	Offset *int `json:"offset"`
+
+	// Ref A reference to another resource by id, with its display name.
+	Ref *EntityRef `json:"ref,omitempty"`
+
+	// Sections The second level of a two-level `sections`, inside this section.
+	Sections *[]Bucket `json:"sections,omitempty"`
+
+	// Selected For facets, whether an active filter selects this bucket.
+	Selected *bool `json:"selected,omitempty"`
+
+	// Value The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket.
+	Value any `json:"value,omitempty"`
+}
 
 // ServerInfo Public server description. Everything an add-server screen needs before login.
 type ServerInfo struct {
@@ -1045,6 +1136,9 @@ type TrackLibrary struct {
 
 // TrackList A page of tracks.
 type TrackList struct {
+	// Index The buckets of the whole list, in list order, each with the offset of its first item.
+	Index *BucketIndex `json:"index,omitempty"`
+
 	// Items Tracks on this page, in the requested order.
 	Items []Track `json:"items"`
 
@@ -1053,6 +1147,9 @@ type TrackList struct {
 
 	// Offset Zero-based index of the first returned item.
 	Offset int `json:"offset"`
+
+	// Sections With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.
+	Sections *[]Section `json:"sections,omitempty"`
 
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
@@ -1169,8 +1266,14 @@ type Ids = []string
 // Include defines model for include.
 type Include = []string
 
+// Index defines model for index.
+type Index = string
+
 // LimitParam defines model for limit.
 type LimitParam = int
+
+// ListLimitParam defines model for listLimit.
+type ListLimitParam = int
 
 // OffsetParam defines model for offset.
 type OffsetParam = int
@@ -1203,6 +1306,9 @@ type ReleaseInclude = []string
 
 // ReleaseSort defines model for releaseSort.
 type ReleaseSort = string
+
+// Sections defines model for sections.
+type Sections = []string
 
 // Seed defines model for seed.
 type Seed = string
@@ -1242,8 +1348,8 @@ type ListArtistsParams struct {
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// LimitParam Maximum number of items to return.
-	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+	// ListLimitParam Maximum number of items to return. `0` returns no items, only `total` and the blocks the request asks for.
+	ListLimitParam *ListLimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
@@ -1296,6 +1402,26 @@ type ListArtistsParams struct {
 	// `include=roles` returns all of the artist's roles in those libraries.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
+
+	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+	// so same-name groups stay apart. A field the sort names in another place, `sort=random`, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
+	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
+
+	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
+	// first item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the
+	// first `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref
+	// field). At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
+	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
+	// is a `validation` problem on field `index`.
+	Index *Index `form:"index,omitempty" json:"index,omitempty"`
 }
 
 // GetArtistParams defines parameters for GetArtist.
@@ -1353,8 +1479,8 @@ type ListReleasesParams struct {
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// LimitParam Maximum number of items to return.
-	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+	// ListLimitParam Maximum number of items to return. `0` returns no items, only `total` and the blocks the request asks for.
+	ListLimitParam *ListLimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
@@ -1406,6 +1532,26 @@ type ListReleasesParams struct {
 	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
 	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
 	Include *ReleaseInclude `form:"include,omitempty" json:"include,omitempty"`
+
+	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+	// so same-name groups stay apart. A field the sort names in another place, `sort=random`, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
+	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
+
+	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
+	// first item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the
+	// first `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref
+	// field). At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
+	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
+	// is a `validation` problem on field `index`.
+	Index *Index `form:"index,omitempty" json:"index,omitempty"`
 }
 
 // GetReleaseParams defines parameters for GetRelease.
@@ -1445,8 +1591,8 @@ type ListTracksParams struct {
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// LimitParam Maximum number of items to return.
-	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+	// ListLimitParam Maximum number of items to return. `0` returns no items, only `total` and the blocks the request asks for.
+	ListLimitParam *ListLimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
@@ -1504,6 +1650,26 @@ type ListTracksParams struct {
 	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
 	// `validation` problem on field `include`.
 	Include *Include `form:"include,omitempty" json:"include,omitempty"`
+
+	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+	// so same-name groups stay apart. A field the sort names in another place, `sort=random`, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
+	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
+
+	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
+	// first item, so a client can jump to a letter by paging from its offset with the same `sort`. The field must be the
+	// first `sections` field, or else the first sort key (a key through the ref, such as `release.year`, for a ref
+	// field). At most 500 buckets, then `hasMore` is true. A `letter` index may have more than one `#` bucket, each with
+	// its own `key`. Ask for it on the first page only. Another field, `sort=random`, or an unknown field or granularity
+	// is a `validation` problem on field `index`.
+	Index *Index `form:"index,omitempty" json:"index,omitempty"`
 }
 
 // GetTrackParams defines parameters for GetTrack.
@@ -1719,7 +1885,7 @@ func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Re
 
 	// ------------- Optional query parameter "limit" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.ListLimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -1817,6 +1983,32 @@ func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sections" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "sections", r.URL.Query(), &params.Sections, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sections"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sections", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "index" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "index", r.URL.Query(), &params.Index, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "index"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
 		}
 		return
 	}
@@ -2158,7 +2350,7 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 
 	// ------------- Optional query parameter "limit" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.ListLimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -2256,6 +2448,32 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sections" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "sections", r.URL.Query(), &params.Sections, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sections"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sections", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "index" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "index", r.URL.Query(), &params.Index, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "index"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
 		}
 		return
 	}
@@ -2445,7 +2663,7 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 
 	// ------------- Optional query parameter "limit" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.ListLimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -2543,6 +2761,32 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sections" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "sections", r.URL.Query(), &params.Sections, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sections"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sections", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "index" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "index", r.URL.Query(), &params.Index, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "index"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
 		}
 		return
 	}
