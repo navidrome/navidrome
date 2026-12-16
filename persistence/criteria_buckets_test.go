@@ -42,6 +42,8 @@ var _ = Describe("Criteria buckets", func() {
 		{ID: "gb-c-paul", Name: "Paul McCartney", OrderArtistName: "paul mccartney"},
 		{ID: "gb-c-george", Name: "George Harrison", OrderArtistName: "george harrison"},
 	}
+	// The placeholder rows the [Unknown Album] test reads; the second has no tracks until a spec adds one.
+	unknownAlbums := []string{"gb-al-unknown", "gb-al-unknown2"}
 	artistIDs := make([]string, len(artists))
 	for i := range artists {
 		artistIDs[i] = artists[i].ID
@@ -70,6 +72,9 @@ var _ = Describe("Criteria buckets", func() {
 		Expect(ds.Tag().Add(ctx, 1, rock, pop, calm)).To(Succeed())
 		for i := range artists {
 			Expect(ds.Artist().Put(ctx, &artists[i])).To(Succeed())
+		}
+		for _, id := range unknownAlbums {
+			Expect(ds.Album().Put(ctx, &model.Album{ID: id, Name: consts.UnknownAlbum, LibraryID: 1})).To(Succeed())
 		}
 		tracks := []model.MediaFile{
 			track("1999", "1999", "gb-al-unknown", consts.UnknownAlbum, "prince", 0, jan),
@@ -107,6 +112,7 @@ var _ = Describe("Criteria buckets", func() {
 			_, _ = sqlb.Delete("media_file").Where(sqlb.Eq{"id": ids}).Exec(ctx, testDB())
 			_, _ = sqlb.Delete("artist").Where(sqlb.Eq{"id": artistIDs}).Exec(ctx, testDB())
 			_, _ = sqlb.Delete("tag").Where(sqlb.Eq{"id": tagIDs}).Exec(ctx, testDB())
+			_, _ = sqlb.Delete("album").Where(sqlb.Eq{"id": unknownAlbums}).Exec(ctx, testDB())
 		})
 	})
 
@@ -178,7 +184,7 @@ var _ = Describe("Criteria buckets", func() {
 
 	It("keeps same-name releases apart and names them", func() {
 		page := buckets(list("album,album_id,title"), field("album_id", model.GranularityValue))
-		Expect(keys(page)).To(Equal([]string{"gb-al-unknown", "gb-al-ar", "gb-al-gh1", "gb-al-gh2", "gb-al-help"}))
+		Expect(keys(page)).To(Equal([]string{"", "gb-al-ar", "gb-al-gh1", "gb-al-gh2", "gb-al-help"}))
 		Expect(counts(page)).To(Equal([]int64{2, 3, 1, 1, 2}))
 		Expect(page.Buckets[0]).To(And(HaveField("Null", true), HaveField("Name", "")))
 		Expect(page.Buckets[1]).To(And(HaveField("Null", false), HaveField("Name", "Abbey Road")))
@@ -598,9 +604,30 @@ var _ = Describe("Criteria buckets", func() {
 
 		It("starts at the first row when the page does", func() {
 			page := sections(releasePage(0, 3), release)
-			Expect(sectionKeys(page)).To(Equal([]string{"gb-al-unknown", "gb-al-ar"}))
+			Expect(sectionKeys(page)).To(Equal([]string{"", "gb-al-ar"}))
 			Expect(page[0]).To(And(HaveField("Offset", BeZero()), HaveField("Count", int64(2)), HaveField("Null", true)))
 			Expect(page[1].Offset).To(Equal(int64(2)))
+		})
+
+		It("puts the tracks of every [Unknown Album] row in one null section", func() {
+			mystery := track("mystery", "Mystery", "gb-al-unknown2", consts.UnknownAlbum, "prince", 1980, feb)
+			Expect(repo.Put(ctx, &mystery)).To(Succeed())
+			ids = append(ids, mystery.ID)
+			page := sections(releasePage(1, 3), release)
+			Expect(page[0]).To(And(HaveField("Key", ""), HaveField("Null", true), HaveField("Count", int64(3)),
+				HaveField("Offset", BeZero())))
+			Expect(buckets(list("album,album_id,title"), field("album_id", model.GranularityValue)).Buckets[0]).
+				To(And(HaveField("Key", ""), HaveField("Count", int64(3))))
+		})
+
+		It("finds the rows of a null release section on the release index", func() {
+			src, err := trackListEntity.bucketSource(release)
+			Expect(err).ToNot(HaveOccurred())
+			query, args, err := sqlb.Select("media_file.id").From("media_file").Where(src.lookup([]string{"", "gb-al-ar"})).ToSQL()
+			Expect(err).ToNot(HaveOccurred())
+			plan, err := queryPlan(testDB(), string(query), args...)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(plan).ToNot(ContainElement(HavePrefix("SCAN media_file")))
 		})
 
 		It("agrees with BucketsByCriteria in list order", func() {
@@ -675,7 +702,7 @@ var _ = Describe("Criteria buckets", func() {
 				Expect(page[0]).To(And(HaveField("Count", int64(5)), HaveField("Offset", int64(1))))
 				Expect(inner(page[0])).To(Equal([]model.Bucket{{Key: "gb-al-help", Count: 2, Offset: 4}}))
 				Expect(page[1].Offset).To(Equal(int64(6)))
-				Expect(inner(page[1])).To(Equal([]model.Bucket{{Key: "gb-al-unknown", Count: 2, Offset: 6}}))
+				Expect(inner(page[1])).To(Equal([]model.Bucket{{Key: "", Count: 2, Offset: 6}}))
 			})
 
 			It("counts a second-level value apart under each first-level value", func() {

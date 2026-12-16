@@ -156,14 +156,38 @@ var _ = Describe("GET /tracks grouping", func() {
 		Expect(unknown[0].Ref).To(BeNil())
 	})
 
-	It("keeps two unknown albums that sort apart in two null sections", func() {
-		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "al-unknown2", Name: consts.UnknownAlbum, MaxYear: 1970})
-		persistencetest.PutMediaFiles(ctx, realDS, track("untitled", "Untitled", "al-unknown2", consts.UnknownAlbum, 1970, 1, 1))
-		all := sections("sections=release&sort=-release.year,trackNumber")
-		Expect(slice.Map(all, func(s Section) *string { return s.Label })).To(Equal([]*string{
-			new("Greatest Hits"), new("Greatest Hits"), nil, new("Abbey Road"), new("Help!"), nil}))
-		Expect(slice.Map(all, func(s Section) int { return s.Count })).To(Equal([]int{1, 1, 1, 3, 2, 1}))
-		Expect(slice.Map(all, func(s Section) int { return *s.Offset })).To(Equal([]int{0, 1, 2, 3, 6, 8}))
+	Describe("tracks without a release", func() {
+		noRelease := func(s Section) bool { return s.Label == nil }
+
+		BeforeEach(func() {
+			// Two [Unknown Album] rows whose year and added time sort them apart from each other.
+			persistencetest.PutAlbums(ctx, realDS,
+				model.Album{ID: "al-unknown", Name: consts.UnknownAlbum, CreatedAt: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)},
+				model.Album{ID: "al-unknown2", Name: consts.UnknownAlbum, MaxYear: 1970, CreatedAt: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)})
+			persistencetest.PutMediaFiles(ctx, realDS, track("untitled", "Untitled", "al-unknown2", consts.UnknownAlbum, 1970, 1, 1))
+		})
+
+		DescribeTable("puts them in one null section, where the sort puts nulls", func(sort string, last bool) {
+			all := sections("sections=release&sort=" + sort)
+			Expect(all).To(HaveLen(5))
+			Expect(slice.Filter(all, noRelease)).To(HaveExactElements(And(HaveField("Count", 2), HaveField("Filter", BeNil()))))
+			Expect(noRelease(all[gg.If(last, len(all)-1, 0)])).To(BeTrue())
+		},
+			Entry("newest release first", "-release.year,trackNumber", true),
+			Entry("oldest release first", "release.year,trackNumber", false),
+			Entry("first added release first", "release.addedAt", false),
+			Entry("last added release first", "-release.addedAt", true),
+			Entry("by release name", "release.name", false),
+		)
+
+		It("maps them as one null bucket, which facets leave out", func() {
+			page := list("index=release&sort=-release.year&facets=release&limit=0")
+			Expect(page.Index).ToNot(BeNil())
+			Expect(page.Index.Buckets).To(HaveLen(5))
+			Expect(slice.Filter(page.Index.Buckets, func(b Bucket) bool { return b.Label == nil })).
+				To(HaveExactElements(HaveField("Count", 2)))
+			Expect((*page.Facets)["release"].TotalValues).To(Equal(4))
+		})
 	})
 
 	It("orders library sections by library", func() {
@@ -373,7 +397,7 @@ var _ = Describe("GET /tracks grouping", func() {
 
 		It("leads the first level with every sort key through its ref", func() {
 			all := sections("sections=release,discNumber&sort=-release.year,release.name,discNumber,trackNumber")
-			Expect(slice.Map(all, func(s Section) string { return s.Key })).To(Equal([]string{"al-gh2", "al-gh1", "al-ar", "al-help", "al-unknown"}))
+			Expect(slice.Map(all, func(s Section) string { return s.Key })).To(Equal([]string{"al-gh2", "al-gh1", "al-ar", "al-help", ""}))
 			Expect(all[2].Sections).To(HaveValue(HaveExactElements(And(HaveField("Key", "1"), HaveField("Count", 3),
 				HaveField("Offset", HaveValue(Equal(2)))))))
 		})

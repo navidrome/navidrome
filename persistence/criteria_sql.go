@@ -41,6 +41,7 @@ type smartPlaylistField struct {
 	order           sqlb.SQL
 	sortKey         string   // a key of the entity's sorts, so the field sorts like the entity's list
 	added           sqlb.SQL // the table whose added time, as RecentlyAddedBy picks it, is the field's value
+	release         bool     // a field of the track's release, NULL for a track of the [Unknown Album], which has none
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
@@ -69,8 +70,8 @@ var (
 	trackListEntity = func() criteriaEntity {
 		e := trackEntity
 		e.buckets, e.listFields = trackBuckets, map[string]smartPlaylistField{
-			"albumadded": {added: "album", joinType: smartPlaylistJoinAlbum},
-			"albumyear":  {expr: "album.max_year", joinType: smartPlaylistJoinAlbum},
+			"albumadded": {added: "album", joinType: smartPlaylistJoinAlbum, release: true},
+			"albumyear":  {expr: "album.max_year", joinType: smartPlaylistJoinAlbum, release: true},
 		}
 		return e
 	}()
@@ -345,6 +346,10 @@ func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 	}
 	if field.added != "" {
 		field.expr = recentlyAddedColumn(field.added)
+	}
+	if field.release {
+		// In parentheses, since orderTerms splits a sort column from its direction at a space.
+		field.expr = "(CASE WHEN " + unknownAlbum + " THEN NULL ELSE " + field.expr + " END)"
 	}
 	return field, ok
 }

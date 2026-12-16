@@ -154,7 +154,8 @@ var (
 )
 
 var (
-	unknownAlbum = sqlb.SQL("media_file.album = '" + consts.UnknownAlbum + "'")
+	// unknownAlbum is the [Unknown Album] placeholder, which toTrack sends as no release. An index finds its rows.
+	unknownAlbum = sqlb.SQL("media_file.album_id IN (SELECT id FROM album WHERE name = '" + consts.UnknownAlbum + "')")
 	trackBuckets = map[string]bucketColumn{
 		"title":          {kind: bucketText},
 		"artist":         {kind: bucketText, spelling: "media_file.artist"},
@@ -249,6 +250,7 @@ type bucketSource struct {
 	value sqlb.SQL     // the typed value
 	name  sqlb.SQL     // a ref's name
 	null  sqlb.Sqlizer // whether the API sends the row's value as null
+	unset sqlb.Sqlizer // the null rows a key of "" misses, in a form the index of match can find
 	join  sqlb.SQL
 	args  []any
 	multi bool // a row per item and value, so counts take distinct items
@@ -301,8 +303,11 @@ func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) 
 			src.value = "CAST(" + src.value + " AS INTEGER)"
 		}
 	case col.kind == bucketRef:
-		src.key, src.match, src.name = "coalesce(CAST("+raw+" AS TEXT), '')", raw, col.name
+		src.key, src.match, src.name, src.unset = "coalesce(CAST("+raw+" AS TEXT), '')", raw, col.name, sqlb.Eq{raw: nil}
 		if col.null != "" {
+			// Its null rows have ids of their own, but share the one null bucket. Ref columns are never NULL, and an
+			// IS NULL arm would cost the lookup its index.
+			src.key, src.unset = "CASE WHEN "+col.null+" THEN '' ELSE "+src.key+" END", sqlb.Expr(col.null)
 			nulls = append(nulls, sqlb.Expr(col.null))
 		}
 	}
@@ -336,6 +341,7 @@ func (e criteriaEntity) refsSource(field string) (bucketSource, error) {
 		src.join, key = "json_each("+t+".tags, "+path+") bt ON true", "json_extract(bt.value, '$.id')"
 	}
 	src.key, src.match, src.null = "coalesce("+key+", '')", key, sqlb.Eq{key: nil}
+	src.unset = src.null
 	return src, nil
 }
 
@@ -626,7 +632,7 @@ func (src bucketSource) lookup(keys []string) sqlb.Sqlizer {
 		return sqlb.And{}
 	}
 	if slices.Contains(keys, "") {
-		return sqlb.Or{sqlb.Eq{src.match: keys}, sqlb.Eq{src.match: nil}}
+		return sqlb.Or{sqlb.Eq{src.match: keys}, src.unset}
 	}
 	return sqlb.Eq{src.match: keys}
 }

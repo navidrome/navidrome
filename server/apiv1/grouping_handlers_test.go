@@ -97,7 +97,7 @@ var _ = Describe("GET /{entity}/facets/{field}", func() {
 
 	It("pages release headers in list order, with no item for the unknown album", func() {
 		page := values("tracks/facets/release?sort=list&listSort=-release.year&item=true")
-		Expect(keys(page)).To(Equal([]string{"al-gh2", "al-gh1", "al-ar", "al-help", "al-unknown"}))
+		Expect(keys(page)).To(Equal([]string{"al-gh2", "al-gh1", "al-ar", "al-help", ""}))
 		Expect(slice.Map(page.Items, func(v FacetValue) int { return *v.Offset })).To(Equal([]int{0, 1, 2, 5, 7}))
 		Expect(page.Items[2].Item).ToNot(BeNil())
 		Expect(page.Items[4].Label).To(BeNil())
