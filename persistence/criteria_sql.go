@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,8 +84,33 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	return cSQL
 }
 
-// whereCriteria adds the criteria, and leaves out missing items unless the criteria name the missing field.
+// repeatedStars matches a run of *, which FTS5 always rejects as a syntax error.
+var repeatedStars = regexp.MustCompile(`\*{2,}`)
+
+// withText keeps the rows that match Text as search3 matches it, but runs a one-letter text too. Text with no words
+// keeps every row.
+func (c smartPlaylistCriteria) withText(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
+	text := searchText(c.Text)
+	if text == "" {
+		return sq
+	}
+	switch match := getSearchStrategy(c.entity.table, text).(type) {
+	case nil:
+		return sq
+	case *ftsSearch:
+		// Collapse stars in the final expression, after quotes are paired: search3 still sends them as typed.
+		fixed := *match
+		fixed.matchExpr = repeatedStars.ReplaceAllString(match.matchExpr, "*")
+		return sq.Where(&fixed)
+	default:
+		return sq.Where(match)
+	}
+}
+
+// whereCriteria adds the criteria and text filter, and leaves out missing items unless the criteria name the missing
+// field.
 func whereCriteria(sq sqlb.SelectBuilder, cSQL smartPlaylistCriteria, sort []criteria.SortField) (sqlb.SelectBuilder, error) {
+	sq = cSQL.withText(sq)
 	cSQL.entity.participantFilters = true
 	cond, err := cSQL.where()
 	if err != nil {

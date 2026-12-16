@@ -49,6 +49,14 @@ var _ = Describe("GET /artists", func() {
 		return slice.Map(page.Items, func(a Artist) string { return a.Id })
 	}
 
+	It("filters by text with q, in the list's order", func() {
+		persistencetest.PutArtists(ctx, realDS, 1,
+			model.Artist{ID: "x1", Name: "A Lovesick Dawn", OrderArtistName: "a lovesick dawn"},
+			model.Artist{ID: "x2", Name: "Love", OrderArtistName: "love"})
+		Expect(ids(list("q=love"))).To(Equal([]string{"x1", "x2"}))
+		Expect(ids(list("q=love&sort=-name"))).To(Equal([]string{"x2", "x1"}))
+	})
+
 	It("sends only base fields by default and adds the selected artist metadata", func() {
 		base := get("ann")
 		Expect(base).To(HaveLen(4))

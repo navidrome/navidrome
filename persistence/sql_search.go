@@ -69,13 +69,12 @@ func (r sqlRepository) doSearch[R dbRow[T], T any](ctx context.Context, sq Selec
 
 // search is doSearch without the row type: it picks how to search, and fetch keeps the results.
 func (r sqlRepository) search(ctx context.Context, sq SelectBuilder, q string, fetch searchFetchFunc, cfg searchConfig, options model.QueryOptions) error {
-	q = strings.TrimSpace(q)
-	q = strings.TrimSuffix(q, "*")
+	q = searchText(q)
 
 	sq = sq.Where(Eq{r.tableName + ".missing": false})
 
 	// Empty query (OpenSubsonic `search3?query=""`) — return all in natural order.
-	if q == "" || q == `""` {
+	if q == "" {
 		rowidCore := Select(r.tableName + ".rowid").From(r.tableName).OrderBy(cfg.NaturalOrder)
 		return r.executeTwoPhase(ctx, sq, fetch, rowidCore, cfg, options)
 	}
@@ -150,4 +149,13 @@ func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 		lookups[i] = Select("rowid").From(tableName).Where(Eq{mbidField: mbid})
 	}
 	return Expr(tableName+".rowid IN ("+Join(slices.Repeat([]SQL{"?"}, len(lookups)), " UNION ")+")", lookups...)
+}
+
+// searchText is the text a search matches: trimmed, without a trailing *, and empty for a bare "".
+func searchText(q string) string {
+	q = strings.TrimSuffix(strings.TrimSpace(q), "*")
+	if q == `""` {
+		return ""
+	}
+	return q
 }
