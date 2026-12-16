@@ -1331,7 +1331,7 @@ components:
       description: The user a grant belongs to.
       required:
         - id
-        - userName
+        - username
         - name
         - isAdmin
         - passwordChangeable
@@ -1339,7 +1339,7 @@ components:
         id:
           type: string
           description: User id.
-        userName:
+        username:
           type: string
           description: Login name.
         name:

@@ -426,8 +426,8 @@ type AuthUser struct {
 	// PasswordChangeable Whether `POST /auth/password` can change this user's password. Clients hide "change password" when false.
 	PasswordChangeable bool `json:"passwordChangeable"`
 
-	// UserName Login name.
-	UserName string `json:"userName"`
+	// Username Login name.
+	Username string `json:"username"`
 }
 
 // Bucket A group of a list's items by a bucket field: one value, ref, letter or period. In `sections` and `index`, the
