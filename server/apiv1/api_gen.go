@@ -1598,6 +1598,8 @@ type ListArtistsParams struct {
 	// direction, and without one the server puts them first, ascending. A second field, as in
 	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
 	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// After a first level with a granularity, such as `year:decade`, the second level must be the same field, as in
+	// `sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.
 	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
 	// granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
@@ -1833,6 +1835,8 @@ type ListReleasesParams struct {
 	// direction, and without one the server puts them first, ascending. A second field, as in
 	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
 	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// After a first level with a granularity, such as `year:decade`, the second level must be the same field, as in
+	// `sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.
 	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
 	// granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
@@ -2051,6 +2055,8 @@ type ListTracksParams struct {
 	// direction, and without one the server puts them first, ascending. A second field, as in
 	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
 	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// After a first level with a granularity, such as `year:decade`, the second level must be the same field, as in
+	// `sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.
 	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
 	// granularity is a `validation` problem on field `sections`.
 	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`

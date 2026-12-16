@@ -151,6 +151,10 @@ func (f entityFields) grouping(p listParams, keys []sortKey) ([]bucketField, *bu
 		return nil, nil, nil, groupingFailed("sections", "a random order has no sections")
 	case len(slice.Filter(sections, func(b bucketField) bool { return b.multi })) > 1:
 		return nil, nil, nil, groupingFailed("sections", "only one level can be multi-valued")
+	case len(sections) == 2 && sections[0].granularity != GranularityValue && sections[1].path != sections[0].path:
+		// The rows sort by the field's own value, so another field's groups would split across those values.
+		return nil, nil, nil, groupingFailed("sections", "only "+sections[0].path+" can come after "+
+			sections[0].path+":"+string(sections[0].granularity))
 	}
 	var leading []sortKey
 	for _, b := range sections {
