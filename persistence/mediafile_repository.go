@@ -247,15 +247,24 @@ func (r *mediaFileRepository) loadMediaFiles(ctx context.Context, sq SelectBuild
 	return mfs, nil
 }
 
+func (r *mediaFileRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
+	return r.itemSet(ctx, newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*loggedUser(ctx))))
+}
+
 func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	usr := loggedUser(ctx)
-	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
-	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL, nil)
+	set, err := r.criteriaSet(ctx, c)
 	if err != nil {
 		return 0, err
 	}
-	sq = cSQL.applyFilterJoins(sq, cSQL.expressionJoins(), usr.ID)
-	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
+	return r.countSet(ctx, set)
+}
+
+func (r *mediaFileRepository) BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
+	set, err := r.criteriaSet(ctx, c)
+	if err != nil {
+		return model.BucketPage{}, err
+	}
+	return r.buckets(ctx, set, req)
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {

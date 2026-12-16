@@ -271,13 +271,24 @@ func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Crite
 	return albums, nil
 }
 
+func (r *albumRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
+	return r.itemSet(ctx, newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx))))
+}
+
 func (r *albumRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx)))
-	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL, nil)
+	set, err := r.criteriaSet(ctx, c)
 	if err != nil {
 		return 0, err
 	}
-	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
+	return r.countSet(ctx, set)
+}
+
+func (r *albumRepository) BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
+	set, err := r.criteriaSet(ctx, c)
+	if err != nil {
+		return model.BucketPage{}, err
+	}
+	return r.buckets(ctx, set, req)
 }
 
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {

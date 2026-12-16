@@ -87,6 +87,11 @@ func (b SelectBuilder) Having(cond Sqlizer) SelectBuilder {
 	return b
 }
 
+func (b SelectBuilder) RemoveOrderBy() SelectBuilder {
+	b.orderBys = nil
+	return b
+}
+
 func (b SelectBuilder) OrderBy(orderBys ...SQL) SelectBuilder {
 	b.orderBys = with(b.orderBys, exprs(orderBys)...)
 	return b

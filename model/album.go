@@ -157,6 +157,8 @@ type AlbumRepository interface {
 	GetAllByCriteria(ctx context.Context, c criteria.Criteria) (Albums, error)
 	// CountByCriteria counts the albums GetAllByCriteria would return without c's limit and offset.
 	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
+	// BucketsByCriteria groups the albums c matches, ignoring its Offset and Limit, by req.Field.
+	BucketsByCriteria(ctx context.Context, c criteria.Criteria, req BucketRequest) (BucketPage, error)
 	// GetSoleAlbumArtistIDsInSubtrees returns the sole album artists of the albums with folders in
 	// any of the given library-relative subtrees.
 	GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, lib Library, paths ...string) ([]string, error)

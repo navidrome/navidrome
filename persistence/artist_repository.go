@@ -316,17 +316,37 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 	return r.queryModels[dbArtist](ctx, sq.Columns("artist.*"))
 }
 
-func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+func (r *artistRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
 	q, err := r.artistQuery(ctx, c)
 	if err != nil {
-		return 0, err
+		return bucketSet{}, err
 	}
-	sq, err := q.filter(q.base)
+	terms, err := q.sortTerms(q.OrderByFields())
+	if err != nil {
+		return bucketSet{}, err
+	}
+	rows, err := q.filter(q.base)
+	if err != nil {
+		return bucketSet{}, err
+	}
+	rows = q.withRoleScope(rows)
+	return bucketSet{rows: rows, sorted: orderBy(rows, terms), order: terms, item: "artist.id", entity: q.entity}, nil
+}
+
+func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+	set, err := r.criteriaSet(ctx, c)
 	if err != nil {
 		return 0, err
 	}
-	sq = q.withRoleScope(sq)
-	return r.queryValue[int64](ctx, Expr("SELECT count(*) FROM (?)", sq.Columns("artist.id")))
+	return r.countSet(ctx, set)
+}
+
+func (r *artistRepository) BucketsByCriteria(ctx context.Context, c criteria.Criteria, req model.BucketRequest) (model.BucketPage, error) {
+	set, err := r.criteriaSet(ctx, c)
+	if err != nil {
+		return model.BucketPage{}, err
+	}
+	return r.buckets(ctx, set, req)
 }
 
 // getAllIDs returns just the artist IDs for the same row set as GetAll, skipping the

@@ -167,6 +167,13 @@ var _ = Describe("entityFields", func() {
 		Expect(err).To(MatchError(ContainSubstring("genres")))
 	})
 
+	It("rejects a bucket mark persistence cannot group", func() {
+		doc := loadSpec()
+		doc.Components.Schemas["Track"].Value.Properties["compilation"].Value.Extensions["x-buckets"] = []any{"value"}
+		_, err := newTrackFields(doc)
+		Expect(err).To(MatchError(ContainSubstring("compilation")))
+	})
+
 	It("gives buckets only to tags whose values have ids", func() {
 		criteria.AddTagNames([]string{"mbz_recording"})
 		byName := map[string]Field{}

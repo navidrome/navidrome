@@ -57,12 +57,13 @@ type criteriaEntity struct {
 	hiddenArtist       string // the artist id that role subqueries skip
 	columnsOnly        bool   // resolves names only to its own columns, never to tags or roles
 	participantFilters bool
+	buckets            map[string]bucketColumn // the fields the entity can group by, besides a tag's id fields
 }
 
 var (
-	trackEntity  = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
-	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album"}
-	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true}
+	trackEntity  = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title", buckets: trackBuckets}
+	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album", buckets: albumBuckets}
+	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true, buckets: artistBuckets}
 )
 
 type smartPlaylistCriteria struct {

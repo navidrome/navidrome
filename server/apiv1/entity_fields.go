@@ -26,6 +26,7 @@ type entityConfig struct {
 	aliases      map[string]string
 	validTag     func(name string) bool // which names tags.<name> accepts
 	knows        func(field string) bool
+	groups       func(model.BucketField) error // fails on a bucket field the entity's SQL cannot group by
 	placeholders map[string]criteria.Expression
 	defaultSort  string               // a spec sort key
 	refs         map[string]refConfig // each ref bucket field, by spec path
@@ -57,7 +58,7 @@ type entityFields struct {
 
 var trackConfig = entityConfig{
 	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName, knows: persistence.TrackCriteriaField,
-	placeholders: trackPlaceholders, defaultSort: "title", refSchemas: map[string]string{"release": "Release"},
+	groups: persistence.TrackBucketField, placeholders: trackPlaceholders, defaultSort: "title", refSchemas: map[string]string{"release": "Release"},
 	refs: map[string]refConfig{
 		"release":        {idField: "album_id", entity: ListFieldsParamsEntityRelease},
 		"library":        {idField: "library_id"},
@@ -73,7 +74,7 @@ func newTrackFields(doc *openapi3.T) (entityFields, error) { return newEntityFie
 
 var releaseConfig = entityConfig{
 	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
-	defaultSort: "name",
+	groups: persistence.AlbumBucketField, defaultSort: "name",
 	refs: map[string]refConfig{
 		"library":        {idField: "library_id"},
 		"artists":        {idField: "albumartist_id", entity: ListFieldsParamsEntityArtist},
@@ -88,7 +89,7 @@ func newReleaseFields(doc *openapi3.T) (entityFields, error) {
 }
 
 var artistConfig = entityConfig{
-	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "name",
+	schema: "Artist", knows: persistence.ArtistCriteriaField, groups: persistence.ArtistBucketField, defaultSort: "name",
 	validTag: func(string) bool { return false },
 	aliases:  map[string]string{"role": "roles", "library.id": "libraries.id"},
 	criteria: map[string]string{
@@ -138,7 +139,7 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 		f.multi["tags.*.id"] = true
 	}
 	errs = append(errs, f.addRefSortTypes(doc))
-	return f, errors.Join(append(errs, f.checkFieldMap(cfg.criteria), f.checkCriteria())...)
+	return f, errors.Join(append(errs, f.checkFieldMap(cfg.criteria), f.checkCriteria(), f.checkBuckets())...)
 }
 
 // addRefSortTypes types each sort key through a ref that the ref's own schema lacks, by the referenced schema.
@@ -683,6 +684,39 @@ func (f entityFields) checkCriteria() error {
 		return nil
 	}
 	return fmt.Errorf("%s criteria fields unknown to its entity: %v", f.schema, unknown)
+}
+
+// checkBuckets fails on an x-buckets mark the entity's SQL cannot group by.
+func (f entityFields) checkBuckets() error {
+	var errs []error
+	for _, path := range slices.Sorted(maps.Keys(f.buckets)) {
+		ref, isRef := f.refs[path]
+		fields := []string{f.criteria[path]}
+		switch {
+		case path == "participants.*":
+			fields = nil
+			for _, r := range apiRoles() {
+				fields = append(fields, r.String()+ref.idField)
+			}
+		case path == "tags.*":
+			fields = nil
+			for tag := range model.TagMappings() {
+				if name := string(tag); f.queryableTagName(name) && hasTagIDs(name) {
+					fields = append(fields, name+ref.idField)
+				}
+			}
+		case isRef:
+			fields = []string{ref.idField}
+		}
+		for _, field := range fields {
+			for _, g := range f.buckets[path] {
+				if err := f.groups(model.BucketField{Field: field, Granularity: model.Granularity(g)}); err != nil {
+					errs = append(errs, fmt.Errorf("%s field %s: %w", f.schema, path, err))
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 type sortKey struct {

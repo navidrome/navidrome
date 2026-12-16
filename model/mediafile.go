@@ -527,6 +527,8 @@ type MediaFileRepository interface {
 	GetAllByCriteria(ctx context.Context, c criteria.Criteria) (MediaFiles, error)
 	// CountByCriteria counts the tracks GetAllByCriteria would return without c's limit and offset.
 	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
+	// BucketsByCriteria groups the tracks c matches, ignoring its Offset and Limit, by req.Field.
+	BucketsByCriteria(ctx context.Context, c criteria.Criteria, req BucketRequest) (BucketPage, error)
 	// MatchesCriteria reports whether the media file matches the criteria's rule
 	// expression, using the logged user's annotations. Limit and offset are ignored.
 	MatchesCriteria(ctx context.Context, id string, c criteria.Criteria) (bool, error)

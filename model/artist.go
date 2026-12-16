@@ -107,6 +107,8 @@ type ArtistRepository interface {
 	GetAllByCriteria(ctx context.Context, c criteria.Criteria, fields ArtistFields) (Artists, error)
 	// CountByCriteria counts matching artists without the limit and offset.
 	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
+	// BucketsByCriteria groups the artists c matches, ignoring its Offset and Limit, by req.Field.
+	BucketsByCriteria(ctx context.Context, c criteria.Criteria, req BucketRequest) (BucketPage, error)
 	GetCursor(ctx context.Context, options ...QueryOptions) (ArtistCursor, error)
 	GetIndex(ctx context.Context, includeMissing bool, libraryIds []int, roles ...Role) (ArtistIndexes, error)
 
