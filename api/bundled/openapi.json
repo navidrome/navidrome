@@ -1814,7 +1814,7 @@
       },
       "Track": {
         "type": "object",
-        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list\nof operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`\nmaps each to `true` or its operators. On a map of objects (`participants`), they name the members of each\nentry, as in `participants.\u003crole\u003e.name`.\n",
+        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list\nof operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`\nmaps each to `true` or its operators. On a map of objects (`participants`), they name the members of each\nentry, as in `participants.\u003crole\u003e.name`. `x-buckets` lists the granularities a field supports as a bucket\nfield, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on\nan object property. A ref property (one whose objects have `id` and `name`) is keyed by id.\n",
         "required": [
           "id",
           "title",
@@ -1837,6 +1837,10 @@
             "type": "string",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value",
+              "letter"
+            ],
             "description": "Track title. Falls back to the file name when the file has no title tag."
           },
           "release": {
@@ -1854,6 +1858,9 @@
               ],
               "name": true
             },
+            "x-buckets": [
+              "value"
+            ],
             "allOf": [
               {
                 "$ref": "#/components/schemas/EntityRef"
@@ -1864,6 +1871,10 @@
             "type": "string",
             "nullable": true,
             "x-sortable": true,
+            "x-buckets": [
+              "value",
+              "letter"
+            ],
             "description": "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
           },
           "artists": {
@@ -1880,6 +1891,9 @@
               ],
               "name": true
             },
+            "x-buckets": [
+              "value"
+            ],
             "description": "Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1889,6 +1903,10 @@
             "type": "string",
             "nullable": true,
             "x-sortable": true,
+            "x-buckets": [
+              "value",
+              "letter"
+            ],
             "description": "Release artists as one display string. Null when the track has no release artist."
           },
           "releaseArtists": {
@@ -1905,6 +1923,9 @@
               ],
               "name": true
             },
+            "x-buckets": [
+              "value"
+            ],
             "description": "Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1915,6 +1936,9 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value"
+            ],
             "description": "Track number within its disc. Null when the file has none."
           },
           "discNumber": {
@@ -1922,6 +1946,9 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value"
+            ],
             "description": "Disc number within the release. Null when the file has none."
           },
           "discSubtitle": {
@@ -1935,6 +1962,14 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value",
+              "decade"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
           },
           "genres": {
@@ -1951,6 +1986,9 @@
               ],
               "name": true
             },
+            "x-buckets": [
+              "value"
+            ],
             "description": "Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with\n`eq`, `ne`, `in` or `notIn` ignores case.\n",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1961,6 +1999,11 @@
             "format": "float",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "sum",
+              "min",
+              "max"
+            ],
             "description": "Duration in seconds."
           },
           "compilation": {
@@ -1983,6 +2026,9 @@
               "in",
               "notIn"
             ],
+            "x-buckets": [
+              "value"
+            ],
             "enum": [
               "explicit",
               "clean"
@@ -1993,6 +2039,15 @@
             "format": "date-time",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
           },
           "updatedAt": {
@@ -2000,6 +2055,15 @@
             "format": "date-time",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the file was last modified."
           },
           "tags": {
@@ -2007,6 +2071,9 @@
             "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value"
+            ],
             "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\nFor a tag that `GET /fields` lists with `tags.\u003cname\u003e.id`, that field matches the ids of its values, which\n`GET /tags/{name}` lists when the tag is `browsable`, and `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`,\n`in` or `notIn` matches values ignoring case.\n",
             "additionalProperties": {
               "type": "array",
@@ -2031,6 +2098,9 @@
               "name": true,
               "subRole": true
             },
+            "x-buckets": [
+              "value"
+            ],
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -2088,6 +2158,29 @@
               "bitDepth": true,
               "channels": true
             },
+            "x-buckets": {
+              "codec": [
+                "value"
+              ],
+              "bitRate": [
+                "value"
+              ],
+              "sampleRate": [
+                "value"
+              ],
+              "bitDepth": [
+                "value"
+              ],
+              "channels": [
+                "value"
+              ]
+            },
+            "x-aggregates": {
+              "bitRate": [
+                "min",
+                "max"
+              ]
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackAudio"
@@ -2100,6 +2193,20 @@
               "recordingDate": true,
               "originalDate": true,
               "releaseDate": true
+            },
+            "x-buckets": {
+              "recordingDate": [
+                "decade",
+                "year"
+              ],
+              "originalDate": [
+                "decade",
+                "year"
+              ],
+              "releaseDate": [
+                "decade",
+                "year"
+              ]
             },
             "allOf": [
               {
@@ -2117,6 +2224,9 @@
                 "notIn"
               ]
             },
+            "x-buckets": [
+              "value"
+            ],
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackLibrary"
@@ -2134,6 +2244,18 @@
               "suffix": true,
               "size": true,
               "path": true
+            },
+            "x-buckets": {
+              "suffix": [
+                "value"
+              ]
+            },
+            "x-aggregates": {
+              "size": [
+                "sum",
+                "min",
+                "max"
+              ]
             },
             "allOf": [
               {
@@ -2395,7 +2517,7 @@
       },
       "Release": {
         "type": "object",
-        "description": "A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.\nThe optional ones are extras, sent only when named in `include`. An object extra sends only the members named,\nas in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the\nproperties a release list can sort and filter by, with the same rules as on `Track`.\n",
+        "description": "A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.\nThe optional ones are extras, sent only when named in `include`. An object extra sends only the members named,\nas in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the\nproperties a release list can sort and filter by, and `x-buckets` and `x-aggregates` the ones it can group and\nsum up, with the same rules as on `Track`.\n",
         "required": [
           "id",
           "name",
@@ -2418,12 +2540,20 @@
             "type": "string",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value",
+              "letter"
+            ],
             "description": "Release name, from the album tag."
           },
           "displayArtist": {
             "type": "string",
             "nullable": true,
             "x-sortable": true,
+            "x-buckets": [
+              "value",
+              "letter"
+            ],
             "description": "Release artists as one display string, for example `Artist A \u0026 Artist B`. Null when the release has no release artist."
           },
           "artists": {
@@ -2440,6 +2570,9 @@
               ],
               "name": true
             },
+            "x-buckets": [
+              "value"
+            ],
             "description": "Release artists, in tag order. Empty when the release has none. The same list as `participants.releaseartist`; the artists of its tracks are in `participants.artist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -2450,6 +2583,14 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value",
+              "decade"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "The latest year of the release's tracks. Null when none has a date."
           },
           "genres": {
@@ -2466,6 +2607,9 @@
               ],
               "name": true
             },
+            "x-buckets": [
+              "value"
+            ],
             "description": "Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or\n`notIn` ignores case.\n",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -2475,6 +2619,11 @@
             "type": "integer",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "sum",
+              "min",
+              "max"
+            ],
             "description": "Number of tracks."
           },
           "duration": {
@@ -2482,6 +2631,11 @@
             "format": "float",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "sum",
+              "min",
+              "max"
+            ],
             "description": "Total duration in seconds."
           },
           "compilation": {
@@ -2499,6 +2653,9 @@
               "in",
               "notIn"
             ],
+            "x-buckets": [
+              "value"
+            ],
             "enum": [
               "explicit",
               "clean"
@@ -2509,6 +2666,15 @@
             "format": "date-time",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead."
           },
           "updatedAt": {
@@ -2516,6 +2682,15 @@
             "format": "date-time",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the newest of its files was last modified."
           },
           "tags": {
@@ -2523,6 +2698,9 @@
             "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value"
+            ],
             "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\nFor a tag that `GET /fields` lists with `tags.\u003cname\u003e.id`, that field matches the ids of its values, which\n`GET /tags/{name}` lists when the tag is `browsable`, and `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`,\n`in` or `notIn` matches values ignoring case.\n",
             "additionalProperties": {
               "type": "array",
@@ -2547,6 +2725,9 @@
               "name": true,
               "subRole": true
             },
+            "x-buckets": [
+              "value"
+            ],
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -2591,6 +2772,20 @@
               "originalDate": true,
               "releaseDate": true
             },
+            "x-buckets": {
+              "recordingDate": [
+                "decade",
+                "year"
+              ],
+              "originalDate": [
+                "decade",
+                "year"
+              ],
+              "releaseDate": [
+                "decade",
+                "year"
+              ]
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/ReleaseDates"
@@ -2607,6 +2802,9 @@
                 "notIn"
               ]
             },
+            "x-buckets": [
+              "value"
+            ],
             "allOf": [
               {
                 "$ref": "#/components/schemas/ReleaseLibrary"
@@ -2618,6 +2816,11 @@
             "format": "int64",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "sum",
+              "min",
+              "max"
+            ],
             "description": "Total size of the release's files in bytes."
           },
           "missing": {
@@ -2779,18 +2982,30 @@
             "type": "string",
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "value",
+              "letter"
+            ],
             "description": "Artist name."
           },
           "releaseCount": {
             "type": "integer",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "Number of distinct releases that credit the artist. Tracks without an album tag add no release."
           },
           "trackCount": {
             "type": "integer",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "Number of distinct tracks that credit the artist."
           },
           "addedAt": {
@@ -2799,6 +3014,15 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the server first added the artist. Null if unknown."
           },
           "updatedAt": {
@@ -2807,6 +3031,15 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-buckets": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the server last updated the artist. Null if unknown."
           },
           "roles": {
@@ -2956,7 +3189,10 @@
           "sortable",
           "filterable",
           "browsable",
-          "base"
+          "base",
+          "buckets",
+          "multiValued",
+          "aggregates"
         ],
         "properties": {
           "name": {
@@ -2988,12 +3224,30 @@
           "base": {
             "type": "boolean",
             "description": "Whether every item carries the field. Other fields are sent only when named in `include`."
+          },
+          "buckets": {
+            "type": "array",
+            "description": "The granularities the field supports as a bucket field. Empty when it cannot be one.",
+            "items": {
+              "$ref": "#/components/schemas/Granularity"
+            }
+          },
+          "multiValued": {
+            "type": "boolean",
+            "description": "Whether an item can have more than one value of the field."
+          },
+          "aggregates": {
+            "type": "array",
+            "description": "The statistics the field supports. Empty when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/Aggregate"
+            }
           }
         }
       },
       "FieldType": {
         "type": "string",
-        "description": "The type of a field's values, which decides its filter operators and the form of a filter value: `string` as\nis, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,\n`dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`\nas a UUID. New types may be added.\n",
+        "description": "The type of a field's values, which decides its filter operators and the form of a filter value: `string` as\nis, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,\n`dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`\nas a UUID. A `ref` is a reference to another resource, an object with `id` and `name`: it is only a bucket field,\nand its `.id` and `.name` fields sort and filter. New types may be added.\n",
         "enum": [
           "string",
           "integer",
@@ -3001,7 +3255,8 @@
           "date",
           "dateTime",
           "boolean",
-          "uuid"
+          "uuid",
+          "ref"
         ]
       },
       "FilterOperator": {
@@ -3022,6 +3277,27 @@
           "notIn",
           "before",
           "after"
+        ]
+      },
+      "Granularity": {
+        "type": "string",
+        "description": "How a bucket field groups its values: `value` gives one bucket per distinct value or ref id, `letter` one per\nfirst letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a\nnumber or date. New granularities may be added.\n",
+        "enum": [
+          "value",
+          "letter",
+          "decade",
+          "year",
+          "month",
+          "day"
+        ]
+      },
+      "Aggregate": {
+        "type": "string",
+        "description": "A statistic over a field's values in a list. New aggregates may be added.",
+        "enum": [
+          "sum",
+          "min",
+          "max"
         ]
       }
     },

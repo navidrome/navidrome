@@ -15,6 +15,27 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for Aggregate.
+const (
+	AggregateMax Aggregate = "max"
+	AggregateMin Aggregate = "min"
+	AggregateSum Aggregate = "sum"
+)
+
+// Valid indicates whether the value is a known member of the Aggregate enum.
+func (e Aggregate) Valid() bool {
+	switch e {
+	case AggregateMax:
+		return true
+	case AggregateMin:
+		return true
+	case AggregateSum:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FieldType.
 const (
 	FieldTypeBoolean  FieldType = "boolean"
@@ -22,6 +43,7 @@ const (
 	FieldTypeDateTime FieldType = "dateTime"
 	FieldTypeInteger  FieldType = "integer"
 	FieldTypeNumber   FieldType = "number"
+	FieldTypeRef      FieldType = "ref"
 	FieldTypeString   FieldType = "string"
 	FieldTypeUuid     FieldType = "uuid"
 )
@@ -38,6 +60,8 @@ func (e FieldType) Valid() bool {
 	case FieldTypeInteger:
 		return true
 	case FieldTypeNumber:
+		return true
+	case FieldTypeRef:
 		return true
 	case FieldTypeString:
 		return true
@@ -96,6 +120,36 @@ func (e FilterOperator) Valid() bool {
 	case FilterOperatorNotIn:
 		return true
 	case FilterOperatorStartsWith:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Granularity.
+const (
+	GranularityDay    Granularity = "day"
+	GranularityDecade Granularity = "decade"
+	GranularityLetter Granularity = "letter"
+	GranularityMonth  Granularity = "month"
+	GranularityValue  Granularity = "value"
+	GranularityYear   Granularity = "year"
+)
+
+// Valid indicates whether the value is a known member of the Granularity enum.
+func (e Granularity) Valid() bool {
+	switch e {
+	case GranularityDay:
+		return true
+	case GranularityDecade:
+		return true
+	case GranularityLetter:
+		return true
+	case GranularityMonth:
+		return true
+	case GranularityValue:
+		return true
+	case GranularityYear:
 		return true
 	default:
 		return false
@@ -249,6 +303,9 @@ func (e ListTagValuesParamsSort) Valid() bool {
 	}
 }
 
+// Aggregate A statistic over a field's values in a list. New aggregates may be added.
+type Aggregate string
+
 // Artist An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
 // roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
 // to request optional fields. Sorting or filtering by a count does not add it to the response.
@@ -397,14 +454,23 @@ type EntityRef struct {
 
 // Field A field of an entity, by the name `include`, `sort` and `filter` use for it.
 type Field struct {
+	// Aggregates The statistics the field supports. Empty when it has none.
+	Aggregates []Aggregate `json:"aggregates"`
+
 	// Base Whether every item carries the field. Other fields are sent only when named in `include`.
 	Base bool `json:"base"`
 
 	// Browsable For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields.
 	Browsable bool `json:"browsable"`
 
+	// Buckets The granularities the field supports as a bucket field. Empty when it cannot be one.
+	Buckets []Granularity `json:"buckets"`
+
 	// Filterable Whether `filter` accepts the field.
 	Filterable bool `json:"filterable"`
+
+	// MultiValued Whether an item can have more than one value of the field.
+	MultiValued bool `json:"multiValued"`
 
 	// Name Dotted path of the field in the entity, for example `release.name` or `tags.mood`.
 	Name string `json:"name"`
@@ -418,7 +484,8 @@ type Field struct {
 	// Type The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
 	// is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
 	// `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
-	// as a UUID. New types may be added.
+	// as a UUID. A `ref` is a reference to another resource, an object with `id` and `name`: it is only a bucket field,
+	// and its `.id` and `.name` fields sort and filter. New types may be added.
 	Type FieldType `json:"type"`
 }
 
@@ -431,7 +498,8 @@ type FieldList struct {
 // FieldType The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
 // is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
 // `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
-// as a UUID. New types may be added.
+// as a UUID. A `ref` is a reference to another resource, an object with `id` and `name`: it is only a bucket field,
+// and its `.id` and `.name` fields sort and filter. New types may be added.
 type FieldType string
 
 // FilterOperator A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`
@@ -539,6 +607,11 @@ type GrantsCapability struct {
 	Version int `json:"version"`
 }
 
+// Granularity How a bucket field groups its values: `value` gives one bucket per distinct value or ref id, `letter` one per
+// first letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a
+// number or date. New granularities may be added.
+type Granularity string
+
 // LoginMethods Login methods this server accepts, keyed by method. A missing key means the method is not offered.
 // Keys are optional on purpose: discovery is read by clients of any version against servers of any
 // version, so new methods are added as new optional keys. Clients ignore keys they do not know.
@@ -618,7 +691,8 @@ type ProblemCode string
 // Release A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 // The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
 // as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-// properties a release list can sort and filter by, with the same rules as on `Track`.
+// properties a release list can sort and filter by, and `x-buckets` and `x-aggregates` the ones it can group and
+// sum up, with the same rules as on `Track`.
 type Release struct {
 	// AddedAt When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead.
 	AddedAt time.Time `json:"addedAt"`
@@ -761,7 +835,8 @@ type ReleaseResponse struct {
 	// Item A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 	// The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
 	// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-	// properties a release list can sort and filter by, with the same rules as on `Track`.
+	// properties a release list can sort and filter by, and `x-buckets` and `x-aggregates` the ones it can group and
+	// sum up, with the same rules as on `Track`.
 	Item Release `json:"item"`
 }
 
@@ -819,7 +894,9 @@ type TagsCapability struct {
 // sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 // of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
 // maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-// entry, as in `participants.<role>.name`.
+// entry, as in `participants.<role>.name`. `x-buckets` lists the granularities a field supports as a bucket
+// field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
+// an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
 type Track struct {
 	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
 	AddedAt time.Time `json:"addedAt"`
@@ -1025,7 +1102,9 @@ type TrackResponse struct {
 	// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 	// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
 	// maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-	// entry, as in `participants.<role>.name`.
+	// entry, as in `participants.<role>.name`. `x-buckets` lists the granularities a field supports as a bucket
+	// field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
+	// an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
 	Item Track `json:"item"`
 }
 

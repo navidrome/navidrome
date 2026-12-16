@@ -144,6 +144,39 @@ var _ = Describe("entityFields", func() {
 		Entry("an object as a whole", "audio", true),
 	)
 
+	DescribeTable("rejects a bucket or aggregate mark the field cannot have",
+		func(property, ext string, mark any, field string) {
+			doc := loadSpec()
+			doc.Components.Schemas["Track"].Value.Properties[property].Value.Extensions[ext] = mark
+			_, err := newTrackFields(doc)
+			Expect(err).To(MatchError(ContainSubstring(field)))
+		},
+		Entry("letter on an integer", "trackNumber", "x-buckets", []any{"letter"}, "trackNumber"),
+		Entry("month on a partial date", "dates", "x-buckets", map[string]any{"releaseDate": []any{"month"}}, "dates.releaseDate"),
+		Entry("decade on a ref", "release", "x-buckets", []any{"decade"}, "release"),
+		Entry("sum on a date", "addedAt", "x-aggregates", []any{"sum"}, "addedAt"),
+		Entry("an unknown granularity", "title", "x-buckets", []any{"week"}, "title"),
+		Entry("a member the object lacks", "audio", "x-buckets", map[string]any{"nosuch": []any{"value"}}, "audio.nosuch"),
+	)
+
+	It("rejects a ref mark with no ref config", func() {
+		cfg := trackConfig
+		cfg.refs = maps.Clone(trackConfig.refs)
+		delete(cfg.refs, "genres")
+		_, err := newEntityFields(loadSpec(), cfg)
+		Expect(err).To(MatchError(ContainSubstring("genres")))
+	})
+
+	It("gives buckets only to tags whose values have ids", func() {
+		criteria.AddTagNames([]string{"mbz_recording"})
+		byName := map[string]Field{}
+		for _, field := range f.catalog([]model.TagName{"mbz_recording", "mood"}) {
+			byName[field.Name] = field
+		}
+		Expect(byName["tags.mbz_recording"].Buckets).To(BeEmpty())
+		Expect(byName["tags.mood"].Buckets).To(Equal([]Granularity{GranularityValue}))
+	})
+
 	Describe("operators", func() {
 		It("narrows the type's operators to the ones the mark lists", func() {
 			ops, ok := f.operators("library.id", FieldTypeString)

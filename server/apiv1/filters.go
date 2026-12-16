@@ -291,6 +291,7 @@ func parseFilterScalar(path string, t FieldType, raw string) (any, error) {
 			}
 			return nil, fmt.Errorf("%q is not explicit or clean", raw)
 		}
+	case FieldTypeRef: // no filter names a ref, only its .id and .name members
 	}
 	return raw, nil
 }
