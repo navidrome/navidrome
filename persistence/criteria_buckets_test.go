@@ -547,6 +547,12 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(page[0].Name).To(Equal("Abbey Road"))
 		})
 
+		It("keeps the whole count and first offset of a section that fills the page", func() {
+			page := sections(releasePage(3, 1), release)
+			Expect(page).To(HaveExactElements(And(HaveField("Key", "gb-al-ar"), HaveField("Count", int64(3)),
+				HaveField("Offset", int64(2)))))
+		})
+
 		It("returns library sections, whose ids are integers", func() {
 			c := list("library_id,title")
 			c.Offset, c.Limit = 7, 2

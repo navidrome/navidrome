@@ -538,24 +538,20 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 	if err != nil {
 		return nil, err
 	}
-	paths = slices.Compact(paths)
 	if len(paths) == 0 {
 		return []model.Section{}, nil
 	}
-
-	type skippedRows struct{ K1, K2 int64 }
-	var before skippedRows
-	if start > 0 {
-		// The first sections may start before the page: count their rows among the rows the page skips.
-		first := paths[0]
-		before, err = r.queryOne[skippedRows](ctx, sqlb.Select().
-			ColumnExpr("coalesce(sum(k1 = ?), 0) AS k1", first.K1).
-			ColumnExpr("coalesce(sum(k1 = ? AND k2 = ?), 0) AS k2", first.K1, first.K2).
-			With("skipped AS (?)", keyed.Limit(uint64(start))).From("skipped"))
-		if err != nil {
-			return nil, err
-		}
+	first, run1, run2 := paths[0], 1, 1
+	for run1 < len(paths) && paths[run1].K1 == first.K1 {
+		run1++
 	}
+	for run2 < len(paths) && paths[run2] == first {
+		run2++
+	}
+	// The first sections end on the page when a later section follows them there or the list ends there.
+	firstEnd := run1 < len(paths) || len(paths) < page.Limit
+	paths = slices.Compact(paths)
+
 	outerKeys := slices.Compact(slice.Map(paths, func(p sectionPath) string { return p.K1 }))
 	outer, err := r.queryBuckets(ctx, grouped(srcs[0].rows(set.rows).Where(srcs[0].lookup(outerKeys))).
 		Where(sqlb.Eq{"k": outerKeys}))
@@ -578,6 +574,24 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 		}
 		for _, g := range groups {
 			inner[sectionPath{g.Parent, g.Key}] = clearNull(g.Bucket)
+		}
+	}
+
+	type skippedRows struct{ K1, K2 int64 }
+	var before skippedRows
+	switch {
+	case start == 0:
+	case firstEnd:
+		// Their rows before the page are their whole counts less their rows on it.
+		before = skippedRows{byKey[first.K1].Count - int64(run1), inner[first].Count - int64(run2)}
+	default:
+		// The first sections may start before the page: count their rows among the rows the page skips.
+		before, err = r.queryOne[skippedRows](ctx, sqlb.Select().
+			ColumnExpr("coalesce(sum(k1 = ?), 0) AS k1", first.K1).
+			ColumnExpr("coalesce(sum(k1 = ? AND k2 = ?), 0) AS k2", first.K1, first.K2).
+			With("skipped AS (?)", keyed.Limit(uint64(start))).From("skipped"))
+		if err != nil {
+			return nil, err
 		}
 	}
 
