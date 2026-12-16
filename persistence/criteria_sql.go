@@ -1282,11 +1282,11 @@ func (c smartPlaylistCriteria) OrderByFields() []criteria.SortField {
 
 // criteriaPage chooses rows within the user's libraries before adding the columns needed to load each model.
 func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
+	if c.Expand != "" {
+		return r.expandedPage(ctx, c)
+	}
 	sq := r.applyLibraryFilter(ctx, r.newSelect(ctx))
 	fields := c.OrderByFields()
-	if c.Expand != "" {
-		return r.expandedPage(ctx, c, sq, fields)
-	}
 	sq, err := c.orderPage(sq, fields)
 	if err != nil {
 		return sq, err
@@ -1304,32 +1304,18 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 }
 
 // expandedPage pages the (item, value) pairs of c in list order, then loads the item of each pair.
-func (r sqlRepository) expandedPage(ctx context.Context, c smartPlaylistCriteria, sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
-	terms, err := c.listOrder(fields)
+func (r sqlRepository) expandedPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
+	set, err := r.itemSet(ctx, c)
 	if err != nil {
-		return sq, err
+		return sqlb.SelectBuilder{}, err
 	}
-	x, err := c.entity.expansion(c.Expand)
-	if err != nil {
-		return sq, err
-	}
-	matches, err := whereCriteria(sq.LeftJoin(x.join, x.args...), c, fields)
-	if err != nil {
-		return sq, err
-	}
-	rowID := c.entity.table + ".rowid"
-	pairs := orderBy(c.applyRequiredJoins(matches, loggedUser(ctx).ID).Columns(rowID+" AS item"), terms)
+	pairs := set.paged.Columns(set.item + " AS item")
 	if c.Limit > 0 {
 		pairs = pairs.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 	}
 	// The pairs carry their sort values, since the items have no expansion join to sort by.
-	page := r.newSelect(ctx)
-	for i, t := range terms {
-		col := "o" + sqlb.Int(i)
-		pairs = pairs.Columns(t.expr + " AS " + col)
-		page = page.OrderBy(sortTerm{expr: "pair." + col, desc: t.desc}.sql())
-	}
-	return page.Join("(?) AS pair ON pair.item = "+rowID, pairs), nil
+	pairs, order := carryOrder(pairs, set.order, "pair.")
+	return orderBy(r.newSelect(ctx), order).Join("(?) AS pair ON pair.item = "+set.item, pairs), nil
 }
 
 func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {

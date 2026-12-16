@@ -57,6 +57,17 @@ func orderBy(sq sqlb.SelectBuilder, terms []sortTerm) sqlb.SelectBuilder {
 	return sq
 }
 
+// carryOrder adds terms to sq as the columns o0, o1, ..., and returns the same order over those columns, prefixed with
+// from, for an outer query that sorts sq's rows without the joins the terms read.
+func carryOrder(sq sqlb.SelectBuilder, terms []sortTerm, from sqlb.SQL) (sqlb.SelectBuilder, []sortTerm) {
+	carried := make([]sortTerm, len(terms))
+	for i, t := range terms {
+		col := "o" + sqlb.Int(i)
+		sq, carried[i] = sq.Columns(t.expr+" AS "+col), sortTerm{expr: from + col, desc: t.desc}
+	}
+	return sq, carried
+}
+
 // itemSet is the bucket set of an entity whose rows are its items: tracks and albums.
 func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bucketSet, error) {
 	fields := c.OrderByFields()
@@ -446,15 +457,9 @@ func (r sqlRepository) listBuckets(ctx context.Context, set bucketSet, req model
 	if err != nil {
 		return model.BucketPage{}, err
 	}
-	rows := src.rows(set.joined)
 	// Any row of a contiguous run orders it. Bare columns keep the sort's collation, which an aggregate would lose.
-	groupOrder := make([]sqlb.SQL, 0, len(set.order)+1)
-	for i, t := range set.order {
-		col := "o" + sqlb.Int(i)
-		rows = rows.Columns(t.expr + " AS " + col)
-		groupOrder = append(groupOrder, sortTerm{expr: col, desc: t.desc}.sql())
-	}
-	all, err := r.queryBuckets(ctx, grouped(rows).OrderBy(append(groupOrder, "k")...))
+	rows, order := carryOrder(src.rows(set.joined), set.order, "")
+	all, err := r.queryBuckets(ctx, orderBy(grouped(rows), order).OrderBy("k"))
 	if err != nil {
 		return model.BucketPage{}, err
 	}
