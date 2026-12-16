@@ -322,6 +322,14 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(keys(facets(req))).To(Equal([]string{rock.ID, pop.ID}))
 		})
 
+		It("marks selected keys in place, returning only the page", func() {
+			req := facet("genre_id", model.BucketOrderCountDesc)
+			req.Limit, req.Selected, req.SelectedInPlace = 1, []string{pop.ID, "no-such-genre"}, true
+			Expect(facets(req).Buckets).To(Equal([]model.Bucket{{Key: rock.ID, Name: "Rock", Count: 5}}))
+			req.Offset = 1
+			Expect(facets(req).Buckets).To(Equal([]model.Bucket{{Key: pop.ID, Name: "Pop", Count: 3, Selected: true}}))
+		})
+
 		It("returns a selected key no match has, with count 0 and its name", func() {
 			req := facet("genre_id", model.BucketOrderCountDesc)
 			req.Selected = []string{pop.ID}

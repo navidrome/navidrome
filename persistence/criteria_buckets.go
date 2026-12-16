@@ -492,8 +492,12 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func()
 	if req.Limit > 0 {
 		page = append(page, sqlb.LtOrEq{"rn": req.Offset + req.Limit})
 	}
+	var where sqlb.Sqlizer = page
+	if !req.SelectedInPlace {
+		where = sqlb.Or{page, sqlb.Expr("selected")}
+	}
 	rows, err := r.queryAll[[]facetRow](ctx, sqlb.Select("*").With("ranked AS (?)", ranked).From("ranked").
-		Where(sqlb.Or{page, sqlb.Expr("selected")}).OrderBy("rn"))
+		Where(where).OrderBy("rn"))
 	if err != nil {
 		return model.BucketPage{}, err
 	}
@@ -509,6 +513,9 @@ func (r sqlRepository) facets(ctx context.Context, set bucketSet, visible func()
 		if res.Total, err = r.queryValue[int64](ctx, sqlb.Expr("SELECT count(*) FROM (?)", ranked)); err != nil {
 			return model.BucketPage{}, err
 		}
+	}
+	if req.SelectedInPlace {
+		return res, nil
 	}
 	unmatched, err := r.unmatchedFacets(ctx, src, visible, req, selected, res.Buckets)
 	res.Buckets = append(res.Buckets, unmatched...)

@@ -46,9 +46,11 @@ type BucketRequest struct {
 	// SelectedValues, with GranularityValue, selects the buckets of the rows whose stored value is one of them, like
 	// Selected.
 	SelectedValues []any
-	Offset         int
-	Limit          int  // 0 returns every bucket
-	Total          bool // fills BucketPage.Total with the number of distinct keys
+	// SelectedInPlace marks the selected buckets where they rank, so a page returns no others.
+	SelectedInPlace bool
+	Offset          int
+	Limit           int  // 0 returns every bucket
+	Total           bool // fills BucketPage.Total with the number of distinct keys
 }
 
 // Bucket is one group of the matches. In list order, rows Offset to Offset+Count-1 of the list are exactly its rows.
