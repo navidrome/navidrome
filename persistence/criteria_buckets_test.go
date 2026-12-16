@@ -233,6 +233,26 @@ var _ = Describe("Criteria buckets", func() {
 		Expect(page.Buckets[1]).To(And(HaveField("Count", int64(1)), HaveField("Mixed", false), HaveField("Value", "Because")))
 	})
 
+	It("keeps each case of a value in a run of its own under a case-sensitive sort", func() {
+		var codecIDs []string
+		for i, codec := range []string{"MP3", "MP3", "flac", "mp3"} {
+			mf := track("codec-"+strconv.Itoa(i), "Codec", "gb-al-codec", "Codecs", "abba", 1980, feb)
+			mf.Codec = codec
+			Expect(repo.Put(ctx, &mf)).To(Succeed())
+			ids, codecIDs = append(ids, mf.ID), append(codecIDs, mf.ID)
+		}
+		c := criteria.Criteria{Expression: criteria.Is{"id": codecIDs}, Sort: "codec"}
+		index := buckets(c, field("codec", model.GranularityValue))
+		Expect(keys(index)).To(Equal([]string{"MP3", "flac", "mp3"}))
+		Expect(offsets(index)).To(Equal([]int64{0, 2, 3}))
+
+		c.Offset, c.Limit = 1, 2
+		page, err := repo.SectionsByCriteria(ctx, c, []model.BucketField{{Field: "codec", Granularity: model.GranularityValue}})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(slice.Map(page, func(s model.Section) model.Bucket { return model.Bucket{Key: s.Key, Count: s.Count, Offset: s.Offset} })).
+			To(Equal([]model.Bucket{{Key: "MP3", Count: 2, Offset: 0}, {Key: "flac", Count: 1, Offset: 2}}))
+	})
+
 	It("groups timestamps by month and partial dates by year", func() {
 		conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByScan })
 		months := buckets(list("dateadded"), field("dateadded", model.GranularityMonth))

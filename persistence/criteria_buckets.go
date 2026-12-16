@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -274,8 +275,12 @@ func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) 
 		if g == model.GranularityLetter {
 			src.key, nulls = letterKey(sortForm), sqlb.Or{}
 		} else {
-			// Folded like NOCASE and NATSORT equality, so keys compare as the sort does in Go and in SQL.
-			src.key, src.value = "lower(coalesce("+sortForm+", ''))", raw
+			src.key, src.value = "coalesce("+sortForm+", '')", raw
+			// A NOCASE or NATSORT run holds every case of a value; a BINARY sort keeps each case in a run of its own.
+			if folded := strings.ToLower(string(sortForm)); strings.Contains(folded, "collate nocase") ||
+				strings.Contains(folded, "collate "+strings.ToLower(db.NaturalCollation)) {
+				src.key = "lower(" + src.key + ")"
+			}
 		}
 	case col.kind == bucketNumber && g == model.GranularityDecade:
 		src.value = "(" + raw + " / 10) * 10"
