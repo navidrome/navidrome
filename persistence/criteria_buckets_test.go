@@ -256,6 +256,14 @@ var _ = Describe("Criteria buckets", func() {
 			Expect(page[0].Name).To(Equal("Abbey Road"))
 		})
 
+		It("returns library sections, whose ids are integers", func() {
+			c := list("library_id,title")
+			c.Offset, c.Limit = 7, 2
+			page := sections(c, model.BucketField{Field: "library_id", Granularity: model.GranularityValue})
+			Expect(sectionKeys(page)).To(Equal([]string{"1", strconv.Itoa(lib.ID)}))
+			Expect(page[1]).To(And(HaveField("Name", lib.Name), HaveField("Count", int64(1)), HaveField("Offset", int64(8))))
+		})
+
 		It("returns no sections past the end", func() {
 			page := sections(releasePage(50, 10), release)
 			Expect(page).ToNot(BeNil())

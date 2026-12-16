@@ -252,7 +252,7 @@ func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) 
 			src.value = "CAST(" + src.value + " AS INTEGER)"
 		}
 	case col.kind == bucketRef:
-		src.key, src.name = "coalesce("+raw+", '')", col.name
+		src.key, src.name = "coalesce(CAST("+raw+" AS TEXT), '')", col.name
 		if col.null != "" {
 			nulls = append(nulls, sqlb.Expr(col.null))
 		}
