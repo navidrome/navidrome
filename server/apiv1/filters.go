@@ -68,33 +68,51 @@ func checkOperators(doc *openapi3.T) error {
 	return errors.Join(errs...)
 }
 
-// parseFilters compiles filters to one criteria expression: filters on different fields must all match, and
-// filters on the same field match when any of them does.
-func (f entityFields) parseFilters(filters []string) (criteria.All, error) {
-	var paths []string
-	byPath := map[string]criteria.Any{}
+// filterGroup holds the filters on one path, which match when any of them does.
+type filterGroup struct {
+	path  string // spec path after aliases
+	terms []filterTerm
+}
+
+func (g filterGroup) expr() criteria.Any {
+	exprs := make(criteria.Any, len(g.terms))
+	for i, t := range g.terms {
+		exprs[i] = t.expr
+	}
+	return exprs
+}
+
+type filterTerm struct {
+	raw   string // the filter as sent
+	op    FilterOperator
+	field string // criteria field, after the tag-id conversion
+	value any    // criteria value, after conversion (stored ids, stored explicit status, float32 rounding)
+	expr  criteria.Expression
+}
+
+// parseFilterGroups groups filters by path, in the order paths first appear.
+func (f entityFields) parseFilterGroups(filters []string) ([]filterGroup, error) {
+	var groups []filterGroup
 	for _, filter := range filters {
-		path, expr, err := f.parseFilter(filter)
+		path, term, err := f.parseFilter(filter)
 		if err != nil {
 			return nil, err
 		}
-		if _, seen := byPath[path]; !seen {
-			paths = append(paths, path)
+		i := slices.IndexFunc(groups, func(g filterGroup) bool { return g.path == path })
+		if i < 0 {
+			i = len(groups)
+			groups = append(groups, filterGroup{path: path})
 		}
-		byPath[path] = append(byPath[path], expr)
+		groups[i].terms = append(groups[i].terms, term)
 	}
-	all := make(criteria.All, 0, len(paths))
-	for _, path := range paths {
-		all = append(all, byPath[path])
-	}
-	return all, nil
+	return groups, nil
 }
 
 // parseFilter reads field:operator:value, where a missing or unknown operator means eq of all after the field.
-func (f entityFields) parseFilter(filter string) (string, criteria.Expression, error) {
+func (f entityFields) parseFilter(filter string) (string, filterTerm, error) {
 	path, rest, ok := strings.Cut(filter, ":")
 	if !ok {
-		return "", nil, invalidFilter(filter, "expected field:operator:value")
+		return "", filterTerm{}, invalidFilter(filter, "expected field:operator:value")
 	}
 	path = cmp.Or(f.aliases[path], path)
 	prefix, value, hasOp := strings.Cut(rest, ":")
@@ -105,17 +123,17 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	}
 	key, field, t, ops, ok := f.filterField(path)
 	if !ok {
-		return "", nil, invalidFilter(filter, "unknown field")
+		return "", filterTerm{}, invalidFilter(filter, "unknown field")
 	}
 	if !slices.Contains(ops, op) {
-		return "", nil, invalidFilter(filter, fmt.Sprintf("%s does not allow %s", path, op))
+		return "", filterTerm{}, invalidFilter(filter, fmt.Sprintf("%s does not allow %s", path, op))
 	}
 	v, err := parseFilterValue(path, t, op, value)
 	if err != nil {
 		if unknownOp {
-			return "", nil, invalidFilter(filter, fmt.Sprintf("unknown operator %q, or %v", prefix, err))
+			return "", filterTerm{}, invalidFilter(filter, fmt.Sprintf("unknown operator %q, or %v", prefix, err))
 		}
-		return "", nil, invalidFilter(filter, err.Error())
+		return "", filterTerm{}, invalidFilter(filter, err.Error())
 	}
 	if f.float32[path] {
 		v = toFloat32(v)
@@ -134,7 +152,7 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	if hidden, ok := f.placeholders[top]; ok {
 		expr = criteria.All{expr, hidden}
 	}
-	return path, expr, nil
+	return path, filterTerm{raw: filter, op: op, field: field, value: v, expr: expr}, nil
 }
 
 // trackPlaceholders leaves out the [Unknown Album] placeholder toTrack hides. The criteria skip the [Unknown Artist]

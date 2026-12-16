@@ -40,19 +40,19 @@ func (rt *Router) ListArtists(ctx context.Context, req ListArtistsRequestObject)
 		return nil, err
 	}
 	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam, total: p.Total}
-	c, err := rt.artists.listCriteria(lp)
+	q, err := rt.artists.listQuery(lp)
 	if err != nil {
 		return nil, err
 	}
 	repo := rt.ds.Artist()
-	artists, err := repo.GetAllByCriteria(ctx, c, inc.artistFields())
+	artists, err := repo.GetAllByCriteria(ctx, q.Criteria, inc.artistFields())
 	if err != nil {
 		return nil, err
 	}
-	total, err := lp.pageTotal(ctx, c, len(artists), repo.CountByCriteria)
+	total, err := lp.pageTotal(ctx, q.Criteria, len(artists), repo.CountByCriteria)
 	if err != nil {
 		return nil, err
 	}
 	items := slice.Map(artists, func(a model.Artist) Artist { return toArtist(a, inc) })
-	return ListArtists200JSONResponse{Items: items, Total: total, Offset: c.Offset, Limit: c.Limit, Seed: nullable(c.Seed)}, nil
+	return ListArtists200JSONResponse{Items: items, Total: total, Offset: q.Offset, Limit: q.Limit, Seed: nullable(q.Seed)}, nil
 }
