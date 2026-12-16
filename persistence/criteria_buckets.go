@@ -26,7 +26,7 @@ type bucketSet struct {
 	// paged is sorted with the list page's own WHERE, so page scans take the page's index and whole-set scans don't.
 	paged  sqlb.SelectBuilder
 	order  []sortTerm // the ORDER BY terms of sorted
-	item   sqlb.SQL   // the item id column
+	item   sqlb.SQL   // the item's rowid, which count(DISTINCT) compares faster than its text id
 	entity criteriaEntity
 	expand string // the multi-valued field whose join every query of the set has, repeating each item per value
 	// expanded is the source of expand, with no join of its own.
@@ -90,7 +90,7 @@ func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bu
 		rows:   c.applyFilterJoins(base, c.expressionJoins(), userID),
 		sorted: c.applyFilterJoins(orderBy(base, terms), c.requiredJoins(), userID),
 		paged:  c.applyFilterJoins(orderBy(listed, terms), c.requiredJoins(), userID),
-		order:  terms, item: c.entity.table + ".id", entity: c.entity, expand: c.Expand, expanded: expanded,
+		order:  terms, item: c.entity.table + ".rowid", entity: c.entity, expand: c.Expand, expanded: expanded,
 	}, nil
 }
 
