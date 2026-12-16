@@ -362,8 +362,9 @@ func (e criteriaEntity) expansion(field string) (bucketSource, error) {
 	t := e.table
 	if src.ref.table == artistRef.table {
 		// Each sub-role of a credit has its own row, which must not repeat the item.
-		src.join += " AND NOT EXISTS (SELECT 1 FROM " + t + "_artists d WHERE d.artist_id = ba.artist_id" +
-			" AND d." + t + "_id = ba." + t + "_id AND d.role = ba.role AND d.sub_role < ba.sub_role)"
+		// No sub-role sorts before '', so most rows skip the probe.
+		src.join += " AND (ba.sub_role = '' OR NOT EXISTS (SELECT 1 FROM " + t + "_artists d WHERE d.artist_id = ba.artist_id" +
+			" AND d." + t + "_id = ba." + t + "_id AND d.role = ba.role AND d.sub_role < ba.sub_role))"
 		src.join += " LEFT JOIN artist xv ON xv.id = " + src.match
 		src.name, src.order = "xv.name", mapSortOrder("xv", "order_artist_name")
 	} else {
