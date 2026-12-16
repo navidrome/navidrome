@@ -729,7 +729,11 @@ func (r sqlRepository) unmatchedFacets(ctx context.Context, src bucketSource, vi
 // ranked numbers the facet buckets of set in req.Order, as rn, next to the number of buckets, as total, and whether
 // selected or req.SelectedValues picks each.
 func (src bucketSource) ranked(set bucketSet, req model.BucketRequest, selected []string) (sqlb.SelectBuilder, error) {
-	count := gg.If[sqlb.SQL](src.multi, "count(DISTINCT i)", "count(*)")
+	count, rows := sqlb.SQL("count(*)"), set.rows
+	if src.multi {
+		// Facets skip null rows, so an inner join finds the same rows and lets SQLite start from the value's index.
+		count, rows, src.join = "count(DISTINCT i)", rows.Join(src.join, src.args...), ""
+	}
 	groups := sqlb.Select("k", "min(v) AS v", "min(n) AS n", count+" AS c", "count(DISTINCT v) > 1 AS m").
 		ColumnExpr("max(?) AS s", sqlb.Eq{"v": req.SelectedValues}).
 		From("bucket_rows").Where(sqlb.Expr("NOT z")).GroupBy("k")
@@ -741,7 +745,7 @@ func (src bucketSource) ranked(set bucketSet, req model.BucketRequest, selected 
 	ranked := sqlb.Select("k AS key", "v AS value", "coalesce("+label+", '') AS name", "c AS count", "m AS mixed",
 		"row_number() OVER (ORDER BY "+order+") AS rn", "count(*) OVER () AS total").
 		ColumnExpr("(? OR facet.s) AS selected", sqlb.Eq{"facet.k": selected}).
-		With("bucket_rows AS (?)", src.rows(set.rows).Columns(set.item+" AS i")).
+		With("bucket_rows AS (?)", src.rows(rows).Columns(set.item+" AS i")).
 		With("facet AS (?)", groups).From("facet").Where(facetText(req.Text, src.ref, label))
 	if src.ref.table != "" {
 		ranked = ranked.LeftJoin(src.ref.table + " ON " + src.ref.table + ".id = facet.k")
