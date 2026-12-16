@@ -255,11 +255,14 @@ func groupingFailed(param, msg string) error {
 	return validationFailed(ValidationError{Field: param, Message: msg})
 }
 
-// toBucket converts a bucket of the field; positional buckets follow the list order and carry their offset.
+// toBucket converts a bucket of the field; positional buckets follow the list order and carry their offset, the
+// others whether the filters select them.
 func (b bucketField) toBucket(m model.Bucket, positional bool) Bucket {
 	out := Bucket{Key: b.apiText(m.Key), Count: int(m.Count), Filter: b.filter(m)}
 	if positional {
 		out.Offset = new(int(m.Offset))
+	} else {
+		out.Selected = new(m.Selected)
 	}
 	switch {
 	case m.Null:
@@ -453,9 +456,7 @@ func (q listQuery) facet(ctx context.Context, repo bucketRepo, b bucketField) (F
 	res := Facet{Buckets: make([]Bucket, len(page.Buckets)), TotalValues: int(page.Total)}
 	withItems := 0
 	for i, m := range page.Buckets {
-		out := b.toBucket(m, false)
-		out.Selected = new(m.Selected)
-		res.Buckets[i] = out
+		res.Buckets[i] = b.toBucket(m, false)
 		withItems += gg.If(m.Count > 0, 1, 0)
 	}
 	res.HasMore = res.TotalValues > withItems

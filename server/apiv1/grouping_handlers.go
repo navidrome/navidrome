@@ -94,11 +94,8 @@ func (rt *Router) facetValues(ctx context.Context, f entityFields, field string,
 	}
 	values := slice.Map(page.Buckets, func(m model.Bucket) FacetValue {
 		o := b.toBucket(m, positional)
-		v := FacetValue{Key: o.Key, Label: o.Label, Value: o.Value, Ref: o.Ref, Count: o.Count, Offset: o.Offset, Filter: o.Filter}
-		if !positional {
-			v.Selected = new(m.Selected)
-		}
-		return v
+		return FacetValue{Key: o.Key, Label: o.Label, Value: o.Value, Ref: o.Ref, Count: o.Count, Offset: o.Offset,
+			Filter: o.Filter, Selected: o.Selected}
 	})
 	if gg.V(p.Item) {
 		if err := rt.addItems(ctx, b, inc, values); err != nil {
