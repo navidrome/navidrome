@@ -38,7 +38,8 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	c, err := rt.releases.listCriteria(listParams{sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam},
+	lp := listParams{sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam, total: p.Total}
+	c, err := rt.releases.listCriteria(lp,
 		criteria.IsNot{"album": consts.UnknownAlbum})
 	if err != nil {
 		return nil, err
@@ -48,7 +49,7 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	total, err := listTotal(ctx, c, len(albums), repo.CountByCriteria)
+	total, err := lp.pageTotal(ctx, c, len(albums), repo.CountByCriteria)
 	if err != nil {
 		return nil, err
 	}

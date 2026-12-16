@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -137,14 +138,16 @@ func (r sqlRepository) hydrateRowidPage(ctx context.Context, sq SelectBuilder, r
 	return fetch(sq)
 }
 
+// mbidExpr matches the rows that carry mbid in any of mbidFields. It unions one lookup per column: with an OR, SQLite
+// drops the indexes when one column holds the same value on most rows, and then walks the sort index instead.
 func mbidExpr(tableName SQL, mbid string, mbidFields ...SQL) Sqlizer {
 	if uuid.Validate(mbid) != nil || len(mbidFields) == 0 {
 		return nil
 	}
 	mbid = strings.ToLower(mbid)
-	var cond []Sqlizer
-	for _, mbidField := range mbidFields {
-		cond = append(cond, Eq{tableName + "." + mbidField: mbid})
+	lookups := make([]any, len(mbidFields))
+	for i, mbidField := range mbidFields {
+		lookups[i] = Select("rowid").From(tableName).Where(Eq{mbidField: mbid})
 	}
-	return Or(cond)
+	return Expr(tableName+".rowid IN ("+Join(slices.Repeat([]SQL{"?"}, len(lookups)), " UNION ")+")", lookups...)
 }
