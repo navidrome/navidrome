@@ -307,6 +307,63 @@ var _ = Describe("walk_dir_tree", func() {
 				})
 			})
 		})
+
+		// #5334: a symlink pointing back into the tree made the walk read the same folder
+		// again and again, indexing every file in it once per level until the OS refused the
+		// path length.
+		Context("symlink cycles (production local storage FS)", func() {
+			var libRoot string
+
+			BeforeEach(func() {
+				tests.SkipOnWindows("symlink semantics")
+				conf.Update(func(c *conf.Options) { c.Scanner.FollowSymlinks = true })
+				ctx = GinkgoT().Context()
+				libRoot = GinkgoT().TempDir()
+				Expect(os.MkdirAll(filepath.Join(libRoot, "tracks"), 0o755)).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(libRoot, "tracks", "song.mp3"), []byte("AUDIO"), 0o600)).To(Succeed())
+				job = &scanJob{fs: newLocalMusicFS(libRoot), lib: model.Library{Path: libRoot}}
+			})
+
+			It("stops at a link pointing to its own parent", func() {
+				Expect(os.Symlink("..", filepath.Join(libRoot, "tracks", "loop"))).To(Succeed())
+
+				folders := getFolders()
+
+				Expect(slices.Collect(maps.Keys(folders))).To(ConsistOf(".", "tracks"))
+				Expect(folders["tracks"].audioFiles).To(HaveKey("song.mp3"))
+			})
+
+			It("stops at a link pointing to the library root", func() {
+				Expect(os.Symlink(".", filepath.Join(libRoot, "self"))).To(Succeed())
+
+				folders := getFolders()
+
+				Expect(slices.Collect(maps.Keys(folders))).To(ConsistOf(".", "tracks"))
+			})
+
+			It("stops at a link pointing two levels up", func() {
+				Expect(os.MkdirAll(filepath.Join(libRoot, "a", "b", "c"), 0o755)).To(Succeed())
+				Expect(os.Symlink("../..", filepath.Join(libRoot, "a", "b", "c", "back"))).To(Succeed())
+
+				folders := getFolders()
+
+				Expect(slices.Collect(maps.Keys(folders))).To(ConsistOf(".", "a", "a/b", "a/b/c", "tracks"))
+			})
+
+			It("still walks two links to the same folder outside the current branch", func() {
+				Expect(os.MkdirAll(filepath.Join(libRoot, "real"), 0o755)).To(Succeed())
+				Expect(os.Symlink("real", filepath.Join(libRoot, "alias1"))).To(Succeed())
+				Expect(os.Symlink("real", filepath.Join(libRoot, "alias2"))).To(Succeed())
+
+				folders := getFolders()
+
+				Expect(folders).To(SatisfyAll(
+					HaveKey("real"),
+					HaveKey("alias1"),
+					HaveKey("alias2"),
+				))
+			})
+		})
 	})
 
 	Describe("helper functions", func() {
