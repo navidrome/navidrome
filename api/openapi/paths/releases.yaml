@@ -150,6 +150,7 @@ facets:
                 - key: '1950'
                   label: 1950s
                   value: 1950
+                  ref: null
                   count: 1
                   offset: null
                   filter: year:between:1950,1959

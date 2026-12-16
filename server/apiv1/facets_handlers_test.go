@@ -237,6 +237,22 @@ var _ = Describe("API facet values", func() {
 		Expect(**artist.Biography).To(Equal("Pianist"))
 	})
 
+	It("sends a null item for a value with none, and no item key without include=item", func() {
+		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "r", Name: "Rec"})
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", AlbumID: "r", Album: "Rec"}, model.MediaFile{ID: "b", AlbumID: "gone", Album: "Gone"})
+		items := func(query string) []any {
+			GinkgoHelper()
+			w := api.call(http.MethodGet, "/api/v1/tracks/facets/release?sort=list&listSort=release.name"+query, grant, nil)
+			Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+			return bodyMap(w)["items"].([]any)
+		}
+		Expect(items("&include=item")).To(ConsistOf(
+			And(HaveKeyWithValue("key", "r"), HaveKeyWithValue("item", Not(BeNil()))),
+			And(HaveKeyWithValue("key", "gone"), HaveKeyWithValue("item", BeNil()))))
+		Expect(items("")).To(HaveEach(Not(HaveKey("item"))))
+	})
+
 	It("limits the base list to listIds", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "a", Title: "A", Year: 1969}, model.MediaFile{ID: "b", Title: "B", Year: 1970},

@@ -147,6 +147,7 @@ facets:
                 - key: '2026'
                   label: '2026'
                   value: 2026
+                  ref: null
                   count: 1
                   offset: null
                   filter: addedAt:between:2026-01-01,2026-12-31T23:59:59.999Z

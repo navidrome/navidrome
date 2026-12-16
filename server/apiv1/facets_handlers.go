@@ -195,7 +195,9 @@ func (rt *Router) facetItems(ctx context.Context, values []FacetValue, path stri
 		}
 	}
 	for i := range values {
-		values[i].Item = items[values[i].Key]
+		if values[i].Item = items[values[i].Key]; values[i].Item == nil {
+			values[i].Item = &FacetValue_Item{} // an empty union sends null
+		}
 	}
 	return nil
 }

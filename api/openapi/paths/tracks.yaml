@@ -150,6 +150,7 @@ facets:
               items:
                 - key: 2X5BgBNyjPAbR6ufzrv2IR
                   label: Kind of Blue
+                  value: null
                   ref: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
                   count: 5
                   offset: null

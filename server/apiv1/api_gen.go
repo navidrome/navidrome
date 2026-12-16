@@ -452,14 +452,14 @@ type Bucket struct {
 	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
 	Offset *int `json:"offset"`
 
-	// Ref A reference to another resource by id, with its display name.
-	Ref *EntityRef `json:"ref,omitempty"`
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
 
 	// Selected For facets, whether an active filter selects this bucket.
 	Selected *bool `json:"selected,omitempty"`
 
-	// Value The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket.
-	Value any `json:"value,omitempty"`
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
 }
 
 // BucketIndex The buckets of the whole list, in list order, each with the offset of its first item.
@@ -566,7 +566,8 @@ type FacetValue struct {
 	// the list cannot filter by (`GET /fields` lists the filterable ones).
 	Filter *string `json:"filter"`
 
-	// Item With `include=item`, the release or artist the value names. Absent when it does not exist or is hidden.
+	// Item With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for
+	// the null value.
 	Item *FacetValue_Item `json:"item,omitempty"`
 
 	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
@@ -579,17 +580,18 @@ type FacetValue struct {
 	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
 	Offset *int `json:"offset"`
 
-	// Ref A reference to another resource by id, with its display name.
-	Ref *EntityRef `json:"ref,omitempty"`
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
 
 	// Selected For facets, whether an active filter selects this bucket.
 	Selected *bool `json:"selected,omitempty"`
 
-	// Value The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket.
-	Value any `json:"value,omitempty"`
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
 }
 
-// FacetValue_Item With `include=item`, the release or artist the value names. Absent when it does not exist or is hidden.
+// FacetValue_Item With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for
+// the null value.
 type FacetValue_Item struct {
 	union json.RawMessage
 }
@@ -654,13 +656,13 @@ type FieldList struct {
 }
 
 // FieldStats The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's
-// type: a number, or a string for dates and times.
+// type: a number, or a string for dates and times. Each is null when no item has a value.
 type FieldStats struct {
-	// Max The highest value. Absent when no item has a value.
-	Max any `json:"max,omitempty"`
+	// Max The highest value. Null when no item has a value.
+	Max *any `json:"max,omitempty"`
 
-	// Min The lowest value. Absent when no item has a value.
-	Min any `json:"min,omitempty"`
+	// Min The lowest value. Null when no item has a value.
+	Min *any `json:"min,omitempty"`
 
 	// Sum The total of the field's values.
 	Sum *float64 `json:"sum,omitempty"`
@@ -1062,8 +1064,8 @@ type Section struct {
 	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
 	Offset *int `json:"offset"`
 
-	// Ref A reference to another resource by id, with its display name.
-	Ref *EntityRef `json:"ref,omitempty"`
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
 
 	// Sections The second level of a two-level `sections`, inside this section.
 	Sections *[]Bucket `json:"sections,omitempty"`
@@ -1071,8 +1073,8 @@ type Section struct {
 	// Selected For facets, whether an active filter selects this bucket.
 	Selected *bool `json:"selected,omitempty"`
 
-	// Value The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket.
-	Value any `json:"value,omitempty"`
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
 }
 
 // ServerInfo Public server description. Everything an add-server screen needs before login.

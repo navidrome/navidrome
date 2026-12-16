@@ -788,6 +788,7 @@
                     {
                       "key": "2X5BgBNyjPAbR6ufzrv2IR",
                       "label": "Kind of Blue",
+                      "value": null,
                       "ref": {
                         "id": "2X5BgBNyjPAbR6ufzrv2IR",
                         "name": "Kind of Blue"
@@ -1102,6 +1103,7 @@
                       "key": "1950",
                       "label": "1950s",
                       "value": 1950,
+                      "ref": null,
                       "count": 1,
                       "offset": null,
                       "filter": "year:between:1950,1959",
@@ -1377,6 +1379,7 @@
                       "key": "2026",
                       "label": "2026",
                       "value": 2026,
+                      "ref": null,
                       "count": 1,
                       "offset": null,
                       "filter": "addedAt:between:2026-01-01,2026-12-31T23:59:59.999Z",
@@ -2796,7 +2799,7 @@
       },
       "FieldStats": {
         "type": "object",
-        "description": "The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's\ntype: a number, or a string for dates and times.\n",
+        "description": "The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's\ntype: a number, or a string for dates and times. Each is null when no item has a value.\n",
         "properties": {
           "sum": {
             "type": "number",
@@ -2804,10 +2807,12 @@
             "description": "The total of the field's values."
           },
           "min": {
-            "description": "The lowest value. Absent when no item has a value."
+            "nullable": true,
+            "description": "The lowest value. Null when no item has a value."
           },
           "max": {
-            "description": "The highest value. Absent when no item has a value."
+            "nullable": true,
+            "description": "The highest value. Null when no item has a value."
           }
         }
       },
@@ -3019,6 +3024,8 @@
         "required": [
           "key",
           "label",
+          "value",
+          "ref",
           "count",
           "offset",
           "filter"
@@ -3034,10 +3041,17 @@
             "description": "Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value."
           },
           "value": {
-            "description": "The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket."
+            "nullable": true,
+            "description": "The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket."
           },
           "ref": {
-            "$ref": "#/components/schemas/EntityRef"
+            "description": "The ref of a ref bucket field. Null for scalar fields and the null bucket.",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityRef"
+              }
+            ]
           },
           "count": {
             "type": "integer",
@@ -3081,7 +3095,8 @@
             "type": "object",
             "properties": {
               "item": {
-                "description": "With `include=item`, the release or artist the value names. Absent when it does not exist or is hidden.",
+                "description": "With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for\nthe null value.\n",
+                "nullable": true,
                 "anyOf": [
                   {
                     "$ref": "#/components/schemas/Release"
