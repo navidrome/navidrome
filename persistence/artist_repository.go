@@ -330,8 +330,7 @@ func (r *artistRepository) criteriaSet(ctx context.Context, c criteria.Criteria)
 		return bucketSet{}, err
 	}
 	rows = q.withRoleScope(rows)
-	sorted := orderBy(rows, terms)
-	return bucketSet{rows: rows, sorted: sorted, paged: sorted, order: terms, item: "artist.rowid", entity: q.entity}, nil
+	return bucketSet{rows: rows, joined: rows, paged: orderBy(rows, terms), order: terms, item: "artist.rowid", entity: q.entity}, nil
 }
 
 func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {

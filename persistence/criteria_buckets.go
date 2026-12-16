@@ -23,10 +23,10 @@ type bucketSet struct {
 	// rows has the FROM, WHERE, library filter and the joins the WHERE reads; no columns, order or LIMIT. Counts
 	// read it, since SQLite probes an unused LEFT JOIN for every row of an aggregate.
 	rows   sqlb.SelectBuilder
-	sorted sqlb.SelectBuilder // the same matches, with the joins and ORDER BY of the list
+	joined sqlb.SelectBuilder // the same matches, with the joins the list order reads
 	// paged is the list page's own query, so page scans take the page's plan and whole-set scans don't.
 	paged  sqlb.SelectBuilder
-	order  []sortTerm // the ORDER BY terms of sorted
+	order  []sortTerm // the list order, which reads the joins of joined
 	item   sqlb.SQL   // the item's rowid, which count(DISTINCT) compares faster than its text id
 	entity criteriaEntity
 	expand string // the multi-valued field whose join every query of the set has, repeating each item per value
@@ -89,7 +89,7 @@ func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bu
 	userID := loggedUser(ctx).ID
 	return bucketSet{
 		rows:   c.applyFilterJoins(base, c.expressionJoins(), userID),
-		sorted: c.applyFilterJoins(orderBy(base, terms), c.requiredJoins(), userID),
+		joined: c.applyFilterJoins(base, c.requiredJoins(), userID),
 		paged:  c.applyRequiredJoins(orderBy(listed, terms), userID),
 		order:  terms, item: c.entity.table + ".rowid", entity: c.entity, expand: c.Expand, expanded: expanded,
 	}, nil
@@ -451,7 +451,7 @@ func (r sqlRepository) listBuckets(ctx context.Context, set bucketSet, req model
 	if err != nil {
 		return model.BucketPage{}, err
 	}
-	rows := src.rows(set.sorted.RemoveOrderBy())
+	rows := src.rows(set.joined)
 	// Any row of a contiguous run orders it. Bare columns keep the sort's collation, which an aggregate would lose.
 	groupOrder := make([]sqlb.SQL, 0, len(set.order)+1)
 	for i, t := range set.order {
