@@ -442,7 +442,8 @@ type Bucket struct {
 	// the list cannot filter by (`GET /fields` lists the filterable ones).
 	Filter *string `json:"filter"`
 
-	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id.
+	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+	// empty string for the bucket of items without a value.
 	Key string `json:"key"`
 
 	// Label Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value.
@@ -568,7 +569,8 @@ type FacetValue struct {
 	// Item With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.
 	Item *FacetValue_Item `json:"item,omitempty"`
 
-	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id.
+	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+	// empty string for the bucket of items without a value.
 	Key string `json:"key"`
 
 	// Label Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value.
@@ -1049,7 +1051,8 @@ type Section struct {
 	// the list cannot filter by (`GET /fields` lists the filterable ones).
 	Filter *string `json:"filter"`
 
-	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id.
+	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+	// empty string for the bucket of items without a value.
 	Key string `json:"key"`
 
 	// Label Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value.

@@ -1935,7 +1935,9 @@ components:
       properties:
         key:
           type: string
-          description: Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id.
+          description: |
+            Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+            empty string for the bucket of items without a value.
         label:
           type: string
           nullable: true
