@@ -202,7 +202,7 @@ func init() {
 
 // TrackBucketField reports whether tracks can be grouped by f.
 func TrackBucketField(f model.BucketField) error {
-	_, _, err := trackEntity.bucketColumn(f)
+	_, _, err := trackListEntity.bucketColumn(f)
 	return err
 }
 

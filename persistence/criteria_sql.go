@@ -62,13 +62,16 @@ type criteriaEntity struct {
 }
 
 var (
-	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title", buckets: trackBuckets}
-	// trackListEntity is the track entity of API v1 lists, which also sort by their release's year and added time.
-	trackListEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title",
-		buckets: trackBuckets, listFields: map[string]smartPlaylistField{
+	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
+	// trackListEntity is the track entity of API v1 lists, which also group and sort by their release's year and added time.
+	trackListEntity = func() criteriaEntity {
+		e := trackEntity
+		e.buckets, e.listFields = trackBuckets, map[string]smartPlaylistField{
 			"albumadded": {joinType: smartPlaylistJoinAlbum},
 			"albumyear":  {expr: "album.max_year", joinType: smartPlaylistJoinAlbum},
-		}}
+		}
+		return e
+	}()
 	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album", buckets: albumBuckets}
 	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true, buckets: artistBuckets}
 )
