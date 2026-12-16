@@ -678,3 +678,13 @@ var _ = Describe("bucketField.owns", func() {
 		Expect(decades.owns("release.year")).To(BeFalse())
 	})
 })
+
+var _ = Describe("grouping sort keys", func() {
+	It("sorts by a field once when two section levels group it", func() {
+		f, err := newTrackFields(loadSpec())
+		Expect(err).ToNot(HaveOccurred())
+		q, err := f.listQuery(listParams{sections: &[]string{"year:decade", "year"}, sort: new("title")})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(q.Sort).To(Equal("year,title"))
+	})
+})

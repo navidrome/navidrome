@@ -164,7 +164,12 @@ func (f entityFields) grouping(p listParams, keys []sortKey) ([]bucketField, *bu
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		leading = append(leading, lead...)
+		// A field an earlier level sorts by is already in order, and a repeated term costs SQLite its index order.
+		for _, k := range lead {
+			if !slices.ContainsFunc(leading, func(l sortKey) bool { return l.field == k.field }) {
+				leading = append(leading, k)
+			}
+		}
 	}
 	keys = append(leading, keys...)
 	if p.index == nil {
