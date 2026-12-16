@@ -1,0 +1,10 @@
+name: q
+in: query
+description: |
+  Returns only values whose label matches this text: each word of `q` must match the start of a word in the label,
+  ignoring case and accents. For example, `bea` matches `The Beatles`. To filter the base list's items, use `listQ`.
+required: false
+schema:
+  type: string
+  maxLength: 256
+example: bea

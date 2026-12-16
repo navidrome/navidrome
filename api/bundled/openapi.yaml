@@ -38,6 +38,8 @@ tags:
     description: Releases (albums), the tracks grouped by their album tags.
   - name: artists
     description: Artists credited on tracks and releases.
+  - name: grouping
+    description: Values of a list's bucket fields, with their counts.
   - name: genres
     description: Genres of the tracks the caller can access.
   - name: tags
@@ -428,6 +430,63 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /tracks/facets/{field}:
+    get:
+      operationId: listTrackFacetValues
+      x-module: grouping
+      x-scope: read
+      x-stability-level: alpha
+      tags: [grouping]
+      summary: List the values of a track field
+      description: |
+        Pages the values of one bucket field over the track list that `filter`, `ids` and `listQ` describe, each with
+        the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the
+        releases or artists of the list. For example, `GET /tracks/facets/release?sort=-year&item=true` pages the releases of the tracks, newest first. As in `facets`, counts are of distinct items, null values are left out,
+        each value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the
+        values an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/facetField'
+        - $ref: '#/components/parameters/granularity'
+        - $ref: '#/components/parameters/filter'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/listQ'
+        - $ref: '#/components/parameters/facetQ'
+        - $ref: '#/components/parameters/facetSort'
+        - $ref: '#/components/parameters/listSort'
+        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/item'
+        - $ref: '#/components/parameters/facetInclude'
+      responses:
+        '200':
+          description: A page of values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacetValueList'
+              example:
+                items:
+                  - key: 2X5BgBNyjPAbR6ufzrv2IR
+                    label: Kind of Blue
+                    ref: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                    count: 5
+                    offset: null
+                    filter: release.id:2X5BgBNyjPAbR6ufzrv2IR
+                    selected: false
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /releases:
     get:
       operationId: listReleases
@@ -538,6 +597,63 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalError'
+  /releases/facets/{field}:
+    get:
+      operationId: listReleaseFacetValues
+      x-module: grouping
+      x-scope: read
+      x-stability-level: alpha
+      tags: [grouping]
+      summary: List the values of a release field
+      description: |
+        Pages the values of one bucket field over the release list that `filter`, `ids` and `listQ` describe, each with
+        the number of items that have it. It is the long tail of `facets`, and with `item=true` a grid of the
+        releases or artists of the list. As in `facets`, counts are of distinct items, null values are left out,
+        each value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the
+        values an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/facetField'
+        - $ref: '#/components/parameters/granularity'
+        - $ref: '#/components/parameters/releaseFilter'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/listQ'
+        - $ref: '#/components/parameters/facetQ'
+        - $ref: '#/components/parameters/facetSort'
+        - $ref: '#/components/parameters/listSort'
+        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/item'
+        - $ref: '#/components/parameters/facetInclude'
+      responses:
+        '200':
+          description: A page of values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacetValueList'
+              example:
+                items:
+                  - key: '1950'
+                    label: 1950s
+                    value: 1950
+                    count: 1
+                    offset: null
+                    filter: year:between:1950,1959
+                    selected: false
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /artists:
     get:
       operationId: listArtists
@@ -643,6 +759,62 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /artists/facets/{field}:
+    get:
+      operationId: listArtistFacetValues
+      x-module: grouping
+      x-scope: read
+      x-stability-level: alpha
+      tags: [grouping]
+      summary: List the values of an artist field
+      description: |
+        Pages the values of one bucket field over the artist list that `filter`, `ids` and `listQ` describe, each with
+        the number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct items,
+        null values are left out, each value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the
+        values an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/facetField'
+        - $ref: '#/components/parameters/granularity'
+        - $ref: '#/components/parameters/artistFilter'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/listQ'
+        - $ref: '#/components/parameters/facetQ'
+        - $ref: '#/components/parameters/facetSort'
+        - $ref: '#/components/parameters/listSort'
+        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/item'
+        - $ref: '#/components/parameters/facetInclude'
+      responses:
+        '200':
+          description: A page of values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacetValueList'
+              example:
+                items:
+                  - key: '2026'
+                    label: '2026'
+                    value: 2026
+                    count: 1
+                    offset: null
+                    filter: addedAt:between:2026-01-01,2026-12-31T23:59:59.999Z
+                    selected: false
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
   /genres:
@@ -1209,6 +1381,30 @@ components:
       properties:
         item:
           $ref: '#/components/schemas/Track'
+    FacetValueList:
+      type: object
+      description: A page of the values of one bucket field over a list.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Values on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/FacetValue'
+        total:
+          type: integer
+          nullable: true
+          description: Number of distinct values, ignoring pagination. Null when the request has `total=false`.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned value.
+        limit:
+          type: integer
+          description: Maximum number of values in this page.
     Filters:
       type: array
       description: |
@@ -1736,53 +1932,17 @@ components:
         - year
         - month
         - day
-    ReleaseList:
-      type: object
-      description: A page of releases.
-      required:
-        - items
-        - total
-        - offset
-        - limit
-      properties:
-        items:
-          type: array
-          description: Releases on this page, in the requested order.
-          items:
-            $ref: '#/components/schemas/Release'
-        total:
-          type: integer
-          nullable: true
-          description: Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`.
-        offset:
-          type: integer
-          description: Zero-based index of the first returned item.
-        limit:
-          type: integer
-          description: Maximum number of items in this page.
-        seed:
-          type: string
-          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
-        sections:
-          type: array
-          description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
-          items:
-            $ref: '#/components/schemas/Section'
-        index:
-          $ref: '#/components/schemas/BucketIndex'
-        facets:
-          type: object
-          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
-          additionalProperties:
-            $ref: '#/components/schemas/Facet'
-    ReleaseResponse:
-      type: object
-      description: "One release, under `item`, so the response can gain top-level members later without breaking clients."
-      required:
-        - item
-      properties:
-        item:
-          $ref: '#/components/schemas/Release'
+    FacetValue:
+      description: A value of the field, with the number of the base list's items that have it.
+      allOf:
+        - $ref: '#/components/schemas/Bucket'
+        - type: object
+          properties:
+            item:
+              description: With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.
+              anyOf:
+                - $ref: '#/components/schemas/Release'
+                - $ref: '#/components/schemas/Artist'
     Release:
       type: object
       description: |
@@ -1955,120 +2115,6 @@ components:
           type: boolean
           x-filterable: true
           description: "Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`."
-    ReleaseMusicBrainz:
-      type: object
-      description: MusicBrainz identifiers read from the tracks' tags. Each single id is null when the release has none.
-      properties:
-        albumId:
-          type: string
-          format: uuid
-          nullable: true
-          description: MusicBrainz release id.
-        releaseGroupId:
-          type: string
-          format: uuid
-          nullable: true
-          description: MusicBrainz release group id.
-        artistIds:
-          type: object
-          additionalProperties:
-            type: string
-            format: uuid
-          description: >-
-            MusicBrainz artist id of each of the release's artists and other participants that has one, keyed by its `id` in `artists` and `participants`.
-    ReleaseReplayGain:
-      type: object
-      description: ReplayGain values read from the tracks' tags.
-      properties:
-        albumGain:
-          type: number
-          format: double
-          nullable: true
-          description: Album gain in dB. Null when the release has none.
-        albumPeak:
-          type: number
-          format: double
-          nullable: true
-          description: Album peak, as a linear amplitude. Null when the release has none.
-    ReleaseDates:
-      type: object
-      description: "Dates from the tracks' tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the release has none."
-      properties:
-        recordingDate:
-          type: string
-          format: partial-date
-          nullable: true
-          description: Recording date, read as on `Track`.
-        originalDate:
-          type: string
-          format: partial-date
-          nullable: true
-          description: Original release date.
-        releaseDate:
-          type: string
-          format: partial-date
-          nullable: true
-          description: Release date of this edition.
-    ReleaseLibrary:
-      type: object
-      description: The library holding the release. Each member is sent only when asked.
-      properties:
-        id:
-          type: string
-          description: Library id.
-        name:
-          type: string
-          description: Library name.
-        path:
-          type: string
-          description: Absolute path of the library's root on the server, sent only to admins.
-    ArtistList:
-      type: object
-      description: A page of artists.
-      required:
-        - items
-        - total
-        - offset
-        - limit
-      properties:
-        items:
-          type: array
-          description: Artists on this page, in the requested order.
-          items:
-            $ref: '#/components/schemas/Artist'
-        total:
-          type: integer
-          nullable: true
-          description: Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`.
-        offset:
-          type: integer
-          description: Zero-based index of the first returned item.
-        limit:
-          type: integer
-          description: Maximum number of items in this page.
-        seed:
-          type: string
-          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
-        sections:
-          type: array
-          description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
-          items:
-            $ref: '#/components/schemas/Section'
-        index:
-          $ref: '#/components/schemas/BucketIndex'
-        facets:
-          type: object
-          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
-          additionalProperties:
-            $ref: '#/components/schemas/Facet'
-    ArtistResponse:
-      type: object
-      description: "One artist, under `item`, so the response can gain top-level members later without breaking clients."
-      required:
-        - item
-      properties:
-        item:
-          $ref: '#/components/schemas/Artist'
     Artist:
       type: object
       description: |
@@ -2153,6 +2199,73 @@ components:
           type: boolean
           x-filterable: true
           description: Whether all the artist's releases were missing from the last scan.
+    ReleaseMusicBrainz:
+      type: object
+      description: MusicBrainz identifiers read from the tracks' tags. Each single id is null when the release has none.
+      properties:
+        albumId:
+          type: string
+          format: uuid
+          nullable: true
+          description: MusicBrainz release id.
+        releaseGroupId:
+          type: string
+          format: uuid
+          nullable: true
+          description: MusicBrainz release group id.
+        artistIds:
+          type: object
+          additionalProperties:
+            type: string
+            format: uuid
+          description: >-
+            MusicBrainz artist id of each of the release's artists and other participants that has one, keyed by its `id` in `artists` and `participants`.
+    ReleaseReplayGain:
+      type: object
+      description: ReplayGain values read from the tracks' tags.
+      properties:
+        albumGain:
+          type: number
+          format: double
+          nullable: true
+          description: Album gain in dB. Null when the release has none.
+        albumPeak:
+          type: number
+          format: double
+          nullable: true
+          description: Album peak, as a linear amplitude. Null when the release has none.
+    ReleaseDates:
+      type: object
+      description: "Dates from the tracks' tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the release has none."
+      properties:
+        recordingDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: Recording date, read as on `Track`.
+        originalDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: Original release date.
+        releaseDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: Release date of this edition.
+    ReleaseLibrary:
+      type: object
+      description: The library holding the release. Each member is sent only when asked.
+      properties:
+        id:
+          type: string
+          description: Library id.
+        name:
+          type: string
+          description: Library name.
+        path:
+          type: string
+          description: Absolute path of the library's root on the server, sent only to admins.
     ArtistRole:
       type: string
       description: |
@@ -2162,6 +2275,100 @@ components:
 
         To discover the roles a server supports, look for `participants.<role>.name` in
         `GET /fields?entity=track` or `GET /fields?entity=release`.
+    ReleaseList:
+      type: object
+      description: A page of releases.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Releases on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/Release'
+        total:
+          type: integer
+          nullable: true
+          description: Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned item.
+        limit:
+          type: integer
+          description: Maximum number of items in this page.
+        seed:
+          type: string
+          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+        sections:
+          type: array
+          description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
+          items:
+            $ref: '#/components/schemas/Section'
+        index:
+          $ref: '#/components/schemas/BucketIndex'
+        facets:
+          type: object
+          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+          additionalProperties:
+            $ref: '#/components/schemas/Facet'
+    ReleaseResponse:
+      type: object
+      description: "One release, under `item`, so the response can gain top-level members later without breaking clients."
+      required:
+        - item
+      properties:
+        item:
+          $ref: '#/components/schemas/Release'
+    ArtistList:
+      type: object
+      description: A page of artists.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Artists on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/Artist'
+        total:
+          type: integer
+          nullable: true
+          description: Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned item.
+        limit:
+          type: integer
+          description: Maximum number of items in this page.
+        seed:
+          type: string
+          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+        sections:
+          type: array
+          description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
+          items:
+            $ref: '#/components/schemas/Section'
+        index:
+          $ref: '#/components/schemas/BucketIndex'
+        facets:
+          type: object
+          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+          additionalProperties:
+            $ref: '#/components/schemas/Facet'
+    ArtistResponse:
+      type: object
+      description: "One artist, under `item`, so the response can gain top-level members later without breaking clients."
+      required:
+        - item
+      properties:
+        item:
+          $ref: '#/components/schemas/Artist'
     GenreList:
       type: object
       description: A page of genres.
@@ -2595,6 +2802,104 @@ components:
       required: false
       schema:
         $ref: '#/components/schemas/FacetMode'
+    facetField:
+      name: field
+      in: path
+      required: true
+      description: |
+        The bucket field to page, without a granularity (see `granularity`), for example `release`, `genres` or `year`.
+        `GET /fields` lists each field's granularities in `buckets`. A field that cannot group is a `validation` problem
+        on field `field`.
+      schema:
+        type: string
+        maxLength: 64
+      example: release
+    granularity:
+      name: granularity
+      in: query
+      description: |
+        How the field groups its values; `value` by default. A granularity the field lacks is a `validation` problem on
+        field `granularity`.
+      required: false
+      schema:
+        $ref: '#/components/schemas/Granularity'
+    listQ:
+      name: listQ
+      in: query
+      description: The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
+      required: false
+      schema:
+        type: string
+        maxLength: 256
+      example: beat abb
+    facetQ:
+      name: q
+      in: query
+      description: |
+        Returns only values whose label matches this text: each word of `q` must match the start of a word in the label,
+        ignoring case and accents. For example, `bea` matches `The Beatles`. To filter the base list's items, use `listQ`.
+      required: false
+      schema:
+        type: string
+        maxLength: 256
+      example: bea
+    facetSort:
+      name: sort
+      in: query
+      description: |
+        The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal
+        counts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,
+        comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
+        `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
+        order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
+        size; it counts the items of that list, with every filter, and ignores `facetMode`. `list` takes neither a
+        multi-valued field nor `q`. Any other value is a `validation` problem on field `sort`.
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+      example: -count
+    listSort:
+      name: listSort
+      in: query
+      description: |
+        With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
+        lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
+        `release.year`. Without it, the list's default sort, which must also meet that rule. A sort that breaks the rule,
+        or `listSort` without `sort=list`, is a `validation` problem on field `listSort`.
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+      example: -release.year
+    item:
+      name: item
+      in: query
+      description: |
+        For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`
+        returns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field
+        `item`.
+      required: false
+      schema:
+        type: boolean
+        default: false
+    facetInclude:
+      name: include
+      in: query
+      description: |
+        With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for
+        example `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field
+        `include`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 32
+        example: [dates]
+        items:
+          type: string
+          maxLength: 64
     releaseSort:
       name: sort
       in: query

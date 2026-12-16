@@ -9,14 +9,17 @@ import (
 	"github.com/navidrome/navidrome/utils/slice"
 )
 
-// GetRelease answers 404 for the scanner's [Unknown Album], which API v1 never shows.
+// knownAlbum leaves out the scanner's [Unknown Album], which API v1 never shows as a release.
+var knownAlbum = criteria.IsNot{"album": consts.UnknownAlbum}
+
+// GetRelease answers 404 for the scanner's [Unknown Album].
 func (rt *Router) GetRelease(ctx context.Context, req GetReleaseRequestObject) (GetReleaseResponseObject, error) {
 	inc, err := rt.includes(ctx, rt.releases, req.Params.Include)
 	if err != nil {
 		return nil, err
 	}
 	albums, err := rt.ds.Album().GetAllByCriteria(ctx, criteria.Criteria{
-		Expression: criteria.All{criteria.Is{"id": req.Id}, criteria.IsNot{"album": consts.UnknownAlbum}},
+		Expression: criteria.All{criteria.Is{"id": req.Id}, knownAlbum},
 	})
 	if err != nil {
 		return nil, err
@@ -40,8 +43,7 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	}
 	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.ListLimitParam, total: p.Total,
 		sections: p.Sections, index: p.Index, facets: p.Facets, facetLimit: p.FacetLimit, facetMode: p.FacetMode}
-	q, err := rt.releases.listQuery(lp,
-		criteria.IsNot{"album": consts.UnknownAlbum})
+	q, err := rt.releases.listQuery(lp, knownAlbum)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,16 @@
+name: include
+in: query
+description: |
+  With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for
+  example `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field
+  `include`.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 32
+  example: [dates]
+  items:
+    type: string
+    maxLength: 64

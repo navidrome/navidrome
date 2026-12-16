@@ -12,7 +12,6 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/uuid"
-	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -158,7 +157,7 @@ func (f entityFields) parseFilter(filter string) (string, filterTerm, error) {
 
 // trackPlaceholders leaves out the [Unknown Album] placeholder toTrack hides. The criteria skip the [Unknown Artist]
 // (HideUnknownArtist), so a track it alone credits filters as one with no artist, as the response shows it.
-var trackPlaceholders = map[string]criteria.Expression{"release": criteria.IsNot{"album": consts.UnknownAlbum}}
+var trackPlaceholders = map[string]criteria.Expression{"release": knownAlbum}
 
 var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, FieldTypeString: "", FieldTypeUuid: "",
 	FieldTypeDate: ""}

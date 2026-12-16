@@ -18,20 +18,59 @@ import (
 	. "github.com/onsi/gomega"
 )
 
+func groupingTrack(id, title, albumID, album string, year, disc, number int) model.MediaFile {
+	return model.MediaFile{
+		ID: id, Title: title, OrderTitle: strings.ToLower(title), AlbumID: albumID, Album: album, OrderAlbumName: strings.ToLower(album),
+		Year: year, DiscNumber: disc, TrackNumber: number, CreatedAt: time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC),
+	}
+}
+
+// putGroupingLibrary stores the grouping specs' two libraries, their releases and 8 tracks, which it returns.
+func putGroupingLibrary(ctx context.Context) []model.MediaFile {
+	GinkgoHelper()
+	persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
+	persistencetest.PutAlbums(ctx, realDS,
+		model.Album{ID: "al-ar", Name: "Abbey Road", MaxYear: 1969},
+		model.Album{ID: "al-help", Name: "Help!", MaxYear: 1965},
+		model.Album{ID: "al-gh1", Name: "Greatest Hits", MaxYear: 1975},
+		model.Album{ID: "al-gh2", Name: "Greatest Hits", MaxYear: 1976, LibraryID: 2},
+		model.Album{ID: "al-unknown", Name: consts.UnknownAlbum},
+	)
+	track := groupingTrack
+	tracks := []model.MediaFile{
+		track("because", "Because", "al-ar", "Abbey Road", 1969, 1, 1),
+		track("come-together", "Come Together", "al-ar", "Abbey Road", 1969, 1, 2),
+		track("something", "Something", "al-ar", "Abbey Road", 1969, 1, 3),
+		track("help", "Help!", "al-help", "Help!", 1965, 1, 1),
+		track("yesterday", "Yesterday", "al-help", "Help!", 1965, 1, 2),
+		track("bohemian", "Bohemian Rhapsody", "al-gh1", "Greatest Hits", 1975, 1, 1),
+		track("dancing", "Dancing Queen", "al-gh2", "Greatest Hits", 1976, 1, 1),
+		track("1999", "1999", "al-unknown", consts.UnknownAlbum, 0, 1, 1),
+	}
+	feb := time.Date(2026, 2, 3, 10, 0, 0, 0, time.UTC)
+	tracks[0].ExplicitStatus, tracks[3].ExplicitStatus = "e", "c"
+	tracks[0].ReleaseDate, tracks[3].ReleaseDate, tracks[5].ReleaseDate = "1969-09-26", "1965-08-06", "1975"
+	tracks[5].CreatedAt, tracks[6].CreatedAt = feb, feb
+	tracks[6].LibraryID = 2
+	for _, i := range []int{0, 1, 2, 3, 5} {
+		tracks[i].Tags = model.Tags{"genre": {"Rock"}}
+	}
+	tracks[3].Tags["genre"] = append(tracks[3].Tags["genre"], "Pop")
+	tracks[4].Tags, tracks[6].Tags = model.Tags{"genre": {"Pop"}}, model.Tags{"genre": {"Pop"}}
+	artists := map[string]string{"al-ar": "The Beatles", "al-help": "The Beatles", "al-gh1": "Queen", "al-gh2": "ABBA"}
+	for i := range tracks {
+		tracks[i].Artist = artists[tracks[i].AlbumID]
+		tracks[i].OrderArtistName = strings.ToLower(tracks[i].Artist)
+	}
+	persistencetest.PutMediaFiles(ctx, realDS, tracks...)
+	return tracks
+}
+
 var _ = Describe("GET /tracks grouping", func() {
 	var ctx context.Context
 	var api testClient
 	var grant string
-
-	jan := time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC)
-	feb := time.Date(2026, 2, 3, 10, 0, 0, 0, time.UTC)
-	track := func(id, title, albumID, album string, year, disc, number int) model.MediaFile {
-		return model.MediaFile{
-			ID: id, Title: title, OrderTitle: strings.ToLower(title), AlbumID: albumID, Album: album,
-			OrderAlbumName: strings.ToLower(album), Year: year, DiscNumber: disc, TrackNumber: number, CreatedAt: jan,
-		}
-	}
-	artists := map[string]string{"al-ar": "The Beatles", "al-help": "The Beatles", "al-gh1": "Queen", "al-gh2": "ABBA"}
+	track := groupingTrack
 
 	list := func(query string) TrackList {
 		GinkgoHelper()
@@ -55,38 +94,7 @@ var _ = Describe("GET /tracks grouping", func() {
 		ctx = GinkgoT().Context()
 		api = testClient{ctx: ctx, router: New(realDS)}
 		grant = api.setup().Secret
-		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
-		persistencetest.PutAlbums(ctx, realDS,
-			model.Album{ID: "al-ar", Name: "Abbey Road", MaxYear: 1969},
-			model.Album{ID: "al-help", Name: "Help!", MaxYear: 1965},
-			model.Album{ID: "al-gh1", Name: "Greatest Hits", MaxYear: 1975},
-			model.Album{ID: "al-gh2", Name: "Greatest Hits", MaxYear: 1976, LibraryID: 2},
-			model.Album{ID: "al-unknown", Name: consts.UnknownAlbum},
-		)
-		tracks := []model.MediaFile{
-			track("because", "Because", "al-ar", "Abbey Road", 1969, 1, 1),
-			track("come-together", "Come Together", "al-ar", "Abbey Road", 1969, 1, 2),
-			track("something", "Something", "al-ar", "Abbey Road", 1969, 1, 3),
-			track("help", "Help!", "al-help", "Help!", 1965, 1, 1),
-			track("yesterday", "Yesterday", "al-help", "Help!", 1965, 1, 2),
-			track("bohemian", "Bohemian Rhapsody", "al-gh1", "Greatest Hits", 1975, 1, 1),
-			track("dancing", "Dancing Queen", "al-gh2", "Greatest Hits", 1976, 1, 1),
-			track("1999", "1999", "al-unknown", consts.UnknownAlbum, 0, 1, 1),
-		}
-		tracks[0].ExplicitStatus, tracks[3].ExplicitStatus = "e", "c"
-		tracks[0].ReleaseDate, tracks[3].ReleaseDate, tracks[5].ReleaseDate = "1969-09-26", "1965-08-06", "1975"
-		tracks[5].CreatedAt, tracks[6].CreatedAt = feb, feb
-		tracks[6].LibraryID = 2
-		for _, i := range []int{0, 1, 2, 3, 5} {
-			tracks[i].Tags = model.Tags{"genre": {"Rock"}}
-		}
-		tracks[3].Tags["genre"] = append(tracks[3].Tags["genre"], "Pop")
-		tracks[4].Tags, tracks[6].Tags = model.Tags{"genre": {"Pop"}}, model.Tags{"genre": {"Pop"}}
-		for i := range tracks {
-			tracks[i].Artist = artists[tracks[i].AlbumID]
-			tracks[i].OrderArtistName = strings.ToLower(tracks[i].Artist)
-		}
-		persistencetest.PutMediaFiles(ctx, realDS, tracks...)
+		putGroupingLibrary(ctx)
 	})
 
 	It("jumps to each letter's offset on a plain list request", func() {
