@@ -520,14 +520,18 @@ func pageOf(s []model.Bucket, offset, limit int) []model.Bucket {
 type sectionPath struct{ K1, K2 string }
 
 // sections returns the buckets of levels on page's rows, with whole counts, first-row offsets and the second level
-// nested. Like list-order buckets, it trusts the list to sort by the levels first.
-func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
+// nested. Like list-order buckets, it trusts the list to sort by the levels first. setOf builds an entity's bucket set.
+func (r sqlRepository) sections(ctx context.Context, setOf func(context.Context, criteria.Criteria) (bucketSet, error),
+	page criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
+	set, err := setOf(ctx, page)
+	if err != nil {
+		return nil, err
+	}
 	if len(levels) == 0 || len(levels) > 2 {
 		return nil, fmt.Errorf("sections need one or two levels, got %d", len(levels))
 	}
 	srcs := make([]bucketSource, len(levels))
 	for i, l := range levels {
-		var err error
 		if srcs[i], err = set.listSource(l); err != nil {
 			return nil, err
 		}
@@ -565,10 +569,7 @@ func (r sqlRepository) sections(ctx context.Context, set bucketSet, page criteri
 	if err != nil {
 		return nil, err
 	}
-	byKey := make(map[string]model.Bucket, len(outer))
-	for _, b := range outer {
-		byKey[b.Key] = b
-	}
+	byKey := slice.ToMap(outer, func(b model.Bucket) (string, model.Bucket) { return b.Key, b })
 	inner := map[sectionPath]model.Bucket{}
 	if nested {
 		innerKeys := slice.Map(paths, func(p sectionPath) string { return p.K2 })

@@ -346,11 +346,7 @@ func (r *artistRepository) BucketsByCriteria(ctx context.Context, c criteria.Cri
 }
 
 func (r *artistRepository) SectionsByCriteria(ctx context.Context, c criteria.Criteria, levels []model.BucketField) ([]model.Section, error) {
-	set, err := r.criteriaSet(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-	return r.sections(ctx, set, c, levels)
+	return r.sections(ctx, r.criteriaSet, c, levels)
 }
 
 func (r *artistRepository) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []model.StatField) (map[string]model.FieldStats, error) {
