@@ -41,16 +41,11 @@ type sortTerm struct {
 
 func (t sortTerm) sql() sqlb.SQL { return t.expr + gg.If[sqlb.SQL](t.desc, " desc", " asc") }
 
-// sortTerms splits the list's ORDER BY into its terms, the rowid tie-break included.
-func (c smartPlaylistCriteria) sortTerms(fields []criteria.SortField) ([]sortTerm, error) {
-	order, err := c.sortSQL(fields)
+// listOrder is the list's order, which ends with the rowid so ties keep one order.
+func (c smartPlaylistCriteria) listOrder(fields []criteria.SortField) ([]sortTerm, error) {
+	terms, err := c.orderTerms(fields)
 	if err != nil {
 		return nil, err
-	}
-	var terms []sortTerm
-	for _, part := range sqlb.Split(order, ',') {
-		f := sqlb.Split(part, ' ')
-		terms = append(terms, sortTerm{expr: f[0], desc: len(f) > 1 && f[1] == "desc"})
 	}
 	return append(terms, sortTerm{expr: c.entity.table + ".rowid"}), nil
 }
@@ -65,7 +60,7 @@ func orderBy(sq sqlb.SelectBuilder, terms []sortTerm) sqlb.SelectBuilder {
 // itemSet is the bucket set of an entity whose rows are its items: tracks and albums.
 func (r sqlRepository) itemSet(ctx context.Context, c smartPlaylistCriteria) (bucketSet, error) {
 	fields := c.OrderByFields()
-	terms, err := c.sortTerms(fields)
+	terms, err := c.listOrder(fields)
 	if err != nil {
 		return bucketSet{}, err
 	}

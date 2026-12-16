@@ -19,6 +19,7 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/slice"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -1304,7 +1305,7 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 
 // expandedPage pages the (item, value) pairs of c in list order, then loads the item of each pair.
 func (r sqlRepository) expandedPage(ctx context.Context, c smartPlaylistCriteria, sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
-	terms, err := c.sortTerms(fields)
+	terms, err := c.listOrder(fields)
 	if err != nil {
 		return sq, err
 	}
@@ -1332,17 +1333,14 @@ func (r sqlRepository) expandedPage(ctx context.Context, c smartPlaylistCriteria
 }
 
 func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
-	table := c.entity.table
 	if c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
-		sq = sq.OrderByClause("SEEDHASH(?, "+table+".id)", c.Seed)
-	} else {
-		order, err := c.sortSQL(fields)
-		if err != nil {
-			return sq, err
-		}
-		sq = sq.OrderBy(order)
+		sq, fields = sq.OrderByClause("SEEDHASH(?, "+c.entity.table+".id)", c.Seed), nil
 	}
-	return sq.OrderBy(table + ".rowid asc"), nil
+	terms, err := c.listOrder(fields)
+	if err != nil {
+		return sq, err
+	}
+	return orderBy(sq, terms), nil
 }
 
 // orderBy leaves out the sort fields it cannot map, as smart playlists always have.
@@ -1358,10 +1356,15 @@ func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
 	return "media_file.title asc"
 }
 
-// sortSQL applies each field's direction to every column its sort expression expands into, and fails on a field
-// the entity cannot sort by, while still returning the order of the others.
 func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, error) {
-	var parts []sqlb.SQL
+	terms, err := c.orderTerms(fields)
+	return sqlb.Join(slice.Map(terms, sortTerm.sql), ", "), err
+}
+
+// orderTerms applies each field's direction to every column its sort expression expands into, as applySortDirection
+// does, and fails on a field the entity cannot sort by, while still returning the terms of the others.
+func (c smartPlaylistCriteria) orderTerms(fields []criteria.SortField) ([]sortTerm, error) {
+	var terms []sortTerm
 	var errs []error
 	for i, sf := range fields {
 		mapped, err := c.sortExpr(sf.Field, i == len(fields)-1)
@@ -1369,9 +1372,13 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 			errs = append(errs, err)
 			continue
 		}
-		parts = append(parts, applySortDirection(mapped, gg.If(sf.Desc, "desc", "asc")))
+		for _, part := range sqlb.Split(mapped, ',') {
+			f := sqlb.Split(part, ' ')
+			asc := len(f) == 1 || f[1] == "asc"
+			terms = append(terms, sortTerm{expr: f[0], desc: asc == sf.Desc})
+		}
 	}
-	return sqlb.Join(parts, ", "), errors.Join(errs...)
+	return terms, errors.Join(errs...)
 }
 
 // sortExpr is the entity's sortExpr, but the field the criteria expand by sorts by its expanded value.

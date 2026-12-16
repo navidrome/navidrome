@@ -321,7 +321,7 @@ func (r *artistRepository) criteriaSet(ctx context.Context, c criteria.Criteria)
 	if err != nil {
 		return bucketSet{}, err
 	}
-	terms, err := q.sortTerms(q.OrderByFields())
+	terms, err := q.listOrder(q.OrderByFields())
 	if err != nil {
 		return bucketSet{}, err
 	}
