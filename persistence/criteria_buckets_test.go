@@ -306,6 +306,63 @@ var _ = Describe("Criteria buckets", func() {
 		})
 	})
 
+	Describe("under the sort's collation", func() {
+		add := func(id, title, sortTitle string) {
+			GinkgoHelper()
+			mf := track(id, title, "gb-al-coll", "Collated", "abba", 1980, feb)
+			mf.SortTitle = sortTitle
+			Expect(repo.Put(ctx, &mf)).To(Succeed())
+			ids = append(ids, mf.ID)
+		}
+		// Each bucket's rows, read from the list at the bucket's offset, all carry the bucket's title.
+		agreeWithList := func(bs []model.Bucket, wantLen int) {
+			GinkgoHelper()
+			songs, err := repo.GetAllByCriteria(ctx, list("title"))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(bs).To(HaveLen(wantLen))
+			for _, b := range bs {
+				for _, mf := range songs[b.Offset : b.Offset+b.Count] {
+					Expect(mf.Title).To(Equal(b.Value), "bucket %q at %d", b.Key, b.Offset)
+				}
+			}
+		}
+		titleBuckets := func() []model.Bucket {
+			return buckets(list("title"), field("title", model.GranularityValue)).Buckets
+		}
+		titleSections := func() []model.Bucket {
+			GinkgoHelper()
+			c := list("title")
+			c.Limit = 20
+			res, err := repo.SectionsByCriteria(ctx, c, []model.BucketField{{Field: "title", Granularity: model.GranularityValue}})
+			Expect(err).ToNot(HaveOccurred())
+			bs := make([]model.Bucket, len(res))
+			for i := range res {
+				bs[i] = res[i].Bucket
+			}
+			return bs
+		}
+
+		It("keeps case variants of a sort tag in one run", func() {
+			conf.Update(func(c *conf.Options) { c.PreferSortTags = true })
+			add("same-1", "Same", "Same")
+			add("same-2", "Same", "same")
+			add("same-3", "Same", "Same")
+
+			agreeWithList(titleBuckets(), 10)
+			agreeWithList(titleSections(), 10)
+			Expect(titleSections()).To(ContainElement(And(HaveField("Count", int64(3)), HaveField("Offset", int64(6)))))
+		})
+
+		It("orders runs by natural sort", func() {
+			conf.Update(func(c *conf.Options) { c.EnableNaturalSorting = true })
+			add("track-9", "Track 9", "")
+			add("track-10", "Track 10", "")
+
+			agreeWithList(titleBuckets(), 11)
+			agreeWithList(titleSections(), 11)
+		})
+	})
+
 	DescribeTable("checks the fields an entity can group by",
 		func(check func(model.BucketField) error, f model.BucketField, ok bool) {
 			if ok {

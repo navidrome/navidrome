@@ -236,7 +236,8 @@ func (e criteriaEntity) bucketSource(f model.BucketField) (bucketSource, error) 
 		if g == model.GranularityLetter {
 			src.key, nulls = letterKey(sortForm), sqlb.Or{}
 		} else {
-			src.key, src.value = "coalesce("+sortForm+", '')", raw
+			// Folded like NOCASE and NATSORT equality, so keys compare as the sort does in Go and in SQL.
+			src.key, src.value = "lower(coalesce("+sortForm+", ''))", raw
 		}
 	case col.kind == bucketNumber && g == model.GranularityDecade:
 		src.value = "(" + raw + " / 10) * 10"
@@ -287,12 +288,12 @@ func (r sqlRepository) buckets(ctx context.Context, set bucketSet, req model.Buc
 		return model.BucketPage{}, err
 	}
 	rows := src.rows(set.sorted.RemoveOrderBy())
-	// A run's first row holds the least value of each ascending term and the greatest of each descending one.
+	// Any row of a contiguous run orders it. Bare columns keep the sort's collation, which an aggregate would lose.
 	groupOrder := make([]sqlb.SQL, 0, len(set.order)+1)
 	for i, t := range set.order {
 		col := "o" + sqlb.Int(i)
 		rows = rows.Columns(t.expr + " AS " + col)
-		groupOrder = append(groupOrder, sortTerm{expr: gg.If[sqlb.SQL](t.desc, "max(", "min(") + col + ")", desc: t.desc}.sql())
+		groupOrder = append(groupOrder, sortTerm{expr: col, desc: t.desc}.sql())
 	}
 	all, err := r.queryBuckets(ctx, grouped(rows).OrderBy(append(groupOrder, "k")...))
 	if err != nil {

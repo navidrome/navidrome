@@ -47,7 +47,7 @@ type BucketRequest struct {
 
 // Bucket is one group of the matches. In list order, rows Offset to Offset+Count-1 of the list are exactly its rows.
 type Bucket struct {
-	Key   string // ref id, text value's sort form, letter run or period; "" for SQL NULL and empty values
+	Key   string // ref id, text value's sort form lowercased, letter run or period; "" for SQL NULL and empty values
 	Value any    // int64, float64 or string for scalar value, decade, year, month and day; nil otherwise
 	Name  string // a ref's display name
 	// Null: the API sends the bucket's value as null. In list order such runs keep their own keys, as they can sort apart.
