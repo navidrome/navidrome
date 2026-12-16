@@ -9,7 +9,8 @@ properties:
     type: array
     description: |
       At most `facetLimit` values, most items first and ties by label, then each selected value past them. A
-      selected value no item has comes last, with `count` 0.
+      selected value that items in the user's libraries have, but none under the current filters, comes last with
+      `count` 0. A selected value that no item in the user's libraries has is left out.
     items:
       $ref: ./Bucket.yaml
   totalValues:

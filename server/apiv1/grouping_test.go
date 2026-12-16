@@ -472,6 +472,14 @@ var _ = Describe("GET /tracks grouping", func() {
 			Expect(genres.TotalValues).To(Equal(1))
 		})
 
+		It("leaves out a selected value no item in the user's libraries has", func() {
+			years := facet("filter=year:2099&facets=year&limit=0", "year")
+			Expect(years.Buckets).ToNot(BeEmpty())
+			Expect(years.Buckets).ToNot(ContainElement(Or(HaveField("Key", "2099"), HaveField("Selected", HaveValue(BeTrue())))))
+			Expect(facet("filter=year:1969&facets=year&limit=0", "year").Buckets).To(ContainElement(
+				And(HaveField("Key", "1969"), HaveField("Selected", HaveValue(BeTrue())))))
+		})
+
 		It("has more when a selected value no item has stands in for a value", func() {
 			jazz := model.NewTag("genre", "Jazz").ID
 			dancing := track("dancing", "Dancing Queen", "al-gh2", "Greatest Hits", 1976, 1, 1)

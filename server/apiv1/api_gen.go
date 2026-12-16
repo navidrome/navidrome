@@ -539,7 +539,8 @@ type EntityRef struct {
 // in `selected`.
 type Facet struct {
 	// Buckets At most `facetLimit` values, most items first and ties by label, then each selected value past them. A
-	// selected value no item has comes last, with `count` 0.
+	// selected value that items in the user's libraries have, but none under the current filters, comes last with
+	// `count` 0. A selected value that no item in the user's libraries has is left out.
 	Buckets []Bucket `json:"buckets"`
 
 	// HasMore Whether some values with items are not in `buckets`.
@@ -1611,7 +1612,8 @@ type ListArtistsParams struct {
 	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
 	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
 	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
-	// out. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so
+	// out. `selected` marks the values an active filter picks, which are returned even past the top values, unless no
+	// item in the user's libraries has them (see `Facet`). Facets are not positional, so
 	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
 	// is a `validation` problem on field `facets`.
 	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`
@@ -1845,7 +1847,8 @@ type ListReleasesParams struct {
 	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
 	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
 	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
-	// out. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so
+	// out. `selected` marks the values an active filter picks, which are returned even past the top values, unless no
+	// item in the user's libraries has them (see `Facet`). Facets are not positional, so
 	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
 	// is a `validation` problem on field `facets`.
 	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`
@@ -2062,7 +2065,8 @@ type ListTracksParams struct {
 	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
 	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
 	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
-	// out. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so
+	// out. `selected` marks the values an active filter picks, which are returned even past the top values, unless no
+	// item in the user's libraries has them (see `Facet`). Facets are not positional, so
 	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
 	// is a `validation` problem on field `facets`.
 	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`

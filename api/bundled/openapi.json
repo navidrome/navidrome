@@ -2783,7 +2783,7 @@
         "properties": {
           "buckets": {
             "type": "array",
-            "description": "At most `facetLimit` values, most items first and ties by label, then each selected value past them. A\nselected value no item has comes last, with `count` 0.\n",
+            "description": "At most `facetLimit` values, most items first and ties by label, then each selected value past them. A\nselected value that items in the user's libraries have, but none under the current filters, comes last with\n`count` 0. A selected value that no item in the user's libraries has is left out.\n",
             "items": {
               "$ref": "#/components/schemas/Bucket"
             }
@@ -4237,7 +4237,7 @@
       "facets": {
         "name": "facets",
         "in": "query",
-        "description": "Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example\n`facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by\nitem count. Each count is of distinct items: a track with two genres counts once in each. Null values are left\nout. `selected` marks the values an active filter picks, which are always returned. Facets are not positional, so\nthey work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity\nis a `validation` problem on field `facets`.\n",
+        "description": "Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example\n`facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by\nitem count. Each count is of distinct items: a track with two genres counts once in each. Null values are left\nout. `selected` marks the values an active filter picks, which are returned even past the top values, unless no\nitem in the user's libraries has them (see `Facet`). Facets are not positional, so\nthey work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity\nis a `validation` problem on field `facets`.\n",
         "required": false,
         "style": "form",
         "explode": false,
