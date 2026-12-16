@@ -1476,7 +1476,7 @@ components:
         sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
         of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
         maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-        entry, as in `participants.<role>.name`. `x-buckets` lists the granularities a field supports as a bucket
+        entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
         field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
         an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
       required:
@@ -1499,27 +1499,27 @@ components:
           type: string
           x-sortable: true
           x-filterable: true
-          x-buckets: [value, letter]
+          x-granularities: [value, letter]
           description: Track title. Falls back to the file name when the file has no title tag.
         release:
           description: The release (album) the track belongs to. Null when the file has no album tag.
           nullable: true
           x-sortable: [name, year, addedAt]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          x-buckets: [value]
+          x-granularities: [value]
           allOf:
             - $ref: '#/components/schemas/EntityRef'
         displayArtist:
           type: string
           nullable: true
           x-sortable: true
-          x-buckets: [value, letter]
+          x-granularities: [value, letter]
           description: "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
         artists:
           type: array
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          x-buckets: [value]
+          x-granularities: [value]
           description: Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
           items:
             $ref: '#/components/schemas/EntityRef'
@@ -1527,13 +1527,13 @@ components:
           type: string
           nullable: true
           x-sortable: true
-          x-buckets: [value, letter]
+          x-granularities: [value, letter]
           description: Release artists as one display string. Null when the track has no release artist.
         releaseArtists:
           type: array
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          x-buckets: [value]
+          x-granularities: [value]
           description: Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
           items:
             $ref: '#/components/schemas/EntityRef'
@@ -1542,14 +1542,14 @@ components:
           nullable: true
           x-sortable: true
           x-filterable: true
-          x-buckets: [value]
+          x-granularities: [value]
           description: Track number within its disc. Null when the file has none.
         discNumber:
           type: integer
           nullable: true
           x-sortable: true
           x-filterable: true
-          x-buckets: [value]
+          x-granularities: [value]
           description: Disc number within the release. Null when the file has none.
         discSubtitle:
           type: string
@@ -1561,14 +1561,14 @@ components:
           nullable: true
           x-sortable: true
           x-filterable: true
-          x-buckets: [value, decade]
+          x-granularities: [value, decade]
           x-aggregates: [min, max]
           description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
         genres:
           type: array
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          x-buckets: [value]
+          x-granularities: [value]
           description: |
             Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with
             `eq`, `ne`, `in` or `notIn` ignores case.
@@ -1594,7 +1594,7 @@ components:
           nullable: true
           description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
           x-filterable: [eq, ne, in, notIn]
-          x-buckets: [value]
+          x-granularities: [value]
           enum:
             - explicit
             - clean
@@ -1603,7 +1603,7 @@ components:
           format: date-time
           x-sortable: true
           x-filterable: true
-          x-buckets: [year, month, day]
+          x-granularities: [year, month, day]
           x-aggregates: [min, max]
           description: "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
         updatedAt:
@@ -1611,7 +1611,7 @@ components:
           format: date-time
           x-sortable: true
           x-filterable: true
-          x-buckets: [year, month, day]
+          x-granularities: [year, month, day]
           x-aggregates: [min, max]
           description: When the file was last modified.
         tags:
@@ -1619,7 +1619,7 @@ components:
           x-module: tags
           x-sortable: true
           x-filterable: true
-          x-buckets: [value]
+          x-granularities: [value]
           description: |
             Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
             only the named tags, with an empty array for a tag the track does not have, for example
@@ -1643,7 +1643,7 @@ components:
             filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
-          x-buckets: [value]
+          x-granularities: [value]
           additionalProperties:
             type: array
             items:
@@ -1667,7 +1667,7 @@ components:
           description: Properties of the audio stream.
           x-sortable: [codec, bitRate, sampleRate, bitDepth, channels]
           x-filterable: {codec: true, bitRate: true, sampleRate: true, bitDepth: true, channels: true}
-          x-buckets: {codec: [value], bitRate: [value], sampleRate: [value], bitDepth: [value], channels: [value]}
+          x-granularities: {codec: [value], bitRate: [value], sampleRate: [value], bitDepth: [value], channels: [value]}
           x-aggregates: {bitRate: [min, max]}
           allOf:
             - $ref: '#/components/schemas/TrackAudio'
@@ -1675,21 +1675,21 @@ components:
           description: Dates from the file's tags.
           x-sortable: [recordingDate, originalDate, releaseDate]
           x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
-          x-buckets: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
+          x-granularities: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
           allOf:
             - $ref: '#/components/schemas/TrackDates'
         library:
           description: The library holding the track.
           x-filterable:
             id: [eq, ne, in, notIn]
-          x-buckets: [value]
+          x-granularities: [value]
           allOf:
             - $ref: '#/components/schemas/TrackLibrary'
         file:
           description: The file holding the track.
           x-sortable: [path, suffix, size]
           x-filterable: {suffix: true, size: true, path: true}
-          x-buckets: {suffix: [value]}
+          x-granularities: {suffix: [value]}
           x-aggregates: {size: [sum, min, max]}
           allOf:
             - $ref: '#/components/schemas/TrackFile'
@@ -1995,7 +1995,7 @@ components:
         A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
         The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
         as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-        properties a release list can sort and filter by, and `x-buckets` and `x-aggregates` the ones it can group and
+        properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
         sum up, with the same rules as on `Track`.
       required:
         - id
@@ -2017,19 +2017,19 @@ components:
           type: string
           x-sortable: true
           x-filterable: true
-          x-buckets: [value, letter]
+          x-granularities: [value, letter]
           description: Release name, from the album tag.
         displayArtist:
           type: string
           nullable: true
           x-sortable: true
-          x-buckets: [value, letter]
+          x-granularities: [value, letter]
           description: "Release artists as one display string, for example `Artist A & Artist B`. Null when the release has no release artist."
         artists:
           type: array
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          x-buckets: [value]
+          x-granularities: [value]
           description: "Release artists, in tag order. Empty when the release has none. The same list as `participants.releaseartist`; the artists of its tracks are in `participants.artist`."
           items:
             $ref: '#/components/schemas/EntityRef'
@@ -2038,14 +2038,14 @@ components:
           nullable: true
           x-sortable: true
           x-filterable: true
-          x-buckets: [value, decade]
+          x-granularities: [value, decade]
           x-aggregates: [min, max]
           description: "The latest year of the release's tracks. Null when none has a date."
         genres:
           type: array
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          x-buckets: [value]
+          x-granularities: [value]
           description: |
             Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
             `notIn` ignores case.
@@ -2073,7 +2073,7 @@ components:
           nullable: true
           description: "Explicit-content advisory of the release. Null when its tracks have none. Open enum."
           x-filterable: [eq, ne, in, notIn]
-          x-buckets: [value]
+          x-granularities: [value]
           enum:
             - explicit
             - clean
@@ -2082,7 +2082,7 @@ components:
           format: date-time
           x-sortable: true
           x-filterable: true
-          x-buckets: [year, month, day]
+          x-granularities: [year, month, day]
           x-aggregates: [min, max]
           description: "When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead."
         updatedAt:
@@ -2090,7 +2090,7 @@ components:
           format: date-time
           x-sortable: true
           x-filterable: true
-          x-buckets: [year, month, day]
+          x-granularities: [year, month, day]
           x-aggregates: [min, max]
           description: When the newest of its files was last modified.
         tags:
@@ -2098,7 +2098,7 @@ components:
           x-module: tags
           x-sortable: true
           x-filterable: true
-          x-buckets: [value]
+          x-granularities: [value]
           description: |
             Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
             tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
@@ -2119,7 +2119,7 @@ components:
             `releaseartist` role holds the same list as `artists`, and filters the same way.
           x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
-          x-buckets: [value]
+          x-granularities: [value]
           additionalProperties:
             type: array
             items:
@@ -2141,14 +2141,14 @@ components:
           description: Dates from the tracks' tags.
           x-sortable: [recordingDate, originalDate, releaseDate]
           x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
-          x-buckets: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
+          x-granularities: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
           allOf:
             - $ref: '#/components/schemas/ReleaseDates'
         library:
           description: The library holding the release.
           x-filterable:
             id: [eq, ne, in, notIn]
-          x-buckets: [value]
+          x-granularities: [value]
           allOf:
             - $ref: '#/components/schemas/ReleaseLibrary'
         size:
@@ -2181,7 +2181,7 @@ components:
           type: string
           x-sortable: true
           x-filterable: true
-          x-buckets: [value, letter]
+          x-granularities: [value, letter]
           description: Artist name.
         releaseCount:
           type: integer
@@ -2201,7 +2201,7 @@ components:
           nullable: true
           x-sortable: true
           x-filterable: true
-          x-buckets: [year, month, day]
+          x-granularities: [year, month, day]
           x-aggregates: [min, max]
           description: When the server first added the artist. Null if unknown.
         updatedAt:
@@ -2210,7 +2210,7 @@ components:
           nullable: true
           x-sortable: true
           x-filterable: true
-          x-buckets: [year, month, day]
+          x-granularities: [year, month, day]
           x-aggregates: [min, max]
           description: When the server last updated the artist. Null if unknown.
         roles:
@@ -2500,7 +2500,7 @@ components:
         - filterable
         - browsable
         - base
-        - buckets
+        - granularities
         - multiValued
         - aggregates
       properties:
@@ -2528,7 +2528,7 @@ components:
           description: |
             Whether every item carries the field. Use `include` for optional response fields.
             On tracks, `release.year` and `release.addedAt` are sort keys only. `include` rejects both.
-        buckets:
+        granularities:
           type: array
           description: The granularities the field supports as a bucket field. Empty when it cannot be one.
           items:
@@ -2799,7 +2799,7 @@ components:
       in: query
       description: |
         Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
-        `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+        `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
         response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
         `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
         field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
@@ -2905,7 +2905,7 @@ components:
       required: true
       description: |
         The bucket field to page, without a granularity (see `granularity`), for example `release`, `genres` or `year`.
-        `GET /fields` lists each field's granularities in `buckets`. A field that cannot group is a `validation` problem
+        `GET /fields` lists each field's granularities in `granularities`. A field that cannot group is a `validation` problem
         on field `field`.
       schema:
         type: string

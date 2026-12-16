@@ -239,7 +239,7 @@ func (f entityFields) groupFields(name string, s *openapi3.Schema) {
 	if isMap(s) {
 		key += ".*"
 	}
-	readGroupMarks(f.buckets, key, s.Extensions["x-buckets"])
+	readGroupMarks(f.buckets, key, s.Extensions["x-granularities"])
 	readGroupMarks(f.aggregates, key, s.Extensions["x-aggregates"])
 	if len(f.buckets[key]) > 0 && key != "tags.*" && f.types[key] == "" {
 		f.types[key] = FieldTypeRef
@@ -273,7 +273,7 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && (model.TagName(member) == model.TagGenre || model.TagMappings()[model.TagName(member)].Browsable),
 		}
 		if usable {
-			field.Buckets, field.Aggregates = f.buckets[key], f.aggregates[key]
+			field.Granularities, field.Aggregates = f.buckets[key], f.aggregates[key]
 		}
 		fields = append(fields, field)
 	}

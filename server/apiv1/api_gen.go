@@ -621,11 +621,11 @@ type Field struct {
 	// Browsable For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields.
 	Browsable bool `json:"browsable"`
 
-	// Buckets The granularities the field supports as a bucket field. Empty when it cannot be one.
-	Buckets []Granularity `json:"buckets"`
-
 	// Filterable Whether `filter` accepts the field.
 	Filterable bool `json:"filterable"`
+
+	// Granularities The granularities the field supports as a bucket field. Empty when it cannot be one.
+	Granularities []Granularity `json:"granularities"`
 
 	// MultiValued Whether an item can have more than one value of the field. Sections on it expand the list.
 	MultiValued bool `json:"multiValued"`
@@ -868,7 +868,7 @@ type ProblemCode string
 // Release A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 // The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
 // as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-// properties a release list can sort and filter by, and `x-buckets` and `x-aggregates` the ones it can group and
+// properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
 // sum up, with the same rules as on `Track`.
 type Release struct {
 	// AddedAt When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead.
@@ -1029,7 +1029,7 @@ type ReleaseResponse struct {
 	// Item A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 	// The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
 	// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-	// properties a release list can sort and filter by, and `x-buckets` and `x-aggregates` the ones it can group and
+	// properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
 	// sum up, with the same rules as on `Track`.
 	Item Release `json:"item"`
 }
@@ -1122,7 +1122,7 @@ type TagsCapability struct {
 // sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 // of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
 // maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-// entry, as in `participants.<role>.name`. `x-buckets` lists the granularities a field supports as a bucket
+// entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
 // field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
 // an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
 type Track struct {
@@ -1347,7 +1347,7 @@ type TrackResponse struct {
 	// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 	// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
 	// maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-	// entry, as in `participants.<role>.name`. `x-buckets` lists the granularities a field supports as a bucket
+	// entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
 	// field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
 	// an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
 	Item Track `json:"item"`
@@ -1586,7 +1586,7 @@ type ListArtistsParams struct {
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
 
 	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
-	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
 	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
 	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
@@ -1826,7 +1826,7 @@ type ListReleasesParams struct {
 	Include *ReleaseInclude `form:"include,omitempty" json:"include,omitempty"`
 
 	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
-	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
 	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
 	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
@@ -2048,7 +2048,7 @@ type ListTracksParams struct {
 	Include *Include `form:"include,omitempty" json:"include,omitempty"`
 
 	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
-	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
 	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
 	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
