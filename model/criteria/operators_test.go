@@ -11,7 +11,6 @@ import (
 
 var _ = BeforeSuite(func() {
 	AddRoles([]string{"artist", "composer"})
-	AddTagNames([]string{"genre"})
 	AddNumericTags([]string{"rate"})
 })
 

@@ -36,6 +36,14 @@
       "description": "Artists credited on tracks and releases."
     },
     {
+      "name": "genres",
+      "description": "Genres of the tracks the caller can access."
+    },
+    {
+      "name": "tags",
+      "description": "Distinct tag values in the libraries the caller can access."
+    },
+    {
       "name": "fields",
       "description": "What each entity's lists can include, sort and filter by."
     }
@@ -91,6 +99,20 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Capabilities"
+                },
+                "example": {
+                  "core": {
+                    "version": 1
+                  },
+                  "tags": {
+                    "version": 1
+                  },
+                  "password": {
+                    "version": 1
+                  },
+                  "grants": {
+                    "version": 1
+                  }
                 }
               }
             }
@@ -501,6 +523,9 @@
             "$ref": "#/components/parameters/limit"
           },
           {
+            "$ref": "#/components/parameters/total"
+          },
+          {
             "$ref": "#/components/parameters/sort"
           },
           {
@@ -511,6 +536,9 @@
           },
           {
             "$ref": "#/components/parameters/filter"
+          },
+          {
+            "$ref": "#/components/parameters/q"
           },
           {
             "$ref": "#/components/parameters/include"
@@ -689,6 +717,9 @@
             "$ref": "#/components/parameters/limit"
           },
           {
+            "$ref": "#/components/parameters/total"
+          },
+          {
             "$ref": "#/components/parameters/releaseSort"
           },
           {
@@ -699,6 +730,9 @@
           },
           {
             "$ref": "#/components/parameters/releaseFilter"
+          },
+          {
+            "$ref": "#/components/parameters/q"
           },
           {
             "$ref": "#/components/parameters/releaseInclude"
@@ -876,6 +910,9 @@
             "$ref": "#/components/parameters/limit"
           },
           {
+            "$ref": "#/components/parameters/total"
+          },
+          {
             "$ref": "#/components/parameters/artistSort"
           },
           {
@@ -886,6 +923,9 @@
           },
           {
             "$ref": "#/components/parameters/artistFilter"
+          },
+          {
+            "$ref": "#/components/parameters/q"
           },
           {
             "$ref": "#/components/parameters/artistInclude"
@@ -1004,6 +1044,192 @@
         }
       }
     },
+    "/genres": {
+      "get": {
+        "operationId": "listGenres",
+        "x-module": "core",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "genres"
+        ],
+        "summary": "List genres",
+        "description": "Lists the distinct genres of non-missing tracks in the libraries the caller can access. The ids match the\n`genres` references on tracks and releases. Use `filter=genres.id:\u003cid\u003e` to browse either list.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Returns only genres whose name contains this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "example": "rock"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort by name, ignoring ASCII case. Ties use ascending id in either direction.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name"
+              ],
+              "default": "name"
+            },
+            "example": "name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of genres.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenreList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "7bLYq0Np81m1Wgy5N31nuG",
+                      "name": "Electronic"
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/tags/{name}": {
+      "get": {
+        "operationId": "listTagValues",
+        "x-module": "tags",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "tags"
+        ],
+        "summary": "List the values of a tag",
+        "description": "Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.\u003cname\u003e`\nfields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.\nSpellings that differ only in case, such as `calm` and `CALM`, are one value with one id. When `GET /fields`\nlists `tags.mood.id`, filter by its id with `filter=tags.mood.id:\u003cid\u003e`, or by its name with\n`filter=tags.mood:calm`, which ignores case. For genres, use `GET /genres`.\n\nA supported tag with no visible values returns an empty page. An unsupported name\nreturns a 400 validation error on `name`.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Lowercase tag name without the `tags.` prefix.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "mood"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/ids"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Returns only values that contain this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "example": "rock"
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort by name, ignoring ASCII case. Ties use ascending id in either direction.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name"
+              ],
+              "default": "name"
+            },
+            "example": "name"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tag values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagValueList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "7bLYq0Np81m1Wgy5N31nuG",
+                      "name": "calm"
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/fields": {
       "get": {
         "operationId": "listFields",
@@ -1015,7 +1241,7 @@
           "fields"
         ],
         "summary": "List the fields of an entity",
-        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
+        "description": "The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted\npath, and `tags.\u003cname\u003e` once for each tag the entity can have, even when no item has it, with\n`tags.\u003cname\u003e.id` when the server can filter by the ids of its values.\nWhen `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.\nFor tracks and releases, `participants.\u003crole\u003e.name` lists each role the server supports.\nThe list is unpaged and independent of the contents of the library.\n",
         "security": [
           {
             "bearerAuth": []
@@ -1199,6 +1425,9 @@
           "core": {
             "$ref": "#/components/schemas/CoreCapability"
           },
+          "tags": {
+            "$ref": "#/components/schemas/TagsCapability"
+          },
           "password": {
             "$ref": "#/components/schemas/PasswordCapability"
           },
@@ -1210,6 +1439,19 @@
       "CoreCapability": {
         "type": "object",
         "description": "The mandatory core module.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Module version. Bumped only on semantic change."
+          }
+        }
+      },
+      "TagsCapability": {
+        "type": "object",
+        "description": "Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.",
         "required": [
           "version"
         ],
@@ -1532,7 +1774,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of tracks matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -1708,7 +1951,7 @@
               ],
               "name": true
             },
-            "description": "Genres from the file's tags. Empty when it has none.",
+            "description": "Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with\n`eq`, `ne`, `in` or `notIn` ignores case.\n",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -1761,10 +2004,10 @@
           },
           "tags": {
             "type": "object",
-            "x-module": "custom-tags",
+            "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
-            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\n",
+            "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\nFor a tag that `GET /fields` lists with `tags.\u003cname\u003e.id`, that field matches the ids of its values, which\n`GET /tags/{name}` lists when the tag is `browsable`, and `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`,\n`in` or `notIn` matches values ignoring case.\n",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -2121,7 +2364,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of releases matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -2222,7 +2466,7 @@
               ],
               "name": true
             },
-            "description": "Genres of the release's tracks. Empty when they have none.",
+            "description": "Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or\n`notIn` ignores case.\n",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
             }
@@ -2276,10 +2520,10 @@
           },
           "tags": {
             "type": "object",
-            "x-module": "custom-tags",
+            "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
-            "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\n",
+            "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\nFor a tag that `GET /fields` lists with `tags.\u003cname\u003e.id`, that field matches the ids of its values, which\n`GET /tags/{name}` lists when the tag is `browsable`, and `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`,\n`in` or `notIn` matches values ignoring case.\n",
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -2488,7 +2732,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of artists matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -2623,6 +2868,68 @@
         "type": "string",
         "description": "A role credited to an artist. Tracks and releases use these names as keys in `participants`.\nCurrent roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,\n`lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.\n\nTo discover the roles a server supports, look for `participants.\u003crole\u003e.name` in\n`GET /fields?entity=track` or `GET /fields?entity=release`.\n"
       },
+      "GenreList": {
+        "type": "object",
+        "description": "A page of genres.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Each genre appears once, even when several tracks or libraries share it.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Number of matching genres before pagination."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned genre."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of genres in this page."
+          }
+        }
+      },
+      "TagValueList": {
+        "type": "object",
+        "description": "A page of distinct values for one tag.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Each value appears once, even when several tracks or libraries share it.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Number of distinct matching values before pagination."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned value."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of values in this page."
+          }
+        }
+      },
       "FieldList": {
         "type": "object",
         "description": "All of an entity's fields.",
@@ -2648,6 +2955,7 @@
           "operators",
           "sortable",
           "filterable",
+          "browsable",
           "base"
         ],
         "properties": {
@@ -2672,6 +2980,10 @@
           "filterable": {
             "type": "boolean",
             "description": "Whether `filter` accepts the field."
+          },
+          "browsable": {
+            "type": "boolean",
+            "description": "For a `tags.\u003cname\u003e` field, whether `GET /tags/{name}` lists its values. False for other fields."
           },
           "base": {
             "type": "boolean",
@@ -2845,6 +3157,16 @@
           "default": 100
         }
       },
+      "total": {
+        "name": "total",
+        "in": "query",
+        "description": "Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,\nwhich makes a page faster to get. Use it when you only show the first page, or page until a short page.\n",
+        "required": false,
+        "schema": {
+          "type": "boolean",
+          "default": true
+        }
+      },
       "sort": {
         "name": "sort",
         "in": "query",
@@ -2895,6 +3217,17 @@
         "schema": {
           "$ref": "#/components/schemas/Filters"
         }
+      },
+      "q": {
+        "name": "q",
+        "in": "query",
+        "description": "A text filter: returns only items that match this text, in the list's usual order. An item matches when each word\nof `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the\ntitle, release name and artist names of a track, the name and release artist names of a release, and the name of an\nartist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,\nother participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or\nwith only very short words, use a simpler match: each word may match anywhere in the title, release name and\ndisplay artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An\nempty or blank `q` is ignored.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "example": "beat abb"
       },
       "include": {
         "name": "include",

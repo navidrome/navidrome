@@ -15,6 +15,9 @@
 # The tags are divided into two categories: main and additional.
 # The main tags are handled directly by Navidrome, while the additional tags are available as fields for smart playlists.
 #
+# API v1 can list values of browsable tags. Set Tags.mood.Browsable = false to disable listing
+# without changing filters, sorting or metadata. Genre is always browsable.
+
 # Applies to single valued ARTIST and ALBUMARTIST tags. Won't be applied if the tag is multivalued or the multivalued
 # versions are available (ARTISTS and ALBUMARTISTS)
 artists:
@@ -88,6 +91,7 @@ main:
     split: [ ";", "/", "," ]
     album: true
   mood:
+    browsable: true
     aliases: [ tmoo, mood, ----:com.apple.itunes:mood, wm/mood ]
     split: [ ";", "/", "," ]
     album: true
@@ -177,6 +181,7 @@ main:
     aliases: [ txxx:musicbrainz arranger id, musicbrainz_arrangerid, musicbrainz_arranger_id, ----:com.apple.itunes:musicbrainz arranger id, musicbrainz/arranger id ]
     type: uuid
   releasetype:
+    browsable: true
     aliases: [ txxx:musicbrainz album type, releasetype, musicbrainz_albumtype, ----:com.apple.itunes:musicbrainz album type, musicbrainz/album type ]
     album: true
     split: [ "," ]
@@ -215,6 +220,7 @@ additional:
   encodersettings:
     aliases: [ tsse, encodersettings, ----:com.apple.itunes:encodersettings, wm/encodingsettings ]
   grouping:
+    browsable: true
     aliases: [ grp1, grouping, ©grp, wm/contentgroupdescription ]
     album: true
   key:
@@ -222,10 +228,12 @@ additional:
   isrc:
     aliases: [ tsrc, isrc, ----:com.apple.itunes:isrc, wm/isrc ]
   language:
+    browsable: true
     aliases: [ tlan, language, ----:com.apple.itunes:language, wm/language, ilng ]
   license:
     aliases: [ wcop, txxx:license, license, ----:com.apple.itunes:license ]
   media:
+    browsable: true
     aliases: [ tmed, media, ----:com.apple.itunes:media, wm/media, imed ]
     album: true
   movementname:
@@ -235,6 +243,7 @@ additional:
   movement:
     aliases: [ mvin, movement, movementnumber, mvi ]
   recordlabel:
+    browsable: true
     aliases: [ tpub, label, publisher, ----:com.apple.itunes:label, wm/publisher, organization ]
     album: true
   musicbrainz_discid:
@@ -244,9 +253,11 @@ additional:
     aliases: [ txxx:musicbrainz work id, musicbrainz_workid, musicbrainz work id, ----:com.apple.itunes:musicbrainz work id, musicbrainz/work id ]
     type: uuid
   releasecountry:
+    browsable: true
     aliases: [ txxx:musicbrainz album release country, releasecountry, ----:com.apple.itunes:musicbrainz album release country, musicbrainz/album release country, icnt ]
     album: true
   releasestatus:
+    browsable: true
     aliases: [ txxx:musicbrainz album status, releasestatus, musicbrainz_albumstatus, ----:com.apple.itunes:musicbrainz album status, musicbrainz/album status ]
     album: true
   script:
