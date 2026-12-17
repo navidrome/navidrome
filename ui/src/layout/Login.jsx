@@ -129,6 +129,8 @@ const PluginLogins = ({ disabled }) => {
         <Button
           key={url}
           href={url}
+          // Keeps focus in the form: blurring it shows "Required" and shifts this button from under the pointer
+          onMouseDown={(e) => e.preventDefault()}
           variant="outlined"
           disabled={disabled}
           fullWidth

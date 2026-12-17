@@ -1,5 +1,6 @@
 import React from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, it, beforeEach, afterEach, vi } from 'vitest'
 import { Provider } from 'react-redux'
 import { createStore } from 'redux'
@@ -96,6 +97,21 @@ describe('<Login />', () => {
       expect(
         screen.getByRole('link', { name: 'Sign in with GitHub' }),
       ).toHaveAttribute('href', '/auth/plugin/oidc/github/login')
+    })
+
+    it('keeps the username field from validating when a plugin button is pressed', async () => {
+      config.pluginLogins = [
+        { label: 'Sign in with Google', url: '/auth/plugin/oidc/google/login' },
+      ]
+      renderLogin()
+      const button = await screen.findByRole('link', {
+        name: 'Sign in with Google',
+      })
+      expect(document.activeElement).toHaveAttribute('name', 'username')
+
+      await userEvent.pointer({ keys: '[MouseLeft>]', target: button })
+
+      expect(screen.queryByText('ra.validation.required')).toBeNull()
     })
 
     it('does not show plugin logins on the first-time admin form', async () => {
