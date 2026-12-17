@@ -2,6 +2,7 @@ package pluginauth
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 
@@ -58,16 +59,7 @@ func (f *fakeProvider) AllowsUser(userID string) bool {
 
 type fakeLoader map[string]*fakeProvider
 
-func (l fakeLoader) PluginNames(capability string) []string {
-	if capability != CapabilityAuth {
-		return nil
-	}
-	var names []string
-	for name := range l {
-		names = append(names, name)
-	}
-	return names
-}
+func (l fakeLoader) PluginNames(string) []string { return slices.Collect(maps.Keys(l)) }
 
 func (l fakeLoader) LoadAuth(name string) (Provider, bool) {
 	p, ok := l[name]

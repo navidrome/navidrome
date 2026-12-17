@@ -10,7 +10,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/pluginauth"
 	"github.com/navidrome/navidrome/core/publicurl"
 	"github.com/navidrome/navidrome/log"
@@ -23,11 +22,8 @@ const (
 	pluginAuthPath     = "/auth/plugin"
 )
 
-func mountPluginAuthRoutes(r chi.Router, logins *pluginauth.Service, rateLimiter func(http.Handler) http.Handler) {
+func mountPluginAuthRoutes(r chi.Router, logins *pluginauth.Service) {
 	r.Route("/plugin/{plugin}/{login}", func(r chi.Router) {
-		if rateLimiter != nil {
-			r.Use(rateLimiter)
-		}
 		r.Get("/login", pluginLogin(logins))
 		r.Get("/callback", pluginLoginCallback(logins))
 	})
@@ -86,7 +82,15 @@ func pluginLoginCallback(logins *pluginauth.Service) http.HandlerFunc {
 		pluginName, loginID := chi.URLParam(r, "plugin"), chi.URLParam(r, "login")
 		setLoginCookie(w, r, pluginLoginCookie, "", pluginLoginCookiePath(), -1)
 
-		user, err := finishPluginLogin(ctx, logins, r, pluginName, loginID)
+		var user *model.User
+		cookie, err := r.Cookie(pluginLoginCookie)
+		if err == nil {
+			query := map[string]string{}
+			for k, v := range r.URL.Query() {
+				query[k] = v[0]
+			}
+			user, err = logins.Finish(ctx, cookie.Value, pluginName, loginID, query)
+		}
 		if err != nil {
 			log.Warn(ctx, "Plugin login failed", "plugin", pluginName, "login", loginID, err)
 			sendLoginHandoff(w, r, logins.NewHandoff("", err))
@@ -97,24 +101,12 @@ func pluginLoginCallback(logins *pluginauth.Service) http.HandlerFunc {
 	}
 }
 
-func finishPluginLogin(ctx context.Context, logins *pluginauth.Service, r *http.Request, pluginName, loginID string) (*model.User, error) {
-	cookie, err := r.Cookie(pluginLoginCookie)
-	if err != nil {
-		return nil, pluginauth.ErrInvalidLogin
-	}
-	query := map[string]string{}
-	for k, v := range r.URL.Query() {
-		query[k] = v[0]
-	}
-	return logins.Finish(ctx, cookie.Value, pluginName, loginID, query)
-}
-
 func sendLoginHandoff(w http.ResponseWriter, r *http.Request, code string) {
 	setLoginCookie(w, r, loginHandoffCookie, code, appPath(), int(pluginauth.HandoffTTL.Seconds()))
 	http.Redirect(w, r, appPath()+"/", http.StatusFound)
 }
 
-// loginFromHandoff returns the auth payload or the error key a plugin login left for this browser.
+// loginFromHandoff returns the session or the error key a plugin login left for this browser.
 func loginFromHandoff(ds model.DataStore, logins *pluginauth.Service, w http.ResponseWriter, r *http.Request) (map[string]any, string) {
 	cookie, err := r.Cookie(loginHandoffCookie)
 	if err != nil {
@@ -138,7 +130,7 @@ func loginFromHandoff(ds model.DataStore, logins *pluginauth.Service, w http.Res
 		log.Error(ctx, "Could not load user of plugin login", "userID", h.UserID, err)
 		return nil, pluginauth.ErrorKeyFailed
 	}
-	token, err := auth.CreateToken(user)
+	payload, err := sessionPayload(user)
 	if err != nil {
 		log.Error(ctx, "Could not create token for plugin login", "user", user.UserName, err)
 		return nil, pluginauth.ErrorKeyFailed
@@ -146,8 +138,6 @@ func loginFromHandoff(ds model.DataStore, logins *pluginauth.Service, w http.Res
 	if err := ds.User().UpdateLastLoginAt(ctx, user.ID); err != nil {
 		log.Error(ctx, "Could not update LastLoginAt", "user", user.UserName, err)
 	}
-	payload := buildAuthPayload(user)
-	payload["token"] = token
 	return payload, ""
 }
 

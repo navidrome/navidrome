@@ -9,8 +9,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
@@ -118,19 +120,19 @@ var _ = Describe("Plugin login over HTTP", func() {
 	}
 
 	// callback plays the identity provider sending the browser back with the given identity.
-	callback := func(idp *url.URL, state, sub, username string) *http.Response {
+	callback := func(idp *url.URL, sub, username string) *http.Response {
 		GinkgoHelper()
-		q := url.Values{"state": {state}, "sub": {sub}, "username": {username}, "code": {"abc"}}
+		q := url.Values{"state": {idp.Query().Get("state")}, "sub": {sub}, "username": {username}, "code": {"abc"}}
 		resp := b.get(idp.Query().Get("redirect_uri") + "?" + q.Encode())
 		Expect(resp.StatusCode).To(Equal(http.StatusFound))
-		Expect(resp.Header.Get("Location")).To(Equal("/app/"))
+		Expect(resp.Header.Get("Location")).To(Equal(path.Join(conf.Server().BasePath, consts.URLPathUI) + "/"))
 		return resp
 	}
 
 	It("logs a new user in through the plugin and hands the session to the web UI once", func() {
 		start(nil)
 		config := b.appConfig()
-		Expect(config).ToNot(HaveKey("auth"))
+		Expect(config).ToNot(HaveKey("session"))
 		Expect(config["pluginLogins"]).To(Equal([]any{
 			map[string]any{"label": "Sign in with Test", "url": "/auth/plugin/test-auth/test/login"},
 		}))
@@ -139,13 +141,15 @@ var _ = Describe("Plugin login over HTTP", func() {
 		Expect(idp.Host).To(Equal("idp.example.com"))
 		Expect(idp.Query().Get("redirect_uri")).To(Equal("http://nd.local/auth/plugin/test-auth/test/callback"))
 
-		callback(idp, idp.Query().Get("state"), "iss|42", "jane")
+		callback(idp, "iss|42", "jane")
 
 		config = b.appConfig()
 		Expect(config).ToNot(HaveKey("loginError"))
-		Expect(config["auth"]).To(HaveKeyWithValue("username", "jane"))
-		Expect(config["auth"]).To(HaveKeyWithValue("isAdmin", false))
-		claims, err := auth.Validate(config["auth"].(map[string]any)["token"].(string))
+		Expect(config).ToNot(HaveKey("auth"))
+		Expect(config).ToNot(HaveKey("pluginLogins"))
+		Expect(config["session"]).To(HaveKeyWithValue("username", "jane"))
+		Expect(config["session"]).To(HaveKeyWithValue("isAdmin", false))
+		claims, err := auth.Validate(config["session"].(map[string]any)["token"].(string))
 		Expect(err).ToNot(HaveOccurred())
 		Expect(claims.Subject).To(Equal("jane"))
 
@@ -154,13 +158,13 @@ var _ = Describe("Plugin login over HTTP", func() {
 		Expect(user.IsAdmin).To(BeFalse())
 		Expect(user.LastLoginAt).ToNot(BeNil())
 
-		Expect(b.appConfig()).ToNot(HaveKey("auth"))
+		Expect(b.appConfig()).ToNot(HaveKey("session"))
 	})
 
 	It("clears the handoff cookie when the web UI takes the session", func() {
 		start(nil)
 		idp := login()
-		callback(idp, idp.Query().Get("state"), "iss|42", "jane")
+		callback(idp, "iss|42", "jane")
 		resp := b.get("/app/")
 		Expect(cookieNamed(resp, "nd_login_handoff").MaxAge).To(BeNumerically("<", 0))
 	})
@@ -180,12 +184,12 @@ var _ = Describe("Plugin login over HTTP", func() {
 	It("logs a returning subject into the same user, whatever username the provider sends now", func() {
 		start(nil)
 		idp := login()
-		callback(idp, idp.Query().Get("state"), "iss|42", "jane")
-		first := b.appConfig()["auth"].(map[string]any)["id"]
+		callback(idp, "iss|42", "jane")
+		first := b.appConfig()["session"].(map[string]any)["id"]
 
 		idp = login()
-		callback(idp, idp.Query().Get("state"), "iss|42", "jane-renamed")
-		Expect(b.appConfig()["auth"]).To(HaveKeyWithValue("id", first))
+		callback(idp, "iss|42", "jane-renamed")
+		Expect(b.appConfig()["session"]).To(HaveKeyWithValue("id", first))
 	})
 
 	It("sets login cookies that only their routes read, and that scripts cannot", func() {
@@ -200,7 +204,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		Expect(c.Secure).To(BeFalse())
 
 		idp, _ := url.Parse(resp.Header.Get("Location"))
-		resp = callback(idp, idp.Query().Get("state"), "iss|42", "jane")
+		resp = callback(idp, "iss|42", "jane")
 		Expect(cookieNamed(resp, "nd_plugin_login").MaxAge).To(BeNumerically("<", 0))
 		h := cookieNamed(resp, "nd_login_handoff")
 		Expect(h.Path).To(Equal("/app"))
@@ -227,18 +231,32 @@ var _ = Describe("Plugin login over HTTP", func() {
 		idp, _ := url.Parse(resp.Header.Get("Location"))
 		Expect(idp.Query().Get("redirect_uri")).To(Equal("http://nd.local/music/auth/plugin/test-auth/test/callback"))
 
-		resp = b.get(idp.Query().Get("redirect_uri") + "?" + url.Values{"state": {idp.Query().Get("state")}, "sub": {"s"}, "username": {"jane"}}.Encode())
+		resp = callback(idp, "s", "jane")
 		Expect(resp.Header.Get("Location")).To(Equal("/music/app/"))
 		Expect(cookieNamed(resp, "nd_login_handoff").Path).To(Equal("/music/app"))
-		Expect(parseAppConfig(readBody(b.get("/music/app/")))["auth"]).To(HaveKeyWithValue("username", "jane"))
+		Expect(parseAppConfig(readBody(b.get("/music/app/")))["session"]).To(HaveKeyWithValue("username", "jane"))
+	})
+
+	It("rate limits the plugin routes together with the password login", func() {
+		conf.Update(func(c *conf.Options) { c.AuthRequestLimit = 2 })
+		start(nil)
+		req := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, "/auth/login",
+			strings.NewReader(`{"username":"nobody","password":"wrong"}`))
+		w := httptest.NewRecorder()
+		b.handler.ServeHTTP(w, req)
+		Expect(w.Code).To(Equal(http.StatusUnauthorized))
+
+		Expect(b.get("/auth/plugin/test-auth/test/login").StatusCode).To(Equal(http.StatusFound))
+		Expect(b.get("/auth/plugin/test-auth/test/login").StatusCode).To(Equal(http.StatusTooManyRequests))
 	})
 
 	Describe("refused logins", func() {
 		expectLoginError := func(key string) {
 			GinkgoHelper()
 			config := b.appConfig()
-			Expect(config).ToNot(HaveKey("auth"))
+			Expect(config).ToNot(HaveKey("session"))
 			Expect(config).To(HaveKeyWithValue("loginError", key))
+			Expect(config).To(HaveKey("pluginLogins"))
 		}
 
 		It("returns 404 for an unknown login or plugin", func() {
@@ -250,7 +268,10 @@ var _ = Describe("Plugin login over HTTP", func() {
 		It("refuses a callback with the wrong state", func() {
 			start(nil)
 			idp := login()
-			callback(idp, idp.Query().Get("state")+"x", "iss|42", "jane")
+			q := idp.Query()
+			q.Set("state", q.Get("state")+"x")
+			idp.RawQuery = q.Encode()
+			callback(idp, "iss|42", "jane")
 			expectLoginError(pluginauth.ErrorKeyFailed)
 		})
 
@@ -258,7 +279,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 			start(nil)
 			idp := login()
 			b.jar, _ = cookiejar.New(nil)
-			callback(idp, idp.Query().Get("state"), "iss|42", "jane")
+			callback(idp, "iss|42", "jane")
 			expectLoginError(pluginauth.ErrorKeyFailed)
 		})
 
@@ -267,11 +288,11 @@ var _ = Describe("Plugin login over HTTP", func() {
 			idp := login()
 			cookieURL, _ := url.Parse("http://nd.local/auth/plugin/")
 			loginCookies := b.jar.Cookies(cookieURL)
-			callback(idp, idp.Query().Get("state"), "iss|42", "jane")
-			Expect(b.appConfig()).To(HaveKey("auth"))
+			callback(idp, "iss|42", "jane")
+			Expect(b.appConfig()).To(HaveKey("session"))
 
 			b.jar.SetCookies(cookieURL, loginCookies)
-			callback(idp, idp.Query().Get("state"), "iss|42", "jane")
+			callback(idp, "iss|42", "jane")
 			expectLoginError(pluginauth.ErrorKeyFailed)
 		})
 
@@ -287,7 +308,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		It("reports not_allowed when the login may not create users", func() {
 			start(map[string]string{"logins": `[{"id":"test","label":"Sign in with Test"}]`})
 			idp := login()
-			callback(idp, idp.Query().Get("state"), "iss|42", "jane")
+			callback(idp, "iss|42", "jane")
 			expectLoginError(pluginauth.ErrorKeyNotAllowed)
 			_, err := ds.User().FindByUsername(GinkgoT().Context(), "jane")
 			Expect(err).To(MatchError(model.ErrNotFound))
@@ -296,7 +317,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		It("never shows the plugin's error text to the browser", func() {
 			start(map[string]string{"callback_error": "secret-idp-detail"})
 			idp := login()
-			resp := callback(idp, idp.Query().Get("state"), "iss|42", "jane")
+			resp := callback(idp, "iss|42", "jane")
 			Expect(readBody(resp)).ToNot(ContainSubstring("secret-idp-detail"))
 
 			resp = b.get("/app/")

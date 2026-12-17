@@ -35,9 +35,14 @@ var _ = Describe("Service", func() {
 
 	begin := func() (recordID, state string) {
 		GinkgoHelper()
-		recordID, _, err := svc.Begin(ctx, "oidc", "google", "https://nd.example.com/cb")
+		recordID, redirect, err := svc.Begin(ctx, "oidc", "google", "https://nd.example.com/cb")
 		Expect(err).ToNot(HaveOccurred())
+		Expect(redirect).To(Equal("https://idp.example.com/auth?x=1"))
 		return recordID, oidc.starts[len(oidc.starts)-1].State
+	}
+
+	finish := func(recordID string, query map[string]string) (*model.User, error) {
+		return svc.Finish(ctx, recordID, "oidc", "google", query)
 	}
 
 	Describe("Buttons", func() {
@@ -58,16 +63,14 @@ var _ = Describe("Service", func() {
 
 	Describe("Begin", func() {
 		It("sends the callback URL and a random state to the plugin, and returns its redirect URL", func() {
-			_, redirect, err := svc.Begin(ctx, "oidc", "google", "https://nd.example.com/cb")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(redirect).To(Equal("https://idp.example.com/auth?x=1"))
-			_, _ = begin()
+			_, first := begin()
+			_, second := begin()
 
 			Expect(oidc.starts).To(HaveLen(2))
 			Expect(oidc.starts[0].LoginID).To(Equal("google"))
 			Expect(oidc.starts[0].CallbackURL).To(Equal("https://nd.example.com/cb"))
-			Expect(len(oidc.starts[0].State)).To(BeNumerically(">=", 43))
-			Expect(oidc.starts[0].State).ToNot(Equal(oidc.starts[1].State))
+			Expect(len(first)).To(BeNumerically(">=", 22))
+			Expect(first).ToNot(Equal(second))
 		})
 
 		It("rejects an unknown plugin or login without calling the plugin", func() {
@@ -101,7 +104,7 @@ var _ = Describe("Service", func() {
 	Describe("Finish", func() {
 		It("gives the plugin the query, the kept value and the callback URL, and returns the user", func() {
 			recordID, state := begin()
-			user, err := svc.Finish(ctx, recordID, "oidc", "google", map[string]string{"state": state, "code": "abc"})
+			user, err := finish(recordID, map[string]string{"state": state, "code": "abc"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(user.UserName).To(Equal("jane"))
 
@@ -113,34 +116,34 @@ var _ = Describe("Service", func() {
 
 		It("rejects an unknown record", func() {
 			_, state := begin()
-			_, err := svc.Finish(ctx, "not-a-record", "oidc", "google", map[string]string{"state": state})
+			_, err := finish("not-a-record", map[string]string{"state": state})
 			Expect(err).To(MatchError(ErrInvalidLogin))
 			Expect(oidc.callbacks).To(BeEmpty())
 		})
 
 		It("rejects a replayed callback", func() {
 			recordID, state := begin()
-			_, err := svc.Finish(ctx, recordID, "oidc", "google", map[string]string{"state": state})
+			_, err := finish(recordID, map[string]string{"state": state})
 			Expect(err).ToNot(HaveOccurred())
 
-			_, err = svc.Finish(ctx, recordID, "oidc", "google", map[string]string{"state": state})
+			_, err = finish(recordID, map[string]string{"state": state})
 			Expect(err).To(MatchError(ErrInvalidLogin))
 			Expect(oidc.callbacks).To(HaveLen(1))
 		})
 
 		It("rejects a wrong state, and the record cannot be retried", func() {
 			recordID, state := begin()
-			_, err := svc.Finish(ctx, recordID, "oidc", "google", map[string]string{"state": state + "x"})
+			_, err := finish(recordID, map[string]string{"state": state + "x"})
 			Expect(err).To(MatchError(ErrInvalidLogin))
 
-			_, err = svc.Finish(ctx, recordID, "oidc", "google", map[string]string{"state": state})
+			_, err = finish(recordID, map[string]string{"state": state})
 			Expect(err).To(MatchError(ErrInvalidLogin))
 			Expect(oidc.callbacks).To(BeEmpty())
 		})
 
 		It("rejects a missing state", func() {
 			recordID, _ := begin()
-			_, err := svc.Finish(ctx, recordID, "oidc", "google", map[string]string{})
+			_, err := finish(recordID, map[string]string{})
 			Expect(err).To(MatchError(ErrInvalidLogin))
 		})
 
@@ -164,7 +167,7 @@ var _ = Describe("Service", func() {
 		It("fails when the plugin fails", func() {
 			oidc.callbackErr = errors.New("token rejected")
 			recordID, state := begin()
-			_, err := svc.Finish(ctx, recordID, "oidc", "google", map[string]string{"state": state})
+			_, err := finish(recordID, map[string]string{"state": state})
 			Expect(err).To(MatchError(ContainSubstring("token rejected")))
 		})
 
@@ -172,7 +175,7 @@ var _ = Describe("Service", func() {
 			func(identity Identity) {
 				oidc.identity = identity
 				recordID, state := begin()
-				_, err := svc.Finish(ctx, recordID, "oidc", "google", map[string]string{"state": state})
+				_, err := finish(recordID, map[string]string{"state": state})
 				Expect(err).To(MatchError(ContainSubstring("invalid subject or username")))
 				_, err = ds.User().FindByUsername(ctx, "jane")
 				Expect(err).To(MatchError(model.ErrNotFound))
@@ -215,6 +218,7 @@ func TestLoginRecordExpires(t *testing.T) {
 			startResp: StartResponse{RedirectURL: "https://idp.example.com"},
 		}
 		svc := New(nil, fakeLoader{"oidc": p})
+		defer stopJanitors(svc)
 		recordID, _, err := svc.Begin(t.Context(), "oidc", "google", "cb")
 		if err != nil {
 			t.Fatal(err)
@@ -234,6 +238,7 @@ func TestLoginRecordExpires(t *testing.T) {
 func TestHandoffExpires(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := New(nil, nil)
+		defer stopJanitors(svc)
 		fresh := svc.NewHandoff("user-1", nil)
 		stale := svc.NewHandoff("user-1", nil)
 		time.Sleep(HandoffTTL - time.Second)
@@ -245,4 +250,10 @@ func TestHandoffExpires(t *testing.T) {
 			t.Fatal("handoff still valid after its TTL")
 		}
 	})
+}
+
+// stopJanitors ends the cache cleanup goroutines, which a synctest bubble requires before it returns.
+func stopJanitors(svc *Service) {
+	svc.records.Stop()
+	svc.handoffs.Stop()
 }

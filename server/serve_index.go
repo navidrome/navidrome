@@ -92,17 +92,18 @@ func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, logins *pl
 		if strings.HasPrefix(conf.Server().UILoginBackgroundURL, "/") {
 			appConfig["loginBackgroundURL"] = path.Join(conf.Server().BasePath, conf.Server().UILoginBackgroundURL)
 		}
-		auth := handleLoginFromHeaders(ds, r)
-		if auth == nil && logins != nil {
-			var loginError string
-			auth, loginError = loginFromHandoff(ds, logins, w, r)
-			if loginError != "" {
-				appConfig["loginError"] = loginError
-			}
-			appConfig["pluginLogins"] = pluginLoginButtons(r.Context(), logins)
-		}
-		if auth != nil {
+		if auth := handleLoginFromHeaders(ds, r); auth != nil {
 			appConfig["auth"] = auth
+		} else if logins != nil {
+			session, loginError := loginFromHandoff(ds, logins, w, r)
+			if session != nil {
+				appConfig["session"] = session
+			} else {
+				if loginError != "" {
+					appConfig["loginError"] = loginError
+				}
+				appConfig["pluginLogins"] = pluginLoginButtons(r.Context(), logins)
+			}
 		}
 		appConfigJson, err := json.Marshal(appConfig)
 		if err != nil {

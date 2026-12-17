@@ -24,8 +24,12 @@ var _ = Describe("UserIdentityRepository", func() {
 		})
 	})
 
+	put := func(subject, userID string) error {
+		return repo.Put(ctx, &model.UserIdentity{PluginID: "oidc", LoginID: "google", Subject: subject, UserID: userID})
+	}
+
 	It("stores a link and finds it by plugin, login and subject", func() {
-		Expect(repo.Put(ctx, &model.UserIdentity{PluginID: "oidc", LoginID: "google", Subject: "iss|1", UserID: regularUser.ID})).To(Succeed())
+		Expect(put("iss|1", regularUser.ID)).To(Succeed())
 
 		ui, err := repo.Get(ctx, "oidc", "google", "iss|1")
 		Expect(err).ToNot(HaveOccurred())
@@ -38,8 +42,8 @@ var _ = Describe("UserIdentityRepository", func() {
 	})
 
 	It("refuses a second link for the same subject", func() {
-		Expect(repo.Put(ctx, &model.UserIdentity{PluginID: "oidc", LoginID: "google", Subject: "iss|1", UserID: regularUser.ID})).To(Succeed())
-		Expect(repo.Put(ctx, &model.UserIdentity{PluginID: "oidc", LoginID: "google", Subject: "iss|1", UserID: adminUser.ID})).ToNot(Succeed())
+		Expect(put("iss|1", regularUser.ID)).To(Succeed())
+		Expect(put("iss|1", adminUser.ID)).ToNot(Succeed())
 
 		ui, err := repo.Get(ctx, "oidc", "google", "iss|1")
 		Expect(err).ToNot(HaveOccurred())
@@ -47,8 +51,8 @@ var _ = Describe("UserIdentityRepository", func() {
 	})
 
 	It("records the last login of one link only", func() {
-		Expect(repo.Put(ctx, &model.UserIdentity{PluginID: "oidc", LoginID: "google", Subject: "iss|1", UserID: regularUser.ID})).To(Succeed())
-		Expect(repo.Put(ctx, &model.UserIdentity{PluginID: "oidc", LoginID: "google", Subject: "iss|2", UserID: adminUser.ID})).To(Succeed())
+		Expect(put("iss|1", regularUser.ID)).To(Succeed())
+		Expect(put("iss|2", adminUser.ID)).To(Succeed())
 
 		Expect(repo.TouchLogin(ctx, "oidc", "google", "iss|1")).To(Succeed())
 
@@ -65,7 +69,7 @@ var _ = Describe("UserIdentityRepository", func() {
 		users := newSQLStore(testDB()).User()
 		u := &model.User{UserName: "linked-user", NewPassword: "pw"}
 		Expect(users.Put(ctx, u)).To(Succeed())
-		Expect(repo.Put(ctx, &model.UserIdentity{PluginID: "oidc", LoginID: "google", Subject: "iss|9", UserID: u.ID})).To(Succeed())
+		Expect(put("iss|9", u.ID)).To(Succeed())
 
 		Expect(users.Delete(request.WithUser(ctx, adminUser), u.ID)).To(Succeed())
 

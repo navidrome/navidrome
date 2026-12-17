@@ -214,23 +214,20 @@ func (s *Server) mountAuthenticationRoutes() chi.Router {
 	r := s.router
 	return r.Route(path.Join(conf.Server().BasePath, "/auth"), func(r chi.Router) {
 		r.Use(LimitLoginBody)
-		var pluginRateLimiter func(http.Handler) http.Handler
-		if conf.Server().AuthRequestLimit > 0 {
-			log.Info("Login rate limit set", "requestLimit", conf.Server().AuthRequestLimit,
-				"windowLength", conf.Server().AuthWindowLength)
-
-			rateLimiter := ClientIPRateLimiter(conf.Server().AuthRequestLimit, conf.Server().AuthWindowLength)
-			r.With(rateLimiter).Post("/login", login(s.ds))
-			pluginRateLimiter = ClientIPRateLimiter(conf.Server().AuthRequestLimit, conf.Server().AuthWindowLength)
-		} else {
-			log.Warn("Login rate limit is disabled! Consider enabling it to be protected against brute-force attacks")
-
+		r.Group(func(r chi.Router) {
+			if conf.Server().AuthRequestLimit > 0 {
+				log.Info("Login rate limit set", "requestLimit", conf.Server().AuthRequestLimit,
+					"windowLength", conf.Server().AuthWindowLength)
+				r.Use(ClientIPRateLimiter(conf.Server().AuthRequestLimit, conf.Server().AuthWindowLength))
+			} else {
+				log.Warn("Login rate limit is disabled! Consider enabling it to be protected against brute-force attacks")
+			}
 			r.Post("/login", login(s.ds))
-		}
+			if s.logins != nil {
+				mountPluginAuthRoutes(r, s.logins)
+			}
+		})
 		r.Post("/createAdmin", createAdmin(s.ds))
-		if s.logins != nil {
-			mountPluginAuthRoutes(r, s.logins, pluginRateLimiter)
-		}
 	})
 }
 

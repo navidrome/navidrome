@@ -181,10 +181,10 @@ describe('auth info sent with the page', () => {
     return provider
   }
 
-  it('turns a plugin login handoff into a regular session', async () => {
+  it('stores a plugin login session, which logs out like a password login', async () => {
     const pageConfig = {
       extAuthLogoutURL: 'https://auth.example.com/signout',
-      auth: { ...payload, token: 'jwt' },
+      session: { ...payload, token: 'jwt' },
     }
     vi.stubGlobal('location', { href: '' })
 
@@ -192,17 +192,13 @@ describe('auth info sent with the page', () => {
 
     expect(localStorage.getItem('token')).toBe('jwt')
     expect(localStorage.getItem('username')).toBe('jane')
-    expect(pageConfig.auth).toBeUndefined()
     await expect(provider.logout()).resolves.toBeUndefined()
     expect(window.location.href).toBe('')
   })
 
-  it('keeps a reverse proxy login, which has no token', async () => {
-    const pageConfig = { auth: payload }
-
-    await loadWithConfig(pageConfig)
+  it('stores a reverse proxy login', async () => {
+    await loadWithConfig({ auth: payload })
 
     expect(localStorage.getItem('username')).toBe('jane')
-    expect(pageConfig.auth).toBe(payload)
   })
 })

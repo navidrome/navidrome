@@ -2,9 +2,7 @@ package pluginauth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -15,6 +13,7 @@ import (
 	"github.com/jellydator/ttlcache/v3"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/id"
 )
 
 const (
@@ -69,7 +68,7 @@ type Service struct {
 }
 
 func New(ds model.DataStore, loader PluginLoader) *Service {
-	return &Service{
+	s := &Service{
 		ds:     ds,
 		loader: loader,
 		records: ttlcache.New(ttlcache.WithTTL[string, loginRecord](LoginTTL),
@@ -77,13 +76,13 @@ func New(ds model.DataStore, loader PluginLoader) *Service {
 		handoffs: ttlcache.New(ttlcache.WithTTL[string, Handoff](HandoffTTL),
 			ttlcache.WithCapacity[string, Handoff](maxEntries), ttlcache.WithDisableTouchOnHit[string, Handoff]()),
 	}
+	go s.records.Start()
+	go s.handoffs.Start()
+	return s
 }
 
 // Buttons lists the logins of every loaded Auth plugin. A plugin that fails is logged and skipped.
 func (s *Service) Buttons(ctx context.Context) []Button {
-	if s.loader == nil {
-		return nil
-	}
 	names := s.loader.PluginNames(CapabilityAuth)
 	slices.Sort(names)
 	var buttons []Button
@@ -122,9 +121,6 @@ func (s *Service) logins(ctx context.Context, name string, provider Provider) ([
 }
 
 func (s *Service) find(ctx context.Context, pluginName, loginID string) (Provider, Login, error) {
-	if s.loader == nil {
-		return nil, Login{}, ErrUnknownLogin
-	}
 	provider, ok := s.loader.LoadAuth(pluginName)
 	if !ok {
 		return nil, Login{}, ErrUnknownLogin
@@ -146,16 +142,16 @@ func (s *Service) Begin(ctx context.Context, pluginName, loginID, callbackURL st
 	if err != nil {
 		return "", "", err
 	}
-	rec := loginRecord{plugin: pluginName, login: loginID, state: randomToken(), callbackURL: callbackURL}
-	resp, err := provider.Start(ctx, StartRequest{LoginID: loginID, CallbackURL: callbackURL, State: rec.state})
+	state := id.NewRandom()
+	resp, err := provider.Start(ctx, StartRequest{LoginID: loginID, CallbackURL: callbackURL, State: state})
 	if err != nil {
 		return "", "", fmt.Errorf("starting login: %w", err)
 	}
 	if u, err := url.Parse(resp.RedirectURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return "", "", fmt.Errorf("plugin returned an invalid redirect URL %q", resp.RedirectURL)
 	}
-	rec.keep = resp.Keep
-	recordID = randomToken()
+	recordID = id.NewRandom()
+	rec := loginRecord{plugin: pluginName, login: loginID, state: state, keep: resp.Keep, callbackURL: callbackURL}
 	s.records.Set(recordID, rec, ttlcache.DefaultTTL)
 	return recordID, resp.RedirectURL, nil
 }
@@ -191,10 +187,10 @@ func (s *Service) NewHandoff(userID string, err error) string {
 	switch {
 	case errors.Is(err, ErrNotAllowed):
 		h = Handoff{Error: ErrorKeyNotAllowed}
-	case err != nil || userID == "":
+	case err != nil:
 		h = Handoff{Error: ErrorKeyFailed}
 	}
-	code := randomToken()
+	code := id.NewRandom()
 	s.handoffs.Set(code, h, ttlcache.DefaultTTL)
 	return code
 }
@@ -206,10 +202,4 @@ func (s *Service) TakeHandoff(code string) (Handoff, bool) {
 		return Handoff{}, false
 	}
 	return item.Value(), true
-}
-
-func randomToken() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	return base64.RawURLEncoding.EncodeToString(b)
 }
