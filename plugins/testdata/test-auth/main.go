@@ -53,6 +53,9 @@ func (t *testAuth) Callback(req auth.AuthCallbackRequest) (auth.AuthCallbackResp
 	if err := configError(); err != nil {
 		return auth.AuthCallbackResponse{}, err
 	}
+	if msg, ok := pdk.GetConfig("callback_error"); ok {
+		return auth.AuthCallbackResponse{}, errors.New(msg)
+	}
 	if req.Keep != "keep:"+req.Query["state"] {
 		return auth.AuthCallbackResponse{}, errors.New("keep does not match state")
 	}
