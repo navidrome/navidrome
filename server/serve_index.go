@@ -98,12 +98,12 @@ func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, logins *pl
 			session, loginError := loginFromHandoff(ds, logins, w, r)
 			if session != nil {
 				appConfig["session"] = session
-			} else {
-				if loginError != "" {
-					appConfig["loginError"] = loginError
-				}
-				appConfig["pluginLogins"] = pluginLoginButtons(r.Context(), logins)
 			}
+			if loginError != "" {
+				appConfig["loginError"] = loginError
+			}
+			// Also on a successful handoff: a logout returns to the login page without reloading this config
+			appConfig["pluginLogins"] = pluginLoginButtons(r.Context(), logins)
 		}
 		appConfigJson, err := json.Marshal(appConfig)
 		if err != nil {

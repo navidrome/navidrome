@@ -146,7 +146,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		config = b.appConfig()
 		Expect(config).ToNot(HaveKey("loginError"))
 		Expect(config).ToNot(HaveKey("auth"))
-		Expect(config).ToNot(HaveKey("pluginLogins"))
+		Expect(config["pluginLogins"]).To(HaveLen(1), "the login page after a logout needs the buttons")
 		Expect(config["session"]).To(HaveKeyWithValue("username", "jane"))
 		Expect(config["session"]).To(HaveKeyWithValue("isAdmin", false))
 		claims, err := auth.Validate(config["session"].(map[string]any)["token"].(string))
