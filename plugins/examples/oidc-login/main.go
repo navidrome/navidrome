@@ -53,17 +53,19 @@ func loadIdPs() ([]idp, error) {
 	return idps, nil
 }
 
-func findIdP(id string) (idp, error) {
+// loadIdP returns the provider configured for loginID, with its discovery document.
+func loadIdP(loginID string) (idp, discovery, error) {
 	idps, err := loadIdPs()
 	if err != nil {
-		return idp{}, err
+		return idp{}, discovery{}, err
 	}
 	for _, p := range idps {
-		if p.ID == id {
-			return p, nil
+		if p.ID == loginID {
+			d, err := getDiscovery(p.Issuer)
+			return p, d, err
 		}
 	}
-	return idp{}, fmt.Errorf("unknown login %q", id)
+	return idp{}, discovery{}, fmt.Errorf("unknown login %q", loginID)
 }
 
 func (o *oidcLogin) GetLogins() (auth.GetLoginsResponse, error) {
@@ -79,23 +81,20 @@ func (o *oidcLogin) GetLogins() (auth.GetLoginsResponse, error) {
 }
 
 func (o *oidcLogin) Start(req auth.AuthStartRequest) (auth.AuthStartResponse, error) {
-	p, err := findIdP(req.LoginID)
-	if err != nil {
-		return auth.AuthStartResponse{}, err
-	}
-	d, err := getDiscovery(p.Issuer)
+	p, d, err := loadIdP(req.LoginID)
 	if err != nil {
 		return auth.AuthStartResponse{}, err
 	}
 	k := keep{Verifier: randomString(), Nonce: randomString()}
+	redirectURL, err := authURL(d, p, req.CallbackURL, req.State, k.Nonce, k.Verifier)
+	if err != nil {
+		return auth.AuthStartResponse{}, err
+	}
 	kept, err := json.Marshal(k)
 	if err != nil {
 		return auth.AuthStartResponse{}, err
 	}
-	return auth.AuthStartResponse{
-		RedirectURL: authURL(d, p, req.CallbackURL, req.State, k.Nonce, k.Verifier),
-		Keep:        string(kept),
-	}, nil
+	return auth.AuthStartResponse{RedirectURL: redirectURL, Keep: string(kept)}, nil
 }
 
 func (o *oidcLogin) Callback(req auth.AuthCallbackRequest) (auth.AuthCallbackResponse, error) {
@@ -110,11 +109,7 @@ func (o *oidcLogin) Callback(req auth.AuthCallbackRequest) (auth.AuthCallbackRes
 	if err := json.Unmarshal([]byte(req.Keep), &k); err != nil || k.Verifier == "" || k.Nonce == "" {
 		return auth.AuthCallbackResponse{}, errors.New("invalid login state")
 	}
-	p, err := findIdP(req.LoginID)
-	if err != nil {
-		return auth.AuthCallbackResponse{}, err
-	}
-	d, err := getDiscovery(p.Issuer)
+	p, d, err := loadIdP(req.LoginID)
 	if err != nil {
 		return auth.AuthCallbackResponse{}, err
 	}
@@ -122,7 +117,7 @@ func (o *oidcLogin) Callback(req auth.AuthCallbackRequest) (auth.AuthCallbackRes
 	if err != nil {
 		return auth.AuthCallbackResponse{}, err
 	}
-	claims, err := verifyWithJWKS(d, rawToken, tokenCheck{
+	claims, err := verifyWithJWKS(d.JWKSURI, rawToken, tokenCheck{
 		Issuer: p.Issuer, ClientID: p.ClientID, Nonce: k.Nonce, Algs: d.allowedAlgs(), Now: time.Now(),
 	})
 	if err != nil {
@@ -139,20 +134,22 @@ func (o *oidcLogin) Callback(req auth.AuthCallbackRequest) (auth.AuthCallbackRes
 	return auth.AuthCallbackResponse{Subject: p.Issuer + "|" + sub, Username: username, Name: name, Email: email}, nil
 }
 
-// verifyWithJWKS refetches the JWKS once when no cached key matches, as providers rotate keys.
-func verifyWithJWKS(d discovery, rawToken string, want tokenCheck) (map[string]any, error) {
-	keys, err := getJWKS(d.JWKSURI, true)
+// verifyWithJWKS fetches the JWKS again once when cached keys don't match, as providers rotate keys.
+func verifyWithJWKS(jwksURI, rawToken string, want tokenCheck) (map[string]any, error) {
+	var keys jwks
+	fromCache, err := fetchJSON(jwksURI, &keys, true)
 	if err != nil {
 		return nil, fmt.Errorf("JWKS: %w", err)
 	}
 	claims, err := verifyIDToken(rawToken, keys, want)
-	if !errors.Is(err, errUnknownKey) {
+	if !fromCache || !errors.Is(err, errUnknownKey) {
 		return claims, err
 	}
-	if keys, err = getJWKS(d.JWKSURI, false); err != nil {
+	var fresh jwks
+	if _, err := fetchJSON(jwksURI, &fresh, false); err != nil {
 		return nil, fmt.Errorf("JWKS: %w", err)
 	}
-	return verifyIDToken(rawToken, keys, want)
+	return verifyIDToken(rawToken, fresh, want)
 }
 
 func main() {}

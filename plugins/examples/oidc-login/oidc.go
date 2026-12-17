@@ -7,15 +7,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
+	"github.com/navidrome/navidrome/plugins/pdk/go/pdk"
 )
 
-const cacheTTLSeconds = 3600
+const (
+	cacheTTLSeconds = 3600
+	statusOK        = 200
+)
 
 type discovery struct {
 	Issuer                string   `json:"issuer"`
@@ -28,7 +32,7 @@ type discovery struct {
 
 func getDiscovery(issuer string) (discovery, error) {
 	var d discovery
-	if err := fetchJSON(strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration", &d, true); err != nil {
+	if _, err := fetchJSON(strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration", &d, true); err != nil {
 		return d, fmt.Errorf("discovery: %w", err)
 	}
 	if d.Issuer != issuer {
@@ -47,45 +51,50 @@ func (d discovery) allowedAlgs() []string {
 	}
 	var algs []string
 	for _, a := range d.SigningAlgs {
-		if slices.Contains(supportedAlgs, a) {
+		if _, ok := algKeyType[a]; ok {
 			algs = append(algs, a)
 		}
 	}
 	return algs
 }
 
-func getJWKS(uri string, useCache bool) (jwks, error) {
-	var keys jwks
-	err := fetchJSON(uri, &keys, useCache)
-	return keys, err
-}
-
-// fetchJSON GETs url into out, through a KVStore cache entry that expires after an hour.
-func fetchJSON(url string, out any, useCache bool) error {
-	key := "cache:" + url
+// fetchJSON GETs url into out through an hour-long cache entry, and reports whether out came from the cache.
+func fetchJSON(url string, out any, useCache bool) (fromCache bool, err error) {
+	key := "json:" + url
 	if useCache {
-		if body, ok, err := host.KVStoreGet(key); err == nil && ok && json.Unmarshal(body, out) == nil {
-			return nil
+		if cached, ok, err := host.CacheGetBytes(key); err == nil && ok && json.Unmarshal(cached, out) == nil {
+			return true, nil
 		}
 	}
 	resp, err := host.HTTPSend(host.HTTPRequest{Method: "GET", URL: url, Headers: map[string]string{"Accept": "application/json"}})
 	if err != nil {
-		return err
+		return false, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: status %d", url, resp.StatusCode)
+	if resp.StatusCode != statusOK {
+		return false, fmt.Errorf("GET %s: status %d", url, resp.StatusCode)
 	}
 	if err := json.Unmarshal(resp.Body, out); err != nil {
-		return fmt.Errorf("GET %s: %w", url, err)
+		return false, fmt.Errorf("GET %s: %w", url, err)
 	}
-	_ = host.KVStoreSetWithTTL(key, resp.Body, cacheTTLSeconds)
-	return nil
+	parsed, err := json.Marshal(out)
+	if err == nil {
+		err = host.CacheSetBytes(key, parsed, cacheTTLSeconds)
+	}
+	if err != nil {
+		pdk.Log(pdk.LogDebug, fmt.Sprintf("caching %s: %v", url, err))
+	}
+	return false, nil
 }
 
 // authURL builds the authorization request: code flow with PKCE S256 and a nonce.
-func authURL(d discovery, p idp, redirectURI, state, nonce, verifier string) string {
+func authURL(d discovery, p idp, redirectURI, state, nonce, verifier string) (string, error) {
+	u, err := url.Parse(d.AuthorizationEndpoint)
+	if err != nil {
+		return "", fmt.Errorf("authorization endpoint: %w", err)
+	}
 	challenge := sha256.Sum256([]byte(verifier))
-	q := url.Values{
+	q := u.Query()
+	maps.Copy(q, url.Values{
 		"response_type":         {"code"},
 		"client_id":             {p.ClientID},
 		"redirect_uri":          {redirectURI},
@@ -94,12 +103,9 @@ func authURL(d discovery, p idp, redirectURI, state, nonce, verifier string) str
 		"nonce":                 {nonce},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challenge[:])},
 		"code_challenge_method": {"S256"},
-	}
-	sep := "?"
-	if strings.Contains(d.AuthorizationEndpoint, "?") {
-		sep = "&"
-	}
-	return d.AuthorizationEndpoint + sep + q.Encode()
+	})
+	u.RawQuery = q.Encode()
+	return u.String(), nil
 }
 
 func exchangeCode(d discovery, p idp, code, redirectURI, verifier string) (string, error) {
@@ -131,7 +137,7 @@ func exchangeCode(d discovery, p idp, code, redirectURI, verifier string) (strin
 		ErrorDescription string `json:"error_description"`
 	}
 	_ = json.Unmarshal(resp.Body, &tok)
-	if resp.StatusCode != http.StatusOK || tok.IDToken == "" {
+	if resp.StatusCode != statusOK || tok.IDToken == "" {
 		return "", fmt.Errorf("token request: status %d: %s %s", resp.StatusCode, tok.Error, tok.ErrorDescription)
 	}
 	return tok.IDToken, nil

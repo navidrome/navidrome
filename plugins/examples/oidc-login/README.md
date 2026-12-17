@@ -12,8 +12,8 @@ Authentik, Authelia, Dex, Google...). It uses the [Auth capability](../../README
   `kid`), `iss`, `aud` and `azp`, `exp` and `iat` (2 minutes of clock skew), and the `nonce`. Algorithms come from the
   discovery document, limited to RS256 and ES256, so `none` and `HS256` tokens are refused.
 - Tells Navidrome who the user is: the subject is `iss|sub`, so a renamed user still logs into the same account.
-- Caches the discovery document and the JWKS in the plugin's KV store for an hour. When a token names an unknown
-  `kid`, it fetches the JWKS again once, so key rotation works.
+- Caches the discovery document and the JWKS in memory for an hour. When a token names a `kid` the cached JWKS lacks,
+  it fetches the JWKS again once, so key rotation works.
 
 ## Configuration
 

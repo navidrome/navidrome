@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -15,6 +16,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/navidrome/navidrome/plugins/pdk/go/host"
+	"github.com/stretchr/testify/mock"
 )
 
 const (
@@ -87,44 +91,49 @@ func TestVerifyIDToken(t *testing.T) {
 		return input + "." + b64.EncodeToString(mac.Sum(nil))
 	}
 	good := signRSA(rsaKey, "rsa1", claims(nil))
+	goodEC := signEC(claims(nil))
 	parts := strings.Split(good, ".")
-	ecParts := strings.Split(signEC(claims(nil)), ".")
+	ecParts := strings.Split(goodEC, ".")
 	tampered := encodeSegment(t, claims(func(c map[string]any) { c["sub"] = "admin" }))
+	want := tokenCheck{Issuer: testIssuer, ClientID: testClient, Nonce: testNonce, Algs: []string{"RS256", "ES256"}, Now: now}
 
+	// Rows with no token sign the default claims, after change, with rsa1.
 	tests := []struct {
 		name    string
 		token   string
+		change  func(map[string]any)
 		algs    []string
 		wantErr string
 	}{
 		{name: "good RS256", token: good},
-		{name: "good ES256", token: signEC(claims(nil))},
-		{name: "aud list with azp", token: signRSA(rsaKey, "rsa1", claims(func(c map[string]any) {
+		{name: "good ES256", token: goodEC},
+		{name: "aud list with azp", change: func(c map[string]any) {
 			c["aud"] = []string{testClient, "other"}
 			c["azp"] = testClient
-		}))},
+		}},
 		{name: "bad signature", token: signRSA(otherRSA, "rsa1", claims(nil)), wantErr: "invalid ID token signature"},
 		{name: "tampered RS256 claims", token: parts[0] + "." + tampered + "." + parts[2], wantErr: "invalid ID token signature"},
 		{name: "tampered ES256 claims", token: ecParts[0] + "." + tampered + "." + ecParts[2], wantErr: "invalid ID token signature"},
-		{name: "wrong iss", token: signRSA(rsaKey, "rsa1", claims(func(c map[string]any) { c["iss"] = "https://evil.example.com" })), wantErr: "issuer"},
-		{name: "wrong aud", token: signRSA(rsaKey, "rsa1", claims(func(c map[string]any) { c["aud"] = "other" })), wantErr: "audience"},
-		{name: "aud list without azp", token: signRSA(rsaKey, "rsa1", claims(func(c map[string]any) { c["aud"] = []string{testClient, "other"} })), wantErr: "authorized party"},
-		{name: "expired", token: signRSA(rsaKey, "rsa1", claims(func(c map[string]any) { c["exp"] = now.Unix() - 300 })), wantErr: "expired"},
-		{name: "issued in the future", token: signRSA(rsaKey, "rsa1", claims(func(c map[string]any) { c["iat"] = now.Unix() + 300 })), wantErr: "future"},
-		{name: "wrong nonce", token: signRSA(rsaKey, "rsa1", claims(func(c map[string]any) { c["nonce"] = "other" })), wantErr: "nonce"},
-		{name: "missing nonce", token: signRSA(rsaKey, "rsa1", claims(func(c map[string]any) { delete(c, "nonce") })), wantErr: "nonce"},
+		{name: "wrong iss", change: func(c map[string]any) { c["iss"] = "https://evil.example.com" }, wantErr: "issuer"},
+		{name: "wrong aud", change: func(c map[string]any) { c["aud"] = "other" }, wantErr: "audience"},
+		{name: "aud list without azp", change: func(c map[string]any) { c["aud"] = []string{testClient, "other"} }, wantErr: "authorized party"},
+		{name: "expired", change: func(c map[string]any) { c["exp"] = now.Unix() - 300 }, wantErr: "expired"},
+		{name: "issued in the future", change: func(c map[string]any) { c["iat"] = now.Unix() + 300 }, wantErr: "future"},
+		{name: "wrong nonce", change: func(c map[string]any) { c["nonce"] = "other" }, wantErr: "nonce"},
+		{name: "missing nonce", change: func(c map[string]any) { delete(c, "nonce") }, wantErr: "nonce"},
 		{name: "alg none", token: encodeSegments(t, map[string]any{"alg": "none", "kid": "rsa1"}, claims(nil)) + ".", wantErr: "not allowed"},
 		{name: "HS256 confusion", token: hs256(), algs: []string{"RS256", "ES256", "HS256"}, wantErr: "not allowed"},
-		{name: "alg not in discovery", token: signEC(claims(nil)), algs: []string{"RS256"}, wantErr: "not allowed"},
+		{name: "alg not in discovery", token: goodEC, algs: []string{"RS256"}, wantErr: "not allowed"},
 		{name: "malformed", token: "abc.def", wantErr: "malformed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			algs := tt.algs
-			if algs == nil {
-				algs = supportedAlgs
+			token := cmp.Or(tt.token, signRSA(rsaKey, "rsa1", claims(tt.change)))
+			check := want
+			if tt.algs != nil {
+				check.Algs = tt.algs
 			}
-			got, err := verifyIDToken(tt.token, keys, tokenCheck{Issuer: testIssuer, ClientID: testClient, Nonce: testNonce, Algs: algs, Now: now})
+			got, err := verifyIDToken(token, keys, check)
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -140,12 +149,49 @@ func TestVerifyIDToken(t *testing.T) {
 		})
 	}
 
+	rotated := signRSA(rsaKey, "rotated", claims(nil))
 	t.Run("unknown kid is errUnknownKey", func(t *testing.T) {
-		_, err := verifyIDToken(signRSA(rsaKey, "rotated", claims(nil)), keys, tokenCheck{Issuer: testIssuer, ClientID: testClient, Nonce: testNonce, Algs: supportedAlgs, Now: now})
+		_, err := verifyIDToken(rotated, keys, want)
 		if !errors.Is(err, errUnknownKey) {
 			t.Fatalf("error = %v, want errUnknownKey", err)
 		}
 	})
+
+	const jwksURI = "https://idp.example.com/jwks"
+	rotatedKeys := jwks{Keys: []jwk{keys.Keys[0]}}
+	rotatedKeys.Keys[0].Kid = "rotated"
+	t.Run("unknown kid in cached keys fetches the JWKS once", func(t *testing.T) {
+		fetches := mockJWKS(t, jwksURI, mustJSON(t, keys), rotatedKeys)
+		if _, err := verifyWithJWKS(jwksURI, rotated, want); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if n := fetches(); n != 1 {
+			t.Fatalf("JWKS fetched %d times, want 1", n)
+		}
+	})
+	t.Run("unknown kid in fetched keys does not fetch again", func(t *testing.T) {
+		fetches := mockJWKS(t, jwksURI, nil, keys)
+		if _, err := verifyWithJWKS(jwksURI, rotated, want); !errors.Is(err, errUnknownKey) {
+			t.Fatalf("error = %v, want errUnknownKey", err)
+		}
+		if n := fetches(); n != 1 {
+			t.Fatalf("JWKS fetched %d times, want 1", n)
+		}
+	})
+}
+
+// mockJWKS serves cached from the cache (a miss when nil) and served from the network, and counts network fetches.
+func mockJWKS(t *testing.T, uri string, cached []byte, served jwks) (fetches func() int) {
+	t.Helper()
+	t.Cleanup(func() {
+		host.CacheMock.ExpectedCalls, host.CacheMock.Calls = nil, nil
+		host.HTTPMock.ExpectedCalls, host.HTTPMock.Calls = nil, nil
+	})
+	host.CacheMock.On("GetBytes", "json:"+uri).Return(cached, cached != nil, nil)
+	host.CacheMock.On("SetBytes", "json:"+uri, mock.Anything, int64(cacheTTLSeconds)).Return(nil)
+	host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.URL == uri })).
+		Return(&host.HTTPResponse{StatusCode: 200, Body: mustJSON(t, served)}, nil)
+	return func() int { return len(host.HTTPMock.Calls) }
 }
 
 func TestAllowedAlgs(t *testing.T) {
@@ -158,13 +204,18 @@ func TestAllowedAlgs(t *testing.T) {
 	}
 }
 
-func encodeSegment(t *testing.T, v any) string {
+func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return b64.EncodeToString(b)
+	return b
+}
+
+func encodeSegment(t *testing.T, v any) string {
+	t.Helper()
+	return b64.EncodeToString(mustJSON(t, v))
 }
 
 func encodeSegments(t *testing.T, header, claims map[string]any) string {

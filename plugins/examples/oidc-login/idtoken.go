@@ -16,8 +16,8 @@ import (
 	"time"
 )
 
-// supportedAlgs are the ID token algorithms this plugin can verify. Both hash with SHA-256.
-var supportedAlgs = []string{"RS256", "ES256"}
+// algKeyType maps each ID token algorithm this plugin can verify to its JWK key type. Both hash with SHA-256.
+var algKeyType = map[string]string{"RS256": "RSA", "ES256": "EC"}
 
 const clockSkew = 2 * time.Minute
 
@@ -61,7 +61,8 @@ func verifyIDToken(raw string, keys jwks, want tokenCheck) (map[string]any, erro
 	if err := decodeSegment(parts[0], &header); err != nil {
 		return nil, fmt.Errorf("ID token header: %w", err)
 	}
-	if !slices.Contains(want.Algs, header.Alg) || !slices.Contains(supportedAlgs, header.Alg) {
+	// want.Algs is filtered already: checking algKeyType too keeps this function safe on its own.
+	if _, ok := algKeyType[header.Alg]; !ok || !slices.Contains(want.Algs, header.Alg) {
 		return nil, fmt.Errorf("ID token algorithm %q not allowed", header.Alg)
 	}
 	key, ok := findKey(keys, header.Kid, header.Alg)
@@ -85,7 +86,7 @@ func verifyIDToken(raw string, keys jwks, want tokenCheck) (map[string]any, erro
 }
 
 func findKey(keys jwks, kid, alg string) (jwk, bool) {
-	kty := map[string]string{"RS256": "RSA", "ES256": "EC"}[alg]
+	kty := algKeyType[alg]
 	for _, k := range keys.Keys {
 		if k.Kid == kid && k.Kty == kty && (k.Use == "" || k.Use == "sig") && (k.Alg == "" || k.Alg == alg) {
 			return k, true

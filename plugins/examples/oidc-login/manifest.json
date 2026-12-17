@@ -130,9 +130,8 @@
       "reason": "Call the configured identity providers (discovery, token and JWKS endpoints), which may run on the local network",
       "requiredHosts": ["*"]
     },
-    "kvstore": {
-      "reason": "Cache discovery documents and signing keys for an hour",
-      "maxSize": "1MB"
+    "cache": {
+      "reason": "Cache discovery documents and signing keys for an hour"
     }
   }
 }
