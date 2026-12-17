@@ -16,6 +16,7 @@ tracks:
       - $ref: ../components/parameters/seed.yaml
       - $ref: ../components/parameters/ids.yaml
       - $ref: ../components/parameters/filter.yaml
+      - $ref: ../components/parameters/q.yaml
       - $ref: ../components/parameters/include.yaml
     responses:
       '200':

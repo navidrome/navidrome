@@ -1096,6 +1096,9 @@ type LimitParam = int
 // OffsetParam defines model for offset.
 type OffsetParam = int
 
+// Q defines model for q.
+type Q = string
+
 // ReleaseFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
@@ -1198,6 +1201,16 @@ type ListArtistsParams struct {
 	// roles and libraries. Filters, sorting, and the response use the same counts.
 	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
+	// Q A text filter: returns only items that match this text, in the list's usual order. An item matches when each word
+	// of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
+	// title, release name and artist names of a track, the name and release artist names of a release, and the name of an
+	// artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
+	// other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+	// with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+	// display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+	// empty or blank `q` is ignored.
+	Q *Q `form:"q,omitempty" json:"q,omitempty"`
+
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
 	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
 	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
@@ -1298,6 +1311,16 @@ type ListReleasesParams struct {
 	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
 	Filter *ReleaseFilter `form:"filter,omitempty" json:"filter,omitempty"`
 
+	// Q A text filter: returns only items that match this text, in the list's usual order. An item matches when each word
+	// of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
+	// title, release name and artist names of a track, the name and release artist names of a release, and the name of an
+	// artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
+	// other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+	// with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+	// display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+	// empty or blank `q` is ignored.
+	Q *Q `form:"q,omitempty" json:"q,omitempty"`
+
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
 	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
 	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
@@ -1383,6 +1406,16 @@ type ListTracksParams struct {
 	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
 	// Tracks without a release never match a `release.id` or `release.name` filter.
 	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Q A text filter: returns only items that match this text, in the list's usual order. An item matches when each word
+	// of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
+	// title, release name and artist names of a track, the name and release artist names of a release, and the name of an
+	// artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
+	// other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+	// with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+	// display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+	// empty or blank `q` is ignored.
+	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
 	// `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
@@ -1678,6 +1711,19 @@ func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		}
 		return
 	}
@@ -2108,6 +2154,19 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "include" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
@@ -2378,6 +2437,19 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		}
 		return
 	}

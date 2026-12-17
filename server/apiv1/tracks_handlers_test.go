@@ -737,3 +737,77 @@ var _ = Describe("GET /tracks filters", func() {
 		expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+url.Values{"filter": filters}.Encode(), grant, nil), "filter")
 	})
 })
+
+var _ = Describe("GET /tracks?q", func() {
+	const mbid = "6a1f0e2b-8c4d-4e5f-9a0b-1c2d3e4f5a6b"
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	get := func(query string) TrackList {
+		GinkgoHelper()
+		w := api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil)
+		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+		var tl TrackList
+		decodeJSON(w, &tl)
+		return tl
+	}
+	list := func(query string) []string {
+		GinkgoHelper()
+		return slice.Map(get(query).Items, func(t Track) string { return t.Id })
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir())
+		// Title order: s1, s2, s3.
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "s1", Title: "A Lovesick Dawn", OrderTitle: "a lovesick dawn", Year: 2000},
+			model.MediaFile{ID: "s2", Title: "Love", OrderTitle: "love", Year: 1990},
+			model.MediaFile{ID: "s3", Title: "Other", OrderTitle: "other", Year: 2000, MbzRecordingID: mbid},
+		)
+	})
+
+	It("keeps the matches in the list's order", func() {
+		Expect(list("q=love")).To(Equal([]string{"s1", "s2"}))
+		Expect(list("q=love&sort=-title")).To(Equal([]string{"s2", "s1"}))
+	})
+
+	It("keeps only the matches that also pass the filters", func() {
+		Expect(list("q=love&filter=year:2000")).To(Equal([]string{"s1"}))
+	})
+
+	It("counts every match in the total", func() {
+		tl := get("q=love&limit=1")
+		Expect(tl.Items).To(ConsistOf(HaveField("Id", "s1")))
+		Expect(tl.Total).To(HaveValue(Equal(2)))
+	})
+
+	It("does not match a MusicBrainz id, which the musicBrainz filters cover", func() {
+		Expect(list("q=" + mbid)).To(BeEmpty())
+	})
+
+	It("filters by a q of one letter", func() {
+		Expect(list("q=l")).To(Equal([]string{"s1", "s2"}))
+	})
+
+	DescribeTable("treats a run of stars as one",
+		func(query string) {
+			Expect(list(query)).To(Equal([]string{"s1", "s2"}))
+		},
+		Entry("stars", "q=love***"),
+		Entry("stars split by a quote", "q=love*%22**"),
+	)
+
+	DescribeTable("ignores a q with no text",
+		func(query string) {
+			Expect(list(query)).To(Equal([]string{"s1", "s2", "s3"}))
+		},
+		Entry("blank", "q=%20%20"),
+		Entry("a lone wildcard", "q=*"),
+		Entry("empty quotes", "q=%22%22"),
+		Entry("a lone quote", "q=%22"),
+	)
+})

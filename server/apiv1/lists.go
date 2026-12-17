@@ -17,7 +17,7 @@ import (
 
 // listParams holds the query parameters every list takes.
 type listParams struct {
-	sort, seed    *string
+	q, sort, seed *string
 	filter, ids   *[]string
 	offset, limit *int
 	total         *bool
@@ -37,7 +37,7 @@ func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression)
 	if p.ids != nil {
 		filters = append(filters, criteria.Is{"id": *p.ids})
 	}
-	c := criteria.Criteria{Expression: criteria.All(filters), Sort: sort, Offset: gg.V(p.offset),
+	c := criteria.Criteria{Expression: criteria.All(filters), Text: gg.V(p.q), Sort: sort, Offset: gg.V(p.offset),
 		Limit: cmp.Or(gg.V(p.limit), defaultPageSize), HideUnknownArtist: true}
 	if sort == "random" {
 		c.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))

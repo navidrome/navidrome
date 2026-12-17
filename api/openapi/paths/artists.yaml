@@ -26,6 +26,7 @@ artists:
       - $ref: ../components/parameters/seed.yaml
       - $ref: ../components/parameters/ids.yaml
       - $ref: ../components/parameters/artistFilter.yaml
+      - $ref: ../components/parameters/q.yaml
       - $ref: ../components/parameters/artistInclude.yaml
     responses:
       '200':
