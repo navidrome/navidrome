@@ -7,6 +7,10 @@ import config from './config'
 if (config.auth) {
   try {
     storeAuthenticationInfo(config.auth)
+    // A plugin login hands over a token, and from then on it is a session like a password login
+    if (config.auth.token) {
+      delete config.auth
+    }
   } catch (e) {
     // eslint-disable-next-line no-console
     console.log(e)

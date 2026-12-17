@@ -79,6 +79,12 @@ const useStyles = makeStyles(
       padding: '0 1em 1em 1em',
     },
     button: {},
+    pluginLogins: {
+      padding: '0 1em 1em 1em',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '0.5em',
+    },
     systemNameLink: {
       textDecoration: 'none',
     },
@@ -111,6 +117,37 @@ const renderInput = ({
     fullWidth
   />
 )
+
+const PluginLogins = ({ disabled }) => {
+  const classes = useStyles()
+  if (!config.pluginLogins?.length) {
+    return null
+  }
+  return (
+    <div className={classes.pluginLogins}>
+      {config.pluginLogins.map(({ label, url }) => (
+        <Button
+          key={url}
+          href={url}
+          variant="outlined"
+          disabled={disabled}
+          fullWidth
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+PluginLogins.propTypes = {
+  disabled: PropTypes.bool,
+}
+
+const pluginLoginErrors = {
+  not_allowed: 'ra.auth.pluginLoginNotAllowed',
+  failed: 'ra.auth.pluginLoginFailed',
+}
 
 const FormLogin = ({ loading, handleSubmit, validate }) => {
   const translate = useTranslate()
@@ -178,6 +215,7 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                   {translate('ra.auth.sign_in')}
                 </Button>
               </CardActions>
+              <PluginLogins disabled={loading} />
             </Card>
             <Notification />
           </div>
@@ -333,6 +371,18 @@ const Login = ({ location }) => {
       .then(() => history.replace('/'))
       .catch(() => {})
   }, [checkAuth, history])
+
+  useEffect(() => {
+    if (!config.loginError) {
+      return
+    }
+    notify(
+      pluginLoginErrors[config.loginError] || pluginLoginErrors.failed,
+      'warning',
+    )
+    // Shown once: the server sends it only on the page load that follows a failed plugin login
+    delete config.loginError
+  }, [notify])
 
   const handleSubmit = useCallback(
     (auth) => {

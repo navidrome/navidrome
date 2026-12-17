@@ -1,13 +1,15 @@
 import React from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
-import { describe, it, beforeEach, vi } from 'vitest'
+import { describe, it, beforeEach, afterEach, vi } from 'vitest'
 import { Provider } from 'react-redux'
 import { createStore } from 'redux'
 import { createMuiTheme } from '@material-ui/core/styles'
 import Login from './Login'
+import config from '../config'
 
 const mocks = vi.hoisted(() => ({
   checkAuth: vi.fn(),
+  notify: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
 }))
@@ -16,7 +18,7 @@ vi.mock('react-admin', () => ({
   createMuiTheme: (theme) => theme,
   useCheckAuth: () => mocks.checkAuth,
   useLogin: () => vi.fn(() => Promise.resolve()),
-  useNotify: () => vi.fn(),
+  useNotify: () => mocks.notify,
   useTranslate: () => (x) => x,
   useVersion: () => 1,
 }))
@@ -43,6 +45,8 @@ const renderLogin = () =>
 describe('<Login />', () => {
   beforeEach(() => {
     mocks.checkAuth.mockReset()
+    mocks.checkAuth.mockRejectedValue()
+    mocks.notify.mockReset()
     mocks.push.mockReset()
     mocks.replace.mockReset()
   })
@@ -66,5 +70,72 @@ describe('<Login />', () => {
     expect(screen.getByText('ra.auth.sign_in')).toBeInTheDocument()
     expect(mocks.replace).not.toHaveBeenCalled()
     expect(mocks.push).not.toHaveBeenCalled()
+  })
+
+  describe('plugin logins', () => {
+    afterEach(() => {
+      delete config.pluginLogins
+      delete config.loginError
+      config.firstTime = false
+    })
+
+    it('links one button to each plugin login', async () => {
+      config.pluginLogins = [
+        { label: 'Sign in with Google', url: '/auth/plugin/oidc/google/login' },
+        { label: 'Sign in with GitHub', url: '/auth/plugin/oidc/github/login' },
+      ]
+
+      renderLogin()
+
+      await waitFor(() =>
+        expect(screen.getByText('Sign in with Google')).toBeInTheDocument(),
+      )
+      expect(
+        screen.getByRole('link', { name: 'Sign in with Google' }),
+      ).toHaveAttribute('href', '/auth/plugin/oidc/google/login')
+      expect(
+        screen.getByRole('link', { name: 'Sign in with GitHub' }),
+      ).toHaveAttribute('href', '/auth/plugin/oidc/github/login')
+    })
+
+    it('does not show plugin logins on the first-time admin form', async () => {
+      config.firstTime = true
+      config.pluginLogins = [
+        { label: 'Sign in with Google', url: '/auth/plugin/oidc/google/login' },
+      ]
+
+      renderLogin()
+
+      await waitFor(() =>
+        expect(
+          screen.getByText('ra.auth.buttonCreateAdmin'),
+        ).toBeInTheDocument(),
+      )
+      expect(screen.queryByText('Sign in with Google')).not.toBeInTheDocument()
+    })
+
+    it.each([
+      ['not_allowed', 'ra.auth.pluginLoginNotAllowed'],
+      ['failed', 'ra.auth.pluginLoginFailed'],
+      ['unknown_key', 'ra.auth.pluginLoginFailed'],
+    ])('shows the %s plugin login error once', async (loginError, message) => {
+      config.loginError = loginError
+
+      const { unmount } = renderLogin()
+      await waitFor(() =>
+        expect(mocks.notify).toHaveBeenCalledWith(message, 'warning'),
+      )
+      unmount()
+
+      renderLogin()
+      await waitFor(() => expect(mocks.checkAuth).toHaveBeenCalledTimes(2))
+      expect(mocks.notify).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows no error when the server sent none', async () => {
+      renderLogin()
+      await waitFor(() => expect(mocks.checkAuth).toHaveBeenCalled())
+      expect(mocks.notify).not.toHaveBeenCalled()
+    })
   })
 })
