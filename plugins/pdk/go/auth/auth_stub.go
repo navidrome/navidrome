@@ -22,7 +22,7 @@ type AuthCallbackRequest struct {
 
 // AuthCallbackResponse says who the user is.
 type AuthCallbackResponse struct {
-	// Subject is the permanent identifier of the user at the identity provider, at most 255
+	// Subject is the permanent identifier of the user at the identity provider, at most 1024
 	// bytes. For OIDC, build it from the iss and sub claims.
 	Subject string `json:"subject"`
 	// Username links to an existing user or names a new one, when the admin allows it.

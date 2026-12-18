@@ -173,6 +173,16 @@ var _ = Describe("Service", func() {
 			Expect(err).To(MatchError(ContainSubstring("token rejected")))
 		})
 
+		It("accepts the longest OpenID Connect sub with its issuer in front", func() {
+			oidc.identity.Subject = "https://sso.example.com/realms/home|" + strings.Repeat("s", 255)
+			recordID, state := begin()
+			user, err := finish(recordID, map[string]string{"state": state})
+			Expect(err).ToNot(HaveOccurred())
+			link, err := ds.UserIdentity().Get(ctx, "oidc", "google", oidc.identity.Subject)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(link.UserID).To(Equal(user.ID))
+		})
+
 		DescribeTable("rejects an identity without a usable subject or username",
 			func(identity Identity) {
 				oidc.identity = identity
@@ -183,7 +193,7 @@ var _ = Describe("Service", func() {
 				Expect(err).To(MatchError(model.ErrNotFound))
 			},
 			Entry("empty subject", Identity{Username: "jane"}),
-			Entry("subject over 255 bytes", Identity{Subject: strings.Repeat("s", 256), Username: "jane"}),
+			Entry("subject over 1024 bytes", Identity{Subject: strings.Repeat("s", 1025), Username: "jane"}),
 			Entry("empty username", Identity{Subject: "iss|1"}),
 		)
 	})

@@ -21,7 +21,7 @@ const (
 	HandoffTTL       = 60 * time.Second
 	maxEntries       = 10_000
 	getLoginsTimeout = 2 * time.Second
-	maxSubjectLength = 255
+	maxSubjectLength = 1024
 )
 
 // Error keys the web UI translates. Plugin error text never reaches the browser.

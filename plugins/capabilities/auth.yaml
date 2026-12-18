@@ -48,7 +48,7 @@ components:
                 subject:
                     type: string
                     description: |-
-                        Subject is the permanent identifier of the user at the identity provider, at most 255
+                        Subject is the permanent identifier of the user at the identity provider, at most 1024
                         bytes. For OIDC, build it from the iss and sub claims.
                 username:
                     type: string
