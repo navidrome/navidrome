@@ -127,14 +127,12 @@ while IFS= read -r f; do
 done < <(git diff --diff-filter=A --name-only "$BASE_REF"...HEAD -- "$MIGRATIONS_DIR" 2>/dev/null)
 
 # --- One migration per PR ---
-if [ "${#added[@]}" -gt 1 ]; then
-  for f in "${added[@]:1}"; do
-    report "$f" "❌ This PR adds ${#added[@]} migrations, but only one is allowed: $f
+for f in "${added[@]:1}"; do
+  report "$f" "❌ This PR adds ${#added[@]} migrations, but only one is allowed: $f
    Merge it into ${added[0]} and delete this file.
    A development database that already ran these migrations will not run the merged one:
    test it on a new database, or on one from ${BASE_REF#origin/}."
-  done
-fi
+done
 
 # --- Duplicate timestamps across the merged set (HEAD) ---
 all_migs="$(git ls-tree -r --name-only HEAD -- "$MIGRATIONS_DIR" 2>/dev/null)"
