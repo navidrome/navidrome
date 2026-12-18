@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -150,44 +151,57 @@ func tokenFromRequest(r *http.Request) string {
 	return r.URL.Query().Get("apikey")
 }
 
-// userFromToken resolves the user for the request's token; ok is false for a missing/invalid token
-// or unknown subject.
-func (api *Router) userFromToken(r *http.Request) (model.User, bool) {
+// userFromToken resolves the user for the request's token, and the player when the token is an API key;
+// ok is false for a missing/invalid token or unknown subject.
+func (api *Router) userFromToken(r *http.Request) (usr *model.User, keyPlayer *model.Player, ok bool) {
+	ctx := r.Context()
 	token := tokenFromRequest(r)
 	if token == "" {
-		return model.User{}, false
+		return nil, nil, false
+	}
+	if auth.IsAPIKey(token) {
+		usr, keyPlayer, err := auth.UserFromAPIKey(ctx, api.ds, token)
+		if err != nil {
+			log.Warn(ctx, "Jellyfin API: rejected API key", "remoteAddr", r.RemoteAddr, err)
+			return nil, nil, false
+		}
+		return usr, keyPlayer, true
 	}
 	claims, err := auth.Validate(token)
 	if err != nil || claims.Subject == "" {
-		return model.User{}, false
+		return nil, nil, false
 	}
-	usr, err := api.ds.User().FindByUsername(r.Context(), claims.Subject)
+	usr, err = api.ds.User().FindByUsername(ctx, claims.Subject)
 	if err != nil {
-		log.Warn(r.Context(), "Jellyfin API: token subject not found", "user", claims.Subject, err)
-		return model.User{}, false
+		log.Warn(ctx, "Jellyfin API: token subject not found", "user", claims.Subject, err)
+		return nil, nil, false
 	}
 	if err := auth.CheckClaims(claims, *usr, auth.AudienceJellyfin); err != nil {
-		log.Warn(r.Context(), "Jellyfin API: rejected token", "user", claims.Subject, err)
-		return model.User{}, false
+		log.Warn(ctx, "Jellyfin API: rejected token", "user", claims.Subject, err)
+		return nil, nil, false
 	}
-	return *usr, true
+	return usr, nil, true
 }
 
 func (api *Router) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		usr, ok := api.userFromToken(r)
+		usr, keyPlayer, ok := api.userFromToken(r)
 		if !ok {
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		ctx := request.WithUser(r.Context(), usr)
+		ctx := request.WithUser(r.Context(), *usr)
+		if keyPlayer != nil {
+			ctx = request.WithPlayer(ctx, *keyPlayer)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
 // withPlayer resolves/registers a model.Player for the calling device into the context, mirroring
 // Subsonic's getPlayer. Register never stores the DeviceId as a player id, so requests share a player
-// (and its scrobbling session) when the user, client and device name match.
+// (and its scrobbling session) when the user, client and device name match. A request authenticated
+// with an API key already has its player.
 func (api *Router) withPlayer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if api.players == nil { // fail open when players isn't wired (e.g. in unit tests)
@@ -196,19 +210,29 @@ func (api *Router) withPlayer(next http.Handler) http.Handler {
 		}
 		ctx := r.Context()
 		a := parseMediaBrowserAuth(r)
-		// Skip registration when the request can't identify a client (no MediaBrowser auth header, e.g.
-		// the /socket handshake that authenticates via ?api_key= only). Otherwise Register would
-		// create a junk player with an empty name (" []").
-		if a.Client == "" && a.DeviceId == "" {
+		ip := middleware.GetClientIP(r.Context())
+		var player *model.Player
+		var trc *model.Transcoding
+		var err error
+		keyPlayer, boundByKey := request.PlayerFrom(ctx)
+		switch {
+		case boundByKey:
+			// Native media players send only the URL, without the device name
+			device := cmp.Or(a.Device, keyPlayer.UserAgent)
+			player, trc, err = api.players.Touch(ctx, keyPlayer, a.Client, device, ip)
+		case a.Client == "" && a.DeviceId == "":
+			// Skip registration when the request can't identify a client (no MediaBrowser auth header, e.g.
+			// the /socket handshake that authenticates via ?api_key= only). Otherwise Register would
+			// create a junk player with an empty name (" []").
 			next.ServeHTTP(w, r)
 			return
+		default:
+			player, trc, err = api.players.Register(ctx, a.DeviceId, a.Client, a.Device, ip)
 		}
-		ip := middleware.GetClientIP(r.Context())
-		player, trc, err := api.players.Register(ctx, a.DeviceId, a.Client, a.Device, ip)
 		if err != nil {
 			// Fail open, like Subsonic's getPlayer: proceed without a player; reporting handlers
 			// degrade gracefully.
-			log.Warn(ctx, "Jellyfin API: could not register player", "client", a.Client, "device", a.Device, err)
+			log.Warn(ctx, "Jellyfin API: could not resolve player", "client", a.Client, "device", a.Device, err)
 			next.ServeHTTP(w, r)
 			return
 		}
