@@ -438,6 +438,10 @@ person.
 
 Errors from the plugin are logged. The browser only sees a generic message, never the plugin's error text.
 
+**Hiding the password form:** set `HidePasswordLogin = true` in the Navidrome config to show only the plugin buttons on
+the login page. The form stays when there are no buttons to show, and `/app/#/login?password` always shows it. This only
+changes the page: the server still accepts passwords, as Subsonic clients need them.
+
 ---
 
 ## Host Services
