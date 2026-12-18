@@ -13,12 +13,12 @@ import (
 	"github.com/navidrome/navidrome/model/id"
 )
 
-// resolveUser finds, links or creates the user for identity. No login flag lifts its limits: a new user is never an
-// admin, creating needs AutoCreateUsers and a plugin allowed for all users, and every user must be on the allow list.
-func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName string, login Login, identity Identity) (*model.User, error) {
+// resolveUser finds, links or creates the user for identity, as far as the admin allows the plugin to.
+// A new user is never an admin, and every user must be on the plugin's allow list.
+func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName, loginID string, identity Identity) (*model.User, error) {
 	var user *model.User
 	err := s.ds.WithTxImmediate(func(tx model.DataStore) error {
-		link, err := tx.UserIdentity().Get(ctx, pluginName, login.ID, identity.Subject)
+		link, err := tx.UserIdentity().Get(ctx, pluginName, loginID, identity.Subject)
 		if err == nil {
 			if !provider.AllowsUser(link.UserID) {
 				return ErrNotAllowed
@@ -27,7 +27,7 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 			if err != nil {
 				return err
 			}
-			return tx.UserIdentity().TouchLogin(ctx, pluginName, login.ID, identity.Subject)
+			return tx.UserIdentity().TouchLogin(ctx, pluginName, loginID, identity.Subject)
 		}
 		if !errors.Is(err, model.ErrNotFound) {
 			return err
@@ -35,10 +35,10 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 
 		existing, err := tx.User().FindByUsername(ctx, identity.Username)
 		switch {
-		case err == nil && login.LinkByUsername && provider.AllowsUser(existing.ID):
-			log.Info(ctx, "Linking plugin login to existing user", "plugin", pluginName, "login", login.ID, "username", existing.UserName)
+		case err == nil && provider.LinksByUsername() && provider.AllowsUser(existing.ID):
+			log.Info(ctx, "Linking plugin login to existing user", "plugin", pluginName, "login", loginID, "username", existing.UserName)
 			user = existing
-		case errors.Is(err, model.ErrNotFound) && login.CreateUsers && provider.AllowsAllUsers() && conf.Server().AutoCreateUsers:
+		case errors.Is(err, model.ErrNotFound) && provider.CreatesUsers() && conf.Server().AutoCreateUsers:
 			// The first user must be the admin of the first-time setup, which refuses to run once any user exists
 			count, err := tx.User().CountAll(ctx)
 			if err != nil {
@@ -58,7 +58,7 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 			if err := tx.User().Put(ctx, user); err != nil {
 				return err
 			}
-			log.Info(ctx, "Created user from plugin login", "plugin", pluginName, "login", login.ID, "username", user.UserName)
+			log.Info(ctx, "Created user from plugin login", "plugin", pluginName, "login", loginID, "username", user.UserName)
 		case err == nil || errors.Is(err, model.ErrNotFound):
 			return ErrNotAllowed
 		default:
@@ -66,7 +66,7 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 		}
 		now := time.Now()
 		return tx.UserIdentity().Put(ctx, &model.UserIdentity{
-			PluginID: pluginName, LoginID: login.ID, Subject: identity.Subject, UserID: user.ID, LastLoginAt: &now,
+			PluginID: pluginName, LoginID: loginID, Subject: identity.Subject, UserID: user.ID, LastLoginAt: &now,
 		})
 	}, "pluginauth")
 	if err != nil {

@@ -7,10 +7,8 @@ const CapabilityAuth = "Auth"
 
 // Login is one login button a plugin offers.
 type Login struct {
-	ID             string
-	Label          string
-	LinkByUsername bool
-	CreateUsers    bool
+	ID    string
+	Label string
 }
 
 type StartRequest struct {
@@ -44,9 +42,11 @@ type Provider interface {
 	GetLogins(ctx context.Context) ([]Login, error)
 	Start(ctx context.Context, req StartRequest) (StartResponse, error)
 	Callback(ctx context.Context, req CallbackRequest) (Identity, error)
-	// AllowsAllUsers reports whether the admin allowed the plugin for every user, which creating users needs.
-	AllowsAllUsers() bool
 	AllowsUser(userID string) bool
+	// LinksByUsername reports whether the admin lets an unknown subject take over the user with the same username.
+	LinksByUsername() bool
+	// CreatesUsers reports whether the admin lets an unknown subject get a new user.
+	CreatesUsers() bool
 }
 
 // PluginLoader finds the loaded plugins with the Auth capability.

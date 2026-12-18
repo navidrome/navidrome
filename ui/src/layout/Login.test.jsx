@@ -7,9 +7,11 @@ import { createStore } from 'redux'
 import { createMuiTheme } from '@material-ui/core/styles'
 import Login from './Login'
 import config from '../config'
+import { restoreReturnPath } from '../loginReturnPath'
 
 const mocks = vi.hoisted(() => ({
   checkAuth: vi.fn(),
+  location: {},
   notify: vi.fn(),
   push: vi.fn(),
   replace: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock('react-admin', () => ({
 
 vi.mock('react-router-dom', () => ({
   useHistory: () => ({ push: mocks.push, replace: mocks.replace }),
+  useLocation: () => mocks.location,
 }))
 
 vi.mock('../themes/useCurrentTheme', () => ({
@@ -112,6 +115,61 @@ describe('<Login />', () => {
       await userEvent.pointer({ keys: '[MouseLeft>]', target: button })
 
       expect(screen.queryByText('ra.validation.required')).toBeNull()
+    })
+
+    describe('after leaving the page for a plugin login', () => {
+      const clickPluginLogin = async (state) => {
+        mocks.location = { state }
+        config.pluginLogins = [{ label: 'Sign in with Google', url: '#idp' }]
+        const { unmount } = renderLogin()
+        await userEvent.click(
+          await screen.findByRole('link', { name: 'Sign in with Google' }),
+        )
+        unmount()
+        window.location.hash = ''
+      }
+
+      afterEach(() => {
+        mocks.location = {}
+        delete config.session
+        window.location.hash = ''
+      })
+
+      it.each([
+        ['succeeds', { session: { id: '1' } }],
+        ['is refused', { loginError: 'failed' }],
+      ])('returns to the same page when it %s', async (_, outcome) => {
+        await clickPluginLogin({
+          nextPathname: '/song',
+          nextSearch: '?sort=title',
+        })
+
+        Object.assign(config, outcome)
+        restoreReturnPath()
+
+        expect(window.location.hash).toBe('#/song?sort=title')
+      })
+
+      it('forgets the page when the user comes back without finishing it', async () => {
+        await clickPluginLogin({ nextPathname: '/song' })
+
+        restoreReturnPath()
+        expect(window.location.hash).toBe('')
+
+        config.session = { id: '1' }
+        restoreReturnPath()
+        expect(window.location.hash).toBe('')
+      })
+
+      it('forgets the page of an earlier login when there is none to return to', async () => {
+        await clickPluginLogin({ nextPathname: '/song' })
+        await clickPluginLogin(undefined)
+
+        config.session = { id: '1' }
+        restoreReturnPath()
+
+        expect(window.location.hash).toBe('#/')
+      })
     })
 
     it('does not show plugin logins on the first-time admin form', async () => {

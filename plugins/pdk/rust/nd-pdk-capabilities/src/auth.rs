@@ -44,7 +44,7 @@ pub struct AuthCallbackResponse {
     /// bytes. For OIDC, build it from the iss and sub claims.
     #[serde(default)]
     pub subject: String,
-    /// Username is used to link existing users and to name new ones.
+    /// Username links to an existing user or names a new one, when the admin allows it.
     #[serde(default)]
     pub username: String,
     /// Name is the display name for a new user.
@@ -97,13 +97,6 @@ pub struct Login {
     /// Label is the button text, for example "Sign in with Google".
     #[serde(default)]
     pub label: String,
-    /// LinkByUsername links an unknown subject to the existing user with the same username.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub link_by_username: bool,
-    /// CreateUsers creates a user for an unknown subject. Navidrome only does it when the
-    /// plugin is allowed for all users, and never makes that user an admin.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub create_users: bool,
 }
 
 /// Error represents an error from a capability method.

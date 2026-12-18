@@ -115,6 +115,16 @@ var _ = Describe("applyPluginEdit", func() {
 		Expect(mgr.UpdatePluginUsersCalls[0].UsersJSON).To(Equal(`["bob"]`)) // not wiped
 	})
 
+	It("preserves the other login setting when only one changes", func() {
+		mgr := &tests.MockPluginManager{}
+		cur.LinkByUsername = true
+		create := true
+		Expect(applyPluginEdit(ctx, mgr, cur, pluginEditOptions{createUsers: &create})).To(Succeed())
+		Expect(mgr.UpdatePluginAuthCalls).To(HaveLen(1))
+		Expect(mgr.UpdatePluginAuthCalls[0].LinkByUsername).To(BeTrue())
+		Expect(mgr.UpdatePluginAuthCalls[0].CreateUsers).To(BeTrue())
+	})
+
 	It("parses a comma-separated users value into a JSON array", func() {
 		mgr := &tests.MockPluginManager{}
 		users := "alice, bob"
