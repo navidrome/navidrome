@@ -16,9 +16,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/navidrome/navidrome/plugins/pdk/go/host"
-	"github.com/stretchr/testify/mock"
 )
 
 const (
@@ -27,7 +24,10 @@ const (
 	testNonce  = "nonce-123"
 )
 
-var b64 = base64.RawURLEncoding
+var (
+	b64     = base64.RawURLEncoding
+	testNow = time.Unix(1_800_000_000, 0)
+)
 
 func TestVerifyIDToken(t *testing.T) {
 	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -47,30 +47,10 @@ func TestVerifyIDToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := jwks{Keys: []jwk{
-		{Kty: "RSA", Kid: "rsa1", Use: "sig", N: b64.EncodeToString(rsaKey.N.Bytes()), E: b64.EncodeToString(big.NewInt(int64(rsaKey.E)).Bytes())},
+		rsaJWK(rsaKey, "rsa1"),
 		{Kty: "EC", Kid: "ec1", Crv: "P-256", X: b64.EncodeToString(ecPub[1:33]), Y: b64.EncodeToString(ecPub[33:])},
 	}}
-	now := time.Unix(1_800_000_000, 0)
-
-	claims := func(change func(map[string]any)) map[string]any {
-		c := map[string]any{
-			"iss": testIssuer, "aud": testClient, "sub": "user-1", "nonce": testNonce,
-			"iat": now.Unix() - 10, "exp": now.Unix() + 300,
-		}
-		if change != nil {
-			change(c)
-		}
-		return c
-	}
-	signRSA := func(key *rsa.PrivateKey, kid string, c map[string]any) string {
-		input := encodeSegments(t, map[string]any{"alg": "RS256", "kid": kid}, c)
-		digest := sha256.Sum256([]byte(input))
-		sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
-		if err != nil {
-			t.Fatal(err)
-		}
-		return input + "." + b64.EncodeToString(sig)
-	}
+	now := testNow
 	signEC := func(c map[string]any) string {
 		input := encodeSegments(t, map[string]any{"alg": "ES256", "kid": "ec1"}, c)
 		digest := sha256.Sum256([]byte(input))
@@ -85,16 +65,16 @@ func TestVerifyIDToken(t *testing.T) {
 	}
 	// hs256 signs with the RSA public key as the HMAC secret: the classic algorithm confusion attack.
 	hs256 := func() string {
-		input := encodeSegments(t, map[string]any{"alg": "HS256", "kid": "rsa1"}, claims(nil))
+		input := encodeSegments(t, map[string]any{"alg": "HS256", "kid": "rsa1"}, testClaims(nil))
 		mac := hmac.New(sha256.New, []byte(keys.Keys[0].N))
 		mac.Write([]byte(input))
 		return input + "." + b64.EncodeToString(mac.Sum(nil))
 	}
-	good := signRSA(rsaKey, "rsa1", claims(nil))
-	goodEC := signEC(claims(nil))
+	good := signRSA(t, rsaKey, "rsa1", testClaims(nil))
+	goodEC := signEC(testClaims(nil))
 	parts := strings.Split(good, ".")
 	ecParts := strings.Split(goodEC, ".")
-	tampered := encodeSegment(t, claims(func(c map[string]any) { c["sub"] = "admin" }))
+	tampered := encodeSegment(t, testClaims(func(c map[string]any) { c["sub"] = "admin" }))
 	want := tokenCheck{Issuer: testIssuer, ClientID: testClient, Nonce: testNonce, Algs: []string{"RS256", "ES256"}, Now: now}
 
 	// Rows with no token sign the default claims, after change, with rsa1.
@@ -111,7 +91,7 @@ func TestVerifyIDToken(t *testing.T) {
 			c["aud"] = []string{testClient, "other"}
 			c["azp"] = testClient
 		}},
-		{name: "bad signature", token: signRSA(otherRSA, "rsa1", claims(nil)), wantErr: "invalid ID token signature"},
+		{name: "bad signature", token: signRSA(t, otherRSA, "rsa1", testClaims(nil)), wantErr: "invalid ID token signature"},
 		{name: "tampered RS256 claims", token: parts[0] + "." + tampered + "." + parts[2], wantErr: "invalid ID token signature"},
 		{name: "tampered ES256 claims", token: ecParts[0] + "." + tampered + "." + ecParts[2], wantErr: "invalid ID token signature"},
 		{name: "wrong iss", change: func(c map[string]any) { c["iss"] = "https://evil.example.com" }, wantErr: "issuer"},
@@ -121,14 +101,14 @@ func TestVerifyIDToken(t *testing.T) {
 		{name: "issued in the future", change: func(c map[string]any) { c["iat"] = now.Unix() + 300 }, wantErr: "future"},
 		{name: "wrong nonce", change: func(c map[string]any) { c["nonce"] = "other" }, wantErr: "nonce"},
 		{name: "missing nonce", change: func(c map[string]any) { delete(c, "nonce") }, wantErr: "nonce"},
-		{name: "alg none", token: encodeSegments(t, map[string]any{"alg": "none", "kid": "rsa1"}, claims(nil)) + ".", wantErr: "not allowed"},
+		{name: "alg none", token: encodeSegments(t, map[string]any{"alg": "none", "kid": "rsa1"}, testClaims(nil)) + ".", wantErr: "not allowed"},
 		{name: "HS256 confusion", token: hs256(), algs: []string{"RS256", "ES256", "HS256"}, wantErr: "not allowed"},
 		{name: "alg not in discovery", token: goodEC, algs: []string{"RS256"}, wantErr: "not allowed"},
 		{name: "malformed", token: "abc.def", wantErr: "malformed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			token := cmp.Or(tt.token, signRSA(rsaKey, "rsa1", claims(tt.change)))
+			token := cmp.Or(tt.token, signRSA(t, rsaKey, "rsa1", testClaims(tt.change)))
 			check := want
 			if tt.algs != nil {
 				check.Algs = tt.algs
@@ -149,59 +129,39 @@ func TestVerifyIDToken(t *testing.T) {
 		})
 	}
 
-	rotated := signRSA(rsaKey, "rotated", claims(nil))
 	t.Run("unknown kid is errUnknownKey", func(t *testing.T) {
-		_, err := verifyIDToken(rotated, keys, want)
+		_, err := verifyIDToken(signRSA(t, rsaKey, "rotated", testClaims(nil)), keys, want)
 		if !errors.Is(err, errUnknownKey) {
 			t.Fatalf("error = %v, want errUnknownKey", err)
 		}
 	})
-
-	const jwksURI = "https://idp.example.com/jwks"
-	rotatedKeys := jwks{Keys: []jwk{keys.Keys[0]}}
-	rotatedKeys.Keys[0].Kid = "rotated"
-	t.Run("unknown kid in cached keys fetches the JWKS once", func(t *testing.T) {
-		fetches := mockJWKS(t, jwksURI, mustJSON(t, keys), rotatedKeys)
-		if _, err := verifyWithJWKS(jwksURI, rotated, want); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if n := fetches(); n != 1 {
-			t.Fatalf("JWKS fetched %d times, want 1", n)
-		}
-	})
-	t.Run("unknown kid in fetched keys does not fetch again", func(t *testing.T) {
-		fetches := mockJWKS(t, jwksURI, nil, keys)
-		if _, err := verifyWithJWKS(jwksURI, rotated, want); !errors.Is(err, errUnknownKey) {
-			t.Fatalf("error = %v, want errUnknownKey", err)
-		}
-		if n := fetches(); n != 1 {
-			t.Fatalf("JWKS fetched %d times, want 1", n)
-		}
-	})
 }
 
-// mockJWKS serves cached from the cache (a miss when nil) and served from the network, and counts network fetches.
-func mockJWKS(t *testing.T, uri string, cached []byte, served jwks) (fetches func() int) {
+// testClaims returns the claims of a good token, after change.
+func testClaims(change func(map[string]any)) map[string]any {
+	c := map[string]any{
+		"iss": testIssuer, "aud": testClient, "sub": "user-1", "nonce": testNonce,
+		"iat": testNow.Unix() - 10, "exp": testNow.Unix() + 300,
+	}
+	if change != nil {
+		change(c)
+	}
+	return c
+}
+
+func signRSA(t *testing.T, key *rsa.PrivateKey, kid string, claims map[string]any) string {
 	t.Helper()
-	t.Cleanup(func() {
-		host.CacheMock.ExpectedCalls, host.CacheMock.Calls = nil, nil
-		host.HTTPMock.ExpectedCalls, host.HTTPMock.Calls = nil, nil
-	})
-	host.CacheMock.On("GetBytes", "json:"+uri).Return(cached, cached != nil, nil)
-	host.CacheMock.On("SetBytes", "json:"+uri, mock.Anything, int64(cacheTTLSeconds)).Return(nil)
-	host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.URL == uri })).
-		Return(&host.HTTPResponse{StatusCode: 200, Body: mustJSON(t, served)}, nil)
-	return func() int { return len(host.HTTPMock.Calls) }
+	input := encodeSegments(t, map[string]any{"alg": "RS256", "kid": kid}, claims)
+	digest := sha256.Sum256([]byte(input))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return input + "." + b64.EncodeToString(sig)
 }
 
-func TestAllowedAlgs(t *testing.T) {
-	d := discovery{SigningAlgs: []string{"none", "HS256", "RS256", "ES256", "PS256"}}
-	if got := strings.Join(d.allowedAlgs(), ","); got != "RS256,ES256" {
-		t.Fatalf("allowedAlgs = %s, want RS256,ES256", got)
-	}
-	if got := strings.Join(discovery{}.allowedAlgs(), ","); got != "RS256" {
-		t.Fatalf("allowedAlgs with no list = %s, want RS256", got)
-	}
+func rsaJWK(key *rsa.PrivateKey, kid string) jwk {
+	return jwk{Kty: "RSA", Kid: kid, Use: "sig", N: b64.EncodeToString(key.N.Bytes()), E: b64.EncodeToString(big.NewInt(int64(key.E)).Bytes())}
 }
 
 func mustJSON(t *testing.T, v any) []byte {
