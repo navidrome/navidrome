@@ -20,15 +20,13 @@ type oidcLogin struct{}
 
 // idp is one entry of the "idps" config array.
 type idp struct {
-	ID             string `json:"id"`
-	Label          string `json:"label"`
-	Issuer         string `json:"issuer"`
-	ClientID       string `json:"clientId"`
-	ClientSecret   string `json:"clientSecret"`
-	Scopes         string `json:"scopes"`
-	UsernameClaim  string `json:"usernameClaim"`
-	LinkByUsername bool   `json:"linkByUsername"`
-	CreateUsers    bool   `json:"createUsers"`
+	ID            string `json:"id"`
+	Label         string `json:"label"`
+	Issuer        string `json:"issuer"`
+	ClientID      string `json:"clientId"`
+	ClientSecret  string `json:"clientSecret"`
+	Scopes        string `json:"scopes"`
+	UsernameClaim string `json:"usernameClaim"`
 }
 
 // keep carries the per-login secrets from Start to Callback, through Navidrome.
@@ -75,7 +73,7 @@ func (o *oidcLogin) GetLogins() (auth.GetLoginsResponse, error) {
 	}
 	logins := make([]auth.Login, len(idps))
 	for i, p := range idps {
-		logins[i] = auth.Login{ID: p.ID, Label: p.Label, LinkByUsername: p.LinkByUsername, CreateUsers: p.CreateUsers}
+		logins[i] = auth.Login{ID: p.ID, Label: p.Label}
 	}
 	return auth.GetLoginsResponse{Logins: logins}, nil
 }

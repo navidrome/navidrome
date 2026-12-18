@@ -53,18 +53,6 @@
                 "title": "Username Claim",
                 "description": "ID token claim used as the Navidrome username",
                 "default": "preferred_username"
-              },
-              "linkByUsername": {
-                "type": "boolean",
-                "title": "Link by Username",
-                "description": "Link a first login to the existing Navidrome user with the same username. Only for providers whose usernames you trust",
-                "default": false
-              },
-              "createUsers": {
-                "type": "boolean",
-                "title": "Create Users",
-                "description": "Create a Navidrome user on a first login. Needs the plugin allowed for all users",
-                "default": false
               }
             },
             "required": ["id", "label", "issuer", "clientId"]
@@ -103,13 +91,6 @@
                   "elements": [
                     { "type": "Control", "scope": "#/properties/scopes" },
                     { "type": "Control", "scope": "#/properties/usernameClaim" }
-                  ]
-                },
-                {
-                  "type": "HorizontalLayout",
-                  "elements": [
-                    { "type": "Control", "scope": "#/properties/linkByUsername" },
-                    { "type": "Control", "scope": "#/properties/createUsers" }
                   ]
                 }
               ]
