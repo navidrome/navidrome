@@ -1,5 +1,4 @@
 -- +goose Up
--- +goose StatementBegin
 create table user_identity (
 	plugin_id varchar not null,
 	login_id varchar not null,
@@ -10,9 +9,10 @@ create table user_identity (
 	primary key (plugin_id, login_id, subject)
 );
 create index user_identity_user_id on user_identity(user_id);
--- +goose StatementEnd
+alter table plugin add column link_by_username bool not null default false;
+alter table plugin add column create_users bool not null default false;
 
 -- +goose Down
--- +goose StatementBegin
+alter table plugin drop column create_users;
+alter table plugin drop column link_by_username;
 drop table user_identity;
--- +goose StatementEnd
