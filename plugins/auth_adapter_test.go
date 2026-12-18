@@ -38,7 +38,7 @@ var _ = Describe("AuthPlugin", Ordered, func() {
 	It("returns the plugin's logins", func() {
 		logins, err := provider.GetLogins(GinkgoT().Context())
 		Expect(err).ToNot(HaveOccurred())
-		Expect(logins).To(Equal([]pluginauth.Login{{ID: "test", Label: "Sign in with Test", CreateUsers: true}}))
+		Expect(logins).To(Equal([]pluginauth.Login{{ID: "test", Label: "Sign in with Test"}}))
 	})
 
 	It("passes the start request to the plugin and returns its redirect and keep", func() {
@@ -73,30 +73,41 @@ var _ = Describe("AuthPlugin", Ordered, func() {
 
 	It("reads its logins from the plugin config", func() {
 		m, _ := createTestManagerWithPlugins(map[string]map[string]string{
-			"test-auth": {"logins": `[{"id":"a","label":"A","linkByUsername":true},{"id":"b","label":"B"}]`},
+			"test-auth": {"logins": `[{"id":"a","label":"A"},{"id":"b","label":"B"}]`},
 		}, "test-auth"+PackageExtension)
 		p, ok := m.LoadAuth("test-auth")
 		Expect(ok).To(BeTrue())
 
 		logins, err := p.GetLogins(GinkgoT().Context())
 		Expect(err).ToNot(HaveOccurred())
-		Expect(logins).To(Equal([]pluginauth.Login{{ID: "a", Label: "A", LinkByUsername: true}, {ID: "b", Label: "B"}}))
+		Expect(logins).To(Equal([]pluginauth.Login{{ID: "a", Label: "A"}, {ID: "b", Label: "B"}}))
 	})
 })
 
 var _ = Describe("AuthPlugin user access", func() {
 	usersManifest := &Manifest{Permissions: &Permissions{Users: &UsersPermission{}, Auth: &AuthPermission{}}}
 
+	DescribeTable("lets its logins link and create users only as far as the admin allows",
+		func(linkByUsername, createUsers, allUsers, links, creates bool) {
+			a := &AuthPlugin{plugin: &plugin{manifest: usersManifest, users: newUserAccess([]string{"u1"}, allUsers),
+				linkByUsername: linkByUsername, createUsers: createUsers}}
+			Expect(a.LinksByUsername()).To(Equal(links))
+			Expect(a.CreatesUsers()).To(Equal(creates))
+		},
+		Entry("nothing by default", false, false, true, false, false),
+		Entry("linking", true, false, false, true, false),
+		Entry("creating, when allowed for all users", false, true, true, false, true),
+		Entry("not creating, when allowed for some users", false, true, false, false, false),
+	)
+
 	It("allows only the listed users when the plugin is not allowed for all users", func() {
 		a := &AuthPlugin{plugin: &plugin{manifest: usersManifest, users: newUserAccess([]string{"u1"}, false)}}
-		Expect(a.AllowsAllUsers()).To(BeFalse())
 		Expect(a.AllowsUser("u1")).To(BeTrue())
 		Expect(a.AllowsUser("u2")).To(BeFalse())
 	})
 
 	It("allows every user when the plugin is allowed for all users", func() {
 		a := &AuthPlugin{plugin: &plugin{manifest: usersManifest, users: newUserAccess(nil, true)}}
-		Expect(a.AllowsAllUsers()).To(BeTrue())
 		Expect(a.AllowsUser("anyone")).To(BeTrue())
 	})
 })

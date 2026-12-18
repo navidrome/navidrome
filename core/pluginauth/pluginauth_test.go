@@ -25,12 +25,14 @@ var _ = Describe("Service", func() {
 		ctx = GinkgoT().Context()
 		ds = persistence.New(db.Db())
 		oidc = &fakeProvider{
-			logins:    []Login{{ID: "google", Label: "Sign in with Google", CreateUsers: true}},
+			logins:    []Login{{ID: "google", Label: "Sign in with Google"}},
+			creates:   true,
 			startResp: StartResponse{RedirectURL: "https://idp.example.com/auth?x=1", Keep: "pkce"},
 			identity:  Identity{Subject: "iss|1", Username: "jane"},
 			allUsers:  true,
 		}
 		svc = New(ds, fakeLoader{"oidc": oidc})
+		Expect(ds.User().Put(ctx, &model.User{UserName: "admin", IsAdmin: true, NewPassword: "pw"})).To(Succeed())
 	})
 
 	begin := func() (recordID, state string) {
@@ -157,7 +159,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("rejects a record started for another login", func() {
-			oidc.logins = append(oidc.logins, Login{ID: "github", Label: "GitHub", CreateUsers: true})
+			oidc.logins = append(oidc.logins, Login{ID: "github", Label: "GitHub"})
 			recordID, state := begin()
 			_, err := svc.Finish(ctx, recordID, "oidc", "github", map[string]string{"state": state})
 			Expect(err).To(MatchError(ErrInvalidLogin))
@@ -181,7 +183,7 @@ var _ = Describe("Service", func() {
 				Expect(err).To(MatchError(model.ErrNotFound))
 			},
 			Entry("empty subject", Identity{Username: "jane"}),
-			Entry("subject over 255 characters", Identity{Subject: strings.Repeat("s", 256), Username: "jane"}),
+			Entry("subject over 255 bytes", Identity{Subject: strings.Repeat("s", 256), Username: "jane"}),
 			Entry("empty username", Identity{Subject: "iss|1"}),
 		)
 	})

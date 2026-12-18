@@ -21,6 +21,7 @@ import { InfoCard } from './InfoCard'
 import { ManifestSection } from './ManifestSection'
 import { ConfigCard } from './ConfigCard'
 import { UsersPermissionCard } from './UsersPermissionCard'
+import { AuthPermissionCard } from './AuthPermissionCard'
 import { LibraryPermissionCard } from './LibraryPermissionCard'
 
 // Main show layout component
@@ -44,6 +45,10 @@ const PluginShowLayout = () => {
   const [allUsers, setAllUsers] = useState(false)
   const [lastRecordUsers, setLastRecordUsers] = useState(null)
   const [lastRecordAllUsers, setLastRecordAllUsers] = useState(null)
+
+  // Auth permission state
+  const [linkByUsername, setLinkByUsername] = useState(false)
+  const [createUsers, setCreateUsers] = useState(false)
 
   // Libraries permission state
   const [selectedLibraries, setSelectedLibraries] = useState([])
@@ -96,6 +101,14 @@ const PluginShowLayout = () => {
       }
     }
   }, [record, lastRecordUsers, lastRecordAllUsers, isDirty])
+
+  // Initialize/update auth permission state when record loads or changes
+  React.useEffect(() => {
+    if (record && !isDirty) {
+      setLinkByUsername(record.linkByUsername || false)
+      setCreateUsers(record.createUsers || false)
+    }
+  }, [record, isDirty])
 
   // Initialize/update libraries permission state when record loads or changes
   React.useEffect(() => {
@@ -152,6 +165,16 @@ const PluginShowLayout = () => {
 
   const handleAllUsersChange = useCallback((newAllUsers) => {
     setAllUsers(newAllUsers)
+    setIsDirty(true)
+  }, [])
+
+  const handleLinkByUsernameChange = useCallback((newLinkByUsername) => {
+    setLinkByUsername(newLinkByUsername)
+    setIsDirty(true)
+  }, [])
+
+  const handleCreateUsersChange = useCallback((newCreateUsers) => {
+    setCreateUsers(newCreateUsers)
     setIsDirty(true)
   }, [])
 
@@ -214,6 +237,12 @@ const PluginShowLayout = () => {
       data.allUsers = allUsers
     }
 
+    // Include login settings if auth permission is present
+    if (parsedManifest?.permissions?.auth) {
+      data.linkByUsername = linkByUsername
+      data.createUsers = createUsers && allUsers
+    }
+
     // Include libraries data if library permission is present
     if (parsedManifest?.permissions?.library) {
       data.libraries = JSON.stringify(selectedLibraries)
@@ -228,6 +257,8 @@ const PluginShowLayout = () => {
     configData,
     selectedUsers,
     allUsers,
+    linkByUsername,
+    createUsers,
     selectedLibraries,
     allLibraries,
     allowWriteAccess,
@@ -308,6 +339,16 @@ const PluginShowLayout = () => {
           allUsers={allUsers}
           onSelectedUsersChange={handleSelectedUsersChange}
           onAllUsersChange={handleAllUsersChange}
+        />
+
+        <AuthPermissionCard
+          manifest={manifest}
+          classes={classes}
+          allUsers={allUsers}
+          linkByUsername={linkByUsername}
+          createUsers={createUsers}
+          onLinkByUsernameChange={handleLinkByUsernameChange}
+          onCreateUsersChange={handleCreateUsersChange}
         />
 
         <LibraryPermissionCard

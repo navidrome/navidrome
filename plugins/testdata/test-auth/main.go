@@ -30,7 +30,7 @@ func (t *testAuth) GetLogins() (auth.GetLoginsResponse, error) {
 	}
 	raw, ok := pdk.GetConfig("logins")
 	if !ok {
-		return auth.GetLoginsResponse{Logins: []auth.Login{{ID: "test", Label: "Sign in with Test", CreateUsers: true}}}, nil
+		return auth.GetLoginsResponse{Logins: []auth.Login{{ID: "test", Label: "Sign in with Test"}}}, nil
 	}
 	var logins []auth.Login
 	err := json.Unmarshal([]byte(raw), &logins)
@@ -56,7 +56,7 @@ func (t *testAuth) Callback(req auth.AuthCallbackRequest) (auth.AuthCallbackResp
 	if msg, ok := pdk.GetConfig("callback_error"); ok {
 		return auth.AuthCallbackResponse{}, errors.New(msg)
 	}
-	if req.Keep != "keep:"+req.Query["state"] {
+	if _, ignore := pdk.GetConfig("ignore_keep"); !ignore && req.Keep != "keep:"+req.Query["state"] {
 		return auth.AuthCallbackResponse{}, errors.New("keep does not match state")
 	}
 	return auth.AuthCallbackResponse{

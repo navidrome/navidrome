@@ -471,6 +471,15 @@ func (m *Manager) UpdatePluginLibraries(ctx context.Context, id, librariesJSON s
 	})
 }
 
+// UpdatePluginAuth updates what the logins of a plugin may do to the users.
+// If the plugin is enabled, it will be reloaded with the new settings.
+func (m *Manager) UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error {
+	return m.updatePluginSettings(ctx, id, func(p *model.Plugin) {
+		p.LinkByUsername = linkByUsername
+		p.CreateUsers = createUsers
+	})
+}
+
 // RescanPlugins triggers a manual rescan of the plugins folder.
 // This synchronizes the database with the filesystem, discovering new plugins,
 // updating changed ones, and removing deleted ones.

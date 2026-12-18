@@ -388,11 +388,11 @@ Adds "Sign in with X" buttons to the login page, for identity providers that log
 (OpenID Connect, OAuth2). Navidrome owns the routes, the login state, the user accounts and the session. The plugin
 talks to the identity provider and says who the user is. A redirect login needs all three functions.
 
-| Function             | Input                                 | Output                                                 | Description            |
-|----------------------|---------------------------------------|--------------------------------------------------------|------------------------|
-| `nd_auth_get_logins` | (none)                                | `{logins: [{id, label, linkByUsername, createUsers}]}` | List the login buttons |
-| `nd_auth_start`      | `{loginId, callbackUrl, state}`       | `{redirectUrl, keep}`                                  | Begin a login          |
-| `nd_auth_callback`   | `{loginId, callbackUrl, query, keep}` | `{subject, username, name, email}`                     | Finish a login         |
+| Function             | Input                                 | Output                             | Description            |
+|----------------------|---------------------------------------|------------------------------------|------------------------|
+| `nd_auth_get_logins` | (none)                                | `{logins: [{id, label}]}`          | List the login buttons |
+| `nd_auth_start`      | `{loginId, callbackUrl, state}`       | `{redirectUrl, keep}`              | Begin a login          |
+| `nd_auth_callback`   | `{loginId, callbackUrl, query, keep}` | `{subject, username, name, email}` | Finish a login         |
 
 **Manifest permissions:** the capability requires both `auth` and `users`.
 
@@ -419,21 +419,26 @@ talks to the identity provider and says who the user is. A redirect login needs 
    itself, then calls `nd_auth_callback` with the query parameters (first value of each). The plugin exchanges the code,
    checks the tokens, and returns the user's `subject` and `username`.
 
-**The subject:** a permanent identifier of the user at the identity provider, at most 255 characters. Navidrome links it
+**The subject:** a permanent identifier of the user at the identity provider, at most 255 bytes. Navidrome links it
 to a user and finds that user by it on every later login, even when the username changes. For OpenID Connect, build it
-from the `iss` and `sub` claims.
+from the `iss` and `sub` claims. For other providers, put the provider's URL in front of its user ID. The links stay when
+the plugin is removed or a login moves to another provider, so a bare ID like `42` could match another person's account.
 
 **Finding the user:**
 
 1. The subject is already linked: that user. The username is ignored.
-2. Not linked, `linkByUsername` is on for the login, and a user with that username exists: link to that user.
-3. Not linked, `createUsers` is on for the login, and the username is free: create a user, using `name` and `email`.
+2. Not linked, the admin turned on **Link existing users**, and a user with that username exists: link to that user.
+3. Not linked, the admin turned on **Create new users**, and the username is free: create a user, using `name` and
+   `email`.
 4. Otherwise the login is refused.
 
-Navidrome enforces these limits whatever the plugin returns: a user it creates is never an admin; it only creates users
-when the plugin is allowed for all users; every user, linked ones included, must be allowed to use the plugin; and a
-username that is already taken is never linked unless `linkByUsername` is on. Match by username only when the identity
-provider's usernames can be trusted to be the same person.
+Both settings are on the plugin's page, off by default, and apply to every login of the plugin. The plugin can't read or
+change them (`navidrome plugin edit` sets them with `--link-by-username` and `--create-users`). Turn on **Link existing
+users** only when the usernames of every identity provider in the plugin can be trusted to be the same person.
+
+Navidrome also enforces these limits: a user it creates is never an admin; it only creates users when the plugin is
+allowed for all users, and after the first-time setup created the admin; and every user, linked ones included, must be
+allowed to use the plugin.
 
 Errors from the plugin are logged. The browser only sees a generic message, never the plugin's error text.
 
@@ -1262,6 +1267,7 @@ Manage plugins from the command line with `navidrome plugin`:
 - `--users <list>` / `--all-users` – Usernames the plugin may access (comma-separated or JSON array), or all users
 - `--libraries <list>` / `--all-libraries` – Library IDs the plugin may access (comma-separated or JSON array), or all libraries
 - `--write-access` / `--no-write-access` – Allow or deny the plugin write access to libraries
+- `--link-by-username` / `--create-users` – What the logins of an [Auth](#auth) plugin may do to the users (`=false` turns it off)
 
 ---
 

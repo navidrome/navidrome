@@ -127,6 +127,9 @@ func loginFromHandoff(ds model.DataStore, logins *pluginauth.Service, w http.Res
 	if err == nil {
 		user, err = ds.User().FindByUsernameWithPassword(ctx, user.UserName)
 	}
+	if err == nil && user.ID != h.UserID {
+		err = model.ErrNotFound // the username went to another user between the two reads
+	}
 	if err != nil {
 		log.Error(ctx, "Could not load user of plugin login", "userID", h.UserID, err)
 		return nil, pluginauth.ErrorKeyFailed

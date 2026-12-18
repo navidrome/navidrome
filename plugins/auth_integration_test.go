@@ -93,12 +93,15 @@ func cookieNamed(resp *http.Response, name string) *http.Cookie {
 var _ = Describe("Plugin login over HTTP", func() {
 	var ds model.DataStore
 	var b *browser
+	var manager *plugins.Manager
 
 	start := func(pluginConfig map[string]string) {
 		GinkgoHelper()
-		manager, _ := plugins.CreateTestManagerWithPlugins(
+		manager, _ = plugins.CreateTestManagerWithPlugins(
 			map[string]map[string]string{"test-auth": pluginConfig}, "test-auth"+plugins.PackageExtension)
+		Expect(manager.UpdatePluginAuth(GinkgoT().Context(), "test-auth", false, true)).To(Succeed())
 		ds = persistence.New(db.Db())
+		Expect(ds.User().Put(GinkgoT().Context(), &model.User{UserName: "admin", IsAdmin: true, NewPassword: "pw"})).To(Succeed())
 		logins := pluginauth.New(ds, manager)
 		srv := server.New(ds, nil, nil, logins)
 		srv.MountRouter("WebUI", consts.URLPathUI, server.Index(ds, os.DirFS("tests/fixtures"), logins))
@@ -159,6 +162,16 @@ var _ = Describe("Plugin login over HTTP", func() {
 		Expect(user.LastLoginAt).ToNot(BeNil())
 
 		Expect(b.appConfig()).ToNot(HaveKey("session"))
+	})
+
+	It("links to the existing user with the same username only when the admin allows it", func() {
+		start(nil)
+		callback(login(), "iss|1", "admin")
+		Expect(b.appConfig()).To(HaveKeyWithValue("loginError", pluginauth.ErrorKeyNotAllowed))
+
+		Expect(manager.UpdatePluginAuth(GinkgoT().Context(), "test-auth", true, false)).To(Succeed())
+		callback(login(), "iss|1", "admin")
+		Expect(b.appConfig()["session"]).To(HaveKeyWithValue("username", "admin"))
 	})
 
 	It("clears the handoff cookie when the web UI takes the session", func() {
@@ -280,7 +293,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		})
 
 		It("refuses a callback with the wrong state", func() {
-			start(nil)
+			start(map[string]string{"ignore_keep": "true"}) // so only Navidrome's own check can refuse it
 			idp := login()
 			q := idp.Query()
 			q.Set("state", q.Get("state")+"x")
@@ -319,8 +332,9 @@ var _ = Describe("Plugin login over HTTP", func() {
 			expectLoginError(pluginauth.ErrorKeyFailed)
 		})
 
-		It("reports not_allowed when the login may not create users", func() {
-			start(map[string]string{"logins": `[{"id":"test","label":"Sign in with Test"}]`})
+		It("reports not_allowed when the admin stops the plugin from creating users, whatever the plugin asks", func() {
+			start(map[string]string{"logins": `[{"id":"test","label":"Sign in with Test","createUsers":true}]`})
+			Expect(manager.UpdatePluginAuth(GinkgoT().Context(), "test-auth", false, false)).To(Succeed())
 			idp := login()
 			callback(idp, "iss|42", "jane")
 			expectLoginError(pluginauth.ErrorKeyNotAllowed)

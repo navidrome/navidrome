@@ -120,25 +120,24 @@ func (s *Service) logins(ctx context.Context, name string, provider Provider) ([
 	}), nil
 }
 
-func (s *Service) find(ctx context.Context, pluginName, loginID string) (Provider, Login, error) {
+func (s *Service) find(ctx context.Context, pluginName, loginID string) (Provider, error) {
 	provider, ok := s.loader.LoadAuth(pluginName)
 	if !ok {
-		return nil, Login{}, ErrUnknownLogin
+		return nil, ErrUnknownLogin
 	}
 	logins, err := s.logins(ctx, pluginName, provider)
 	if err != nil {
-		return nil, Login{}, err
+		return nil, err
 	}
-	i := slices.IndexFunc(logins, func(l Login) bool { return l.ID == loginID })
-	if i < 0 {
-		return nil, Login{}, ErrUnknownLogin
+	if !slices.ContainsFunc(logins, func(l Login) bool { return l.ID == loginID }) {
+		return nil, ErrUnknownLogin
 	}
-	return provider, logins[i], nil
+	return provider, nil
 }
 
 // Begin starts a login and returns the id of its record and the identity provider URL.
 func (s *Service) Begin(ctx context.Context, pluginName, loginID, callbackURL string) (recordID, redirectURL string, err error) {
-	provider, _, err := s.find(ctx, pluginName, loginID)
+	provider, err := s.find(ctx, pluginName, loginID)
 	if err != nil {
 		return "", "", err
 	}
@@ -167,7 +166,7 @@ func (s *Service) Finish(ctx context.Context, recordID, pluginName, loginID stri
 		subtle.ConstantTimeCompare([]byte(rec.state), []byte(query["state"])) != 1 {
 		return nil, ErrInvalidLogin
 	}
-	provider, login, err := s.find(ctx, pluginName, loginID)
+	provider, err := s.find(ctx, pluginName, loginID)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +177,7 @@ func (s *Service) Finish(ctx context.Context, recordID, pluginName, loginID stri
 	if identity.Subject == "" || len(identity.Subject) > maxSubjectLength || identity.Username == "" {
 		return nil, errors.New("plugin returned an invalid subject or username")
 	}
-	return s.resolveUser(ctx, provider, pluginName, login, identity)
+	return s.resolveUser(ctx, provider, pluginName, loginID, identity)
 }
 
 // NewHandoff stores the outcome of a login for the web UI and returns its single-use code.

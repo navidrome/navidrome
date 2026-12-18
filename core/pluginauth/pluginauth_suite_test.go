@@ -37,6 +37,8 @@ type fakeProvider struct {
 	callbacks    []CallbackRequest
 	allUsers     bool
 	allowedUsers []string
+	links        bool
+	creates      bool
 }
 
 func (f *fakeProvider) GetLogins(context.Context) ([]Login, error) { return f.logins, f.loginsErr }
@@ -51,11 +53,13 @@ func (f *fakeProvider) Callback(_ context.Context, req CallbackRequest) (Identit
 	return f.identity, f.callbackErr
 }
 
-func (f *fakeProvider) AllowsAllUsers() bool { return f.allUsers }
-
 func (f *fakeProvider) AllowsUser(userID string) bool {
 	return f.allUsers || slices.Contains(f.allowedUsers, userID)
 }
+
+func (f *fakeProvider) LinksByUsername() bool { return f.links }
+
+func (f *fakeProvider) CreatesUsers() bool { return f.creates }
 
 type fakeLoader map[string]*fakeProvider
 
