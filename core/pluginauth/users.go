@@ -38,6 +38,14 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 			log.Info(ctx, "Linking plugin login to existing user", "plugin", pluginName, "login", login.ID, "username", existing.UserName)
 			user = existing
 		case errors.Is(err, model.ErrNotFound) && login.CreateUsers && provider.AllowsAllUsers():
+			// The first user must be the admin of the first-time setup, which refuses to run once any user exists
+			count, err := tx.User().CountAll(ctx)
+			if err != nil {
+				return err
+			}
+			if count == 0 {
+				return ErrNotAllowed
+			}
 			user = &model.User{
 				ID:          id.NewRandom(),
 				UserName:    identity.Username,

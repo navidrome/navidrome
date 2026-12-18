@@ -99,6 +99,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		manager, _ := plugins.CreateTestManagerWithPlugins(
 			map[string]map[string]string{"test-auth": pluginConfig}, "test-auth"+plugins.PackageExtension)
 		ds = persistence.New(db.Db())
+		Expect(ds.User().Put(GinkgoT().Context(), &model.User{UserName: "admin", IsAdmin: true, NewPassword: "pw"})).To(Succeed())
 		logins := pluginauth.New(ds, manager)
 		srv := server.New(ds, nil, nil, logins)
 		srv.MountRouter("WebUI", consts.URLPathUI, server.Index(ds, os.DirFS("tests/fixtures"), logins))

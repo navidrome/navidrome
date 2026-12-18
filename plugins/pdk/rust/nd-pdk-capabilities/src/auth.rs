@@ -41,7 +41,7 @@ pub struct AuthCallbackRequest {
 #[serde(rename_all = "camelCase")]
 pub struct AuthCallbackResponse {
     /// Subject is the permanent identifier of the user at the identity provider, at most 255
-    /// characters. For OIDC, build it from the iss and sub claims.
+    /// bytes. For OIDC, build it from the iss and sub claims.
     #[serde(default)]
     pub subject: String,
     /// Username is used to link existing users and to name new ones.

@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -108,6 +110,15 @@ var _ = Describe("resolveUser", func() {
 		_, err := svc.resolveUser(ctx, oidc, "oidc", login, Identity{Subject: "iss|2", Username: "newbie"})
 		Expect(err).To(MatchError(ErrNotAllowed))
 		Expect(userCount()).To(Equal(int64(1)))
+	})
+
+	It("leaves an empty database to the first admin setup", func() {
+		Expect(ds.User().Delete(request.WithUser(ctx, model.User{ID: "admin", IsAdmin: true}), existing.ID)).To(Succeed())
+
+		_, err := svc.resolveUser(ctx, oidc, "oidc", creating, identity)
+		Expect(err).To(MatchError(ErrNotAllowed))
+		_, err = auth.CreateFirstAdmin(ctx, ds, "admin", "secret", nil)
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	It("does not create a user when the plugin is not allowed for all users", func() {

@@ -31,6 +31,7 @@ var _ = Describe("Service", func() {
 			allUsers:  true,
 		}
 		svc = New(ds, fakeLoader{"oidc": oidc})
+		Expect(ds.User().Put(ctx, &model.User{UserName: "admin", IsAdmin: true, NewPassword: "pw"})).To(Succeed())
 	})
 
 	begin := func() (recordID, state string) {
@@ -181,7 +182,7 @@ var _ = Describe("Service", func() {
 				Expect(err).To(MatchError(model.ErrNotFound))
 			},
 			Entry("empty subject", Identity{Username: "jane"}),
-			Entry("subject over 255 characters", Identity{Subject: strings.Repeat("s", 256), Username: "jane"}),
+			Entry("subject over 255 bytes", Identity{Subject: strings.Repeat("s", 256), Username: "jane"}),
 			Entry("empty username", Identity{Subject: "iss|1"}),
 		)
 	})

@@ -419,7 +419,7 @@ talks to the identity provider and says who the user is. A redirect login needs 
    itself, then calls `nd_auth_callback` with the query parameters (first value of each). The plugin exchanges the code,
    checks the tokens, and returns the user's `subject` and `username`.
 
-**The subject:** a permanent identifier of the user at the identity provider, at most 255 characters. Navidrome links it
+**The subject:** a permanent identifier of the user at the identity provider, at most 255 bytes. Navidrome links it
 to a user and finds that user by it on every later login, even when the username changes. For OpenID Connect, build it
 from the `iss` and `sub` claims.
 
@@ -431,9 +431,10 @@ from the `iss` and `sub` claims.
 4. Otherwise the login is refused.
 
 Navidrome enforces these limits whatever the plugin returns: a user it creates is never an admin; it only creates users
-when the plugin is allowed for all users; every user, linked ones included, must be allowed to use the plugin; and a
-username that is already taken is never linked unless `linkByUsername` is on. Match by username only when the identity
-provider's usernames can be trusted to be the same person.
+when the plugin is allowed for all users, and after the first-time setup created the admin; every user, linked ones
+included, must be allowed to use the plugin; and a username that is already taken is never linked unless
+`linkByUsername` is on. Match by username only when the identity provider's usernames can be trusted to be the same
+person.
 
 Errors from the plugin are logged. The browser only sees a generic message, never the plugin's error text.
 
