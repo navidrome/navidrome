@@ -284,6 +284,12 @@ var _ = Describe("Logger", func() {
 			Expect(got).To(ContainSubstring(`"User-Agent":["Finamp/1.0"]`))
 		})
 
+		It("redacts the credentials in the web UI config logged as JSON", func() {
+			config := `{"session":{"subsonicSalt":"a1b2c3","subsonicToken":"0123abcd","token":"abc.def.g-_","username":"jane"}}`
+			Expect(Redact(config)).To(Equal(
+				`{"session":{"subsonicSalt":"[REDACTED]","subsonicToken":"[REDACTED]","token":"[REDACTED]","username":"jane"}}`))
+		})
+
 		// https://github.com/navidrome/navidrome/discussions/6232
 		DescribeTable("redacts config keys in the startup Configuration dump",
 			func(line, expected string) {

@@ -42,6 +42,7 @@ var redacted = &Hook{
 		"(subsonicToken:)[\\w]+(\\s)",
 		"(subsonicSalt:)[\\w]+(\\s)",
 		"(token:)[^\\s]+",
+		`("(?:subsonicToken|subsonicSalt|token)":")[^"]*`, // the same keys, logged as JSON
 
 		// Subsonic query params
 		"([^\\w]t=)[\\w]+",
