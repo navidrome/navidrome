@@ -87,6 +87,7 @@ func TestVerifyIDToken(t *testing.T) {
 	}{
 		{name: "good RS256", token: good},
 		{name: "good ES256", token: goodEC},
+		{name: "no kid, one RSA key", token: signRSA(t, rsaKey, "", testClaims(nil))},
 		{name: "aud list with azp", change: func(c map[string]any) {
 			c["aud"] = []string{testClient, "other"}
 			c["azp"] = testClient
@@ -128,6 +129,14 @@ func TestVerifyIDToken(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("no kid and two RSA keys is errUnknownKey", func(t *testing.T) {
+		two := jwks{Keys: []jwk{rsaJWK(rsaKey, "rsa1"), rsaJWK(otherRSA, "rsa2")}}
+		_, err := verifyIDToken(signRSA(t, rsaKey, "", testClaims(nil)), two, want)
+		if !errors.Is(err, errUnknownKey) {
+			t.Fatalf("error = %v, want errUnknownKey", err)
+		}
+	})
 
 	t.Run("unknown kid is errUnknownKey", func(t *testing.T) {
 		_, err := verifyIDToken(signRSA(t, rsaKey, "rotated", testClaims(nil)), keys, want)

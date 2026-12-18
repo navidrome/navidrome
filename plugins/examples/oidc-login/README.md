@@ -10,8 +10,9 @@ release newer than v0.65.0.
 - Sends the browser to the provider with the authorization code flow, PKCE (`S256`), a `nonce` and Navidrome's `state`.
 - On the way back, exchanges the code at the token endpoint (`client_secret_basic` or `client_secret_post`, as the
   provider supports) and checks the ID token: its RS256 or ES256 signature against the provider's JWKS (key chosen by
-  `kid`), `iss`, `aud` and `azp`, `exp` and `iat` (2 minutes of clock skew), and the `nonce`. Algorithms come from the
-  discovery document, limited to RS256 and ES256, so `none` and `HS256` tokens are refused.
+  `kid`, or the only key when the token has none), `iss`, `aud` and `azp`, `exp` and `iat` (2 minutes of clock skew), and
+  the `nonce`. Algorithms come from the discovery document, limited to RS256 and ES256, so `none` and `HS256` tokens are
+  refused.
 - Tells Navidrome who the user is: the subject is `iss|sub`, so a renamed user still logs into the same account.
 - Refuses a provider with an `https` issuer and an `http` endpoint, as the client secret would go out in plain text. For
   the same reason, it doesn't follow redirects: the provider must serve its discovery document and JWKS directly.

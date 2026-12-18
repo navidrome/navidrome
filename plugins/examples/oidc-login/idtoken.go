@@ -75,6 +75,9 @@ func verifyIDToken(raw string, keys jwks, want tokenCheck) (map[string]any, erro
 	}
 	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if err := verifySignature(key, digest[:], sig); err != nil {
+		if header.Kid == "" {
+			err = errors.Join(err, errUnknownKey) // the only key may be an old one
+		}
 		return nil, err
 	}
 
@@ -85,12 +88,19 @@ func verifyIDToken(raw string, keys jwks, want tokenCheck) (map[string]any, erro
 	return claims, checkClaims(claims, want)
 }
 
+// findKey returns the signing key named kid. A token may leave kid out when there is only one key for alg.
 func findKey(keys jwks, kid, alg string) (jwk, bool) {
-	kty := algKeyType[alg]
+	var usable []jwk
 	for _, k := range keys.Keys {
-		if k.Kid == kid && k.Kty == kty && (k.Use == "" || k.Use == "sig") && (k.Alg == "" || k.Alg == alg) {
-			return k, true
+		if k.Kty == algKeyType[alg] && (k.Use == "" || k.Use == "sig") && (k.Alg == "" || k.Alg == alg) {
+			usable = append(usable, k)
 		}
+	}
+	if kid == "" && len(usable) == 1 {
+		return usable[0], true
+	}
+	if i := slices.IndexFunc(usable, func(k jwk) bool { return k.Kid == kid }); i >= 0 {
+		return usable[i], true
 	}
 	return jwk{}, false
 }

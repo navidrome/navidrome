@@ -30,6 +30,19 @@ func TestVerifyWithJWKS(t *testing.T) {
 			t.Fatalf("JWKS fetched %d times, want 1", n)
 		}
 	})
+	t.Run("token without kid signed by a rotated key fetches the JWKS once", func(t *testing.T) {
+		oldKey, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fetches := mockJWKS(t, jwksURI, mustJSON(t, jwks{Keys: []jwk{rsaJWK(oldKey, "old")}}), newKeys)
+		if _, err := verifyWithJWKS(jwksURI, signRSA(t, key, "", testClaims(nil)), want); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if n := fetches(); n != 1 {
+			t.Fatalf("JWKS fetched %d times, want 1", n)
+		}
+	})
 	t.Run("unknown kid in fetched keys does not fetch again", func(t *testing.T) {
 		fetches := mockJWKS(t, jwksURI, nil, oldKeys)
 		if _, err := verifyWithJWKS(jwksURI, token, want); !errors.Is(err, errUnknownKey) {
