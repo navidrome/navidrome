@@ -52,7 +52,7 @@ components:
                         bytes. For OIDC, build it from the iss and sub claims.
                 username:
                     type: string
-                    description: Username is used to link existing users and to name new ones.
+                    description: Username links to an existing user or names a new one, when the admin allows it.
                 name:
                     type: string
                     description: Name is the display name for a new user.
@@ -109,14 +109,6 @@ components:
                 label:
                     type: string
                     description: Label is the button text, for example "Sign in with Google".
-                linkByUsername:
-                    type: boolean
-                    description: LinkByUsername links an unknown subject to the existing user with the same username.
-                createUsers:
-                    type: boolean
-                    description: |-
-                        CreateUsers creates a user for an unknown subject. Navidrome only does it when the
-                        plugin is allowed for all users, and never makes that user an admin.
             required:
                 - id
                 - label

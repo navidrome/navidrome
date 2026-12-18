@@ -422,18 +422,20 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 
 	streams := newStreamTable()
 	loadedPlugin := &plugin{
-		name:         p.ID,
-		path:         p.Path,
-		manifest:     pkg.Manifest,
-		compiled:     compiled,
-		capabilities: capabilities,
-		closers:      append(closers, streams),
-		metrics:      m.metrics,
-		users:        users,
-		libraries:    libraries,
-		fsConfig:     fsConfig,
-		lyricsSem:    make(chan struct{}, maxConcurrentLyricsCalls),
-		streams:      streams,
+		name:           p.ID,
+		path:           p.Path,
+		manifest:       pkg.Manifest,
+		compiled:       compiled,
+		capabilities:   capabilities,
+		closers:        append(closers, streams),
+		metrics:        m.metrics,
+		users:          users,
+		libraries:      libraries,
+		linkByUsername: p.LinkByUsername,
+		createUsers:    p.CreateUsers,
+		fsConfig:       fsConfig,
+		lyricsSem:      make(chan struct{}, maxConcurrentLyricsCalls),
+		streams:        streams,
 	}
 	m.mu.Lock()
 	m.plugins[p.ID] = loadedPlugin

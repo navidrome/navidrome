@@ -30,7 +30,7 @@ func (t *testAuth) GetLogins() (auth.GetLoginsResponse, error) {
 	}
 	raw, ok := pdk.GetConfig("logins")
 	if !ok {
-		return auth.GetLoginsResponse{Logins: []auth.Login{{ID: "test", Label: "Sign in with Test", CreateUsers: true}}}, nil
+		return auth.GetLoginsResponse{Logins: []auth.Login{{ID: "test", Label: "Sign in with Test"}}}, nil
 	}
 	var logins []auth.Login
 	err := json.Unmarshal([]byte(raw), &logins)

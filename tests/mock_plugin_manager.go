@@ -47,6 +47,11 @@ type MockPluginManager struct {
 		AllLibraries     bool
 		AllowWriteAccess bool
 	}
+	UpdatePluginAuthCalls []struct {
+		ID             string
+		LinkByUsername bool
+		CreateUsers    bool
+	}
 	RescanPluginsCalls int
 }
 
@@ -104,6 +109,15 @@ func (m *MockPluginManager) UpdatePluginLibraries(ctx context.Context, id, libra
 		return m.UpdatePluginLibrariesFn(ctx, id, librariesJSON, allLibraries, allowWriteAccess)
 	}
 	return m.LibrariesError
+}
+
+func (m *MockPluginManager) UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error {
+	m.UpdatePluginAuthCalls = append(m.UpdatePluginAuthCalls, struct {
+		ID             string
+		LinkByUsername bool
+		CreateUsers    bool
+	}{ID: id, LinkByUsername: linkByUsername, CreateUsers: createUsers})
+	return nil
 }
 
 func (m *MockPluginManager) RescanPlugins(ctx context.Context) error {
