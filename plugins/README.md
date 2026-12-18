@@ -421,7 +421,8 @@ talks to the identity provider and says who the user is. A redirect login needs 
 
 **The subject:** a permanent identifier of the user at the identity provider, at most 255 bytes. Navidrome links it
 to a user and finds that user by it on every later login, even when the username changes. For OpenID Connect, build it
-from the `iss` and `sub` claims.
+from the `iss` and `sub` claims. For other providers, put the provider's URL in front of its user ID. The links stay when
+the plugin is removed or a login moves to another provider, so a bare ID like `42` could match another person's account.
 
 **Finding the user:**
 
