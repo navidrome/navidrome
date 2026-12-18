@@ -41,6 +41,14 @@ func getDiscovery(issuer string) (discovery, error) {
 	if d.AuthorizationEndpoint == "" || d.TokenEndpoint == "" || d.JWKSURI == "" {
 		return d, errors.New("discovery document is missing endpoints")
 	}
+	// The client secret and the code must not leave over plain HTTP, unless the admin chose an HTTP issuer.
+	if strings.HasPrefix(issuer, "https://") {
+		for _, endpoint := range []string{d.AuthorizationEndpoint, d.TokenEndpoint, d.JWKSURI} {
+			if !strings.HasPrefix(endpoint, "https://") {
+				return d, fmt.Errorf("endpoint %q of an HTTPS issuer is not HTTPS", endpoint)
+			}
+		}
+	}
 	return d, nil
 }
 
@@ -127,7 +135,10 @@ func exchangeCode(d discovery, p idp, code, redirectURI, verifier string) (strin
 			form.Set("client_secret", p.ClientSecret)
 		}
 	}
-	resp, err := host.HTTPSend(host.HTTPRequest{Method: "POST", URL: d.TokenEndpoint, Headers: headers, Body: []byte(form.Encode())})
+	// A 307 or 308 would send the client secret again, to wherever it points
+	resp, err := host.HTTPSend(host.HTTPRequest{
+		Method: "POST", URL: d.TokenEndpoint, Headers: headers, Body: []byte(form.Encode()), NoFollowRedirects: true,
+	})
 	if err != nil {
 		return "", fmt.Errorf("token request: %w", err)
 	}

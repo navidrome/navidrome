@@ -1,7 +1,8 @@
 # OIDC Login Plugin
 
 Adds a "Sign in with X" button to the Navidrome login page for each configured OpenID Connect provider (Keycloak,
-Authentik, Authelia, Dex, Google...). It uses the [Auth capability](../../README.md#auth).
+Authentik, Authelia, Dex, Google...). It uses the [Auth capability](../../README.md#auth), so it needs a Navidrome
+release newer than v0.65.0.
 
 ## What it does
 
@@ -12,8 +13,9 @@ Authentik, Authelia, Dex, Google...). It uses the [Auth capability](../../README
   `kid`), `iss`, `aud` and `azp`, `exp` and `iat` (2 minutes of clock skew), and the `nonce`. Algorithms come from the
   discovery document, limited to RS256 and ES256, so `none` and `HS256` tokens are refused.
 - Tells Navidrome who the user is: the subject is `iss|sub`, so a renamed user still logs into the same account.
-- Caches the discovery document and the JWKS in memory for an hour. When a token names a `kid` the cached JWKS lacks,
-  it fetches the JWKS again once, so key rotation works.
+- Refuses a provider with an `https` issuer and an `http` endpoint, as the client secret would go out in plain text.
+- Caches the discovery document and the JWKS in memory, for an hour after their last use. When a token names a `kid`
+  the cached JWKS lacks, it fetches the JWKS again once, so key rotation works.
 
 ## Configuration
 
@@ -77,7 +79,8 @@ on the local network.
 [Dex](https://dexidp.io) is a small OpenID Connect provider. This example runs it next to Navidrome, with one user, to
 try the plugin on your own machine.
 
-The files are in this folder: [docker-compose.yml](docker-compose.yml) and [dex.yaml](dex.yaml).
+The files are in this folder: [docker-compose.yml](docker-compose.yml) and [dex.yaml](dex.yaml). While v0.65.0 is the
+latest release, change the image in `docker-compose.yml` to `deluan/navidrome:develop`.
 
 1. From the root of the Navidrome repository, build the plugin (see [Building](#building)). The compose file mounts it
    from where the build leaves it:

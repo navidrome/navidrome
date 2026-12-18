@@ -44,13 +44,19 @@ func TestVerifyWithJWKS(t *testing.T) {
 // mockJWKS serves cached from the cache (a miss when nil) and served from the network, and counts network fetches.
 func mockJWKS(t *testing.T, uri string, cached []byte, served jwks) (fetches func() int) {
 	t.Helper()
-	t.Cleanup(func() {
-		host.CacheMock.ExpectedCalls, host.CacheMock.Calls = nil, nil
-		host.HTTPMock.ExpectedCalls, host.HTTPMock.Calls = nil, nil
-	})
+	resetHostMocks(t)
 	host.CacheMock.On("GetBytes", "json:"+uri).Return(cached, cached != nil, nil)
 	host.CacheMock.On("SetBytes", "json:"+uri, mock.Anything, int64(cacheTTLSeconds)).Return(nil)
 	host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.URL == uri })).
 		Return(&host.HTTPResponse{StatusCode: 200, Body: mustJSON(t, served)}, nil)
 	return func() int { return len(host.HTTPMock.Calls) }
+}
+
+// resetHostMocks clears the global host mocks when the test ends.
+func resetHostMocks(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		host.CacheMock.ExpectedCalls, host.CacheMock.Calls = nil, nil
+		host.HTTPMock.ExpectedCalls, host.HTTPMock.Calls = nil, nil
+	})
 }

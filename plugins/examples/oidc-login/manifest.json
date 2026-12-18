@@ -112,7 +112,7 @@
       "requiredHosts": ["*"]
     },
     "cache": {
-      "reason": "Cache discovery documents and signing keys for an hour"
+      "reason": "Cache discovery documents and signing keys"
     }
   }
 }
