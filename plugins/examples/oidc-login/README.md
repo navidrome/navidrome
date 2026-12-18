@@ -73,6 +73,59 @@ Navidrome builds it from the request, or from `BaseURL` when set, including any 
 The `http` permission uses `"requiredHosts": ["*"]`, as the provider address comes from the configuration and may be
 on the local network.
 
+## Example: Dex with Docker Compose
+
+[Dex](https://dexidp.io) is a small OpenID Connect provider. This example runs it next to Navidrome, with one user, to
+try the plugin on your own machine.
+
+The files are in this folder: [docker-compose.yml](docker-compose.yml) and [dex.yaml](dex.yaml).
+
+1. From the root of the Navidrome repository, build the plugin (see [Building](#building)). The compose file mounts it
+   from where the build leaves it:
+
+   ```bash
+   make -C plugins/examples oidc-login
+   ```
+
+2. Change the client secret and the password in `dex.yaml`. This prints the hash of a new password:
+
+   ```bash
+   docker run --rm httpd:2-alpine htpasswd -nbBC 10 alice 'your-password' | cut -d: -f2
+   ```
+
+3. Start both servers, open http://localhost:4533 and create the admin user:
+
+   ```bash
+   cd plugins/examples/oidc-login
+   docker compose up -d
+   ```
+
+4. Go to Plugins → OIDC Login, add an identity provider and fill in these values:
+
+   | Field          | Value                                  |
+   |----------------|----------------------------------------|
+   | ID             | `dex`                                  |
+   | Button Label   | `Sign in with Dex`                     |
+   | Issuer URL     | `http://localhost:5556/dex`            |
+   | Client ID      | `navidrome`                            |
+   | Client Secret  | `change-me-client-secret`, or your own |
+   | Scopes         | `openid profile email`                 |
+   | Username Claim | `name`                                 |
+   | Create Users   | on                                     |
+
+5. Under **Users Permission**, turn on **Allow all users**. Save, then turn on **Enable** at the top of the page.
+
+   ![The OIDC Login plugin page in Navidrome, configured for Dex and allowed for all users](config-dex.png)
+
+6. Log out and reload the page to see the new button. Click **Sign in with Dex**, and log in as `alice@example.com`
+   with the password `change-me-password`, or your own. Navidrome creates the user `alice`, who is not an admin.
+
+The issuer URL must be the same for your browser and for Navidrome. Dex shares Navidrome's network here, so
+`http://localhost:5556/dex` reaches it from both, and Navidrome's service publishes both ports.
+
+`localhost` only works from the same machine. On a real server, use addresses that both the browsers and Navidrome can
+reach, in `issuer`, `redirectURIs` and the plugin's Issuer URL, and serve them over HTTPS.
+
 ## Building
 
 ```bash
