@@ -275,6 +275,7 @@ var _ = Describe("Logger", func() {
 				"X-Emby-Token":         {"emby-secret"},
 				"X-Mediabrowser-Token": {"mb-secret"},
 				"X-Nd-Authorization":   {"Bearer nd-secret"},
+				"Cookie":               {`prefs=["a"]; nd_login_handoff=cookie-secret`, "other=second-secret"},
 				"User-Agent":           {"Finamp/1.0"},
 			}
 			blob, err := json.Marshal(h)
@@ -282,6 +283,12 @@ var _ = Describe("Logger", func() {
 			got := Redact(string(blob))
 			Expect(got).ToNot(ContainSubstring("secret"))
 			Expect(got).To(ContainSubstring(`"User-Agent":["Finamp/1.0"]`))
+		})
+
+		It("redacts an authorization code up to the end of the parameter", func() {
+			msg := "GET http://h/auth/plugin/oidc/dex/callback?state=xyz&code=a.b-c&iss=x then ?code=d.e-f more"
+			Expect(Redact(msg)).To(Equal(
+				"GET http://h/auth/plugin/oidc/dex/callback?state=xyz&code=[REDACTED]&iss=x then ?code=[REDACTED] more"))
 		})
 
 		It("redacts the credentials in the web UI config logged as JSON", func() {
