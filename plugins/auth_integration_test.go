@@ -280,7 +280,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		})
 
 		It("refuses a callback with the wrong state", func() {
-			start(nil)
+			start(map[string]string{"ignore_keep": "true"}) // so only Navidrome's own check can refuse it
 			idp := login()
 			q := idp.Query()
 			q.Set("state", q.Get("state")+"x")
