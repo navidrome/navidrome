@@ -403,7 +403,9 @@
         "selectedUsers": "Usuários selecionados",
         "allLibraries": "Permitir todas as bibliotecas",
         "selectedLibraries": "Bibliotecas selecionadas",
-        "allowWriteAccess": "Permitir acesso de escrita"
+        "allowWriteAccess": "Permitir acesso de escrita",
+        "linkByUsername": "Vincular usuários existentes",
+        "createUsers": "Criar novos usuários"
       },
       "sections": {
         "status": "Status",
@@ -411,7 +413,8 @@
         "configuration": "Configuração",
         "manifest": "Manifesto",
         "usersPermission": "Permissão de Usuários",
-        "libraryPermission": "Permissão de Bibliotecas"
+        "libraryPermission": "Permissão de Bibliotecas",
+        "authPermission": "Permissão de Login"
       },
       "status": {
         "enabled": "Habilitado",
@@ -450,6 +453,8 @@
         "configValidationError": "Falha na validação da configuração:",
         "schemaRenderError": "Não foi possível renderizar o formulário de configuração. O schema do plugin pode estar inválido.",
         "allowWriteAccessHelp": "Quando habilitado, o plugin pode modificar arquivos nos diretórios das bibliotecas. Por padrão, plugins têm acesso somente leitura.",
+        "linkByUsernameHelp": "No primeiro login com este plugin, usa o usuário existente com o mesmo nome de usuário. Só habilite se você confia nos nomes de usuário de todos os logins que o plugin oferece: qualquer pessoa que possa escolher seu nome de usuário lá pode assumir o controle do usuário com esse nome, inclusive administradores.",
+        "createUsersHelp": "No primeiro login com este plugin, cria um usuário se o nome de usuário ainda não estiver em uso. Novos usuários nunca são administradores. Requer 'Permitir todos os usuários'.",
         "idHelp": "O ID do plugin, derivado do nome do arquivo. Use-o ao referenciar este plugin em opções de configuração, como Agents."
       },
       "placeholders": {
@@ -470,6 +475,8 @@
       "password": "Senha",
       "sign_in": "Entrar",
       "sign_in_error": "Erro na autenticação, tente novamente.",
+      "pluginLoginFailed": "Erro ao fazer login, tente novamente",
+      "pluginLoginNotAllowed": "Esta conta não tem permissão para fazer login aqui. Peça acesso ao administrador",
       "logout": "Sair",
       "insightsCollectionNote": "Navidrome coleta dados de uso anônimos para\najudar a melhorar o projeto. Clique [aqui] para\nsaber mais e para desativar se desejar"
     },
