@@ -135,7 +135,7 @@ func (o *oidcLogin) Callback(req auth.AuthCallbackRequest) (auth.AuthCallbackRes
 // verifyWithJWKS fetches the JWKS again once when cached keys don't match, as providers rotate keys.
 func verifyWithJWKS(jwksURI, rawToken string, want tokenCheck) (map[string]any, error) {
 	var keys jwks
-	fromCache, err := fetchJSON(jwksURI, &keys, true)
+	fromCache, err := fetchJSON(jwksURI, &keys, true, httpGet)
 	if err != nil {
 		return nil, fmt.Errorf("JWKS: %w", err)
 	}
@@ -144,7 +144,7 @@ func verifyWithJWKS(jwksURI, rawToken string, want tokenCheck) (map[string]any, 
 		return claims, err
 	}
 	var fresh jwks
-	if _, err := fetchJSON(jwksURI, &fresh, false); err != nil {
+	if _, err := fetchJSON(jwksURI, &fresh, false, httpGet); err != nil {
 		return nil, fmt.Errorf("JWKS: %w", err)
 	}
 	return verifyIDToken(rawToken, fresh, want)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -32,7 +33,7 @@ type discovery struct {
 
 func getDiscovery(issuer string) (discovery, error) {
 	var d discovery
-	if _, err := fetchJSON(strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration", &d, true); err != nil {
+	if _, err := fetchJSON(strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration", &d, true, httpGetDiscovery); err != nil {
 		return d, fmt.Errorf("discovery: %w", err)
 	}
 	if d.Issuer != issuer {
@@ -66,18 +67,55 @@ func (d discovery) allowedAlgs() []string {
 	return algs
 }
 
-// fetchJSON GETs url into out through an hour-long cache entry, and reports whether out came from the cache.
-func fetchJSON(url string, out any, useCache bool) (fromCache bool, err error) {
+// httpGet never follows a redirect: it could leave HTTPS, where anyone on the network could replace the endpoints or the keys.
+func httpGet(url string) (*host.HTTPResponse, error) {
+	return host.HTTPSend(host.HTTPRequest{
+		Method: "GET", URL: url, Headers: map[string]string{"Accept": "application/json"}, NoFollowRedirects: true,
+	})
+}
+
+// httpGetDiscovery is httpGet, but follows one redirect when it stays on the same HTTPS server.
+func httpGetDiscovery(url string) (*host.HTTPResponse, error) {
+	resp, err := httpGet(url)
+	if err != nil || !slices.Contains([]int32{301, 302, 303, 307, 308}, resp.StatusCode) {
+		return resp, err
+	}
+	target, err := pathOnlyRedirect(url, resp.Headers["Location"])
+	if err != nil {
+		return nil, fmt.Errorf("GET %s: status %d: %w", url, resp.StatusCode, err)
+	}
+	return httpGet(target)
+}
+
+// pathOnlyRedirect resolves location against from, and refuses it unless both are HTTPS and only the path differs.
+func pathOnlyRedirect(from, location string) (string, error) {
+	base, err := url.Parse(from)
+	if err != nil {
+		return "", err
+	}
+	target, err := base.Parse(location)
+	if err != nil {
+		return "", err
+	}
+	origin := func(u *url.URL) string {
+		return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + cmp.Or(u.Port(), "443")
+	}
+	if base.Scheme != "https" || origin(target) != origin(base) ||
+		target.User != nil || target.RawQuery != base.RawQuery || target.Fragment != "" {
+		return "", fmt.Errorf("redirect to %q refused", location)
+	}
+	return target.String(), nil
+}
+
+// fetchJSON reads url into out with get, through an hour-long cache entry, and reports whether out came from the cache.
+func fetchJSON(url string, out any, useCache bool, get func(url string) (*host.HTTPResponse, error)) (fromCache bool, err error) {
 	key := "json:" + url
 	if useCache {
 		if cached, ok, err := host.CacheGetBytes(key); err == nil && ok && json.Unmarshal(cached, out) == nil {
 			return true, nil
 		}
 	}
-	// A redirect could leave HTTPS, where anyone on the network could replace the endpoints or the keys
-	resp, err := host.HTTPSend(host.HTTPRequest{
-		Method: "GET", URL: url, Headers: map[string]string{"Accept": "application/json"}, NoFollowRedirects: true,
-	})
+	resp, err := get(url)
 	if err != nil {
 		return false, err
 	}

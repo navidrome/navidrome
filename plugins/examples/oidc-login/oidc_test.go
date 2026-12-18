@@ -43,22 +43,72 @@ func TestGetDiscoveryEndpointSchemes(t *testing.T) {
 	}
 }
 
-func TestFetchJSONRefusesRedirects(t *testing.T) {
-	resetHostMocks(t)
-	host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.NoFollowRedirects })).
-		Return(&host.HTTPResponse{StatusCode: 301}, nil)
-	_, err := fetchJSON("https://idp.example.com/jwks", &jwks{}, false)
-	if err == nil || !strings.Contains(err.Error(), "status 301") {
-		t.Fatalf("error = %v, want status 301", err)
+func TestGetDiscoveryRedirects(t *testing.T) {
+	const issuer, wellKnown = "https://idp.example.com", "/.well-known/openid-configuration"
+	const moved = "/index.php" + wellKnown
+	tests := []struct {
+		name     string
+		issuer   string
+		location string
+		// next is where the first redirect's target redirects to, if it does
+		next    string
+		wantErr bool
+	}{
+		{name: "other path", issuer: issuer, location: issuer + moved},
+		{name: "relative path", issuer: issuer, location: moved},
+		{name: "explicit default port", issuer: issuer, location: issuer + ":443" + moved},
+		{name: "host in upper case", issuer: issuer, location: "https://IDP.EXAMPLE.COM" + moved},
+		{name: "same custom port", issuer: issuer + ":8443", location: issuer + ":8443" + moved},
+		{name: "second redirect", issuer: issuer, location: moved, next: "/other", wantErr: true},
+		{name: "HTTPS to HTTP", issuer: issuer, location: "http://idp.example.com" + moved, wantErr: true},
+		{name: "HTTP issuer", issuer: "http://idp.example.com", location: moved, wantErr: true},
+		{name: "HTTP to HTTPS", issuer: "http://idp.example.com", location: issuer + moved, wantErr: true},
+		{name: "other host", issuer: issuer, location: "https://evil.example.com" + moved, wantErr: true},
+		{name: "other host without scheme", issuer: issuer, location: "//evil.example.com" + moved, wantErr: true},
+		{name: "other port", issuer: issuer, location: issuer + ":8443" + moved, wantErr: true},
+		{name: "credentials", issuer: issuer, location: "https://user:pass@idp.example.com" + moved, wantErr: true},
+		{name: "query", issuer: issuer, location: moved + "?a=b", wantErr: true},
+		{name: "fragment", issuer: issuer, location: moved + "#a", wantErr: true},
+		{name: "no location", issuer: issuer, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetHostMocks(t)
+			doc := discovery{Issuer: tt.issuer, AuthorizationEndpoint: tt.issuer + "/auth", TokenEndpoint: tt.issuer + "/token", JWKSURI: tt.issuer + "/jwks"}
+			host.CacheMock.On("GetBytes", mock.Anything).Return(nil, false, nil)
+			host.CacheMock.On("SetBytes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+			redirect := func(path, location string) {
+				host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.NoFollowRedirects && r.URL == tt.issuer+path })).
+					Return(&host.HTTPResponse{StatusCode: 301, Headers: map[string]string{"Location": location}}, nil)
+			}
+			redirect(wellKnown, tt.location)
+			if tt.next != "" {
+				redirect(tt.location, tt.next)
+			}
+			// Any other address serves a valid document, so only a refused redirect fails
+			host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.NoFollowRedirects })).
+				Return(&host.HTTPResponse{StatusCode: 200, Body: mustJSON(t, doc)}, nil)
+
+			d, err := getDiscovery(tt.issuer)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, want error: %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && d.TokenEndpoint != doc.TokenEndpoint {
+				t.Fatalf("token endpoint = %q, want %q", d.TokenEndpoint, doc.TokenEndpoint)
+			}
+		})
 	}
 }
 
 func TestExchangeCodeRefusesRedirects(t *testing.T) {
 	resetHostMocks(t)
 	host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.NoFollowRedirects })).
-		Return(&host.HTTPResponse{StatusCode: 308}, nil)
+		Return(&host.HTTPResponse{StatusCode: 308, Headers: map[string]string{"Location": "/other"}}, nil)
 	_, err := exchangeCode(discovery{TokenEndpoint: "https://idp.example.com/token"}, idp{}, "code", "https://nd.example.com/callback", "verifier")
 	if err == nil || !strings.Contains(err.Error(), "status 308") {
 		t.Fatalf("error = %v, want status 308", err)
+	}
+	if n := len(host.HTTPMock.Calls); n != 1 {
+		t.Fatalf("sent %d requests, want 1", n)
 	}
 }

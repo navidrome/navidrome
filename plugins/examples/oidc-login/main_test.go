@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/host"
@@ -52,6 +53,20 @@ func TestVerifyWithJWKS(t *testing.T) {
 			t.Fatalf("JWKS fetched %d times, want 1", n)
 		}
 	})
+	for name, cached := range map[string][]byte{"first fetch": nil, "fetch after an unknown kid": mustJSON(t, oldKeys)} {
+		t.Run(name+" does not follow a redirect", func(t *testing.T) {
+			resetHostMocks(t)
+			host.CacheMock.On("GetBytes", "json:"+jwksURI).Return(cached, cached != nil, nil)
+			host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.NoFollowRedirects })).
+				Return(&host.HTTPResponse{StatusCode: 301, Headers: map[string]string{"Location": "/other"}}, nil)
+			if _, err := verifyWithJWKS(jwksURI, token, want); err == nil || !strings.Contains(err.Error(), "status 301") {
+				t.Fatalf("error = %v, want status 301", err)
+			}
+			if n := len(host.HTTPMock.Calls); n != 1 {
+				t.Fatalf("sent %d requests, want 1", n)
+			}
+		})
+	}
 }
 
 // mockJWKS serves cached from the cache (a miss when nil) and served from the network, and counts network fetches.
