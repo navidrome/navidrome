@@ -33,7 +33,7 @@ var _ = Describe("serveIndex", func() {
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
-		serveIndex(ds, fs, nil)(w, r)
+		serveIndex(ds, fs, nil, nil)(w, r)
 
 		config := extractAppConfig(w.Body.String())
 		Expect(config).To(HaveKeyWithValue("firstTime", true))
@@ -44,7 +44,7 @@ var _ = Describe("serveIndex", func() {
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
-		serveIndex(ds, fs, nil)(w, r)
+		serveIndex(ds, fs, nil, nil)(w, r)
 
 		config := extractAppConfig(w.Body.String())
 		Expect(config).To(HaveKeyWithValue("firstTime", false))
@@ -56,7 +56,7 @@ var _ = Describe("serveIndex", func() {
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 			w := httptest.NewRecorder()
 
-			serveIndex(ds, fs, nil)(w, r)
+			serveIndex(ds, fs, nil, nil)(w, r)
 
 			config := extractAppConfig(w.Body.String())
 			Expect(config).To(HaveKeyWithValue(configKey, expectedValue))
@@ -107,7 +107,7 @@ var _ = Describe("serveIndex", func() {
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
-		serveIndex(ds, fs, nil)(w, r)
+		serveIndex(ds, fs, nil, nil)(w, r)
 
 		config := extractAppConfig(w.Body.String())
 		Expect(config).To(HaveKey("welcomeMessage"))
@@ -123,7 +123,7 @@ var _ = Describe("serveIndex", func() {
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 			w := httptest.NewRecorder()
 
-			serveIndex(ds, fs, nil)(w, r)
+			serveIndex(ds, fs, nil, nil)(w, r)
 
 			config := extractAppConfig(w.Body.String())
 			Expect(config).To(HaveKeyWithValue("loginBackgroundURL", expected))
