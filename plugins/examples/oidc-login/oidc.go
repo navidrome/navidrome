@@ -74,7 +74,10 @@ func fetchJSON(url string, out any, useCache bool) (fromCache bool, err error) {
 			return true, nil
 		}
 	}
-	resp, err := host.HTTPSend(host.HTTPRequest{Method: "GET", URL: url, Headers: map[string]string{"Accept": "application/json"}})
+	// A redirect could leave HTTPS, where anyone on the network could replace the endpoints or the keys
+	resp, err := host.HTTPSend(host.HTTPRequest{
+		Method: "GET", URL: url, Headers: map[string]string{"Accept": "application/json"}, NoFollowRedirects: true,
+	})
 	if err != nil {
 		return false, err
 	}

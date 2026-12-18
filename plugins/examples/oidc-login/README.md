@@ -13,7 +13,8 @@ release newer than v0.65.0.
   `kid`), `iss`, `aud` and `azp`, `exp` and `iat` (2 minutes of clock skew), and the `nonce`. Algorithms come from the
   discovery document, limited to RS256 and ES256, so `none` and `HS256` tokens are refused.
 - Tells Navidrome who the user is: the subject is `iss|sub`, so a renamed user still logs into the same account.
-- Refuses a provider with an `https` issuer and an `http` endpoint, as the client secret would go out in plain text.
+- Refuses a provider with an `https` issuer and an `http` endpoint, as the client secret would go out in plain text. For
+  the same reason, it doesn't follow redirects: the provider must serve its discovery document and JWKS directly.
 - Caches the discovery document and the JWKS in memory, for an hour after their last use. When a token names a `kid`
   the cached JWKS lacks, it fetches the JWKS again once, so key rotation works.
 

@@ -43,6 +43,16 @@ func TestGetDiscoveryEndpointSchemes(t *testing.T) {
 	}
 }
 
+func TestFetchJSONRefusesRedirects(t *testing.T) {
+	resetHostMocks(t)
+	host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.NoFollowRedirects })).
+		Return(&host.HTTPResponse{StatusCode: 301}, nil)
+	_, err := fetchJSON("https://idp.example.com/jwks", &jwks{}, false)
+	if err == nil || !strings.Contains(err.Error(), "status 301") {
+		t.Fatalf("error = %v, want status 301", err)
+	}
+}
+
 func TestExchangeCodeRefusesRedirects(t *testing.T) {
 	resetHostMocks(t)
 	host.HTTPMock.On("Send", mock.MatchedBy(func(r host.HTTPRequest) bool { return r.NoFollowRedirects })).
