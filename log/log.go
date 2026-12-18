@@ -26,6 +26,10 @@ type LevelFunc = func(ctx any, msg any, keyValuePairs ...any)
 var redacted = &Hook{
 	AcceptedLevels: logrus.AllLevels,
 	RedactionList: []string{
+		// Sensitive request headers, logged as a JSON blob at trace level. Keep this first: the patterns
+		// below can remove the closing quote it needs. Values may hold escaped quotes.
+		`(?i)("(?:Authorization|X-Emby-Authorization|X-Emby-Token|X-MediaBrowser-Token|X-Nd-Authorization|Cookie)":\[")(?:[^"\\]|\\.|",")*("\])`,
+
 		// Keys from the config
 		"(ApiKey:[\\s]*\")[\\w]*",
 		"(Secret:[\\s]*\")[\\w]*",
@@ -58,10 +62,6 @@ var redacted = &Hook{
 		// at a JWT's first '.' and leak its payload and signature. Case-insensitive with an
 		// optional underscore: the API accepts api_key, apikey and ApiKey alike.
 		"(?i)([^\\w]api_?key=)[^&\\s]+",
-
-		// Sensitive request headers, logged as a JSON blob at trace level and never matched by the
-		// query-param patterns above. Blank the whole value array; values may hold escaped quotes.
-		`(?i)("(?:Authorization|X-Emby-Token|X-MediaBrowser-Token|X-Nd-Authorization|Cookie)":\[")(?:[^"\\]|\\.|",")*("\])`,
 	},
 }
 

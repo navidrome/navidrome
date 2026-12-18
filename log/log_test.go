@@ -285,6 +285,18 @@ var _ = Describe("Logger", func() {
 			Expect(got).To(ContainSubstring(`"User-Agent":["Finamp/1.0"]`))
 		})
 
+		DescribeTable("redacts a sensitive header whose value also matches another pattern",
+			func(name, value string) {
+				blob, err := json.Marshal(http.Header{name: {value}, "X-Other": {"kept"}})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(Redact(string(blob))).To(Equal(`{"` + name + `":["[REDACTED]"],"X-Other":["kept"]}`))
+			},
+			Entry("authorization code", "Cookie", "nd_login_handoff=secret; returnTo=/callback?code=abc"),
+			Entry("Subsonic query param", "Cookie", "nd_login_handoff=secret; s=abc"),
+			Entry("config key", "Authorization", "Bearer secret ApiKey:"),
+			Entry("Jellyfin credentials", "X-Emby-Authorization", `MediaBrowser Token="secret", Path="/?code=abc"`),
+		)
+
 		It("redacts an authorization code up to the end of the parameter", func() {
 			msg := "GET http://h/auth/plugin/oidc/dex/callback?state=xyz&code=a.b-c&iss=x then ?code=d.e-f more"
 			Expect(Redact(msg)).To(Equal(
