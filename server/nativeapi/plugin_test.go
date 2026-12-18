@@ -59,12 +59,13 @@ var _ = Describe("Plugin API", func() {
 
 		// Create test plugins
 		testPlugin1 = model.Plugin{
-			ID:       "test-plugin-1",
-			Path:     "/plugins/test1.wasm",
-			Manifest: `{"name":"Test Plugin 1","version":"1.0.0"}`,
-			Users:    `["stored"]`,
-			SHA256:   "abc123",
-			Enabled:  false,
+			ID:             "test-plugin-1",
+			Path:           "/plugins/test1.wasm",
+			Manifest:       `{"name":"Test Plugin 1","version":"1.0.0"}`,
+			Users:          `["stored"]`,
+			LinkByUsername: true,
+			SHA256:         "abc123",
+			Enabled:        false,
 		}
 		testPlugin2 = model.Plugin{
 			ID:       "test-plugin-2",
@@ -187,6 +188,17 @@ var _ = Describe("Plugin API", func() {
 					Entry("allUsers only", `{"allUsers":true}`, `["stored"]`, true),
 					Entry("users and allUsers", `{"users":"[\"user1\"]","allUsers":false}`, `["user1"]`, false),
 					Entry("empty users", `{"users":""}`, "", false),
+				)
+
+				DescribeTable("forwards the login settings, keeping the stored value for an omitted field",
+					func(body string, linkByUsername, createUsers bool) {
+						Expect(put(body).Code).To(Equal(http.StatusOK))
+						Expect(mockManager.UpdatePluginAuthCalls).To(HaveLen(1))
+						Expect(mockManager.UpdatePluginAuthCalls[0].LinkByUsername).To(Equal(linkByUsername))
+						Expect(mockManager.UpdatePluginAuthCalls[0].CreateUsers).To(Equal(createUsers))
+					},
+					Entry("createUsers only", `{"createUsers":true}`, true, true),
+					Entry("linkByUsername only", `{"linkByUsername":false}`, false, false),
 				)
 
 				DescribeTable("rejects invalid JSON",

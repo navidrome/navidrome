@@ -98,6 +98,9 @@
         },
         "scrobbleRetriever": {
           "$ref": "#/$defs/ScrobbleRetrieverPermission"
+        },
+        "auth": {
+          "$ref": "#/$defs/AuthPermission"
         }
       }
     },
@@ -232,6 +235,17 @@
           "description": "Maximum run time of one task execution, in seconds. Capped by the server option Plugins.MaxTaskDuration. Default: 30",
           "minimum": 1,
           "default": 30
+        }
+      }
+    },
+    "AuthPermission": {
+      "type": "object",
+      "description": "Auth permission for logging users in through an external identity provider. Requires the 'users' permission",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "Explanation for why login access is needed"
         }
       }
     },

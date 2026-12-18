@@ -16,6 +16,7 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/plugins"
+	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/spf13/cobra"
 )
 
@@ -27,6 +28,7 @@ type pluginManager interface {
 	UpdatePluginConfig(ctx context.Context, id, configJSON string) error
 	UpdatePluginUsers(ctx context.Context, id, usersJSON string, allUsers bool) error
 	UpdatePluginLibraries(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
+	UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error
 	RescanPlugins(ctx context.Context) error
 }
 
@@ -44,6 +46,8 @@ var (
 	editAllLibs     bool
 	editWriteAccess bool
 	editNoWrite     bool
+	editLinkByUser  bool
+	editCreateUsers bool
 )
 
 func init() {
@@ -66,6 +70,8 @@ func init() {
 	pluginEditCmd.Flags().BoolVar(&editWriteAccess, "write-access", false, "allow the plugin write access to libraries")
 	pluginEditCmd.Flags().BoolVar(&editNoWrite, "no-write-access", false, "deny the plugin write access to libraries")
 	pluginEditCmd.MarkFlagsMutuallyExclusive("write-access", "no-write-access")
+	pluginEditCmd.Flags().BoolVar(&editLinkByUser, "link-by-username", false, "let the plugin's logins link to the existing user with the same username")
+	pluginEditCmd.Flags().BoolVar(&editCreateUsers, "create-users", false, "let the plugin's logins create users (needs --all-users)")
 	pluginRoot.AddCommand(pluginEditCmd)
 
 	pluginInfoCmd.Flags().StringVarP(&pluginInfoFormat, "format", "f", "text", "output format [supported values: text, json]")
@@ -167,6 +173,8 @@ func formatPluginInfo(p *model.Plugin, format string) (string, error) {
 	fmt.Fprintf(&sb, "All users:    %t\n", p.AllUsers)
 	fmt.Fprintf(&sb, "All libs:     %t\n", p.AllLibraries)
 	fmt.Fprintf(&sb, "Write access: %t\n", p.AllowWriteAccess)
+	fmt.Fprintf(&sb, "Link users:   %t\n", p.LinkByUsername)
+	fmt.Fprintf(&sb, "Create users: %t\n", p.CreateUsers)
 	if p.Users != "" {
 		fmt.Fprintf(&sb, "Users:        %s\n", p.Users)
 	}
@@ -358,12 +366,14 @@ func disablePlugin(ctx context.Context, mgr pluginManager, id string) error {
 }
 
 type pluginEditOptions struct {
-	config       *string // nil = leave unchanged
-	users        *string
-	allUsers     *bool
-	libraries    *string
-	allLibraries *bool
-	writeAccess  *bool
+	config         *string // nil = leave unchanged
+	users          *string
+	allUsers       *bool
+	libraries      *string
+	allLibraries   *bool
+	writeAccess    *bool
+	linkByUsername *bool
+	createUsers    *bool
 }
 
 var pluginEditCmd = &cobra.Command{
@@ -417,6 +427,12 @@ func buildEditOptionsFromFlags(ctx context.Context, cmd *cobra.Command) pluginEd
 		wa := editWriteAccess && !editNoWrite
 		opts.writeAccess = &wa
 	}
+	if cmd.Flags().Changed("link-by-username") {
+		opts.linkByUsername = &editLinkByUser
+	}
+	if cmd.Flags().Changed("create-users") {
+		opts.createUsers = &editCreateUsers
+	}
 	return opts
 }
 
@@ -439,9 +455,8 @@ func readConfigFile(ctx context.Context, path string) string {
 // updating so that flipping one flag (e.g. --write-access) does not wipe
 // unspecified fields.
 func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
-	if opts.config == nil && opts.users == nil && opts.allUsers == nil &&
-		opts.libraries == nil && opts.allLibraries == nil && opts.writeAccess == nil {
-		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access")
+	if opts == (pluginEditOptions{}) {
+		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access/--link-by-username/--create-users")
 	}
 	id := cur.ID
 	if opts.config != nil {
@@ -488,6 +503,9 @@ func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, 
 		if err := mgr.UpdatePluginLibraries(ctx, id, libs, allLibs, writeAccess); err != nil {
 			return err
 		}
+	}
+	if opts.linkByUsername != nil || opts.createUsers != nil {
+		return mgr.UpdatePluginAuth(ctx, id, gg.Or(opts.linkByUsername, cur.LinkByUsername), gg.Or(opts.createUsers, cur.CreateUsers))
 	}
 	return nil
 }

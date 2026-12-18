@@ -405,7 +405,9 @@
         "selectedUsers": "Selected users",
         "allLibraries": "Allow all libraries",
         "selectedLibraries": "Selected libraries",
-        "allowWriteAccess": "Allow write access"
+        "allowWriteAccess": "Allow write access",
+        "linkByUsername": "Link existing users",
+        "createUsers": "Create new users"
       },
       "sections": {
         "status": "Status",
@@ -413,7 +415,8 @@
         "configuration": "Configuration",
         "manifest": "Manifest",
         "usersPermission": "Users Permission",
-        "libraryPermission": "Library Permission"
+        "libraryPermission": "Library Permission",
+        "authPermission": "Login Permission"
       },
       "status": {
         "enabled": "Enabled",
@@ -452,6 +455,8 @@
         "noLibraries": "No libraries selected",
         "librariesRequired": "This plugin requires access to library information. Select which libraries the plugin can access, or enable 'Allow all libraries'.",
         "allowWriteAccessHelp": "When enabled, the plugin can modify files in the library directories. By default, plugins have read-only access.",
+        "linkByUsernameHelp": "On the first login with this plugin, use the existing user with the same username. Only enable this if you trust the usernames of every login the plugin offers: anyone who can choose their username there can take over the user with that name, admins included.",
+        "createUsersHelp": "On the first login with this plugin, create a user if the username is not taken. New users are never admins. Requires 'Allow all users'.",
         "requiredHosts": "Required hosts"
       },
       "placeholders": {
@@ -472,6 +477,8 @@
       "password": "Password",
       "sign_in": "Sign in",
       "sign_in_error": "Authentication failed, please retry",
+      "pluginLoginFailed": "Sign in failed, please retry",
+      "pluginLoginNotAllowed": "This account is not allowed to sign in here. Ask your administrator for access",
       "logout": "Logout",
       "insightsCollectionNote": "Navidrome collects anonymous usage data to\nhelp improve the project. Click [here] to learn\nmore and to opt-out if you want"
     },

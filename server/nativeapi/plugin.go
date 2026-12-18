@@ -12,6 +12,7 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server"
+	"github.com/navidrome/navidrome/utils/gg"
 )
 
 func (api *Router) addPluginRoute(r chi.Router) {
@@ -61,6 +62,8 @@ type PluginUpdateRequest struct {
 	Libraries        *string `json:"libraries,omitempty"`
 	AllLibraries     *bool   `json:"allLibraries,omitempty"`
 	AllowWriteAccess *bool   `json:"allowWriteAccess,omitempty"`
+	LinkByUsername   *bool   `json:"linkByUsername,omitempty"`
+	CreateUsers      *bool   `json:"createUsers,omitempty"`
 }
 
 // maxPluginUpdateBody leaves room for large plugin configs.
@@ -112,6 +115,14 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	if req.Libraries != nil || req.AllLibraries != nil || req.AllowWriteAccess != nil {
 		if err := validateAndUpdateLibraries(ctx, api.pluginManager, repo, id, req, w); err != nil {
 			log.Error(ctx, "Error updating plugin libraries", err)
+			return
+		}
+	}
+
+	// Handle login settings update (if provided)
+	if req.LinkByUsername != nil || req.CreateUsers != nil {
+		if err := updateAuth(ctx, api.pluginManager, repo, id, req, w); err != nil {
+			log.Error(ctx, "Error updating plugin login settings", err)
 			return
 		}
 	}
@@ -267,6 +278,22 @@ func validateAndUpdateLibraries(ctx context.Context, pm PluginManager, repo mode
 	if err := pm.UpdatePluginLibraries(ctx, id, librariesJSON, allLibraries, allowWriteAccess); err != nil {
 		log.Error(ctx, "Error updating plugin libraries", "id", id, err)
 		http.Error(w, "Error updating plugin libraries: "+err.Error(), http.StatusInternalServerError)
+		return err
+	}
+	return nil
+}
+
+// updateAuth updates the plugin's login settings, keeping the stored value of an omitted one.
+// Returns an error if the update fails (error response already written).
+func updateAuth(ctx context.Context, pm PluginManager, repo model.PluginRepository, id string, req PluginUpdateRequest, w http.ResponseWriter) error {
+	plugin, err := repo.Get(ctx, id)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return err
+	}
+	err = pm.UpdatePluginAuth(ctx, id, gg.Or(req.LinkByUsername, plugin.LinkByUsername), gg.Or(req.CreateUsers, plugin.CreateUsers))
+	if err != nil {
+		http.Error(w, "Error updating plugin login settings: "+err.Error(), http.StatusInternalServerError)
 		return err
 	}
 	return nil
