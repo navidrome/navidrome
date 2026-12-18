@@ -16,29 +16,37 @@ import (
 )
 
 type SQLStore struct {
-	db           sqlb.DBTX
-	library      func() model.LibraryRepository
-	folder       func() model.FolderRepository
-	album        func() model.AlbumRepository
-	artist       func() model.ArtistRepository
-	mediaFile    func() model.MediaFileRepository
-	genre        func() model.GenreRepository
-	tag          func() model.TagRepository
-	playlist     func() model.PlaylistRepository
-	playQueue    func() model.PlayQueueRepository
-	transcoding  func() model.TranscodingRepository
-	player       func() model.PlayerRepository
-	radio        func() model.RadioRepository
-	share        func() model.ShareRepository
-	property     func() model.PropertyRepository
-	user         func() model.UserRepository
-	userProps    func() model.UserPropsRepository
-	scrobbleBuf  func() model.ScrobbleBufferRepository
-	scrobble     func() model.ScrobbleRepository
-	plugin       func() model.PluginRepository
-	artwork      func() model.ArtworkRepository
-	artworkQueue func() model.ArtworkQueueRepository
-	grant        func() model.GrantRepository
+	db                sqlb.DBTX
+	library           func() model.LibraryRepository
+	folder            func() model.FolderRepository
+	album             func() model.AlbumRepository
+	artist            func() model.ArtistRepository
+	mediaFile         func() model.MediaFileRepository
+	genre             func() model.GenreRepository
+	tag               func() model.TagRepository
+	playlist          func() model.PlaylistRepository
+	playQueue         func() model.PlayQueueRepository
+	transcoding       func() model.TranscodingRepository
+	player            func() model.PlayerRepository
+	radio             func() model.RadioRepository
+	share             func() model.ShareRepository
+	property          func() model.PropertyRepository
+	user              func() model.UserRepository
+	userProps         func() model.UserPropsRepository
+	scrobbleBuf       func() model.ScrobbleBufferRepository
+	scrobble          func() model.ScrobbleRepository
+	plugin            func() model.PluginRepository
+	artwork           func() model.ArtworkRepository
+	artworkQueue      func() model.ArtworkQueueRepository
+	grant             func() model.GrantRepository
+	podcastChannel    func() model.PodcastChannelRepository
+	podcastEpisode    func() model.PodcastEpisodeRepository
+	podcastTranscript func() model.PodcastTranscriptRepository
+	podcastPerson     func() model.PodcastPersonRepository
+	podcastPodroll    func() model.PodcastPodrollRepository
+	podcastLiveItem   func() model.PodcastLiveItemRepository
+	podcastFunding    func() model.PodcastFundingRepository
+	podcastImage      func() model.PodcastImageRepository
 }
 
 // newSQLStore builds repositories on first use, so a transaction store only pays for the ones its block
@@ -76,6 +84,16 @@ func newSQLStore(db sqlb.DBTX) *SQLStore {
 	s.artwork = sync.OnceValue(func() model.ArtworkRepository { return newArtworkRepository(db) })
 	s.artworkQueue = sync.OnceValue(func() model.ArtworkQueueRepository { return newArtworkQueueRepository(db) })
 	s.grant = sync.OnceValue(func() model.GrantRepository { return newGrantRepository(db) })
+	s.podcastChannel = sync.OnceValue(func() model.PodcastChannelRepository {
+		return newPodcastChannelRepository(db, s.podcastEpisode())
+	})
+	s.podcastEpisode = sync.OnceValue(func() model.PodcastEpisodeRepository { return newPodcastEpisodeRepository(db) })
+	s.podcastTranscript = sync.OnceValue(func() model.PodcastTranscriptRepository { return newPodcastTranscriptRepository(db) })
+	s.podcastPerson = sync.OnceValue(func() model.PodcastPersonRepository { return newPodcastPersonRepository(db) })
+	s.podcastPodroll = sync.OnceValue(func() model.PodcastPodrollRepository { return newPodcastPodrollRepository(db) })
+	s.podcastLiveItem = sync.OnceValue(func() model.PodcastLiveItemRepository { return newPodcastLiveItemRepository(db) })
+	s.podcastFunding = sync.OnceValue(func() model.PodcastFundingRepository { return newPodcastFundingRepository(db) })
+	s.podcastImage = sync.OnceValue(func() model.PodcastImageRepository { return newPodcastImageRepository(db) })
 	return s
 }
 
@@ -169,6 +187,38 @@ func (s *SQLStore) ArtworkQueue() model.ArtworkQueueRepository {
 
 func (s *SQLStore) Grant() model.GrantRepository {
 	return s.grant()
+}
+
+func (s *SQLStore) PodcastChannel() model.PodcastChannelRepository {
+	return s.podcastChannel()
+}
+
+func (s *SQLStore) PodcastEpisode() model.PodcastEpisodeRepository {
+	return s.podcastEpisode()
+}
+
+func (s *SQLStore) PodcastTranscript() model.PodcastTranscriptRepository {
+	return s.podcastTranscript()
+}
+
+func (s *SQLStore) PodcastPerson() model.PodcastPersonRepository {
+	return s.podcastPerson()
+}
+
+func (s *SQLStore) PodcastPodroll() model.PodcastPodrollRepository {
+	return s.podcastPodroll()
+}
+
+func (s *SQLStore) PodcastLiveItem() model.PodcastLiveItemRepository {
+	return s.podcastLiveItem()
+}
+
+func (s *SQLStore) PodcastFunding() model.PodcastFundingRepository {
+	return s.podcastFunding()
+}
+
+func (s *SQLStore) PodcastImage() model.PodcastImageRepository {
+	return s.podcastImage()
 }
 
 func scopeLabel(scope []string) string {
