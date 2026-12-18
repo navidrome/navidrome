@@ -382,6 +382,10 @@ func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any 
 	userRepo := ds.User()
 	user, err := userRepo.FindByUsernameWithPassword(ctx, username)
 	if user == nil || err != nil {
+		if !conf.Server().AutoCreateUsers {
+			log.Warn(r, "User not found, and AutoCreateUsers is off", "user", username, err)
+			return nil
+		}
 		log.Info(r, "User passed in header not found", "user", username)
 		// Check if this is the first user being created
 		count, _ := userRepo.CountAll(ctx)

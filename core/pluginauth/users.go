@@ -6,14 +6,15 @@ import (
 	"errors"
 	"time"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
 
-// resolveUser finds, links or creates the user for identity. No login flag lifts its limits: a new user is
-// never an admin, creating needs a plugin allowed for all users, and every user must be on the allow list.
+// resolveUser finds, links or creates the user for identity. No login flag lifts its limits: a new user is never an
+// admin, creating needs AutoCreateUsers and a plugin allowed for all users, and every user must be on the allow list.
 func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName string, login Login, identity Identity) (*model.User, error) {
 	var user *model.User
 	err := s.ds.WithTxImmediate(func(tx model.DataStore) error {
@@ -37,7 +38,7 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 		case err == nil && login.LinkByUsername && provider.AllowsUser(existing.ID):
 			log.Info(ctx, "Linking plugin login to existing user", "plugin", pluginName, "login", login.ID, "username", existing.UserName)
 			user = existing
-		case errors.Is(err, model.ErrNotFound) && login.CreateUsers && provider.AllowsAllUsers():
+		case errors.Is(err, model.ErrNotFound) && login.CreateUsers && provider.AllowsAllUsers() && conf.Server().AutoCreateUsers:
 			// The first user must be the admin of the first-time setup, which refuses to run once any user exists
 			count, err := tx.User().CountAll(ctx)
 			if err != nil {

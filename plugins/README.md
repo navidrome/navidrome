@@ -437,6 +437,9 @@ included, must be allowed to use the plugin; and a username that is already take
 `linkByUsername` is on. Match by username only when the identity provider's usernames can be trusted to be the same
 person.
 
+**Never creating users:** set `AutoCreateUsers = false` in the Navidrome config to stop every plugin login, and
+`ExtAuth`, from creating users. Existing users are not affected.
+
 Errors from the plugin are logged. The browser only sees a generic message, never the plugin's error text.
 
 ---

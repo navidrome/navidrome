@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/db"
@@ -110,6 +111,19 @@ var _ = Describe("resolveUser", func() {
 		_, err := svc.resolveUser(ctx, oidc, "oidc", login, Identity{Subject: "iss|2", Username: "newbie"})
 		Expect(err).To(MatchError(ErrNotAllowed))
 		Expect(userCount()).To(Equal(int64(1)))
+	})
+
+	It("does not create a user when AutoCreateUsers is off, but still links existing ones", func() {
+		conf.Update(func(c *conf.Options) { c.AutoCreateUsers = false })
+		linking := Login{ID: "google", LinkByUsername: true, CreateUsers: true}
+
+		_, err := svc.resolveUser(ctx, oidc, "oidc", linking, Identity{Subject: "iss|2", Username: "newbie"})
+		Expect(err).To(MatchError(ErrNotAllowed))
+		Expect(userCount()).To(Equal(int64(1)))
+
+		user, err := svc.resolveUser(ctx, oidc, "oidc", linking, identity)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(user.ID).To(Equal(existing.ID))
 	})
 
 	It("leaves an empty database to the first admin setup", func() {
