@@ -409,9 +409,10 @@ talks to the identity provider and says who the user is. A redirect login needs 
 
 1. The login page shows one button per entry of `nd_auth_get_logins`. A login `id` must match `[a-z0-9_-]{1,32}`.
    Navidrome calls this function each time the login page loads, so a config change shows at once.
-2. The button opens `/auth/plugin/{plugin}/{login}/login`. Navidrome makes a random `state` and calls `nd_auth_start`
-   with it and the absolute `callbackUrl`. The plugin sends both to the identity provider (as `state` and
-   `redirect_uri`) and returns the provider URL in `redirectUrl`. Only `http` and `https` URLs are accepted.
+2. The button opens `/auth/plugin/{plugin}/{login}/login`, on the `BaseURL` host when one is set. Navidrome makes a
+   random `state` and calls `nd_auth_start` with it and the absolute `callbackUrl`. The plugin sends both to the identity
+   provider (as `state` and `redirect_uri`) and returns the provider URL in `redirectUrl`. Only `http` and `https` URLs
+   are accepted.
 3. Each call runs in a fresh plugin instance, so anything the callback needs (nonce, PKCE verifier) goes in `keep`.
    Navidrome stores it for 10 minutes and gives it back to `nd_auth_callback`.
 4. The identity provider sends the browser to `/auth/plugin/{plugin}/{login}/callback`. Navidrome checks the `state`

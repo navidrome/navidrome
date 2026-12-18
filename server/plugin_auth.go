@@ -29,8 +29,9 @@ func mountPluginAuthRoutes(r chi.Router, logins *pluginauth.Service) {
 	})
 }
 
-func pluginLoginURL(pluginName, loginID, action string) string {
-	return path.Join(pluginAuthPath, url.PathEscape(pluginName), url.PathEscape(loginID), action)
+// pluginLoginURL is absolute so that a login starts on the host of its callback, where its cookie must be.
+func pluginLoginURL(ctx context.Context, pluginName, loginID, action string) string {
+	return publicurl.AbsoluteURL(ctx, path.Join(pluginAuthPath, url.PathEscape(pluginName), url.PathEscape(loginID), action), nil)
 }
 
 // setLoginCookie scopes a login cookie to the paths that read it. Lax, as the identity provider
@@ -60,7 +61,7 @@ func pluginLogin(logins *pluginauth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		pluginName, loginID := chi.URLParam(r, "plugin"), chi.URLParam(r, "login")
-		callbackURL := publicurl.AbsoluteURL(ctx, pluginLoginURL(pluginName, loginID, "callback"), nil)
+		callbackURL := pluginLoginURL(ctx, pluginName, loginID, "callback")
 		recordID, redirectURL, err := logins.Begin(ctx, pluginName, loginID, callbackURL)
 		if errors.Is(err, pluginauth.ErrUnknownLogin) {
 			http.NotFound(w, r)
@@ -147,7 +148,7 @@ func pluginLoginButtons(ctx context.Context, logins *pluginauth.Service) []map[s
 	for i, b := range buttons {
 		result[i] = map[string]string{
 			"label": b.Label,
-			"url":   path.Join(conf.Server().BasePath, pluginLoginURL(b.Plugin, b.Login, "login")),
+			"url":   pluginLoginURL(ctx, b.Plugin, b.Login, "login"),
 		}
 	}
 	return result

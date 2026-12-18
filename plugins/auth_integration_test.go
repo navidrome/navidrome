@@ -134,7 +134,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		config := b.appConfig()
 		Expect(config).ToNot(HaveKey("session"))
 		Expect(config["pluginLogins"]).To(Equal([]any{
-			map[string]any{"label": "Sign in with Test", "url": "/auth/plugin/test-auth/test/login"},
+			map[string]any{"label": "Sign in with Test", "url": "http://nd.local/auth/plugin/test-auth/test/login"},
 		}))
 
 		idp := login()
@@ -224,7 +224,7 @@ var _ = Describe("Plugin login over HTTP", func() {
 		conf.Update(func(c *conf.Options) { c.BasePath = "/music" })
 		start(nil)
 		resp := b.get("/music/app/")
-		Expect(parseAppConfig(readBody(resp))["pluginLogins"]).To(ContainElement(HaveKeyWithValue("url", "/music/auth/plugin/test-auth/test/login")))
+		Expect(parseAppConfig(readBody(resp))["pluginLogins"]).To(ContainElement(HaveKeyWithValue("url", "http://nd.local/music/auth/plugin/test-auth/test/login")))
 
 		resp = b.get("/music/auth/plugin/test-auth/test/login")
 		Expect(cookieNamed(resp, "nd_plugin_login").Path).To(Equal("/music/auth/plugin/"))
@@ -235,6 +235,20 @@ var _ = Describe("Plugin login over HTTP", func() {
 		Expect(resp.Header.Get("Location")).To(Equal("/music/app/"))
 		Expect(cookieNamed(resp, "nd_login_handoff").Path).To(Equal("/music/app"))
 		Expect(parseAppConfig(readBody(b.get("/music/app/")))["session"]).To(HaveKeyWithValue("username", "jane"))
+	})
+
+	It("completes a login started on an address other than BaseURL", func() {
+		conf.Update(func(c *conf.Options) {
+			c.BaseScheme = "https"
+			c.BaseHost = "music.example.com"
+		})
+		start(nil)
+		idp := login()
+		callback(idp, "iss|42", "jane")
+
+		config := parseAppConfig(readBody(b.get("https://music.example.com/app/")))
+		Expect(config).ToNot(HaveKey("loginError"))
+		Expect(config["session"]).To(HaveKeyWithValue("username", "jane"))
 	})
 
 	It("rate limits the plugin routes together with the password login", func() {
