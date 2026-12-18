@@ -93,6 +93,13 @@ func TestGetDiscoveryRedirects(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("error = %v, want error: %v", err, tt.wantErr)
 			}
+			wantRequests := 2
+			if tt.wantErr && tt.next == "" {
+				wantRequests = 1
+			}
+			if n := len(host.HTTPMock.Calls); n != wantRequests {
+				t.Fatalf("sent %d requests, want %d", n, wantRequests)
+			}
 			if !tt.wantErr && d.TokenEndpoint != doc.TokenEndpoint {
 				t.Fatalf("token endpoint = %q, want %q", d.TokenEndpoint, doc.TokenEndpoint)
 			}

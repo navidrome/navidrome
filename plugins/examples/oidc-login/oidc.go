@@ -100,7 +100,7 @@ func pathOnlyRedirect(from, location string) (string, error) {
 	origin := func(u *url.URL) string {
 		return u.Scheme + "://" + strings.ToLower(u.Hostname()) + ":" + cmp.Or(u.Port(), "443")
 	}
-	if base.Scheme != "https" || origin(target) != origin(base) ||
+	if location == "" || base.Scheme != "https" || origin(target) != origin(base) ||
 		target.User != nil || target.RawQuery != base.RawQuery || target.Fragment != "" {
 		return "", fmt.Errorf("redirect to %q refused", location)
 	}
