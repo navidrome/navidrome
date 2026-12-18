@@ -57,10 +57,15 @@ func (a *AuthPlugin) Callback(ctx context.Context, req pluginauth.CallbackReques
 	return pluginauth.Identity(resp), err
 }
 
-func (a *AuthPlugin) AllowsAllUsers() bool {
-	return a.plugin.manifest.HasUsersPermission() && a.plugin.users.allUsers
-}
-
 func (a *AuthPlugin) AllowsUser(userID string) bool {
 	return a.plugin.hasUserAccess(userID)
+}
+
+func (a *AuthPlugin) LinksByUsername() bool {
+	return a.plugin.linkByUsername
+}
+
+// CreatesUsers needs a plugin allowed for all users, as a new user is not on any list yet.
+func (a *AuthPlugin) CreatesUsers() bool {
+	return a.plugin.createUsers && a.plugin.manifest.HasUsersPermission() && a.plugin.users.allUsers
 }

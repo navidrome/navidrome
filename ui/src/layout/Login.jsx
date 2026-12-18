@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react'
 import PropTypes from 'prop-types'
 import { Field, Form } from 'react-final-form'
 import { useDispatch } from 'react-redux'
-import { useHistory } from 'react-router-dom'
+import { useHistory, useLocation } from 'react-router-dom'
 import Button from '@material-ui/core/Button'
 import Card from '@material-ui/core/Card'
 import CardActions from '@material-ui/core/CardActions'
@@ -25,6 +25,7 @@ import useCurrentTheme from '../themes/useCurrentTheme'
 import config from '../config'
 import { clearQueue } from '../actions'
 import { INSIGHTS_DOC_URL } from '../consts.js'
+import { saveReturnPath } from '../loginReturnPath'
 
 const useStyles = makeStyles(
   (theme) => ({
@@ -69,6 +70,9 @@ const useStyles = makeStyles(
       justifyContent: 'center',
       flexWrap: 'wrap',
       color: '#3f51b5', //theme.palette.grey[500]
+      '& a': {
+        color: 'inherit',
+      },
     },
     form: {
       padding: '0 1em 1em 1em',
@@ -121,6 +125,7 @@ const renderInput = ({
 
 const PluginLogins = ({ disabled }) => {
   const classes = useStyles()
+  const { state } = useLocation()
   if (!config.pluginLogins?.length) {
     return null
   }
@@ -130,6 +135,7 @@ const PluginLogins = ({ disabled }) => {
         <Button
           key={url}
           href={url}
+          onClick={() => saveReturnPath(state)}
           // Keeps focus in the form: blurring it shows "Required" and shifts this button from under the pointer
           onMouseDown={(e) => e.preventDefault()}
           variant="outlined"

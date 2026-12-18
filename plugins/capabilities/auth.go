@@ -33,11 +33,6 @@ type Login struct {
 	ID string `json:"id"`
 	// Label is the button text, for example "Sign in with Google".
 	Label string `json:"label"`
-	// LinkByUsername links an unknown subject to the existing user with the same username.
-	LinkByUsername bool `json:"linkByUsername,omitempty"`
-	// CreateUsers creates a user for an unknown subject. Navidrome only does it when the
-	// plugin is allowed for all users, and never makes that user an admin.
-	CreateUsers bool `json:"createUsers,omitempty"`
 }
 
 // AuthStartRequest is the request to begin a login.
@@ -73,10 +68,10 @@ type AuthCallbackRequest struct {
 
 // AuthCallbackResponse says who the user is.
 type AuthCallbackResponse struct {
-	// Subject is the permanent identifier of the user at the identity provider, at most 255
+	// Subject is the permanent identifier of the user at the identity provider, at most 1024
 	// bytes. For OIDC, build it from the iss and sub claims.
 	Subject string `json:"subject"`
-	// Username is used to link existing users and to name new ones.
+	// Username links to an existing user or names a new one, when the admin allows it.
 	Username string `json:"username"`
 	// Name is the display name for a new user.
 	Name string `json:"name,omitempty"`
