@@ -50,6 +50,7 @@ type DataStore interface {
 	Artwork() ArtworkRepository
 	ArtworkQueue() ArtworkQueueRepository
 	Grant() GrantRepository
+	UserIdentity() UserIdentityRepository
 
 	WithTx(block func(tx DataStore) error, scope ...string) error
 	WithTxImmediate(block func(tx DataStore) error, scope ...string) error

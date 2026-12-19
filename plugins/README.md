@@ -25,6 +25,7 @@ The plugin system is built on **[Extism](https://extism.org/)**, a cross-languag
   - [Lifecycle](#lifecycle)
   - [SchedulerCallback](#schedulercallback)
   - [WebSocketCallback](#websocketcallback)
+  - [Auth](#auth)
 - [Host Services](#host-services)
   - [HTTP](#http)
   - [Scheduler](#scheduler)
@@ -381,6 +382,85 @@ Receives WebSocket events. Export any subset of these to handle events from the 
 
 Each callback invocation is subject to a 30-second timeout.
 
+### Auth
+
+Lets a plugin log users in through an external identity provider. Navidrome owns the routes, the login state, the user
+accounts and the session. The plugin talks to the identity provider and says who the user is.
+
+The functions below cover one kind of login, the browser redirect: a "Sign in with X" button sends the browser to the
+identity provider, which sends it back with a `GET`. OpenID Connect and OAuth2 work this way. A redirect login needs all
+three functions. Logins without a redirect, such as checking a password against LDAP or PAM, are not supported yet. They
+may come later as new functions of this capability.
+
+For a complete plugin, see [oidc-plugin](https://github.com/navidrome/oidc-plugin).
+
+| Function             | Input                                 | Output                             | Description            |
+|----------------------|---------------------------------------|------------------------------------|------------------------|
+| `nd_auth_get_logins` | (none)                                | `{logins: [{id, label}]}`          | List the login buttons |
+| `nd_auth_start`      | `{loginId, callbackUrl, state}`       | `{redirectUrl, keep}`              | Begin a login          |
+| `nd_auth_callback`   | `{loginId, callbackUrl, query, keep}` | `{subject, username, name, email}` | Finish a login         |
+
+**Manifest permissions:** the capability requires both `auth` and `users`.
+
+```json
+{
+  "permissions": {
+    "auth": { "reason": "Log users in with Google" },
+    "users": { "reason": "Log in the users assigned to this plugin" }
+  }
+}
+```
+
+**How a redirect login runs:**
+
+1. The login page shows one button per entry of `nd_auth_get_logins`. A login `id` must match `[a-z0-9_-]{1,32}`.
+   Navidrome calls this function each time the login page loads, so a config change shows at once.
+2. The button opens `/auth/plugin/{plugin}/{login}/login`, on the `BaseURL` host when one is set. Navidrome makes a
+   random `state` and calls `nd_auth_start` with it and the absolute `callbackUrl`. The plugin returns the provider URL
+   in `redirectUrl`, with both values in it (OpenID Connect and OAuth2 call them `state` and `redirect_uri`). Only `http`
+   and `https` URLs are accepted.
+3. Each call runs in a fresh plugin instance, so anything the callback needs (for OpenID Connect, the nonce and the PKCE
+   verifier) goes in `keep`. Navidrome stores it for 10 minutes and gives it back to `nd_auth_callback`.
+4. The identity provider sends the browser to `/auth/plugin/{plugin}/{login}/callback`. Navidrome checks the `state`,
+   then calls `nd_auth_callback` with the query parameters (first value of each). The plugin verifies the provider's
+   response (for OpenID Connect, it exchanges the code and checks the ID token), and returns the user's `subject` and
+   `username`.
+
+**The state:** it proves that the login coming back is the one this browser started, so nobody can make a browser finish
+someone else's login. Navidrome checks it, not the plugin, so that no plugin can forget to. It must come back in the
+callback query as `state`. For a provider without such a parameter, the plugin can add `?state=...` to the callback URL
+it sends, if the provider keeps the query of that URL.
+
+**The subject:** a permanent identifier of the user at the identity provider, at most 1024 bytes. Navidrome links it
+to a user and finds that user by it on every later login, even when the username changes. For OpenID Connect, build it
+from the `iss` and `sub` claims. For other providers, put the provider's URL in front of its user ID. The links stay when
+the plugin is removed or a login moves to another provider, so a bare ID like `42` could match another person's account.
+
+**Finding the user:**
+
+1. The subject is already linked: that user. The username is ignored.
+2. Not linked, the admin turned on **Link existing users**, and a user with that username exists: link to that user.
+3. Not linked, the admin turned on **Create new users**, and the username is free: create a user, using `name` and
+   `email`.
+4. Otherwise the login is refused.
+
+Both settings are on the plugin's page, off by default, and apply to every login of the plugin. The plugin can't read or
+change them (`navidrome plugin edit` sets them with `--link-by-username` and `--create-users`). Turn on **Link existing
+users** only when the usernames of every identity provider in the plugin can be trusted to be the same person.
+
+Navidrome also enforces these limits: a user it creates is never an admin; it only creates users when the plugin is
+allowed for all users, and after the first-time setup created the admin; and every user, linked ones included, must be
+allowed to use the plugin.
+
+**Never creating users:** set `AutoCreateUsers = false` in the Navidrome config to stop every plugin login, and
+`ExtAuth`, from creating users. Existing users are not affected.
+
+Errors from the plugin are logged. The browser only sees a generic message, never the plugin's error text.
+
+**Hiding the password form:** set `HidePasswordLogin = true` in the Navidrome config to show only the plugin buttons on
+the login page. The form stays when there are no buttons to show, and `/app/#/login?password` always shows it. This only
+changes the page: the server still accepts passwords, as Subsonic clients need them.
+
 ---
 
 ## Host Services
@@ -420,6 +500,8 @@ Make HTTP requests to external services, with timeouts, redirect control, and pr
 ```
 
 **Private addresses:** the check runs on the resolved IP when connecting. A named host entry (`api.example.com`, `*.example.com`) never authorizes a loopback, private or link-local address on its own, even if its DNS points there. To reach a service on the local network, also list its IP or a CIDR (`192.168.1.10`, `10.0.0.0/8`), or use `"*"` when the user configures the address. Without `requiredHosts`, only public addresses are allowed.
+
+**Allowed hosts:** an administrator can limit an installed plugin to a list of hosts, on the plugin's page or with `navidrome plugin edit`. The list applies to [HTTP](#http) (redirects included) and [WebSocket](#websocket), and it only narrows the manifest: a host must pass both `requiredHosts` and the list. Anything else fails with `host "x" is not in the plugin's allowed hosts`. An empty list blocks all network access. Entries are hostnames, `*.example.com`, IP addresses or CIDR ranges, without a scheme or port. They are compared with the host in the URL, not with the IP address it resolves to.
 
 **Host functions:**
 
@@ -1200,12 +1282,17 @@ Manage plugins from the command line with `navidrome plugin`:
 | `navidrome plugin edit <id>`                           | Update a plugin's config and/or permissions                |
 | `navidrome plugin rescan`                              | Re-discover plugins in the plugins folder                  |
 
+`enable`, `disable`, `edit` and `rescan` only update the database. If the server is already running, restart it to apply the changes.
+
 **`plugin edit` flags:**
 
 - `--config <json>` / `--config-file <path>` – Set the plugin configuration (`-` reads from stdin)
 - `--users <list>` / `--all-users` – Usernames the plugin may access (comma-separated or JSON array), or all users
 - `--libraries <list>` / `--all-libraries` – Library IDs the plugin may access (comma-separated or JSON array), or all libraries
 - `--write-access` / `--no-write-access` – Allow or deny the plugin write access to libraries
+- `--allowed-hosts <list>` – Limit the plugin to these hosts (comma-separated or JSON array; an empty list blocks all network access)
+- `--restrict-hosts` – Turn the limit on or off (`=false`), keeping the stored list
+- `--link-by-username` / `--create-users` – What the logins of an [Auth](#auth) plugin may do to the users (`=false` turns it off)
 
 ---
 
@@ -1390,7 +1477,7 @@ Plugins run in a secure WebAssembly sandbox provided by [Extism](https://extism.
 3. **No Network Listeners** – Plugins cannot bind ports
 4. **Config Isolation** – Plugins only receive their own config section
 5. **Memory Limits** – Controlled by the WebAssembly runtime
-6. **User-Scoped Authorization** – Plugins with `subsonicapi`, `scrobbleRetriever`, or `scrobbler` capabilities can only access/receive events for users assigned to them through Navidrome's configuration
+6. **User-Scoped Authorization** – Plugins with `subsonicapi`, `scrobbleRetriever`, `scrobbler`, or `auth` capabilities can only access, receive events for, or log in the users assigned to them through Navidrome's configuration
 7. **Users Permission** – Plugins requesting user access must be explicitly configured with allowed users; sensitive data (passwords, emails) is never exposed
 
 ---

@@ -206,19 +206,27 @@ var _ = Describe("GET /releases", func() {
 		persistencetest.PutAlbums(ctx, realDS, albums...)
 	})
 
+	It("filters by text with q, in the list's order and within the filters", func() {
+		persistencetest.PutAlbums(ctx, realDS,
+			model.Album{ID: "x1", Name: "A Lovesick Dawn", MaxYear: 2000}, model.Album{ID: "x2", Name: "Love", MaxYear: 1990})
+		Expect(releaseIDs(list("q=love").Items)).To(Equal([]string{"x1", "x2"}))
+		Expect(releaseIDs(list("q=love&filter=year:2000").Items)).To(Equal([]string{"x1"}))
+	})
+
 	It("pages by name with total, breaking ties in insertion order, leaving out [Unknown Album]", func() {
 		first := list("limit=3")
-		Expect(first.Total).To(Equal(12))
+		Expect(first.Total).To(HaveValue(Equal(12)))
 		Expect(first.Limit).To(Equal(3))
 		Expect(releaseIDs(first.Items)).To(Equal([]string{"a01", "a02", "a04"}))
 		last := list("limit=3&offset=9")
-		Expect(last.Total).To(Equal(12))
+		Expect(last.Total).To(HaveValue(Equal(12)))
 		Expect(releaseIDs(last.Items)).To(Equal([]string{"a12", "a07", "a03"}))
 		past := list("limit=3&offset=20")
-		Expect(past.Total).To(Equal(12))
+		Expect(past.Total).To(HaveValue(Equal(12)))
 		Expect(past.Items).To(BeEmpty())
 		Expect(list("").Limit).To(Equal(100))
 		Expect(releaseIDs(list("ids=unknown,a01").Items)).To(Equal([]string{"a01"}))
+		Expect(list("limit=3&total=false").Total).To(BeNil())
 	})
 
 	It("returns a seed for random and the same order when it is sent back", func() {
@@ -235,7 +243,7 @@ var _ = Describe("GET /releases", func() {
 	It("restricts to ids, once each", func() {
 		rl := list("ids=a01,a01,a03,nosuch")
 		Expect(releaseIDs(rl.Items)).To(ConsistOf("a01", "a03"))
-		Expect(rl.Total).To(Equal(2))
+		Expect(rl.Total).To(HaveValue(Equal(2)))
 	})
 
 	// Ranks 0..2 go to s2, s3, s1: an order unlike id and insertion (s1, s2, s3) and name (s3, s1, s2),
@@ -295,15 +303,15 @@ var _ = Describe("GET /releases", func() {
 			model.Album{ID: "other", Name: "Elsewhere", LibraryID: 2},
 		)
 		admin := list("")
-		Expect(admin.Total).To(Equal(13))
+		Expect(admin.Total).To(HaveValue(Equal(13)))
 		Expect(releaseIDs(admin.Items)).To(ContainElement("other"))
 		Expect(releaseIDs(admin.Items)).ToNot(ContainElement("gone"))
 
 		grant = defaultLibraryUserGrant(ctx, api)
 		user := list("ids=a01,other,gone")
 		Expect(releaseIDs(user.Items)).To(Equal([]string{"a01"}))
-		Expect(user.Total).To(Equal(1))
-		Expect(list("").Total).To(Equal(12))
+		Expect(user.Total).To(HaveValue(Equal(1)))
+		Expect(list("").Total).To(HaveValue(Equal(12)))
 	})
 
 	It("adds requested extras to every item", func() {
@@ -328,7 +336,7 @@ var _ = Describe("GET /releases filters", func() {
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		var rl ReleaseList
 		decodeJSON(w, &rl)
-		Expect(rl.Total).To(Equal(len(rl.Items)))
+		Expect(rl.Total).To(HaveValue(Equal(len(rl.Items))))
 		return releaseIDs(rl.Items)
 	}
 
@@ -468,7 +476,7 @@ var _ = Describe("GET /releases filters", func() {
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		var rl ReleaseList
 		decodeJSON(w, &rl)
-		Expect(rl.Total).To(Equal(1))
+		Expect(rl.Total).To(HaveValue(Equal(1)))
 		Expect(releaseIDs(rl.Items)).To(Equal([]string{"x2"}))
 		Expect(rl.Items[0].MusicBrainz.ArtistIds).To(HaveValue(Equal(map[string]string{"guest": visible})))
 	})

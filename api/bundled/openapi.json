@@ -523,6 +523,9 @@
             "$ref": "#/components/parameters/limit"
           },
           {
+            "$ref": "#/components/parameters/total"
+          },
+          {
             "$ref": "#/components/parameters/sort"
           },
           {
@@ -533,6 +536,9 @@
           },
           {
             "$ref": "#/components/parameters/filter"
+          },
+          {
+            "$ref": "#/components/parameters/q"
           },
           {
             "$ref": "#/components/parameters/include"
@@ -711,6 +717,9 @@
             "$ref": "#/components/parameters/limit"
           },
           {
+            "$ref": "#/components/parameters/total"
+          },
+          {
             "$ref": "#/components/parameters/releaseSort"
           },
           {
@@ -721,6 +730,9 @@
           },
           {
             "$ref": "#/components/parameters/releaseFilter"
+          },
+          {
+            "$ref": "#/components/parameters/q"
           },
           {
             "$ref": "#/components/parameters/releaseInclude"
@@ -898,6 +910,9 @@
             "$ref": "#/components/parameters/limit"
           },
           {
+            "$ref": "#/components/parameters/total"
+          },
+          {
             "$ref": "#/components/parameters/artistSort"
           },
           {
@@ -908,6 +923,9 @@
           },
           {
             "$ref": "#/components/parameters/artistFilter"
+          },
+          {
+            "$ref": "#/components/parameters/q"
           },
           {
             "$ref": "#/components/parameters/artistInclude"
@@ -1756,7 +1774,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of tracks matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -2345,7 +2364,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of releases matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -2712,7 +2732,8 @@
           },
           "total": {
             "type": "integer",
-            "description": "Total number of artists matching the request, ignoring pagination."
+            "nullable": true,
+            "description": "Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`."
           },
           "offset": {
             "type": "integer",
@@ -3136,6 +3157,16 @@
           "default": 100
         }
       },
+      "total": {
+        "name": "total",
+        "in": "query",
+        "description": "Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,\nwhich makes a page faster to get. Use it when you only show the first page, or page until a short page.\n",
+        "required": false,
+        "schema": {
+          "type": "boolean",
+          "default": true
+        }
+      },
       "sort": {
         "name": "sort",
         "in": "query",
@@ -3186,6 +3217,17 @@
         "schema": {
           "$ref": "#/components/schemas/Filters"
         }
+      },
+      "q": {
+        "name": "q",
+        "in": "query",
+        "description": "A text filter: returns only items that match this text, in the list's usual order. An item matches when each word\nof `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the\ntitle, release name and artist names of a track, the name and release artist names of a release, and the name of an\nartist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,\nother participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or\nwith only very short words, use a simpler match: each word may match anywhere in the title, release name and\ndisplay artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An\nempty or blank `q` is ignored.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "example": "beat abb"
       },
       "include": {
         "name": "include",

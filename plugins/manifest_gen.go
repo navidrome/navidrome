@@ -12,6 +12,13 @@ type ArtworkPermission struct {
 	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`
 }
 
+// Auth permission for logging users in through an external identity provider.
+// Requires the 'users' permission
+type AuthPermission struct {
+	// Explanation for why login access is needed
+	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`
+}
+
 // Cache service permissions for storing and retrieving data
 type CachePermission struct {
 	// Explanation for why cache access is needed
@@ -161,6 +168,9 @@ type MatcherPermission struct {
 type Permissions struct {
 	// Artwork corresponds to the JSON schema field "artwork".
 	Artwork *ArtworkPermission `json:"artwork,omitempty" yaml:"artwork,omitempty" mapstructure:"artwork,omitempty"`
+
+	// Auth corresponds to the JSON schema field "auth".
+	Auth *AuthPermission `json:"auth,omitempty" yaml:"auth,omitempty" mapstructure:"auth,omitempty"`
 
 	// Cache corresponds to the JSON schema field "cache".
 	Cache *CachePermission `json:"cache,omitempty" yaml:"cache,omitempty" mapstructure:"cache,omitempty"`

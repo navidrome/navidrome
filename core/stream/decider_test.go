@@ -22,7 +22,7 @@ import (
 // so ensureProbed short-circuits and tests don't need mock ffprobe results.
 func withProbe(mf *model.MediaFile) *model.MediaFile {
 	probe := ffmpeg.AudioProbeResult{
-		Codec:      mf.AudioCodec(),
+		Codec:      mf.Codec,
 		BitRate:    mf.BitRate,
 		SampleRate: mf.SampleRate,
 		BitDepth:   gg.V(mf.BitDepth),
@@ -191,7 +191,7 @@ var _ = Describe("Decider", func() {
 			})
 
 			It("preserves lossy bitrate when under max", func() {
-				mf := withProbe(&model.MediaFile{ID: "1", Suffix: "ogg", BitRate: 192, Channels: 2})
+				mf := withProbe(&model.MediaFile{ID: "1", Suffix: "ogg", Codec: "vorbis", BitRate: 192, Channels: 2})
 				ci := &ClientInfo{
 					MaxTranscodingAudioBitrate: 256, // kbps
 					TranscodingProfiles: []Profile{
@@ -264,7 +264,7 @@ var _ = Describe("Decider", func() {
 		Context("Codec limitations on direct play", func() {
 			decideWithLimitation := func(mf model.MediaFile, lim Limitation) *TranscodeDecision {
 				GinkgoHelper()
-				codec := withProbe(&mf).AudioCodec()
+				codec := withProbe(&mf).Codec
 				ci := &ClientInfo{
 					DirectPlayProfiles: []DirectPlayProfile{
 						{Containers: []string{mf.Suffix}, Protocols: []string{ProtocolHTTP}},

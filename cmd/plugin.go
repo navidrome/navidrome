@@ -16,6 +16,7 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/plugins"
+	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/spf13/cobra"
 )
 
@@ -27,6 +28,8 @@ type pluginManager interface {
 	UpdatePluginConfig(ctx context.Context, id, configJSON string) error
 	UpdatePluginUsers(ctx context.Context, id, usersJSON string, allUsers bool) error
 	UpdatePluginLibraries(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
+	UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error
+	UpdatePluginHosts(ctx context.Context, id, hostsJSON string, restrict bool) error
 	RescanPlugins(ctx context.Context) error
 }
 
@@ -44,6 +47,10 @@ var (
 	editAllLibs     bool
 	editWriteAccess bool
 	editNoWrite     bool
+	editLinkByUser  bool
+	editCreateUsers bool
+	editHosts       string
+	editLimitHosts  bool
 )
 
 func init() {
@@ -66,6 +73,10 @@ func init() {
 	pluginEditCmd.Flags().BoolVar(&editWriteAccess, "write-access", false, "allow the plugin write access to libraries")
 	pluginEditCmd.Flags().BoolVar(&editNoWrite, "no-write-access", false, "deny the plugin write access to libraries")
 	pluginEditCmd.MarkFlagsMutuallyExclusive("write-access", "no-write-access")
+	pluginEditCmd.Flags().BoolVar(&editLinkByUser, "link-by-username", false, "let the plugin's logins link to the existing user with the same username")
+	pluginEditCmd.Flags().BoolVar(&editCreateUsers, "create-users", false, "let the plugin's logins create users (needs --all-users)")
+	pluginEditCmd.Flags().StringVar(&editHosts, "allowed-hosts", "", `limit the plugin to these hosts: comma-separated (example.com,10.0.0.0/8) or a JSON array; empty blocks all network access`)
+	pluginEditCmd.Flags().BoolVar(&editLimitHosts, "restrict-hosts", false, "limit the plugin to the stored allowed hosts (=false removes the limit and keeps the list)")
 	pluginRoot.AddCommand(pluginEditCmd)
 
 	pluginInfoCmd.Flags().StringVarP(&pluginInfoFormat, "format", "f", "text", "output format [supported values: text, json]")
@@ -167,6 +178,12 @@ func formatPluginInfo(p *model.Plugin, format string) (string, error) {
 	fmt.Fprintf(&sb, "All users:    %t\n", p.AllUsers)
 	fmt.Fprintf(&sb, "All libs:     %t\n", p.AllLibraries)
 	fmt.Fprintf(&sb, "Write access: %t\n", p.AllowWriteAccess)
+	fmt.Fprintf(&sb, "Link users:   %t\n", p.LinkByUsername)
+	fmt.Fprintf(&sb, "Create users: %t\n", p.CreateUsers)
+	fmt.Fprintf(&sb, "Limit hosts:  %t\n", p.RestrictHosts)
+	if p.AllowedHosts != "" {
+		fmt.Fprintf(&sb, "Hosts:        %s\n", p.AllowedHosts)
+	}
 	if p.Users != "" {
 		fmt.Fprintf(&sb, "Users:        %s\n", p.Users)
 	}
@@ -358,12 +375,16 @@ func disablePlugin(ctx context.Context, mgr pluginManager, id string) error {
 }
 
 type pluginEditOptions struct {
-	config       *string // nil = leave unchanged
-	users        *string
-	allUsers     *bool
-	libraries    *string
-	allLibraries *bool
-	writeAccess  *bool
+	config         *string // nil = leave unchanged
+	users          *string
+	allUsers       *bool
+	libraries      *string
+	allLibraries   *bool
+	writeAccess    *bool
+	linkByUsername *bool
+	createUsers    *bool
+	allowedHosts   *string
+	restrictHosts  *bool
 }
 
 var pluginEditCmd = &cobra.Command{
@@ -417,6 +438,18 @@ func buildEditOptionsFromFlags(ctx context.Context, cmd *cobra.Command) pluginEd
 		wa := editWriteAccess && !editNoWrite
 		opts.writeAccess = &wa
 	}
+	if cmd.Flags().Changed("link-by-username") {
+		opts.linkByUsername = &editLinkByUser
+	}
+	if cmd.Flags().Changed("create-users") {
+		opts.createUsers = &editCreateUsers
+	}
+	if cmd.Flags().Changed("allowed-hosts") {
+		opts.allowedHosts = &editHosts
+	}
+	if cmd.Flags().Changed("restrict-hosts") {
+		opts.restrictHosts = &editLimitHosts
+	}
 	return opts
 }
 
@@ -439,11 +472,26 @@ func readConfigFile(ctx context.Context, path string) string {
 // updating so that flipping one flag (e.g. --write-access) does not wipe
 // unspecified fields.
 func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
-	if opts.config == nil && opts.users == nil && opts.allUsers == nil &&
-		opts.libraries == nil && opts.allLibraries == nil && opts.writeAccess == nil {
-		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access")
+	if opts == (pluginEditOptions{}) {
+		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access/--link-by-username/--create-users/--allowed-hosts/--restrict-hosts")
 	}
 	id := cur.ID
+	// Hosts go first, so an invalid entry saves nothing from the command
+	if opts.allowedHosts != nil || opts.restrictHosts != nil {
+		hosts := cur.AllowedHosts
+		if opts.allowedHosts != nil {
+			parsed, err := listToJSON("allowed-hosts", *opts.allowedHosts)
+			if err != nil {
+				return err
+			}
+			hosts = parsed
+		}
+		// an explicit list means "restrict to these hosts"
+		restrict := gg.Or(opts.restrictHosts, opts.allowedHosts != nil || cur.RestrictHosts)
+		if err := mgr.UpdatePluginHosts(ctx, id, hosts, restrict); err != nil {
+			return err
+		}
+	}
 	if opts.config != nil {
 		if err := mgr.ValidatePluginConfig(ctx, id, *opts.config); err != nil {
 			return fmt.Errorf("invalid config: %w", err)
@@ -455,7 +503,7 @@ func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, 
 	if opts.users != nil || opts.allUsers != nil {
 		users, allUsers := cur.Users, cur.AllUsers
 		if opts.users != nil {
-			parsed, err := usersToJSON(*opts.users)
+			parsed, err := listToJSON("users", *opts.users)
 			if err != nil {
 				return err
 			}
@@ -489,28 +537,31 @@ func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, 
 			return err
 		}
 	}
+	if opts.linkByUsername != nil || opts.createUsers != nil {
+		return mgr.UpdatePluginAuth(ctx, id, gg.Or(opts.linkByUsername, cur.LinkByUsername), gg.Or(opts.createUsers, cur.CreateUsers))
+	}
 	return nil
 }
 
-// usersToJSON accepts either a JSON array (starts with '[') or a comma-separated
+// listToJSON accepts either a JSON array (starts with '[') or a comma-separated
 // list and returns the JSON-array form the manager stores.
-func usersToJSON(value string) (string, error) {
+func listToJSON(flag, value string) (string, error) {
 	if strings.TrimSpace(value) == "" {
 		return "[]", nil
 	}
 	if strings.HasPrefix(strings.TrimSpace(value), "[") {
 		if !json.Valid([]byte(value)) {
-			return "", errors.New("invalid JSON in --users")
+			return "", fmt.Errorf("invalid JSON in --%s", flag)
 		}
 		return value, nil
 	}
-	var names []string
-	for u := range strings.SplitSeq(value, ",") {
-		if u = strings.TrimSpace(u); u != "" {
-			names = append(names, u)
+	items := []string{}
+	for item := range strings.SplitSeq(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
 		}
 	}
-	b, err := json.Marshal(names)
+	b, err := json.Marshal(items)
 	return string(b), err
 }
 

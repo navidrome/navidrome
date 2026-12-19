@@ -32,6 +32,8 @@ type User struct {
 	NewPassword string `db:"password,omitempty,writeonly" json:"password,omitempty"`
 	// Required when users change their own password, unless the current one was auto-generated
 	CurrentPassword string `db:"-" json:"currentPassword,omitempty"`
+	// Whether the current password was auto-generated. Only set by Read
+	AutogenPassword bool `db:"-" json:"autogenPassword,omitempty"`
 }
 
 func (u User) HasLibraryAccess(libraryID int) bool {

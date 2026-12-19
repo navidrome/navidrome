@@ -17,9 +17,10 @@ import (
 
 // listParams holds the query parameters every list takes.
 type listParams struct {
-	sort, seed    *string
+	q, sort, seed *string
 	filter, ids   *[]string
 	offset, limit *int
+	total         *bool
 }
 
 // listCriteria compiles a list request to criteria: its sort, filters, ids, page and, for a random order, its seed.
@@ -36,7 +37,7 @@ func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression)
 	if p.ids != nil {
 		filters = append(filters, criteria.Is{"id": *p.ids})
 	}
-	c := criteria.Criteria{Expression: criteria.All(filters), Sort: sort, Offset: gg.V(p.offset),
+	c := criteria.Criteria{Expression: criteria.All(filters), Text: gg.V(p.q), Sort: sort, Offset: gg.V(p.offset),
 		Limit: cmp.Or(gg.V(p.limit), defaultPageSize), HideUnknownArtist: true}
 	if sort == "random" {
 		c.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))
@@ -44,13 +45,16 @@ func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression)
 	return c, nil
 }
 
-// listTotal counts the matches only when a page of n items cannot tell: when it is full, or empty past the end.
-func listTotal(ctx context.Context, c criteria.Criteria, n int, count func(context.Context, criteria.Criteria) (int64, error)) (int, error) {
+// pageTotal counts the matches only when a page of n items cannot tell: when it is full, or empty past the end.
+func (p listParams) pageTotal(ctx context.Context, c criteria.Criteria, n int, count func(context.Context, criteria.Criteria) (int64, error)) (*int, error) {
+	if p.total != nil && !*p.total {
+		return nil, nil
+	}
 	if n < c.Limit && (n > 0 || c.Offset == 0) {
-		return c.Offset + n, nil
+		return new(c.Offset + n), nil
 	}
 	total, err := count(ctx, c)
-	return int(total), err
+	return new(int(total)), err
 }
 
 // includes parses the include param. library.path reveals the server's filesystem layout, so only admins get it.

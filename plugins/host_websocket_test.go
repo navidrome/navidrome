@@ -499,6 +499,37 @@ var _ = Describe("WebSocketService", Ordered, func() {
 		})
 	})
 
+	Describe("Host limit set by the admin", func() {
+		connect := func(limit hostLimit) error {
+			upgrader := websocket.Upgrader{}
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+					_, _, _ = conn.ReadMessage()
+				}
+			}))
+			DeferCleanup(wsServer.Close)
+			ctx := GinkgoT().Context()
+			svc := newWebSocketService(ctx, "test-websocket", manager, &WebSocketPermission{RequiredHosts: []string{"*"}}, limit)
+			DeferCleanup(svc.Close)
+			_, err := svc.Connect(ctx, strings.Replace(wsServer.URL, "http", "ws", 1), nil, "")
+			return err
+		}
+
+		DescribeTable("allows", func(limit hostLimit) {
+			Expect(connect(limit)).To(Succeed())
+		},
+			Entry("a listed host", hostLimit{true, []string{"127.0.0.1"}}),
+			Entry("every manifest host when the limit is off", hostLimit{false, []string{"example.com"}}),
+		)
+
+		DescribeTable("blocks", func(limit hostLimit) {
+			Expect(connect(limit)).To(MatchError(ContainSubstring(notInAllowedHosts)))
+		},
+			Entry("a host that is not listed", hostLimit{true, []string{"example.com"}}),
+			Entry("every host when the list is empty", hostLimit{true, nil}),
+		)
+	})
+
 	Describe("Plugin Unload", func() {
 		It("should close all connections when plugin is unloaded", func() {
 			// Create a fresh server for this test
@@ -536,6 +567,76 @@ var _ = Describe("WebSocketService", Ordered, func() {
 			err = testService.Close()
 			Expect(err).ToNot(HaveOccurred())
 			Expect(testService.getConnectionCount()).To(Equal(0))
+		})
+
+		It("closes a connection whose handshake ends after the unload", func() {
+			ctx := GinkgoT().Context()
+			svc := newWebSocketService(ctx, "test-websocket", manager, &WebSocketPermission{RequiredHosts: []string{"*"}}, hostLimit{})
+			peerClosed := make(chan error, 1)
+			upgrader := websocket.Upgrader{}
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = svc.Close() // the plugin is unloaded while Connect waits for the handshake
+				if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+					_, _, err = conn.ReadMessage()
+					peerClosed <- err
+				}
+			}))
+			DeferCleanup(wsServer.Close)
+			DeferCleanup(svc.Close)
+
+			_, err := svc.Connect(ctx, strings.Replace(wsServer.URL, "http", "ws", 1), nil, "")
+			Expect(err).To(MatchError(ContainSubstring("unloaded")))
+			Eventually(peerClosed).Should(Receive(HaveOccurred()))
+		})
+
+		It("rejects a connection ID that was taken during the handshake", func() {
+			ctx := GinkgoT().Context()
+			svc := newWebSocketService(ctx, "test-websocket", manager, &WebSocketPermission{RequiredHosts: []string{"*"}}, hostLimit{})
+			peerClosed := make(chan error, 1)
+			upgrader := websocket.Upgrader{}
+			var wsURL string
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				first := r.Header.Get("X-Second") == ""
+				if first { // a second Connect takes the ID while the first waits for the handshake
+					_, _ = svc.Connect(ctx, wsURL, map[string]string{"X-Second": "1"}, "same-id")
+				}
+				conn, err := upgrader.Upgrade(w, r, nil)
+				if err == nil && first {
+					_, _, err = conn.ReadMessage()
+					peerClosed <- err
+				}
+			}))
+			DeferCleanup(wsServer.Close)
+			DeferCleanup(svc.Close)
+			wsURL = strings.Replace(wsServer.URL, "http", "ws", 1)
+
+			_, err := svc.Connect(ctx, wsURL, nil, "same-id")
+			Expect(err).To(MatchError(ContainSubstring("already exists")))
+			Eventually(peerClosed).Should(Receive(HaveOccurred()))
+		})
+
+		It("closes a connection that reuses the ID of a closed one", func() {
+			ctx := GinkgoT().Context()
+			svc := newWebSocketService(ctx, "test-websocket", manager, &WebSocketPermission{RequiredHosts: []string{"*"}}, hostLimit{})
+			peerClosed := make(chan error, 1)
+			upgrader := websocket.Upgrader{}
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+					_, _, err = conn.ReadMessage()
+					peerClosed <- err
+				}
+			}))
+			DeferCleanup(wsServer.Close)
+			DeferCleanup(svc.Close)
+
+			_, err := svc.Connect(ctx, strings.Replace(wsServer.URL, "http", "ws", 1), nil, "same-id")
+			Expect(err).ToNot(HaveOccurred())
+			closed := &wsConnection{done: make(chan struct{})}
+			close(closed.done)
+			svc.readLoop(ctx, "same-id", closed) // the read loop of the closed connection ends late
+
+			Expect(svc.Close()).To(Succeed())
+			Eventually(peerClosed).Should(Receive(HaveOccurred()))
 		})
 	})
 
