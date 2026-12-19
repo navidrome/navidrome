@@ -11,10 +11,12 @@ releases:
     parameters:
       - $ref: ../components/parameters/offset.yaml
       - $ref: ../components/parameters/limit.yaml
+      - $ref: ../components/parameters/total.yaml
       - $ref: ../components/parameters/releaseSort.yaml
       - $ref: ../components/parameters/seed.yaml
       - $ref: ../components/parameters/ids.yaml
-      - $ref: ../components/parameters/filter.yaml
+      - $ref: ../components/parameters/releaseFilter.yaml
+      - $ref: ../components/parameters/q.yaml
       - $ref: ../components/parameters/releaseInclude.yaml
     responses:
       '200':
@@ -56,7 +58,9 @@ release:
     x-stability-level: alpha
     tags: [releases]
     summary: Get a release
-    description: "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it."
+    description: |
+      Returns 404 if the release is unknown, inaccessible, or has all of its files missing.
+      To get a missing release, list it with `ids` and a `missing` filter: `GET /releases?ids={id}&filter=missing:true`.
     security: [{bearerAuth: []}]
     parameters:
       - name: id

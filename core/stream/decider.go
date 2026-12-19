@@ -141,7 +141,7 @@ func buildSourceStream(mf *model.MediaFile, probe *ffmpeg.AudioProbeResult) Deta
 		sd.BitDepth = probe.BitDepth
 		sd.Channels = probe.Channels
 	} else {
-		sd.Codec = mf.AudioCodec()
+		sd.Codec = mf.Codec
 		sd.Bitrate = mf.BitRate
 		sd.SampleRate = normalizeSourceSampleRate(mf.SampleRate, sd.Codec)
 		sd.BitDepth = gg.V(mf.BitDepth)

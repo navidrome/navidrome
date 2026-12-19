@@ -15,18 +15,21 @@ func (rt *Router) GetRelease(ctx context.Context, req GetReleaseRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	al, err := rt.ds.Album().Get(ctx, req.Id)
+	albums, err := rt.ds.Album().GetAllByCriteria(ctx, criteria.Criteria{
+		Expression: criteria.All{criteria.Is{"id": req.Id}, criteria.IsNot{"album": consts.UnknownAlbum}},
+	})
 	if err != nil {
 		return nil, err
 	}
-	if al.Name == consts.UnknownAlbum {
+	if len(albums) == 0 {
 		return nil, model.ErrNotFound
 	}
+	al := albums[0]
 	mbids, err := rt.mbzArtistIDs(ctx, []model.Participants{al.Participants}, inc)
 	if err != nil {
 		return nil, err
 	}
-	return GetRelease200JSONResponse{Item: toRelease(*al, inc, mbids)}, nil
+	return GetRelease200JSONResponse{Item: toRelease(al, inc, mbids)}, nil
 }
 
 func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObject) (ListReleasesResponseObject, error) {
@@ -35,7 +38,8 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	c, err := rt.releases.listCriteria(listParams{sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam},
+	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam, total: p.Total}
+	c, err := rt.releases.listCriteria(lp,
 		criteria.IsNot{"album": consts.UnknownAlbum})
 	if err != nil {
 		return nil, err
@@ -45,7 +49,7 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	total, err := listTotal(ctx, c, len(albums), repo.CountByCriteria)
+	total, err := lp.pageTotal(ctx, c, len(albums), repo.CountByCriteria)
 	if err != nil {
 		return nil, err
 	}

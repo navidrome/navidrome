@@ -56,14 +56,23 @@ func doLogin(ds model.DataStore, username string, password string, w http.Respon
 		return
 	}
 
-	tokenString, err := auth.CreateToken(user)
+	payload, err := sessionPayload(user)
 	if err != nil {
 		_ = rest.RespondWithError(w, http.StatusInternalServerError, "Unknown error authenticating user. Please try again")
 		return
 	}
-	payload := buildAuthPayload(user)
-	payload["token"] = tokenString
 	_ = rest.RespondWithJSON(w, http.StatusOK, payload)
+}
+
+// sessionPayload is what the web UI stores to start a session: the user's auth payload and a token.
+func sessionPayload(user *model.User) (map[string]any, error) {
+	token, err := auth.CreateToken(user)
+	if err != nil {
+		return nil, err
+	}
+	payload := buildAuthPayload(user)
+	payload["token"] = token
+	return payload, nil
 }
 
 func buildAuthPayload(user *model.User) map[string]any {
@@ -373,6 +382,10 @@ func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any 
 	userRepo := ds.User()
 	user, err := userRepo.FindByUsernameWithPassword(ctx, username)
 	if user == nil || err != nil {
+		if !conf.Server().AutoCreateUsers {
+			log.Warn(r, "User not found, and AutoCreateUsers is off", "user", username, err)
+			return nil
+		}
 		log.Info(r, "User passed in header not found", "user", username)
 		// Check if this is the first user being created
 		count, _ := userRepo.CountAll(ctx)

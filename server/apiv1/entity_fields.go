@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -22,6 +23,7 @@ type entityConfig struct {
 	// criteria maps each sortable or filterable spec path to its criteria field. tags.<name> maps to the tag <name>,
 	// and participants.<role>.<member> to the role's field plus the suffix held under participants.*.<member>.
 	criteria     map[string]string
+	aliases      map[string]string
 	validTag     func(name string) bool // which names tags.<name> accepts
 	knows        func(field string) bool
 	placeholders map[string]criteria.Expression
@@ -57,6 +59,24 @@ func newReleaseFields(doc *openapi3.T) (entityFields, error) {
 	return newEntityFields(doc, releaseConfig)
 }
 
+var artistConfig = entityConfig{
+	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "artistname",
+	validTag: func(string) bool { return false },
+	aliases:  map[string]string{"role": "roles", "library.id": "libraries.id"},
+	criteria: map[string]string{
+		"roles":         "artistrole",
+		"libraries.id":  "library_id",
+		"name":          "artistname",
+		"releaseCount":  "artistalbumcount",
+		"trackCount":    "artistsongcount",
+		"addedAt":       "dateadded",
+		"updatedAt":     "datemodified",
+		"sortName":      "sortartist",
+		"musicBrainzId": "mbz_artist_id",
+		"missing":       "missing",
+	},
+}
+
 func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 	ref := doc.Components.Schemas[cfg.schema]
 	if ref == nil || ref.Value == nil {
@@ -81,7 +101,19 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 			return entityFields{}, err
 		}
 	}
+	if _, ok := f.filterable["tags.*"]; ok {
+		f.filterable["tags.*.id"] = tagIDOperators
+	}
 	return f, errors.Join(f.checkFieldMap(cfg.criteria), f.checkCriteria())
+}
+
+// tagIDOperators are the operators of tags.<name>.id, and the ones a filter on a tag's or genre's name runs on ids.
+var tagIDOperators = []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn}
+
+// hasTagIDs reports whether the criteria can match the stored ids of the tag's values.
+func hasTagIDs(name string) bool {
+	f, ok := criteria.LookupField(name + "_id")
+	return ok && (f.IsTagID || name == string(model.TagGenre))
 }
 
 // addTypes records the type of the scalar at path, or of each scalar member when path holds objects.
@@ -101,10 +133,14 @@ func (f entityFields) addTypes(path string, s *openapi3.Schema) {
 		f.float32[path] = s.Format == "float"
 	}
 	for member, ms := range s.Properties {
-		if t, ok := scalarType(ms.Value); ok {
+		value := unwrap(ms.Value)
+		if isMap(value) {
+			value = value.AdditionalProperties.Schema.Value
+		}
+		if t, ok := scalarType(value); ok {
 			f.types[path+"."+member] = t
-			f.nullable[path+"."+member] = ms.Value.Nullable
-			f.float32[path+"."+member] = ms.Value.Format == "float"
+			f.nullable[path+"."+member] = value.Nullable
+			f.float32[path+"."+member] = value.Format == "float"
 		}
 	}
 }
@@ -194,11 +230,12 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 	fields := make([]Field, 0, len(f.types)+len(tags))
 	add := func(name, key string, t FieldType, sortable, usable bool) {
 		ops, filterable := f.operators(key, t)
-		top, _, _ := strings.Cut(name, ".")
+		top, member, _ := strings.Cut(name, ".")
 		_, extra := f.extras[top]
 		fields = append(fields, Field{
 			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
 			Sortable: sortable && usable, Base: !extra,
+			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && (model.TagName(member) == model.TagGenre || model.TagMappings()[model.TagName(member)].Browsable),
 		})
 	}
 	for path, t := range f.types {
@@ -213,6 +250,9 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 	for _, tag := range tags {
 		if name := string(tag); f.validTag(name) {
 			add("tags."+name, "tags.*", tagType(name), f.sortable["tags.*"], f.queryableTagName(name))
+			if _, filterable := f.filterable["tags.*.id"]; filterable && hasTagIDs(name) {
+				add("tags."+name+".id", "tags.*.id", FieldTypeString, false, f.queryableTagName(name))
+			}
 		}
 	}
 	slices.SortFunc(fields, func(a, b Field) int { return strings.Compare(a.Name, b.Name) })
@@ -362,6 +402,7 @@ var trackCriteriaFields = map[string]string{
 	"library.id":                 "library_id",
 	"musicBrainz.recordingId":    "mbz_recording_id",
 	"musicBrainz.releaseTrackId": "mbz_release_track_id",
+	"musicBrainz.artistIds":      "mbz.artist_ids",
 	"musicBrainz.albumId":        "mbz_album_id",
 	"musicBrainz.releaseGroupId": "mbz_release_group_id",
 	"explicitStatus":             "explicitstatus",
@@ -375,8 +416,10 @@ var trackCriteriaFields = map[string]string{
 	"addedAt":                    "dateadded",
 	"updatedAt":                  "datemodified",
 	"tags.*":                     "",
+	"tags.*.id":                  "_id",
 	"participants.*.name":        "",
 	"participants.*.id":          "_id",
+	"participants.*.subRole":     ".subrole",
 }
 
 var releaseCriteriaFields = map[string]string{
@@ -394,6 +437,7 @@ var releaseCriteriaFields = map[string]string{
 	"size":                       "size",
 	"missing":                    "missing",
 	"library.id":                 "library_id",
+	"musicBrainz.artistIds":      "mbz.artist_ids",
 	"musicBrainz.albumId":        "mbz_album_id",
 	"musicBrainz.releaseGroupId": "mbz_release_group_id",
 	"replayGain.albumGain":       "rgalbumgain",
@@ -404,8 +448,10 @@ var releaseCriteriaFields = map[string]string{
 	"addedAt":                    "dateadded",
 	"updatedAt":                  "datemodified",
 	"tags.*":                     "",
+	"tags.*.id":                  "_id",
 	"participants.*.name":        "",
 	"participants.*.id":          "_id",
+	"participants.*.subRole":     ".subrole",
 }
 
 // releaseTagName accepts the tags the scanner stores on albums, the only ones a release has.
@@ -425,10 +471,14 @@ var apiRoles = sync.OnceValue(func() map[string]model.Role {
 	return roles
 })
 
-// expand resolves a tags.<name> or participants.<role>.<member> path to its spec path, empty when unusable, and
-// its criteria field.
+// expand resolves a tags.<name>[.name|.id] or participants.<role>.<member> path to its spec path, empty when
+// unusable, and its criteria field.
 func (f entityFields) expand(path string) (key, field string, dynamic bool) {
 	if tag, isTag := strings.CutPrefix(path, "tags."); isTag {
+		if name, isID := strings.CutSuffix(tag, ".id"); isID {
+			return gg.If(f.queryableTagName(name) && hasTagIDs(name), "tags.*.id", ""), name + "_id", true
+		}
+		tag = strings.TrimSuffix(tag, ".name")
 		return gg.If(f.queryableTagName(tag), "tags.*", ""), tag, true
 	}
 	if rest, isRole := strings.CutPrefix(path, "participants."); isRole {
@@ -467,7 +517,7 @@ func (f entityFields) checkCriteria() error {
 	for _, path := range slices.Sorted(maps.Keys(f.criteria)) {
 		field := f.criteria[path]
 		switch {
-		case path == "tags.*":
+		case strings.HasPrefix(path, "tags.*"):
 			continue
 		case strings.HasPrefix(path, "participants.*."):
 			for _, r := range apiRoles() {
@@ -496,6 +546,7 @@ func (f entityFields) parseSort(raw string) (string, error) {
 	seen := make(map[string]bool, len(keys))
 	for _, key := range keys {
 		name, desc := strings.CutPrefix(key, "-")
+		name = cmp.Or(f.aliases[name], name)
 		spec, field, dynamic := f.expand(name)
 		if !dynamic {
 			spec, field = name, f.criteria[name]

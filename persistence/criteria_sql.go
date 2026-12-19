@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -41,6 +42,7 @@ type smartPlaylistField struct {
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
+	lowercase       bool     // the column is stored lowercase, so string operands match in any case
 	// members selects the ids of the tracks linked to any of ids, for a field kept in a join table.
 	members func(ids []string) sqlb.SelectBuilder
 	artists bool // members reads the <table>_artists table
@@ -48,16 +50,19 @@ type smartPlaylistField struct {
 
 // criteriaEntity is what the criteria SQL needs to know about the table it filters and sorts.
 type criteriaEntity struct {
-	table        sqlb.SQL // also the annotation item_type
-	fields       map[string]smartPlaylistField
-	sorts        func() map[string]sqlb.SQL // the table shared with the entity's repository
-	defaultSort  string
-	hiddenArtist string // the artist id that role subqueries skip
+	table              sqlb.SQL // also the annotation item_type
+	fields             map[string]smartPlaylistField
+	sorts              func() map[string]sqlb.SQL // the table shared with the entity's repository
+	defaultSort        string
+	hiddenArtist       string // the artist id that role subqueries skip
+	columnsOnly        bool   // resolves names only to its own columns, never to tags or roles
+	participantFilters bool
 }
 
 var (
-	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
-	albumEntity = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album"}
+	trackEntity  = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
+	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album"}
+	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true}
 )
 
 type smartPlaylistCriteria struct {
@@ -80,8 +85,34 @@ func newSmartPlaylistCriteria(c criteria.Criteria, opts ...func(*smartPlaylistCr
 	return cSQL
 }
 
-// whereCriteria adds the criteria, and leaves out missing items unless the criteria name the missing field.
+// repeatedStars matches a run of *, which FTS5 always rejects as a syntax error.
+var repeatedStars = regexp.MustCompile(`\*{2,}`)
+
+// withText keeps the rows that match Text as search3 matches it, but runs a one-letter text too. Text with no words
+// keeps every row.
+func (c smartPlaylistCriteria) withText(sq sqlb.SelectBuilder) sqlb.SelectBuilder {
+	text := searchText(c.Text)
+	if text == "" {
+		return sq
+	}
+	switch match := getSearchStrategy(c.entity.table, text).(type) {
+	case nil:
+		return sq
+	case *ftsSearch:
+		// Collapse stars in the final expression, after quotes are paired: search3 still sends them as typed.
+		fixed := *match
+		fixed.matchExpr = repeatedStars.ReplaceAllString(match.matchExpr, "*")
+		return sq.Where(&fixed)
+	default:
+		return sq.Where(match)
+	}
+}
+
+// whereCriteria adds the criteria and text filter, and leaves out missing items unless the criteria name the missing
+// field.
 func whereCriteria(sq sqlb.SelectBuilder, cSQL smartPlaylistCriteria, sort []criteria.SortField) (sqlb.SelectBuilder, error) {
+	sq = cSQL.withText(sq)
+	cSQL.entity.participantFilters = true
 	cond, err := cSQL.where()
 	if err != nil {
 		return sq, err
@@ -109,8 +140,32 @@ func TrackCriteriaField(name string) bool { return trackEntity.knows(name) }
 // AlbumCriteriaField reports whether albums can be filtered and sorted by the named criteria field.
 func AlbumCriteriaField(name string) bool { return albumEntity.knows(name) }
 
+// ArtistCriteriaField reports whether artist queries support the named criteria field.
+func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
+
+func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
+	key := strings.ToLower(name)
+	if e.columnsOnly {
+		_, ok := e.fields[key]
+		return criteria.ColumnField(key), ok
+	}
+	if e.participantFilters {
+		if key == "mbz.artist_ids" {
+			return criteria.ColumnField(key), true
+		}
+		if role, ok := strings.CutSuffix(key, ".subrole"); ok {
+			_, known := model.AllRoles[role]
+			info := criteria.ColumnField(key)
+			info.IsRole = true
+			return info, known
+		}
+	}
+	return criteria.LookupField(name)
+}
+
 func (e criteriaEntity) knows(name string) bool {
-	info, ok := criteria.LookupField(name)
+	e.participantFilters = true
+	info, ok := e.lookupField(name)
 	if !ok {
 		return false
 	}
@@ -156,7 +211,7 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"catalognumber":        {expr: "media_file.catalog_num"},
 	"filepath":             {expr: "media_file.path"},
 	"filetype":             {expr: "media_file.suffix"},
-	"codec":                {expr: "media_file.codec"},
+	"codec":                {expr: "media_file.codec", lowercase: true},
 	"duration":             {expr: "media_file.duration"},
 	"bitrate":              {expr: "media_file.bit_rate"},
 	"bitdepth":             {expr: "media_file.bit_depth"},
@@ -200,6 +255,7 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"library_id":           {expr: "media_file.library_id"},
 	"album_id":             {expr: "media_file.album_id"},
 	"genre_id":             {members: SongFilters.withGenres},
+	"mbz.artist_ids":       {members: SongFilters.withArtistMBIDs, artists: true},
 	"random":               {order: "random()"},
 }
 
@@ -227,7 +283,23 @@ var albumCriteriaFields = map[string]smartPlaylistField{
 	"rgalbumpeak":          {expr: "album.rg_album_peak"},
 	"library_id":           {expr: "album.library_id"},
 	"genre_id":             {members: AlbumFilters.withGenres},
+	"mbz.artist_ids":       {members: AlbumFilters.withArtistMBIDs, artists: true},
 	"random":               {order: "random()"},
+}
+
+var artistCriteriaFields = map[string]smartPlaylistField{
+	"id":               {expr: "artist.id"},
+	"artistname":       {expr: "artist.name", order: "order_artist_name"},
+	"artistrole":       {order: artistRoleOrder("")},
+	"library_id":       {expr: "library_artist.library_id"},
+	"artistsongcount":  {expr: artistCount("total", "m")},
+	"artistalbumcount": {expr: artistCount("total", "r")},
+	"dateadded":        {expr: "artist.created_at"},
+	"datemodified":     {expr: "artist.updated_at"},
+	"missing":          {expr: "artist.missing"},
+	"mbz_artist_id":    {expr: "artist.mbz_artist_id"},
+	"sortartist":       {expr: "artist.sort_artist_name"},
+	"random":           {order: "random()"},
 }
 
 func init() {
@@ -252,7 +324,7 @@ func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 		field.expr = normalizedAlbumPlayCount
 		field.joinType |= smartPlaylistJoinAlbum
 	}
-	if ok && name == "dateadded" {
+	if field.sortKey == "recently_added" {
 		field.expr = recentlyAddedColumn(e.table)
 	}
 	return field, ok
@@ -288,12 +360,12 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, 
 		}
 		return mergeJsonConds(or), nil
 	case criteria.Is:
-		if expr, ok := c.entity.memberExpr(e, false); ok {
+		if expr, ok := c.memberExpr(e, false); ok {
 			return expr, nil
 		}
 		return c.entity.comparisonExpr(e, cmpEq)
 	case criteria.IsNot:
-		if expr, ok := c.entity.memberExpr(e, true); ok {
+		if expr, ok := c.memberExpr(e, true); ok {
 			return expr, nil
 		}
 		return c.entity.isNotExpr(e)
@@ -333,8 +405,9 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, 
 }
 
 // memberExpr matches the items linked to any of the values of a field with members.
-func (e criteriaEntity) memberExpr(values map[string]any, negate bool) (sqlb.Sqlizer, bool) {
-	_, value, info, ok := singleField(values)
+func (c smartPlaylistCriteria) memberExpr(values map[string]any, negate bool) (sqlb.Sqlizer, bool) {
+	e := c.entity
+	_, value, info, ok := e.singleField(values)
 	if !ok {
 		return nil, false
 	}
@@ -343,21 +416,27 @@ func (e criteriaEntity) memberExpr(values map[string]any, negate bool) (sqlb.Sql
 		return nil, false
 	}
 	members := f.members(restValues(value))
+	if info.Name() == "mbz.artist_ids" {
+		members = applyArtistLibraryFilter(c.owner, members)
+		if e.hiddenArtist != "" {
+			members = members.Where(sqlb.NotEq{"artist.name": consts.UnknownArtist})
+		}
+	}
 	if f.artists && e.hiddenArtist != "" {
-		members = members.Where(sqlb.NotEq{"artist_id": e.hiddenArtist})
+		members = members.Where(sqlb.NotEq{e.table + "_artists.artist_id": e.hiddenArtist})
 	}
 	return sqlb.Expr(e.table+".id "+gg.If[sqlb.SQL](negate, "NOT IN", "IN")+" (?)", members), true
 }
 
 func (e criteriaEntity) isNotExpr(values map[string]any) (sqlb.Sqlizer, error) {
-	if _, value, info, ok := singleField(values); ok && (info.IsTag || info.IsRole) {
+	if _, value, info, ok := e.singleField(values); ok && (info.IsTag || info.IsRole) {
 		return e.jsonExpr(info, sqlb.Eq{"value": value}, true), nil
 	}
 	return e.comparisonExpr(values, cmpNe)
 }
 
 func (e criteriaEntity) missingExpr(values map[string]any, checkAbsence bool) (sqlb.Sqlizer, error) {
-	field, value, info, ok := singleField(values)
+	field, value, info, ok := e.singleField(values)
 	if !ok {
 		if len(values) != 1 {
 			return nil, errors.New("invalid field in criteria: isMissing/isPresent requires exactly one field")
@@ -406,12 +485,12 @@ func (e criteriaEntity) missingExpr(values map[string]any, checkAbsence bool) (s
 
 func (e criteriaEntity) likeExpr(values map[string]any, pattern string, negate bool) (sqlb.Sqlizer, error) {
 	for field := range values {
-		if info, ok := criteria.LookupField(field); ok && info.Timestamp {
+		if info, ok := e.lookupField(field); ok && info.Timestamp {
 			return nil, fmt.Errorf("text matching is not supported for date field: %s", field)
 		}
 	}
 	like := func(v any) string { return fmt.Sprintf(pattern, likeEscaper.Replace(fmt.Sprint(v))) }
-	if _, value, info, ok := singleField(values); ok {
+	if _, value, info, ok := e.singleField(values); ok {
 		if info.IsTag || info.IsRole {
 			return e.jsonExpr(info, likeCond("value", like(value), false), negate), nil
 		}
@@ -444,7 +523,7 @@ func likeCond(col sqlb.SQL, pattern string, negate bool) sqlb.Sqlizer {
 }
 
 func (e criteriaEntity) rangeExpr(values map[string]any) (sqlb.Sqlizer, error) {
-	field, value, info, ok := singleField(values)
+	field, value, info, ok := e.singleField(values)
 	if !ok {
 		return nil, fmt.Errorf("invalid field in criteria: %s", field)
 	}
@@ -485,7 +564,7 @@ func (e criteriaEntity) periodExpr(values map[string]any, negate bool) (sqlb.Sql
 	start := startOfPeriod(days, time.Now())
 	var firstDate any = start
 	for name := range values {
-		if info, ok := criteria.LookupField(name); !ok || !info.Timestamp {
+		if info, ok := e.lookupField(name); !ok || !info.Timestamp {
 			firstDate = start.Format(time.DateOnly)
 		}
 	}
@@ -543,10 +622,10 @@ func criteriaTimes[T any](values []T) ([]any, error) {
 }
 
 // instantValues is values with each timestamp field's value read by criteriaTime.
-func instantValues(values map[string]any) (map[string]any, error) {
+func (e criteriaEntity) instantValues(values map[string]any) (map[string]any, error) {
 	out := maps.Clone(values)
 	for field, value := range values {
-		if info, ok := criteria.LookupField(field); ok && info.Timestamp {
+		if info, ok := e.lookupField(field); ok && info.Timestamp {
 			t, err := criteriaTime(value)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", field, err)
@@ -606,12 +685,16 @@ func (e criteriaEntity) jsonExpr(info criteria.FieldInfo, cond sqlb.Sqlizer, neg
 	if info.IsRole {
 		return roleCond{table: e.table, role: info.Name(), hidden: e.hiddenArtist, cond: cond, not: negate}
 	}
-	return tagCond{table: e.table, tag: info.Name(), numeric: info.Numeric, cond: cond, not: negate}
+	if info.IsTagID {
+		return tagCond{table: e.table, tag: strings.TrimSuffix(info.Name(), "_id"), key: "id", cond: cond, not: negate}
+	}
+	return tagCond{table: e.table, tag: info.Name(), key: "value", numeric: info.Numeric, cond: cond, not: negate}
 }
 
 type tagCond struct {
 	table   sqlb.SQL
 	tag     string
+	key     sqlb.SQL // the member of each stored tag value the condition reads: value or id
 	numeric bool
 	cond    sqlb.Sqlizer
 	not     bool
@@ -629,7 +712,7 @@ func (e tagCond) ToSQL() (sqlb.SQL, []any, error) {
 			inner = castTagValue(inner)
 		}
 	}
-	cond, err := tagExistsSQL(e.table, e.tag, inner)
+	cond, err := tagExistsSQL(e.table, e.tag, e.key, inner)
 	if err != nil {
 		return "", nil, err
 	}
@@ -643,13 +726,14 @@ func castTagValue(cond sqlb.SQL) sqlb.SQL {
 	return sqlb.ReplaceAll(cond, "value", "CAST(value AS REAL)")
 }
 
-// tagExistsSQL wraps an optional condition fragment in the tag's json_tree EXISTS subquery.
-func tagExistsSQL(table sqlb.SQL, tag string, innerCond sqlb.SQL) (sqlb.SQL, error) {
+// tagExistsSQL wraps an optional condition fragment in the tag's json_tree EXISTS subquery, over the given member
+// of each stored value.
+func tagExistsSQL(table sqlb.SQL, tag string, key sqlb.SQL, innerCond sqlb.SQL) (sqlb.SQL, error) {
 	path, err := sqlb.JSONPath(tag)
 	if err != nil {
 		return "", err
 	}
-	cond := "exists (select 1 from json_tree(" + table + ".tags, " + path + ") where key='value'"
+	cond := "exists (select 1 from json_tree(" + table + ".tags, " + path + ") where key='" + key + "'"
 	if innerCond != "" {
 		cond += " and " + innerCond
 	}
@@ -669,7 +753,7 @@ func (e roleCond) ToSQL() (sqlb.SQL, []any, error) {
 	var innerArgs []any
 	if e.cond != nil {
 		var err error
-		if innerSQL, innerArgs, err = roleCondSQL(e.cond); err != nil {
+		if innerSQL, innerArgs, err = e.cond.ToSQL(); err != nil {
 			return "", nil, err
 		}
 	}
@@ -680,27 +764,28 @@ func (e roleCond) ToSQL() (sqlb.SQL, []any, error) {
 	return cond, args, nil
 }
 
-// roleCondSQL extracts SQL from a condition and rewrites the placeholder column name.
-func roleCondSQL(cond sqlb.Sqlizer) (sqlb.SQL, []any, error) {
-	sql, args, err := cond.ToSQL()
-	if err != nil {
-		return "", nil, err
-	}
-	return sqlb.ReplaceAll(sql, "value", "artist.name"), args, nil
-}
-
 // roleExistsSQL wraps an optional condition fragment in the standard role EXISTS subquery, which skips the hidden
 // artist when there is one.
-func roleExistsSQL(table sqlb.SQL, role, hidden string, innerCond sqlb.SQL, innerArgs []any) (sqlb.SQL, []any) {
+func roleExistsSQL(table sqlb.SQL, field, hidden string, innerCond sqlb.SQL, innerArgs []any) (sqlb.SQL, []any) {
+	role, subRole := strings.CutSuffix(field, ".subrole")
 	cond := "exists (select 1 from " + table + "_artists mfa"
-	if innerCond != "" {
+	if innerCond != "" || subRole {
 		cond += " join artist on artist.id = mfa.artist_id"
+		column := gg.If[sqlb.SQL](subRole, "mfa.sub_role", "artist.name")
+		innerCond = sqlb.ReplaceAll(innerCond, "value", column)
 	}
 	cond += " where mfa." + table + "_id = " + table + ".id and mfa.role = ?"
 	args := []any{role}
+	if subRole {
+		cond += " and mfa.sub_role <> ''"
+	}
 	if hidden != "" {
 		cond += " and mfa.artist_id <> ?"
 		args = append(args, hidden)
+		if subRole {
+			cond += " and artist.name <> ?"
+			args = append(args, consts.UnknownArtist)
+		}
 	}
 	if innerCond != "" {
 		cond += " and " + innerCond
@@ -748,6 +833,7 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 		isRole  bool
 		numeric bool
 		tag     string
+		key     sqlb.SQL
 	}
 	groups := make(map[string]*group)
 	for i, s := range conds {
@@ -766,10 +852,11 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 			if c.not != negated || c.cond == nil {
 				continue
 			}
-			g, exists := groups["tag:"+c.tag]
+			gk := "tag:" + c.tag + ":" + string(c.key)
+			g, exists := groups[gk]
 			if !exists {
-				g = &group{table: c.table, tag: c.tag, numeric: c.numeric}
-				groups["tag:"+c.tag] = g
+				g = &group{table: c.table, tag: c.tag, key: c.key, numeric: c.numeric}
+				groups[gk] = g
 			}
 			g.entries = append(g.entries, condEntry{index: i, cond: c.cond})
 		}
@@ -794,7 +881,7 @@ func mergeSameFieldConds(conds []sqlb.Sqlizer, negated bool) ([]sqlb.Sqlizer, bo
 			}
 		} else {
 			for batch := range slices.Chunk(batchConds, jsonCondBatchSize) {
-				additions = append(additions, tagCondGroup{table: g.table, tag: g.tag, numeric: g.numeric, conds: batch, not: negated})
+				additions = append(additions, tagCondGroup{table: g.table, tag: g.tag, key: g.key, numeric: g.numeric, conds: batch, not: negated})
 			}
 		}
 	}
@@ -826,7 +913,7 @@ func (g roleCondGroup) ToSQL() (sqlb.SQL, []any, error) {
 	innerParts := make([]sqlb.SQL, 0, len(g.conds))
 	var allArgs []any
 	for _, c := range g.conds {
-		part, args, err := roleCondSQL(c)
+		part, args, err := c.ToSQL()
 		if err != nil {
 			return "", nil, err
 		}
@@ -845,6 +932,7 @@ func (g roleCondGroup) ToSQL() (sqlb.SQL, []any, error) {
 type tagCondGroup struct {
 	table   sqlb.SQL
 	tag     string
+	key     sqlb.SQL
 	numeric bool
 	conds   []sqlb.Sqlizer
 	not     bool
@@ -864,7 +952,7 @@ func (g tagCondGroup) ToSQL() (sqlb.SQL, []any, error) {
 		innerParts = append(innerParts, part)
 		allArgs = append(allArgs, args...)
 	}
-	cond, err := tagExistsSQL(g.table, g.tag, "("+sqlb.Join(innerParts, " OR ")+")")
+	cond, err := tagExistsSQL(g.table, g.tag, g.key, "("+sqlb.Join(innerParts, " OR ")+")")
 	if err != nil {
 		return "", nil, err
 	}
@@ -874,12 +962,12 @@ func (g tagCondGroup) ToSQL() (sqlb.SQL, []any, error) {
 	return cond, allArgs, nil
 }
 
-func singleField(values map[string]any) (string, any, criteria.FieldInfo, bool) {
+func (e criteriaEntity) singleField(values map[string]any) (string, any, criteria.FieldInfo, bool) {
 	if len(values) != 1 {
 		return "", nil, criteria.FieldInfo{}, false
 	}
 	for field, value := range values {
-		info, ok := criteria.LookupField(field)
+		info, ok := e.lookupField(field)
 		return field, value, info, ok
 	}
 	return "", nil, criteria.FieldInfo{}, false
@@ -888,25 +976,43 @@ func singleField(values map[string]any) (string, any, criteria.FieldInfo, bool) 
 func (e criteriaEntity) sqlFields(values map[string]any) (map[sqlb.SQL]any, error) {
 	fields := make(map[sqlb.SQL]any, len(values))
 	for field, value := range values {
-		info, ok := criteria.LookupField(field)
+		info, ok := e.lookupField(field)
 		if !ok {
 			return nil, fmt.Errorf("invalid field in criteria: %s", field)
 		}
 		if info.IsTag || info.IsRole {
 			return nil, fmt.Errorf("tag and role criteria must contain exactly one field: %s", field)
 		}
-		sqlField, ok := e.fieldExpr(info.Name())
-		if !ok || sqlField == "" {
+		f, ok := e.fieldFor(strings.ToLower(info.Name()))
+		if !ok || f.expr == "" {
 			return nil, fmt.Errorf("invalid field in criteria: %s", field)
 		}
-		fields[sqlField] = value
+		if f.lowercase {
+			value = lowercaseOperand(value)
+		}
+		fields[f.expr] = value
 	}
 	return fields, nil
 }
 
-func (e criteriaEntity) fieldExpr(name string) (sqlb.SQL, bool) {
-	field, ok := e.fieldFor(strings.ToLower(name))
-	return field.expr, ok
+func lowercaseOperand(value any) any {
+	switch v := value.(type) {
+	case string:
+		return strings.ToLower(v)
+	case []string:
+		out := make([]string, len(v))
+		for i, s := range v {
+			out[i] = strings.ToLower(s)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = lowercaseOperand(item)
+		}
+		return out
+	}
+	return value
 }
 
 // comparator is a scalar SQL comparison operator used by smart playlist criteria.
@@ -957,11 +1063,11 @@ func (f smartPlaylistField) coalesced() sqlb.SQL {
 }
 
 func (e criteriaEntity) comparisonExpr(values map[string]any, cmp comparator) (sqlb.Sqlizer, error) {
-	values, err := instantValues(values)
+	values, err := e.instantValues(values)
 	if err != nil {
 		return nil, err
 	}
-	if _, value, info, ok := singleField(values); ok {
+	if _, value, info, ok := e.singleField(values); ok {
 		if info.IsTag || info.IsRole {
 			return e.jsonExpr(info, cmp.build(map[sqlb.SQL]any{"value": value}), false), nil
 		}
@@ -1050,7 +1156,7 @@ func toFloat(v any) (float64, bool) {
 }
 
 func (e criteriaEntity) fieldJoinType(name string) smartPlaylistJoinType {
-	info, ok := criteria.LookupField(name)
+	info, ok := e.lookupField(name)
 	if !ok {
 		return smartPlaylistJoinNone
 	}
@@ -1077,7 +1183,7 @@ func (c smartPlaylistCriteria) names(field string) bool {
 	var named bool
 	_ = criteria.Walk(c.Expression, func(expr criteria.Expression) error {
 		for name := range criteria.Fields(expr) {
-			info, ok := criteria.LookupField(name)
+			info, ok := c.entity.lookupField(name)
 			named = named || ok && info.Name() == field
 		}
 		return nil
@@ -1143,22 +1249,20 @@ func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userI
 	return sq
 }
 
+// OrderByFields resolves sort keys against the entity's fields.
+func (c smartPlaylistCriteria) OrderByFields() []criteria.SortField {
+	return c.OrderByFieldsWith(c.entity.lookupField)
+}
+
 // criteriaPage chooses rows within the user's libraries before adding the columns needed to load each model.
 func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
 	sq := r.applyLibraryFilter(ctx, r.newSelect(ctx))
-	table := c.entity.table
 	fields := c.OrderByFields()
-	if c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
-		sq = sq.OrderByClause("SEEDHASH(?, "+table+".id)", c.Seed)
-	} else {
-		order, err := c.sortSQL(fields)
-		if err != nil {
-			return sq, err
-		}
-		sq = sq.OrderBy(order)
+	sq, err := c.orderPage(sq, fields)
+	if err != nil {
+		return sq, err
 	}
-	rowID := table + ".rowid"
-	sq = sq.OrderBy(rowID + " asc")
+	rowID := c.entity.table + ".rowid"
 	matches, err := whereCriteria(sq, c, fields)
 	if err != nil || c.Limit <= 0 {
 		return matches, err
@@ -1168,6 +1272,20 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 	page := c.applyRequiredJoins(matches.Columns(rowID), loggedUser(ctx).ID).
 		Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
 	return sq.Where(sqlb.Expr(rowID+" IN (?)", page)), nil
+}
+
+func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
+	table := c.entity.table
+	if c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
+		sq = sq.OrderByClause("SEEDHASH(?, "+table+".id)", c.Seed)
+	} else {
+		order, err := c.sortSQL(fields)
+		if err != nil {
+			return sq, err
+		}
+		sq = sq.OrderBy(order)
+	}
+	return sq.OrderBy(table + ".rowid asc"), nil
 }
 
 // orderBy leaves out the sort fields it cannot map, as smart playlists always have.
@@ -1202,7 +1320,7 @@ func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, e
 // sortExpr expands a list sort into all its columns only for the last key: the extra columns
 // of an earlier key would decide every tie before the next key could.
 func (e criteriaEntity) sortExpr(sortField string, last bool) (sqlb.SQL, error) {
-	info, ok := criteria.LookupField(sortField)
+	info, ok := e.lookupField(sortField)
 	if !ok {
 		return "", fmt.Errorf("invalid sort field: %s", sortField)
 	}

@@ -33,6 +33,12 @@ var _ = Describe("entityFields", func() {
 		Expect(f.extras["genres"]).To(BeNil())
 	})
 
+	It("allows new role names in artist responses but rejects non-string roles", func() {
+		roles := loadSpec().Components.Schemas["Artist"].Value.Properties["roles"].Value
+		Expect(roles.VisitJSON([]any{"artist", "masteringengineer"})).To(Succeed())
+		Expect(roles.VisitJSON([]any{"artist", 42.0})).To(MatchError(ContainSubstring("value must be a string")))
+	})
+
 	It("reads the type of every scalar field, also inside objects and lists of objects", func() {
 		Expect(f.types).To(ContainMap(map[string]FieldType{
 			"title":                   FieldTypeString,
@@ -43,10 +49,10 @@ var _ = Describe("entityFields", func() {
 			"addedAt":                 FieldTypeDateTime,
 			"dates.releaseDate":       FieldTypeDate,
 			"musicBrainz.recordingId": FieldTypeUuid,
+			"musicBrainz.artistIds":   FieldTypeUuid,
 			"compilation":             FieldTypeBoolean,
 		}))
 		Expect(f.types).ToNot(HaveKey("release"))
-		Expect(f.types).ToNot(HaveKey("musicBrainz.artistIds"))
 	})
 
 	It("fails when the spec has no Track schema", func() {
@@ -134,7 +140,7 @@ var _ = Describe("entityFields", func() {
 		Entry("an unknown operator", "title", []any{"like"}),
 		Entry("false", "title", false),
 		Entry("a member the object lacks", "audio", map[string]any{"nosuch": true}),
-		Entry("a member that is not a scalar", "musicBrainz", map[string]any{"artistIds": true}),
+		Entry("a text operator on UUID values", "musicBrainz", map[string]any{"artistIds": []any{"contains"}}),
 		Entry("an object as a whole", "audio", true),
 	)
 
@@ -174,7 +180,7 @@ var _ = Describe("entityFields", func() {
 			Entry("empty tag", "tags."),
 			Entry("empty key", "title,,year"),
 			Entry("internal name", "albumartist"),
-			Entry("filterable only", "genres.name"),
+			Entry("filterable only", "genres.id"),
 			Entry("role id", "participants.composer.id"),
 			Entry("role sub-role", "participants.performer.subRole"),
 			Entry("unknown role", "participants.nosuch.name"),

@@ -36,26 +36,15 @@ tags:
     description: Tracks, one per audio file.
   - name: releases
     description: Releases (albums), the tracks grouped by their album tags.
+  - name: artists
+    description: Artists credited on tracks and releases.
+  - name: genres
+    description: Genres of the tracks the caller can access.
+  - name: tags
+    description: Distinct tag values in the libraries the caller can access.
   - name: fields
     description: What each entity's lists can include, sort and filter by.
 paths:
-  /capabilities:
-    get:
-      operationId: getCapabilities
-      x-module: core
-      x-stability-level: alpha
-      tags: [server]
-      summary: List implemented capability modules
-      description: The capability modules this server implements. Any valid grant may read it, whatever its scopes.
-      security: [{bearerAuth: []}]
-      responses:
-        '200':
-          description: Implemented modules.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/Capabilities'}
-        '401': {$ref: '#/components/responses/Unauthorized'}
-        '500': {$ref: '#/components/responses/InternalError'}
   /server:
     get:
       operationId: getServerInfo
@@ -76,6 +65,28 @@ paths:
                 $ref: '#/components/schemas/ServerInfo'
         '500':
           $ref: '#/components/responses/InternalError'
+  /capabilities:
+    get:
+      operationId: getCapabilities
+      x-module: core
+      x-stability-level: alpha
+      tags: [server]
+      summary: List implemented capability modules
+      description: The capability modules this server implements. Any valid grant may read it, whatever its scopes.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Implemented modules.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Capabilities'}
+              example:
+                core: {version: 1}
+                tags: {version: 1}
+                password: {version: 1}
+                grants: {version: 1}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
   /openapi.json:
     get:
       operationId: getOpenAPISpecJSON
@@ -93,6 +104,28 @@ paths:
               $ref: '#/components/headers/ETag'
           content:
             application/json:
+              schema:
+                type: object
+                description: OpenAPI 3.0 document.
+        '304':
+          $ref: '#/components/responses/NotModified'
+  /openapi.yaml:
+    get:
+      operationId: getOpenAPISpecYAML
+      x-module: core
+      x-stability-level: alpha
+      tags: [server]
+      security: []
+      summary: Get the OpenAPI document (YAML)
+      description: The bundled OpenAPI document of the running server version. Supports ETag revalidation.
+      responses:
+        '200':
+          description: The OpenAPI document.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/yaml:
               schema:
                 type: object
                 description: OpenAPI 3.0 document.
@@ -126,148 +159,6 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalError'
-  /fields:
-    get:
-      operationId: listFields
-      x-module: core
-      x-scope: read
-      x-stability-level: alpha
-      x-unpaged: true
-      tags: [fields]
-      summary: List the fields of an entity
-      description: |
-        The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
-        path, and `tags.<name>` once for each tag the entity can have, even when no item has it. The list is not paged:
-        its size depends on the server's tag mappings, not on the library.
-      security: [{bearerAuth: []}]
-      parameters:
-        - name: entity
-          in: query
-          required: true
-          description: The entity whose fields to list.
-          schema:
-            type: string
-            enum: [track, release]
-      responses:
-        '200':
-          description: All of the entity's fields.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FieldList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /releases:
-    get:
-      operationId: listReleases
-      x-module: core
-      x-scope: read
-      x-stability-level: alpha
-      tags: [releases]
-      summary: List releases
-      description: "Releases in the libraries the caller can access, with the extras named in `include`. Releases whose files are all missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them. Tracks with no album tag belong to no release, so no release stands for them."
-      security: [{bearerAuth: []}]
-      parameters:
-        - $ref: '#/components/parameters/offset'
-        - $ref: '#/components/parameters/limit'
-        - $ref: '#/components/parameters/releaseSort'
-        - $ref: '#/components/parameters/seed'
-        - $ref: '#/components/parameters/ids'
-        - $ref: '#/components/parameters/filter'
-        - $ref: '#/components/parameters/releaseInclude'
-      responses:
-        '200':
-          description: A page of releases.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReleaseList'
-              example:
-                items:
-                  - id: 2X5BgBNyjPAbR6ufzrv2IR
-                    name: Kind of Blue
-                    displayArtist: Miles Davis
-                    artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
-                    year: 1959
-                    genres: [{id: 6Hcz7yRfwP0sYGnLtgCF4K, name: Jazz}]
-                    trackCount: 5
-                    duration: 2766.2
-                    compilation: false
-                    explicitStatus: null
-                    addedAt: '2026-12-07T03:29:33.806Z'
-                    updatedAt: '2026-11-30T18:02:11.000Z'
-                total: 1
-                offset: 0
-                limit: 100
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /tracks:
-    get:
-      operationId: listTracks
-      x-module: core
-      x-scope: read
-      x-stability-level: alpha
-      tags: [tracks]
-      summary: List tracks
-      description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them."
-      security: [{bearerAuth: []}]
-      parameters:
-        - $ref: '#/components/parameters/offset'
-        - $ref: '#/components/parameters/limit'
-        - $ref: '#/components/parameters/sort'
-        - $ref: '#/components/parameters/seed'
-        - $ref: '#/components/parameters/ids'
-        - $ref: '#/components/parameters/filter'
-        - $ref: '#/components/parameters/include'
-      responses:
-        '200':
-          description: A page of tracks.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TrackList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /openapi.yaml:
-    get:
-      operationId: getOpenAPISpecYAML
-      x-module: core
-      x-stability-level: alpha
-      tags: [server]
-      security: []
-      summary: Get the OpenAPI document (YAML)
-      description: The bundled OpenAPI document of the running server version. Supports ETag revalidation.
-      responses:
-        '200':
-          description: The OpenAPI document.
-          headers:
-            ETag:
-              $ref: '#/components/headers/ETag'
-          content:
-            application/yaml:
-              schema:
-                type: object
-                description: OpenAPI 3.0 document.
-        '304':
-          $ref: '#/components/responses/NotModified'
   /auth/grants/{id}:
     delete:
       operationId: revokeGrant
@@ -289,93 +180,6 @@ paths:
       responses:
         '204':
           description: Revoked.
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /tracks/{id}:
-    get:
-      operationId: getTrack
-      x-module: core
-      x-scope: read
-      x-stability-level: alpha
-      tags: [tracks]
-      summary: Get a track
-      description: "One track, with the extras named in `include`. A track in a library the caller cannot access answers 404. A track whose file is missing is returned; `include=missing` flags it."
-      security: [{bearerAuth: []}]
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Track id.
-          schema:
-            type: string
-            maxLength: 64
-        - $ref: '#/components/parameters/include'
-      responses:
-        '200':
-          description: The track.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TrackResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /releases/{id}:
-    get:
-      operationId: getRelease
-      x-module: core
-      x-scope: read
-      x-stability-level: alpha
-      tags: [releases]
-      summary: Get a release
-      description: "One release, with the extras named in `include`. A release in a library the caller cannot access answers 404. A release whose files are all missing is returned; `include=missing` flags it."
-      security: [{bearerAuth: []}]
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Release id.
-          schema:
-            type: string
-            maxLength: 64
-        - $ref: '#/components/parameters/releaseInclude'
-      responses:
-        '200':
-          description: The release.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ReleaseResponse'
-              example:
-                item:
-                  id: 2X5BgBNyjPAbR6ufzrv2IR
-                  name: Kind of Blue
-                  displayArtist: Miles Davis
-                  artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
-                  year: 1959
-                  genres: [{id: 6Hcz7yRfwP0sYGnLtgCF4K, name: Jazz}]
-                  trackCount: 5
-                  duration: 2766.2
-                  compilation: false
-                  explicitStatus: null
-                  addedAt: '2026-12-07T03:29:33.806Z'
-                  updatedAt: '2026-11-30T18:02:11.000Z'
-                  dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -514,6 +318,477 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalError'
+  /tracks:
+    get:
+      operationId: listTracks
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tracks]
+      summary: List tracks
+      description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them."
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/seed'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/filter'
+        - $ref: '#/components/parameters/q'
+        - $ref: '#/components/parameters/include'
+      responses:
+        '200':
+          description: A page of tracks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackList'
+              example:
+                items:
+                  - id: 8CVKH765t6qS0oxXsJvd2Y
+                    title: So What
+                    release: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                    displayArtist: Miles Davis
+                    artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                    trackNumber: 1
+                    discNumber: 1
+                    year: 1959
+                    duration: 562.4
+                    addedAt: '2026-12-07T03:29:33.806Z'
+                    updatedAt: '2026-11-30T18:02:11.000Z'
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tracks/{id}:
+    get:
+      operationId: getTrack
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tracks]
+      summary: Get a track
+      description: |
+        Returns 404 if the track is unknown, inaccessible, or its file is missing.
+        To get a missing track, list it with `ids` and a `missing` filter: `GET /tracks?ids={id}&filter=missing:true`.
+        The example requests `include=dates,audio`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Track id.
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/include'
+      responses:
+        '200':
+          description: The track.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackResponse'
+              example:
+                item:
+                  id: 8CVKH765t6qS0oxXsJvd2Y
+                  title: So What
+                  release: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                  displayArtist: Miles Davis
+                  artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                  trackNumber: 1
+                  discNumber: 1
+                  year: 1959
+                  duration: 562.4
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-11-30T18:02:11.000Z'
+                  dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
+                  audio: {codec: flac, bitRate: 921, sampleRate: 44100, bitDepth: 16, channels: 2}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /releases:
+    get:
+      operationId: listReleases
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [releases]
+      summary: List releases
+      description: "Releases in the libraries the caller can access, with the extras named in `include`. Releases whose files are all missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them. Tracks with no album tag belong to no release, so no release stands for them."
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/releaseSort'
+        - $ref: '#/components/parameters/seed'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/releaseFilter'
+        - $ref: '#/components/parameters/q'
+        - $ref: '#/components/parameters/releaseInclude'
+      responses:
+        '200':
+          description: A page of releases.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseList'
+              example:
+                items:
+                  - id: 2X5BgBNyjPAbR6ufzrv2IR
+                    name: Kind of Blue
+                    displayArtist: Miles Davis
+                    artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                    year: 1959
+                    genres: [{id: 6Hcz7yRfwP0sYGnLtgCF4K, name: Jazz}]
+                    trackCount: 5
+                    duration: 2766.2
+                    compilation: false
+                    explicitStatus: null
+                    addedAt: '2026-12-07T03:29:33.806Z'
+                    updatedAt: '2026-11-30T18:02:11.000Z'
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /releases/{id}:
+    get:
+      operationId: getRelease
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [releases]
+      summary: Get a release
+      description: |
+        Returns 404 if the release is unknown, inaccessible, or has all of its files missing.
+        To get a missing release, list it with `ids` and a `missing` filter: `GET /releases?ids={id}&filter=missing:true`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Release id.
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/releaseInclude'
+      responses:
+        '200':
+          description: The release.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseResponse'
+              example:
+                item:
+                  id: 2X5BgBNyjPAbR6ufzrv2IR
+                  name: Kind of Blue
+                  displayArtist: Miles Davis
+                  artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                  year: 1959
+                  genres: [{id: 6Hcz7yRfwP0sYGnLtgCF4K, name: Jazz}]
+                  trackCount: 5
+                  duration: 2766.2
+                  compilation: false
+                  explicitStatus: null
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-11-30T18:02:11.000Z'
+                  dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /artists:
+    get:
+      operationId: listArtists
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [artists]
+      summary: List artists
+      description: |
+        Artists credited in any role in the libraries the caller can access. Credits without an artist
+        do not create a placeholder artist. The list excludes missing artists unless a filter names
+        `missing`. Use `filter=missing:true` to list only missing artists.
+
+        To list composers by the number of tracks they composed, highest first, use
+        `filter=roles:composer&sort=-trackCount&include=trackCount,releaseCount`.
+
+        To list artists credited as track artists, release artists, or both, use
+        `filter=roles:in:artist,releaseartist&include=trackCount,releaseCount`.
+        Each track or release counts once per artist, even when the artist has both roles.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/artistSort'
+        - $ref: '#/components/parameters/seed'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/artistFilter'
+        - $ref: '#/components/parameters/q'
+        - $ref: '#/components/parameters/artistInclude'
+      responses:
+        '200':
+          description: A page of artists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistList'
+              example:
+                items:
+                  - id: 4vLb4XLgaVgMsdpXHzdVIA
+                    name: Miles Davis
+                    addedAt: '2026-12-07T03:29:33.806Z'
+                    updatedAt: '2026-12-07T03:29:33.806Z'
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /artists/{id}:
+    get:
+      operationId: getArtist
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [artists]
+      summary: Get an artist
+      description: |
+        Returns 404 if the artist is unknown, inaccessible, or missing.
+        To get a missing artist, list it with `ids` and a `missing` filter: `GET /artists?ids={id}&filter=missing:true`.
+        The example requests `include=trackCount,releaseCount,roles`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Artist id.
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/artistInclude'
+      responses:
+        '200':
+          description: The artist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistResponse'
+              example:
+                item:
+                  id: 4vLb4XLgaVgMsdpXHzdVIA
+                  name: Miles Davis
+                  releaseCount: 1
+                  trackCount: 5
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-12-07T03:29:33.806Z'
+                  roles: [artist, releaseartist]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /genres:
+    get:
+      operationId: listGenres
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [genres]
+      summary: List genres
+      description: |
+        Lists the distinct genres of non-missing tracks in the libraries the caller can access. The ids match the
+        `genres` references on tracks and releases. Use `filter=genres.id:<id>` to browse either list.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/ids'
+        - name: q
+          in: query
+          description: Returns only genres whose name contains this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+          schema:
+            type: string
+            maxLength: 256
+          example: rock
+        - name: sort
+          in: query
+          description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+          schema:
+            type: string
+            enum: [name, -name]
+            default: name
+          example: name
+      responses:
+        '200':
+          description: A page of genres.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenreList'
+              example:
+                items:
+                  - id: 7bLYq0Np81m1Wgy5N31nuG
+                    name: Electronic
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tags/{name}:
+    get:
+      operationId: listTagValues
+      x-module: tags
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tags]
+      summary: List the values of a tag
+      description: |
+        Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.<name>`
+        fields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.
+        Spellings that differ only in case, such as `calm` and `CALM`, are one value with one id. When `GET /fields`
+        lists `tags.mood.id`, filter by its id with `filter=tags.mood.id:<id>`, or by its name with
+        `filter=tags.mood:calm`, which ignores case. For genres, use `GET /genres`.
+
+        A supported tag with no visible values returns an empty page. An unsupported name
+        returns a 400 validation error on `name`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: Lowercase tag name without the `tags.` prefix.
+          schema:
+            type: string
+          example: mood
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/ids'
+        - name: q
+          in: query
+          description: Returns only values that contain this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+          schema:
+            type: string
+            maxLength: 256
+          example: rock
+        - name: sort
+          in: query
+          description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+          schema:
+            type: string
+            enum: [name, -name]
+            default: name
+          example: name
+      responses:
+        '200':
+          description: A page of tag values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TagValueList'
+              example:
+                items:
+                  - id: 7bLYq0Np81m1Wgy5N31nuG
+                    name: calm
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /fields:
+    get:
+      operationId: listFields
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      x-unpaged: true
+      tags: [fields]
+      summary: List the fields of an entity
+      description: |
+        The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
+        path, and `tags.<name>` once for each tag the entity can have, even when no item has it, with
+        `tags.<name>.id` when the server can filter by the ids of its values.
+        When `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.
+        For tracks and releases, `participants.<role>.name` lists each role the server supports.
+        The list is unpaged and independent of the contents of the library.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: entity
+          in: query
+          required: true
+          description: The entity whose fields to list.
+          schema:
+            type: string
+            enum: [track, release, artist]
+      responses:
+        '200':
+          description: All of the entity's fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FieldList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     bearerAuth:
@@ -626,6 +901,8 @@ components:
       properties:
         core:
           $ref: '#/components/schemas/CoreCapability'
+        tags:
+          $ref: '#/components/schemas/TagsCapability'
         password:
           $ref: '#/components/schemas/PasswordCapability'
         grants:
@@ -633,6 +910,15 @@ components:
     CoreCapability:
       type: object
       description: The mandatory core module.
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          description: Module version. Bumped only on semantic change.
+    TagsCapability:
+      type: object
+      description: Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
       required:
         - version
       properties:
@@ -877,7 +1163,8 @@ components:
             $ref: '#/components/schemas/Track'
         total:
           type: integer
-          description: Total number of tracks matching the request, ignoring pagination.
+          nullable: true
+          description: Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`.
         offset:
           type: integer
           description: Zero-based index of the first returned item.
@@ -895,6 +1182,31 @@ components:
       properties:
         item:
           $ref: '#/components/schemas/Track'
+    Filters:
+      type: array
+      description: |
+        Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+        match. Use `between` for a range and `notIn` to exclude several values.
+
+        Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+        to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+        Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+
+        `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+        In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+        and backslashes as plain text.
+
+        `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+        `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+        `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+        A null number or text field matches no filter, even `ne`.
+
+        A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+        problem on `filter`.
+      maxItems: 32
+      items:
+        type: string
+        maxLength: 1024
     Track:
       type: object
       description: |
@@ -982,8 +1294,11 @@ components:
           description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
         genres:
           type: array
+          x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          description: Genres from the file's tags. Empty when it has none.
+          description: |
+            Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with
+            `eq`, `ne`, `in` or `notIn` ignores case.
           items:
             $ref: '#/components/schemas/EntityRef'
         duration:
@@ -1022,7 +1337,7 @@ components:
           description: When the file was last modified.
         tags:
           type: object
-          x-module: custom-tags
+          x-module: tags
           x-sortable: true
           x-filterable: true
           description: |
@@ -1030,6 +1345,9 @@ components:
             only the named tags, with an empty array for a tag the track does not have, for example
             `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
             repeated here, but `genre` is: `genres` sends the same genres with their ids.
+            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+            `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+            `in` or `notIn` matches values ignoring case.
           additionalProperties:
             type: array
             items:
@@ -1037,13 +1355,14 @@ components:
         participants:
           type: object
           description: |
-            Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
+            Every artist credited on the track, keyed by `ArtistRole` (for example `artist`, `releaseartist` or `composer`).
+            New roles may appear.
             `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
             have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
             artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
             filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
           x-sortable: [name]
-          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
           additionalProperties:
             type: array
             items:
@@ -1060,11 +1379,12 @@ components:
             releaseTrackId: true
             albumId: true
             releaseGroupId: true
+            artistIds: [eq, ne, in, notIn]
           allOf:
             - $ref: '#/components/schemas/TrackMusicBrainz'
         audio:
           description: Properties of the audio stream.
-          x-sortable: [bitRate]
+          x-sortable: [codec, bitRate, sampleRate, bitDepth, channels]
           x-filterable: {codec: true, bitRate: true, sampleRate: true, bitDepth: true, channels: true}
           allOf:
             - $ref: '#/components/schemas/TrackAudio'
@@ -1081,7 +1401,7 @@ components:
             - $ref: '#/components/schemas/TrackLibrary'
         file:
           description: The file holding the track.
-          x-sortable: [suffix, size]
+          x-sortable: [path, suffix, size]
           x-filterable: {suffix: true, size: true, path: true}
           allOf:
             - $ref: '#/components/schemas/TrackFile'
@@ -1258,7 +1578,8 @@ components:
             $ref: '#/components/schemas/Release'
         total:
           type: integer
-          description: Total number of releases matching the request, ignoring pagination.
+          nullable: true
+          description: Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`.
         offset:
           type: integer
           description: Zero-based index of the first returned item.
@@ -1324,8 +1645,11 @@ components:
           description: "The latest year of the release's tracks. Null when none has a date."
         genres:
           type: array
+          x-sortable: [name]
           x-filterable: {id: [eq, ne, in, notIn], name: true}
-          description: Genres of the release's tracks. Empty when they have none.
+          description: |
+            Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
+            `notIn` ignores case.
           items:
             $ref: '#/components/schemas/EntityRef'
         trackCount:
@@ -1365,13 +1689,16 @@ components:
           description: When the newest of its files was last modified.
         tags:
           type: object
-          x-module: custom-tags
+          x-module: tags
           x-sortable: true
           x-filterable: true
           description: |
             Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
             tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
             have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
+            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+            `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+            `in` or `notIn` matches values ignoring case.
           additionalProperties:
             type: array
             items:
@@ -1379,19 +1706,22 @@ components:
         participants:
           type: object
           description: |
-            Every artist credited on the release or its tracks, by role (`releaseartist`, `artist`, `composer`, ...).
+            Every artist credited on the release or its tracks, keyed by `ArtistRole` (for example `releaseartist` or `composer`).
             New roles may appear. `include=participants.<role>` sends only the named roles, with an empty array for a
             role the release does not have. `participants.<role>.name` sorts by the role's first artist. The
             `releaseartist` role holds the same list as `artists`, and filters the same way.
           x-sortable: [name]
-          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
           additionalProperties:
             type: array
             items:
               $ref: '#/components/schemas/Participant'
         musicBrainz:
           description: MusicBrainz identifiers.
-          x-filterable: {albumId: true, releaseGroupId: true}
+          x-filterable:
+            albumId: true
+            releaseGroupId: true
+            artistIds: [eq, ne, in, notIn]
           allOf:
             - $ref: '#/components/schemas/ReleaseMusicBrainz'
         replayGain:
@@ -1487,6 +1817,173 @@ components:
         path:
           type: string
           description: Absolute path of the library's root on the server, sent only to admins.
+    ArtistList:
+      type: object
+      description: A page of artists.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Artists on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/Artist'
+        total:
+          type: integer
+          nullable: true
+          description: Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned item.
+        limit:
+          type: integer
+          description: Maximum number of items in this page.
+        seed:
+          type: string
+          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+    ArtistResponse:
+      type: object
+      description: "One artist, under `item`, so the response can gain top-level members later without breaking clients."
+      required:
+        - item
+      properties:
+        item:
+          $ref: '#/components/schemas/Artist'
+    Artist:
+      type: object
+      description: |
+        An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
+        roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
+        to request optional fields. Sorting or filtering by a count does not add it to the response.
+      required:
+        - id
+        - name
+        - addedAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Artist id, as used in track and release credits.
+        name:
+          type: string
+          x-sortable: true
+          x-filterable: true
+          description: Artist name.
+        releaseCount:
+          type: integer
+          x-sortable: true
+          x-filterable: true
+          description: Number of distinct releases that credit the artist. Tracks without an album tag add no release.
+        trackCount:
+          type: integer
+          x-sortable: true
+          x-filterable: true
+          description: Number of distinct tracks that credit the artist.
+        addedAt:
+          type: string
+          format: date-time
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          description: When the server first added the artist. Null if unknown.
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          description: When the server last updated the artist. Null if unknown.
+        roles:
+          type: array
+          x-sortable: true
+          x-filterable: [eq, ne, in, notIn]
+          description: All roles in the matching libraries, in alphabetical order, even when a filter selects one role.
+          items:
+            $ref: '#/components/schemas/ArtistRole'
+        libraries:
+          type: array
+          x-filterable: {id: [eq, ne, in, notIn]}
+          description: Accessible libraries that match the library filter and credit the artist in a selected role.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        sortName:
+          type: string
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          description: Artist sort tag. Null when absent.
+        biography:
+          type: string
+          nullable: true
+          description: Biography already stored on the server. Null when absent.
+        musicBrainzId:
+          type: string
+          format: uuid
+          nullable: true
+          x-filterable: true
+          description: MusicBrainz artist id from the artist's tags. Null when absent.
+        missing:
+          type: boolean
+          x-filterable: true
+          description: Whether all the artist's releases were missing from the last scan.
+    ArtistRole:
+      type: string
+      description: |
+        A role credited to an artist. Tracks and releases use these names as keys in `participants`.
+        Current roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,
+        `lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.
+
+        To discover the roles a server supports, look for `participants.<role>.name` in
+        `GET /fields?entity=track` or `GET /fields?entity=release`.
+    GenreList:
+      type: object
+      description: A page of genres.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Each genre appears once, even when several tracks or libraries share it.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        total:
+          type: integer
+          description: Number of matching genres before pagination.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned genre.
+        limit:
+          type: integer
+          description: Maximum number of genres in this page.
+    TagValueList:
+      type: object
+      description: A page of distinct values for one tag.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Each value appears once, even when several tracks or libraries share it.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        total:
+          type: integer
+          description: Number of distinct matching values before pagination.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned value.
+        limit:
+          type: integer
+          description: Maximum number of values in this page.
     FieldList:
       type: object
       description: All of an entity's fields.
@@ -1507,6 +2004,7 @@ components:
         - operators
         - sortable
         - filterable
+        - browsable
         - base
       properties:
         name:
@@ -1525,6 +2023,9 @@ components:
         filterable:
           type: boolean
           description: Whether `filter` accepts the field.
+        browsable:
+          type: boolean
+          description: "For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields."
         base:
           type: boolean
           description: "Whether every item carries the field. Other fields are sent only when named in `include`."
@@ -1648,13 +2149,24 @@ components:
         minimum: 1
         maximum: 2000
         default: 100
+    total:
+      name: total
+      in: query
+      description: |
+        Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
+        which makes a page faster to get. Use it when you only show the first page, or page until a short page.
+      required: false
+      schema:
+        type: boolean
+        default: true
     sort:
       name: sort
       in: query
       description: |
         Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
         `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,
-        `duration`, `audio.bitRate`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a
+        `duration`, `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,
+        `audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a
         lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
         `sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort
         the same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as
@@ -1698,44 +2210,43 @@ components:
       name: filter
       in: query
       description: |
-        A filter, as `field:operator:value`, for example `year:gte:2000`. Repeat the parameter for more filters, as in
-        `filter=year:gte:2000` plus `filter=tags.mood:calm`: filters on different fields must all match, and filters on
-        the same field match when any of them does, so use `between` for a range and `notIn` to leave out several
-        values. Encode each value as any query value: an ampersand as `%26`, a plus sign as `%2B` and a percent sign
-        as `%25`.
+        Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`.
+        `GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.
 
-        When the part after the field is not an operator followed by `:`, the operator is `eq` and the value is
-        everything after the first `:`, so `year:2001` means `year:eq:2001`; a value that starts with an operator name
-        and `:` needs an explicit `eq:`. Commas and backslashes in a value are plain text, as in
-        `title:cold outside, warm room`, except with `in`, `notIn` and `between`. `in` and `notIn` take a
-        comma-separated list, and `between` takes two values, `low,high`, and matches both ends. In these lists, write
-        a comma inside a value as `\,` and a backslash as `\\`, as in `title:notIn:cold outside\, warm room,Alpha`.
-
-        The field is a dotted path as in `sort`, `tags.<name>` for a single tag (a lowercase tag name the server
-        maps), or `participants.<role>.id` or `.name` for the artists in a role, as in `participants.composer.name:Bach`. `GET /fields` lists the filterable fields with their type and operators. Values take the form of the
-        field's type, as `FieldType` describes. A `date` compares as text, so a shorter date comes before the longer
-        dates it starts: `2001` is before `2001-05`. `eq`, `ne`, `in` and `notIn` compare text exactly, except that a
-        `uuid` matches in any case. `contains`, `startsWith` and `endsWith` ignore case in ASCII letters and match `%`
-        and `_` literally. A number or text field the response sends
-        as null matches no filter, not even `ne`. The same holds for a release, artist or release artist the response leaves
-        out as unknown. A malformed filter, an unknown field, an operator the field does not allow, or a bad value is a
-        `validation` problem on field `filter`.
+        Use `tags.<name>` for a mapped lowercase tag. Filter credits by `participants.<role>.id`, `.name`,
+        or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+        `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+        require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+        Tracks without a release never match a `release.id` or `release.name` filter.
       required: false
       style: form
       explode: true
+      example: ["year:gte:2000", "tags.mood:calm"]
       schema:
-        type: array
-        example: ["year:gte:2000", "tags.mood:calm"]
-        maxItems: 32
-        items:
-          type: string
-          maxLength: 1024
+        $ref: '#/components/schemas/Filters'
+    q:
+      name: q
+      in: query
+      description: |
+        A text filter: returns only items that match this text, in the list's usual order. An item matches when each word
+        of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
+        title, release name and artist names of a track, the name and release artist names of a release, and the name of an
+        artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
+        other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+        with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+        display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+        empty or blank `q` is ignored.
+      required: false
+      schema:
+        type: string
+        maxLength: 256
+      example: beat abb
     include:
       name: include
       in: query
       description: |
         Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
-        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file` and `library`.
+        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
         An object extra followed by `.` and a member name sends only that member, for example
         `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
         `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
@@ -1754,10 +2265,10 @@ components:
       in: query
       description: |
         Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,
-        `artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `tags.<name>` for a single
-        release-level tag, and `participants.<role>.name` for the first artist in a role, for example `sort=-year,name`.
-        A key does not need to be in `include`. `artists.name` and `participants.releaseartist.name` sort the same as
-        `displayArtist`.
+        `artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre,
+        `tags.<name>` for a single release-level tag, and `participants.<role>.name` for the first artist in a role.
+        For example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`.
+        `artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.
         `name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the
         server prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by
         release artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,
@@ -1767,6 +2278,24 @@ components:
       schema:
         type: string
         maxLength: 512
+    releaseFilter:
+      name: filter
+      in: query
+      description: |
+        Filter releases by `field:operator:value` or `field:value`, for example
+        `filter=year:gte:2000&filter=tags.releasetype:album`.
+        `GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.
+
+        `tags.<name>` accepts only release-level tags. Filter credits on the release or its tracks by
+        `participants.<role>.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+        `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+        require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+      required: false
+      style: form
+      explode: true
+      example: ["year:gte:2000", "tags.releasetype:album"]
+      schema:
+        $ref: '#/components/schemas/Filters'
     releaseInclude:
       name: include
       in: query
@@ -1783,6 +2312,62 @@ components:
         type: array
         maxItems: 32
         example: [dates, participants.composer]
+        items:
+          type: string
+          maxLength: 64
+    artistSort:
+      name: sort
+      in: query
+      description: |
+        Sort by `name` (the default), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
+        Separate keys with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.
+        For `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.
+        `sortName` always uses the explicit sort tag. `roles` (alias `role`) uses the first matching role in
+        alphabetical order. The server adds a stable tie-breaker to every order.
+        Use `random` alone for a random order. See `seed` to repeat it.
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+    artistFilter:
+      name: filter
+      in: query
+      description: |
+        Filter artists by `field:operator:value` or `field:value`, for example
+        `filter=roles:composer&filter=libraries.id:1`.
+        `GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.
+
+        `libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's
+        credits in other selected libraries. `library.id` is an alias for `libraries.id`.
+
+        `roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on
+        `filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the
+        artist. `role` is an alias for `roles`.
+
+        `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
+        roles and libraries. Filters, sorting, and the response use the same counts.
+      required: false
+      style: form
+      explode: true
+      example: ["roles:composer", "libraries.id:1"]
+      schema:
+        $ref: '#/components/schemas/Filters'
+    artistInclude:
+      name: include
+      in: query
+      description: |
+        Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
+        `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+        `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
+        `include=roles` returns all of the artist's roles in those libraries.
+        Base fields are always sent. Naming a base field or an unknown field returns a validation error.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 32
+        example: [trackCount, releaseCount, roles]
         items:
           type: string
           maxLength: 64

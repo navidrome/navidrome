@@ -29,6 +29,7 @@ const adminUser = {
 
 const hooks = vi.hoisted(() => ({
   save: null,
+  formData: {},
   mutate: vi.fn(),
   notify: vi.fn(),
   redirect: vi.fn(),
@@ -56,7 +57,7 @@ vi.mock('react-admin', () => ({
   ),
   Toolbar: ({ children }) => <div data-testid="toolbar">{children}</div>,
   SaveButton: () => <button data-testid="save-button">Save</button>,
-  FormDataConsumer: ({ children }) => children({ formData: {} }),
+  FormDataConsumer: ({ children }) => children({ formData: hooks.formData }),
   Typography: ({ children }) => <p>{children}</p>,
   required: () => () => null,
   email: () => () => null,
@@ -110,6 +111,36 @@ describe('<UserEdit />', () => {
     ).not.toBeInTheDocument()
     expect(screen.getByTestId('text-input-name')).toBeInTheDocument()
     expect(screen.getByTestId('text-input-email')).toBeInTheDocument()
+  })
+
+  describe('current password', () => {
+    beforeEach(() => {
+      localStorage.setItem('userId', 'user1')
+    })
+
+    afterEach(() => {
+      hooks.formData = {}
+      localStorage.removeItem('userId')
+    })
+
+    it('is asked when users change a password they know', () => {
+      hooks.formData = { changePassword: true }
+      render(<UserEdit id="user1" permissions="user" />)
+
+      expect(
+        screen.getByTestId('password-input-currentPassword'),
+      ).toBeInTheDocument()
+    })
+
+    it('is not asked when the password was auto-generated', () => {
+      hooks.formData = { changePassword: true, autogenPassword: true }
+      render(<UserEdit id="user1" permissions="user" />)
+
+      expect(
+        screen.queryByTestId('password-input-currentPassword'),
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('password-input-password')).toBeInTheDocument()
+    })
   })
 
   describe('save', () => {

@@ -33,7 +33,7 @@ var _ = Describe("serveIndex", func() {
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
-		serveIndex(ds, fs, nil)(w, r)
+		serveIndex(ds, fs, nil, nil)(w, r)
 
 		config := extractAppConfig(w.Body.String())
 		Expect(config).To(HaveKeyWithValue("firstTime", true))
@@ -44,7 +44,7 @@ var _ = Describe("serveIndex", func() {
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
-		serveIndex(ds, fs, nil)(w, r)
+		serveIndex(ds, fs, nil, nil)(w, r)
 
 		config := extractAppConfig(w.Body.String())
 		Expect(config).To(HaveKeyWithValue("firstTime", false))
@@ -56,7 +56,7 @@ var _ = Describe("serveIndex", func() {
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 			w := httptest.NewRecorder()
 
-			serveIndex(ds, fs, nil)(w, r)
+			serveIndex(ds, fs, nil, nil)(w, r)
 
 			config := extractAppConfig(w.Body.String())
 			Expect(config).To(HaveKeyWithValue(configKey, expectedValue))
@@ -94,6 +94,7 @@ var _ = Describe("serveIndex", func() {
 		Entry("enableInspect", func(c *conf.Options) { c.Inspect.Enabled = true }, "enableInspect", true),
 		Entry("defaultDownsamplingFormat", func(c *conf.Options) { c.DefaultDownsamplingFormat = "mp3" }, "defaultDownsamplingFormat", "mp3"),
 		Entry("enableUserEditing", func(c *conf.Options) { c.EnableUserEditing = false }, "enableUserEditing", false),
+		Entry("hidePasswordLogin", func(c *conf.Options) { c.HidePasswordLogin = true }, "hidePasswordLogin", true),
 		Entry("enableSharing", func(c *conf.Options) { c.EnableSharing = true }, "enableSharing", true),
 		Entry("devNewEventStream", func(c *conf.Options) { c.DevNewEventStream = true }, "devNewEventStream", true),
 		Entry("extAuthLogoutURL", func(c *conf.Options) { c.ExtAuth.LogoutURL = "https://auth.example.com/logout" }, "extAuthLogoutURL", "https://auth.example.com/logout"),
@@ -107,7 +108,7 @@ var _ = Describe("serveIndex", func() {
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 		w := httptest.NewRecorder()
 
-		serveIndex(ds, fs, nil)(w, r)
+		serveIndex(ds, fs, nil, nil)(w, r)
 
 		config := extractAppConfig(w.Body.String())
 		Expect(config).To(HaveKey("welcomeMessage"))
@@ -123,7 +124,7 @@ var _ = Describe("serveIndex", func() {
 			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/index.html", nil)
 			w := httptest.NewRecorder()
 
-			serveIndex(ds, fs, nil)(w, r)
+			serveIndex(ds, fs, nil, nil)(w, r)
 
 			config := extractAppConfig(w.Body.String())
 			Expect(config).To(HaveKeyWithValue("loginBackgroundURL", expected))

@@ -24,6 +24,7 @@ type MockPluginManager struct {
 	ValidateError  error
 	UsersError     error
 	LibrariesError error
+	HostsError     error
 	RescanError    error
 
 	// Track calls for assertions
@@ -46,6 +47,16 @@ type MockPluginManager struct {
 		LibrariesJSON    string
 		AllLibraries     bool
 		AllowWriteAccess bool
+	}
+	UpdatePluginAuthCalls []struct {
+		ID             string
+		LinkByUsername bool
+		CreateUsers    bool
+	}
+	UpdatePluginHostsCalls []struct {
+		ID        string
+		HostsJSON string
+		Restrict  bool
 	}
 	RescanPluginsCalls int
 }
@@ -104,6 +115,24 @@ func (m *MockPluginManager) UpdatePluginLibraries(ctx context.Context, id, libra
 		return m.UpdatePluginLibrariesFn(ctx, id, librariesJSON, allLibraries, allowWriteAccess)
 	}
 	return m.LibrariesError
+}
+
+func (m *MockPluginManager) UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error {
+	m.UpdatePluginAuthCalls = append(m.UpdatePluginAuthCalls, struct {
+		ID             string
+		LinkByUsername bool
+		CreateUsers    bool
+	}{ID: id, LinkByUsername: linkByUsername, CreateUsers: createUsers})
+	return nil
+}
+
+func (m *MockPluginManager) UpdatePluginHosts(ctx context.Context, id, hostsJSON string, restrict bool) error {
+	m.UpdatePluginHostsCalls = append(m.UpdatePluginHostsCalls, struct {
+		ID        string
+		HostsJSON string
+		Restrict  bool
+	}{ID: id, HostsJSON: hostsJSON, Restrict: restrict})
+	return m.HostsError
 }
 
 func (m *MockPluginManager) RescanPlugins(ctx context.Context) error {

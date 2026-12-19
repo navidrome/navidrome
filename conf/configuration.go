@@ -51,6 +51,7 @@ type Options struct {
 	TLSKey                          string
 	UILoginBackgroundURL            string
 	UIWelcomeMessage                string
+	HidePasswordLogin               bool
 	MaxSidebarPlaylists             int
 	EnableTranscodingConfig         bool
 	EnableDownloads                 bool
@@ -90,6 +91,7 @@ type Options struct {
 	EnableFavourites                bool
 	EnableStarRating                bool
 	EnableUserEditing               bool
+	AutoCreateUsers                 bool // Whether external logins (plugins, ExtAuth) create unknown users
 	EnableReportRealPaths           bool
 	EnableArtworkUpload             bool
 	MaxImageUploadSize              string
@@ -207,6 +209,7 @@ type TagConf struct {
 	MaxLength int      `yaml:"maxLength" json:",omitempty"`
 	Split     []string `yaml:"split" json:",omitempty"`
 	Album     bool     `yaml:"album" json:",omitempty"`
+	Browsable *bool    `yaml:"browsable" json:",omitempty"`
 }
 
 type lastfmOptions struct {
@@ -1083,6 +1086,7 @@ func setViperDefaults() {
 	viper.SetDefault("tlskey", "")
 	viper.SetDefault("uiloginbackgroundurl", consts.DefaultUILoginBackgroundURL)
 	viper.SetDefault("uiwelcomemessage", "")
+	viper.SetDefault("hidepasswordlogin", false)
 	viper.SetDefault("maxsidebarplaylists", consts.DefaultMaxSidebarPlaylists)
 	viper.SetDefault("enabletranscodingconfig", false)
 	viper.SetDefault("transcodingcachesize", "100MB")
@@ -1122,6 +1126,7 @@ func setViperDefaults() {
 	viper.SetDefault("enablefavourites", true)
 	viper.SetDefault("enablestarrating", true)
 	viper.SetDefault("enableuserediting", true)
+	viper.SetDefault("autocreateusers", true)
 	viper.SetDefault("enablereportrealpaths", true)
 	viper.SetDefault("defaulttheme", "Dark")
 	viper.SetDefault("defaultlanguage", "")

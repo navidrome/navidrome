@@ -39,6 +39,12 @@ func (f itemFilters) withArtists(artistIDs []string, roles []model.Role) SelectB
 	return sel
 }
 
+func (f itemFilters) withArtistMBIDs(ids []string) SelectBuilder {
+	return Select(f.table + "_id").From(f.table + "_artists").
+		Join("artist on artist.id = " + f.table + "_artists.artist_id").
+		Where(Eq{"artist.mbz_artist_id collate nocase": ids})
+}
+
 // ByGenreIDs matches items tagged with any of the given genre tag ids.
 func (f itemFilters) ByGenreIDs(tagIDs ...string) Sqlizer {
 	return Expr(f.table+".id IN (?)", f.withGenres(tagIDs))

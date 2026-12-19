@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect } from 'react'
 import PropTypes from 'prop-types'
 import { Field, Form } from 'react-final-form'
 import { useDispatch } from 'react-redux'
-import { useHistory } from 'react-router-dom'
+import { useHistory, useLocation } from 'react-router-dom'
 import Button from '@material-ui/core/Button'
 import Card from '@material-ui/core/Card'
 import CardActions from '@material-ui/core/CardActions'
@@ -25,6 +25,7 @@ import useCurrentTheme from '../themes/useCurrentTheme'
 import config from '../config'
 import { clearQueue } from '../actions'
 import { INSIGHTS_DOC_URL } from '../consts.js'
+import { saveReturnPath } from '../loginReturnPath'
 
 const useStyles = makeStyles(
   (theme) => ({
@@ -57,6 +58,7 @@ const useStyles = makeStyles(
     },
     systemName: {
       marginTop: '1em',
+      marginBottom: '1em',
       display: 'flex',
       justifyContent: 'center',
       color: '#3f51b5', //theme.palette.grey[500]
@@ -68,6 +70,9 @@ const useStyles = makeStyles(
       justifyContent: 'center',
       flexWrap: 'wrap',
       color: '#3f51b5', //theme.palette.grey[500]
+      '& a': {
+        color: 'inherit',
+      },
     },
     form: {
       padding: '0 1em 1em 1em',
@@ -79,6 +84,12 @@ const useStyles = makeStyles(
       padding: '0 1em 1em 1em',
     },
     button: {},
+    pluginLogins: {
+      padding: '0 1em 1em 1em',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '0.5em',
+    },
     systemNameLink: {
       textDecoration: 'none',
     },
@@ -112,7 +123,42 @@ const renderInput = ({
   />
 )
 
-const FormLogin = ({ loading, handleSubmit, validate }) => {
+const PluginLogins = ({ disabled }) => {
+  const classes = useStyles()
+  const { state } = useLocation()
+  if (!config.pluginLogins?.length) {
+    return null
+  }
+  return (
+    <div className={classes.pluginLogins}>
+      {config.pluginLogins.map(({ label, url }) => (
+        <Button
+          key={url}
+          href={url}
+          onClick={() => saveReturnPath(state)}
+          // Keeps focus in the form: blurring it shows "Required" and shifts this button from under the pointer
+          onMouseDown={(e) => e.preventDefault()}
+          variant="outlined"
+          disabled={disabled}
+          fullWidth
+        >
+          {label}
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+PluginLogins.propTypes = {
+  disabled: PropTypes.bool,
+}
+
+const pluginLoginErrors = {
+  not_allowed: 'ra.auth.pluginLoginNotAllowed',
+  failed: 'ra.auth.pluginLoginFailed',
+}
+
+const FormLogin = ({ loading, handleSubmit, validate, hidePassword }) => {
   const translate = useTranslate()
   const classes = useStyles()
 
@@ -144,40 +190,45 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                   dangerouslySetInnerHTML={{ __html: config.welcomeMessage }}
                 />
               )}
-              <div className={classes.form}>
-                <div className={classes.input}>
-                  <Field
-                    autoFocus
-                    name="username"
-                    component={renderInput}
-                    label={translate('ra.auth.username')}
-                    disabled={loading}
-                    spellCheck={false}
-                  />
-                </div>
-                <div className={classes.input}>
-                  <Field
-                    name="password"
-                    component={renderInput}
-                    label={translate('ra.auth.password')}
-                    type="password"
-                    disabled={loading}
-                  />
-                </div>
-              </div>
-              <CardActions className={classes.actions}>
-                <Button
-                  variant="contained"
-                  type="submit"
-                  color="primary"
-                  disabled={loading}
-                  className={classes.button}
-                  fullWidth
-                >
-                  {loading && <CircularProgress size={25} thickness={2} />}
-                  {translate('ra.auth.sign_in')}
-                </Button>
-              </CardActions>
+              {!hidePassword && (
+                <>
+                  <div className={classes.form}>
+                    <div className={classes.input}>
+                      <Field
+                        autoFocus
+                        name="username"
+                        component={renderInput}
+                        label={translate('ra.auth.username')}
+                        disabled={loading}
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div className={classes.input}>
+                      <Field
+                        name="password"
+                        component={renderInput}
+                        label={translate('ra.auth.password')}
+                        type="password"
+                        disabled={loading}
+                      />
+                    </div>
+                  </div>
+                  <CardActions className={classes.actions}>
+                    <Button
+                      variant="contained"
+                      type="submit"
+                      color="primary"
+                      disabled={loading}
+                      className={classes.button}
+                      fullWidth
+                    >
+                      {loading && <CircularProgress size={25} thickness={2} />}
+                      {translate('ra.auth.sign_in')}
+                    </Button>
+                  </CardActions>
+                </>
+              )}
+              <PluginLogins disabled={loading} />
             </Card>
             <Notification />
           </div>
@@ -334,6 +385,18 @@ const Login = ({ location }) => {
       .catch(() => {})
   }, [checkAuth, history])
 
+  useEffect(() => {
+    if (!config.loginError) {
+      return
+    }
+    notify(
+      pluginLoginErrors[config.loginError] || pluginLoginErrors.failed,
+      'warning',
+    )
+    // Shown once: the server sends it only on the page load that follows a failed plugin login
+    delete config.loginError
+  }, [notify])
+
   const handleSubmit = useCallback(
     (auth) => {
       setLoading(true)
@@ -396,11 +459,17 @@ const Login = ({ location }) => {
       />
     )
   }
+  // Opening #/login?password shows the form anyway, for when the identity provider is down
+  const hidePassword =
+    config.hidePasswordLogin &&
+    config.pluginLogins?.length > 0 &&
+    !new URLSearchParams(location.search).has('password')
   return (
     <FormLogin
       handleSubmit={handleSubmit}
       validate={validateLogin}
       loading={loading}
+      hidePassword={hidePassword}
     />
   )
 }

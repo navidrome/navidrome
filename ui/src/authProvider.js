@@ -2,11 +2,12 @@ import { jwtDecode } from 'jwt-decode'
 import { baseUrl } from './utils'
 import config from './config'
 
-// config sent from server may contain authentication info, for example when the user is authenticated
-// by a reverse proxy request header
-if (config.auth) {
+// config sent from server may contain authentication info: `auth` when the user is authenticated by a
+// reverse proxy request header, `session` when a plugin login just finished
+const pageAuth = config.auth || config.session
+if (pageAuth) {
   try {
-    storeAuthenticationInfo(config.auth)
+    storeAuthenticationInfo(pageAuth)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.log(e)

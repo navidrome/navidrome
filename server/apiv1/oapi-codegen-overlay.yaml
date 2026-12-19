@@ -23,6 +23,10 @@ actions:
     update:
       x-go-type: "*float64"
       x-omitempty: true
+  - target: "$.components.schemas.Artist.properties['sortName','biography','musicBrainzId']"
+    update:
+      x-go-type: "*string"
+      x-omitempty: true
   - target: $.components.schemas.Track.properties.discSubtitle
     update:
       x-go-type: "*string"

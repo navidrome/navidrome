@@ -6,6 +6,7 @@ import "strings"
 type FieldInfo struct {
 	Alias   string // If set, this field is a backward-compat alias for another canonical name
 	IsTag   bool
+	IsTagID bool // a <tag>_id field: matches the stored ids of the tag's values, not the values
 	IsRole  bool
 	Numeric bool
 	Boolean bool
@@ -99,6 +100,7 @@ var fieldMap = map[string]FieldInfo{
 	"album_id":             {},
 	"artist_id":            {},
 	"albumartist_id":       {},
+	"genre":                {IsTag: true},
 	"genre_id":             {},
 
 	// Backward compatibility: albumtype is an alias for the releasetype tag.
@@ -139,6 +141,15 @@ func LookupField(name string) (FieldInfo, bool) {
 	return f, ok
 }
 
+// ColumnField keeps entity-specific columns independent of mapped tags and roles with the same name.
+func ColumnField(name string) FieldInfo {
+	f, ok := LookupField(name)
+	if !ok || f.IsTag || f.IsRole {
+		return FieldInfo{name: name}
+	}
+	return f
+}
+
 // AddRoles adds roles to the field map. This is used to add all artist roles to the field map, so they can be used in
 // smart playlists. Each role also gets a <role>_id field, which matches its artists by id.
 func AddRoles(roles []string) {
@@ -154,7 +165,7 @@ func AddRoles(roles []string) {
 }
 
 // AddTagNames adds tag names to the field map. This is used to add all tags mapped in the `mappings.yaml`
-// configuration file.
+// configuration file. Each tag also gets a <tag>_id field, unless that name is taken.
 func AddTagNames(tagNames []string) {
 	for _, tagName := range tagNames {
 		name := strings.ToLower(tagName)
@@ -171,6 +182,14 @@ func AddTagNames(tagNames []string) {
 		}
 		if _, ok := fieldMap[name]; !ok {
 			fieldMap[name] = FieldInfo{IsTag: true}
+		}
+	}
+	for _, tagName := range tagNames {
+		name := strings.ToLower(tagName)
+		if f := fieldMap[name]; f.IsTag && f.Alias == "" {
+			if _, ok := fieldMap[name+"_id"]; !ok {
+				fieldMap[name+"_id"] = FieldInfo{IsTag: true, IsTagID: true}
+			}
 		}
 	}
 }

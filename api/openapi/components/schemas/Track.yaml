@@ -84,8 +84,11 @@ properties:
     description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
   genres:
     type: array
+    x-sortable: [name]
     x-filterable: {id: [eq, ne, in, notIn], name: true}
-    description: Genres from the file's tags. Empty when it has none.
+    description: |
+      Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with
+      `eq`, `ne`, `in` or `notIn` ignores case.
     items:
       $ref: ./EntityRef.yaml
   duration:
@@ -122,7 +125,7 @@ properties:
     description: When the file was last modified.
   tags:
     type: object
-    x-module: custom-tags
+    x-module: tags
     x-sortable: true
     x-filterable: true
     description: |
@@ -130,6 +133,9 @@ properties:
       only the named tags, with an empty array for a tag the track does not have, for example
       `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
       repeated here, but `genre` is: `genres` sends the same genres with their ids.
+      For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+      `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+      `in` or `notIn` matches values ignoring case.
     additionalProperties:
       type: array
       items:
@@ -137,13 +143,14 @@ properties:
   participants:
     type: object
     description: |
-      Every artist credited on the track, by role (`artist`, `releaseartist`, `composer`, ...). New roles may appear.
+      Every artist credited on the track, keyed by `ArtistRole` (for example `artist`, `releaseartist` or `composer`).
+      New roles may appear.
       `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
       have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
       artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
       filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
     x-sortable: [name]
-    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
     additionalProperties:
       type: array
       items:
@@ -160,11 +167,12 @@ properties:
       releaseTrackId: true
       albumId: true
       releaseGroupId: true
+      artistIds: [eq, ne, in, notIn]
     allOf:
       - $ref: ./TrackMusicBrainz.yaml
   audio:
     description: Properties of the audio stream.
-    x-sortable: [bitRate]
+    x-sortable: [codec, bitRate, sampleRate, bitDepth, channels]
     x-filterable: {codec: true, bitRate: true, sampleRate: true, bitDepth: true, channels: true}
     allOf:
       - $ref: ./TrackAudio.yaml
@@ -181,7 +189,7 @@ properties:
       - $ref: ./TrackLibrary.yaml
   file:
     description: The file holding the track.
-    x-sortable: [suffix, size]
+    x-sortable: [path, suffix, size]
     x-filterable: {suffix: true, size: true, path: true}
     allOf:
       - $ref: ./TrackFile.yaml

@@ -2,6 +2,7 @@ package apiv1
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/navidrome/navidrome/consts"
@@ -249,12 +250,53 @@ func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) R
 	return r
 }
 
+func toArtist(a model.Artist, inc includeSet) Artist {
+	artist := Artist{
+		Id: a.ID, Name: a.Name,
+		AddedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+	}
+	if inc.has("releaseCount") {
+		artist.ReleaseCount = new(a.AlbumCount)
+	}
+	if inc.has("trackCount") {
+		artist.TrackCount = new(a.SongCount)
+	}
+	if inc.has("libraries") {
+		artist.Libraries = new(slice.Map(a.Libraries, func(lib model.Library) EntityRef {
+			return EntityRef{Id: strconv.Itoa(lib.ID), Name: lib.Name}
+		}))
+	}
+	if inc.has("roles") {
+		var roles []ArtistRole
+		for name, role := range apiRoles() {
+			if _, ok := a.Stats[role]; ok {
+				roles = append(roles, name)
+			}
+		}
+		slices.Sort(roles)
+		artist.Roles = &roles
+	}
+	if inc.has("sortName") {
+		artist.SortName = new(nullable(a.SortArtistName))
+	}
+	if inc.has("biography") {
+		artist.Biography = new(nullable(a.Biography))
+	}
+	if inc.has("musicBrainzId") {
+		artist.MusicBrainzId = new(nullable(a.MbzArtistID))
+	}
+	if inc.has("missing") {
+		artist.Missing = new(a.Missing)
+	}
+	return artist
+}
+
 // participantMbzIDs is never nil: a nil map would encode as null, which the spec forbids.
 func participantMbzIDs(participants model.Participants, mbzArtistIDs map[string]string) map[string]string {
 	ids := map[string]string{}
 	for _, list := range participants {
 		for _, p := range list {
-			if id, ok := mbzArtistIDs[p.ID]; ok {
+			if id, ok := mbzArtistIDs[p.ID]; ok && p.ID != consts.UnknownArtistID && p.Name != consts.UnknownArtist {
 				ids[p.ID] = id
 			}
 		}
