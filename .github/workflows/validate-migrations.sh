@@ -129,7 +129,7 @@ done < <(git diff --diff-filter=A --name-only "$BASE_REF"...HEAD -- "$MIGRATIONS
 # --- One migration per PR ---
 for f in "${added[@]:1}"; do
   report "$f" "❌ This PR adds ${#added[@]} migrations, but only one is allowed: $f
-   Merge it into ${added[0]} and delete this file.
+   Merge them into one valid migration file and delete the others.
    A development database that already ran these migrations will not run the merged one:
    test it on a new database, or on one from ${BASE_REF#origin/}."
 done
