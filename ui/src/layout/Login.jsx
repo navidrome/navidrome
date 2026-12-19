@@ -58,6 +58,7 @@ const useStyles = makeStyles(
     },
     systemName: {
       marginTop: '1em',
+      marginBottom: '1em',
       display: 'flex',
       justifyContent: 'center',
       color: '#3f51b5', //theme.palette.grey[500]
@@ -157,7 +158,7 @@ const pluginLoginErrors = {
   failed: 'ra.auth.pluginLoginFailed',
 }
 
-const FormLogin = ({ loading, handleSubmit, validate }) => {
+const FormLogin = ({ loading, handleSubmit, validate, hidePassword }) => {
   const translate = useTranslate()
   const classes = useStyles()
 
@@ -189,40 +190,44 @@ const FormLogin = ({ loading, handleSubmit, validate }) => {
                   dangerouslySetInnerHTML={{ __html: config.welcomeMessage }}
                 />
               )}
-              <div className={classes.form}>
-                <div className={classes.input}>
-                  <Field
-                    autoFocus
-                    name="username"
-                    component={renderInput}
-                    label={translate('ra.auth.username')}
-                    disabled={loading}
-                    spellCheck={false}
-                  />
-                </div>
-                <div className={classes.input}>
-                  <Field
-                    name="password"
-                    component={renderInput}
-                    label={translate('ra.auth.password')}
-                    type="password"
-                    disabled={loading}
-                  />
-                </div>
-              </div>
-              <CardActions className={classes.actions}>
-                <Button
-                  variant="contained"
-                  type="submit"
-                  color="primary"
-                  disabled={loading}
-                  className={classes.button}
-                  fullWidth
-                >
-                  {loading && <CircularProgress size={25} thickness={2} />}
-                  {translate('ra.auth.sign_in')}
-                </Button>
-              </CardActions>
+              {!hidePassword && (
+                <>
+                  <div className={classes.form}>
+                    <div className={classes.input}>
+                      <Field
+                        autoFocus
+                        name="username"
+                        component={renderInput}
+                        label={translate('ra.auth.username')}
+                        disabled={loading}
+                        spellCheck={false}
+                      />
+                    </div>
+                    <div className={classes.input}>
+                      <Field
+                        name="password"
+                        component={renderInput}
+                        label={translate('ra.auth.password')}
+                        type="password"
+                        disabled={loading}
+                      />
+                    </div>
+                  </div>
+                  <CardActions className={classes.actions}>
+                    <Button
+                      variant="contained"
+                      type="submit"
+                      color="primary"
+                      disabled={loading}
+                      className={classes.button}
+                      fullWidth
+                    >
+                      {loading && <CircularProgress size={25} thickness={2} />}
+                      {translate('ra.auth.sign_in')}
+                    </Button>
+                  </CardActions>
+                </>
+              )}
               <PluginLogins disabled={loading} />
             </Card>
             <Notification />
@@ -454,11 +459,17 @@ const Login = ({ location }) => {
       />
     )
   }
+  // Opening #/login?password shows the form anyway, for when the identity provider is down
+  const hidePassword =
+    config.hidePasswordLogin &&
+    config.pluginLogins?.length > 0 &&
+    !new URLSearchParams(location.search).has('password')
   return (
     <FormLogin
       handleSubmit={handleSubmit}
       validate={validateLogin}
       loading={loading}
+      hidePassword={hidePassword}
     />
   )
 }
