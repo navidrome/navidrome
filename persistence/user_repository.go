@@ -217,6 +217,8 @@ func (r *userRepository) Read(ctx context.Context, id string) (*model.User, erro
 	for i := range u.Libraries {
 		hideServerPath(ctx, &u.Libraries[i].Path)
 	}
+	_ = r.decryptPassword(ctx, u)
+	u.AutogenPassword = hasAutogenPassword(u)
 	return u, nil
 }
 
@@ -281,6 +283,11 @@ func (r *userRepository) Update(ctx context.Context, id string, entity model.Use
 	return r.Put(ctx, u)
 }
 
+// hasAutogenPassword needs a user with the password already decrypted
+func hasAutogenPassword(u *model.User) bool {
+	return strings.HasPrefix(u.Password, consts.PasswordAutogenPrefix)
+}
+
 func validatePasswordChange(newUser *model.User, logged *model.User) error {
 	err := &rest.ValidationError{Errors: map[string]string{}}
 	if logged.IsAdmin && newUser.ID != logged.ID {
@@ -293,7 +300,7 @@ func validatePasswordChange(newUser *model.User, logged *model.User) error {
 		err.Errors["password"] = "ra.validation.required"
 	}
 
-	if !strings.HasPrefix(logged.Password, consts.PasswordAutogenPrefix) {
+	if !hasAutogenPassword(logged) {
 		if newUser.CurrentPassword == "" {
 			err.Errors["currentPassword"] = "ra.validation.required"
 		}
