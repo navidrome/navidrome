@@ -74,8 +74,8 @@ components:
                 state:
                     type: string
                     description: |-
-                        State is made by Navidrome. The plugin must send it to the identity provider, which returns it
-                        in the callback query.
+                        State is made and checked by Navidrome, to tie the callback to the browser that started the
+                        login. The plugin must make it come back in the callback query, as "state".
             required:
                 - loginId
                 - callbackUrl
