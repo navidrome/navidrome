@@ -321,6 +321,21 @@ var _ = Describe("UserRepository", func() {
 		})
 	})
 
+	Describe("Read", func() {
+		It("tells if the password is auto-generated, until the user sets one", func() {
+			sso := model.User{UserName: "sso-user", NewPassword: consts.PasswordAutogenPrefix + id.NewRandom()}
+			Expect(repo.Put(ctx, &sso)).To(Succeed())
+			DeferCleanup(func(ctx context.Context) { _ = repo.(*userRepository).delete(ctx, sqlb.Eq{"id": sso.ID}) })
+			ssoCtx := request.WithUser(ctx, sso)
+
+			Expect(repo.Read(ssoCtx, sso.ID)).To(HaveField("AutogenPassword", BeTrue()))
+
+			sso.NewPassword = "my-own-password"
+			Expect(repo.Put(ctx, &sso)).To(Succeed())
+			Expect(repo.Read(ssoCtx, sso.ID)).To(HaveField("AutogenPassword", BeFalse()))
+		})
+	})
+
 	Describe("ReadAll name filter", func() {
 		var adminRepo model.UserRepository
 		var adminCtx context.Context
