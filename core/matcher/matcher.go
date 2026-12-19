@@ -6,7 +6,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"unicode/utf8"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
@@ -324,7 +323,7 @@ func (o ownedArtists) identifies(a queryArtist, t sanitizedTrack) bool {
 // to a different artist by the same name).
 func computeSpecificityLevel(q songQuery, t sanitizedTrack, owned ownedArtists, albumThreshold float64) int {
 	best := 0
-	albumOK := q.album != "" && similarityRatio(t.album, q.album) >= albumThreshold
+	albumOK := q.album != "" && str.Similarity(t.album, q.album) >= albumThreshold
 	for _, a := range q.artists {
 		identity := owned.identifies(a, t)
 		level := 0
@@ -568,13 +567,13 @@ func durationProximity(durationMs uint32, mediaFileDurationSec float32) float64 
 // title/album similarity and specificity scoring. It reports false when the title is below threshold.
 func (r resolvedArtists) score(iq indexedQuery, c sanitizedTrack, threshold float64, preferStarred bool) (matchScore, bool) {
 	q := iq.query
-	titleSim := similarityRatio(q.title, c.title)
+	titleSim := str.Similarity(q.title, c.title)
 	if titleSim < threshold {
 		return matchScore{}, false
 	}
 	var albumSim float64
 	if q.album != "" {
-		albumSim = similarityRatio(q.album, c.album)
+		albumSim = str.Similarity(q.album, c.album)
 	}
 	owned := ownedArtists{ids: r.byQuery[iq.index], mbids: r.mbid}
 	return matchScore{
@@ -617,76 +616,4 @@ func orderAndDedup(songs []agents.Song, matches map[int]model.MediaFile, count i
 		mfs = append(mfs, mf)
 	}
 	return mfs
-}
-
-// similarityRatio returns the Jaro-Winkler similarity of two strings, from 0.0 to 1.0.
-// It compares runes, as different CJK or Cyrillic letters share bytes, but weighs each one by its UTF-8 length.
-func similarityRatio(a, b string) float64 {
-	if a == b {
-		return 1.0
-	}
-	if len(a) == 0 || len(b) == 0 {
-		return 0.0
-	}
-	return jaroWinkler([]rune(a), []rune(b))
-}
-
-// jaroWinkler raises the Jaro similarity of strings that start with the same letters.
-func jaroWinkler(a, b []rune) float64 {
-	const (
-		boostThreshold = 0.7
-		boostFactor    = 0.1
-		maxPrefix      = 4
-	)
-	score := jaro(a, b)
-	if score <= boostThreshold {
-		return score
-	}
-	common := 0
-	for common < min(len(a), len(b)) && a[common] == b[common] {
-		common++
-	}
-	prefix := min(maxPrefix, utf8Len(a[:common]))
-	return score + boostFactor*float64(prefix)*(1-score)
-}
-
-// jaro returns the Jaro similarity of two non-empty strings.
-func jaro(a, b []rune) float64 {
-	window := max(0, max(len(a), len(b))/2-1)
-	matchedB := make([]bool, len(b))
-	matchesA := make([]rune, 0, len(a))
-	for i, r := range a {
-		for j := max(0, i-window); j < min(len(b), i+window+1); j++ {
-			if !matchedB[j] && b[j] == r {
-				matchedB[j] = true
-				matchesA = append(matchesA, r)
-				break
-			}
-		}
-	}
-	if len(matchesA) == 0 {
-		return 0
-	}
-
-	// Two matched letters in a different order in b make one transposition.
-	outOfOrder, k := 0, 0
-	for j, r := range b {
-		if !matchedB[j] {
-			continue
-		}
-		if matchesA[k] != r {
-			outOfOrder += utf8.RuneLen(r)
-		}
-		k++
-	}
-	matches, transpositions := float64(utf8Len(matchesA)), float64(outOfOrder/2)
-	return (matches/float64(utf8Len(a)) + matches/float64(utf8Len(b)) + (matches-transpositions)/matches) / 3
-}
-
-func utf8Len(runes []rune) int {
-	n := 0
-	for _, r := range runes {
-		n += utf8.RuneLen(r)
-	}
-	return n
 }
