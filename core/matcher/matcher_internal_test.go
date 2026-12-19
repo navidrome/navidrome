@@ -24,6 +24,13 @@ var _ = Describe("similarityRatio", func() {
 		Entry("same suffix, different title", "postman (live)", "taxman (live)", BeNumerically("<", 0.85)),
 		Entry("punctuation differences", "dont stop believin", "don't stop believin'", BeNumerically(">=", 0.85)),
 		Entry("completely different strings", "abc", "xyz", BeNumerically("<", 0.5)),
+		Entry("transposed letters", "martha", "marhta", BeNumerically("~", 0.961, 0.001)),
+		Entry("extra letters", "dixon", "dicksonx", BeNumerically("~", 0.813, 0.001)),
+		Entry("dropped letters", "dwayne", "duane", BeNumerically("~", 0.840, 0.001)),
+		Entry("one different letter in a multi-byte title", "ありがとう", "ありがとお", BeNumerically(">=", 0.85)),
+		Entry("different hiragana titles", "ひかり", "ひまわり", BeNumerically("<", 0.85)),
+		Entry("different Cyrillic titles", "мама", "зима", BeNumerically("<", 0.85)),
+		Entry("multi-byte titles with no letter in common", "さくら", "ひかり", BeNumerically("==", 0.0)),
 	)
 
 	It("is symmetric", func() {
