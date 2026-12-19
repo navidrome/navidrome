@@ -26,8 +26,17 @@ type entityConfig struct {
 	aliases      map[string]string
 	validTag     func(name string) bool // which names tags.<name> accepts
 	knows        func(field string) bool
+	groups       func(model.BucketField) error // fails on a bucket field the entity's SQL cannot group by
 	placeholders map[string]criteria.Expression
-	defaultSort  string
+	defaultSort  string               // a spec sort key
+	refs         map[string]refConfig // each ref bucket field, by spec path
+	// refSchemas names the schema each ref points to, which types the sort keys through the ref that it lacks.
+	refSchemas map[string]string
+}
+
+// refConfig is a ref bucket field, whose criteria id field is the one <path>.id maps to.
+type refConfig struct {
+	entity ListFieldsParamsEntity // the entity its ids name: ListFieldsParamsEntityRelease, ListFieldsParamsEntityArtist or ""
 }
 
 // entityFields is what a spec schema declares. Paths are dotted, and "<map>.*" stands for any key of a map property.
@@ -41,18 +50,37 @@ type entityFields struct {
 	float32  map[string]bool // number paths the database stores as float32
 	// filterable holds the operators an x-filterable mark lists, or nil for all of the field type's.
 	filterable map[string][]FilterOperator
+	buckets    map[string][]Granularity
+	aggregates map[string][]Aggregate
+	multi      map[string]bool // paths under a list or map, where an item can have several values
 }
 
 var trackConfig = entityConfig{
 	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName, knows: persistence.TrackCriteriaField,
-	placeholders: trackPlaceholders, defaultSort: "title",
+	groups: persistence.TrackBucketField, placeholders: trackPlaceholders, defaultSort: "title", refSchemas: map[string]string{"release": "Release"},
+	refs: map[string]refConfig{
+		"release":        {entity: ListFieldsParamsEntityRelease},
+		"library":        {},
+		"artists":        {entity: ListFieldsParamsEntityArtist},
+		"releaseArtists": {entity: ListFieldsParamsEntityArtist},
+		"genres":         {},
+		"participants.*": {entity: ListFieldsParamsEntityArtist},
+		"tags.*":         {},
+	},
 }
 
 func newTrackFields(doc *openapi3.T) (entityFields, error) { return newEntityFields(doc, trackConfig) }
 
 var releaseConfig = entityConfig{
 	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
-	defaultSort: "album",
+	groups: persistence.AlbumBucketField, defaultSort: "name",
+	refs: map[string]refConfig{
+		"library":        {},
+		"artists":        {entity: ListFieldsParamsEntityArtist},
+		"genres":         {},
+		"participants.*": {entity: ListFieldsParamsEntityArtist},
+		"tags.*":         {},
+	},
 }
 
 func newReleaseFields(doc *openapi3.T) (entityFields, error) {
@@ -60,7 +88,7 @@ func newReleaseFields(doc *openapi3.T) (entityFields, error) {
 }
 
 var artistConfig = entityConfig{
-	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "artistname",
+	schema: "Artist", knows: persistence.ArtistCriteriaField, groups: persistence.ArtistBucketField, defaultSort: "name",
 	validTag: func(string) bool { return false },
 	aliases:  map[string]string{"role": "roles", "library.id": "libraries.id"},
 	criteria: map[string]string{
@@ -88,7 +116,9 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 		extras:       map[string]map[string]bool{}, types: map[string]FieldType{},
 		sortable: map[string]bool{}, nullable: map[string]bool{}, float32: map[string]bool{},
 		filterable: map[string][]FilterOperator{},
+		buckets:    map[string][]Granularity{}, aggregates: map[string][]Aggregate{}, multi: map[string]bool{},
 	}
+	var errs []error
 	for name, prop := range schema.Properties {
 		if !slices.Contains(schema.Required, name) {
 			f.extras[name] = objectMembers(prop.Value)
@@ -100,11 +130,35 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 		if err := f.addFilterable(name, prop.Value); err != nil {
 			return entityFields{}, err
 		}
+		errs = append(errs, addMarks(f, "x-buckets", name, prop.Value, bucketTypes, f.buckets),
+			addMarks(f, "x-aggregates", name, prop.Value, aggregateTypes, f.aggregates))
 	}
 	if _, ok := f.filterable["tags.*"]; ok {
 		f.filterable["tags.*.id"] = tagIDOperators
+		f.multi["tags.*.id"] = true
 	}
-	return f, errors.Join(f.checkFieldMap(cfg.criteria), f.checkCriteria())
+	errs = append(errs, f.addRefSortTypes(doc))
+	return f, errors.Join(append(errs, f.checkFieldMap(cfg.criteria), f.checkCriteria(), f.checkBuckets())...)
+}
+
+// addRefSortTypes types each sort key through a ref that the ref's own schema lacks, by the referenced schema.
+func (f entityFields) addRefSortTypes(doc *openapi3.T) error {
+	for path := range f.sortable {
+		ref, member, _ := strings.Cut(path, ".")
+		if _, typed := f.types[path]; typed || f.refSchemas[ref] == "" {
+			continue
+		}
+		var t FieldType
+		ok := false
+		if s := doc.Components.Schemas[f.refSchemas[ref]]; s != nil && s.Value != nil && s.Value.Properties[member] != nil {
+			t, ok = scalarType(s.Value.Properties[member].Value)
+		}
+		if !ok {
+			return fmt.Errorf("%s field %s: x-sortable names no scalar member of %s", f.schema, path, f.refSchemas[ref])
+		}
+		f.types[path] = t
+	}
+	return nil
 }
 
 // tagIDOperators are the operators of tags.<name>.id, and the ones a filter on a tag's or genre's name runs on ids.
@@ -124,9 +178,11 @@ func (f entityFields) addTypes(path string, s *openapi3.Schema) {
 	if entries {
 		path, s = path+".*", unwrap(s.AdditionalProperties.Schema.Value)
 	}
+	many := entries
 	if s.Type.Is("array") && s.Items != nil {
-		s = unwrap(s.Items.Value)
+		s, many = unwrap(s.Items.Value), true
 	}
+	f.multi[path] = many
 	if t, ok := scalarType(s); ok && !entries {
 		f.types[path] = t
 		f.nullable[path] = s.Nullable
@@ -134,10 +190,12 @@ func (f entityFields) addTypes(path string, s *openapi3.Schema) {
 	}
 	for member, ms := range s.Properties {
 		value := unwrap(ms.Value)
+		manyValues := many || isMap(value) || value.Type.Is("array")
 		if isMap(value) {
 			value = value.AdditionalProperties.Schema.Value
 		}
 		if t, ok := scalarType(value); ok {
+			f.multi[path+"."+member] = manyValues
 			f.types[path+"."+member] = t
 			f.nullable[path+"."+member] = value.Nullable
 			f.float32[path+"."+member] = value.Format == "float"
@@ -212,6 +270,84 @@ func (f entityFields) markFilterable(path string, mark any) error {
 	return nil
 }
 
+// bucketTypes lists the field types each granularity applies to, nil for every type.
+var bucketTypes = map[Granularity][]FieldType{
+	GranularityValue:  nil,
+	GranularityLetter: {FieldTypeString},
+	GranularityDecade: {FieldTypeInteger, FieldTypeDate, FieldTypeDateTime},
+	GranularityYear:   {FieldTypeDate, FieldTypeDateTime},
+	// A partial date may have no month or day.
+	GranularityMonth: {FieldTypeDateTime},
+	GranularityDay:   {FieldTypeDateTime},
+}
+
+var aggregateTypes = map[Aggregate][]FieldType{
+	AggregateSum: {FieldTypeInteger, FieldTypeNumber},
+	AggregateMin: {FieldTypeInteger, FieldTypeNumber, FieldTypeDate, FieldTypeDateTime},
+	AggregateMax: {FieldTypeInteger, FieldTypeNumber, FieldTypeDate, FieldTypeDateTime},
+}
+
+// addMarks reads an x-buckets or x-aggregates mark into marks, failing on a value the field's type is not allowed:
+// a list on a scalar or ref property, or a map from member to list on an object property.
+func addMarks[T ~string](f entityFields, ext, name string, s *openapi3.Schema, allowed map[T][]FieldType, marks map[string][]T) error {
+	path := name + gg.If(isMap(s), ".*", "")
+	lists := map[string]any{}
+	switch mark := s.Extensions[ext].(type) {
+	case nil:
+		return nil
+	case []any:
+		lists[path] = mark
+	case map[string]any:
+		for member, list := range mark {
+			lists[path+"."+member] = list
+		}
+	default:
+		return fmt.Errorf("%s property %s: %s must be a list or a map of lists", f.schema, name, ext)
+	}
+	var errs []error
+	for p, list := range lists {
+		t, scalar := f.types[p]
+		switch {
+		case scalar:
+		// A map's entries (participants.<role>, tags.<name>) group by the ids of their values.
+		case p == path && (isRef(s) || isMap(s)):
+			t = FieldTypeRef
+			if _, ok := f.refs[p]; !ok {
+				errs = append(errs, fmt.Errorf("%s field %s: %s marks a ref with no ref config", f.schema, p, ext))
+				continue
+			}
+		default:
+			errs = append(errs, fmt.Errorf("%s field %s: %s needs a scalar or ref field", f.schema, p, ext))
+			continue
+		}
+		values, ok := list.([]any)
+		if !ok {
+			errs = append(errs, fmt.Errorf("%s field %s: %s must be a list", f.schema, p, ext))
+			continue
+		}
+		for _, v := range values {
+			value, _ := v.(string)
+			types, known := allowed[T(value)]
+			if !known || (types != nil && !slices.Contains(types, t)) {
+				errs = append(errs, fmt.Errorf("%s field %s: %s lists %v, which its type does not allow", f.schema, p, ext, v))
+				continue
+			}
+			marks[p] = append(marks[p], T(value))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// isRef reports whether s or its items are objects with an id and a name.
+func isRef(s *openapi3.Schema) bool {
+	s = unwrap(s)
+	if s.Type.Is("array") && s.Items != nil {
+		s = unwrap(s.Items.Value)
+	}
+	members := objectMembers(s)
+	return members["id"] && members["name"]
+}
+
 // operators returns the filter operators of the field at path, of type t, and whether it is filterable at all.
 func (f entityFields) operators(path string, t FieldType) ([]FilterOperator, bool) {
 	listed, ok := f.filterable[path]
@@ -225,18 +361,32 @@ func (f entityFields) operators(path string, t FieldType) ([]FilterOperator, boo
 	return slices.DeleteFunc(slices.Clone(ops), func(op FilterOperator) bool { return !slices.Contains(listed, op) }), true
 }
 
-// catalog describes every scalar field, and tags.<name> for each of tags.
+// catalog describes every scalar field, every ref bucket field, and tags.<name> for each of tags.
 func (f entityFields) catalog(tags []model.TagName) []Field {
-	fields := make([]Field, 0, len(f.types)+len(tags))
+	fields := make([]Field, 0, len(f.types)+len(f.buckets)+len(tags))
 	add := func(name, key string, t FieldType, sortable, usable bool) {
 		ops, filterable := f.operators(key, t)
 		top, member, _ := strings.Cut(name, ".")
 		_, extra := f.extras[top]
+		bucketable := usable && (key != "tags.*" || hasTagIDs(member))
 		fields = append(fields, Field{
 			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
 			Sortable: sortable && usable, Base: !extra,
 			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && (model.TagName(member) == model.TagGenre || model.TagMappings()[model.TagName(member)].Browsable),
+			Buckets:   gg.If(bucketable, f.buckets[key], nil), Aggregates: f.aggregates[key], MultiValued: f.multi[key],
 		})
+	}
+	for path := range f.buckets {
+		if _, scalar := f.types[path]; scalar || path == "tags.*" {
+			continue
+		}
+		if prefix, entries := strings.CutSuffix(path, ".*"); entries {
+			for role := range apiRoles() {
+				add(prefix+"."+role, path, FieldTypeRef, false, true)
+			}
+			continue
+		}
+		add(path, path, FieldTypeRef, false, true)
 	}
 	for path, t := range f.types {
 		if prefix, member, entries := strings.Cut(path, ".*."); entries {
@@ -376,6 +526,8 @@ var trackCriteriaFields = map[string]string{
 	"title":                      "title",
 	"release.id":                 "album_id",
 	"release.name":               "album",
+	"release.year":               "albumyear",
+	"release.addedAt":            "albumadded",
 	"displayArtist":              "artist",
 	"displayReleaseArtist":       "albumartist",
 	"artists.id":                 "artist_id",
@@ -533,18 +685,56 @@ func (f entityFields) checkCriteria() error {
 	return fmt.Errorf("%s criteria fields unknown to its entity: %v", f.schema, unknown)
 }
 
-// parseSort returns the criteria sort of raw.
-func (f entityFields) parseSort(raw string) (string, error) {
+// checkBuckets fails on an x-buckets mark the entity's SQL cannot group by.
+func (f entityFields) checkBuckets() error {
+	var errs []error
+	for _, path := range slices.Sorted(maps.Keys(f.buckets)) {
+		paths := []string{path}
+		switch path {
+		case "participants.*":
+			paths = nil
+			for name := range apiRoles() {
+				paths = append(paths, "participants."+name)
+			}
+		case "tags.*":
+			paths = nil
+			for tag := range model.TagMappings() {
+				paths = append(paths, "tags."+string(tag))
+			}
+		}
+		for _, p := range paths {
+			key, field := f.bucketKey(p)
+			if key != path {
+				continue // a tag the entity cannot query or that has no ids
+			}
+			for _, g := range f.buckets[path] {
+				if err := f.groups(model.BucketField{Field: field, Granularity: model.Granularity(g)}); err != nil {
+					errs = append(errs, fmt.Errorf("%s field %s: %w", f.schema, path, err))
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+type sortKey struct {
+	path  string // spec path after aliases, e.g. "release.year"; "random" alone
+	field string // criteria field
+	desc  bool
+}
+
+// parseSortKeys parses raw, or the default sort when raw is empty.
+func (f entityFields) parseSortKeys(raw string) ([]sortKey, error) {
 	if raw == "" {
-		return f.defaultSort, nil
+		raw = f.defaultSort
 	}
 	if raw == "random" {
-		return raw, nil
+		return []sortKey{{path: raw, field: raw}}, nil
 	}
-	keys := strings.Split(raw, ",")
-	fields := make([]string, 0, len(keys))
-	seen := make(map[string]bool, len(keys))
-	for _, key := range keys {
+	names := strings.Split(raw, ",")
+	keys := make([]sortKey, 0, len(names))
+	seen := make(map[string]bool, len(names))
+	for _, key := range names {
 		name, desc := strings.CutPrefix(key, "-")
 		name = cmp.Or(f.aliases[name], name)
 		spec, field, dynamic := f.expand(name)
@@ -553,17 +743,45 @@ func (f entityFields) parseSort(raw string) (string, error) {
 		}
 		switch {
 		case name == "random":
-			return "", invalidSort("random must be the only key, without -")
+			return nil, invalidSort("random must be the only key, without -")
 		case !f.sortable[spec]:
-			return "", invalidSort("unknown sort key")
+			return nil, invalidSort("unknown sort key")
 		}
 		if seen[name] {
-			return "", invalidSort("repeated sort key")
+			return nil, invalidSort("repeated sort key")
 		}
 		seen[name] = true
-		fields = append(fields, gg.If(desc, "-", "")+field)
+		keys = append(keys, sortKey{path: name, field: field, desc: desc})
 	}
-	return strings.Join(fields, ","), nil
+	return keys, nil
+}
+
+// sortString returns the criteria sort of keys. After each run of keys through a single-value ref it adds the ref's
+// id, so two refs that tie on those keys keep their rows apart.
+func (f entityFields) sortString(keys []sortKey) string {
+	fields := make([]string, 0, len(keys)+1)
+	for i, k := range keys {
+		fields = append(fields, gg.If(k.desc, "-", "")+k.field)
+		ref := f.singleRef(k.path)
+		if ref == "" || (i+1 < len(keys) && f.singleRef(keys[i+1].path) == ref) {
+			continue
+		}
+		// As the last key, release.name's own order already holds the release id.
+		if i == len(keys)-1 && k.path == ref+".name" {
+			continue
+		}
+		fields = append(fields, gg.If(k.desc, "-", "")+f.criteria[ref+".id"])
+	}
+	return strings.Join(fields, ",")
+}
+
+// singleRef returns the single-value ref a sort key goes through, or "".
+func (f entityFields) singleRef(path string) string {
+	ref, _, through := strings.Cut(path, ".")
+	if _, ok := f.refs[ref]; !ok || !through || f.multi[ref] {
+		return ""
+	}
+	return ref
 }
 
 // queryableTagName reports whether sort and filter can use the tag, which needs its name in a JSON path.

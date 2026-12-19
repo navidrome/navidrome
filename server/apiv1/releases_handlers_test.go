@@ -213,6 +213,32 @@ var _ = Describe("GET /releases", func() {
 		Expect(releaseIDs(list("q=love&filter=year:2000").Items)).To(Equal([]string{"x1"}))
 	})
 
+	It("indexes releases by letter", func() {
+		index := list("index=name:letter&sort=name&limit=1").Index
+		Expect(index).ToNot(BeNil())
+		Expect(slice.Map(index.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"A", "S"}))
+		Expect(slice.Map(index.Buckets, func(b Bucket) int { return b.Count })).To(Equal([]int{10, 2}))
+		Expect(slice.Map(index.Buckets, func(b Bucket) int { return *b.Offset })).To(Equal([]int{0, 10}))
+	})
+
+	It("counts releases per facet value, leaving out [Unknown Album]", func() {
+		letters := (*list("facets=name:letter&limit=0").Facets)["name:letter"]
+		Expect(slice.Map(letters.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"A", "S"}))
+		Expect(slice.Map(letters.Buckets, func(b Bucket) int { return b.Count })).To(Equal([]int{10, 2}))
+	})
+
+	It("returns a selected name whose sort form drops its article, past the top N and with no match", func() {
+		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "beatles", Name: "The Beatles", OrderAlbumName: "beatles"})
+		names := (*list("facetLimit=1&filter=name:The%20Beatles&facets=name&limit=0").Facets)["name"]
+		Expect(slice.Map(names.Buckets, func(b Bucket) string { return *b.Label })).To(Equal([]string{"Same", "The Beatles"}))
+		Expect(names.Buckets[1].Selected).To(HaveValue(BeTrue()))
+
+		none := (*list("filter=name:The%20Beatles&filter=year:1990&facets=name&limit=0").Facets)["name"]
+		Expect(none.Buckets).To(HaveLen(1))
+		Expect(none.Buckets[0]).To(And(HaveField("Label", HaveValue(Equal("The Beatles"))), HaveField("Count", 0),
+			HaveField("Selected", HaveValue(BeTrue()))))
+	})
+
 	It("pages by name with total, breaking ties in insertion order, leaving out [Unknown Album]", func() {
 		first := list("limit=3")
 		Expect(first.Total).To(HaveValue(Equal(12)))
@@ -269,6 +295,15 @@ var _ = Describe("GET /releases", func() {
 			al.OrderAlbumArtistName = []string{"x", "y", "z"}[r]
 		}),
 		Entry("year", "year", func(al *model.Album, r int) { al.MaxYear = 2000 + r }),
+		Entry("dates.recordingDate", "dates.recordingDate", func(al *model.Album, r int) {
+			al.Date = []string{"", "1999", "1999-05-01"}[r]
+		}),
+		Entry("dates.originalDate", "dates.originalDate", func(al *model.Album, r int) {
+			al.OriginalDate = []string{"", "1999", "1999-05-01"}[r]
+		}),
+		Entry("dates.releaseDate", "dates.releaseDate", func(al *model.Album, r int) {
+			al.ReleaseDate = []string{"", "1999", "1999-05-01"}[r]
+		}),
 		Entry("trackCount", "trackCount", func(al *model.Album, r int) { al.SongCount = 3 + r }),
 		Entry("duration", "duration", func(al *model.Album, r int) { al.Duration = float32(100 + r) }),
 		Entry("size", "size", func(al *model.Album, r int) { al.Size = int64(1000 + r) }),

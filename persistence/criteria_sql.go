@@ -19,6 +19,7 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/slice"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -38,7 +39,9 @@ func (j smartPlaylistJoinType) has(other smartPlaylistJoinType) bool {
 type smartPlaylistField struct {
 	expr            sqlb.SQL
 	order           sqlb.SQL
-	sortKey         string // a key of the entity's sorts, so the field sorts like the entity's list
+	sortKey         string   // a key of the entity's sorts, so the field sorts like the entity's list
+	added           sqlb.SQL // the table whose added time, as RecentlyAddedBy picks it, is the field's value
+	release         bool     // a field of the track's release, NULL for a track of the [Unknown Album], which has none
 	joinType        smartPlaylistJoinType
 	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
@@ -57,12 +60,23 @@ type criteriaEntity struct {
 	hiddenArtist       string // the artist id that role subqueries skip
 	columnsOnly        bool   // resolves names only to its own columns, never to tags or roles
 	participantFilters bool
+	buckets            map[string]bucketColumn       // the fields the entity can group by, besides a tag's id fields
+	listFields         map[string]smartPlaylistField // fields of API v1 lists that smart playlists lack
 }
 
 var (
-	trackEntity  = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
-	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album"}
-	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true}
+	trackEntity = criteriaEntity{table: "media_file", fields: smartPlaylistFields, sorts: mediaFileSorts, defaultSort: "title"}
+	// trackListEntity is the track entity of API v1 lists, which group, and also sort by their release's year and added time.
+	trackListEntity = func() criteriaEntity {
+		e := trackEntity
+		e.buckets, e.listFields = trackBuckets, map[string]smartPlaylistField{
+			"albumadded": {added: "album", joinType: smartPlaylistJoinAlbum, release: true},
+			"albumyear":  {expr: "album.max_year", joinType: smartPlaylistJoinAlbum, release: true},
+		}
+		return e
+	}()
+	albumEntity  = criteriaEntity{table: "album", fields: albumCriteriaFields, sorts: albumSorts, defaultSort: "album", buckets: albumBuckets}
+	artistEntity = criteriaEntity{table: "artist", fields: artistCriteriaFields, defaultSort: "artistname", columnsOnly: true, buckets: artistBuckets}
 )
 
 type smartPlaylistCriteria struct {
@@ -135,7 +149,7 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 }
 
 // TrackCriteriaField reports whether tracks can be filtered and sorted by the named criteria field.
-func TrackCriteriaField(name string) bool { return trackEntity.knows(name) }
+func TrackCriteriaField(name string) bool { return trackListEntity.knows(name) }
 
 // AlbumCriteriaField reports whether albums can be filtered and sorted by the named criteria field.
 func AlbumCriteriaField(name string) bool { return albumEntity.knows(name) }
@@ -145,6 +159,9 @@ func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
 
 func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
 	key := strings.ToLower(name)
+	if _, ok := e.listFields[key]; ok {
+		return criteria.ColumnField(key), true
+	}
 	if e.columnsOnly {
 		_, ok := e.fields[key]
 		return criteria.ColumnField(key), ok
@@ -169,7 +186,7 @@ func (e criteriaEntity) knows(name string) bool {
 	if !ok {
 		return false
 	}
-	_, ok = e.fields[info.Name()]
+	_, ok = e.fieldFor(info.Name())
 	return ok || info.IsTag || info.IsRole
 }
 
@@ -198,7 +215,7 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"compilation":          {expr: "media_file.compilation"},
 	"missing":              {expr: "media_file.missing"},
 	"explicitstatus":       {expr: "media_file.explicit_status"},
-	"dateadded":            {expr: "media_file.created_at", sortKey: "recently_added"},
+	"dateadded":            {added: "media_file", sortKey: "recently_added"},
 	"datemodified":         {expr: "media_file.updated_at"},
 	"discsubtitle":         {expr: "media_file.disc_subtitle"},
 	"comment":              {expr: "media_file.comment"},
@@ -275,7 +292,7 @@ var albumCriteriaFields = map[string]smartPlaylistField{
 	"explicitstatus":       {expr: "album.explicit_status"},
 	"duration":             {expr: "album.duration"},
 	"albumsongcount":       {expr: "album.song_count"},
-	"dateadded":            {expr: "album.created_at", sortKey: "recently_added"},
+	"dateadded":            {added: "album", sortKey: "recently_added"},
 	"datemodified":         {expr: "album.updated_at"},
 	"mbz_album_id":         {expr: "album.mbz_album_id"},
 	"mbz_release_group_id": {expr: "album.mbz_release_group_id"},
@@ -320,12 +337,19 @@ var normalizedAlbumPlayCount sqlb.SQL = "cast(" + normalizedAlbumPlayCountExpr("
 // fieldFor resolves the fields whose SQL value depends on server configuration.
 func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 	field, ok := e.fields[name]
+	if !ok {
+		field, ok = e.listFields[name]
+	}
 	if ok && name == "albumplaycount" && conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized {
 		field.expr = normalizedAlbumPlayCount
 		field.joinType |= smartPlaylistJoinAlbum
 	}
-	if field.sortKey == "recently_added" {
-		field.expr = recentlyAddedColumn(e.table)
+	if field.added != "" {
+		field.expr = recentlyAddedColumn(field.added)
+	}
+	if field.release {
+		// In parentheses, since orderTerms splits a sort column from its direction at a space.
+		field.expr = "(CASE WHEN " + unknownAlbum + " THEN NULL ELSE " + field.expr + " END)"
 	}
 	return field, ok
 }
@@ -1193,8 +1217,8 @@ func (c smartPlaylistCriteria) names(field string) bool {
 
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
-	for _, name := range c.SortFieldNames() {
-		joins |= c.entity.fieldJoinType(name)
+	for _, f := range c.OrderByFields() {
+		joins |= c.entity.fieldJoinType(f.Field)
 	}
 	return joins
 }
@@ -1249,13 +1273,21 @@ func applyRelatedJoins(sq sqlb.SelectBuilder, joins smartPlaylistJoinType, userI
 	return sq
 }
 
-// OrderByFields resolves sort keys against the entity's fields.
+// OrderByFields resolves sort keys against the entity's fields, with the field the criteria expand by first unless
+// the sort names it.
 func (c smartPlaylistCriteria) OrderByFields() []criteria.SortField {
-	return c.OrderByFieldsWith(c.entity.lookupField)
+	fields := c.OrderByFieldsWith(c.entity.lookupField)
+	if c.Expand != "" && !slices.ContainsFunc(fields, func(f criteria.SortField) bool { return f.Field == c.Expand }) {
+		fields = slices.Insert(fields, 0, criteria.SortField{Field: c.Expand})
+	}
+	return fields
 }
 
 // criteriaPage chooses rows within the user's libraries before adding the columns needed to load each model.
 func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
+	if c.Expand != "" {
+		return r.expandedPage(ctx, c)
+	}
 	sq := r.applyLibraryFilter(ctx, r.newSelect(ctx))
 	fields := c.OrderByFields()
 	sq, err := c.orderPage(sq, fields)
@@ -1274,18 +1306,30 @@ func (r sqlRepository) criteriaPage(ctx context.Context, c smartPlaylistCriteria
 	return sq.Where(sqlb.Expr(rowID+" IN (?)", page)), nil
 }
 
-func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
-	table := c.entity.table
-	if c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
-		sq = sq.OrderByClause("SEEDHASH(?, "+table+".id)", c.Seed)
-	} else {
-		order, err := c.sortSQL(fields)
-		if err != nil {
-			return sq, err
-		}
-		sq = sq.OrderBy(order)
+// expandedPage pages the (item, value) pairs of c in list order, then loads the item of each pair.
+func (r sqlRepository) expandedPage(ctx context.Context, c smartPlaylistCriteria) (sqlb.SelectBuilder, error) {
+	set, err := r.itemSet(ctx, c)
+	if err != nil {
+		return sqlb.SelectBuilder{}, err
 	}
-	return sq.OrderBy(table + ".rowid asc"), nil
+	pairs := set.paged.Columns(set.item + " AS item")
+	if c.Limit > 0 {
+		pairs = pairs.Limit(uint64(c.Limit)).Offset(uint64(c.Offset))
+	}
+	// The pairs carry their sort values, since the items have no expansion join to sort by.
+	pairs, order := carryOrder(pairs, set.order, "pair.")
+	return orderBy(r.newSelect(ctx), order).Join("(?) AS pair ON pair.item = "+set.item, pairs), nil
+}
+
+func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteria.SortField) (sqlb.SelectBuilder, error) {
+	if c.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
+		sq, fields = sq.OrderByClause("SEEDHASH(?, "+c.entity.table+".id)", c.Seed), nil
+	}
+	terms, err := c.listOrder(fields)
+	if err != nil {
+		return sq, err
+	}
+	return orderBy(sq, terms), nil
 }
 
 // orderBy leaves out the sort fields it cannot map, as smart playlists always have.
@@ -1301,20 +1345,38 @@ func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
 	return "media_file.title asc"
 }
 
-// sortSQL applies each field's direction to every column its sort expression expands into, and fails on a field
-// the entity cannot sort by, while still returning the order of the others.
 func (c smartPlaylistCriteria) sortSQL(fields []criteria.SortField) (sqlb.SQL, error) {
-	var parts []sqlb.SQL
+	terms, err := c.orderTerms(fields)
+	return sqlb.Join(slice.Map(terms, sortTerm.sql), ", "), err
+}
+
+// orderTerms applies each field's direction to every column its sort expression expands into, as applySortDirection
+// does, and fails on a field the entity cannot sort by, while still returning the terms of the others.
+func (c smartPlaylistCriteria) orderTerms(fields []criteria.SortField) ([]sortTerm, error) {
+	var terms []sortTerm
 	var errs []error
 	for i, sf := range fields {
-		mapped, err := c.entity.sortExpr(sf.Field, i == len(fields)-1)
+		mapped, err := c.sortExpr(sf.Field, i == len(fields)-1)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		parts = append(parts, applySortDirection(mapped, gg.If(sf.Desc, "desc", "asc")))
+		for _, part := range sqlb.Split(mapped, ',') {
+			f := sqlb.Split(part, ' ')
+			asc := len(f) == 1 || f[1] == "asc"
+			terms = append(terms, sortTerm{expr: f[0], desc: asc == sf.Desc})
+		}
 	}
-	return sqlb.Join(parts, ", "), errors.Join(errs...)
+	return terms, errors.Join(errs...)
+}
+
+// sortExpr is the entity's sortExpr, but the field the criteria expand by sorts by its expanded value.
+func (c smartPlaylistCriteria) sortExpr(sortField string, last bool) (sqlb.SQL, error) {
+	if c.Expand == "" || sortField != c.Expand {
+		return c.entity.sortExpr(sortField, last)
+	}
+	x, err := c.entity.expansion(sortField)
+	return x.order, err
 }
 
 // sortExpr expands a list sort into all its columns only for the last key: the extra columns

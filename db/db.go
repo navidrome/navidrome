@@ -19,6 +19,7 @@ import (
 	"github.com/navidrome/navidrome/utils/hasher"
 	"github.com/navidrome/navidrome/utils/natural"
 	"github.com/navidrome/navidrome/utils/singleton"
+	"github.com/navidrome/navidrome/utils/str"
 	"github.com/pressly/goose/v3"
 )
 
@@ -72,6 +73,9 @@ func Db() *sql.DB {
 						return err
 					}
 					if err := conn.RegisterFunc("SEEDHASH", hasher.SeedHash, true); err != nil {
+						return err
+					}
+					if err := conn.RegisterFunc("SORTFOLD", str.SanitizeFieldForSorting, true); err != nil {
 						return err
 					}
 					return conn.RegisterCollation(NaturalCollation, natural.CompareFold)

@@ -57,6 +57,20 @@ var _ = Describe("GET /artists", func() {
 		Expect(ids(list("q=love&sort=-name"))).To(Equal([]string{"x2", "x1"}))
 	})
 
+	It("indexes artists by letter", func() {
+		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "beatles", Name: "The Beatles", OrderArtistName: "beatles"})
+		index := list("index=name:letter&sort=name").Index
+		Expect(index).ToNot(BeNil())
+		Expect(slice.Map(index.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"A", "B", "Z"}))
+		Expect(slice.Map(index.Buckets, func(b Bucket) int { return *b.Offset })).To(Equal([]int{0, 1, 2}))
+	})
+
+	It("counts artists per facet value", func() {
+		letters := (*list("facets=name:letter").Facets)["name:letter"]
+		Expect(slice.Map(letters.Buckets, func(b Bucket) string { return b.Key })).To(Equal([]string{"A", "Z"}))
+		Expect(letters.TotalValues).To(Equal(2))
+	})
+
 	It("sends only base fields by default and adds the selected artist metadata", func() {
 		base := get("ann")
 		Expect(base).To(HaveLen(4))

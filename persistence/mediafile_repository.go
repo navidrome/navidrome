@@ -23,6 +23,7 @@ type mediaFileRepository struct {
 	sqlRepository
 	annotations
 	bookmarks
+	grouping
 	artist  model.ArtistRepository
 	artwork model.ArtworkRepository
 }
@@ -83,7 +84,9 @@ func newMediaFileRepository(db DBTX, artist model.ArtistRepository, artwork mode
 		filters: mediaFileRestFilters(),
 		sorts:   mediaFileSorts(),
 	})
-	return &mediaFileRepository{r, annotations{r}, bookmarks{r}, artist, artwork}
+	repo := &mediaFileRepository{sqlRepository: r, annotations: annotations{r}, bookmarks: bookmarks{r}, artist: artist, artwork: artwork}
+	repo.grouping = grouping{r, repo.criteriaSet}
+	return repo
 }
 
 // mediaFileSorts is shared by the track list and smart playlist sorts, and built per call since some entries
@@ -228,7 +231,7 @@ func (r *mediaFileRepository) GetAll(ctx context.Context, options ...model.Query
 
 func (r *mediaFileRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.MediaFiles, error) {
 	usr := loggedUser(ctx)
-	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(trackListEntity), withSmartPlaylistOwner(*usr))
 	sq, err := r.criteriaPage(ctx, cSQL)
 	if err != nil {
 		return nil, err
@@ -247,15 +250,8 @@ func (r *mediaFileRepository) loadMediaFiles(ctx context.Context, sq SelectBuild
 	return mfs, nil
 }
 
-func (r *mediaFileRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	usr := loggedUser(ctx)
-	cSQL := newSmartPlaylistCriteria(c, withSmartPlaylistOwner(*usr))
-	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL, nil)
-	if err != nil {
-		return 0, err
-	}
-	sq = cSQL.applyFilterJoins(sq, cSQL.expressionJoins(), usr.ID)
-	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
+func (r *mediaFileRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
+	return r.itemSet(ctx, newSmartPlaylistCriteria(c, withCriteriaEntity(trackListEntity), withSmartPlaylistOwner(*loggedUser(ctx))))
 }
 
 func (r *mediaFileRepository) hydrateArtwork(ctx context.Context, mfs model.MediaFiles) {

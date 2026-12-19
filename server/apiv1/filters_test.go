@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/id"
 	. "github.com/onsi/ginkgo/v2"
@@ -16,9 +17,14 @@ var _ = Describe("filters", func() {
 		Expect(err).ToNot(HaveOccurred())
 	})
 
-	DescribeTable("parseFilters reads the operator only when a known one comes before a second colon",
+	parse := func(filters ...string) (criteria.Expression, error) {
+		q, err := f.listQuery(listParams{filter: &filters})
+		return q.Expression, err
+	}
+
+	DescribeTable("filters read the operator only when a known one comes before a second colon",
 		func(filter string, want criteria.Expression) {
-			all, err := f.parseFilters([]string{filter})
+			all, err := parse(filter)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(all).To(Equal(criteria.All{criteria.Any{want}}))
 		},
@@ -33,9 +39,9 @@ var _ = Describe("filters", func() {
 		Entry("a tag", "tags.mood:x", criteria.Is{"mood_id": id.NewTagID("mood", "x")}),
 	)
 
-	DescribeTable("parseFilters matches tag and genre names by their stored ids, which ignore case",
+	DescribeTable("filters match tag and genre names by their stored ids, which ignore case",
 		func(filter string, want criteria.Expression) {
-			all, err := f.parseFilters([]string{filter})
+			all, err := parse(filter)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(all).To(Equal(criteria.All{criteria.Any{want}}))
 		},
@@ -50,23 +56,50 @@ var _ = Describe("filters", func() {
 
 	It("matches a tag's values when another tag already owns its id field name", func() {
 		criteria.AddTagNames([]string{"filterclash_id", "filterclash"})
-		all, err := f.parseFilters([]string{"tags.filterclash:Calm"})
+		all, err := parse("tags.filterclash:Calm")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(all).To(Equal(criteria.All{criteria.Any{criteria.Is{"filterclash": "Calm"}}}))
 	})
 
 	It("rejects operators a tag id does not allow", func() {
-		_, err := f.parseFilters([]string{"tags.mood.id:contains:a"})
+		_, err := parse("tags.mood.id:contains:a")
 		Expect(err).To(HaveOccurred())
 	})
 
 	It("groups filters on the same field, in the order fields first appear", func() {
-		all, err := f.parseFilters([]string{"duration:1", "title:a", "duration:2"})
+		all, err := parse("duration:1", "title:a", "duration:2")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(all).To(Equal(criteria.All{
 			criteria.Any{criteria.Is{"duration": 1.0}, criteria.Is{"duration": 2.0}},
 			criteria.Any{criteria.Is{"title": "a"}},
 		}))
+	})
+
+	It("keeps each term's filter, operator and converted field and value", func() {
+		groups, err := f.parseFilterGroups([]string{"genres.name:in:Rock,Pop", "explicitStatus:explicit"})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(groups).To(HaveLen(2))
+		Expect(groups[0].path).To(Equal("genres.name"))
+		Expect(groups[0].terms).To(HaveLen(1))
+		t := groups[0].terms[0]
+		Expect([]any{t.raw, t.op, t.field, t.value}).To(Equal([]any{"genres.name:in:Rock,Pop", FilterOperatorIn, "genre_id",
+			[]any{id.NewTagID("genre", "rock"), id.NewTagID("genre", "pop")}}))
+		Expect(groups[1].path).To(Equal("explicitStatus"))
+		t = groups[1].terms[0]
+		Expect([]any{t.field, t.value}).To(Equal([]any{"explicitstatus", "e"}))
+	})
+
+	It("drops only the groups without keeps, keeping ids and fixed filters", func() {
+		fixed := criteria.IsNot{"album": consts.UnknownAlbum}
+		q, err := f.listQuery(listParams{filter: &[]string{"genres.name:Rock", "year:1969"}, ids: &[]string{"t1"}}, fixed)
+		Expect(err).ToNot(HaveOccurred())
+		c := q.without(func(p string) bool { return p == "genres.name" })
+		Expect(c.Expression).To(Equal(criteria.All{
+			criteria.Any{criteria.All{criteria.Is{"year": int64(1969)}, criteria.IsNot{"year": 0}}},
+			criteria.Is{"id": []string{"t1"}},
+			fixed,
+		}))
+		Expect([]any{c.Limit, c.HideUnknownArtist}).To(Equal([]any{defaultPageSize, true}))
 	})
 
 	It("fails at startup when the spec has an operator with no criteria expression", func() {

@@ -144,6 +144,46 @@ var _ = Describe("entityFields", func() {
 		Entry("an object as a whole", "audio", true),
 	)
 
+	DescribeTable("rejects a bucket or aggregate mark the field cannot have",
+		func(property, ext string, mark any, field string) {
+			doc := loadSpec()
+			doc.Components.Schemas["Track"].Value.Properties[property].Value.Extensions[ext] = mark
+			_, err := newTrackFields(doc)
+			Expect(err).To(MatchError(ContainSubstring(field)))
+		},
+		Entry("letter on an integer", "trackNumber", "x-buckets", []any{"letter"}, "trackNumber"),
+		Entry("month on a partial date", "dates", "x-buckets", map[string]any{"releaseDate": []any{"month"}}, "dates.releaseDate"),
+		Entry("decade on a ref", "release", "x-buckets", []any{"decade"}, "release"),
+		Entry("sum on a date", "addedAt", "x-aggregates", []any{"sum"}, "addedAt"),
+		Entry("an unknown granularity", "title", "x-buckets", []any{"week"}, "title"),
+		Entry("a member the object lacks", "audio", "x-buckets", map[string]any{"nosuch": []any{"value"}}, "audio.nosuch"),
+	)
+
+	It("rejects a ref mark with no ref config", func() {
+		cfg := trackConfig
+		cfg.refs = maps.Clone(trackConfig.refs)
+		delete(cfg.refs, "genres")
+		_, err := newEntityFields(loadSpec(), cfg)
+		Expect(err).To(MatchError(ContainSubstring("genres")))
+	})
+
+	It("rejects a bucket mark persistence cannot group", func() {
+		doc := loadSpec()
+		doc.Components.Schemas["Track"].Value.Properties["compilation"].Value.Extensions["x-buckets"] = []any{"value"}
+		_, err := newTrackFields(doc)
+		Expect(err).To(MatchError(ContainSubstring("compilation")))
+	})
+
+	It("gives buckets only to tags whose values have ids", func() {
+		criteria.AddTagNames([]string{"mbz_recording"})
+		byName := map[string]Field{}
+		for _, field := range f.catalog([]model.TagName{"mbz_recording", "mood"}) {
+			byName[field.Name] = field
+		}
+		Expect(byName["tags.mbz_recording"].Buckets).To(BeEmpty())
+		Expect(byName["tags.mood"].Buckets).To(Equal([]Granularity{GranularityValue}))
+	})
+
 	Describe("operators", func() {
 		It("narrows the type's operators to the ones the mark lists", func() {
 			ops, ok := f.operators("library.id", FieldTypeString)
@@ -153,22 +193,29 @@ var _ = Describe("entityFields", func() {
 	})
 
 	Describe("sort", func() {
-		DescribeTable("parseSort",
+		DescribeTable("sortString",
 			func(raw, want string) {
-				sort, err := f.parseSort(raw)
+				keys, err := f.parseSortKeys(raw)
 				Expect(err).ToNot(HaveOccurred())
-				Expect(sort).To(Equal(want))
+				Expect(f.sortString(keys)).To(Equal(want))
 			},
 			Entry("default", "", "title"),
-			Entry("several keys, one descending", "-release.name,year", "-album,year"),
+			Entry("several keys, one descending", "-year,title", "-year,title"),
 			Entry("tag", "tags.mood", "mood"),
 			Entry("role, by its model name", "-participants.releaseartist.name", "-albumartist"),
 			Entry("random", "random", "random"),
+			Entry("release key, then the release id", "release.year,title", "albumyear,album_id,title"),
+			Entry("release id in the run's last direction", "-release.year,discNumber", "-albumyear,-album_id,discnumber"),
+			Entry("release name alone", "release.name", "album"),
+			Entry("release name last", "title,release.name", "title,album"),
+			Entry("release name before another key", "release.name,title", "album,album_id,title"),
+			Entry("one id after a run of release keys", "release.year,-release.name,title", "albumyear,-album,-album_id,title"),
+			Entry("release run ending in release.name last", "release.year,release.name", "albumyear,album"),
 		)
 
-		DescribeTable("parseSort rejects",
+		DescribeTable("parseSortKeys rejects",
 			func(raw string) {
-				_, err := f.parseSort(raw)
+				_, err := f.parseSortKeys(raw)
 				Expect(err).To(MatchError(model.ErrValidation))
 			},
 			Entry("unknown", "nosuch"),
@@ -185,11 +232,25 @@ var _ = Describe("entityFields", func() {
 			Entry("role sub-role", "participants.performer.subRole"),
 			Entry("unknown role", "participants.nosuch.name"),
 			Entry("role wildcard", "participants.*.name"),
+			Entry("a release member it cannot sort by", "release.trackCount"),
+			Entry("the release itself", "release"),
 		)
+
+		It("types a sort key through a ref by the referenced schema's member", func() {
+			byName := map[string]Field{}
+			for _, field := range f.catalog(nil) {
+				byName[field.Name] = field
+			}
+			year := byName["release.year"]
+			Expect(year.Type).To(Equal(FieldTypeInteger))
+			Expect(year.Sortable).To(BeTrue())
+			Expect(year.Filterable).To(BeFalse())
+			Expect(byName["release.addedAt"].Type).To(Equal(FieldTypeDateTime))
+		})
 
 		It("rejects a tag the database cannot sort by", func() {
 			criteria.AddTagNames([]string{"odd]tag"})
-			_, err := f.parseSort("tags.odd]tag")
+			_, err := f.parseSortKeys("tags.odd]tag")
 			Expect(err).To(MatchError(model.ErrValidation))
 		})
 	})

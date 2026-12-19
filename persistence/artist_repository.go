@@ -27,6 +27,7 @@ import (
 type artistRepository struct {
 	sqlRepository
 	annotations
+	grouping
 	artwork     model.ArtworkRepository
 	indexGroups utils.IndexGroups
 }
@@ -149,7 +150,10 @@ func newArtistRepository(db DBTX, artwork model.ArtworkRepository) model.ArtistR
 			"maincredit_size":        "sum(stats->>'maincredit'->>'s')",
 		},
 	})
-	return &artistRepository{r, annotations{r}, artwork, utils.ParseIndexGroups(conf.Server().IndexGroups)}
+	repo := &artistRepository{sqlRepository: r, annotations: annotations{r}, artwork: artwork,
+		indexGroups: utils.ParseIndexGroups(conf.Server().IndexGroups)}
+	repo.grouping = grouping{r, repo.criteriaSet}
+	return repo
 }
 
 func roleFilter(_ SQL, role any) Sqlizer {
@@ -316,17 +320,21 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 	return r.queryModels[dbArtist](ctx, sq.Columns("artist.*"))
 }
 
-func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+func (r *artistRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
 	q, err := r.artistQuery(ctx, c)
 	if err != nil {
-		return 0, err
+		return bucketSet{}, err
 	}
-	sq, err := q.filter(q.base)
+	terms, err := q.listOrder(q.OrderByFields())
 	if err != nil {
-		return 0, err
+		return bucketSet{}, err
 	}
-	sq = q.withRoleScope(sq)
-	return r.queryValue[int64](ctx, Expr("SELECT count(*) FROM (?)", sq.Columns("artist.id")))
+	rows, err := q.filter(q.base)
+	if err != nil {
+		return bucketSet{}, err
+	}
+	rows = q.withRoleScope(rows)
+	return bucketSet{rows: rows, joined: rows, paged: orderBy(rows, terms), order: terms, item: "artist.rowid", entity: q.entity}, nil
 }
 
 // getAllIDs returns just the artist IDs for the same row set as GetAll, skipping the

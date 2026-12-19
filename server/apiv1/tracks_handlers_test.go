@@ -393,6 +393,15 @@ var _ = Describe("GET /tracks", func() {
 		Entry("discNumber", "discNumber", func(mf *model.MediaFile, r int) { mf.DiscNumber = r + 1 }),
 		Entry("year", "year", func(mf *model.MediaFile, r int) { mf.Year = 2000 + r }),
 		Entry("duration", "duration", func(mf *model.MediaFile, r int) { mf.Duration = float32(100 + r) }),
+		Entry("dates.recordingDate", "dates.recordingDate", func(mf *model.MediaFile, r int) {
+			mf.Date = []string{"", "1999", "1999-05-01"}[r]
+		}),
+		Entry("dates.originalDate", "dates.originalDate", func(mf *model.MediaFile, r int) {
+			mf.OriginalDate = []string{"", "1999", "1999-05-01"}[r]
+		}),
+		Entry("dates.releaseDate", "dates.releaseDate", func(mf *model.MediaFile, r int) {
+			mf.ReleaseDate = []string{"", "1999", "1999-05-01"}[r]
+		}),
 		Entry("first genre", "genres.name", func(mf *model.MediaFile, r int) {
 			mf.Tags = model.Tags{"genre": {[]string{"Jazz", "Pop", "Rock"}[r], []string{"Soul", "Folk", "Blues"}[r]}}
 		}),
@@ -455,6 +464,42 @@ var _ = Describe("GET /tracks", func() {
 		Expect(items).To(HaveEach(HaveKey("tags")))
 		Expect(items[0]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{"calm"}})) // t20
 		Expect(items[2]).To(HaveKeyWithValue("tags", map[string]any{"mood": []any{}}))       // t05
+	})
+
+	Describe("release sorts", func() {
+		const ids = "ids=gh1-A,gh1-B,gh2-A,gh2-B,ar-Because"
+
+		BeforeEach(func() {
+			persistencetest.PutAlbums(ctx, realDS,
+				model.Album{ID: "al-gh1", Name: "Greatest Hits", MaxYear: 1981, CreatedAt: time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)},
+				model.Album{ID: "al-gh2", Name: "Greatest Hits", MaxYear: 1977, CreatedAt: time.Date(2019, 1, 1, 0, 0, 0, 0, time.UTC)},
+				model.Album{ID: "al-ar", Name: "Abbey Road", MaxYear: 1969, CreatedAt: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)},
+			)
+			track := func(id, title, albumID, album string) model.MediaFile {
+				return model.MediaFile{ID: id, Title: title, OrderTitle: strings.ToLower(title),
+					AlbumID: albumID, Album: album, OrderAlbumName: strings.ToLower(album)}
+			}
+			persistencetest.PutMediaFiles(ctx, realDS,
+				track("gh1-A", "A", "al-gh1", "Greatest Hits"), track("gh2-A", "A", "al-gh2", "Greatest Hits"),
+				track("gh1-B", "B", "al-gh1", "Greatest Hits"), track("gh2-B", "B", "al-gh2", "Greatest Hits"),
+				track("ar-Because", "Because", "al-ar", "Abbey Road"),
+			)
+		})
+
+		It("sorts by a release's year through the release", func() {
+			Expect(trackIDs(list(ids + "&sort=-release.year,title").Items)).
+				To(Equal([]string{"gh1-A", "gh1-B", "gh2-A", "gh2-B", "ar-Because"}))
+		})
+
+		It("sorts by the time a release was added", func() {
+			Expect(trackIDs(list(ids + "&sort=release.addedAt,title").Items)).
+				To(Equal([]string{"gh2-A", "gh2-B", "ar-Because", "gh1-A", "gh1-B"}))
+		})
+
+		It("keeps same-name releases apart when release.name is not the last key", func() {
+			Expect(trackIDs(list(ids + "&sort=release.name,title").Items)).
+				To(Equal([]string{"ar-Because", "gh1-A", "gh1-B", "gh2-A", "gh2-B"}))
+		})
 	})
 })
 

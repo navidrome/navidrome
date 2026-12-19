@@ -22,6 +22,7 @@ import (
 type albumRepository struct {
 	sqlRepository
 	annotations
+	grouping
 	artwork model.ArtworkRepository
 }
 
@@ -101,7 +102,9 @@ func newAlbumRepository(db DBTX, artwork model.ArtworkRepository) model.AlbumRep
 		filters: albumRestFilters(),
 		sorts:   albumSorts(),
 	})
-	return &albumRepository{r, annotations{r}, artwork}
+	repo := &albumRepository{sqlRepository: r, annotations: annotations{r}, artwork: artwork}
+	repo.grouping = grouping{r, repo.criteriaSet}
+	return repo
 }
 
 // albumSorts is shared by the album list and the album criteria sorts, and built per call since some entries
@@ -271,13 +274,8 @@ func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Crite
 	return albums, nil
 }
 
-func (r *albumRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
-	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx)))
-	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL, nil)
-	if err != nil {
-		return 0, err
-	}
-	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
+func (r *albumRepository) criteriaSet(ctx context.Context, c criteria.Criteria) (bucketSet, error) {
+	return r.itemSet(ctx, newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx))))
 }
 
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {

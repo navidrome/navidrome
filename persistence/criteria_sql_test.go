@@ -199,6 +199,13 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		Entry("artist MusicBrainz IDs", "mbz.artist_ids"),
 	)
 
+	It("keeps the release sorts of track lists out of smart playlists", func() {
+		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.Is{"albumyear": 1969}}).where()
+		Expect(err).To(MatchError("invalid field in criteria: albumyear"))
+		byTitle := newSmartPlaylistCriteria(criteria.Criteria{Sort: "title"}).orderBy()
+		Expect(newSmartPlaylistCriteria(criteria.Criteria{Sort: "albumyear,albumadded,title"}).orderBy()).To(Equal(byTitle))
+	})
+
 	It("returns an error when isMissing is used with a regular field", func() {
 		_, err := newSmartPlaylistCriteria(criteria.Criteria{Expression: criteria.IsMissing{"year": true}}).where()
 		Expect(err).To(MatchError(ContainSubstring("isMissing/isPresent operator is not supported for field")))
@@ -314,6 +321,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 		func(known func(string) bool, name string, want bool) { Expect(known(name)).To(Equal(want)) },
 		Entry("track column", TrackCriteriaField, "title", true),
 		Entry("unknown", TrackCriteriaField, "nosuch", false),
+		Entry("release sort of a track list", TrackCriteriaField, "albumyear", true),
 		Entry("album column", AlbumCriteriaField, "album", true),
 		Entry("track column on albums", AlbumCriteriaField, "title", false),
 		Entry("album join table", AlbumCriteriaField, "composer_id", true),

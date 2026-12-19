@@ -2,19 +2,22 @@ name: sort
 in: query
 description: |
   Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
-  `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,
-  `duration`, `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,
-  `audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a
-  lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
-  `sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort
-  the same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as
-  `displayReleaseArtist`.
-  `title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and
-  accents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort
-  tags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and
-  `displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total
-  and stable. The default is `title`. `random` gives a
-  random order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+  `release.year`, `release.addedAt`, `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`,
+  `trackNumber`, `discNumber`, `year`, `dates.recordingDate`, `dates.originalDate`, `dates.releaseDate`, `duration`,
+  `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,
+  `audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag
+  (a lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
+  `sort=tags.mood,-year`. A key does not need to be in `include`. The `dates` keys sort dates as tagged: a date with
+  only a year comes before the full dates of that year, and items without the date come first in ascending order.
+  `artists.name` and `participants.artist.name` sort the same as `displayArtist`, and `releaseArtists.name` and
+  `participants.releaseartist.name` the same as `displayReleaseArtist`. `release.year` and `release.addedAt` sort by
+  the release's year and added time as `/releases` sorts them. `title`, `release.name`, `displayArtist` and
+  `displayReleaseArtist` sort by normalized names that ignore case and accents (release and artist names also ignore
+  leading articles); when the server prefers sort tags, by the sort tags. As the last key, `release.name` also orders
+  each release by disc and track number, and `displayArtist` and `displayReleaseArtist` by release, disc and track
+  number. Keys through `release` keep each release's tracks together. The server adds a hidden final key, so every
+  order is total and stable. The default is `title`. `random` gives a random order and must be the only key; see
+  `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
 required: false
 schema:
   type: string

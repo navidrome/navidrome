@@ -1,0 +1,10 @@
+name: item
+in: query
+description: |
+  For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`
+  returns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field
+  `item`.
+required: false
+schema:
+  type: boolean
+  default: false
