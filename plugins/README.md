@@ -388,6 +388,8 @@ Adds "Sign in with X" buttons to the login page, for identity providers that log
 (OpenID Connect, OAuth2). Navidrome owns the routes, the login state, the user accounts and the session. The plugin
 talks to the identity provider and says who the user is. A redirect login needs all three functions.
 
+For a complete plugin, see [oidc-plugin](https://github.com/navidrome/oidc-plugin).
+
 | Function             | Input                                 | Output                             | Description            |
 |----------------------|---------------------------------------|------------------------------------|------------------------|
 | `nd_auth_get_logins` | (none)                                | `{logins: [{id, label}]}`          | List the login buttons |
