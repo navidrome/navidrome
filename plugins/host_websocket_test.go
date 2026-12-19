@@ -568,6 +568,26 @@ var _ = Describe("WebSocketService", Ordered, func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(testService.getConnectionCount()).To(Equal(0))
 		})
+
+		It("closes a connection whose handshake ends after the unload", func() {
+			ctx := GinkgoT().Context()
+			svc := newWebSocketService(ctx, "test-websocket", manager, &WebSocketPermission{RequiredHosts: []string{"*"}}, hostLimit{})
+			peerClosed := make(chan error, 1)
+			upgrader := websocket.Upgrader{}
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = svc.Close() // the plugin is unloaded while Connect waits for the handshake
+				if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+					_, _, err = conn.ReadMessage()
+					peerClosed <- err
+				}
+			}))
+			DeferCleanup(wsServer.Close)
+			DeferCleanup(svc.Close)
+
+			_, err := svc.Connect(ctx, strings.Replace(wsServer.URL, "http", "ws", 1), nil, "")
+			Expect(err).To(MatchError(ContainSubstring("unloaded")))
+			Eventually(peerClosed).Should(Receive(HaveOccurred()))
+		})
 	})
 
 	Describe("matchHostPattern", func() {

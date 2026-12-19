@@ -64,6 +64,7 @@ type webSocketServiceImpl struct {
 
 	mu          sync.RWMutex
 	connections map[string]*wsConnection
+	closed      bool
 }
 
 // newWebSocketService creates a new WebSocketService for a plugin.
@@ -135,6 +136,12 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 	}
 
 	s.mu.Lock()
+	if s.closed {
+		// The plugin was unloaded during the handshake: nothing would ever close this connection.
+		s.mu.Unlock()
+		_ = conn.Close()
+		return "", errors.New("plugin was unloaded")
+	}
 	s.connections[connectionID] = wsConn
 	s.mu.Unlock()
 
@@ -210,6 +217,7 @@ func (s *webSocketServiceImpl) Close() error {
 	connections := make(map[string]*wsConnection, len(s.connections))
 	maps.Copy(connections, s.connections)
 	s.connections = make(map[string]*wsConnection)
+	s.closed = true
 	s.mu.Unlock()
 
 	ctx := context.Background()
