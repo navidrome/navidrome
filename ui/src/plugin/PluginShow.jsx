@@ -23,6 +23,23 @@ import { ConfigCard } from './ConfigCard'
 import { UsersPermissionCard } from './UsersPermissionCard'
 import { AuthPermissionCard } from './AuthPermissionCard'
 import { LibraryPermissionCard } from './LibraryPermissionCard'
+import { NetworkPermissionCard } from './NetworkPermissionCard'
+
+const hostsToText = (hostsJson) => {
+  try {
+    return JSON.parse(hostsJson).join('\n')
+  } catch {
+    return ''
+  }
+}
+
+const textToHosts = (text) =>
+  JSON.stringify(
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean),
+  )
 
 // Main show layout component
 const PluginShowLayout = () => {
@@ -58,6 +75,9 @@ const PluginShowLayout = () => {
   const [lastRecordAllLibraries, setLastRecordAllLibraries] = useState(null)
   const [lastRecordAllowWriteAccess, setLastRecordAllowWriteAccess] =
     useState(null)
+
+  const [restrictHosts, setRestrictHosts] = useState(false)
+  const [allowedHostsText, setAllowedHostsText] = useState('')
 
   // Parse JSON config to object
   const jsonToObject = useCallback((jsonString) => {
@@ -144,6 +164,13 @@ const PluginShowLayout = () => {
     isDirty,
   ])
 
+  React.useEffect(() => {
+    if (record && !isDirty) {
+      setRestrictHosts(record.restrictHosts || false)
+      setAllowedHostsText(hostsToText(record.allowedHosts))
+    }
+  }, [record, isDirty])
+
   const handleConfigDataChange = useCallback(
     (newData, errors) => {
       setConfigData(newData)
@@ -190,6 +217,16 @@ const PluginShowLayout = () => {
 
   const handleAllowWriteAccessChange = useCallback((newAllowWriteAccess) => {
     setAllowWriteAccess(newAllowWriteAccess)
+    setIsDirty(true)
+  }, [])
+
+  const handleRestrictHostsChange = useCallback((newRestrictHosts) => {
+    setRestrictHosts(newRestrictHosts)
+    setIsDirty(true)
+  }, [])
+
+  const handleAllowedHostsChange = useCallback((newAllowedHosts) => {
+    setAllowedHostsText(newAllowedHosts)
     setIsDirty(true)
   }, [])
 
@@ -250,6 +287,14 @@ const PluginShowLayout = () => {
       data.allowWriteAccess = allowWriteAccess
     }
 
+    if (
+      parsedManifest?.permissions?.http ||
+      parsedManifest?.permissions?.websocket
+    ) {
+      data.restrictHosts = restrictHosts
+      data.allowedHosts = textToHosts(allowedHostsText)
+    }
+
     updatePlugin('plugin', record.id, data, record)
   }, [
     updatePlugin,
@@ -262,6 +307,8 @@ const PluginShowLayout = () => {
     selectedLibraries,
     allLibraries,
     allowWriteAccess,
+    restrictHosts,
+    allowedHostsText,
   ])
 
   // Parse manifest
@@ -360,6 +407,15 @@ const PluginShowLayout = () => {
           onSelectedLibrariesChange={handleSelectedLibrariesChange}
           onAllLibrariesChange={handleAllLibrariesChange}
           onAllowWriteAccessChange={handleAllowWriteAccessChange}
+        />
+
+        <NetworkPermissionCard
+          manifest={manifest}
+          classes={classes}
+          restrictHosts={restrictHosts}
+          allowedHosts={allowedHostsText}
+          onRestrictHostsChange={handleRestrictHostsChange}
+          onAllowedHostsChange={handleAllowedHostsChange}
         />
 
         <Box display="flex" justifyContent="flex-end">

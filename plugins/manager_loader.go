@@ -26,6 +26,7 @@ type serviceContext struct {
 	config      map[string]string
 	users       userAccess
 	libraries   libraryAccess
+	hostLimit   hostLimit
 }
 
 // hostServiceEntry defines a host service for table-driven registration.
@@ -67,7 +68,7 @@ var hostServices = []hostServiceEntry{
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Websocket != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
 			perm := ctx.permissions.Websocket
-			service := newWebSocketService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.manager, perm)
+			service := newWebSocketService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.manager, perm, ctx.hostLimit)
 			return host.RegisterWebSocketHostFunctions(service), service, nil
 		},
 	},
@@ -134,7 +135,7 @@ var hostServices = []hostServiceEntry{
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Http != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
 			perm := ctx.permissions.Http
-			service := newHTTPService(ctx.pluginName, perm)
+			service := newHTTPService(ctx.pluginName, perm, ctx.hostLimit)
 			return host.RegisterHTTPHostFunctions(service), service, nil
 		},
 	},
@@ -320,6 +321,11 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 	}
 	libraries := newLibraryAccess(allowedLibraries, p.AllLibraries)
 
+	limit, err := newHostLimit(p.AllowedHosts, p.RestrictHosts)
+	if err != nil {
+		return err
+	}
+
 	// Open the .ndp package to get manifest and wasm bytes
 	pkg, err := openPackage(p.Path)
 	if err != nil {
@@ -375,6 +381,7 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 		config:      pluginConfig,
 		users:       users,
 		libraries:   libraries,
+		hostLimit:   limit,
 	}
 	for _, entry := range hostServices {
 		if entry.hasPermission(pkg.Manifest.Permissions) {

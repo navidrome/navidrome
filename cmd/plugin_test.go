@@ -64,6 +64,20 @@ var _ = Describe("formatPluginList", func() {
 	})
 })
 
+// parseEditFlags parses args as `plugin edit` does, then restores the flags for the next spec.
+func parseEditFlags(ctx context.Context, args ...string) pluginEditOptions {
+	GinkgoHelper()
+	DeferCleanup(func() {
+		for _, name := range []string{"allowed-hosts", "restrict-hosts", "config", "all-users"} {
+			f := pluginEditCmd.Flags().Lookup(name)
+			Expect(f.Value.Set(f.DefValue)).To(Succeed())
+			f.Changed = false
+		}
+	})
+	Expect(pluginEditCmd.ParseFlags(args)).To(Succeed())
+	return buildEditOptionsFromFlags(ctx, pluginEditCmd)
+}
+
 var _ = Describe("applyPluginEdit", func() {
 	var cur *model.Plugin
 	var ctx context.Context
@@ -123,6 +137,32 @@ var _ = Describe("applyPluginEdit", func() {
 		Expect(mgr.UpdatePluginAuthCalls).To(HaveLen(1))
 		Expect(mgr.UpdatePluginAuthCalls[0].LinkByUsername).To(BeTrue())
 		Expect(mgr.UpdatePluginAuthCalls[0].CreateUsers).To(BeTrue())
+	})
+
+	DescribeTable("updates the allowed hosts",
+		func(args []string, before bool, hosts string, after bool) {
+			mgr := &tests.MockPluginManager{}
+			cur.AllowedHosts, cur.RestrictHosts = `["stored.com"]`, before
+			Expect(applyPluginEdit(ctx, mgr, cur, parseEditFlags(ctx, args...))).To(Succeed())
+			Expect(mgr.UpdatePluginHostsCalls).To(HaveLen(1))
+			Expect(mgr.UpdatePluginHostsCalls[0].HostsJSON).To(Equal(hosts))
+			Expect(mgr.UpdatePluginHostsCalls[0].Restrict).To(Equal(after))
+		},
+		Entry("a comma list turns the restriction on", []string{"--allowed-hosts", "a.com, 10.0.0.0/8"}, false, `["a.com","10.0.0.0/8"]`, true),
+		Entry("a JSON array turns the restriction on", []string{"--allowed-hosts", `["a.com"]`}, false, `["a.com"]`, true),
+		Entry("an empty list turns the restriction on", []string{"--allowed-hosts="}, false, `[]`, true),
+		Entry("a list of only commas is an empty list", []string{"--allowed-hosts", ", ,"}, false, `[]`, true),
+		Entry("a list with the restriction off", []string{"--allowed-hosts", "a.com", "--restrict-hosts=false"}, false, `["a.com"]`, false),
+		Entry("the flag alone keeps the list", []string{"--restrict-hosts"}, false, `["stored.com"]`, true),
+		Entry("the flag turned off keeps the list", []string{"--restrict-hosts=false"}, true, `["stored.com"]`, false),
+	)
+
+	It("updates nothing else when an allowed host is invalid", func() {
+		mgr := &tests.MockPluginManager{HostsError: model.ErrValidation}
+		err := applyPluginEdit(ctx, mgr, cur, parseEditFlags(ctx, "--allowed-hosts", "*", "--config", "{}", "--all-users"))
+		Expect(err).To(MatchError(model.ErrValidation))
+		Expect(mgr.UpdatePluginConfigCalls).To(BeEmpty())
+		Expect(mgr.UpdatePluginUsersCalls).To(BeEmpty())
 	})
 
 	It("parses a comma-separated users value into a JSON array", func() {
@@ -262,20 +302,24 @@ var _ = Describe("formatPluginInfo enriched text", func() {
 		fixedTime = time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
 	})
 
-	It("includes Users, Libraries, Permissions, Created, Updated in text output", func() {
+	It("includes Users, Libraries, Allowed hosts, Permissions, Created, Updated in text output", func() {
 		p := &model.Plugin{
-			ID:        "myplugin",
-			Manifest:  `{"name":"My Plugin","version":"1.0.0","author":"me","permissions":{"users":{},"subsonicapi":{}}}`,
-			Enabled:   true,
-			Users:     "alice,bob",
-			Libraries: "1,2",
-			CreatedAt: fixedTime,
-			UpdatedAt: fixedTime.Add(time.Hour),
+			ID:            "myplugin",
+			Manifest:      `{"name":"My Plugin","version":"1.0.0","author":"me","permissions":{"users":{},"subsonicapi":{}}}`,
+			Enabled:       true,
+			Users:         "alice,bob",
+			Libraries:     "1,2",
+			AllowedHosts:  `["example.com"]`,
+			RestrictHosts: true,
+			CreatedAt:     fixedTime,
+			UpdatedAt:     fixedTime.Add(time.Hour),
 		}
 		out, err := formatPluginInfo(p, "text")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(out).To(ContainSubstring("alice,bob"))
 		Expect(out).To(ContainSubstring("1,2"))
+		Expect(out).To(MatchRegexp(`Limit hosts: +true`))
+		Expect(out).To(ContainSubstring(`["example.com"]`))
 		Expect(out).To(ContainSubstring("subsonicapi"))
 		Expect(out).To(ContainSubstring("users"))
 		Expect(out).To(ContainSubstring("2025-01-15T12:00:00Z"))

@@ -64,6 +64,8 @@ type PluginUpdateRequest struct {
 	AllowWriteAccess *bool   `json:"allowWriteAccess,omitempty"`
 	LinkByUsername   *bool   `json:"linkByUsername,omitempty"`
 	CreateUsers      *bool   `json:"createUsers,omitempty"`
+	RestrictHosts    *bool   `json:"restrictHosts,omitempty"`
+	AllowedHosts     *string `json:"allowedHosts,omitempty"`
 }
 
 // maxPluginUpdateBody leaves room for large plugin configs.
@@ -93,6 +95,14 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	var req PluginUpdateRequest
 	if !server.DecodeJSONBody(w, r, maxPluginUpdateBody, &req) {
 		return
+	}
+
+	// Handle the allowed hosts first, so an invalid entry saves nothing from the request
+	if req.AllowedHosts != nil || req.RestrictHosts != nil {
+		if err := updateHosts(ctx, api.pluginManager, repo, id, req, w); err != nil {
+			log.Error(ctx, "Error updating plugin allowed hosts", err)
+			return
+		}
 	}
 
 	// Handle config update (if provided)
@@ -184,6 +194,15 @@ func isValidJSON(s string) bool {
 	return json.Unmarshal([]byte(s), &js) == nil
 }
 
+// writeValidationError answers 400 with the message field that the web UI shows.
+func writeValidationError(ctx context.Context, w http.ResponseWriter, id string, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusBadRequest)
+	if encErr := json.NewEncoder(w).Encode(map[string]any{"message": err.Error()}); encErr != nil {
+		log.Error(ctx, "Error encoding plugin validation response", "id", id, encErr)
+	}
+}
+
 // validateAndUpdateConfig validates the config JSON against the plugin's schema and updates the plugin.
 // Returns an error if validation or update fails (error response already written).
 func validateAndUpdateConfig(ctx context.Context, pm PluginManager, id, configJSON string, w http.ResponseWriter) error {
@@ -196,12 +215,7 @@ func validateAndUpdateConfig(ctx context.Context, pm PluginManager, id, configJS
 	// Validate against plugin's config schema
 	if err := pm.ValidatePluginConfig(ctx, id, configJSON); err != nil {
 		log.Warn(ctx, "Config validation failed", "id", id, err)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		response := map[string]any{"message": err.Error()}
-		if encErr := json.NewEncoder(w).Encode(response); encErr != nil {
-			log.Error(ctx, "Error encoding config validation response", "id", id, encErr)
-		}
+		writeValidationError(ctx, w, id, err)
 		return err
 	}
 
@@ -294,6 +308,26 @@ func updateAuth(ctx context.Context, pm PluginManager, repo model.PluginReposito
 	err = pm.UpdatePluginAuth(ctx, id, gg.Or(req.LinkByUsername, plugin.LinkByUsername), gg.Or(req.CreateUsers, plugin.CreateUsers))
 	if err != nil {
 		http.Error(w, "Error updating plugin login settings: "+err.Error(), http.StatusInternalServerError)
+		return err
+	}
+	return nil
+}
+
+// updateHosts updates the plugin's allowed hosts, keeping the stored value of an omitted field.
+// Returns an error if the update fails (error response already written).
+func updateHosts(ctx context.Context, pm PluginManager, repo model.PluginRepository, id string, req PluginUpdateRequest, w http.ResponseWriter) error {
+	plugin, err := repo.Get(ctx, id)
+	if err != nil {
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return err
+	}
+	err = pm.UpdatePluginHosts(ctx, id, gg.Or(req.AllowedHosts, plugin.AllowedHosts), gg.Or(req.RestrictHosts, plugin.RestrictHosts))
+	if errors.Is(err, model.ErrValidation) {
+		writeValidationError(ctx, w, id, err)
+		return err
+	}
+	if err != nil {
+		http.Error(w, "Error updating plugin allowed hosts: "+err.Error(), http.StatusInternalServerError)
 		return err
 	}
 	return nil

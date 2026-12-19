@@ -38,12 +38,13 @@ var noFollowRedirectsKey = contextKey{}
 type httpServiceImpl struct {
 	pluginName    string
 	requiredHosts []string
+	limit         hostLimit
 	client        *http.Client
 	transport     *http.Transport
 }
 
 // newHTTPService creates a new HTTPService for a plugin.
-func newHTTPService(pluginName string, permission *HTTPPermission) *httpServiceImpl {
+func newHTTPService(pluginName string, permission *HTTPPermission, limit hostLimit) *httpServiceImpl {
 	var requiredHosts []string
 	if permission != nil {
 		requiredHosts = permission.RequiredHosts
@@ -51,6 +52,7 @@ func newHTTPService(pluginName string, permission *HTTPPermission) *httpServiceI
 	svc := &httpServiceImpl{
 		pluginName:    pluginName,
 		requiredHosts: requiredHosts,
+		limit:         limit,
 	}
 	svc.transport = http.DefaultTransport.(*http.Transport).Clone()
 	svc.transport.DialContext = (&net.Dialer{
@@ -293,6 +295,9 @@ func flattenHeaders(h http.Header) map[string]string {
 // When requiredHosts is set, it checks against the allowlist.
 // When requiredHosts is empty, it blocks private/loopback IPs to prevent SSRF.
 func (s *httpServiceImpl) validateHost(ctx context.Context, hostStr string) error {
+	if err := s.limit.check(hostStr); err != nil {
+		return err
+	}
 	hostname := extractHostname(hostStr)
 
 	if len(s.requiredHosts) > 0 {
