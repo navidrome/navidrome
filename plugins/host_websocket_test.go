@@ -588,6 +588,56 @@ var _ = Describe("WebSocketService", Ordered, func() {
 			Expect(err).To(MatchError(ContainSubstring("unloaded")))
 			Eventually(peerClosed).Should(Receive(HaveOccurred()))
 		})
+
+		It("rejects a connection ID that was taken during the handshake", func() {
+			ctx := GinkgoT().Context()
+			svc := newWebSocketService(ctx, "test-websocket", manager, &WebSocketPermission{RequiredHosts: []string{"*"}}, hostLimit{})
+			peerClosed := make(chan error, 1)
+			upgrader := websocket.Upgrader{}
+			var wsURL string
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				first := r.Header.Get("X-Second") == ""
+				if first { // a second Connect takes the ID while the first waits for the handshake
+					_, _ = svc.Connect(ctx, wsURL, map[string]string{"X-Second": "1"}, "same-id")
+				}
+				conn, err := upgrader.Upgrade(w, r, nil)
+				if err == nil && first {
+					_, _, err = conn.ReadMessage()
+					peerClosed <- err
+				}
+			}))
+			DeferCleanup(wsServer.Close)
+			DeferCleanup(svc.Close)
+			wsURL = strings.Replace(wsServer.URL, "http", "ws", 1)
+
+			_, err := svc.Connect(ctx, wsURL, nil, "same-id")
+			Expect(err).To(MatchError(ContainSubstring("already exists")))
+			Eventually(peerClosed).Should(Receive(HaveOccurred()))
+		})
+
+		It("closes a connection that reuses the ID of a closed one", func() {
+			ctx := GinkgoT().Context()
+			svc := newWebSocketService(ctx, "test-websocket", manager, &WebSocketPermission{RequiredHosts: []string{"*"}}, hostLimit{})
+			peerClosed := make(chan error, 1)
+			upgrader := websocket.Upgrader{}
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+					_, _, err = conn.ReadMessage()
+					peerClosed <- err
+				}
+			}))
+			DeferCleanup(wsServer.Close)
+			DeferCleanup(svc.Close)
+
+			_, err := svc.Connect(ctx, strings.Replace(wsServer.URL, "http", "ws", 1), nil, "same-id")
+			Expect(err).ToNot(HaveOccurred())
+			closed := &wsConnection{done: make(chan struct{})}
+			close(closed.done)
+			svc.readLoop(ctx, "same-id", closed) // the read loop of the closed connection ends late
+
+			Expect(svc.Close()).To(Succeed())
+			Eventually(peerClosed).Should(Receive(HaveOccurred()))
+		})
 	})
 
 	Describe("matchHostPattern", func() {

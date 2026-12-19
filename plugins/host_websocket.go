@@ -142,6 +142,12 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 		_ = conn.Close()
 		return "", errors.New("plugin was unloaded")
 	}
+	if _, exists := s.connections[connectionID]; exists {
+		// Another Connect took the ID during the handshake.
+		s.mu.Unlock()
+		_ = conn.Close()
+		return "", fmt.Errorf("connection ID %q already exists", connectionID)
+	}
 	s.connections[connectionID] = wsConn
 	s.mu.Unlock()
 
@@ -284,9 +290,11 @@ func matchHostPattern(pattern, host string) bool {
 
 func (s *webSocketServiceImpl) readLoop(ctx context.Context, connectionID string, wsConn *wsConnection) {
 	defer func() {
-		// Remove connection if still present
+		// The plugin may have reused the ID for a new connection.
 		s.mu.Lock()
-		delete(s.connections, connectionID)
+		if s.connections[connectionID] == wsConn {
+			delete(s.connections, connectionID)
+		}
 		s.mu.Unlock()
 	}()
 
