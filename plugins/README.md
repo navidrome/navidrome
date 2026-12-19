@@ -1278,6 +1278,8 @@ Manage plugins from the command line with `navidrome plugin`:
 - `--users <list>` / `--all-users` – Usernames the plugin may access (comma-separated or JSON array), or all users
 - `--libraries <list>` / `--all-libraries` – Library IDs the plugin may access (comma-separated or JSON array), or all libraries
 - `--write-access` / `--no-write-access` – Allow or deny the plugin write access to libraries
+- `--allowed-hosts <list>` – Limit the plugin to these hosts (comma-separated or JSON array; an empty list blocks all network access)
+- `--restrict-hosts` – Turn the limit on or off (`=false`), keeping the stored list
 - `--link-by-username` / `--create-users` – What the logins of an [Auth](#auth) plugin may do to the users (`=false` turns it off)
 
 ---
