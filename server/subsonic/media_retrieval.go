@@ -85,6 +85,11 @@ func (api *Router) GetCoverArt(w http.ResponseWriter, r *http.Request) (*respons
 
 	defer img.Close()
 
+	// Clients that draw their own placeholder need to know there is no art
+	if img.Placeholder && conf.Server().Subsonic.NoCoverArtPlaceholder {
+		return nil, newError(responses.ErrorDataNotFound, "Artwork not found")
+	}
+
 	artID, _ := model.ParseArtworkID(id)
 	if imghttp.WriteImageHeaders(w, r, img, artID.Hash) {
 		return nil, nil
