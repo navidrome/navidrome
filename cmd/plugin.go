@@ -555,7 +555,7 @@ func listToJSON(flag, value string) (string, error) {
 		}
 		return value, nil
 	}
-	var items []string
+	items := []string{}
 	for item := range strings.SplitSeq(value, ",") {
 		if item = strings.TrimSpace(item); item != "" {
 			items = append(items, item)

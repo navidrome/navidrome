@@ -151,6 +151,7 @@ var _ = Describe("applyPluginEdit", func() {
 		Entry("a comma list turns the restriction on", []string{"--allowed-hosts", "a.com, 10.0.0.0/8"}, false, `["a.com","10.0.0.0/8"]`, true),
 		Entry("a JSON array turns the restriction on", []string{"--allowed-hosts", `["a.com"]`}, false, `["a.com"]`, true),
 		Entry("an empty list turns the restriction on", []string{"--allowed-hosts="}, false, `[]`, true),
+		Entry("a list of only commas is an empty list", []string{"--allowed-hosts", ", ,"}, false, `[]`, true),
 		Entry("a list with the restriction off", []string{"--allowed-hosts", "a.com", "--restrict-hosts=false"}, false, `["a.com"]`, false),
 		Entry("the flag alone keeps the list", []string{"--restrict-hosts"}, false, `["stored.com"]`, true),
 		Entry("the flag turned off keeps the list", []string{"--restrict-hosts=false"}, true, `["stored.com"]`, false),

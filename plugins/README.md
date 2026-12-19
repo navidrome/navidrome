@@ -1272,6 +1272,8 @@ Manage plugins from the command line with `navidrome plugin`:
 | `navidrome plugin edit <id>`                           | Update a plugin's config and/or permissions                |
 | `navidrome plugin rescan`                              | Re-discover plugins in the plugins folder                  |
 
+`enable`, `disable`, `edit` and `rescan` only update the database. If the server is already running, restart it to apply the changes.
+
 **`plugin edit` flags:**
 
 - `--config <json>` / `--config-file <path>` – Set the plugin configuration (`-` reads from stdin)
