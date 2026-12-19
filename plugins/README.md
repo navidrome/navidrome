@@ -501,6 +501,8 @@ Make HTTP requests to external services, with timeouts, redirect control, and pr
 
 **Private addresses:** the check runs on the resolved IP when connecting. A named host entry (`api.example.com`, `*.example.com`) never authorizes a loopback, private or link-local address on its own, even if its DNS points there. To reach a service on the local network, also list its IP or a CIDR (`192.168.1.10`, `10.0.0.0/8`), or use `"*"` when the user configures the address. Without `requiredHosts`, only public addresses are allowed.
 
+**Allowed hosts:** an administrator can limit an installed plugin to a list of hosts, on the plugin's page or with `navidrome plugin edit`. The list applies to [HTTP](#http) (redirects included) and [WebSocket](#websocket), and it only narrows the manifest: a host must pass both `requiredHosts` and the list. Anything else fails with `host "x" is not in the plugin's allowed hosts`. An empty list blocks all network access. Entries are hostnames, `*.example.com`, IP addresses or CIDR ranges, without a scheme or port. They are compared with the host in the URL, not with the IP address it resolves to.
+
 **Host functions:**
 
 | Function       | Parameters                                                                     | Returns                                                   |
@@ -1280,12 +1282,16 @@ Manage plugins from the command line with `navidrome plugin`:
 | `navidrome plugin edit <id>`                           | Update a plugin's config and/or permissions                |
 | `navidrome plugin rescan`                              | Re-discover plugins in the plugins folder                  |
 
+`enable`, `disable`, `edit` and `rescan` only update the database. If the server is already running, restart it to apply the changes.
+
 **`plugin edit` flags:**
 
 - `--config <json>` / `--config-file <path>` – Set the plugin configuration (`-` reads from stdin)
 - `--users <list>` / `--all-users` – Usernames the plugin may access (comma-separated or JSON array), or all users
 - `--libraries <list>` / `--all-libraries` – Library IDs the plugin may access (comma-separated or JSON array), or all libraries
 - `--write-access` / `--no-write-access` – Allow or deny the plugin write access to libraries
+- `--allowed-hosts <list>` – Limit the plugin to these hosts (comma-separated or JSON array; an empty list blocks all network access)
+- `--restrict-hosts` – Turn the limit on or off (`=false`), keeping the stored list
 - `--link-by-username` / `--create-users` – What the logins of an [Auth](#auth) plugin may do to the users (`=false` turns it off)
 
 ---

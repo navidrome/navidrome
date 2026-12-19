@@ -33,6 +33,7 @@ type PluginManager interface {
 	UpdatePluginUsers(ctx context.Context, id, usersJSON string, allUsers bool) error
 	UpdatePluginLibraries(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
 	UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error
+	UpdatePluginHosts(ctx context.Context, id, hostsJSON string, restrict bool) error
 	RescanPlugins(ctx context.Context) error
 	UnloadDisabledPlugins(ctx context.Context)
 }

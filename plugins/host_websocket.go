@@ -60,18 +60,21 @@ type webSocketServiceImpl struct {
 	pluginName    string
 	manager       *Manager
 	requiredHosts []string
+	limit         hostLimit
 
 	mu          sync.RWMutex
 	connections map[string]*wsConnection
+	closed      bool
 }
 
 // newWebSocketService creates a new WebSocketService for a plugin.
-func newWebSocketService(ctx context.Context, pluginName string, manager *Manager, permission *WebSocketPermission) *webSocketServiceImpl {
+func newWebSocketService(ctx context.Context, pluginName string, manager *Manager, permission *WebSocketPermission, limit hostLimit) *webSocketServiceImpl {
 	return &webSocketServiceImpl{
 		baseCtx:       ctx,
 		pluginName:    pluginName,
 		manager:       manager,
 		requiredHosts: permission.RequiredHosts,
+		limit:         limit,
 		connections:   make(map[string]*wsConnection),
 	}
 }
@@ -88,7 +91,9 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 		return "", errors.New("invalid URL scheme: must be ws:// or wss://")
 	}
 
-	// Validate host against allowed hosts
+	if err := s.limit.check(parsedURL.Host); err != nil {
+		return "", err
+	}
 	if !s.isHostAllowed(parsedURL.Host) {
 		return "", fmt.Errorf("host %q is not allowed", parsedURL.Host)
 	}
@@ -131,6 +136,18 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 	}
 
 	s.mu.Lock()
+	if s.closed {
+		// The plugin was unloaded during the handshake: nothing would ever close this connection.
+		s.mu.Unlock()
+		_ = conn.Close()
+		return "", errors.New("plugin was unloaded")
+	}
+	if _, exists := s.connections[connectionID]; exists {
+		// Another Connect took the ID during the handshake.
+		s.mu.Unlock()
+		_ = conn.Close()
+		return "", fmt.Errorf("connection ID %q already exists", connectionID)
+	}
 	s.connections[connectionID] = wsConn
 	s.mu.Unlock()
 
@@ -206,6 +223,7 @@ func (s *webSocketServiceImpl) Close() error {
 	connections := make(map[string]*wsConnection, len(s.connections))
 	maps.Copy(connections, s.connections)
 	s.connections = make(map[string]*wsConnection)
+	s.closed = true
 	s.mu.Unlock()
 
 	ctx := context.Background()
@@ -272,9 +290,11 @@ func matchHostPattern(pattern, host string) bool {
 
 func (s *webSocketServiceImpl) readLoop(ctx context.Context, connectionID string, wsConn *wsConnection) {
 	defer func() {
-		// Remove connection if still present
+		// The plugin may have reused the ID for a new connection.
 		s.mu.Lock()
-		delete(s.connections, connectionID)
+		if s.connections[connectionID] == wsConn {
+			delete(s.connections, connectionID)
+		}
 		s.mu.Unlock()
 	}()
 

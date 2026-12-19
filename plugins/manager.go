@@ -480,6 +480,19 @@ func (m *Manager) UpdatePluginAuth(ctx context.Context, id string, linkByUsernam
 	})
 }
 
+// UpdatePluginHosts limits the plugin to the hosts in hostsJSON when restrict is true, or blocks all network access
+// if the list is empty. A bad entry is a model.ErrValidation, and saves nothing.
+func (m *Manager) UpdatePluginHosts(ctx context.Context, id, hostsJSON string, restrict bool) error {
+	hosts, err := normalizeAllowedHosts(hostsJSON)
+	if err != nil {
+		return err
+	}
+	return m.updatePluginSettings(ctx, id, func(p *model.Plugin) {
+		p.AllowedHosts = hosts
+		p.RestrictHosts = restrict
+	})
+}
+
 // RescanPlugins triggers a manual rescan of the plugins folder.
 // This synchronizes the database with the filesystem, discovering new plugins,
 // updating changed ones, and removing deleted ones.
