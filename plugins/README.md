@@ -384,9 +384,13 @@ Each callback invocation is subject to a 30-second timeout.
 
 ### Auth
 
-Adds "Sign in with X" buttons to the login page, for identity providers that log users in with a browser redirect
-(OpenID Connect, OAuth2). Navidrome owns the routes, the login state, the user accounts and the session. The plugin
-talks to the identity provider and says who the user is. A redirect login needs all three functions.
+Lets a plugin log users in through an external identity provider. Navidrome owns the routes, the login state, the user
+accounts and the session. The plugin talks to the identity provider and says who the user is.
+
+The functions below cover one kind of login, the browser redirect: a "Sign in with X" button sends the browser to the
+identity provider, which sends it back with a `GET`. OpenID Connect and OAuth2 work this way. A redirect login needs all
+three functions. Logins without a redirect, such as checking a password against LDAP or PAM, are not supported yet. They
+may come later as new functions of this capability.
 
 For a complete plugin, see [oidc-plugin](https://github.com/navidrome/oidc-plugin).
 
@@ -407,19 +411,25 @@ For a complete plugin, see [oidc-plugin](https://github.com/navidrome/oidc-plugi
 }
 ```
 
-**How a login runs:**
+**How a redirect login runs:**
 
 1. The login page shows one button per entry of `nd_auth_get_logins`. A login `id` must match `[a-z0-9_-]{1,32}`.
    Navidrome calls this function each time the login page loads, so a config change shows at once.
 2. The button opens `/auth/plugin/{plugin}/{login}/login`, on the `BaseURL` host when one is set. Navidrome makes a
-   random `state` and calls `nd_auth_start` with it and the absolute `callbackUrl`. The plugin sends both to the identity
-   provider (as `state` and `redirect_uri`) and returns the provider URL in `redirectUrl`. Only `http` and `https` URLs
-   are accepted.
-3. Each call runs in a fresh plugin instance, so anything the callback needs (nonce, PKCE verifier) goes in `keep`.
-   Navidrome stores it for 10 minutes and gives it back to `nd_auth_callback`.
-4. The identity provider sends the browser to `/auth/plugin/{plugin}/{login}/callback`. Navidrome checks the `state`
-   itself, then calls `nd_auth_callback` with the query parameters (first value of each). The plugin exchanges the code,
-   checks the tokens, and returns the user's `subject` and `username`.
+   random `state` and calls `nd_auth_start` with it and the absolute `callbackUrl`. The plugin returns the provider URL
+   in `redirectUrl`, with both values in it (OpenID Connect and OAuth2 call them `state` and `redirect_uri`). Only `http`
+   and `https` URLs are accepted.
+3. Each call runs in a fresh plugin instance, so anything the callback needs (for OpenID Connect, the nonce and the PKCE
+   verifier) goes in `keep`. Navidrome stores it for 10 minutes and gives it back to `nd_auth_callback`.
+4. The identity provider sends the browser to `/auth/plugin/{plugin}/{login}/callback`. Navidrome checks the `state`,
+   then calls `nd_auth_callback` with the query parameters (first value of each). The plugin verifies the provider's
+   response (for OpenID Connect, it exchanges the code and checks the ID token), and returns the user's `subject` and
+   `username`.
+
+**The state:** it proves that the login coming back is the one this browser started, so nobody can make a browser finish
+someone else's login. Navidrome checks it, not the plugin, so that no plugin can forget to. It must come back in the
+callback query as `state`. For a provider without such a parameter, the plugin can add `?state=...` to the callback URL
+it sends, if the provider keeps the query of that URL.
 
 **The subject:** a permanent identifier of the user at the identity provider, at most 1024 bytes. Navidrome links it
 to a user and finds that user by it on every later login, even when the username changes. For OpenID Connect, build it
