@@ -60,18 +60,20 @@ type webSocketServiceImpl struct {
 	pluginName    string
 	manager       *Manager
 	requiredHosts []string
+	limit         hostLimit
 
 	mu          sync.RWMutex
 	connections map[string]*wsConnection
 }
 
 // newWebSocketService creates a new WebSocketService for a plugin.
-func newWebSocketService(ctx context.Context, pluginName string, manager *Manager, permission *WebSocketPermission) *webSocketServiceImpl {
+func newWebSocketService(ctx context.Context, pluginName string, manager *Manager, permission *WebSocketPermission, limit hostLimit) *webSocketServiceImpl {
 	return &webSocketServiceImpl{
 		baseCtx:       ctx,
 		pluginName:    pluginName,
 		manager:       manager,
 		requiredHosts: permission.RequiredHosts,
+		limit:         limit,
 		connections:   make(map[string]*wsConnection),
 	}
 }
@@ -88,7 +90,9 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 		return "", errors.New("invalid URL scheme: must be ws:// or wss://")
 	}
 
-	// Validate host against allowed hosts
+	if err := s.limit.check(parsedURL.Host); err != nil {
+		return "", err
+	}
 	if !s.isHostAllowed(parsedURL.Host) {
 		return "", fmt.Errorf("host %q is not allowed", parsedURL.Host)
 	}

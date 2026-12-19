@@ -499,6 +499,37 @@ var _ = Describe("WebSocketService", Ordered, func() {
 		})
 	})
 
+	Describe("Host limit set by the admin", func() {
+		connect := func(limit hostLimit) error {
+			upgrader := websocket.Upgrader{}
+			wsServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if conn, err := upgrader.Upgrade(w, r, nil); err == nil {
+					_, _, _ = conn.ReadMessage()
+				}
+			}))
+			DeferCleanup(wsServer.Close)
+			ctx := GinkgoT().Context()
+			svc := newWebSocketService(ctx, "test-websocket", manager, &WebSocketPermission{RequiredHosts: []string{"*"}}, limit)
+			DeferCleanup(svc.Close)
+			_, err := svc.Connect(ctx, strings.Replace(wsServer.URL, "http", "ws", 1), nil, "")
+			return err
+		}
+
+		DescribeTable("allows", func(limit hostLimit) {
+			Expect(connect(limit)).To(Succeed())
+		},
+			Entry("a listed host", hostLimit{true, []string{"127.0.0.1"}}),
+			Entry("every manifest host when the limit is off", hostLimit{false, []string{"example.com"}}),
+		)
+
+		DescribeTable("blocks", func(limit hostLimit) {
+			Expect(connect(limit)).To(MatchError(ContainSubstring(notInAllowedHosts)))
+		},
+			Entry("a host that is not listed", hostLimit{true, []string{"example.com"}}),
+			Entry("every host when the list is empty", hostLimit{true, nil}),
+		)
+	})
+
 	Describe("Plugin Unload", func() {
 		It("should close all connections when plugin is unloaded", func() {
 			// Create a fresh server for this test

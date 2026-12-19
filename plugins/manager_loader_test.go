@@ -1,32 +1,62 @@
 package plugins
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 
-	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
 
-var _ = Describe("plugin HTTP policy", func() {
-	It("blocks HTTP.Execute for the configured plugin before sending a request", func() {
-		conf.Update(func(c *conf.Options) {
-			c.Plugins.HTTPHostRestrictions = []conf.PluginHTTPHostRestriction{
-				{PluginID: "test-streams", AllowedHosts: []string{}},
-			}
-		})
-		p, _ := loadStreamsPlugin("test-streams"+PackageExtension, 0)
-		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(http.StatusOK)
-		}))
-		DeferCleanup(server.Close)
+var _ = Describe("plugin allowed hosts", func() {
+	var ctx context.Context
 
-		out, err := callPluginFunction[streamsInput, streamsOutput](GinkgoT().Context(), p, "download",
-			streamsInput{URL: server.URL, Path: "download.bin"})
-		Expect(err).NotTo(HaveOccurred())
-		Expect(out.Error).To(ContainSubstring("blocked by the server's plugin HTTP policy"))
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
+	DescribeTable("limits HTTP.Execute of a loaded plugin to the stored hosts",
+		func(allowedHosts string, restrict bool, expectedError OmegaMatcher) {
+			manager, _ := createTestManagerWithPlugins(nil, "test-streams"+PackageExtension)
+			server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			DeferCleanup(server.Close)
+
+			Expect(manager.UpdatePluginHosts(ctx, "test-streams", allowedHosts, restrict)).To(Succeed())
+
+			out, err := callPluginFunction[streamsInput, streamsOutput](ctx, loadedTestPlugin(manager, "test-streams"), "download",
+				streamsInput{URL: server.URL, Path: "download.bin"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(out.Error).To(expectedError)
+		},
+		Entry("allows a listed host", `["127.0.0.1"]`, true, BeEmpty()),
+		Entry("blocks a host that is not listed", `["example.com"]`, true, ContainSubstring(notInAllowedHosts)),
+		Entry("blocks every host when the list is empty", ``, true, ContainSubstring(notInAllowedHosts)),
+		Entry("ignores the list when the restriction is off", `["example.com"]`, false, BeEmpty()),
+	)
+
+	It("limits WebSocket.Connect of a loaded plugin to the stored hosts", func() {
+		stubLocalhostDNS()
+		manager, _ := createTestManagerWithPlugins(nil, "test-websocket"+PackageExtension)
+
+		Expect(manager.UpdatePluginHosts(ctx, "test-websocket", `["example.com"]`, true)).To(Succeed())
+
+		_, err := findWebSocketService(manager, "test-websocket").Connect(ctx, "wss://echo.websocket.org", nil, "")
+		Expect(err).To(MatchError(ContainSubstring(notInAllowedHosts)))
+	})
+
+	It("does not load a plugin whose stored hosts are not valid JSON", func() {
+		manager, _ := createTestManagerWithPlugins(nil, "test-streams"+PackageExtension)
+		Expect(manager.DisablePlugin(ctx, "test-streams")).To(Succeed())
+		repo := manager.ds.Plugin()
+		stored, err := repo.Get(adminContext(ctx), "test-streams")
+		Expect(err).ToNot(HaveOccurred())
+		stored.RestrictHosts, stored.AllowedHosts = true, `["127.0.0.1"`
+		Expect(repo.Put(adminContext(ctx), stored)).To(Succeed())
+
+		Expect(manager.EnablePlugin(ctx, "test-streams")).To(MatchError(ContainSubstring("parsing plugin allowed hosts")))
+		Expect(manager.plugins).ToNot(HaveKey("test-streams"))
 	})
 })
 

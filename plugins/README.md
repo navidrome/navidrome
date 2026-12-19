@@ -491,6 +491,8 @@ Make HTTP requests to external services, with timeouts, redirect control, and pr
 
 **Private addresses:** the check runs on the resolved IP when connecting. A named host entry (`api.example.com`, `*.example.com`) never authorizes a loopback, private or link-local address on its own, even if its DNS points there. To reach a service on the local network, also list its IP or a CIDR (`192.168.1.10`, `10.0.0.0/8`), or use `"*"` when the user configures the address. Without `requiredHosts`, only public addresses are allowed.
 
+**Allowed hosts:** an administrator can limit an installed plugin to a list of hosts, on the plugin's page or with `navidrome plugin edit`. The list applies to [HTTP](#http) (redirects included) and [WebSocket](#websocket), and it only narrows the manifest: a host must pass both `requiredHosts` and the list. Anything else fails with `host "x" is not in the plugin's allowed hosts`. An empty list blocks all network access. Entries are hostnames, `*.example.com`, IP addresses or CIDR ranges, without a scheme or port. They are compared with the host in the URL, not with the IP address it resolves to.
+
 **Host functions:**
 
 | Function       | Parameters                                                                     | Returns                                                   |
@@ -1237,22 +1239,6 @@ LogLevel = "debug"            # Plugin-specific log level
 CacheSize = "200MB"           # Compilation cache size limit
 MaxTaskDuration = "1h"        # Upper limit for a plugin task's maxTaskDuration
 ```
-
-#### Restricting plugin HTTP access
-
-An optional server policy can narrow a plugin's manifest permission for outbound HTTP. For example, an AudioMuse-AI installation with a local API can use the published plugin archive with this `navidrome.toml` configuration:
-
-```toml
-[[Plugins.HTTPHostRestrictions]]
-PluginID = "audiomuseai"
-AllowedHosts = ["127.0.0.1"]
-```
-
-Use the installed plugin ID shown by `navidrome plugin list`, including its case. Set the API URL separately in the plugin's settings. Restart Navidrome to apply changes to the server policy.
-
-A request, including a redirect, must satisfy both the manifest and the server policy. The policy supports hostnames, subdomain patterns such as `*.example.org`, IP addresses, and CIDR ranges. An IP or CIDR entry is required in the policy if an allowed name resolves to a private address. Rules match hosts independently of port, and restricted plugins require a direct connection. Use `NO_PROXY` for allowed destinations that should connect directly in a deployment with an HTTP proxy.
-
-An empty `AllowedHosts` list disables HTTP for that plugin. Omitting the rule retains the manifest's behavior. These settings apply to both HTTP host functions. WebSocket permissions use their own manifest rules.
 
 ### Plugin Configuration
 

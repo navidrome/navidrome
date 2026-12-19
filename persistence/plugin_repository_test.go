@@ -109,6 +109,8 @@ var _ = Describe("PluginRepository", func() {
 					AllowWriteAccess: true,
 					LinkByUsername:   true,
 					CreateUsers:      true,
+					RestrictHosts:    true,
+					AllowedHosts:     `["example.com"]`,
 					Enabled:          true,
 					LastError:        "boom",
 					SHA256:           "full-hash",

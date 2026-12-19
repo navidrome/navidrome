@@ -19,6 +19,8 @@ type Plugin struct {
 	AllowWriteAccess bool      `db:"allow_write_access" json:"allowWriteAccess,omitempty"`
 	LinkByUsername   bool      `db:"link_by_username" json:"linkByUsername,omitempty"`
 	CreateUsers      bool      `db:"create_users" json:"createUsers,omitempty"`
+	RestrictHosts    bool      `db:"restrict_hosts" json:"restrictHosts,omitempty"`
+	AllowedHosts     string    `db:"allowed_hosts" json:"allowedHosts,omitempty"`
 	Enabled          bool      `db:"enabled" json:"enabled"`
 	LastError        string    `db:"last_error" json:"lastError,omitempty"`
 	SHA256           string    `db:"sha256" json:"sha256"`

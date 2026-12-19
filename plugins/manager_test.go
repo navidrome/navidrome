@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/navidrome/navidrome/core/agents"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/events"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -71,6 +72,34 @@ var _ = Describe("Manager", Ordered, func() {
 
 			names := testManager.PluginNames(string(CapabilityMetadataAgent))
 			Expect(names).ToNot(ContainElement("test-metadata-agent"))
+		})
+	})
+
+	Describe("UpdatePluginHosts", func() {
+		const id = "test-metadata-agent"
+		var repo model.PluginRepository
+
+		BeforeEach(func() {
+			newTestDataStore(testManagerPlugins...)
+			repo = testManager.ds.Plugin()
+			Expect(testManager.UpdatePluginHosts(ctx, id, `[" API.Example.com "]`, true)).To(Succeed())
+		})
+
+		It("stores the normalized list and the flag", func() {
+			stored, err := repo.Get(adminContext(ctx), id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.AllowedHosts).To(Equal(`["api.example.com"]`))
+			Expect(stored.RestrictHosts).To(BeTrue())
+		})
+
+		It("saves nothing when an entry is invalid", func() {
+			err := testManager.UpdatePluginHosts(ctx, id, `["other.com","http://bad"]`, false)
+			Expect(err).To(MatchError(model.ErrValidation))
+
+			stored, err := repo.Get(adminContext(ctx), id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.AllowedHosts).To(Equal(`["api.example.com"]`))
+			Expect(stored.RestrictHosts).To(BeTrue())
 		})
 	})
 
