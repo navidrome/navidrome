@@ -3,7 +3,7 @@ package str
 import "unicode/utf8"
 
 // Similarity returns the Jaro-Winkler similarity of two strings, from 0.0 to 1.0.
-// It compares runes, as different CJK or Cyrillic letters share bytes, but weighs each one by its UTF-8 length.
+// Each rune weighs its UTF-8 length, so a short CJK title still matches itself with a Latin suffix: "夜曲 (live)".
 func Similarity(a, b string) float64 {
 	if a == b {
 		return 1.0
@@ -19,17 +19,17 @@ func jaroWinkler(a, b []rune) float64 {
 	const (
 		boostThreshold = 0.7
 		boostFactor    = 0.1
-		maxPrefix      = 4
+		maxPrefixBytes = 4
 	)
 	score := jaro(a, b)
 	if score <= boostThreshold {
 		return score
 	}
 	common := 0
-	for common < min(len(a), len(b)) && a[common] == b[common] {
+	for common < min(len(a), len(b), maxPrefixBytes) && a[common] == b[common] {
 		common++
 	}
-	prefix := min(maxPrefix, utf8Len(a[:common]))
+	prefix := min(maxPrefixBytes, utf8Len(a[:common]))
 	return score + boostFactor*float64(prefix)*(1-score)
 }
 
@@ -51,7 +51,6 @@ func jaro(a, b []rune) float64 {
 		return 0
 	}
 
-	// Two matched letters in a different order in b make one transposition.
 	outOfOrder, k := 0, 0
 	for j, r := range b {
 		if !matchedB[j] {
@@ -62,6 +61,7 @@ func jaro(a, b []rune) float64 {
 		}
 		k++
 	}
+	// Two matched letters in a different order in b make one transposition.
 	matches, transpositions := float64(utf8Len(matchesA)), float64(outOfOrder/2)
 	return (matches/float64(utf8Len(a)) + matches/float64(utf8Len(b)) + (matches-transpositions)/matches) / 3
 }

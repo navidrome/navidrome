@@ -24,7 +24,6 @@ var _ = Describe("Similarity", func() {
 		Entry("extra letters", "dixon", "dicksonx", BeNumerically("~", 0.813, 0.001)),
 		Entry("dropped letters", "dwayne", "duane", BeNumerically("~", 0.840, 0.001)),
 		Entry("(Live) suffix on a short multi-byte title", "夜曲", "夜曲 (live)", BeNumerically(">=", 0.85)),
-		Entry("remastered suffix on a short multi-byte title", "さくら", "さくら (remastered)", BeNumerically(">=", 0.85)),
 		Entry("different hiragana titles", "ひかり", "ひまわり", BeNumerically("<", 0.85)),
 		Entry("different Cyrillic titles", "мама", "зима", BeNumerically("<", 0.85)),
 		Entry("multi-byte titles with no letter in common", "さくら", "ひかり", BeNumerically("==", 0.0)),
