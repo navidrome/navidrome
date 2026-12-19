@@ -39,10 +39,10 @@ vi.mock('./Notification', () => ({
   default: () => <div />,
 }))
 
-const renderLogin = () =>
+const renderLogin = (location = {}) =>
   render(
     <Provider store={createStore(() => ({}))}>
-      <Login location={{}} />
+      <Login location={location} />
     </Provider>,
   )
 
@@ -80,6 +80,7 @@ describe('<Login />', () => {
     afterEach(() => {
       delete config.pluginLogins
       delete config.loginError
+      config.hidePasswordLogin = false
       config.firstTime = false
     })
 
@@ -186,6 +187,48 @@ describe('<Login />', () => {
         ).toBeInTheDocument(),
       )
       expect(screen.queryByText('Sign in with Google')).not.toBeInTheDocument()
+    })
+
+    describe('with hidePasswordLogin', () => {
+      beforeEach(() => {
+        config.hidePasswordLogin = true
+        config.pluginLogins = [
+          {
+            label: 'Sign in with Google',
+            url: '/auth/plugin/oidc/google/login',
+          },
+        ]
+      })
+
+      it('shows only the plugin logins', async () => {
+        renderLogin()
+
+        expect(
+          await screen.findByRole('link', { name: 'Sign in with Google' }),
+        ).toBeInTheDocument()
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+        expect(screen.queryByText('ra.auth.sign_in')).not.toBeInTheDocument()
+      })
+
+      it.each([[[]], [undefined]])(
+        'keeps the password form when the plugin logins are %j',
+        async (pluginLogins) => {
+          config.pluginLogins = pluginLogins
+
+          renderLogin()
+
+          expect(await screen.findByText('ra.auth.sign_in')).toBeInTheDocument()
+        },
+      )
+
+      it('shows the password form when the URL asks for it', async () => {
+        renderLogin({ search: '?password' })
+
+        expect(await screen.findByText('ra.auth.sign_in')).toBeInTheDocument()
+        expect(
+          screen.getByRole('link', { name: 'Sign in with Google' }),
+        ).toBeInTheDocument()
+      })
     })
 
     it.each([
