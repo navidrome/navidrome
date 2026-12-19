@@ -16,6 +16,7 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/lyrics"
+	"github.com/navidrome/navidrome/core/pluginauth"
 	"github.com/navidrome/navidrome/core/scrobbler"
 	"github.com/navidrome/navidrome/core/sonic"
 	"github.com/navidrome/navidrome/db/sqlb"
@@ -290,6 +291,10 @@ func (m *Manager) LoadLyricsProvider(name string) (lyrics.Provider, bool) {
 	return loadPlugin(m, name, CapabilityLyrics, newLyricsPlugin)
 }
 
+func (m *Manager) LoadAuth(name string) (pluginauth.Provider, bool) {
+	return loadPlugin(m, name, CapabilityAuth, newAuthPlugin)
+}
+
 func (m *Manager) LoadSonicSimilarity(name string) (sonic.Provider, bool) {
 	return loadPlugin(m, name, CapabilitySonicSimilarity, newSonicSimilarityPlugin)
 }
@@ -463,6 +468,15 @@ func (m *Manager) UpdatePluginLibraries(ctx context.Context, id, librariesJSON s
 		p.Libraries = librariesJSON
 		p.AllLibraries = allLibraries
 		p.AllowWriteAccess = allowWriteAccess
+	})
+}
+
+// UpdatePluginAuth updates what the logins of a plugin may do to the users.
+// If the plugin is enabled, it will be reloaded with the new settings.
+func (m *Manager) UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error {
+	return m.updatePluginSettings(ctx, id, func(p *model.Plugin) {
+		p.LinkByUsername = linkByUsername
+		p.CreateUsers = createUsers
 	})
 }
 

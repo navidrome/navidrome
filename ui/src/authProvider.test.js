@@ -156,3 +156,49 @@ describe('authProvider.checkAuth', () => {
     await expect(authProvider.checkAuth()).rejects.toBe(undefined)
   })
 })
+
+describe('auth info sent with the page', () => {
+  afterEach(() => {
+    vi.doUnmock('./config')
+    vi.resetModules()
+    vi.unstubAllGlobals()
+    localStorage.clear()
+  })
+
+  const payload = {
+    id: '1',
+    name: 'Jane',
+    username: 'jane',
+    isAdmin: false,
+    subsonicSalt: 'salt',
+    subsonicToken: 'sstoken',
+  }
+
+  const loadWithConfig = async (pageConfig) => {
+    vi.resetModules()
+    vi.doMock('./config', () => ({ default: pageConfig }))
+    const { default: provider } = await import('./authProvider')
+    return provider
+  }
+
+  it('stores a plugin login session, which logs out like a password login', async () => {
+    const pageConfig = {
+      extAuthLogoutURL: 'https://auth.example.com/signout',
+      session: { ...payload, token: 'jwt' },
+    }
+    vi.stubGlobal('location', { href: '' })
+
+    const provider = await loadWithConfig(pageConfig)
+
+    expect(localStorage.getItem('token')).toBe('jwt')
+    expect(localStorage.getItem('username')).toBe('jane')
+    await expect(provider.logout()).resolves.toBeUndefined()
+    expect(window.location.href).toBe('')
+  })
+
+  it('stores a reverse proxy login', async () => {
+    await loadWithConfig({ auth: payload })
+
+    expect(localStorage.getItem('username')).toBe('jane')
+  })
+})

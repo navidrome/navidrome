@@ -65,6 +65,7 @@ xtp plugin init --schema-file plugins/capabilities/websocket_callback.yaml \
 | Lifecycle          | `lifecycle.yaml`          | Plugin initialization callbacks                             |
 | Scheduler Callback | `scheduler_callback.yaml` | Scheduled task execution                                    |
 | WebSocket Callback | `websocket_callback.yaml` | Real-time WebSocket message handling                        |
+| Auth               | `auth.yaml`               | "Sign in with X" logins through an identity provider        |
 
 ### Building Your Plugin
 

@@ -105,6 +105,15 @@ func ValidateWithCapabilities(m *Manifest, capabilities []Capability) error {
 		}
 	}
 
+	if hasCapability(capabilities, CapabilityAuth) {
+		if m.Permissions == nil || m.Permissions.Auth == nil || m.Permissions.Users == nil {
+			return errors.New("auth capability requires 'auth' and 'users' permissions to be declared in manifest")
+		}
+	}
+	if m.Permissions != nil && m.Permissions.Auth != nil && !hasCapability(capabilities, CapabilityAuth) {
+		return errors.New("'auth' permission requires plugin to export the auth functions")
+	}
+
 	// Scheduler permission requires SchedulerCallback capability
 	if m.Permissions != nil && m.Permissions.Scheduler != nil {
 		if !hasCapability(capabilities, CapabilityScheduler) {

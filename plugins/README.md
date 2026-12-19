@@ -25,6 +25,7 @@ The plugin system is built on **[Extism](https://extism.org/)**, a cross-languag
   - [Lifecycle](#lifecycle)
   - [SchedulerCallback](#schedulercallback)
   - [WebSocketCallback](#websocketcallback)
+  - [Auth](#auth)
 - [Host Services](#host-services)
   - [HTTP](#http)
   - [Scheduler](#scheduler)
@@ -380,6 +381,73 @@ Receives WebSocket events. Export any subset of these to handle events from the 
 | `nd_websocket_on_close`          | `{connectionId, code, reason}`  | Connection closed                |
 
 Each callback invocation is subject to a 30-second timeout.
+
+### Auth
+
+Adds "Sign in with X" buttons to the login page, for identity providers that log users in with a browser redirect
+(OpenID Connect, OAuth2). Navidrome owns the routes, the login state, the user accounts and the session. The plugin
+talks to the identity provider and says who the user is. A redirect login needs all three functions.
+
+| Function             | Input                                 | Output                             | Description            |
+|----------------------|---------------------------------------|------------------------------------|------------------------|
+| `nd_auth_get_logins` | (none)                                | `{logins: [{id, label}]}`          | List the login buttons |
+| `nd_auth_start`      | `{loginId, callbackUrl, state}`       | `{redirectUrl, keep}`              | Begin a login          |
+| `nd_auth_callback`   | `{loginId, callbackUrl, query, keep}` | `{subject, username, name, email}` | Finish a login         |
+
+**Manifest permissions:** the capability requires both `auth` and `users`.
+
+```json
+{
+  "permissions": {
+    "auth": { "reason": "Log users in with Google" },
+    "users": { "reason": "Log in the users assigned to this plugin" }
+  }
+}
+```
+
+**How a login runs:**
+
+1. The login page shows one button per entry of `nd_auth_get_logins`. A login `id` must match `[a-z0-9_-]{1,32}`.
+   Navidrome calls this function each time the login page loads, so a config change shows at once.
+2. The button opens `/auth/plugin/{plugin}/{login}/login`, on the `BaseURL` host when one is set. Navidrome makes a
+   random `state` and calls `nd_auth_start` with it and the absolute `callbackUrl`. The plugin sends both to the identity
+   provider (as `state` and `redirect_uri`) and returns the provider URL in `redirectUrl`. Only `http` and `https` URLs
+   are accepted.
+3. Each call runs in a fresh plugin instance, so anything the callback needs (nonce, PKCE verifier) goes in `keep`.
+   Navidrome stores it for 10 minutes and gives it back to `nd_auth_callback`.
+4. The identity provider sends the browser to `/auth/plugin/{plugin}/{login}/callback`. Navidrome checks the `state`
+   itself, then calls `nd_auth_callback` with the query parameters (first value of each). The plugin exchanges the code,
+   checks the tokens, and returns the user's `subject` and `username`.
+
+**The subject:** a permanent identifier of the user at the identity provider, at most 1024 bytes. Navidrome links it
+to a user and finds that user by it on every later login, even when the username changes. For OpenID Connect, build it
+from the `iss` and `sub` claims. For other providers, put the provider's URL in front of its user ID. The links stay when
+the plugin is removed or a login moves to another provider, so a bare ID like `42` could match another person's account.
+
+**Finding the user:**
+
+1. The subject is already linked: that user. The username is ignored.
+2. Not linked, the admin turned on **Link existing users**, and a user with that username exists: link to that user.
+3. Not linked, the admin turned on **Create new users**, and the username is free: create a user, using `name` and
+   `email`.
+4. Otherwise the login is refused.
+
+Both settings are on the plugin's page, off by default, and apply to every login of the plugin. The plugin can't read or
+change them (`navidrome plugin edit` sets them with `--link-by-username` and `--create-users`). Turn on **Link existing
+users** only when the usernames of every identity provider in the plugin can be trusted to be the same person.
+
+Navidrome also enforces these limits: a user it creates is never an admin; it only creates users when the plugin is
+allowed for all users, and after the first-time setup created the admin; and every user, linked ones included, must be
+allowed to use the plugin.
+
+**Never creating users:** set `AutoCreateUsers = false` in the Navidrome config to stop every plugin login, and
+`ExtAuth`, from creating users. Existing users are not affected.
+
+Errors from the plugin are logged. The browser only sees a generic message, never the plugin's error text.
+
+**Hiding the password form:** set `HidePasswordLogin = true` in the Navidrome config to show only the plugin buttons on
+the login page. The form stays when there are no buttons to show, and `/app/#/login?password` always shows it. This only
+changes the page: the server still accepts passwords, as Subsonic clients need them.
 
 ---
 
@@ -1206,6 +1274,7 @@ Manage plugins from the command line with `navidrome plugin`:
 - `--users <list>` / `--all-users` – Usernames the plugin may access (comma-separated or JSON array), or all users
 - `--libraries <list>` / `--all-libraries` – Library IDs the plugin may access (comma-separated or JSON array), or all libraries
 - `--write-access` / `--no-write-access` – Allow or deny the plugin write access to libraries
+- `--link-by-username` / `--create-users` – What the logins of an [Auth](#auth) plugin may do to the users (`=false` turns it off)
 
 ---
 
@@ -1390,7 +1459,7 @@ Plugins run in a secure WebAssembly sandbox provided by [Extism](https://extism.
 3. **No Network Listeners** – Plugins cannot bind ports
 4. **Config Isolation** – Plugins only receive their own config section
 5. **Memory Limits** – Controlled by the WebAssembly runtime
-6. **User-Scoped Authorization** – Plugins with `subsonicapi`, `scrobbleRetriever`, or `scrobbler` capabilities can only access/receive events for users assigned to them through Navidrome's configuration
+6. **User-Scoped Authorization** – Plugins with `subsonicapi`, `scrobbleRetriever`, `scrobbler`, or `auth` capabilities can only access, receive events for, or log in the users assigned to them through Navidrome's configuration
 7. **Users Permission** – Plugins requesting user access must be explicitly configured with allowed users; sensitive data (passwords, emails) is never exposed
 
 ---
