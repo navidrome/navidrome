@@ -94,6 +94,7 @@ var _ = Describe("serveIndex", func() {
 		Entry("enableInspect", func(c *conf.Options) { c.Inspect.Enabled = true }, "enableInspect", true),
 		Entry("defaultDownsamplingFormat", func(c *conf.Options) { c.DefaultDownsamplingFormat = "mp3" }, "defaultDownsamplingFormat", "mp3"),
 		Entry("enableUserEditing", func(c *conf.Options) { c.EnableUserEditing = false }, "enableUserEditing", false),
+		Entry("hidePasswordLogin", func(c *conf.Options) { c.HidePasswordLogin = true }, "hidePasswordLogin", true),
 		Entry("enableSharing", func(c *conf.Options) { c.EnableSharing = true }, "enableSharing", true),
 		Entry("devNewEventStream", func(c *conf.Options) { c.DevNewEventStream = true }, "devNewEventStream", true),
 		Entry("extAuthLogoutURL", func(c *conf.Options) { c.ExtAuth.LogoutURL = "https://auth.example.com/logout" }, "extAuthLogoutURL", "https://auth.example.com/logout"),

@@ -484,6 +484,24 @@ var _ = Describe("Auth", func() {
 			req.Header.Set("Sec-Fetch-Site", "cross-site")
 			Expect(handleLoginFromHeaders(ds, req)).ToNot(BeNil())
 		})
+
+		When("AutoCreateUsers is off", func() {
+			BeforeEach(func() {
+				conf.Update(func(c *conf.Options) { c.AutoCreateUsers = false })
+			})
+
+			It("refuses an unknown user, even the first one", func() {
+				req.Header.Set("Remote-User", "newbie")
+				Expect(handleLoginFromHeaders(ds, req)).To(BeNil())
+				Expect(ds.User().CountAll(ctx)).To(BeZero())
+			})
+
+			It("still logs in an existing user", func() {
+				Expect(ds.User().Put(ctx, &model.User{UserName: "jane", NewPassword: "pw"})).To(Succeed())
+				req.Header.Set("Remote-User", "jane")
+				Expect(handleLoginFromHeaders(ds, req)).To(HaveKeyWithValue("username", "jane"))
+			})
+		})
 	})
 
 	Describe("Authenticator token gating", func() {

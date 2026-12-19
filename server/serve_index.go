@@ -69,6 +69,7 @@ func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, logins *pl
 			"losslessFormats":           strings.ToUpper(strings.Join(mime.LosslessFormats, ",")),
 			"devActivityPanel":          conf.Server().DevActivityPanel,
 			"enableUserEditing":         conf.Server().EnableUserEditing,
+			"hidePasswordLogin":         conf.Server().HidePasswordLogin,
 			"enableReportRealPaths":     conf.Server().EnableReportRealPaths,
 			"enableArtworkUpload":       conf.Server().EnableArtworkUpload,
 			"enableSharing":             conf.Server().EnableSharing,
