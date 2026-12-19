@@ -3,6 +3,7 @@ package plugins
 import (
 	"net/url"
 
+	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/pluginauth"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -61,7 +62,7 @@ var _ = Describe("AuthPlugin", Ordered, func() {
 			Keep:    "keep:s",
 		})
 		Expect(err).ToNot(HaveOccurred())
-		Expect(id).To(Equal(pluginauth.Identity{Subject: "iss|42", Username: "jane", Name: "Jane", Email: "j@x.org"}))
+		Expect(id).To(Equal(auth.ExternalIdentity{Subject: "iss|42", Username: "jane", Name: "Jane", Email: "j@x.org"}))
 	})
 
 	It("returns the plugin's error", func() {
@@ -91,8 +92,9 @@ var _ = Describe("AuthPlugin user access", func() {
 		func(linkByUsername, createUsers, allUsers, links, creates bool) {
 			a := &AuthPlugin{plugin: &plugin{manifest: usersManifest, users: newUserAccess([]string{"u1"}, allUsers),
 				linkByUsername: linkByUsername, createUsers: createUsers}}
-			Expect(a.LinksByUsername()).To(Equal(links))
-			Expect(a.CreatesUsers()).To(Equal(creates))
+			Expect(a.Accounts().LinkByUsername).To(Equal(links))
+			Expect(a.Accounts().CreateUsers).To(Equal(creates))
+			Expect(a.Accounts().FirstUserIsAdmin).To(BeFalse())
 		},
 		Entry("nothing by default", false, false, true, false, false),
 		Entry("linking", true, false, false, true, false),
@@ -102,12 +104,12 @@ var _ = Describe("AuthPlugin user access", func() {
 
 	It("allows only the listed users when the plugin is not allowed for all users", func() {
 		a := &AuthPlugin{plugin: &plugin{manifest: usersManifest, users: newUserAccess([]string{"u1"}, false)}}
-		Expect(a.AllowsUser("u1")).To(BeTrue())
-		Expect(a.AllowsUser("u2")).To(BeFalse())
+		Expect(a.Accounts().AllowsUser("u1")).To(BeTrue())
+		Expect(a.Accounts().AllowsUser("u2")).To(BeFalse())
 	})
 
 	It("allows every user when the plugin is allowed for all users", func() {
 		a := &AuthPlugin{plugin: &plugin{manifest: usersManifest, users: newUserAccess(nil, true)}}
-		Expect(a.AllowsUser("anyone")).To(BeTrue())
+		Expect(a.Accounts().AllowsUser("anyone")).To(BeTrue())
 	})
 })

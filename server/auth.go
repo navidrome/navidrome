@@ -21,7 +21,6 @@ import (
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gravatar"
 )
@@ -369,6 +368,14 @@ func JWTRefresher(next http.Handler) http.Handler {
 	})
 }
 
+// extAuthMethod trusts the username from ExtAuth.UserHeader or DevAutoLoginUsername as the account.
+var extAuthMethod = auth.ExternalMethod{
+	AllowsUser:       func(string) bool { return true },
+	LinkByUsername:   true,
+	CreateUsers:      true,
+	FirstUserIsAdmin: true,
+}
+
 func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any {
 	username := UsernameFromConfig(r)
 	if username == "" {
@@ -379,44 +386,14 @@ func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any 
 	}
 
 	ctx := r.Context()
-	userRepo := ds.User()
-	user, err := userRepo.FindByUsernameWithPassword(ctx, username)
-	if user == nil || err != nil {
-		if !conf.Server().AutoCreateUsers {
-			log.Warn(r, "User not found, and AutoCreateUsers is off", "user", username, err)
-			return nil
-		}
-		log.Info(r, "User passed in header not found", "user", username)
-		// Check if this is the first user being created
-		count, _ := userRepo.CountAll(ctx)
-		isFirstUser := count == 0
-
-		newUser := model.User{
-			ID:          id.NewRandom(),
-			UserName:    username,
-			Name:        username,
-			Email:       "",
-			NewPassword: consts.PasswordAutogenPrefix + id.NewRandom(),
-			IsAdmin:     isFirstUser, // Make the first user an admin
-		}
-		err := userRepo.Put(ctx, &newUser)
-		if err != nil {
-			log.Error(r, "Could not create new user", "user", username, err)
-			return nil
-		}
-		user, err = userRepo.FindByUsernameWithPassword(ctx, username)
-		if user == nil || err != nil {
-			log.Error(r, "Created user but failed to fetch it", "user", username)
-			return nil
-		}
+	user, err := auth.ResolveExternalUser(ctx, ds, extAuthMethod, auth.ExternalIdentity{Username: username})
+	if err == nil {
+		user, err = auth.ExternalLoginUser(ctx, ds, user.ID)
 	}
-
-	err = userRepo.UpdateLastLoginAt(ctx, user.ID)
 	if err != nil {
-		log.Error(r, "Could not update LastLoginAt", "user", username, err)
+		log.Warn(r, "Could not log in user passed in header", "user", username, err)
 		return nil
 	}
-
 	return buildAuthPayload(user)
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/pluginauth"
 	"github.com/navidrome/navidrome/core/publicurl"
 	"github.com/navidrome/navidrome/log"
@@ -123,13 +124,7 @@ func loginFromHandoff(ds model.DataStore, logins *pluginauth.Service, w http.Res
 	}
 
 	ctx := r.Context()
-	user, err := ds.User().Get(ctx, h.UserID)
-	if err == nil {
-		user, err = ds.User().FindByUsernameWithPassword(ctx, user.UserName)
-	}
-	if err == nil && user.ID != h.UserID {
-		err = model.ErrNotFound // the username went to another user between the two reads
-	}
+	user, err := auth.ExternalLoginUser(ctx, ds, h.UserID)
 	if err != nil {
 		log.Error(ctx, "Could not load user of plugin login", "userID", h.UserID, err)
 		return nil, pluginauth.ErrorKeyFailed
@@ -138,9 +133,6 @@ func loginFromHandoff(ds model.DataStore, logins *pluginauth.Service, w http.Res
 	if err != nil {
 		log.Error(ctx, "Could not create token for plugin login", "user", user.UserName, err)
 		return nil, pluginauth.ErrorKeyFailed
-	}
-	if err := ds.User().UpdateLastLoginAt(ctx, user.ID); err != nil {
-		log.Error(ctx, "Could not update LastLoginAt", "user", user.UserName, err)
 	}
 	return payload, ""
 }

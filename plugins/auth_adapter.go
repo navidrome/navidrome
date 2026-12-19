@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 
+	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/pluginauth"
 	"github.com/navidrome/navidrome/plugins/capabilities"
 )
@@ -51,21 +52,17 @@ func (a *AuthPlugin) Start(ctx context.Context, req pluginauth.StartRequest) (pl
 	return pluginauth.StartResponse(resp), err
 }
 
-func (a *AuthPlugin) Callback(ctx context.Context, req pluginauth.CallbackRequest) (pluginauth.Identity, error) {
+func (a *AuthPlugin) Callback(ctx context.Context, req pluginauth.CallbackRequest) (auth.ExternalIdentity, error) {
 	resp, err := callPluginFunction[capabilities.AuthCallbackRequest, capabilities.AuthCallbackResponse](
 		ctx, a.plugin, FuncAuthCallback, capabilities.AuthCallbackRequest(req))
-	return pluginauth.Identity(resp), err
+	return auth.ExternalIdentity(resp), err
 }
 
-func (a *AuthPlugin) AllowsUser(userID string) bool {
-	return a.plugin.hasUserAccess(userID)
-}
-
-func (a *AuthPlugin) LinksByUsername() bool {
-	return a.plugin.linkByUsername
-}
-
-// CreatesUsers needs a plugin allowed for all users, as a new user is not on any list yet.
-func (a *AuthPlugin) CreatesUsers() bool {
-	return a.plugin.createUsers && a.plugin.manifest.HasUsersPermission() && a.plugin.users.allUsers
+func (a *AuthPlugin) Accounts() auth.AccountPolicy {
+	return auth.AccountPolicy{
+		AllowsUser:     a.plugin.hasUserAccess,
+		LinkByUsername: a.plugin.linkByUsername,
+		// Only a plugin allowed for all users can create one, as a new user is not on any list yet
+		CreateUsers: a.plugin.createUsers && a.plugin.manifest.HasUsersPermission() && a.plugin.users.allUsers,
+	}
 }

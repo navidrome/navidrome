@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
@@ -26,10 +27,9 @@ var _ = Describe("Service", func() {
 		ds = persistence.New(db.Db())
 		oidc = &fakeProvider{
 			logins:    []Login{{ID: "google", Label: "Sign in with Google"}},
-			creates:   true,
 			startResp: StartResponse{RedirectURL: "https://idp.example.com/auth?x=1", Keep: "pkce"},
-			identity:  Identity{Subject: "iss|1", Username: "jane"},
-			allUsers:  true,
+			identity:  auth.ExternalIdentity{Subject: "iss|1", Username: "jane"},
+			policy:    auth.AccountPolicy{AllowsUser: func(string) bool { return true }, CreateUsers: true},
 		}
 		svc = New(ds, fakeLoader{"oidc": oidc})
 		Expect(ds.User().Put(ctx, &model.User{UserName: "admin", IsAdmin: true, NewPassword: "pw"})).To(Succeed())
@@ -150,7 +150,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("rejects a record started for another plugin", func() {
-			other := &fakeProvider{logins: oidc.logins, identity: oidc.identity, allUsers: true}
+			other := &fakeProvider{logins: oidc.logins, identity: oidc.identity, policy: oidc.policy}
 			svc = New(ds, fakeLoader{"oidc": oidc, "other": other})
 			recordID, state := begin()
 			_, err := svc.Finish(ctx, recordID, "other", "google", map[string]string{"state": state})
@@ -184,7 +184,7 @@ var _ = Describe("Service", func() {
 		})
 
 		DescribeTable("rejects an identity without a usable subject or username",
-			func(identity Identity) {
+			func(identity auth.ExternalIdentity) {
 				oidc.identity = identity
 				recordID, state := begin()
 				_, err := finish(recordID, map[string]string{"state": state})
@@ -192,9 +192,9 @@ var _ = Describe("Service", func() {
 				_, err = ds.User().FindByUsername(ctx, "jane")
 				Expect(err).To(MatchError(model.ErrNotFound))
 			},
-			Entry("empty subject", Identity{Username: "jane"}),
-			Entry("subject over 1024 bytes", Identity{Subject: strings.Repeat("s", 1025), Username: "jane"}),
-			Entry("empty username", Identity{Subject: "iss|1"}),
+			Entry("empty subject", auth.ExternalIdentity{Username: "jane"}),
+			Entry("subject over 1024 bytes", auth.ExternalIdentity{Subject: strings.Repeat("s", 1025), Username: "jane"}),
+			Entry("empty username", auth.ExternalIdentity{Subject: "iss|1"}),
 		)
 	})
 
@@ -210,7 +210,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("keeps only an error key, never the error text", func() {
-			h, _ := svc.TakeHandoff(svc.NewHandoff("", ErrNotAllowed))
+			h, _ := svc.TakeHandoff(svc.NewHandoff("", auth.ErrNotAllowed))
 			Expect(h).To(Equal(Handoff{Error: ErrorKeyNotAllowed}))
 			h, _ = svc.TakeHandoff(svc.NewHandoff("", errors.New("secret plugin text")))
 			Expect(h).To(Equal(Handoff{Error: ErrorKeyFailed}))

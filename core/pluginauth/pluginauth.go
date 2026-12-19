@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jellydator/ttlcache/v3"
+	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -32,7 +33,6 @@ const (
 
 var (
 	ErrUnknownLogin = errors.New("unknown plugin login")
-	ErrNotAllowed   = errors.New("login not allowed")
 	ErrInvalidLogin = errors.New("invalid or expired login")
 )
 
@@ -177,14 +177,15 @@ func (s *Service) Finish(ctx context.Context, recordID, pluginName, loginID stri
 	if identity.Subject == "" || len(identity.Subject) > maxSubjectLength || identity.Username == "" {
 		return nil, errors.New("plugin returned an invalid subject or username")
 	}
-	return s.resolveUser(ctx, provider, pluginName, loginID, identity)
+	method := auth.ExternalMethod{PluginID: pluginName, LoginID: loginID, AccountPolicy: provider.Accounts()}
+	return auth.ResolveExternalUser(ctx, s.ds, method, identity)
 }
 
 // NewHandoff stores the outcome of a login for the web UI and returns its single-use code.
 func (s *Service) NewHandoff(userID string, err error) string {
 	h := Handoff{UserID: userID}
 	switch {
-	case errors.Is(err, ErrNotAllowed):
+	case errors.Is(err, auth.ErrNotAllowed):
 		h = Handoff{Error: ErrorKeyNotAllowed}
 	case err != nil:
 		h = Handoff{Error: ErrorKeyFailed}
