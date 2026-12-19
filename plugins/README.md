@@ -440,6 +440,9 @@ Navidrome also enforces these limits: a user it creates is never an admin; it on
 allowed for all users, and after the first-time setup created the admin; and every user, linked ones included, must be
 allowed to use the plugin.
 
+**Never creating users:** set `AutoCreateUsers = false` in the Navidrome config to stop every plugin login, and
+`ExtAuth`, from creating users. Existing users are not affected.
+
 Errors from the plugin are logged. The browser only sees a generic message, never the plugin's error text.
 
 **Hiding the password form:** set `HidePasswordLogin = true` in the Navidrome config to show only the plugin buttons on

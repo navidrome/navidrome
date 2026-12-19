@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -37,7 +38,7 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 		case err == nil && provider.LinksByUsername() && provider.AllowsUser(existing.ID):
 			log.Info(ctx, "Linking plugin login to existing user", "plugin", pluginName, "login", loginID, "username", existing.UserName)
 			user = existing
-		case errors.Is(err, model.ErrNotFound) && provider.CreatesUsers():
+		case errors.Is(err, model.ErrNotFound) && provider.CreatesUsers() && conf.Server().AutoCreateUsers:
 			// The first user must be the admin of the first-time setup, which refuses to run once any user exists
 			count, err := tx.User().CountAll(ctx)
 			if err != nil {
