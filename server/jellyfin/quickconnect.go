@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/quickconnect"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -63,6 +64,11 @@ func (api *Router) quickConnectConnect(w http.ResponseWriter, r *http.Request) {
 
 func (api *Router) quickConnectAuthorize(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	// The approved sign-in would keep working after the key is revoked
+	if auth.IsAPIKey(tokenFromRequest(r)) {
+		http.Error(w, "Not allowed with an API key", http.StatusForbidden)
+		return
+	}
 	caller, _ := request.UserFrom(ctx)
 	userID := caller.ID
 	if encoded := r.URL.Query().Get("userid"); encoded != "" {
