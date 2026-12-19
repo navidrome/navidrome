@@ -39,8 +39,8 @@ type AuthStartRequest struct {
 	LoginID string `json:"loginId"`
 	// CallbackURL is the absolute URL the identity provider must send the browser back to (redirect_uri).
 	CallbackURL string `json:"callbackUrl"`
-	// State is made by Navidrome. The plugin must send it to the identity provider, which returns it
-	// in the callback query.
+	// State is made and checked by Navidrome, to tie the callback to the browser that started the
+	// login. The plugin must make it come back in the callback query, as "state".
 	State string `json:"state"`
 }
 
@@ -67,12 +67,12 @@ type Login struct {
 
 // Auth is the marker interface for auth plugins.
 // Implement one or more of the provider interfaces below.
-// Auth lets a plugin log users in through an external identity provider (OIDC, OAuth2).
+// Auth lets a plugin log users in through an external identity provider.
 // Navidrome owns the routes, the login state, the user accounts and the session; the plugin
 // only talks to the identity provider and says who the user is.
 //
-// A redirect login needs all three functions. Each call runs in a fresh plugin instance, so
-// anything Start needs in Callback goes in AuthStartResponse.Keep.
+// These functions are the browser redirect login (OIDC, OAuth2), which needs all three. Each call
+// runs in a fresh plugin instance, so anything Start needs in Callback goes in AuthStartResponse.Keep.
 type Auth interface{}
 
 // LoginsProvider provides the GetLogins function.

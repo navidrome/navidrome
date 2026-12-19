@@ -64,8 +64,8 @@ pub struct AuthStartRequest {
     /// CallbackURL is the absolute URL the identity provider must send the browser back to (redirect_uri).
     #[serde(default)]
     pub callback_url: String,
-    /// State is made by Navidrome. The plugin must send it to the identity provider, which returns it
-    /// in the callback query.
+    /// State is made and checked by Navidrome, to tie the callback to the browser that started the
+    /// login. The plugin must make it come back in the callback query, as "state".
     #[serde(default)]
     pub state: String,
 }
