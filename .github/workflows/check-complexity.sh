@@ -27,16 +27,25 @@ git archive "$base" | tar -x -C "$tmp/base"
 cp .golangci.yml "$tmp/base/.golangci.yml"
 score "$tmp/base" "$tmp/base.json"
 score "$PWD" "$tmp/head.json"
+# init and _ are the only names that Go lets repeat in one file
+decls='^func (init|_)\('
+{ git grep -nE "$decls" "$base" -- '*.go' || true; } | sed "s/^$base://" > "$tmp/base.decls"
+{ git grep -nE --untracked "$decls" -- '*.go' || true; } > "$tmp/head.decls"
 git -c core.quotePath=false diff -M --diff-filter=R --name-status "$base" -- '*.go' > "$tmp/renames"
 
-# A name that repeats in a package (init) is matched in its own file, and the nth worst there with the nth worst.
-jq -nr --rawfile renames "$tmp/renames" --slurpfile base "$tmp/base.json" --slurpfile head "$tmp/head.json" '
-	def functions(moved):
+# A name that repeats in a package (init) is matched by its file and its place among the declarations of that name there.
+jq -nr --rawfile renames "$tmp/renames" --slurpfile base "$tmp/base.json" --slurpfile head "$tmp/head.json" \
+	--rawfile basedecls "$tmp/base.decls" --rawfile headdecls "$tmp/head.decls" '
+	def declarations:
+		[split("\n")[] | capture("^(?<file>.+):(?<line>\\d+):func (?<name>init|_)\\(")?]
+		| group_by([.file, .name]) | map({key: ([.[0].file, .[0].name] | tojson), value: map(.line | tonumber)}) | from_entries;
+	def functions(moved; decls):
 		[.[0].Issues[]?
 		| (.Text | capture("complexity (?<score>\\d+) of func `(?<name>.+)` is high \\(> (?<cap>\\d+)\\)")
 			// error("unknown message: " + .)) as $m
 		| {linter: .FromLinter, file: .Pos.Filename, line: .Pos.Line, name: $m.name, score: ($m.score | tonumber), cap: $m.cap}
-		| .id = [.linter, (moved[.file] // .file), (.name | sub("^\\(\\*"; "("))]];
+		| .line as $line | .place = ([decls[[.file, .name] | tojson][]? | select(. < $line)] | length)
+		| .id = [.linter, (moved[.file] // .file), (.name | sub("^\\(\\*"; "(")), .place]];
 	def package: [.id[0], (.id[1] | sub("[^/]*$"; "")), .id[2]];
 	def ranked(repeated):
 		map(.key = (if repeated[package | tojson] then .id else package end))
@@ -44,8 +53,8 @@ jq -nr --rawfile renames "$tmp/renames" --slurpfile base "$tmp/base.json" --slur
 		| map(sort_by(-.score) | to_entries[] | {key: (.value.key + [.key] | tojson), value})
 		| from_entries;
 	([$renames | split("\n")[] | select(. != "") | split("\t") | {key: .[1], value: .[2]}] | from_entries) as $moved
-	| ($base | functions($moved)) as $before
-	| ($head | functions({})) as $after
+	| ($base | functions($moved; $basedecls | declarations)) as $before
+	| ($head | functions({}; $headdecls | declarations)) as $after
 	| ([[$before, $after][] | group_by(package)[] | select(length > 1) | {key: (.[0] | package | tojson), value: true}]
 		| from_entries) as $repeated
 	| ($before | ranked($repeated)) as $old
