@@ -679,7 +679,7 @@ type FieldType string
 // lists each field's operators. New operators may be added.
 type FilterOperator string
 
-// Filters Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// Filters Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -696,7 +696,7 @@ type FilterOperator string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type Filters = []string
 
 // GenreList A page of genres.
@@ -1364,7 +1364,7 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
-// ArtistFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// ArtistFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1381,7 +1381,7 @@ type ValidationError struct {
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type ArtistFilter = Filters
 
 // ArtistInclude Example: ["trackCount","releaseCount","roles"]
@@ -1412,7 +1412,7 @@ type FacetValueMode = FacetMode
 // Facets defines model for facets.
 type Facets = []string
 
-// Filter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// Filter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1429,7 +1429,7 @@ type Facets = []string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type Filter = Filters
 
 // Ids defines model for ids.
@@ -1444,7 +1444,7 @@ type Index = string
 // LimitParam defines model for limit.
 type LimitParam = int
 
-// ListFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// ListFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1461,7 +1461,7 @@ type LimitParam = int
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type ListFilter = Filters
 
 // ListIds defines model for listIds.
@@ -1482,7 +1482,7 @@ type OffsetParam = int
 // Q defines model for q.
 type Q = string
 
-// ReleaseFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// ReleaseFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1499,7 +1499,7 @@ type Q = string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type ReleaseFilter = Filters
 
 // ReleaseInclude Example: ["dates","participants.composer"]
