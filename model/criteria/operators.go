@@ -22,6 +22,14 @@ func (all All) ChildPlaylistIds() []string { return extractPlaylistField(all, "i
 
 func (all All) ChildPlaylistPaths() []string { return extractPlaylistField(all, "path") }
 
+// Credit requires one artist credit to satisfy all the member filters for a role.
+type Credit struct {
+	Role    string
+	Filters []Any
+}
+
+func (*Credit) fields() map[string]any { return nil }
+
 type (
 	Any []Expression
 	Or  = Any

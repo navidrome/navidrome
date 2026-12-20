@@ -13,6 +13,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -84,10 +85,32 @@ func (f entityFields) parseFilters(filters []string) (criteria.All, error) {
 		byPath[path] = append(byPath[path], expr)
 	}
 	all := make(criteria.All, 0, len(paths))
+	credits := map[string]*criteria.Credit{}
 	for _, path := range paths {
-		all = append(all, byPath[path])
+		terms := byPath[path]
+		_, field, _ := f.queryField(path)
+		role := strings.TrimSuffix(strings.TrimSuffix(field, ".subrole"), "_id")
+		if _, ok := model.AllRoles[role]; !ok || excludesOnly(terms) {
+			all = append(all, terms)
+			continue
+		}
+		if credits[role] == nil {
+			credits[role] = &criteria.Credit{Role: role}
+			all = append(all, credits[role])
+		}
+		credits[role].Filters = append(credits[role].Filters, terms)
 	}
 	return all, nil
+}
+
+// excludesOnly identifies item-wide constraints that need no matching credit.
+func excludesOnly(terms criteria.Any) bool {
+	for _, term := range terms {
+		if _, negative := term.(criteria.IsNot); !negative {
+			return false
+		}
+	}
+	return true
 }
 
 // parseFilter reads field:operator:value, where a missing or unknown operator means eq of all after the field.
@@ -103,7 +126,8 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	if !hasOp || unknownOp {
 		op, value = FilterOperatorEq, rest
 	}
-	key, field, t, ops, ok := f.filterField(path)
+	key, field, t := f.queryField(path)
+	ops, ok := f.operators(key, t)
 	if !ok {
 		return "", nil, invalidFilter(filter, "unknown field")
 	}
@@ -147,24 +171,6 @@ var zeroValues = map[FieldType]any{FieldTypeInteger: 0, FieldTypeNumber: 0, Fiel
 // nullColumns holds the nullable fields stored as NULL when absent, so their zero is a real value.
 var nullColumns = map[string]bool{"replayGain.trackGain": true, "replayGain.trackPeak": true,
 	"replayGain.albumGain": true, "replayGain.albumPeak": true}
-
-// filterField resolves a filter path to its spec path, its criteria field, its type and its operators.
-func (f entityFields) filterField(path string) (key, field string, t FieldType, ops []FilterOperator, ok bool) {
-	key, field, dynamic := f.expand(path)
-	if !dynamic {
-		key, field = path, f.criteria[path]
-	}
-	switch key {
-	case "tags.*":
-		t = tagType(field)
-	case "tags.*.id":
-		t = FieldTypeString
-	default:
-		t = f.types[key]
-	}
-	ops, ok = f.operators(key, t)
-	return key, field, t, ops, ok
-}
 
 // tagIDs returns the stored ids of the tag values in v, a value or a list of values.
 func tagIDs(tag string, v any) any {
@@ -237,6 +243,8 @@ func toFloat32(v any) any {
 
 func parseFilterScalar(path string, t FieldType, raw string) (any, error) {
 	switch t {
+	case FieldTypeRef:
+		return nil, errors.New("filter a reference by id or name")
 	case FieldTypeInteger:
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {

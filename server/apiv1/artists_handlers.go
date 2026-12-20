@@ -33,26 +33,27 @@ func (rt *Router) GetArtist(ctx context.Context, req GetArtistRequestObject) (Ge
 	return GetArtist200JSONResponse{Item: toArtist(artists[0], inc)}, nil
 }
 
+type artistListRepository struct {
+	model.ArtistRepository
+	fields model.ArtistFields
+}
+
+func (r artistListRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.Artists, error) {
+	return r.ArtistRepository.GetAllByCriteria(ctx, c, r.fields)
+}
+
 func (rt *Router) ListArtists(ctx context.Context, req ListArtistsRequestObject) (ListArtistsResponseObject, error) {
 	p := req.Params
 	inc, err := rt.includes(ctx, rt.artists, p.Include)
 	if err != nil {
 		return nil, err
 	}
-	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam, total: p.Total}
-	c, err := rt.artists.listCriteria(lp)
-	if err != nil {
-		return nil, err
-	}
-	repo := rt.ds.Artist()
-	artists, err := repo.GetAllByCriteria(ctx, c, inc.artistFields())
-	if err != nil {
-		return nil, err
-	}
-	total, err := lp.pageTotal(ctx, c, len(artists), repo.CountByCriteria)
+	repo := artistListRepository{ArtistRepository: rt.ds.Artist(), fields: inc.artistFields()}
+	artists, page, err := readList(ctx, rt.artists, listParams(p), repo, func(item model.Artist) string { return item.ID })
 	if err != nil {
 		return nil, err
 	}
 	items := slice.Map(artists, func(a model.Artist) Artist { return toArtist(a, inc) })
-	return ListArtists200JSONResponse{Items: items, Total: total, Offset: c.Offset, Limit: c.Limit, Seed: nullable(c.Seed)}, nil
+	return ListArtists200JSONResponse{Items: items, Total: page.total, Offset: page.Offset, Limit: page.Limit, Seed: nullable(page.Seed),
+		Sections: page.sections, Index: page.index, Stats: page.stats, Facets: page.facets}, nil
 }
