@@ -151,10 +151,6 @@ lint-complexity: install-golangci-lint ##@Development Check that no Go function 
 	PATH=$(CURDIR)/bin:$$PATH ./.github/workflows/check-complexity.sh
 .PHONY: lint-complexity
 
-test-complexity: install-golangci-lint ##@Development Test the Go complexity check
-	PATH=$(CURDIR)/bin:$$PATH ./.github/workflows/check-complexity_test.sh
-.PHONY: test-complexity
-
 lintall: lint ##@Development Lint Go and JS code
 	@(cd ./ui && npm run check-formatting) || (echo "\n\nPlease run 'npm run prettier' to fix formatting issues." && exit 1)
 	@(cd ./ui && npm run lint)

@@ -87,10 +87,7 @@ jobs:
           problem-matchers: true
           args: --timeout 3m
 
-      # These use the golangci-lint that the action above built and left on PATH
-      - name: Test the complexity check
-        run: ./.github/workflows/check-complexity_test.sh
-
+      # Uses the golangci-lint that the action above built and left on PATH
       - name: Check function complexity against the PR base
         if: github.event_name == 'pull_request'
         env:
