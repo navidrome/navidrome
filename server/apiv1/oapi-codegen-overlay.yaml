@@ -43,3 +43,7 @@ actions:
   - target: "$.components.schemas['TrackMusicBrainz','ReleaseMusicBrainz'].properties.artistIds.additionalProperties"
     update:
       x-go-type: string
+  # A facet value carries an item only with include=item, and null for one that does not exist.
+  - target: "$.components.schemas.FacetValue.allOf[1].properties.item"
+    update:
+      x-omitempty: true

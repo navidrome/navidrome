@@ -115,17 +115,17 @@ facets:
     tags: [grouping]
     summary: List the values of an artist field
     description: |
-      Pages the values of one bucket field over the artist list that `filter`, `ids` and `listQ` describe, each with
-      the number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct items,
-      null values are left out, each value ignores the list's filters on its own field unless `facetMode=conjunctive`,
-      and `selected` marks the values an active filter picks. With `sort=list`, the values follow the list order and
-      carry offsets instead.
+      Pages the values of one bucket field over the artist list that `listFilter`, `listIds` and `listQ` describe, each
+      with the number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct
+      items, null values are left out, each value ignores the list's filters on its own field unless
+      `facetMode=conjunctive`, and `selected` marks the values an active filter picks. With `sort=list`, the values
+      follow the list order and carry offsets instead.
     security: [{bearerAuth: []}]
     parameters:
       - $ref: ../components/parameters/facetField.yaml
       - $ref: ../components/parameters/granularity.yaml
-      - $ref: ../components/parameters/artistFilter.yaml
-      - $ref: ../components/parameters/ids.yaml
+      - $ref: ../components/parameters/listFilter.yaml
+      - $ref: ../components/parameters/listIds.yaml
       - $ref: ../components/parameters/listQ.yaml
       - $ref: ../components/parameters/facetQ.yaml
       - $ref: ../components/parameters/facetSort.yaml
@@ -134,7 +134,6 @@ facets:
       - $ref: ../components/parameters/offset.yaml
       - $ref: ../components/parameters/limit.yaml
       - $ref: ../components/parameters/total.yaml
-      - $ref: ../components/parameters/item.yaml
       - $ref: ../components/parameters/facetInclude.yaml
     responses:
       '200':
@@ -148,6 +147,7 @@ facets:
                 - key: '2026'
                   label: '2026'
                   value: 2026
+                  ref: null
                   count: 1
                   offset: null
                   filter: addedAt:between:2026-01-01,2026-12-31T23:59:59.999Z

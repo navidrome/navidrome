@@ -117,7 +117,7 @@ func excludesOnly(terms criteria.Any) bool {
 func (f entityFields) parseFilter(filter string) (string, criteria.Expression, error) {
 	path, rest, ok := strings.Cut(filter, ":")
 	if !ok {
-		return "", nil, invalidFilter(filter, "expected field:operator:value")
+		return "", nil, invalidFilter("expected field:operator:value")
 	}
 	path = cmp.Or(f.aliases[path], path)
 	prefix, value, hasOp := strings.Cut(rest, ":")
@@ -129,17 +129,18 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 	key, field, t := f.queryField(path)
 	ops, ok := f.operators(key, t)
 	if !ok {
-		return "", nil, invalidFilter(filter, "unknown field")
+		return "", nil, invalidFilter("unknown field")
 	}
 	if !slices.Contains(ops, op) {
-		return "", nil, invalidFilter(filter, fmt.Sprintf("%s does not allow %s", path, op))
+		return "", nil, invalidFilter("the field does not allow this operator")
 	}
 	v, err := parseFilterValue(path, t, op, value)
 	if err != nil {
 		if unknownOp {
-			return "", nil, invalidFilter(filter, fmt.Sprintf("unknown operator %q, or %v", prefix, err))
+			return "", nil, invalidFilter("unknown operator")
 		}
-		return "", nil, invalidFilter(filter, err.Error())
+		r, _ := errors.AsType[rule](err)
+		return "", nil, invalidFilter(cmp.Or(r, "invalid value"))
 	}
 	if f.float32[path] {
 		v = toFloat32(v)
@@ -193,7 +194,7 @@ func parseFilterValue(path string, t FieldType, op FilterOperator, raw string) (
 		return nil, err
 	}
 	if op == FilterOperatorBetween && len(parts) != 2 {
-		return nil, errors.New("between takes two values, low,high")
+		return nil, rule("between takes two values, low,high")
 	}
 	values := make([]any, len(parts))
 	for i, part := range parts {
@@ -217,7 +218,7 @@ func splitList(raw string) ([]string, error) {
 			part.Reset()
 		case '\\':
 			if i+1 == len(raw) || (raw[i+1] != ',' && raw[i+1] != '\\') {
-				return nil, errors.New(`a \ must come before a , or another \ in a list`)
+				return nil, rule(`a \ must come before a , or another \ in a list`)
 			}
 			i++
 			part.WriteByte(raw[i])
@@ -244,29 +245,29 @@ func toFloat32(v any) any {
 func parseFilterScalar(path string, t FieldType, raw string) (any, error) {
 	switch t {
 	case FieldTypeRef:
-		return nil, errors.New("filter a reference by id or name")
+		return nil, rule("filter a reference by id or name")
 	case FieldTypeInteger:
 		n, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
-			return nil, fmt.Errorf("%q is not an integer", raw)
+			return nil, rule("value is not an integer")
 		}
 		return n, nil
 	case FieldTypeNumber:
 		n, err := strconv.ParseFloat(raw, 64)
 		if err != nil || math.IsInf(n, 0) || math.IsNaN(n) {
-			return nil, fmt.Errorf("%q is not a number", raw)
+			return nil, rule("value is not a number")
 		}
 		return n, nil
 	case FieldTypeBoolean:
 		b, ok := map[string]bool{"true": true, "false": false}[raw]
 		if !ok {
-			return nil, fmt.Errorf("%q is not true or false", raw)
+			return nil, rule("value is not true or false")
 		}
 		return b, nil
 	case FieldTypeUuid:
 		u, err := uuid.Parse(raw)
 		if err != nil {
-			return nil, fmt.Errorf("%q is not a UUID", raw)
+			return nil, rule("value is not a UUID")
 		}
 		return u.String(), nil
 	case FieldTypeDate:
@@ -275,20 +276,20 @@ func parseFilterScalar(path string, t FieldType, raw string) (any, error) {
 				return raw, nil
 			}
 		}
-		return nil, fmt.Errorf("%q is not a date, as YYYY, YYYY-MM or YYYY-MM-DD", raw)
+		return nil, rule("value is not a date, as YYYY, YYYY-MM or YYYY-MM-DD")
 	case FieldTypeDateTime:
 		for _, layout := range []string{time.DateOnly, time.RFC3339} {
 			if d, err := time.Parse(layout, raw); err == nil {
 				return d, nil
 			}
 		}
-		return nil, fmt.Errorf("%q is not a date or an RFC 3339 timestamp", raw)
+		return nil, rule("value is not a date or an RFC 3339 timestamp")
 	case FieldTypeString:
 		switch path {
 		case "roles":
 			role, ok := apiRoles()[raw]
 			if !ok {
-				return nil, fmt.Errorf("unknown artist role %q", raw)
+				return nil, rule("unknown artist role")
 			}
 			return role.String(), nil
 		case "explicitStatus":
@@ -297,12 +298,12 @@ func parseFilterScalar(path string, t FieldType, raw string) (any, error) {
 					return stored, nil
 				}
 			}
-			return nil, fmt.Errorf("%q is not explicit or clean", raw)
+			return nil, rule("value is not explicit or clean")
 		}
 	}
 	return raw, nil
 }
 
-func invalidFilter(filter, msg string) error {
-	return validationFailed(ValidationError{Field: "filter", Message: fmt.Sprintf("%q: %s", filter, msg)})
+func invalidFilter(msg rule) error {
+	return validationFailed(ValidationError{Field: "filter", Message: string(msg)})
 }

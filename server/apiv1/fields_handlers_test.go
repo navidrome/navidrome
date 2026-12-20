@@ -41,48 +41,48 @@ var _ = Describe("GET /fields", func() {
 		Expect(f).To(ContainMap(map[string]any{
 			"title": Field{
 				Name: "title", Type: FieldTypeString,
-				Buckets: []Granularity{GranularityValue, GranularityLetter}, Aggregates: []Aggregate{},
+				Granularities: []Granularity{GranularityValue, GranularityLetter}, Aggregates: []Aggregate{},
 				Base: true, Sortable: true, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 			},
-			"id":            Field{Name: "id", Type: FieldTypeString, Buckets: []Granularity{}, Aggregates: []Aggregate{}, Base: true, Operators: []FilterOperator{}},
-			"displayArtist": Field{Name: "displayArtist", Type: FieldTypeString, Buckets: []Granularity{GranularityValue, GranularityLetter}, Aggregates: []Aggregate{}, Base: true, Sortable: true, Operators: []FilterOperator{}},
+			"id":            Field{Name: "id", Type: FieldTypeString, Granularities: []Granularity{}, Aggregates: []Aggregate{}, Base: true, Operators: []FilterOperator{}},
+			"displayArtist": Field{Name: "displayArtist", Type: FieldTypeString, Granularities: []Granularity{GranularityValue, GranularityLetter}, Aggregates: []Aggregate{}, Base: true, Sortable: true, Operators: []FilterOperator{}},
 			"addedAt": Field{
 				Name: "addedAt", Type: FieldTypeDateTime,
-				Buckets: []Granularity{GranularityYear, GranularityMonth, GranularityDay}, Aggregates: []Aggregate{AggregateMin, AggregateMax},
+				Granularities: []Granularity{GranularityYear, GranularityMonth, GranularityDay}, Aggregates: []Aggregate{AggregateMin, AggregateMax},
 				Base: true, Sortable: true, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorBefore, FilterOperatorAfter, FilterOperatorBetween},
 			},
 			"audio.bitRate": Field{
 				Name: "audio.bitRate", Type: FieldTypeInteger,
-				Buckets: []Granularity{GranularityValue}, Aggregates: []Aggregate{AggregateMin, AggregateMax},
+				Granularities: []Granularity{GranularityValue}, Aggregates: []Aggregate{AggregateMin, AggregateMax},
 				Sortable: true, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorGt, FilterOperatorGte,
 					FilterOperatorLt, FilterOperatorLte, FilterOperatorBetween, FilterOperatorIn, FilterOperatorNotIn},
 			},
 			"library.id": Field{
 				Name: "library.id", Type: FieldTypeString,
-				Buckets: []Granularity{}, Aggregates: []Aggregate{},
+				Granularities: []Granularity{}, Aggregates: []Aggregate{},
 				Filterable: true,
 				Operators:  []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
 			"musicBrainz.recordingId": Field{
 				Name: "musicBrainz.recordingId", Type: FieldTypeUuid,
-				Buckets: []Granularity{}, Aggregates: []Aggregate{},
+				Granularities: []Granularity{}, Aggregates: []Aggregate{},
 				Filterable: true,
 				Operators:  []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
 			"participants.composer.name": Field{
 				Name: "participants.composer.name", Type: FieldTypeString, MultiValued: true,
-				Buckets: []Granularity{}, Aggregates: []Aggregate{},
+				Granularities: []Granularity{}, Aggregates: []Aggregate{},
 				Sortable: true, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 			},
 			"participants.releaseartist.id": Field{
 				Name: "participants.releaseartist.id", Type: FieldTypeString, MultiValued: true,
-				Buckets: []Granularity{}, Aggregates: []Aggregate{},
+				Granularities: []Granularity{}, Aggregates: []Aggregate{},
 				Filterable: true,
 				Operators:  []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
@@ -99,7 +99,7 @@ var _ = Describe("GET /fields", func() {
 			"release.year":                   SatisfyAll(HaveField("Base", BeFalse()), HaveField("Sortable", BeTrue()), HaveField("Type", FieldTypeInteger)),
 			"release.addedAt":                SatisfyAll(HaveField("Base", BeFalse()), HaveField("Sortable", BeTrue()), HaveField("Type", FieldTypeDateTime)),
 		}))
-		Expect(f["release"]).To(SatisfyAll(HaveField("Type", FieldTypeRef), HaveField("Buckets", []Granularity{GranularityValue})))
+		Expect(f["release"]).To(SatisfyAll(HaveField("Type", FieldTypeRef), HaveField("Granularities", []Granularity{GranularityValue})))
 		Expect(f["participants.composer"]).To(SatisfyAll(HaveField("Type", FieldTypeRef), HaveField("MultiValued", true)))
 		Expect(f).ToNot(HaveKey("participants.maincredit.name"))
 		Expect(f).ToNot(HaveKey("participants.*.name"))
@@ -110,14 +110,14 @@ var _ = Describe("GET /fields", func() {
 		f := fields(grant)
 		Expect(f).To(HaveKeyWithValue("tags.mood", Field{
 			Name: "tags.mood", Type: FieldTypeString,
-			Buckets: []Granularity{GranularityValue}, Aggregates: []Aggregate{},
+			Granularities: []Granularity{GranularityValue}, Aggregates: []Aggregate{},
 			MultiValued: true, Sortable: true, Filterable: true, Browsable: true,
 			Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 		}))
 		Expect(f).To(HaveKeyWithValue("tags.mood.id", Field{
 			Name: "tags.mood.id", Type: FieldTypeString, MultiValued: true,
-			Buckets: []Granularity{}, Aggregates: []Aggregate{},
+			Granularities: []Granularity{}, Aggregates: []Aggregate{},
 			Filterable: true,
 			Operators:  []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 		}))
@@ -140,7 +140,7 @@ var _ = Describe("GET /fields", func() {
 		Expect(f).To(ContainMap(map[string]any{
 			"name": Field{
 				Name: "name", Type: FieldTypeString,
-				Buckets: []Granularity{GranularityValue, GranularityLetter}, Aggregates: []Aggregate{},
+				Granularities: []Granularity{GranularityValue, GranularityLetter}, Aggregates: []Aggregate{},
 				Base: true, Sortable: true, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
@@ -149,7 +149,7 @@ var _ = Describe("GET /fields", func() {
 			"size":       SatisfyAll(HaveField("Base", BeFalse()), HaveField("Sortable", BeTrue()), HaveField("Filterable", BeTrue())),
 			"library.id": Field{
 				Name: "library.id", Type: FieldTypeString,
-				Buckets: []Granularity{}, Aggregates: []Aggregate{},
+				Granularities: []Granularity{}, Aggregates: []Aggregate{},
 				Filterable: true,
 				Operators:  []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
@@ -174,7 +174,7 @@ var _ = Describe("GET /fields", func() {
 			"releaseCount":  SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeInteger), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorGt))),
 			"trackCount":    SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue()), HaveField("Sortable", BeTrue())),
 			"musicBrainzId": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeUuid)),
-			"roles": Field{Name: "roles", Type: FieldTypeString, Buckets: []Granularity{}, Aggregates: []Aggregate{}, Filterable: true, Sortable: true, MultiValued: true,
+			"roles": Field{Name: "roles", Type: FieldTypeString, Granularities: []Granularity{}, Aggregates: []Aggregate{}, Filterable: true, Sortable: true, MultiValued: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn}},
 			"libraries.id": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue())),
 			"sortName":     HaveField("Sortable", BeTrue()),

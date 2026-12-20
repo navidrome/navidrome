@@ -38,7 +38,7 @@ var _ = Describe("API facet values", func() {
 
 		const query = "tracks/facets/title?sort=label&limit=1"
 		before := get(query)
-		after := get(query + "&filter=" + url.QueryEscape("title:Écho"))
+		after := get(query + "&listFilter=" + url.QueryEscape("title:Écho"))
 		Expect(before.Total).To(HaveValue(Equal(2)))
 		Expect(after.Total).To(HaveValue(Equal(2)))
 		Expect(before.Items[0].Label).To(HaveValue(Equal("Écho")))
@@ -50,7 +50,7 @@ var _ = Describe("API facet values", func() {
 			model.MediaFile{ID: "echo", Title: "Écho", OrderTitle: "echo"},
 			model.MediaFile{ID: "custom", Title: "Song", OrderTitle: "zulu"},
 			model.MediaFile{ID: "other", Title: "1999", OrderTitle: "1999"})
-		const query = "tracks/facets/title?granularity=letter&sort=label&filter="
+		const query = "tracks/facets/title?granularity=letter&sort=label&listFilter="
 		page := get(query + url.QueryEscape("title:in:Écho,Song"))
 		Expect(page.Items).To(HaveExactElements(
 			SatisfyAll(HaveField("Key", "#"), HaveField("Selected", HaveValue(BeFalse()))),
@@ -64,11 +64,11 @@ var _ = Describe("API facet values", func() {
 			model.MediaFile{ID: "here", Title: "Lost", OrderTitle: "zulu"},
 			model.MediaFile{ID: "other", Title: "Zoo", OrderTitle: "zoo", Missing: true})
 
-		const query = "tracks/facets/title?granularity=letter&sort=label&filter=title:Lost&filter=missing:true"
+		const query = "tracks/facets/title?granularity=letter&sort=label&listFilter=title:Lost&listFilter=missing:true"
 		Expect(get(query).Items).To(HaveExactElements(
 			SatisfyAll(HaveField("Key", "L"), HaveField("Count", 1), HaveField("Selected", HaveValue(BeTrue()))),
 			SatisfyAll(HaveField("Key", "Z"), HaveField("Count", 1), HaveField("Selected", HaveValue(BeFalse())))))
-		Expect(get(query + "&filter=missing:false").Items).To(HaveExactElements(
+		Expect(get(query + "&listFilter=missing:false").Items).To(HaveExactElements(
 			SatisfyAll(HaveField("Key", "L"), HaveField("Selected", HaveValue(BeTrue()))),
 			SatisfyAll(HaveField("Key", "Z"), HaveField("Selected", HaveValue(BeTrue())))))
 	})
@@ -84,7 +84,7 @@ var _ = Describe("API facet values", func() {
 			model.MediaFile{ID: "c", Title: "Two", AlbumID: "n", Album: "Zebra"},
 			model.MediaFile{ID: "d", Title: "One", AlbumID: "h", Album: "Hidden", LibraryID: 2})
 		grant = defaultLibraryUserGrant(ctx, api)
-		page := get("tracks/facets/release?sort=-year&item=true&include=dates&limit=1&listQ=one")
+		page := get("tracks/facets/release?sort=-year&include=item.dates&limit=1&listQ=one")
 		Expect(page.Total).To(HaveValue(Equal(2)))
 		Expect(page.Items).To(HaveExactElements(SatisfyAll(HaveField("Key", "n"), HaveField("Count", 1), HaveField("Offset", BeNil()))))
 		Expect(page.Items[0].Item).NotTo(BeNil())
@@ -100,7 +100,7 @@ var _ = Describe("API facet values", func() {
 			model.MediaFile{ID: "a", Tags: model.Tags{"mood": {"Moody", "Bright", "Moody"}}},
 			model.MediaFile{ID: "b", Tags: model.Tags{"mood": {"Moody"}}},
 			model.MediaFile{ID: "c", Tags: model.Tags{"mood": {"Bright"}}})
-		page := get("tracks/facets/tags.mood?sort=list&listSort=-tags.mood&filter=tags.mood:Moody&offset=1&total=false")
+		page := get("tracks/facets/tags.mood?sort=list&listSort=-tags.mood&listFilter=tags.mood:Moody&offset=1&total=false")
 		Expect(page.Total).To(BeNil())
 		Expect(page.Items).To(HaveExactElements(SatisfyAll(HaveField("Label", HaveValue(Equal("Bright"))), HaveField("Count", 1), HaveField("Offset", HaveValue(Equal(2))))))
 	})
@@ -116,7 +116,7 @@ var _ = Describe("API facet values", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "a", TrackNumber: 10}, model.MediaFile{ID: "b", TrackNumber: 2})
 		const query = "tracks/facets/trackNumber?sort=label"
-		for _, suffix := range []string{"", "&filter=trackNumber:2", "&filter=trackNumber:02", "&filter=trackNumber:in:02,7"} {
+		for _, suffix := range []string{"", "&listFilter=trackNumber:2", "&listFilter=trackNumber:02", "&listFilter=trackNumber:in:02,7"} {
 			page := get(query + suffix)
 			Expect(page.Items).To(HaveExactElements(HaveField("Value", 2.0), HaveField("Value", 10.0)))
 			Expect(page.Items[0].Selected).To(HaveValue(Equal(suffix != "")))
@@ -168,7 +168,7 @@ var _ = Describe("API facet values", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "1", Participants: model.Participants{model.RoleArtist: {{ID: "a", Name: "Ada"}}}},
 			model.MediaFile{ID: "2", Participants: model.Participants{model.RoleArtist: {{ID: "b", Name: "Bea"}}}})
-		page := get("tracks/facets/participants.artist?filter=artists.id:a&sort=label")
+		page := get("tracks/facets/participants.artist?listFilter=artists.id:a&sort=label")
 		Expect(page.Items).To(HaveExactElements(
 			SatisfyAll(HaveField("Key", "a"), HaveField("Selected", HaveValue(BeTrue()))),
 			SatisfyAll(HaveField("Key", "b"), HaveField("Selected", HaveValue(BeFalse())))))
@@ -181,7 +181,7 @@ var _ = Describe("API facet values", func() {
 			model.MediaFile{ID: "1", Participants: model.Participants{model.RolePerformer: {{ID: "a", Name: "Ada", SubRole: "Piano"}}}},
 			model.MediaFile{ID: "2", Participants: model.Participants{model.RolePerformer: {{ID: "b", Name: "ADA", SubRole: "Piano"}}}},
 			model.MediaFile{ID: "3", Participants: model.Participants{model.RolePerformer: {{ID: "c", Name: "Bea", SubRole: "Guitar"}}}})
-		const query = "tracks/facets/participants.performer?filter=participants.performer.subRole:Piano&filter=participants.performer.name:Ada"
+		const query = "tracks/facets/participants.performer?listFilter=participants.performer.subRole:Piano&listFilter=participants.performer.name:Ada"
 		Expect(get(query).Items).To(ConsistOf(
 			SatisfyAll(HaveField("Key", "a"), HaveField("Selected", HaveValue(BeTrue()))),
 			SatisfyAll(HaveField("Key", "b"), HaveField("Selected", HaveValue(BeFalse())))))
@@ -193,10 +193,10 @@ var _ = Describe("API facet values", func() {
 		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "duet", Participants: model.Participants{
 			model.RolePerformer: {{ID: "a", Name: "Ada", SubRole: "Piano"}, {ID: "b", Name: "Ben", SubRole: "Guitar"}},
 		}})
-		const filter = "filter=participants.performer.subRole:Piano"
+		const piano = "participants.performer.subRole:Piano"
 		const field = "participants.performer"
-		Expect(get("tracks/facets/" + field + "?" + filter).Items).To(HaveExactElements(HaveField("Key", "a")))
-		w := api.call(http.MethodGet, "/api/v1/tracks?limit=0&facets="+field+"&"+filter+"&filter=participants.performer.id:b", grant, nil)
+		Expect(get("tracks/facets/" + field + "?listFilter=" + piano).Items).To(HaveExactElements(HaveField("Key", "a")))
+		w := api.call(http.MethodGet, "/api/v1/tracks?limit=0&facets="+field+"&filter="+piano+"&filter=participants.performer.id:b", grant, nil)
 		Expect(w.Code).To(Equal(200), w.Body.String())
 		var page TrackList
 		decodeJSON(w, &page)
@@ -210,7 +210,7 @@ var _ = Describe("API facet values", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "a", Tags: model.Tags{"recordlabel": {"Blue Note"}}},
 			model.MediaFile{ID: "b", Tags: model.Tags{"recordlabel": {"EMI"}}})
-		page := get("tracks/facets/tags.recordlabel?filter=tags.recordlabel:BLUE+NOTE&sort=label")
+		page := get("tracks/facets/tags.recordlabel?listFilter=tags.recordlabel:BLUE+NOTE&sort=label")
 		Expect(page.Items).To(HaveLen(2))
 		label := page.Items[0]
 		Expect(label.Value).To(Equal("Blue Note"))
@@ -229,12 +229,36 @@ var _ = Describe("API facet values", func() {
 		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "r", Name: "Live", Participants: model.Participants{
 			model.RolePerformer: {{ID: "ann", Name: "Ann", SubRole: "Piano"}, {ID: "ann", Name: "Ann", SubRole: "Vocals"}},
 		}})
-		page := get("releases/facets/participants.performer?item=true&include=biography")
+		page := get("releases/facets/participants.performer?include=item.biography")
 		Expect(page.Items).To(HaveExactElements(SatisfyAll(HaveField("Count", 1), HaveField("Filter", HaveValue(Equal("participants.performer.id:ann"))))))
 		Expect(page.Items[0].Item).NotTo(BeNil())
 		artist, err := page.Items[0].Item.AsArtist()
 		Expect(err).ToNot(HaveOccurred())
 		Expect(**artist.Biography).To(Equal("Pianist"))
+	})
+
+	It("sends a null item for a value with none, and no item key without include=item", func() {
+		persistencetest.PutAlbums(ctx, realDS, model.Album{ID: "r", Name: "Rec"})
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", AlbumID: "r", Album: "Rec"}, model.MediaFile{ID: "b", AlbumID: "gone", Album: "Gone"})
+		items := func(query string) []any {
+			GinkgoHelper()
+			w := api.call(http.MethodGet, "/api/v1/tracks/facets/release?sort=list&listSort=release.name"+query, grant, nil)
+			Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
+			return bodyMap(w)["items"].([]any)
+		}
+		Expect(items("&include=item")).To(ConsistOf(
+			And(HaveKeyWithValue("key", "r"), HaveKeyWithValue("item", Not(BeNil()))),
+			And(HaveKeyWithValue("key", "gone"), HaveKeyWithValue("item", BeNil()))))
+		Expect(items("")).To(HaveEach(Not(HaveKey("item"))))
+	})
+
+	It("limits the base list to listIds", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Title: "A", Year: 1969}, model.MediaFile{ID: "b", Title: "B", Year: 1970},
+			model.MediaFile{ID: "c", Title: "C", Year: 1971})
+		page := get("tracks/facets/year?listIds=a,c&sort=label")
+		Expect(page.Items).To(HaveExactElements(HaveField("Value", 1969.0), HaveField("Value", 1971.0)))
 	})
 
 	It("filters artist facet labels separately from the base list", func() {
@@ -257,8 +281,10 @@ var _ = Describe("API facet values", func() {
 	},
 		Entry("unknown field", "bad", "field"),
 		Entry("unsupported granularity", "year?granularity=letter", "granularity"),
-		Entry("scalar items", "year?item=true", "item"),
-		Entry("extras without items", "release?include=dates", "include"),
+		Entry("bad base list filter", "year?listFilter=nosuch:1", "listFilter"),
+		Entry("scalar items", "year?include=item", "include"),
+		Entry("an include outside item", "release?include=dates", "include"),
+		Entry("an extra the item lacks", "release?include=item.audio", "include"),
 		Entry("non-leading key", "year?sort=list&listSort=title", "listSort"),
 		Entry("list search conflicts with positions", "title?sort=list&q=a", "q"),
 		Entry("random references", "release?sort=random", "sort"),

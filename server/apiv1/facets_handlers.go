@@ -3,6 +3,7 @@ package apiv1
 import (
 	"cmp"
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/navidrome/navidrome/core/browse"
@@ -41,23 +42,38 @@ func (rt *Router) facetValues(ctx context.Context, f entityFields, repo model.Cr
 	if path == "release" {
 		itemFields = rt.releases
 	}
-	if gg.V(p.Item) && !b.hasItems() {
-		return page, groupError("item", "only releases and artists have items")
-	}
-	if p.Include != nil && !gg.V(p.Item) {
-		return page, groupError("include", "include requires item=true")
-	}
-	inc, err := rt.includes(ctx, itemFields, p.Include)
+	inc, err := rt.itemIncludes(ctx, b, itemFields, p.Include)
 	if err != nil {
 		return page, err
 	}
 	if err := b.loadValues(ctx, f, repo, itemFields, p, &page); err != nil {
 		return page, err
 	}
-	if gg.V(p.Item) && len(page.Items) > 0 {
+	if p.Include != nil && len(page.Items) > 0 {
 		err = rt.facetItems(ctx, page.Items, path, inc)
 	}
 	return page, err
+}
+
+// itemIncludes parses include: item adds each value's release or artist, item.<extra> adds it with that extra.
+func (rt *Router) itemIncludes(ctx context.Context, b bucketField, itemFields entityFields, include *[]string) (includeSet, error) {
+	if include == nil {
+		return nil, nil
+	}
+	var extras []string
+	for _, name := range *include {
+		extra, nested := strings.CutPrefix(name, "item.")
+		switch {
+		case nested:
+			extras = append(extras, extra)
+		case name != "item":
+			return nil, groupError("include", "unknown field")
+		}
+	}
+	if !b.hasItems() {
+		return nil, groupError("include", "only releases and artists have items")
+	}
+	return rt.includes(ctx, itemFields, &extras)
 }
 
 func (b bucketField) hasItems() bool {
@@ -66,7 +82,7 @@ func (b bucketField) hasItems() bool {
 
 func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.CriteriaGrouper, itemFields entityFields, p ListTrackFacetValuesParams, page *FacetValueList) error {
 	order := cmp.Or(gg.V(p.Sort), "-count")
-	lp := listParams{Total: p.Total, Filter: p.Filter, Ids: p.Ids, Q: p.ListQ, Sort: p.ListSort, FacetMode: p.FacetMode}
+	lp := listParams{Total: p.Total, Filter: p.ListFilter, Ids: p.ListIds, Q: p.ListQ, Sort: p.ListSort, FacetMode: p.FacetMode}
 	if p.ListSort != nil && order != "list" {
 		return groupError("listSort", "listSort requires sort=list")
 	}
@@ -77,7 +93,7 @@ func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.
 		return groupError("listSort", "invalid list order")
 	}
 	if _, err := f.parseFilters(gg.V(lp.Filter)); err != nil {
-		return err
+		return onListFilter(err)
 	}
 	req, err := f.valueRequest(lp, b, itemFields, order)
 	if err != nil {
@@ -177,7 +193,17 @@ func (rt *Router) facetItems(ctx context.Context, values []FacetValue, path stri
 		}
 	}
 	for i := range values {
-		values[i].Item = items[values[i].Key]
+		values[i].Item = cmp.Or(items[values[i].Key], &FacetValue_Item{}) // an empty union sends null
 	}
 	return nil
+}
+
+// onListFilter reports a base list filter error on listFilter, the param that carries the filter here.
+func onListFilter(err error) error {
+	if fe, ok := errors.AsType[*fieldErrors](err); ok {
+		for i := range fe.fields {
+			fe.fields[i].Field = "listFilter"
+		}
+	}
+	return err
 }

@@ -62,6 +62,25 @@ var _ = Describe("Grouped API lists", func() {
 		Entry("when names share a sort key", "Alice", "alice", "Alice"),
 	)
 
+	It("sends null for a bucket's missing value and ref, and for min and max with no value", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Title: "Alpha", OrderTitle: "alpha", AlbumID: "r", Album: "Rec", Year: 1990, Duration: 60})
+		body := func(query string) map[string]any {
+			GinkgoHelper()
+			w := api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil)
+			Expect(w.Code).To(Equal(200), w.Body.String())
+			return bodyMap(w)
+		}
+		Expect(body("sections=release")["sections"]).To(HaveEach(HaveKeyWithValue("value", BeNil())))
+		Expect(body("sections=year:decade")["sections"]).To(HaveEach(HaveKeyWithValue("ref", BeNil())))
+		Expect(body("sections=title:letter")["sections"]).To(HaveEach(And(HaveKeyWithValue("value", BeNil()),
+			HaveKeyWithValue("ref", BeNil()))))
+		Expect(body("limit=0&stats=year,duration&filter=year:2099")["stats"]).To(Equal(map[string]any{
+			"year":     map[string]any{"min": nil, "max": nil},
+			"duration": map[string]any{"sum": 0.0, "min": nil, "max": nil},
+		}))
+	})
+
 	It("keeps adjacent non-letter titles in the same section when an index is requested", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "first", Title: "1st", OrderTitle: "1st"},
@@ -252,7 +271,7 @@ var _ = Describe("Grouped API lists", func() {
 		Expect(page.Sections).To(HaveValue(BeEmpty()))
 		Expect(page.Index.Buckets).To(HaveExactElements(HaveField("Label", HaveValue(Equal("2000s"))), SatisfyAll(HaveField("Offset", HaveValue(Equal(1))), HaveField("Count", 2), HaveField("Filter", HaveValue(Equal("year:between:1990,1999"))))))
 		Expect((*page.Stats)["duration"].Sum).To(HaveValue(Equal(11.0)))
-		Expect((*page.Facets)["year:decade"].TotalValues).To(Equal(2))
+		Expect((*page.Facets)["year:decade"].Total).To(Equal(2))
 	})
 
 	It("pins the codec selected by a mixed-case filter beyond the facet limit", func() {
@@ -321,9 +340,9 @@ var _ = Describe("Grouped API lists", func() {
 		Expect((*p.Stats)["duration"].Sum).To(HaveValue(Equal(10.0)))
 		Expect((*p.Stats)["year"].Min).To(Equal(1995.0))
 		Expect((*p.Stats)["file.size"].Max).To(Equal(100.0))
-		Expect((*p.Facets)["genres"].TotalValues).To(Equal(1))
+		Expect((*p.Facets)["genres"].Total).To(Equal(1))
 		Expect((*p.Facets)["genres"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Count", 1), HaveField("Label", HaveValue(Equal("Rock"))))))
-		Expect((*p.Facets)["year:decade"].TotalValues).To(Equal(1))
+		Expect((*p.Facets)["year:decade"].Total).To(Equal(1))
 		Expect((*p.Facets)["participants.composer"].Buckets).To(HaveExactElements(HaveField("Count", 1)))
 		Expect(p.Index.Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "A"), HaveField("Count", 1))))
 	})

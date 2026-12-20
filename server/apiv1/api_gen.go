@@ -426,8 +426,8 @@ type AuthUser struct {
 	// PasswordChangeable Whether `POST /auth/password` can change this user's password. Clients hide "change password" when false.
 	PasswordChangeable bool `json:"passwordChangeable"`
 
-	// UserName Login name.
-	UserName string `json:"userName"`
+	// Username Login name.
+	Username string `json:"username"`
 }
 
 // Bucket A group of a list's items by a bucket field: one value, ref, letter or period. In `sections` and `index`, the
@@ -452,14 +452,14 @@ type Bucket struct {
 	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
 	Offset *int `json:"offset"`
 
-	// Ref A reference to another resource by id, with its display name.
-	Ref *EntityRef `json:"ref,omitempty"`
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
 
 	// Selected For facets, whether an active filter selects this bucket.
 	Selected *bool `json:"selected,omitempty"`
 
-	// Value The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket.
-	Value any `json:"value,omitempty"`
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
 }
 
 // BucketIndex The buckets of the whole list, in list order, each with the offset of its first item.
@@ -547,8 +547,8 @@ type Facet struct {
 	// HasMore Whether some values with items are not in `buckets`.
 	HasMore bool `json:"hasMore"`
 
-	// TotalValues Values with at least one item.
-	TotalValues int `json:"totalValues"`
+	// Total Values with at least one item.
+	Total int `json:"total"`
 }
 
 // FacetMode `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the
@@ -566,7 +566,8 @@ type FacetValue struct {
 	// the list cannot filter by (`GET /fields` lists the filterable ones).
 	Filter *string `json:"filter"`
 
-	// Item With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.
+	// Item With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for
+	// the null value.
 	Item *FacetValue_Item `json:"item,omitempty"`
 
 	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
@@ -579,17 +580,18 @@ type FacetValue struct {
 	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
 	Offset *int `json:"offset"`
 
-	// Ref A reference to another resource by id, with its display name.
-	Ref *EntityRef `json:"ref,omitempty"`
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
 
 	// Selected For facets, whether an active filter selects this bucket.
 	Selected *bool `json:"selected,omitempty"`
 
-	// Value The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket.
-	Value any `json:"value,omitempty"`
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
 }
 
-// FacetValue_Item With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.
+// FacetValue_Item With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for
+// the null value.
 type FacetValue_Item struct {
 	union json.RawMessage
 }
@@ -621,11 +623,11 @@ type Field struct {
 	// Browsable For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields.
 	Browsable bool `json:"browsable"`
 
-	// Buckets The granularities the field supports as a bucket field. Empty when it cannot be one.
-	Buckets []Granularity `json:"buckets"`
-
 	// Filterable Whether `filter` accepts the field.
 	Filterable bool `json:"filterable"`
+
+	// Granularities The granularities the field supports as a bucket field. Empty when it cannot be one.
+	Granularities []Granularity `json:"granularities"`
 
 	// MultiValued Whether an item can have more than one value of the field. Sections on it expand the list.
 	MultiValued bool `json:"multiValued"`
@@ -654,13 +656,13 @@ type FieldList struct {
 }
 
 // FieldStats The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's
-// type: a number, or a string for dates and times.
+// type: a number, or a string for dates and times. Each is null when no item has a value.
 type FieldStats struct {
-	// Max The highest value. Absent when no item has a value.
-	Max any `json:"max,omitempty"`
+	// Max The highest value. Null when no item has a value.
+	Max any `json:"max"`
 
-	// Min The lowest value. Absent when no item has a value.
-	Min any `json:"min,omitempty"`
+	// Min The lowest value. Null when no item has a value.
+	Min any `json:"min"`
 
 	// Sum The total of the field's values.
 	Sum *float64 `json:"sum,omitempty"`
@@ -677,7 +679,7 @@ type FieldType string
 // lists each field's operators. New operators may be added.
 type FilterOperator string
 
-// Filters Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// Filters Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -694,7 +696,7 @@ type FilterOperator string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type Filters = []string
 
 // GenreList A page of genres.
@@ -868,7 +870,7 @@ type ProblemCode string
 // Release A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 // The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
 // as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-// properties a release list can sort and filter by, and `x-buckets` and `x-aggregates` the ones it can group and
+// properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
 // sum up, with the same rules as on `Track`.
 type Release struct {
 	// AddedAt When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead.
@@ -1029,7 +1031,7 @@ type ReleaseResponse struct {
 	// Item A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 	// The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
 	// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-	// properties a release list can sort and filter by, and `x-buckets` and `x-aggregates` the ones it can group and
+	// properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
 	// sum up, with the same rules as on `Track`.
 	Item Release `json:"item"`
 }
@@ -1062,8 +1064,8 @@ type Section struct {
 	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
 	Offset *int `json:"offset"`
 
-	// Ref A reference to another resource by id, with its display name.
-	Ref *EntityRef `json:"ref,omitempty"`
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
 
 	// Sections The second level of a two-level `sections`, inside this section.
 	Sections *[]Bucket `json:"sections,omitempty"`
@@ -1071,8 +1073,8 @@ type Section struct {
 	// Selected For facets, whether an active filter selects this bucket.
 	Selected *bool `json:"selected,omitempty"`
 
-	// Value The typed value of a scalar bucket field, a number or a string. Absent for refs, letters and the null bucket.
-	Value any `json:"value,omitempty"`
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
 }
 
 // ServerInfo Public server description. Everything an add-server screen needs before login.
@@ -1082,8 +1084,8 @@ type ServerInfo struct {
 	// version, so new methods are added as new optional keys. Clients ignore keys they do not know.
 	LoginMethods LoginMethods `json:"loginMethods"`
 
-	// Name Human-readable server product name.
-	Name string `json:"name"`
+	// Product Name of the server software, for example `Navidrome`. Not the name of this server instance.
+	Product string `json:"product"`
 
 	// ServerVersion Version of the running server build.
 	ServerVersion string `json:"serverVersion"`
@@ -1122,7 +1124,7 @@ type TagsCapability struct {
 // sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 // of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
 // maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-// entry, as in `participants.<role>.name`. `x-buckets` lists the granularities a field supports as a bucket
+// entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
 // field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
 // an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
 type Track struct {
@@ -1347,7 +1349,7 @@ type TrackResponse struct {
 	// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 	// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
 	// maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-	// entry, as in `participants.<role>.name`. `x-buckets` lists the granularities a field supports as a bucket
+	// entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
 	// field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
 	// an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
 	Item Track `json:"item"`
@@ -1362,7 +1364,7 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
-// ArtistFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// ArtistFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1379,7 +1381,7 @@ type ValidationError struct {
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type ArtistFilter = Filters
 
 // ArtistInclude Example: ["trackCount","releaseCount","roles"]
@@ -1391,7 +1393,7 @@ type ArtistSort = string
 // FacetField defines model for facetField.
 type FacetField = string
 
-// FacetInclude Example: ["dates"]
+// FacetInclude Example: ["item.dates"]
 type FacetInclude = []string
 
 // FacetLimit defines model for facetLimit.
@@ -1410,7 +1412,7 @@ type FacetValueMode = FacetMode
 // Facets defines model for facets.
 type Facets = []string
 
-// Filter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// Filter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1427,7 +1429,7 @@ type Facets = []string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type Filter = Filters
 
 // Ids defines model for ids.
@@ -1439,11 +1441,31 @@ type Include = []string
 // Index defines model for index.
 type Index = string
 
-// Item defines model for item.
-type Item = bool
-
 // LimitParam defines model for limit.
 type LimitParam = int
+
+// ListFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on the parameter.
+type ListFilter = Filters
+
+// ListIds defines model for listIds.
+type ListIds = []string
 
 // ListLimit defines model for listLimit.
 type ListLimit = int
@@ -1460,7 +1482,7 @@ type OffsetParam = int
 // Q defines model for q.
 type Q = string
 
-// ReleaseFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// ReleaseFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1477,7 +1499,7 @@ type Q = string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type ReleaseFilter = Filters
 
 // ReleaseInclude Example: ["dates","participants.composer"]
@@ -1586,7 +1608,7 @@ type ListArtistsParams struct {
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
 
 	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
-	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
 	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
 	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
@@ -1644,24 +1666,12 @@ type ListArtistFacetValuesParams struct {
 	// field `granularity`.
 	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
 
-	// Filter Filter artists by `field:operator:value` or `field:value`, for example
-	// `filter=roles:composer&filter=libraries.id:1`.
-	// `GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.
-	//
-	// `libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's
-	// credits in other selected libraries. `library.id` is an alias for `libraries.id`.
-	//
-	// `roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on
-	// `filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the
-	// artist. `role` is an alias for `roles`.
-	//
-	// `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
-	// roles and libraries. Filters, sorting, and the response use the same counts.
-	Filter *ArtistFilter `form:"filter,omitempty" json:"filter,omitempty"`
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
 
-	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
-	// absent from the result. It composes with `sort` and paging like any filter.
-	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
 
 	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
 	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
@@ -1702,14 +1712,10 @@ type ListArtistFacetValuesParams struct {
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
-	// Item For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`
-	// returns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field
-	// `item`.
-	Item *Item `form:"item,omitempty" json:"item,omitempty"`
-
-	// Include With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for
-	// example `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field
-	// `include`.
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
 	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
@@ -1826,7 +1832,7 @@ type ListReleasesParams struct {
 	Include *ReleaseInclude `form:"include,omitempty" json:"include,omitempty"`
 
 	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
-	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
 	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
 	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
@@ -1884,19 +1890,12 @@ type ListReleaseFacetValuesParams struct {
 	// field `granularity`.
 	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
 
-	// Filter Filter releases by `field:operator:value` or `field:value`, for example
-	// `filter=year:gte:2000&filter=tags.releasetype:album`.
-	// `GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.
-	//
-	// `tags.<name>` accepts only release-level tags. Filter credits on the release or its tracks by
-	// `participants.<role>.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
-	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
-	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
-	Filter *ReleaseFilter `form:"filter,omitempty" json:"filter,omitempty"`
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
 
-	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
-	// absent from the result. It composes with `sort` and paging like any filter.
-	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
 
 	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
 	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
@@ -1937,14 +1936,10 @@ type ListReleaseFacetValuesParams struct {
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
-	// Item For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`
-	// returns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field
-	// `item`.
-	Item *Item `form:"item,omitempty" json:"item,omitempty"`
-
-	// Include With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for
-	// example `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field
-	// `include`.
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
 	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
@@ -2048,7 +2043,7 @@ type ListTracksParams struct {
 	Include *Include `form:"include,omitempty" json:"include,omitempty"`
 
 	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
-	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `buckets`. The
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
 	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
 	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
 	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
@@ -2106,19 +2101,12 @@ type ListTrackFacetValuesParams struct {
 	// field `granularity`.
 	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
 
-	// Filter Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`.
-	// `GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.
-	//
-	// Use `tags.<name>` for a mapped lowercase tag. Filter credits by `participants.<role>.id`, `.name`,
-	// or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
-	// `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
-	// require that no credit matches an excluded value. The server ignores unknown artist placeholders.
-	// Tracks without a release never match a `release.id` or `release.name` filter.
-	Filter *Filter `form:"filter,omitempty" json:"filter,omitempty"`
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
 
-	// Ids Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
-	// absent from the result. It composes with `sort` and paging like any filter.
-	Ids *Ids `form:"ids,omitempty" json:"ids,omitempty"`
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
 
 	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
 	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
@@ -2159,14 +2147,10 @@ type ListTrackFacetValuesParams struct {
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
-	// Item For `release` and artist ref fields: adds `item` to each value, the release or artist as `/releases` or `/artists`
-	// returns it, with the extras named in `include`. On any other field, `item=true` is a `validation` problem on field
-	// `item`.
-	Item *Item `form:"item,omitempty" json:"item,omitempty"`
-
-	// Include With `item=true`: extras to add to each `item`, as the `include` of `/releases` or `/artists` takes them, for
-	// example `include=dates`. Without `item=true`, or an extra the item lacks, it is a `validation` problem on field
-	// `include`.
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
 	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
@@ -2694,28 +2678,28 @@ func (siw *ServerInterfaceWrapper) ListArtistFacetValues(w http.ResponseWriter, 
 		return
 	}
 
-	// ------------- Optional query parameter "filter" -------------
+	// ------------- Optional query parameter "listFilter" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
 		}
 		return
 	}
 
-	// ------------- Optional query parameter "ids" -------------
+	// ------------- Optional query parameter "listIds" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
 		}
 		return
 	}
@@ -2820,19 +2804,6 @@ func (siw *ServerInterfaceWrapper) ListArtistFacetValues(w http.ResponseWriter, 
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "total"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "total", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "item" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "item", r.URL.Query(), &params.Item, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "item"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
 		}
 		return
 	}
@@ -3409,28 +3380,28 @@ func (siw *ServerInterfaceWrapper) ListReleaseFacetValues(w http.ResponseWriter,
 		return
 	}
 
-	// ------------- Optional query parameter "filter" -------------
+	// ------------- Optional query parameter "listFilter" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
 		}
 		return
 	}
 
-	// ------------- Optional query parameter "ids" -------------
+	// ------------- Optional query parameter "listIds" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
 		}
 		return
 	}
@@ -3535,19 +3506,6 @@ func (siw *ServerInterfaceWrapper) ListReleaseFacetValues(w http.ResponseWriter,
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "total"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "total", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "item" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "item", r.URL.Query(), &params.Item, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "item"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
 		}
 		return
 	}
@@ -3972,28 +3930,28 @@ func (siw *ServerInterfaceWrapper) ListTrackFacetValues(w http.ResponseWriter, r
 		return
 	}
 
-	// ------------- Optional query parameter "filter" -------------
+	// ------------- Optional query parameter "listFilter" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
 		}
 		return
 	}
 
-	// ------------- Optional query parameter "ids" -------------
+	// ------------- Optional query parameter "listIds" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", false, false, "ids", r.URL.Query(), &params.Ids, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ids"})
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
 		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ids", Err: err})
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
 		}
 		return
 	}
@@ -4098,19 +4056,6 @@ func (siw *ServerInterfaceWrapper) ListTrackFacetValues(w http.ResponseWriter, r
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "total"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "total", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "item" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "item", r.URL.Query(), &params.Item, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "item"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "item", Err: err})
 		}
 		return
 	}

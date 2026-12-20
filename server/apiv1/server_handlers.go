@@ -14,7 +14,7 @@ func (rt *Router) GetServerInfo(ctx context.Context, _ GetServerInfoRequestObjec
 		return nil, fmt.Errorf("counting users: %w", err)
 	}
 	return GetServerInfo200JSONResponse{
-		Name:          "Navidrome",
+		Product:       "Navidrome",
 		ServerVersion: consts.Version,
 		SpecVersion:   api.SpecVersion(),
 		SetupRequired: count == 0,

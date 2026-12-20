@@ -39,7 +39,7 @@ var _ = Describe("GET /server", func() {
 		w, info := get()
 		Expect(w.Code).To(Equal(http.StatusOK))
 		Expect(w.Header().Get("Content-Type")).To(HavePrefix("application/json"))
-		Expect(info.Name).To(Equal("Navidrome"))
+		Expect(info.Product).To(Equal("Navidrome"))
 		Expect(info.ServerVersion).To(Equal(consts.Version))
 		Expect(info.SpecVersion).To(Equal(api.SpecVersion()))
 		Expect(info.SetupRequired).To(BeTrue())

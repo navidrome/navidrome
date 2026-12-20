@@ -12,7 +12,7 @@ properties:
     type: string
     x-sortable: true
     x-filterable: true
-    x-buckets: [value, letter]
+    x-granularities: [value, letter]
     description: Artist name.
   releaseCount:
     type: integer
@@ -32,7 +32,7 @@ properties:
     nullable: true
     x-sortable: true
     x-filterable: true
-    x-buckets: [year, month, day]
+    x-granularities: [year, month, day]
     x-aggregates: [min, max]
     description: When the server first added the artist. Null if unknown.
   updatedAt:
@@ -41,7 +41,7 @@ properties:
     nullable: true
     x-sortable: true
     x-filterable: true
-    x-buckets: [year, month, day]
+    x-granularities: [year, month, day]
     x-aggregates: [min, max]
     description: When the server last updated the artist. Null if unknown.
   roles:

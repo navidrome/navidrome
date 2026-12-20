@@ -1,6 +1,6 @@
 type: object
 description: A field of an entity, by the name `include`, `sort` and `filter` use for it.
-required: [name, type, operators, sortable, filterable, browsable, base, buckets, multiValued, aggregates]
+required: [name, type, operators, sortable, filterable, browsable, base, granularities, multiValued, aggregates]
 properties:
   name:
     type: string
@@ -26,7 +26,7 @@ properties:
     description: |
       Whether every item carries the field. Use `include` for optional response fields.
       On tracks, `release.year` and `release.addedAt` are sort keys only. `include` rejects both.
-  buckets:
+  granularities:
     type: array
     description: The granularities the field supports as a bucket field. Empty when it cannot be one.
     items:
