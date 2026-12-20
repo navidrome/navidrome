@@ -22,7 +22,7 @@ type listPage struct {
 	stats      *map[string]FieldStats
 }
 
-func readList[S ~[]T, T any](ctx context.Context, f entityFields, p listParams, repo model.CriteriaRepository, load func(context.Context, criteria.Criteria) (S, error), id func(T) string) (S, listPage, error) {
+func readList[S ~[]T, T any](ctx context.Context, f entityFields, p listParams, repo model.CriteriaRepository[S], id func(T) string) (S, listPage, error) {
 	c, err := f.listCriteria(p)
 	page := listPage{Criteria: c}
 	if err != nil {
@@ -39,12 +39,12 @@ func readList[S ~[]T, T any](ctx context.Context, f entityFields, p listParams, 
 	var items S
 	switch {
 	case direct && c.Limit > 0:
-		items, err = load(ctx, page.Criteria)
+		items, err = repo.GetAllByCriteria(ctx, page.Criteria)
 	case len(ids) > 0:
 		// Load each item once within the original role and library scope, then replay expanded positions.
 		c.Expression = append(c.Expression.(criteria.All), criteria.Is{"id": ids})
 		c.Limit, c.Offset, c.Sort = 0, 0, ""
-		rows, err := load(ctx, c)
+		rows, err := repo.GetAllByCriteria(ctx, c)
 		if err != nil {
 			return nil, page, err
 		}
@@ -195,7 +195,7 @@ func (f entityFields) planPositions(c criteria.Criteria, levels []bucketField, s
 	return c, fields, nil
 }
 
-func (p *listPage) positions(ctx context.Context, f entityFields, args listParams, repo model.CriteriaRepository) ([]string, bool, error) {
+func (p *listPage) positions(ctx context.Context, f entityFields, args listParams, repo model.CriteriaAggregator) ([]string, bool, error) {
 	levels, index, param, err := p.parsePositionFields(f, args)
 	if err != nil {
 		return nil, false, err
@@ -290,7 +290,7 @@ func (p *listPage) sectionsFromIndex(levels []bucketField, index bucketField) bo
 	return true
 }
 
-func (p *listPage) loadIndex(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria, index bucketField) (*int, error) {
+func (p *listPage) loadIndex(ctx context.Context, repo model.CriteriaAggregator, c criteria.Criteria, index bucketField) (*int, error) {
 	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Field: index.column, Mode: criteria.GroupIndex})
 	if err != nil || rows == nil {
 		return nil, err

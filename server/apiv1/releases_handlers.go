@@ -37,8 +37,7 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	repo := rt.ds.Album()
-	albums, page, err := readList(ctx, rt.releases, listParams(p), repo, repo.GetAllByCriteria, func(item model.Album) string { return item.ID })
+	albums, page, err := readList(ctx, rt.releases, listParams(p), rt.ds.Album(), func(item model.Album) string { return item.ID })
 	if err != nil {
 		return nil, err
 	}

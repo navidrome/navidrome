@@ -19,7 +19,7 @@ func (b bucketField) needsTypedLabels() bool {
 	return b.path == "explicitStatus" || b.column.Multi && (b.kind == FieldTypeInteger || b.kind == FieldTypeNumber)
 }
 
-func (f entityFields) listFacets(ctx context.Context, repo model.CriteriaRepository, p listParams) (*map[string]Facet, error) {
+func (f entityFields) listFacets(ctx context.Context, repo model.CriteriaAggregator, p listParams) (*map[string]Facet, error) {
 	out := make(map[string]Facet)
 	limit := cmp.Or(gg.V(p.FacetLimit), 10)
 	for _, raw := range *p.Facets {
@@ -43,7 +43,7 @@ type facetParams struct {
 }
 
 // facet pages in SQL unless selection, label search or typed ordering needs the complete set.
-func (f entityFields) facet(ctx context.Context, repo model.CriteriaRepository, p listParams, field bucketField, opts facetParams) (Facet, error) {
+func (f entityFields) facet(ctx context.Context, repo model.CriteriaAggregator, p listParams, field bucketField, opts facetParams) (Facet, error) {
 	own, rest := f.splitFacetFilters(field, gg.V(p.Filter))
 	if gg.V(p.FacetMode) != FacetModeConjunctive {
 		p.Filter = &rest
@@ -110,7 +110,7 @@ func (opts facetParams) page(field bucketField, values []Bucket, own []string) F
 	return page
 }
 
-func (field bucketField) orderedFacet(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria, g criteria.Grouping) (Facet, error) {
+func (field bucketField) orderedFacet(ctx context.Context, repo model.CriteriaAggregator, c criteria.Criteria, g criteria.Grouping) (Facet, error) {
 	rows, err := repo.GroupsByCriteria(ctx, c, g)
 	if err != nil {
 		return Facet{}, err
@@ -151,7 +151,7 @@ func (f entityFields) splitFacetFilters(field bucketField, filters []string) (ow
 	return own, rest
 }
 
-func (f entityFields) facetBuckets(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria, field bucketField, pin []string) ([]Bucket, error) {
+func (f entityFields) facetBuckets(ctx context.Context, repo model.CriteriaAggregator, c criteria.Criteria, field bucketField, pin []string) ([]Bucket, error) {
 	values, err := countBuckets(ctx, repo, c, field)
 	if err != nil {
 		return nil, err
@@ -176,7 +176,7 @@ func (f entityFields) facetBuckets(ctx context.Context, repo model.CriteriaRepos
 	return slices.Collect(maps.Values(values)), nil
 }
 
-func countBuckets(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria, field bucketField) (map[string]Bucket, error) {
+func countBuckets(ctx context.Context, repo model.CriteriaAggregator, c criteria.Criteria, field bucketField) (map[string]Bucket, error) {
 	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Field: field.column, Mode: criteria.GroupCounts})
 	if err != nil {
 		return nil, err
@@ -303,7 +303,7 @@ func labelMatches(label, query string) bool {
 	return true
 }
 
-func (b bucketField) listValues(ctx context.Context, f entityFields, repo model.CriteriaRepository, p listParams, page *FacetValueList) error {
+func (b bucketField) listValues(ctx context.Context, f entityFields, repo model.CriteriaAggregator, p listParams, page *FacetValueList) error {
 	c, err := f.listCriteria(p)
 	if err != nil {
 		return err
@@ -352,7 +352,7 @@ func (b bucketField) listValues(ctx context.Context, f entityFields, repo model.
 	return err
 }
 
-func (b bucketField) distinctCount(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria) (int, error) {
+func (b bucketField) distinctCount(ctx context.Context, repo model.CriteriaAggregator, c criteria.Criteria) (int, error) {
 	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Field: b.column, Mode: criteria.GroupDistinctCount})
 	if err != nil {
 		return 0, err

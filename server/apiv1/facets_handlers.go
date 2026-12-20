@@ -26,7 +26,7 @@ func (rt *Router) ListArtistFacetValues(ctx context.Context, req ListArtistFacet
 	return ListArtistFacetValues200JSONResponse(page), err
 }
 
-func (rt *Router) facetValues(ctx context.Context, f entityFields, repo model.CriteriaRepository, path string, p ListTrackFacetValuesParams) (FacetValueList, error) {
+func (rt *Router) facetValues(ctx context.Context, f entityFields, repo model.CriteriaAggregator, path string, p ListTrackFacetValuesParams) (FacetValueList, error) {
 	page := FacetValueList{Limit: cmp.Or(gg.V(p.LimitParam), defaultPageSize), Offset: gg.V(p.OffsetParam)}
 	if strings.Contains(path, ":") {
 		return page, groupError("field", "use the granularity parameter")
@@ -63,7 +63,7 @@ func (b bucketField) hasItems() bool {
 	return b.path == "release" || b.kind == FieldTypeRef && b.column.Multi && b.path != "genres"
 }
 
-func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.CriteriaRepository, itemFields entityFields, p ListTrackFacetValuesParams, page *FacetValueList) error {
+func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.CriteriaAggregator, itemFields entityFields, p ListTrackFacetValuesParams, page *FacetValueList) error {
 	order := cmp.Or(gg.V(p.Sort), "-count")
 	lp := listParams{Total: p.Total, Filter: p.Filter, Ids: p.Ids, Q: p.ListQ, Sort: p.ListSort, FacetMode: p.FacetMode}
 	if p.ListSort != nil && order != "list" {

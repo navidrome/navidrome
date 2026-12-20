@@ -34,8 +34,7 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	repo := rt.ds.MediaFile()
-	mfs, page, err := readList(ctx, rt.tracks, listParams(p), repo, repo.GetAllByCriteria, func(item model.MediaFile) string { return item.ID })
+	mfs, page, err := readList(ctx, rt.tracks, listParams(p), rt.ds.MediaFile(), func(item model.MediaFile) string { return item.ID })
 	if err != nil {
 		return nil, err
 	}

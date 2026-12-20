@@ -33,16 +33,23 @@ func (rt *Router) GetArtist(ctx context.Context, req GetArtistRequestObject) (Ge
 	return GetArtist200JSONResponse{Item: toArtist(artists[0], inc)}, nil
 }
 
+type artistListRepository struct {
+	model.ArtistRepository
+	fields model.ArtistFields
+}
+
+func (r artistListRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.Artists, error) {
+	return r.ArtistRepository.GetAllByCriteria(ctx, c, r.fields)
+}
+
 func (rt *Router) ListArtists(ctx context.Context, req ListArtistsRequestObject) (ListArtistsResponseObject, error) {
 	p := req.Params
 	inc, err := rt.includes(ctx, rt.artists, p.Include)
 	if err != nil {
 		return nil, err
 	}
-	repo := rt.ds.Artist()
-	artists, page, err := readList(ctx, rt.artists, listParams(p), repo, func(ctx context.Context, c criteria.Criteria) (model.Artists, error) {
-		return repo.GetAllByCriteria(ctx, c, inc.artistFields())
-	}, func(item model.Artist) string { return item.ID })
+	repo := artistListRepository{ArtistRepository: rt.ds.Artist(), fields: inc.artistFields()}
+	artists, page, err := readList(ctx, rt.artists, listParams(p), repo, func(item model.Artist) string { return item.ID })
 	if err != nil {
 		return nil, err
 	}

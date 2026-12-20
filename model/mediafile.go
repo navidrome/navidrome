@@ -511,7 +511,7 @@ type MediaFileCursor = iter.Seq2[MediaFile, error]
 
 type MediaFileRepository interface {
 	rest.Repository[MediaFile]
-	CriteriaRepository
+	CriteriaRepository[MediaFiles]
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
 	CountBySuffix(ctx context.Context, options ...QueryOptions) (map[string]int64, error)
 	Exists(ctx context.Context, id string) (bool, error)
@@ -524,8 +524,6 @@ type MediaFileRepository interface {
 	// filters as GetAll. Sort/Order are ignored.
 	GetRandom(ctx context.Context, options ...QueryOptions) (MediaFiles, error)
 	GetAllByTags(ctx context.Context, tag TagName, values []string, options ...QueryOptions) (MediaFiles, error)
-	// GetAllByCriteria returns the tracks matching c, sorted and paged by it. Missing files are left out unless c names the missing field.
-	GetAllByCriteria(ctx context.Context, c criteria.Criteria) (MediaFiles, error)
 	// MatchesCriteria reports whether the media file matches the criteria's rule
 	// expression, using the logged user's annotations. Limit and offset are ignored.
 	MatchesCriteria(ctx context.Context, id string, c criteria.Criteria) (bool, error)

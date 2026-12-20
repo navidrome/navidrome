@@ -28,8 +28,14 @@ func (o QueryOptions) Where(cond sqlb.Sqlizer) QueryOptions {
 	return o
 }
 
-// CriteriaRepository summarizes the same filtered items as GetAllByCriteria.
-type CriteriaRepository interface {
+type CriteriaRepository[T any] interface {
+	CriteriaAggregator
+	// GetAllByCriteria returns the sorted page, excluding missing items unless c filters on the missing field.
+	GetAllByCriteria(ctx context.Context, c criteria.Criteria) (T, error)
+}
+
+// CriteriaAggregator summarizes the same filtered items as GetAllByCriteria.
+type CriteriaAggregator interface {
 	// CountByCriteria ignores the page limit and offset.
 	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
 	// PositionsByCriteria streams the full list when c.Limit is zero.

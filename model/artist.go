@@ -97,7 +97,7 @@ type ArtistFields struct {
 
 type ArtistRepository interface {
 	rest.Repository[Artist]
-	CriteriaRepository
+	CriteriaAggregator
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
 	Exists(ctx context.Context, id string) (bool, error)
 	Put(ctx context.Context, m *Artist, colsToUpdate ...string) error

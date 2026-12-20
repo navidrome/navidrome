@@ -9,7 +9,7 @@ import (
 	"github.com/navidrome/navidrome/model/criteria"
 )
 
-func (f entityFields) listStats(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria, fields []string) (*map[string]FieldStats, int, error) {
+func (f entityFields) listStats(ctx context.Context, repo model.CriteriaAggregator, c criteria.Criteria, fields []string) (*map[string]FieldStats, int, error) {
 	columns := make([]criteria.StatField, len(fields))
 	for i, path := range fields {
 		if len(f.aggregates[path]) == 0 {
