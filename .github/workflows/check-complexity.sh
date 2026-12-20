@@ -29,20 +29,27 @@ score "$tmp/base" "$tmp/base.json"
 score "$PWD" "$tmp/head.json"
 git -c core.quotePath=false diff -M --diff-filter=R --name-status "$base" -- '*.go' > "$tmp/renames"
 
-# The key ends with a rank because names can repeat in a package (init): the nth worst is compared with the nth worst.
+# A name that repeats in a package (init) is matched in its own file, and the nth worst there with the nth worst.
 jq -nr --rawfile renames "$tmp/renames" --slurpfile base "$tmp/base.json" --slurpfile head "$tmp/head.json" '
 	def functions(moved):
 		[.[0].Issues[]?
 		| (.Text | capture("complexity (?<score>\\d+) of func `(?<name>.+)` is high \\(> (?<cap>\\d+)\\)")
 			// error("unknown message: " + .)) as $m
 		| {linter: .FromLinter, file: .Pos.Filename, line: .Pos.Line, name: $m.name, score: ($m.score | tonumber), cap: $m.cap}
-		| .key = [.linter, ((moved[.file] // .file) | sub("[^/]*$"; "")), (.name | sub("^\\(\\*"; "("))]]
+		| .id = [.linter, (moved[.file] // .file), (.name | sub("^\\(\\*"; "("))]];
+	def package: [.id[0], (.id[1] | sub("[^/]*$"; "")), .id[2]];
+	def ranked(repeated):
+		map(.key = (if repeated[package | tojson] then .id else package end))
 		| group_by(.key)
 		| map(sort_by(-.score) | to_entries[] | {key: (.value.key + [.key] | tojson), value})
 		| from_entries;
 	([$renames | split("\n")[] | select(. != "") | split("\t") | {key: .[1], value: .[2]}] | from_entries) as $moved
-	| ($base | functions($moved)) as $old
-	| $head | functions({}) | to_entries[]
+	| ($base | functions($moved)) as $before
+	| ($head | functions({})) as $after
+	| ([[$before, $after][] | group_by(package)[] | select(length > 1) | {key: (.[0] | package | tojson), value: true}]
+		| from_entries) as $repeated
+	| ($before | ranked($repeated)) as $old
+	| $after | ranked($repeated) | to_entries[]
 	| $old[.key].score as $was | .value
 	| select($was == null or .score > $was)
 	| "\(.file):\(.line): \(.name) has \(.linter) \(.score), " +
