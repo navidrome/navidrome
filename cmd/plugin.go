@@ -509,10 +509,8 @@ func applyPluginEdit(ctx context.Context, ds model.DataStore, mgr pluginManager,
 		}
 	}
 	if opts.users != nil || opts.allUsers != nil {
-		allUsers := cur.AllUsers && opts.users == nil // an explicit list means "restrict to these users"
-		if opts.allUsers != nil {
-			allUsers = *opts.allUsers
-		}
+		// an explicit list means "restrict to these users"
+		allUsers := gg.Or(opts.allUsers, cur.AllUsers && opts.users == nil)
 		if err := mgr.UpdatePluginUsers(ctx, id, users, allUsers); err != nil {
 			return err
 		}
@@ -546,35 +544,38 @@ func applyPluginEdit(ctx context.Context, ds model.DataStore, mgr pluginManager,
 // listToJSON accepts either a JSON array (starts with '[') or a comma-separated
 // list and returns the JSON-array form the manager stores.
 func listToJSON(flag, value string) (string, error) {
-	if strings.TrimSpace(value) == "" {
-		return "[]", nil
-	}
-	if strings.HasPrefix(strings.TrimSpace(value), "[") {
-		if !json.Valid([]byte(value)) {
-			return "", fmt.Errorf("invalid JSON in --%s", flag)
-		}
-		return value, nil
-	}
-	items := []string{}
-	for item := range strings.SplitSeq(value, ",") {
-		if item = strings.TrimSpace(item); item != "" {
-			items = append(items, item)
-		}
+	items, err := parseList(flag, value)
+	if err != nil {
+		return "", err
 	}
 	b, err := json.Marshal(items)
 	return string(b), err
 }
 
+// parseList reads a list flag given either as a JSON array of strings or as
+// comma-separated values.
+func parseList(flag, value string) ([]string, error) {
+	items := []string{}
+	if strings.HasPrefix(strings.TrimSpace(value), "[") {
+		if err := json.Unmarshal([]byte(value), &items); err != nil {
+			return nil, fmt.Errorf("invalid JSON in --%s: %w", flag, err)
+		}
+		return items, nil
+	}
+	for item := range strings.SplitSeq(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			items = append(items, item)
+		}
+	}
+	return items, nil
+}
+
 // userIDsToJSON resolves each --users entry, a username or a user ID, to the
 // user ID that the plugin host services check.
 func userIDsToJSON(ctx context.Context, ds model.DataStore, value string) (string, error) {
-	list, err := listToJSON("users", value)
+	entries, err := parseList("users", value)
 	if err != nil {
 		return "", err
-	}
-	var entries []string
-	if err := json.Unmarshal([]byte(list), &entries); err != nil {
-		return "", fmt.Errorf("invalid --users: %w", err)
 	}
 	ids := make([]string, 0, len(entries))
 	for _, entry := range entries {
