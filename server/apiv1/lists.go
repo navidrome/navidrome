@@ -45,9 +45,13 @@ func (f entityFields) listCriteria(p listParams) (criteria.Criteria, error) {
 	return c, nil
 }
 
+func (p listParams) wantTotal() bool {
+	return p.Total == nil || *p.Total
+}
+
 // pageTotal counts the matches only when a page of n items cannot tell: when it is full, or empty past the end.
 func (p listParams) pageTotal(ctx context.Context, c criteria.Criteria, n int, count func(context.Context, criteria.Criteria) (int64, error)) (*int, error) {
-	if p.Total != nil && !*p.Total {
+	if !p.wantTotal() {
 		return nil, nil
 	}
 	if n < c.Limit && (n > 0 || c.Offset == 0) {

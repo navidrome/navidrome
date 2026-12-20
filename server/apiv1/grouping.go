@@ -31,64 +31,52 @@ func readList[S ~[]T, T any](ctx context.Context, f entityFields, p listParams, 
 	if err != nil {
 		return nil, page, err
 	}
-	var items S
-	statsDone := false
+	var ids []string
+	direct := true
 	if p.Sections != nil || p.Index != nil {
-		var ids []string
-		var useDirectLoad bool
-		ids, useDirectLoad, err = page.positions(ctx, f, p, repo)
+		ids, direct, err = page.positions(ctx, f, p, repo)
 		if err != nil {
 			return nil, page, err
 		}
-		if useDirectLoad {
-			if c.Limit > 0 {
-				items, err = load(ctx, page.Criteria)
-				if err != nil {
-					return nil, page, err
-				}
-			}
-		} else if len(ids) > 0 {
-			// Fetch each page item once, retaining the artist role and library scope of the list.
-			c.Expression = append(c.Expression.(criteria.All), criteria.Is{"id": ids})
-			c.Limit, c.Offset, c.Sort = 0, 0, ""
-			rows, err := load(ctx, c)
-			if err != nil {
-				return nil, page, err
-			}
-			byID := make(map[string]int, len(rows))
-			for i, row := range rows {
-				byID[id(row)] = i
-			}
-			for _, key := range ids {
-				if i, ok := byID[key]; ok {
-					items = append(items, rows[i])
-				}
+	}
+	var items S
+	switch {
+	case direct && c.Limit > 0:
+		items, err = load(ctx, page.Criteria)
+	case len(ids) > 0:
+		// Load each item once within the original role and library scope, then replay expanded positions.
+		c.Expression = append(c.Expression.(criteria.All), criteria.Is{"id": ids})
+		c.Limit, c.Offset, c.Sort = 0, 0, ""
+		rows, err := load(ctx, c)
+		if err != nil {
+			return nil, page, err
+		}
+		byID := make(map[string]int, len(rows))
+		for i, row := range rows {
+			byID[id(row)] = i
+		}
+		for _, key := range ids {
+			if i, ok := byID[key]; ok {
+				items = append(items, rows[i])
 			}
 		}
-	} else if c.Limit == 0 && p.Stats != nil {
+	}
+	if err != nil {
+		return nil, page, err
+	}
+	if p.Stats != nil {
 		var total int
 		page.stats, total, err = f.listStats(ctx, repo, page.Criteria, *p.Stats)
 		if err != nil {
 			return nil, page, err
 		}
-		statsDone = true
-		if p.Total == nil || *p.Total {
-			page.total = new(total)
-		}
-	} else {
-		if c.Limit > 0 {
-			items, err = load(ctx, c)
-			if err != nil {
-				return nil, page, err
-			}
-		}
-		page.total, err = p.pageTotal(ctx, c, len(items), repo.CountByCriteria)
-		if err != nil {
-			return nil, page, err
+		// Statistics count items, while multi-valued sections count positions.
+		if page.expandedBy == nil && p.wantTotal() && len(*p.Stats) > 0 {
+			page.total = &total
 		}
 	}
-	if p.Stats != nil && !statsDone {
-		page.stats, _, err = f.listStats(ctx, repo, page.Criteria, *p.Stats)
+	if page.total == nil {
+		page.total, err = p.pageTotal(ctx, page.Criteria, len(items), repo.CountByCriteria)
 		if err != nil {
 			return nil, page, err
 		}
@@ -237,28 +225,48 @@ func (p *listPage) positions(ctx context.Context, f entityFields, args listParam
 	if err != nil {
 		return nil, false, err
 	}
-	needTotal := args.Total == nil || *args.Total
-	if p.expandedBy == nil {
-		if ids, direct, handled, err := p.fastPositions(ctx, repo, c, g, levels, index, args, needTotal); handled || err != nil {
-			return ids, direct, err
-		}
-	}
-	rows, err := repo.GroupsByCriteria(ctx, c, g)
-	if err != nil {
-		return nil, false, err
-	}
-	ids, stoppedEarly, err := p.collectPositions(rows, levels, index, args, p.expandedBy == nil)
-	if err != nil {
-		return nil, false, err
-	}
-	if stoppedEarly && needTotal {
-		count, err := repo.CountByCriteria(ctx, p.Criteria)
+	if args.Index != nil && p.expandedBy == nil && index.canSQLIndex() {
+		index.column.Order = g.Fields[0].Order
+		total, err := p.loadSQLIndex(ctx, repo, c, index)
 		if err != nil {
 			return nil, false, err
 		}
-		p.total = new(int(count))
+		if args.wantTotal() {
+			p.total = &total
+		}
+		if args.Sections == nil {
+			return nil, true, nil
+		}
+		if p.sectionsFromIndex(levels, index) {
+			return nil, true, nil
+		}
+		args.Index = nil
 	}
-	return ids, false, nil
+	if args.Index == nil && p.expandedBy == nil {
+		if p.Limit == 0 {
+			p.sections = new([]Section{})
+			return nil, false, nil
+		}
+		if p.Offset > 500 && len(levels) == 1 && levels[0].canFastDeepSection() {
+			g.Limit, g.Offset = p.Limit, p.Offset
+		}
+	}
+	for {
+		rows, err := repo.GroupsByCriteria(ctx, c, g)
+		if err != nil {
+			return nil, false, err
+		}
+		ids, err := p.collectPositions(rows, levels, index, args, g.Offset)
+		if err != nil || g.Offset == 0 || len(ids) == 0 {
+			return ids, false, err
+		}
+		ok, err := p.completeBoundaries(ctx, repo, levels[0], len(ids) == p.Limit)
+		if ok || err != nil {
+			return ids, false, err
+		}
+		// A page entirely inside one section cannot tell us where that section started.
+		g.Limit, g.Offset = 0, 0
+	}
 }
 
 func (p *listPage) parsePositionFields(f entityFields, args listParams) ([]bucketField, bucketField, string, error) {
@@ -297,71 +305,27 @@ func (p *listPage) parsePositionFields(f entityFields, args listParams) ([]bucke
 	return levels, index, param, nil
 }
 
-func (p *listPage) fastPositions(ctx context.Context, repo groupRepository, c criteria.Criteria, g criteria.Grouping, levels []bucketField, index bucketField, args listParams, needTotal bool) ([]string, bool, bool, error) {
-	if p.index != nil && index.canSQLIndex() {
-		ids, direct, err := p.positionsWithSQLIndex(ctx, repo, c, g, levels, index, args, needTotal)
-		return ids, direct, true, err
+// sectionsFromIndex skips the position query when the index contains all section boundaries.
+func (p *listPage) sectionsFromIndex(levels []bucketField, index bucketField) bool {
+	if p.Limit == 0 || len(levels) != 1 || levels[0].gran != index.gran || p.index.HasMore {
+		return false
 	}
-	if args.Index == nil && p.Limit == 0 {
-		p.sections = new([]Section{})
-		if needTotal {
-			count, err := repo.CountByCriteria(ctx, p.Criteria)
-			if err != nil {
-				return nil, false, true, err
-			}
-			p.total = new(int(count))
+	// Direct loads bypass the grouping query that normally prepends the section order.
+	if len(index.column.Order) == 0 && index.column.Name != p.Sort {
+		p.Sort = index.column.Name + "," + p.Sort
+	}
+	var sections []Section
+	for _, b := range p.index.Buckets {
+		if p.overlaps(b) {
+			sections = append(sections, sectionOf(b))
 		}
-		return nil, false, true, nil
 	}
-	if args.Index == nil && p.Limit > 0 && p.Offset > 500 && len(levels) == 1 && levels[0].canFastDeepSection() {
-		ids, handled, err := p.deepSections(ctx, repo, c, g, levels[0], needTotal)
-		return ids, false, handled, err
-	}
-	return nil, false, false, nil
+	p.sections = &sections
+	return true
 }
 
-func (p *listPage) positionsWithSQLIndex(ctx context.Context, repo groupRepository, c criteria.Criteria, g criteria.Grouping, levels []bucketField, index bucketField, args listParams, needTotal bool) ([]string, bool, error) {
-	idxField := index.column
-	idxField.Order = g.Fields[0].Order
-	total, err := p.loadSQLIndex(ctx, repo, c, index, idxField)
-	if err != nil {
-		return nil, false, err
-	}
-	if needTotal {
-		p.total = new(total)
-	}
-	if args.Sections == nil {
-		return nil, true, nil
-	}
-	if p.Limit == 0 {
-		p.sections = new([]Section{})
-		return nil, false, nil
-	}
-	// When a single section level matches the complete index, reuse the index buckets directly.
-	if len(levels) == 1 && levels[0].path == index.path && levels[0].gran == index.gran && !p.index.HasMore {
-		// Direct loads bypass the grouping query that normally prepends the section order.
-		if len(idxField.Order) == 0 && idxField.Name != c.Sort {
-			p.Sort = idxField.Name + "," + c.Sort
-		}
-		var sections []Section
-		for _, b := range p.index.Buckets {
-			if b.Count > 0 && *b.Offset-p.Offset < p.Limit && *b.Offset+b.Count > p.Offset {
-				sections = append(sections, sectionOf(b))
-			}
-		}
-		p.sections = &sections
-		return nil, true, nil
-	}
-	rows, err := repo.GroupsByCriteria(ctx, c, g)
-	if err != nil {
-		return nil, false, err
-	}
-	ids, _, err := p.collectPositions(rows, levels, bucketField{}, listParams{Sections: args.Sections, Total: new(false)}, true)
-	return ids, false, err
-}
-
-func (p *listPage) loadSQLIndex(ctx context.Context, repo groupRepository, c criteria.Criteria, index bucketField, col criteria.GroupField) (int, error) {
-	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: []criteria.GroupField{col}, Index: true})
+func (p *listPage) loadSQLIndex(ctx context.Context, repo groupRepository, c criteria.Criteria, index bucketField) (int, error) {
+	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: []criteria.GroupField{index.column}, Mode: criteria.GroupIndex})
 	if err != nil {
 		return 0, err
 	}
@@ -376,13 +340,8 @@ func (p *listPage) loadSQLIndex(ctx context.Context, repo groupRepository, c cri
 				other++
 				b = index.bucket("#", "")
 				b.Key += strconv.Itoa(other)
-			} else if row.Key == "" {
-				b = Bucket{}
 			} else {
-				b = index.bucket(row.Key, row.Label)
-				if row.Variants && index.gran == GranularityValue && index.kind == FieldTypeString {
-					b.Filter = nil
-				}
+				b, _ = index.bucketFromAgg(row)
 			}
 			b.Offset = new(pos)
 			b.Count = row.Count
@@ -395,111 +354,58 @@ func (p *listPage) loadSQLIndex(ctx context.Context, repo groupRepository, c cri
 	return pos, nil
 }
 
-// deepSections uses SQL LIMIT/OFFSET for deep pages and resolves only the boundary sections by index.
-func (p *listPage) deepSections(ctx context.Context, repo groupRepository, c criteria.Criteria, g criteria.Grouping, level bucketField, needTotal bool) ([]string, bool, error) {
-	paged := g
-	paged.Limit, paged.Offset = p.Limit, p.Offset
-	rows, err := repo.GroupsByCriteria(ctx, c, paged)
-	if err != nil {
-		return nil, false, err
-	}
-	var ids []string
-	var sections []Section
-	var run bucketRun
-	pos := p.Offset
-	finish := func() {
-		if run.bucket.Count > 0 {
-			sections = append(sections, sectionOf(run.bucket))
-		}
-	}
-	for row, err := range rows {
-		if err != nil {
-			return nil, false, err
-		}
-		ids = append(ids, row.ID)
-		run.add(level, row.Key, row.Label, pos, finish)
-		pos++
-	}
-	finish()
-	if len(ids) == 0 {
-		p.sections = &sections
-		if needTotal {
-			count, err := repo.CountByCriteria(ctx, p.Criteria)
-			if err != nil {
-				return nil, false, err
-			}
-			p.total = new(int(count))
-		}
-		return ids, true, nil
-	}
+// completeBoundaries counts only the sections that may extend beyond a SQL page.
+func (p *listPage) completeBoundaries(ctx context.Context, repo groupRepository, level bucketField, fullPage bool) (bool, error) {
+	sections := *p.sections
 	first, last := &sections[0], &sections[len(sections)-1]
-	// If one section spans the whole full page or a boundary is the null group, fall back to streaming.
-	if (len(sections) == 1 && len(ids) == p.Limit) || first.Key == "" || last.Key == "" {
-		return nil, false, nil
+	if first.Key == "" || last.Key == "" || (fullPage && first == last) {
+		return false, nil
 	}
 	keys := []string{first.Key}
-	if last.Key != first.Key && len(ids) == p.Limit {
+	if fullPage && last.Key != first.Key {
 		keys = append(keys, last.Key)
 	}
-	counts, err := repo.GroupsByCriteria(ctx, p.Criteria, criteria.Grouping{Fields: []criteria.GroupField{level.column}, Counts: true, Keys: keys})
+	rows, err := repo.GroupsByCriteria(ctx, p.Criteria, criteria.Grouping{Fields: []criteria.GroupField{level.column}, Mode: criteria.GroupCounts, Keys: keys})
 	if err != nil {
-		return nil, false, err
+		return false, err
 	}
-	byKey := make(map[string]criteria.GroupRow, len(keys))
-	for row, err := range counts {
+	counts := make(map[string]int, len(keys))
+	for row, err := range rows {
 		if err != nil {
-			return nil, false, err
+			return false, err
 		}
-		byKey[row.Key] = row
+		counts[row.Key] = row.Count
 	}
-	if full, ok := byKey[first.Key]; ok {
-		first.Offset = new(p.Offset - (full.Count - first.Count))
-		first.Count = full.Count
-		if full.Variants && level.kind == FieldTypeString {
-			first.Filter = nil
-		}
-	} else {
-		return nil, false, nil
+	if counts[first.Key] == 0 || len(keys) == 2 && counts[last.Key] == 0 {
+		return false, nil
 	}
-	if last.Key != first.Key && len(ids) == p.Limit {
-		if full, ok := byKey[last.Key]; ok {
-			last.Count = full.Count
-			if full.Variants && level.kind == FieldTypeString {
-				last.Filter = nil
-			}
-		} else {
-			return nil, false, nil
-		}
+	first.Offset = new(p.Offset + first.Count - counts[first.Key])
+	first.Count = counts[first.Key]
+	if len(keys) == 2 {
+		last.Count = counts[last.Key]
 	}
-	p.sections = &sections
-	if needTotal {
-		count, err := repo.CountByCriteria(ctx, p.Criteria)
-		if err != nil {
-			return nil, false, err
-		}
-		p.total = new(int(count))
-	}
-	return ids, true, nil
+	return true, nil
 }
 
-func (p *listPage) collectPositions(rows criteria.GroupCursor, levels []bucketField, index bucketField, args listParams, canEarlyStop bool) ([]string, bool, error) {
+func (p *listPage) overlaps(b Bucket) bool {
+	return b.Count > 0 && p.Limit > 0 && *b.Offset-p.Offset < p.Limit && *b.Offset+b.Count > p.Offset
+}
+
+func (p *listPage) collectPositions(rows criteria.GroupCursor, levels []bucketField, index bucketField, args listParams, start int) ([]string, error) {
 	var ids []string
 	var sections []Section
 	var section, child, jump bucketRun
-	pos := 0
-	overlaps := func(b Bucket) bool {
-		return b.Count > 0 && p.Limit > 0 && *b.Offset-p.Offset < p.Limit && *b.Offset+b.Count > p.Offset
-	}
+	pos := start
 	var children []Bucket
 	finishChild := func() {
-		if overlaps(child.bucket) {
+		if p.overlaps(child.bucket) {
 			children = append(children, child.bucket)
 		}
 	}
 	finish := func() {
 		finishChild()
 		child = bucketRun{}
-		if overlaps(section.bucket) {
+		if p.overlaps(section.bucket) {
 			s := sectionOf(section.bucket)
 			if len(levels) == 2 {
 				s.Sections = new(children)
@@ -518,13 +424,13 @@ func (p *listPage) collectPositions(rows criteria.GroupCursor, levels []bucketFi
 			p.index.HasMore = true
 		}
 	}
-	stoppedEarly := false
+	complete := start == 0
 	for row, err := range rows {
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
-		if canEarlyStop && p.canStopPositions(len(ids), args, levels[0], &section, &jump, row) {
-			stoppedEarly = true
+		if p.expandedBy == nil && p.canStopPositions(len(ids), args, levels[0], &section, &jump, row) {
+			complete = false
 			break
 		}
 		if pos >= p.Offset && len(ids) < p.Limit {
@@ -536,7 +442,7 @@ func (p *listPage) collectPositions(rows criteria.GroupCursor, levels []bucketFi
 				child.add(levels[1], row.SubKey, row.SubLabel, pos, finishChild)
 			}
 		}
-		if args.Index != nil && p.index != nil && !p.index.HasMore {
+		if args.Index != nil && !p.index.HasMore {
 			jump.add(index, row.Key, row.Label, pos, addJump)
 		}
 		pos++
@@ -545,20 +451,20 @@ func (p *listPage) collectPositions(rows criteria.GroupCursor, levels []bucketFi
 		finish()
 		p.sections = &sections
 	}
-	if args.Index != nil && p.index != nil {
+	if args.Index != nil {
 		addJump()
 	}
-	if !stoppedEarly && (args.Total == nil || *args.Total) {
+	if complete && args.wantTotal() {
 		p.total = &pos
 	}
-	return ids, stoppedEarly, nil
+	return ids, nil
 }
 
 func (p *listPage) canStopPositions(gotIDs int, args listParams, top bucketField, section, jump *bucketRun, row criteria.GroupRow) bool {
 	if gotIDs < p.Limit {
 		return false
 	}
-	if args.Index != nil && p.index != nil && !p.index.HasMore && (len(p.index.Buckets) < 500 || jump.bucket.Count == 0) {
+	if args.Index != nil && !p.index.HasMore && (len(p.index.Buckets) < 500 || jump.bucket.Count == 0) {
 		return false
 	}
 	return args.Sections == nil || p.Limit == 0 || (section.bucket.Count > 0 && top.key(row.Key, row.Label) != section.key)

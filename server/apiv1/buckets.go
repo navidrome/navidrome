@@ -190,7 +190,7 @@ func (f entityFields) listStats(ctx context.Context, repo groupRepository, c cri
 	if len(fields) == 0 {
 		return &out, 0, nil
 	}
-	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: groupFields, Stats: true})
+	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: groupFields, Mode: criteria.GroupStats})
 	if err != nil {
 		return nil, 0, err
 	}

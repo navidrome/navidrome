@@ -11,18 +11,25 @@ type GroupField struct {
 	Order       []SortField
 }
 
+type GroupMode int
+
+const (
+	GroupRows GroupMode = iota
+	GroupCounts
+	GroupStats
+	GroupIndex
+	GroupDistinctCount
+)
+
 // Grouping projects up to two levels in list order, or summarizes fields.
 type Grouping struct {
-	Fields        []GroupField
-	Counts        bool
-	Stats         bool
-	Index         bool
-	DistinctCount bool
-	Order         string
-	RefSort       string
-	Keys          []string
-	Limit         int
-	Offset        int
+	Fields  []GroupField
+	Mode    GroupMode
+	Order   string
+	RefSort string
+	Keys    []string
+	Limit   int
+	Offset  int
 }
 
 type GroupRow struct {
