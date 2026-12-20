@@ -12,7 +12,7 @@ import (
 )
 
 func newTrackFields(doc *openapi3.T) (entityFields, error) {
-	return newEntityFields(doc, trackConfig, realDS.MediaFile().HasCriteriaField)
+	return newEntityFields(doc, trackConfig, realDS.MediaFile())
 }
 
 func loadSpec() *openapi3.T {
@@ -119,7 +119,7 @@ var _ = Describe("entityFields", func() {
 				cfg := trackConfig
 				cfg.criteria = maps.Clone(trackCriteriaFields)
 				cfg.criteria[path] = field
-				_, err := newEntityFields(loadSpec(), cfg, realDS.MediaFile().HasCriteriaField)
+				_, err := newEntityFields(loadSpec(), cfg, realDS.MediaFile())
 				Expect(err).To(MatchError(ContainSubstring(path)))
 			},
 			Entry("misspelled", "year", "yearz"),

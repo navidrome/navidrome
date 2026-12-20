@@ -29,10 +29,14 @@ type entityConfig struct {
 	baseFilter   criteria.Expression
 }
 
+type criteriaFieldChecker interface {
+	HasCriteriaField(name string) bool
+}
+
 // entityFields is what a spec schema declares. Paths are dotted, and "<map>.*" stands for any key of a map property.
 type entityFields struct {
 	entityConfig
-	knows  func(string) bool
+	repo   criteriaFieldChecker
 	extras map[string]map[string]bool // each optional property, with its object members
 	// types holds every scalar path: top-level scalars, and the scalar members of objects and lists of objects.
 	types      map[string]FieldType
@@ -74,14 +78,14 @@ var artistConfig = entityConfig{
 	},
 }
 
-func newEntityFields(doc *openapi3.T, cfg entityConfig, knows func(string) bool) (entityFields, error) {
+func newEntityFields(doc *openapi3.T, cfg entityConfig, repo criteriaFieldChecker) (entityFields, error) {
 	ref := doc.Components.Schemas[cfg.schema]
 	if ref == nil || ref.Value == nil {
 		return entityFields{}, fmt.Errorf("the spec has no %s schema", cfg.schema)
 	}
 	schema := ref.Value
 	f := entityFields{
-		entityConfig: cfg, knows: knows,
+		entityConfig: cfg, repo: repo,
 		extras: map[string]map[string]bool{}, types: map[string]FieldType{},
 		sortable: map[string]bool{}, nullable: map[string]bool{}, float32: map[string]bool{},
 		filterable: map[string][]FilterOperator{},
@@ -569,7 +573,7 @@ func (f entityFields) checkFieldMap(m map[string]string) error {
 func (f entityFields) checkCriteria() error {
 	var unknown []string
 	check := func(path, name string) {
-		if !f.knows(name) {
+		if !f.repo.HasCriteriaField(name) {
 			unknown = append(unknown, path+": "+name)
 		}
 	}
@@ -633,7 +637,7 @@ func (f entityFields) parseSort(raw string) (string, error) {
 }
 
 func (f entityFields) queryableTagName(name string) bool {
-	return f.validTag(name) && f.knows(name)
+	return f.validTag(name) && f.repo.HasCriteriaField(name)
 }
 
 func invalidSort(msg string) error {
