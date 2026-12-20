@@ -253,6 +253,10 @@ func (r *artistRepository) Get(ctx context.Context, id string) (*model.Artist, e
 	return &res[0], nil
 }
 
+func (r *artistRepository) GetByIDs(ctx context.Context, ids []string) (model.Artists, error) {
+	return r.GetAll(ctx, model.QueryOptions{Filters: Eq{"artist.id": ids}})
+}
+
 func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Artists, error) {
 	sel := r.selectArtist(ctx, options...)
 	res, err := r.queryModels[dbArtist](ctx, sel)

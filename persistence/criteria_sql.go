@@ -134,18 +134,15 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 	}
 }
 
-// TrackCriteriaField reports whether tracks can be filtered and sorted by the named criteria field.
-func TrackCriteriaField(name string) bool { return trackEntity.knows(name) }
+func (*mediaFileRepository) HasCriteriaField(name string) bool { return trackEntity.knows(name) }
 
-// AlbumCriteriaField reports whether albums can be filtered and sorted by the named criteria field.
-func AlbumCriteriaField(name string) bool { return albumEntity.knows(name) }
+func (*albumRepository) HasCriteriaField(name string) bool { return albumEntity.knows(name) }
 
-// ArtistCriteriaField reports whether artist queries support the named criteria field.
-func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
+func (*artistRepository) HasCriteriaField(name string) bool { return artistEntity.knows(name) }
 
 func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
 	key := strings.ToLower(name)
-	if e.columnsOnly {
+	if e.columnsOnly || (e.table == "media_file" && (key == "albumyear" || key == "albumadded")) {
 		_, ok := e.fields[key]
 		return criteria.ColumnField(key), ok
 	}
@@ -169,8 +166,12 @@ func (e criteriaEntity) knows(name string) bool {
 	if !ok {
 		return false
 	}
+	if info.IsTag {
+		_, err := sqlb.JSONPath(info.Name())
+		return err == nil
+	}
 	_, ok = e.fields[info.Name()]
-	return ok || info.IsTag || info.IsRole
+	return ok || info.IsRole
 }
 
 func withCriteriaEntity(e criteriaEntity) func(*smartPlaylistCriteria) {
@@ -231,6 +232,8 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"albumlastplayed":      {expr: "album_annotation.play_date", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdateloved":       {expr: "album_annotation.starred_at", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdaterated":       {expr: "album_annotation.rated_at", joinType: smartPlaylistJoinAlbumAnnotation},
+	"albumyear":            {expr: "album.max_year", joinType: smartPlaylistJoinAlbum},
+	"albumadded":           {expr: "album.created_at", joinType: smartPlaylistJoinAlbum},
 	"albumdateadded":       {expr: "album.created_at", joinType: smartPlaylistJoinAlbum},
 	"albumdatemodified":    {expr: "album.updated_at", joinType: smartPlaylistJoinAlbum},
 	"albumduration":        {expr: "album.duration", joinType: smartPlaylistJoinAlbum},
@@ -317,12 +320,23 @@ func withArtistRole(f itemFilters, role model.Role) func([]string) sqlb.SelectBu
 // affinity, so a quoted threshold ("gt": {"albumPlayCount": "0"}) compares as a number, not TEXT.
 var normalizedAlbumPlayCount sqlb.SQL = "cast(" + normalizedAlbumPlayCountExpr("album_annotation.play_count", "album") + " as integer)"
 
+// namedAlbumValue keeps placeholder albums in the same null group regardless of their metadata.
+func namedAlbumValue(expr sqlb.SQL) sqlb.SQL {
+	return "(CASE WHEN media_file.album != '" + consts.UnknownAlbum + "' THEN " + expr + " END)"
+}
+
 // fieldFor resolves the fields whose SQL value depends on server configuration.
 func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 	field, ok := e.fields[name]
 	if ok && name == "albumplaycount" && conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized {
 		field.expr = normalizedAlbumPlayCount
 		field.joinType |= smartPlaylistJoinAlbum
+	}
+	switch name {
+	case "albumyear":
+		field.expr = namedAlbumValue(field.expr)
+	case "albumadded":
+		field.expr = namedAlbumValue(recentlyAddedColumn("album"))
 	}
 	if field.sortKey == "recently_added" {
 		field.expr = recentlyAddedColumn(e.table)
@@ -339,6 +353,8 @@ func (c smartPlaylistCriteria) where() (sqlb.Sqlizer, error) {
 
 func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, error) {
 	switch e := expr.(type) {
+	case *criteria.Credit:
+		return c.creditSQL(e)
 	case criteria.All:
 		and := sqlb.And{}
 		for _, child := range e {
@@ -402,6 +418,66 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, 
 	default:
 		return nil, fmt.Errorf("unknown criteria expression type %T", expr)
 	}
+}
+
+func (c smartPlaylistCriteria) creditSQL(credit *criteria.Credit) (sqlb.Sqlizer, error) {
+	if len(credit.Filters) == 1 {
+		return c.exprSQL(credit.Filters[0])
+	}
+	role, table := credit.Role, c.entity.table
+	row := smartPlaylistCriteria{entity: criteriaEntity{columnsOnly: true, fields: map[string]smartPlaylistField{
+		role + "_id":      {expr: "credit.artist_id"},
+		role:              {expr: "artist.name"},
+		role + ".subrole": {expr: "nullif(credit.sub_role, '')"},
+	}}}
+	matches := sqlb.Select("credit." + table + "_id").From(table + "_artists credit").
+		Join("artist ON artist.id = credit.artist_id").Where(sqlb.Eq{"credit.role": role})
+	if c.entity.hiddenArtist != "" {
+		matches = matches.Where(sqlb.NotEq{"credit.artist_id": c.entity.hiddenArtist, "artist.name": consts.UnknownArtist})
+	}
+	var withoutCredit sqlb.And
+	for _, terms := range credit.Filters {
+		anyMatch, exclusions, err := c.creditTerms(row, terms)
+		if err != nil {
+			return nil, err
+		}
+		matches = matches.Where(anyMatch)
+		if len(exclusions) > 0 {
+			withoutCredit = append(withoutCredit, exclusions)
+		}
+	}
+	if len(withoutCredit) == 0 {
+		return sqlb.Expr(table+".id IN (?)", matches), nil
+	}
+	// Exclusions refer to the outer item, so restrict the correlated lookup to its own credits.
+	matches = matches.Where(sqlb.Expr("credit." + table + "_id = " + table + ".id"))
+	exists := sqlb.Expr("EXISTS (?)", matches)
+	// If every field has a satisfied negative alternative, even an uncredited item can match.
+	if len(withoutCredit) == len(credit.Filters) {
+		return sqlb.Or{withoutCredit, exists}, nil
+	}
+	return exists, nil
+}
+
+func (c smartPlaylistCriteria) creditTerms(row smartPlaylistCriteria, terms criteria.Any) (sqlb.Or, sqlb.Or, error) {
+	var matches, exclusions sqlb.Or
+	for _, term := range terms {
+		// An exclusion rejects the whole item if any credit has the excluded value.
+		_, negative := term.(criteria.IsNot)
+		scope := row
+		if negative {
+			scope = c
+		}
+		cond, err := scope.exprSQL(term)
+		if err != nil {
+			return nil, nil, err
+		}
+		matches = append(matches, cond)
+		if negative {
+			exclusions = append(exclusions, cond)
+		}
+	}
+	return matches, exclusions, nil
 }
 
 // memberExpr matches the items linked to any of the values of a field with members.
@@ -1193,8 +1269,8 @@ func (c smartPlaylistCriteria) names(field string) bool {
 
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
-	for _, name := range c.SortFieldNames() {
-		joins |= c.entity.fieldJoinType(name)
+	for _, sf := range c.OrderByFields() {
+		joins |= c.entity.fieldJoinType(sf.Field)
 	}
 	return joins
 }

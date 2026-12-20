@@ -56,13 +56,13 @@ func (rt *Router) routes() http.Handler {
 	if err = checkOperators(doc); err != nil {
 		log.Fatal("API v1: the FilterOperator enum in the embedded OpenAPI spec does not match the code", err)
 	}
-	if rt.tracks, err = newTrackFields(doc); err != nil {
+	if rt.tracks, err = newEntityFields(doc, trackConfig, rt.ds.MediaFile()); err != nil {
 		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", err)
 	}
-	if rt.releases, err = newReleaseFields(doc); err != nil {
+	if rt.releases, err = newEntityFields(doc, releaseConfig, rt.ds.Album()); err != nil {
 		log.Fatal("API v1: the Release schema in the embedded OpenAPI spec does not match the code", err)
 	}
-	if rt.artists, err = newEntityFields(doc, artistConfig); err != nil {
+	if rt.artists, err = newEntityFields(doc, artistConfig, rt.ds.Artist()); err != nil {
 		log.Fatal("API v1: the Artist schema in the embedded OpenAPI spec does not match the code", err)
 	}
 	tags := slices.Collect(maps.Keys(model.TagMappings()))

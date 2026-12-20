@@ -454,6 +454,8 @@ var _ = Describe("GET /releases filters", func() {
 			model.Album{ID: "x2", Name: "B", Participants: model.Participants{model.RoleAlbumArtist: {voice, guitar}, model.RoleArtist: {voice}}},
 			model.Album{ID: "x3", Name: "C", Participants: model.Participants{model.RoleAlbumArtist: {unknown}, model.RoleArtist: {alias}}})
 		Expect(filtered("participants.releaseartist.subRole:in:Drums,Guitar")).To(Equal([]string{"x2"}))
+		Expect(filtered("artists.id:"+bob.ID, "participants.releaseartist.subRole:contains:gui")).To(BeEmpty())
+		Expect(filtered("artists.name:"+ann.Name, "participants.releaseartist.subRole:contains:gui")).To(Equal([]string{"x2"}))
 		Expect(filtered("participants.releaseartist.subRole:ne:Guitar")).To(Equal([]string{"x1", "x3"}))
 		Expect(filtered("participants.artist.subRole:startsWith:gui", "participants.artist.subRole:endsWith:als")).To(Equal([]string{"x1", "x2"}))
 	})
