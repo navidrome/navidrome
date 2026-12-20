@@ -12,6 +12,11 @@ type SortField struct {
 }
 
 func (c Criteria) OrderByFields() []SortField {
+	return c.OrderByFieldsWith(LookupField)
+}
+
+// OrderByFieldsWith resolves sort keys against the caller's field set.
+func (c Criteria) OrderByFieldsWith(lookup func(string) (FieldInfo, bool)) []SortField {
 	sortValue := c.Sort
 	if sortValue == "" {
 		sortValue = "title"
@@ -35,7 +40,7 @@ func (c Criteria) OrderByFields() []SortField {
 			desc = strings.HasPrefix(part, "-")
 			part = strings.TrimSpace(part[1:])
 		}
-		info, ok := LookupField(part)
+		info, ok := lookup(part)
 		if !ok {
 			log.Error("Invalid field in 'sort' field", "sort", part)
 			continue

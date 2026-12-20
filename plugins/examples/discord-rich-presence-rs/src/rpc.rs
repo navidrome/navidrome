@@ -351,10 +351,7 @@ pub fn send_activity(
 // ============================================================================
 
 fn find_username_for_connection(connection_id: &str) -> Result<Option<String>, Error> {
-    // This is a simple approach - in production you might want to maintain a proper mapping
-    // For now, we'll use a known pattern to find the username
-    // The connection ID is stored as cache value, so we need to scan for it
-    // Since we can't iterate cache, we'll use a workaround with a reverse mapping
+    // The cache cannot be listed, so identify() stores a connection -> username mapping
     let reverse_key = format!("discord.reverse.{}", connection_id);
     Ok(cache::get_string(&reverse_key)?.filter(|s| !s.is_empty()))
 }

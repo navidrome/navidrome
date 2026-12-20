@@ -2,17 +2,18 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 var _ = Describe("item genre tag indexes", func() {
-	var conn *dbx.DB
+	var conn *sql.DB
 	var mr model.MediaFileRepository
 	var ar model.AlbumRepository
 	var rock, jazz model.Tag
@@ -20,30 +21,27 @@ var _ = Describe("item genre tag indexes", func() {
 
 	BeforeEach(func() {
 		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid"})
-		conn = GetDBXBuilder()
-		mr = NewMediaFileRepository(conn)
-		ar = NewAlbumRepository(conn)
+		conn = testDB()
+		mr = newSQLStore(conn).MediaFile()
+		ar = newSQLStore(conn).Album()
 		// Test-only genre values, so they can't collide with the golden fixtures.
 		rock = model.NewTag(model.TagGenre, "GenreIdxRock")
 		jazz = model.NewTag(model.TagGenre, "GenreIdxJazz")
 		// The join tables FK to tag(id); the scanner adds tags before saving items.
-		Expect(NewTagRepository(conn).Add(ctx, 1, rock, jazz)).To(Succeed())
+		Expect(newSQLStore(conn).Tag().Add(ctx, 1, rock, jazz)).To(Succeed())
 		// The suite shares one golden DB with no per-test restore, so undo the rows we add
 		// (media_file/album deletes cascade to the *_tags join rows; tag deletes cascade too).
 		DeferCleanup(func() {
-			_, _ = conn.NewQuery("DELETE FROM media_file WHERE id LIKE 'mf-%'").Execute()
-			_, _ = conn.NewQuery("DELETE FROM album WHERE id LIKE 'al-%'").Execute()
-			_, _ = conn.NewQuery("DELETE FROM tag WHERE id={:r} OR id={:j}").
-				Bind(dbx.Params{"r": rock.ID, "j": jazz.ID}).Execute()
+			_, _ = sqlb.Expr("DELETE FROM media_file WHERE id LIKE 'mf-%'").Exec(ctx, conn)
+			_, _ = sqlb.Expr("DELETE FROM album WHERE id LIKE 'al-%'").Exec(ctx, conn)
+			_, _ = sqlb.Expr("DELETE FROM tag WHERE id=? OR id=?", rock.ID, jazz.ID).Exec(ctx, conn)
 		})
 	})
 
-	tagIDsFor := func(table, col, id string) []string {
-		var rows []struct {
+	tagIDsFor := func(table, col sqlb.SQL, id string) []string {
+		rows, err := sqlb.Expr("SELECT tag_id FROM "+table+" WHERE "+col+"=?", id).All[[]struct {
 			TagID string `db:"tag_id"`
-		}
-		err := conn.NewQuery("SELECT tag_id FROM " + table + " WHERE " + col + "={:id}").
-			Bind(dbx.Params{"id": id}).All(&rows)
+		}](ctx, conn)
 		Expect(err).ToNot(HaveOccurred())
 		ids := make([]string, len(rows))
 		for i, r := range rows {

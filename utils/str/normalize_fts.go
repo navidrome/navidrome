@@ -37,7 +37,7 @@ func NormalizeForFTS(values ...string) string {
 			transliterated := sanitize.Accents(word)
 			// Concatenated ASCII form: R.E.M. → REM, AC/DC → ACDC, St-Étienne → StEtienne.
 			add(word, FTSPunctStrip.ReplaceAllString(transliterated, ""))
-			// Accent-only transliteration for words without name-punctuation (Bjørk → Bjork).
+			// Transliteration that keeps the punctuation: St-Étienne → St-Etienne.
 			add(word, transliterated)
 		}
 	}

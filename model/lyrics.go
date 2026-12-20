@@ -6,36 +6,36 @@ import (
 )
 
 type Cue struct {
-	Start     *int64 `structs:"start,omitempty"   json:"start,omitempty"`
-	End       *int64 `structs:"end,omitempty"     json:"end,omitempty"`
-	Value     string `structs:"value"             json:"value"`
-	ByteStart int    `structs:"byteStart"         json:"byteStart"`
-	ByteEnd   int    `structs:"byteEnd"           json:"byteEnd"`
-	AgentID   string `structs:"agentId,omitempty" json:"agentId,omitempty"`
+	Start     *int64 `json:"start,omitempty"`
+	End       *int64 `json:"end,omitempty"`
+	Value     string `json:"value"`
+	ByteStart int    `json:"byteStart"`
+	ByteEnd   int    `json:"byteEnd"`
+	AgentID   string `json:"agentId,omitempty"`
 }
 
 type Agent struct {
-	ID   string `structs:"id"             json:"id"`
-	Role string `structs:"role"           json:"role"`
-	Name string `structs:"name,omitempty" json:"name,omitempty"`
+	ID   string `json:"id"`
+	Role string `json:"role"`
+	Name string `json:"name,omitempty"`
 }
 
 type Line struct {
-	Start *int64 `structs:"start,omitempty" json:"start,omitempty"`
-	End   *int64 `structs:"end,omitempty"   json:"end,omitempty"`
-	Value string `structs:"value"           json:"value"`
-	Cue   []Cue  `structs:"cue,omitempty"   json:"cue,omitempty"`
+	Start *int64 `json:"start,omitempty"`
+	End   *int64 `json:"end,omitempty"`
+	Value string `json:"value"`
+	Cue   []Cue  `json:"cue,omitempty"`
 }
 
 type Lyrics struct {
-	DisplayArtist string  `structs:"displayArtist,omitempty" json:"displayArtist,omitempty"`
-	DisplayTitle  string  `structs:"displayTitle,omitempty"  json:"displayTitle,omitempty"`
-	Kind          string  `structs:"kind,omitempty"          json:"kind,omitempty"`
-	Lang          string  `structs:"lang"                    json:"lang"`
-	Agents        []Agent `structs:"agents,omitempty"       json:"agents,omitempty"`
-	Line          []Line  `structs:"line"                    json:"line"`
-	Offset        *int64  `structs:"offset,omitempty"        json:"offset,omitempty"`
-	Synced        bool    `structs:"synced"                  json:"synced"`
+	DisplayArtist string  `json:"displayArtist,omitempty"`
+	DisplayTitle  string  `json:"displayTitle,omitempty"`
+	Kind          string  `json:"kind,omitempty"`
+	Lang          string  `json:"lang"`
+	Agents        []Agent `json:"agents,omitempty"`
+	Line          []Line  `json:"line"`
+	Offset        *int64  `json:"offset,omitempty"`
+	Synced        bool    `json:"synced"`
 }
 
 // Lyric kinds, as defined by the OpenSubsonic songLyrics v2 contract. These are
@@ -78,8 +78,8 @@ func (ll LyricList) MarshalJSON() ([]byte, error) {
 
 // Main returns the main-kind lyric, falling back to the first entry so untyped
 // lyrics still resolve. The bool is false only when the list is empty. It is
-// used to surface a single lyric through the plain-text legacy getLyrics
-// endpoint, which has no notion of translation/pronunciation tracks.
+// for APIs that can return only one lyric, with no notion of
+// translation/pronunciation tracks.
 func (ll LyricList) Main() (Lyrics, bool) {
 	if len(ll) == 0 {
 		return Lyrics{}, false

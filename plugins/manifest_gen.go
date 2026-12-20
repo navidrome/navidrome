@@ -4,10 +4,18 @@ package plugins
 
 import "encoding/json"
 import "fmt"
+import "unicode/utf8"
 
 // Artwork service permissions for generating artwork URLs
 type ArtworkPermission struct {
 	// Explanation for why artwork access is needed
+	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`
+}
+
+// Auth permission for logging users in through an external identity provider.
+// Requires the 'users' permission
+type AuthPermission struct {
+	// Explanation for why login access is needed
 	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`
 }
 
@@ -137,13 +145,13 @@ func (j *Manifest) UnmarshalJSON(value []byte) error {
 	if err := json.Unmarshal(value, &plain); err != nil {
 		return err
 	}
-	if len(plain.Author) < 1 {
+	if utf8.RuneCountInString(string(plain.Author)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "author", 1)
 	}
-	if len(plain.Name) < 1 {
+	if utf8.RuneCountInString(string(plain.Name)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "name", 1)
 	}
-	if len(plain.Version) < 1 {
+	if utf8.RuneCountInString(string(plain.Version)) < 1 {
 		return fmt.Errorf("field %s length: must be >= %d", "version", 1)
 	}
 	*j = Manifest(plain)
@@ -160,6 +168,9 @@ type MatcherPermission struct {
 type Permissions struct {
 	// Artwork corresponds to the JSON schema field "artwork".
 	Artwork *ArtworkPermission `json:"artwork,omitempty" yaml:"artwork,omitempty" mapstructure:"artwork,omitempty"`
+
+	// Auth corresponds to the JSON schema field "auth".
+	Auth *AuthPermission `json:"auth,omitempty" yaml:"auth,omitempty" mapstructure:"auth,omitempty"`
 
 	// Cache corresponds to the JSON schema field "cache".
 	Cache *CachePermission `json:"cache,omitempty" yaml:"cache,omitempty" mapstructure:"cache,omitempty"`
@@ -228,6 +239,10 @@ type TaskQueuePermission struct {
 	// Maximum total concurrent workers across all queues. Default: 1
 	MaxConcurrency int `json:"maxConcurrency,omitempty" yaml:"maxConcurrency,omitempty" mapstructure:"maxConcurrency,omitempty"`
 
+	// Maximum run time of one task execution, in seconds. Capped by the server option
+	// Plugins.MaxTaskDuration. Default: 30
+	MaxTaskDuration int `json:"maxTaskDuration,omitempty" yaml:"maxTaskDuration,omitempty" mapstructure:"maxTaskDuration,omitempty"`
+
 	// Explanation for why task queue access is needed
 	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`
 }
@@ -244,10 +259,16 @@ func (j *TaskQueuePermission) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	if v, ok := raw["maxConcurrency"]; !ok || v == nil {
-		plain.MaxConcurrency = 1.0
+		plain.MaxConcurrency = 1
 	}
 	if 1 > plain.MaxConcurrency {
 		return fmt.Errorf("field %s: must be >= %v", "maxConcurrency", 1)
+	}
+	if v, ok := raw["maxTaskDuration"]; !ok || v == nil {
+		plain.MaxTaskDuration = 30
+	}
+	if 1 > plain.MaxTaskDuration {
+		return fmt.Errorf("field %s: must be >= %v", "maxTaskDuration", 1)
 	}
 	*j = TaskQueuePermission(plain)
 	return nil

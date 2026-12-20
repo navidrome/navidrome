@@ -12,28 +12,28 @@ import (
 )
 
 type Library struct {
-	ID                 int       `json:"id" db:"id"`
-	Name               string    `json:"name" db:"name"`
-	Path               string    `json:"path" db:"path"`
-	RemotePath         string    `json:"remotePath" db:"remote_path"`
-	LastScanAt         time.Time `json:"lastScanAt" db:"last_scan_at"`
-	LastScanStartedAt  time.Time `json:"lastScanStartedAt" db:"last_scan_started_at"`
-	FullScanInProgress bool      `json:"fullScanInProgress" db:"full_scan_in_progress"`
-	UpdatedAt          time.Time `json:"updatedAt" db:"updated_at"`
-	CreatedAt          time.Time `json:"createdAt" db:"created_at"`
-	TotalSongs         int       `json:"totalSongs" db:"total_songs"`
-	TotalAlbums        int       `json:"totalAlbums" db:"total_albums"`
-	TotalArtists       int       `json:"totalArtists" db:"total_artists"`
-	TotalFolders       int       `json:"totalFolders" db:"total_folders"`
-	TotalFiles         int       `json:"totalFiles" db:"total_files"`
-	TotalMissingFiles  int       `json:"totalMissingFiles" db:"total_missing_files"`
-	TotalSize          int64     `json:"totalSize" db:"total_size"`
-	TotalDuration      float64   `json:"totalDuration" db:"total_duration"`
-	DefaultNewUsers    bool      `json:"defaultNewUsers" db:"default_new_users"`
-	PIDAlbum           string    `json:"pidAlbum" db:"pid_album"`
-	PIDTrack           string    `json:"pidTrack" db:"pid_track"`
-	ScannedPIDAlbum    string    `json:"-" db:"scanned_pid_album"`
-	ScannedPIDTrack    string    `json:"-" db:"scanned_pid_track"`
+	ID                 int       `db:"id,omitempty" json:"id"`
+	Name               string    `db:"name" json:"name"`
+	Path               string    `db:"path" json:"path"`
+	RemotePath         string    `db:"remote_path" json:"remotePath"`
+	LastScanAt         time.Time `db:"last_scan_at" json:"lastScanAt"`
+	LastScanStartedAt  time.Time `db:"last_scan_started_at" json:"lastScanStartedAt"`
+	FullScanInProgress bool      `db:"full_scan_in_progress" json:"fullScanInProgress"`
+	UpdatedAt          time.Time `db:"updated_at" json:"updatedAt"`
+	CreatedAt          time.Time `db:"created_at" json:"createdAt"`
+	TotalSongs         int       `db:"total_songs" json:"totalSongs"`
+	TotalAlbums        int       `db:"total_albums" json:"totalAlbums"`
+	TotalArtists       int       `db:"total_artists" json:"totalArtists"`
+	TotalFolders       int       `db:"total_folders" json:"totalFolders"`
+	TotalFiles         int       `db:"total_files" json:"totalFiles"`
+	TotalMissingFiles  int       `db:"total_missing_files" json:"totalMissingFiles"`
+	TotalSize          int64     `db:"total_size" json:"totalSize"`
+	TotalDuration      float64   `db:"total_duration" json:"totalDuration"`
+	DefaultNewUsers    bool      `db:"default_new_users" json:"defaultNewUsers"`
+	PIDAlbum           string    `db:"pid_album" json:"pidAlbum"`
+	PIDTrack           string    `db:"pid_track" json:"pidTrack"`
+	ScannedPIDAlbum    string    `db:"scanned_pid_album" json:"-"`
+	ScannedPIDTrack    string    `db:"scanned_pid_track" json:"-"`
 }
 
 // PIDConfig holds the persistent ID specs used to compute track and album IDs.
@@ -46,8 +46,8 @@ type PIDConfig struct {
 // the global config.
 func (l Library) EffectivePID() PIDConfig {
 	return PIDConfig{
-		Track: cmp.Or(l.PIDTrack, conf.Server.PID.Track),
-		Album: cmp.Or(l.PIDAlbum, conf.Server.PID.Album),
+		Track: cmp.Or(l.PIDTrack, conf.Server().PID.Track),
+		Album: cmp.Or(l.PIDAlbum, conf.Server().PID.Album),
 	}
 }
 
@@ -87,9 +87,6 @@ type LibraryRepository interface {
 	Delete(ctx context.Context, id int) error
 	StoreMusicFolder(ctx context.Context) error
 	AddArtist(ctx context.Context, id int, artistID string) error
-
-	// User-library association methods
-	GetUsersWithLibraryAccess(ctx context.Context, libraryID int) (Users, error)
 
 	// TODO These methods should be moved to a core service
 	ScanBegin(ctx context.Context, id int, fullScan bool) error

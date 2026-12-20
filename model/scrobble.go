@@ -8,10 +8,10 @@ import (
 )
 
 type Scrobble struct {
-	ID             int64  `structs:"id" json:"id"`
-	MediaFileID    string `structs:"media_file_id" json:"mediaFileId"`
+	ID             int64  `db:"id" json:"id"`
+	MediaFileID    string `db:"media_file_id" json:"mediaFileId"`
 	UserID         string `json:"-"`
-	SubmissionTime int64  `structs:"submission_time" json:"submissionTime"`
+	SubmissionTime int64  `db:"submission_time" json:"submissionTime"`
 }
 
 type ScrobbleRepository interface {

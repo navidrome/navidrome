@@ -1,0 +1,13 @@
+type: object
+description: The file holding the track. Each member is sent only when asked.
+properties:
+  path:
+    type: string
+    description: Path of the file, relative to its library's root.
+  suffix:
+    type: string
+    description: "File name suffix, lowercase, for example `flac` or `m4a`. One container can have several suffixes."
+  size:
+    type: integer
+    format: int64
+    description: File size in bytes.

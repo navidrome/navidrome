@@ -11,7 +11,7 @@ package scheduler
 // SchedulerCallbackRequest is the request provided when a scheduled task fires.
 type SchedulerCallbackRequest struct {
 	// ScheduleID is the unique identifier for this scheduled task.
-	// This is either the ID provided when scheduling, or an auto-generated UUID if none was specified.
+	// This is either the ID provided when scheduling, or an auto-generated ID if none was specified.
 	ScheduleID string `json:"scheduleId"`
 	// Payload is the payload data that was provided when the task was scheduled.
 	// Can be used to pass context or parameters to the callback handler.

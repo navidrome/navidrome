@@ -41,28 +41,22 @@ describe('<LibrarySelectionField />', () => {
 
   afterEach(cleanup)
 
-  it('should render field label from translations', () => {
-    render(<LibrarySelectionField />)
-    expect(screen.getByText('resources.user.fields.libraries')).not.toBeNull()
-  })
-
-  it('should render helper text from translations', () => {
+  it('should render the create helper text for a new user', () => {
     render(<LibrarySelectionField />)
     expect(
       screen.getByText('resources.user.helperTexts.libraries'),
     ).not.toBeNull()
   })
 
-  it('should render SelectLibraryInput with correct props', () => {
+  it('should render the edit helper text for an existing user', () => {
+    useRecordContext.mockReturnValue({ id: 'user-1' })
     render(<LibrarySelectionField />)
-    expect(screen.getByTestId('select-library-input')).not.toBeNull()
-    expect(SelectLibraryInput).toHaveBeenCalledWith(
-      expect.objectContaining({
-        onChange: defaultProps.input.onChange,
-        value: defaultProps.input.value,
-      }),
-      expect.anything(),
-    )
+    expect(
+      screen.getByText('resources.user.helperTexts.librariesEdit'),
+    ).not.toBeNull()
+    expect(
+      screen.queryByText('resources.user.helperTexts.libraries'),
+    ).toBeNull()
   })
 
   it('should render error message when touched and has error', () => {

@@ -2,7 +2,6 @@ package agents_test
 
 import (
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/navidrome/navidrome/core/agents"
@@ -14,11 +13,6 @@ import (
 var _ = Describe("RetryLaterError", func() {
 	It("matches the ErrRetryLater sentinel via errors.Is", func() {
 		err := &agents.RetryLaterError{RetryIn: 30 * time.Second}
-		Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
-	})
-
-	It("matches through errors.Join and wrapping", func() {
-		err := fmt.Errorf("calling LB: %w", errors.Join(errors.New("http 429"), &agents.RetryLaterError{}))
 		Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
 	})
 

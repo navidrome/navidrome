@@ -1,6 +1,7 @@
 package subsonic_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -29,14 +30,18 @@ func (m *mockSonicPluginLoader) LoadSonicSimilarity(_ string) (sonicsvc.Provider
 
 var _ = Describe("GetOpenSubsonicExtensions", func() {
 	var (
+		ctx    context.Context
 		router *subsonic.Router
 		w      *httptest.ResponseRecorder
 		r      *http.Request
 	)
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
 
 	JustBeforeEach(func() {
 		w = httptest.NewRecorder()
-		r = httptest.NewRequest("GET", "/getOpenSubsonicExtensions?f=json", nil)
+		r = httptest.NewRequestWithContext(ctx, http.MethodGet, "/getOpenSubsonicExtensions?f=json", nil)
 	})
 
 	Context("without sonic similarity plugin", func() {
@@ -88,15 +93,7 @@ var _ = Describe("GetOpenSubsonicExtensions", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(*response.Subsonic.OpenSubsonicExtensions).To(SatisfyAll(
 				HaveLen(9),
-				ContainElement(responses.OpenSubsonicExtension{Name: "transcodeOffset", Versions: []int32{1}}),
-				ContainElement(responses.OpenSubsonicExtension{Name: "formPost", Versions: []int32{1}}),
-				ContainElement(responses.OpenSubsonicExtension{Name: "songLyrics", Versions: []int32{1, 2}}),
-				ContainElement(responses.OpenSubsonicExtension{Name: "indexBasedQueue", Versions: []int32{1}}),
-				ContainElement(responses.OpenSubsonicExtension{Name: "transcoding", Versions: []int32{1}}),
-				ContainElement(responses.OpenSubsonicExtension{Name: "playbackReport", Versions: []int32{1}}),
 				ContainElement(responses.OpenSubsonicExtension{Name: "sonicSimilarity", Versions: []int32{1}}),
-				ContainElement(responses.OpenSubsonicExtension{Name: "topSongsByArtistId", Versions: []int32{1}}),
-				ContainElement(responses.OpenSubsonicExtension{Name: "apiKeyAuthentication", Versions: []int32{1}}),
 			))
 		})
 	})

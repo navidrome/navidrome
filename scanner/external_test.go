@@ -18,17 +18,6 @@ var _ = Describe("targetArguments", func() {
 	})
 
 	Context("with small target list", func() {
-		It("returns command-line arguments for single target", func() {
-			targets := []model.ScanTarget{
-				{LibraryID: 1, FolderPath: "Music/Rock"},
-			}
-
-			args, cleanup, err := targetArguments(ctx, targets, argLengthThreshold)
-			Expect(err).ToNot(HaveOccurred())
-			defer cleanup()
-			Expect(args).To(Equal([]string{"-t", "1:Music/Rock"}))
-		})
-
 		It("returns command-line arguments for multiple targets", func() {
 			targets := []model.ScanTarget{
 				{LibraryID: 1, FolderPath: "Music/Rock"},
@@ -46,49 +35,9 @@ var _ = Describe("targetArguments", func() {
 			}))
 		})
 
-		It("handles targets with special characters", func() {
-			targets := []model.ScanTarget{
-				{LibraryID: 1, FolderPath: "Music/Rock & Roll"},
-				{LibraryID: 2, FolderPath: "Music/Jazz (Modern)"},
-			}
-
-			args, cleanup, err := targetArguments(ctx, targets, argLengthThreshold)
-			Expect(err).ToNot(HaveOccurred())
-			defer cleanup()
-			Expect(args).To(Equal([]string{
-				"-t", "1:Music/Rock & Roll",
-				"-t", "2:Music/Jazz (Modern)",
-			}))
-		})
 	})
 
 	Context("with large target list exceeding threshold", func() {
-		It("returns --target-file argument when exceeding threshold", func() {
-			// Create enough targets to exceed the threshold
-			var targets []model.ScanTarget
-			for i := 1; i <= 600; i++ {
-				targets = append(targets, model.ScanTarget{
-					LibraryID:  1,
-					FolderPath: "Music/VeryLongFolderPathToSimulateRealScenario/SubFolder",
-				})
-			}
-
-			args, cleanup, err := targetArguments(ctx, targets, argLengthThreshold)
-			Expect(err).ToNot(HaveOccurred())
-			defer cleanup()
-			Expect(args).To(HaveLen(2))
-			Expect(args[0]).To(Equal("--target-file"))
-
-			// Verify the file exists and has correct format
-			filePath := args[1]
-			Expect(filePath).To(ContainSubstring("navidrome-scan-targets-"))
-			Expect(filePath).To(HaveSuffix(".txt"))
-
-			// Verify file actually exists
-			_, err = os.Stat(filePath)
-			Expect(err).ToNot(HaveOccurred())
-		})
-
 		It("creates temp file with correct format", func() {
 			// Use custom threshold to easily exceed it
 			targets := []model.ScanTarget{

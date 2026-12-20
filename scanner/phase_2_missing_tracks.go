@@ -8,8 +8,6 @@ import (
 	"sync/atomic"
 
 	ppl "github.com/google/go-pipeline/pkg/pipeline"
-	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
@@ -307,6 +305,9 @@ func (p *phaseMissingTracks) moveMatched(target, missing model.MediaFile) error 
 			return fmt.Errorf("delete discarded track: %w", err)
 		}
 
+		// The track's artwork state still reads from the old path.
+		invalidateTrackArtwork(ctx, tx, missing.ID)
+
 		if reassignAlbum {
 			// Reassign direct album annotations (starred, rating)
 			log.Debug(ctx, "Scanner: Reassigning album annotations", "from", oldAlbumID, "to", newAlbumID)
@@ -314,9 +315,9 @@ func (p *phaseMissingTracks) moveMatched(target, missing model.MediaFile) error 
 				log.Warn(ctx, "Scanner: Could not reassign album annotations", "from", oldAlbumID, "to", newAlbumID, err)
 			}
 
-			// Keep created_at field from previous instance of the album, so moved albums
+			// Keep the recently-added timestamps from the previous instance of the album, so moved albums
 			// don't appear in "Recently Added"
-			if err := tx.Album().CopyAttributes(ctx, oldAlbumID, newAlbumID, "created_at"); err != nil {
+			if err := tx.Album().CopyAttributes(ctx, oldAlbumID, newAlbumID, "created_at", "birth_time"); err != nil {
 				if !errors.Is(err, model.ErrNotFound) {
 					log.Warn(ctx, "Scanner: Could not copy album created_at", "from", oldAlbumID, "to", newAlbumID, err)
 				}
@@ -347,7 +348,7 @@ func (p *phaseMissingTracks) finalize(err error) error {
 	}
 
 	// Check if we should purge missing items
-	if conf.Server.Scanner.PurgeMissing == consts.PurgeMissingAlways || (conf.Server.Scanner.PurgeMissing == consts.PurgeMissingFull && p.state.fullScan) {
+	if p.state.purgeMissing() {
 		if err = p.purgeMissing(); err != nil {
 			log.Error(p.ctx, "Scanner: Error purging missing items", err)
 		}

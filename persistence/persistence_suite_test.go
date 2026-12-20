@@ -1,22 +1,26 @@
 package persistence
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
+	"iter"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/db"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 func TestPersistence(t *testing.T) {
@@ -24,12 +28,14 @@ func TestPersistence(t *testing.T) {
 
 	//os.Remove("./test-123.db")
 	//conf.Server.DbPath = "./test-123.db"
-	conf.Server.DbPath = "file::memory:?cache=shared&_foreign_keys=on"
-	defer db.Init(context.Background())()
+	conf.Update(func(c *conf.Options) { c.DbPath = "file::memory:?cache=shared&_foreign_keys=on" })
+	defer db.Init(t.Context())()
 	log.SetLevel(log.LevelFatal)
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Persistence Suite")
 }
+
+var _ = configtest.RestoreAfterEachSpec()
 
 func mf(mf model.MediaFile) model.MediaFile {
 	mf.Tags = model.Tags{}
@@ -38,7 +44,7 @@ func mf(mf model.MediaFile) model.MediaFile {
 	mf.LibraryName = "Music Library"
 	mf.Participants = model.Participants{
 		model.RoleArtist: model.ParticipantList{
-			model.Participant{Artist: model.Artist{ID: mf.ArtistID, Name: mf.Artist}},
+			model.Participant{ID: mf.ArtistID, Name: mf.Artist},
 		},
 	}
 	if mf.Lyrics == "" {
@@ -173,68 +179,54 @@ func p(path string) string {
 // specs can assert that a query filters by library. Cleans itself up after the spec.
 func restrictedFixture(name string) (context.Context, model.Library, model.User) {
 	adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
-	db := GetDBXBuilder()
+	ds := newSQLStore(testDB())
 
 	lib := model.Library{Name: name + " Library", Path: "/" + name}
-	lr := NewLibraryRepository(db)
+	lr := ds.Library()
 	Expect(lr.Put(adminCtx, &lib)).To(Succeed())
 
 	user := createUserWithLibraries(name+"-restricted", []int{1})
-	ur := NewUserRepository(db)
+	ur := ds.User()
 	Expect(ur.Put(adminCtx, &user)).To(Succeed())
 	Expect(ur.SetUserLibraries(adminCtx, user.ID, []int{1})).To(Succeed())
 
 	DeferCleanup(func() {
-		_ = NewUserRepository(db).Delete(adminCtx, user.ID)
-		_ = NewLibraryRepository(db).(*libraryRepository).delete(adminCtx, squirrel.Eq{"id": lib.ID})
+		_ = ur.Delete(adminCtx, user.ID)
+		_ = lr.(*libraryRepository).delete(adminCtx, sqlb.Eq{"id": lib.ID})
 	})
 	return adminCtx, lib, user
 }
 
+// quoteUserCtx stores an admin user whose id contains a quote and returns ctx logged in as them.
+func quoteUserCtx(ctx context.Context) context.Context {
+	user := model.User{ID: "o'neil", UserName: "o'neil", IsAdmin: true}
+	ur := newSQLStore(testDB()).User()
+	Expect(ur.Put(ctx, &user)).To(Succeed())
+	DeferCleanup(func() { _ = ur.Delete(ctx, user.ID) })
+	return request.WithUser(ctx, user)
+}
+
 var _ = BeforeSuite(func() {
-	conn := GetDBXBuilder()
-	ctx := log.NewContext(context.TODO())
+	ds := newSQLStore(testDB())
+	ctx := log.NewContext(GinkgoT().Context())
 	ctx = request.WithUser(ctx, adminUser)
 
-	ur := NewUserRepository(conn)
+	ur := ds.User()
 	for i := range testUsers {
-		err := ur.Put(ctx, &testUsers[i])
-		if err != nil {
-			panic(err)
-		}
+		Expect(ur.Put(ctx, &testUsers[i])).To(Succeed())
+		Expect(ur.SetUserLibraries(ctx, testUsers[i].ID, []int{1})).To(Succeed())
 	}
 
-	// Associate users with library 1 (default test library)
-	for i := range testUsers {
-		err := ur.SetUserLibraries(ctx, testUsers[i].ID, []int{1})
-		if err != nil {
-			panic(err)
-		}
-	}
-
-	alr := NewAlbumRepository(conn).(*albumRepository)
+	alr := ds.Album().(*albumRepository)
 	for i := range testAlbums {
-		err := alr.Put(ctx, new(testAlbums[i]))
-		if err != nil {
-			panic(err)
-		}
+		Expect(alr.Put(ctx, new(testAlbums[i]))).To(Succeed())
 	}
 
-	arr := NewArtistRepository(conn)
+	arr := ds.Artist()
+	lr := ds.Library()
 	for i := range testArtists {
-		err := arr.Put(ctx, new(testArtists[i]))
-		if err != nil {
-			panic(err)
-		}
-	}
-
-	// Associate artists with library 1 (default test library)
-	lr := NewLibraryRepository(conn)
-	for i := range testArtists {
-		err := lr.AddArtist(ctx, 1, testArtists[i].ID)
-		if err != nil {
-			panic(err)
-		}
+		Expect(arr.Put(ctx, new(testArtists[i]))).To(Succeed())
+		Expect(lr.AddArtist(ctx, 1, testArtists[i].ID)).To(Succeed())
 	}
 
 	// Populate album_artists based on the AlbumArtistID relationships in testAlbums
@@ -247,31 +239,23 @@ var _ = BeforeSuite(func() {
 		if a.AlbumArtistID == "" || !artistIDs[a.AlbumArtistID] {
 			continue
 		}
-		_, err := alr.executeSQL(ctx, squirrel.Insert("album_artists").SetMap(map[string]any{
+		_, err := alr.executeSQL(ctx, sqlb.Insert("album_artists").SetMap(map[sqlb.SQL]any{
 			"album_id":  a.ID,
 			"artist_id": a.AlbumArtistID,
 			"role":      "artist",
 			"sub_role":  "",
 		}))
-		if err != nil {
-			panic(err)
-		}
+		Expect(err).ToNot(HaveOccurred())
 	}
 
-	mr := NewMediaFileRepository(conn)
+	mr := ds.MediaFile()
 	for i := range testSongs {
-		err := mr.Put(ctx, &testSongs[i])
-		if err != nil {
-			panic(err)
-		}
+		Expect(mr.Put(ctx, &testSongs[i])).To(Succeed())
 	}
 
-	rar := NewRadioRepository(conn)
+	rar := ds.Radio()
 	for i := range testRadios {
-		err := rar.Put(ctx, new(testRadios[i]))
-		if err != nil {
-			panic(err)
-		}
+		Expect(rar.Put(ctx, new(testRadios[i]))).To(Succeed())
 	}
 
 	plsBest = model.Playlist{
@@ -287,83 +271,71 @@ var _ = BeforeSuite(func() {
 	plsCool.AddMediaFilesByID([]string{"1004"})
 	testPlaylists = []*model.Playlist{&plsBest, &plsCool}
 
-	pr := NewPlaylistRepository(conn)
+	pr := ds.Playlist()
 	for i := range testPlaylists {
-		err := pr.Put(ctx, testPlaylists[i])
-		if err != nil {
-			panic(err)
-		}
+		Expect(pr.Put(ctx, testPlaylists[i])).To(Succeed())
 	}
 
 	// Prepare annotations
-	if err := arr.SetStar(ctx, true, artistBeatles.ID); err != nil {
-		panic(err)
-	}
+	Expect(arr.SetStar(ctx, true, artistBeatles.ID)).To(Succeed())
 	ar, err := arr.Get(ctx, artistBeatles.ID)
-	if err != nil {
-		panic(err)
-	}
-	if ar == nil {
-		panic("artist not found after SetStar")
-	}
+	Expect(err).ToNot(HaveOccurred())
+	Expect(ar).ToNot(BeNil(), "artist not found after SetStar")
 	artistBeatles.Starred = true
 	artistBeatles.StarredAt = ar.StarredAt
 	testArtists[1] = artistBeatles
 
-	if err := alr.SetStar(ctx, true, albumRadioactivity.ID); err != nil {
-		panic(err)
-	}
+	Expect(alr.SetStar(ctx, true, albumRadioactivity.ID)).To(Succeed())
 	al, err := alr.Get(ctx, albumRadioactivity.ID)
-	if err != nil {
-		panic(err)
-	}
-	if al == nil {
-		panic("album not found after SetStar")
-	}
+	Expect(err).ToNot(HaveOccurred())
+	Expect(al).ToNot(BeNil(), "album not found after SetStar")
 	albumRadioactivity.Starred = true
 	albumRadioactivity.StarredAt = al.StarredAt
 	testAlbums[2] = albumRadioactivity
 
-	if err := mr.SetStar(ctx, true, songComeTogether.ID); err != nil {
-		panic(err)
-	}
+	Expect(mr.SetStar(ctx, true, songComeTogether.ID)).To(Succeed())
 	mf, err := mr.Get(ctx, songComeTogether.ID)
-	if err != nil {
-		panic(err)
-	}
+	Expect(err).ToNot(HaveOccurred())
 	songComeTogether.Starred = true
 	songComeTogether.StarredAt = mf.StarredAt
 	testSongs[1] = songComeTogether
 
-	scrobbleRepo := NewScrobbleRepository(conn).(*scrobbleRepository)
+	scrobbleRepo := ds.Scrobble().(*scrobbleRepository)
 	for _, s := range scrobbles {
-		_, err := scrobbleRepo.executeSQL(ctx, squirrel.Insert("scrobbles").SetMap(map[string]any{
+		_, err := scrobbleRepo.executeSQL(ctx, sqlb.Insert("scrobbles").SetMap(map[sqlb.SQL]any{
 			"media_file_id":   s.MediaFileID,
 			"user_id":         s.UserID,
 			"submission_time": s.SubmissionTime,
 		}))
-		if err != nil {
-			panic(err)
-		}
+		Expect(err).ToNot(HaveOccurred())
 	}
 })
 
-func GetDBXBuilder() *dbx.DB {
-	return dbx.NewFromDB(db.Db(), db.Dialect)
+// captureTraceLogs sends trace logs, SQL included, to a buffer for the rest of the spec.
+func captureTraceLogs() *bytes.Buffer {
+	buf := &bytes.Buffer{}
+	log.SetOutput(buf)
+	log.SetLevel(log.LevelTrace)
+	DeferCleanup(func() {
+		log.SetOutput(os.Stderr)
+		log.SetLevel(log.LevelFatal)
+	})
+	return buf
+}
+
+func testDB() *sql.DB {
+	return db.Db()
 }
 
 // storedRows reads playlist_tracks without joining media_file, so it also shows rows pointing to no track.
 func storedRows(playlistID string) []string {
 	GinkgoHelper()
-	var rows []string
-	Expect(GetDBXBuilder().NewQuery("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = {:id} ORDER BY id").
-		Bind(dbx.Params{"id": playlistID}).Column(&rows)).To(Succeed())
+	rows, err := sqlb.Expr("SELECT id || ':' || media_file_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY id", playlistID).Column[string](GinkgoT().Context(), testDB())
+	Expect(err).ToNot(HaveOccurred())
 	return rows
 }
 
-// collectCursor takes the cursor's underlying func type so the named cursor types
-// (model.AlbumCursor, ...) infer T.
-func collectCursor[T any](cursor func(func(T, error) bool), err error) []T {
+func collectCursor[T any](cursor iter.Seq2[T, error], err error) []T {
 	GinkgoHelper()
 	Expect(err).ToNot(HaveOccurred())
 	var out []T

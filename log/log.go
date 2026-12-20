@@ -26,6 +26,10 @@ type LevelFunc = func(ctx any, msg any, keyValuePairs ...any)
 var redacted = &Hook{
 	AcceptedLevels: logrus.AllLevels,
 	RedactionList: []string{
+		// Sensitive request headers, logged as a JSON blob at trace level. Keep this first: the patterns
+		// below can remove the closing quote it needs. Values may hold escaped quotes.
+		`(?i)("(?:Authorization|X-Emby-Authorization|X-Emby-Token|X-MediaBrowser-Token|X-Nd-Authorization|Cookie)":\[")(?:[^"\\]|\\.|",")*("\])`,
+
 		// Keys from the config
 		"(ApiKey:[\\s]*\")[\\w]*",
 		"(Secret:[\\s]*\")[\\w]*",
@@ -42,6 +46,7 @@ var redacted = &Hook{
 		"(subsonicToken:)[\\w]+(\\s)",
 		"(subsonicSalt:)[\\w]+(\\s)",
 		"(token:)[^\\s]+",
+		`("(?:subsonicToken|subsonicSalt|token)":")[^"]*`, // the same keys, logged as JSON
 
 		// Subsonic query params
 		"([^\\w]t=)[\\w]+",
@@ -49,15 +54,14 @@ var redacted = &Hook{
 		"([^\\w]p=)[^&]+",
 		"([^\\w]jwt=)[^&]+",
 
+		// Authorization codes of plugin logins, and Quick Connect codes
+		`([?&]code=)[^&\s]+`,
+
 		// External services query params. Values can be JWTs (dots, dashes), so match everything up
 		// to the next query separator or whitespace, not just word chars. A [\w]+ class would stop
 		// at a JWT's first '.' and leak its payload and signature. Case-insensitive with an
 		// optional underscore: the API accepts api_key, apikey and ApiKey alike.
 		"(?i)([^\\w]api_?key=)[^&\\s]+",
-
-		// Sensitive request headers, logged as a JSON blob at trace level and never matched by the
-		// query-param patterns above. Blank the whole value array; values may hold escaped quotes.
-		`(?i)("(?:Authorization|X-Emby-Token|X-MediaBrowser-Token|X-Nd-Authorization)":\[")[^\]]*("\])`,
 	},
 }
 
@@ -72,7 +76,10 @@ const (
 
 type contextKey string
 
-const loggerCtxKey = contextKey("logger")
+const (
+	loggerCtxKey  = contextKey("logger")
+	secretsCtxKey = contextKey("secrets")
+)
 
 type levelPath struct {
 	path  string
@@ -188,6 +195,34 @@ func NewContext(ctx context.Context, keyValuePairs ...any) context.Context {
 	return ctx
 }
 
+// minSecretLen guards against shorter values matching unrelated log text, or the [REDACTED] marker itself.
+const minSecretLen = 8
+
+// WithSecrets returns a context whose log entries have every occurrence of values replaced by
+// [REDACTED], when redacting is enabled. Values shorter than minSecretLen are ignored.
+func WithSecrets(ctx context.Context, values ...string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	secrets := slices.Clone(secretsFrom(ctx))
+	for _, v := range values {
+		if len(v) >= minSecretLen {
+			secrets = append(secrets, v)
+		}
+	}
+	// Longest first, so a secret containing another is not left partly visible.
+	slices.SortStableFunc(secrets, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	return context.WithValue(ctx, secretsCtxKey, secrets)
+}
+
+func secretsFrom(ctx context.Context) []string {
+	if ctx == nil {
+		return nil
+	}
+	secrets, _ := ctx.Value(secretsCtxKey).([]string)
+	return secrets
+}
+
 // SetDefaultLogger swaps the process-wide logger and returns the previous one,
 // so tests can restore the original (with its hooks and formatter) on cleanup.
 func SetDefaultLogger(l *logrus.Logger) *logrus.Logger {
@@ -289,6 +324,12 @@ func parseArgs(args []any) (*logrus.Entry, string) {
 		if err != nil {
 			l = createNewLogger()
 		} else {
+			switch ctx := args[0].(type) {
+			case context.Context:
+				l = l.WithContext(ctx)
+			case *http.Request:
+				l = l.WithContext(ctx.Context())
+			}
 			args = args[1:]
 		}
 	}

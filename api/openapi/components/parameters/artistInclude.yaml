@@ -1,0 +1,18 @@
+name: include
+in: query
+description: |
+  Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
+  `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+  `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
+  `include=roles` returns all of the artist's roles in those libraries.
+  Base fields are always sent. Naming a base field or an unknown field returns a validation error.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 32
+  example: [trackCount, releaseCount, roles]
+  items:
+    type: string
+    maxLength: 64

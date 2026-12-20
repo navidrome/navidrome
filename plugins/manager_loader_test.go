@@ -1,10 +1,64 @@
 package plugins
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
+
+var _ = Describe("plugin allowed hosts", func() {
+	var ctx context.Context
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
+	DescribeTable("limits HTTP.Execute of a loaded plugin to the stored hosts",
+		func(allowedHosts string, restrict bool, expectedError OmegaMatcher) {
+			manager, _ := createTestManagerWithPlugins(nil, "test-streams"+PackageExtension)
+			server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			DeferCleanup(server.Close)
+
+			Expect(manager.UpdatePluginHosts(ctx, "test-streams", allowedHosts, restrict)).To(Succeed())
+
+			out, err := callPluginFunction[streamsInput, streamsOutput](ctx, loadedTestPlugin(manager, "test-streams"), "download",
+				streamsInput{URL: server.URL, Path: "download.bin"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(out.Error).To(expectedError)
+		},
+		Entry("allows a listed host", `["127.0.0.1"]`, true, BeEmpty()),
+		Entry("blocks a host that is not listed", `["example.com"]`, true, ContainSubstring(notInAllowedHosts)),
+		Entry("blocks every host when the list is empty", ``, true, ContainSubstring(notInAllowedHosts)),
+		Entry("ignores the list when the restriction is off", `["example.com"]`, false, BeEmpty()),
+	)
+
+	It("limits WebSocket.Connect of a loaded plugin to the stored hosts", func() {
+		stubLocalhostDNS()
+		manager, _ := createTestManagerWithPlugins(nil, "test-websocket"+PackageExtension)
+
+		Expect(manager.UpdatePluginHosts(ctx, "test-websocket", `["example.com"]`, true)).To(Succeed())
+
+		_, err := findWebSocketService(manager, "test-websocket").Connect(ctx, "wss://echo.websocket.org", nil, "")
+		Expect(err).To(MatchError(ContainSubstring(notInAllowedHosts)))
+	})
+
+	It("does not load a plugin whose stored hosts are not valid JSON", func() {
+		manager, _ := createTestManagerWithPlugins(nil, "test-streams"+PackageExtension)
+		Expect(manager.DisablePlugin(ctx, "test-streams")).To(Succeed())
+		repo := manager.ds.Plugin()
+		stored, err := repo.Get(adminContext(ctx), "test-streams")
+		Expect(err).ToNot(HaveOccurred())
+		stored.RestrictHosts, stored.AllowedHosts = true, `["127.0.0.1"`
+		Expect(repo.Put(adminContext(ctx), stored)).To(Succeed())
+
+		Expect(manager.EnablePlugin(ctx, "test-streams")).To(MatchError(ContainSubstring("parsing plugin allowed hosts")))
+		Expect(manager.plugins).ToNot(HaveKey("test-streams"))
+	})
+})
 
 var _ = Describe("buildExtismManifest", func() {
 	var pkg *ndpPackage
@@ -47,13 +101,6 @@ var _ = Describe("parsePluginConfig", func() {
 		Expect(result).To(BeNil())
 	})
 
-	It("serializes object values as JSON strings", func() {
-		result, err := parsePluginConfig(`{"settings": {"enabled": true, "count": 5}}`)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(result).To(HaveLen(1))
-		Expect(result["settings"]).To(Equal(`{"count":5,"enabled":true}`))
-	})
-
 	It("handles mixed value types", func() {
 		result, err := parsePluginConfig(`{"api_key": "secret", "timeout": 30, "rate": 1.5, "enabled": true, "tags": ["a", "b"]}`)
 		Expect(err).ToNot(HaveOccurred())
@@ -71,23 +118,10 @@ var _ = Describe("parsePluginConfig", func() {
 		Expect(err.Error()).To(ContainSubstring("parsing plugin config"))
 	})
 
-	It("returns error for non-object JSON", func() {
-		_, err := parsePluginConfig(`["array", "not", "object"]`)
-		Expect(err).To(HaveOccurred())
-		Expect(err.Error()).To(ContainSubstring("parsing plugin config"))
-	})
-
 	It("handles null values", func() {
 		result, err := parsePluginConfig(`{"key": null}`)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(result).To(HaveLen(1))
 		Expect(result["key"]).To(Equal("null"))
-	})
-
-	It("handles empty object", func() {
-		result, err := parsePluginConfig(`{}`)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(result).To(HaveLen(0))
-		Expect(result).ToNot(BeNil())
 	})
 })

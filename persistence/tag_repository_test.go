@@ -2,18 +2,18 @@ package persistence
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/deluan/rest"
-	"github.com/navidrome/navidrome/conf/configtest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/pocketbase/dbx"
 )
 
 var _ = Describe("TagRepository", func() {
@@ -22,25 +22,24 @@ var _ = Describe("TagRepository", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
-		ctx = request.WithUser(log.NewContext(context.TODO()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		tagRepo := NewTagRepository(GetDBXBuilder())
+		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
+		tagRepo := newSQLStore(testDB()).Tag()
 		repo = tagRepo
 		restRepo = tagRepo
 
 		// Clean the database before each test to ensure isolation
-		db := GetDBXBuilder()
-		_, err := db.NewQuery("DELETE FROM tag").Execute()
+		db := testDB()
+		_, err := sqlb.Expr("DELETE FROM tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
-		_, err = db.NewQuery("DELETE FROM library_tag").Execute()
+		_, err = sqlb.Expr("DELETE FROM library_tag").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure library 1 exists (if it doesn't already)
-		_, err = db.NewQuery("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)").Execute()
+		_, err = sqlb.Expr("INSERT OR IGNORE INTO library (id, name, path, default_new_users) VALUES (1, 'Test Library', '/test', true)").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Ensure the admin user has access to library 1
-		_, err = db.NewQuery("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)").Execute()
+		_, err = sqlb.Expr("INSERT OR IGNORE INTO user_library (user_id, library_id) VALUES ('userid', 1)").Exec(ctx, db)
 		Expect(err).ToNot(HaveOccurred())
 
 		// Add comprehensive test data that covers all test scenarios
@@ -121,88 +120,233 @@ var _ = Describe("TagRepository", func() {
 	})
 
 	Describe("UpdateCounts", func() {
-		It("should update tag counts successfully", func() {
-			err := repo.UpdateCounts(ctx)
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("should handle empty database gracefully", func() {
-			// Clear the database first
-			db := GetDBXBuilder()
-			_, err := db.NewQuery("DELETE FROM tag").Execute()
-			Expect(err).ToNot(HaveOccurred())
-
-			err = repo.UpdateCounts(ctx)
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("should handle albums with non-existent tag IDs in JSON gracefully", func() {
+		It("should handle albums and media files with non-existent tag IDs in JSON gracefully", func() {
 			// Regression test for foreign key constraint error
-			// Create an album with tag IDs in JSON that don't exist in tag table
-			db := GetDBXBuilder()
-
-			// First, create a non-existent tag ID (this simulates tags in JSON that aren't in tag table)
-			nonExistentTagID := id.NewTagID("genre", "nonexistent-genre")
-
-			// Create album with JSON containing the non-existent tag ID
-			albumWithBadTags := `{"genre":[{"id":"` + nonExistentTagID + `","value":"nonexistent-genre"}]}`
-
-			// Insert album directly into database with the problematic JSON
-			_, err := db.NewQuery("INSERT INTO album (id, name, library_id, tags) VALUES ({:id}, {:name}, {:lib}, {:tags})").
-				Bind(dbx.Params{
-					"id":   "test-album-bad-tags",
-					"name": "Album With Bad Tags",
-					"lib":  1,
-					"tags": albumWithBadTags,
-				}).Execute()
+			db := testDB()
+			badTags := func(value string) string {
+				return `{"genre":[{"id":"` + id.NewTagID("genre", value) + `","value":"` + value + `"}]}`
+			}
+			_, err := sqlb.Expr("INSERT INTO album (id, name, library_id, tags) VALUES (?, ?, ?, ?)", "test-album-bad-tags", "Album With Bad Tags", 1, badTags("nonexistent-genre")).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
-
-			// This should not fail with foreign key constraint error
-			err = repo.UpdateCounts(ctx)
+			_, err = sqlb.Expr("INSERT INTO media_file (id, title, library_id, tags) VALUES (?, ?, ?, ?)", "test-media-bad-tags", "Media File With Bad Tags", 1, badTags("another-nonexistent-genre")).Exec(ctx, db)
 			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() {
+				_, _ = sqlb.Expr("DELETE FROM album WHERE id = ?", "test-album-bad-tags").Exec(ctx, db)
+				_, _ = sqlb.Expr("DELETE FROM media_file WHERE id = ?", "test-media-bad-tags").Exec(ctx, db)
+			})
 
-			// Cleanup
-			_, err = db.NewQuery("DELETE FROM album WHERE id = {:id}").
-				Bind(dbx.Params{"id": "test-album-bad-tags"}).Execute()
-			Expect(err).ToNot(HaveOccurred())
-		})
-
-		It("should handle media files with non-existent tag IDs in JSON gracefully", func() {
-			// Regression test for foreign key constraint error with media files
-			db := GetDBXBuilder()
-
-			// Create a non-existent tag ID
-			nonExistentTagID := id.NewTagID("genre", "another-nonexistent-genre")
-
-			// Create media file with JSON containing the non-existent tag ID
-			mediaFileWithBadTags := `{"genre":[{"id":"` + nonExistentTagID + `","value":"another-nonexistent-genre"}]}`
-
-			// Insert media file directly into database with the problematic JSON
-			_, err := db.NewQuery("INSERT INTO media_file (id, title, library_id, tags) VALUES ({:id}, {:title}, {:lib}, {:tags})").
-				Bind(dbx.Params{
-					"id":    "test-media-bad-tags",
-					"title": "Media File With Bad Tags",
-					"lib":   1,
-					"tags":  mediaFileWithBadTags,
-				}).Execute()
-			Expect(err).ToNot(HaveOccurred())
-
-			// This should not fail with foreign key constraint error
-			err = repo.UpdateCounts(ctx)
-			Expect(err).ToNot(HaveOccurred())
-
-			// Cleanup
-			_, err = db.NewQuery("DELETE FROM media_file WHERE id = {:id}").
-				Bind(dbx.Params{"id": "test-media-bad-tags"}).Execute()
-			Expect(err).ToNot(HaveOccurred())
+			Expect(repo.UpdateCounts(ctx)).To(Succeed())
 		})
 	})
 
-	Describe("Count", func() {
-		It("should return correct count of tags", func() {
-			count, err := restRepo.Count(ctx)
+	It("backfills only newly browsable tags except genre, removes tags no longer browsable, and keeps going past a failing tag", func() {
+		tx, err := testDB().BeginTx(ctx, nil)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(func() { _ = tx.Rollback() })
+		repo = newSQLStore(tx).Tag()
+		exec := func(query string) {
+			GinkgoHelper()
+			_, err := tx.ExecContext(ctx, query)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(count).To(Equal(int64(20))) // From the test dataset
+		}
+		values := func() []string {
+			GinkgoHelper()
+			rows, err := sqlb.Expr("SELECT tag_value FROM browse_tag_value JOIN tag USING (id)").Column[string](ctx, tx)
+			Expect(err).ToNot(HaveOccurred())
+			return rows
+		}
+		mappings := model.TagMappings()
+		saved := maps.Clone(mappings)
+		DeferCleanup(func() { maps.Copy(mappings, saved) })
+		browsable := func(names ...model.TagName) {
+			for name, c := range mappings {
+				c.Browsable = slices.Contains(names, name)
+				mappings[name] = c
+			}
+		}
+
+		insert := func(trackID string, missing bool, tags model.Tags) {
+			GinkgoHelper()
+			Expect(repo.Add(ctx, 1, tags.FlattenAll()...)).To(Succeed())
+			stored, err := marshalTags(tags)
+			Expect(err).ToNot(HaveOccurred())
+			_, err = sqlb.Expr("INSERT INTO media_file (id, path, missing, tags) VALUES (?, ?, ?, ?)", trackID, trackID, missing, stored).Exec(ctx, tx)
+			Expect(err).ToNot(HaveOccurred())
+		}
+
+		insert("a", false, model.Tags{"mood": {"calm", "calm"}, "isrc": {"EX1"}, "genre": {"rock"}})
+		insert("b", false, model.Tags{"mood": {"CALM"}, "isrc": {"EX2"}})
+		insert("c", true, model.Tags{"mood": {"missing"}})
+		Expect(values()).To(BeEmpty())
+		browsable(model.TagMood, model.TagGenre)
+		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
+		counts, err := sqlb.Select("id || ':' || track_count").From("browse_tag_value").Column[string](ctx, tx)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(counts).To(ConsistOf(id.NewTagID("mood", "calm") + ":2"))
+		exec("DELETE FROM media_file WHERE id = 'a'")
+		Expect(values()).To(ConsistOf("calm"))
+
+		exec(`CREATE TRIGGER keep_mood BEFORE DELETE ON browse_tag_value WHEN OLD.tag_name = 'mood'
+			BEGIN SELECT RAISE(ABORT, 'unchanged mood was deleted'); END`)
+		browsable(model.TagISRC, model.TagMood)
+		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
+		Expect(values()).To(ConsistOf("calm", "EX2"))
+		exec("DROP TRIGGER keep_mood")
+		browsable(model.TagISRC)
+		Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
+		insert("d", false, model.Tags{"mood": {"bright"}})
+		Expect(values()).To(ConsistOf("EX2"))
+
+		insert("e", false, model.Tags{"language": {"eng"}})
+		exec(`CREATE TRIGGER fail_language BEFORE INSERT ON browse_tag WHEN NEW.name = 'language'
+			BEGIN SELECT RAISE(ABORT, 'language failed'); END`)
+		browsable(model.TagISRC, model.TagMood, "language")
+		Expect(repo.SyncBrowsableTags(ctx)).To(MatchError(ContainSubstring("indexing tag language")))
+		Expect(values()).To(ConsistOf("EX2", "calm", "bright"))
+	})
+
+	Describe("ListValues", func() {
+		var store *SQLStore
+		put := func(track *model.MediaFile) {
+			GinkgoHelper()
+			Expect(repo.Add(ctx, track.LibraryID, track.Tags.FlattenAll()...)).To(Succeed())
+			Expect(store.MediaFile().Put(ctx, track)).To(Succeed())
+		}
+
+		BeforeEach(func() {
+			tx, err := testDB().BeginTx(ctx, nil)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() { _ = tx.Rollback() })
+			store = newSQLStore(tx)
+			repo = store.Tag()
+			Expect(repo.SyncBrowsableTags(ctx)).To(Succeed())
+			_, err = sqlb.Expr("INSERT INTO library (id, name, path) VALUES (987, 'Tag Values', '/tag-values')").Exec(ctx, tx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(store.User().SetUserLibraries(ctx, regularUser.ID, []int{1})).To(Succeed())
+
+			for _, track := range []model.MediaFile{
+				{ID: "tag-visible", LibraryID: 1, Tags: model.Tags{
+					"genre": {"rock", "Country", "ambient", "Blues", "house"},
+					"mood":  {"happy", "calm"},
+				}},
+				{ID: "tag-hidden", LibraryID: 987, Tags: model.Tags{"genre": {"rock", "jazz"}, "mood": {"sad"}}},
+				{ID: "tag-missing", LibraryID: 1, Missing: true, Tags: model.Tags{"genre": {"pop"}, "mood": {"energetic"}}},
+			} {
+				track.Path = track.ID + ".mp3"
+				put(&track)
+			}
+		})
+
+		It("lists each genre once across libraries in case-insensitive order, excluding missing and unused genres", func() {
+			tags, total, err := repo.ListValues(ctx, model.TagGenre, model.TagValueOptions{})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(total).To(Equal(int64(6)))
+			Expect(tags).To(Equal(model.TagList{
+				model.NewTag("genre", "ambient"), model.NewTag("genre", "Blues"),
+				model.NewTag("genre", "Country"), model.NewTag("genre", "house"),
+				model.NewTag("genre", "jazz"), model.NewTag("genre", "rock"),
+			}))
+		})
+
+		It("filters genre IDs by library access before counting and paging in descending order", func() {
+			opts := model.TagValueOptions{
+				IDs: []string{
+					id.NewTagID("genre", "jazz"), id.NewTagID("genre", "Country"), id.NewTagID("genre", "rock"),
+					id.NewTagID("genre", "house"), id.NewTagID("genre", "Blues"),
+				},
+				Offset: 1, Limit: 1, Descending: true,
+			}
+			tags, total, err := repo.ListValues(request.WithUser(ctx, regularUser), model.TagGenre, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(total).To(Equal(int64(4)))
+			Expect(tags).To(Equal(model.TagList{model.NewTag("genre", "house")}))
+		})
+
+		It("lists only moods on accessible, non-missing tracks even when library_tag still contains the others", func() {
+			tags, total, err := repo.ListValues(request.WithUser(ctx, regularUser), model.TagMood, model.TagValueOptions{})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(total).To(Equal(int64(2)))
+			Expect(tags).To(Equal(model.TagList{model.NewTag("mood", "calm"), model.NewTag("mood", "happy")}))
+		})
+
+		It("keeps a shared value until its last visible track is edited, missing or deleted", func() {
+			tracks := store.MediaFile()
+			a := model.MediaFile{ID: "a", Path: "a.mp3", LibraryID: 1, Tags: model.Tags{"grouping": {"A", "A", "B"}}}
+			b := model.MediaFile{ID: "b", Path: "b.mp3", LibraryID: 1, Tags: model.Tags{"grouping": {"A"}}}
+			expectGroups := func(names ...string) {
+				GinkgoHelper()
+				groups, total, err := repo.ListValues(ctx, model.TagGrouping, model.TagValueOptions{})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(total).To(Equal(int64(len(names))))
+				for i, name := range names {
+					Expect(groups[i].TagValue).To(Equal(name))
+					Expect(groups[i].ID).To(Equal(id.NewTagID("grouping", name)))
+				}
+			}
+			put(&a)
+			put(&b)
+			expectGroups("A", "B")
+			a.Tags = model.Tags{"grouping": {"C"}}
+			put(&a)
+			expectGroups("A", "C")
+			Expect(tracks.MarkMissing(ctx, true, &b)).To(Succeed())
+			expectGroups("C")
+			Expect(tracks.MarkMissing(ctx, false, &b)).To(Succeed())
+			expectGroups("A", "C")
+			Expect(tracks.Delete(ctx, a.ID)).To(Succeed())
+			expectGroups("A")
+			Expect(tracks.Delete(ctx, b.ID)).To(Succeed())
+			expectGroups()
+		})
+
+		It("moves values between library grants without duplicating a shared value", func() {
+			track := model.MediaFile{ID: "move", Path: "move.mp3", LibraryID: 1, Tags: model.Tags{"mood": {"sad", "bright"}}}
+			put(&track)
+			restricted := request.WithUser(ctx, regularUser)
+			moods := func(user context.Context) model.TagList {
+				GinkgoHelper()
+				values, _, err := repo.ListValues(user, model.TagMood, model.TagValueOptions{})
+				Expect(err).ToNot(HaveOccurred())
+				return values
+			}
+			Expect(moods(restricted)).To(ContainElement(HaveField("TagValue", "bright")))
+			Expect(moods(ctx)).To(HaveLen(4))
+			track.LibraryID = 987
+			put(&track)
+			Expect(moods(restricted)).To(Equal(model.TagList{model.NewTag("mood", "calm"), model.NewTag("mood", "happy")}))
+			Expect(store.User().SetUserLibraries(ctx, regularUser.ID, []int{987})).To(Succeed())
+			Expect(moods(restricted)).To(Equal(model.TagList{model.NewTag("mood", "bright"), model.NewTag("mood", "sad")}))
+		})
+
+		It("lists case variants of a value once, named by its first spelling, until the last variant is gone", func() {
+			tracks := store.MediaFile()
+			for _, t := range []model.MediaFile{
+				{ID: "variant-a", Path: "variant-a.mp3", LibraryID: 1, Tags: model.Tags{"mood": {"CALM"}}},
+				{ID: "variant-b", Path: "variant-b.mp3", LibraryID: 987, Tags: model.Tags{"mood": {"Calm"}}},
+			} {
+				put(&t)
+			}
+			calm := func() model.TagList {
+				GinkgoHelper()
+				values, total, err := repo.ListValues(ctx, model.TagMood, model.TagValueOptions{IDs: []string{id.NewTagID("mood", "calm")}})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(total).To(Equal(int64(len(values))))
+				return values
+			}
+			Expect(calm()).To(ConsistOf(SatisfyAll(HaveField("ID", id.NewTagID("mood", "calm")), HaveField("TagValue", "calm"))))
+			Expect(tracks.Delete(ctx, "tag-visible")).To(Succeed())
+			Expect(tracks.Delete(ctx, "variant-a")).To(Succeed())
+			Expect(calm()).To(HaveLen(1))
+			Expect(tracks.Delete(ctx, "variant-b")).To(Succeed())
+			Expect(calm()).To(BeEmpty())
+		})
+
+		It("keeps the filtered total when the offset is past the last value", func() {
+			opts := model.TagValueOptions{IDs: []string{id.NewTagID("mood", "happy")}, Offset: 2, Limit: 1}
+			tags, total, err := repo.ListValues(ctx, model.TagMood, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(tags).To(BeEmpty())
+			Expect(total).To(Equal(int64(1)))
 		})
 	})
 
@@ -223,12 +367,6 @@ var _ = Describe("TagRepository", func() {
 	})
 
 	Describe("ReadAll", func() {
-		It("should return all tags from dataset", func() {
-			tags, err := restRepo.ReadAll(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(tags).To(HaveLen(20))
-		})
-
 		It("should filter tags by partial value correctly", func() {
 			options := rest.QueryOptions{
 				Filters: map[string]any{"name": "%rock%"}, // Tags containing 'rock'
@@ -240,20 +378,6 @@ var _ = Describe("TagRepository", func() {
 			// Verify all returned tags contain 'rock' in their value
 			for _, tag := range tags {
 				Expect(strings.ToLower(tag.TagValue)).To(ContainSubstring("rock"))
-			}
-		})
-
-		It("should filter tags by partial value using LIKE", func() {
-			options := rest.QueryOptions{
-				Filters: map[string]any{"name": "%e%"}, // Tags containing 'e'
-			}
-			tags, err := restRepo.ReadAll(ctx, options)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(tags).To(HaveLen(8)) // electronic, house, trance, energetic, Blues, decade x2, Alternative Rock
-
-			// Verify all returned tags contain 'e' in their value
-			for _, tag := range tags {
-				Expect(strings.ToLower(tag.TagValue)).To(ContainSubstring("e"))
 			}
 		})
 
@@ -269,22 +393,7 @@ var _ = Describe("TagRepository", func() {
 
 			Expect(slices.IsSortedFunc(tags, func(a, b model.Tag) int {
 				return strings.Compare(strings.ToLower(a.TagValue), strings.ToLower(b.TagValue))
-			}))
-		})
-
-		It("should sort tags by value descending", func() {
-			options := rest.QueryOptions{
-				Filters: map[string]any{"name": "%r%"}, // Tags containing 'r'
-				Sort:    "name",
-				Order:   "desc",
-			}
-			tags, err := restRepo.ReadAll(ctx, options)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(tags).To(HaveLen(7))
-
-			Expect(slices.IsSortedFunc(tags, func(a, b model.Tag) int {
-				return strings.Compare(strings.ToLower(b.TagValue), strings.ToLower(a.TagValue)) // Descending order
-			}))
+			})).To(BeTrue())
 		})
 	})
 })

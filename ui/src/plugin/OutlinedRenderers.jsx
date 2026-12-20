@@ -243,7 +243,7 @@ const OutlinedEnumControl = (props) => {
   )
 }
 
-// Testers - higher rank than default to override default renderers
+// Testers - rank at or above the defaults; a tie (OneOfEnum) is won by being listed first
 // Enum renderers have highest rank since isStringControl also matches enum fields
 export const OutlinedEnumRenderer = {
   tester: rankWith(5, isEnumControl),

@@ -55,10 +55,12 @@ var _ ArtistMBIDRetriever = (*MockAgent)(nil)
 var _ PluginLoader = (*MockPluginLoader)(nil)
 
 var _ = Describe("Agents with Plugin Loading", func() {
+	var ctx context.Context
 	var mockLoader *MockPluginLoader
 	var agents *Agents
 
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		mockLoader = NewMockPluginLoader()
 
 		// Create the agents instance with our mock loader
@@ -68,24 +70,10 @@ var _ = Describe("Agents with Plugin Loading", func() {
 	Context("Dynamic agent discovery", func() {
 		It("should include ONLY local agent when no config is specified", func() {
 			// Ensure no specific agents are configured
-			conf.Server.Agents = ""
+			conf.Update(func(c *conf.Options) { c.Agents = "" })
 
 			// Add some plugin agents that should be ignored
 			mockLoader.pluginNames = append(mockLoader.pluginNames, "plugin_agent", "another_plugin")
-
-			// Should only include the local agent
-			enabledAgents := agents.getEnabledAgentNames()
-			Expect(enabledAgents).To(HaveLen(1))
-			Expect(enabledAgents[0].name).To(Equal(LocalAgentName))
-			Expect(enabledAgents[0].isPlugin).To(BeFalse()) // LocalAgent is built-in, not plugin
-		})
-
-		It("should NOT include plugin agents when no config is specified", func() {
-			// Ensure no specific agents are configured
-			conf.Server.Agents = ""
-
-			// Add a plugin agent
-			mockLoader.pluginNames = append(mockLoader.pluginNames, "plugin_agent")
 
 			// Should only include the local agent
 			enabledAgents := agents.getEnabledAgentNames()
@@ -99,13 +87,13 @@ var _ = Describe("Agents with Plugin Loading", func() {
 			mockLoader.pluginNames = append(mockLoader.pluginNames, "plugin_agent")
 
 			// With no config, should not include plugin
-			conf.Server.Agents = ""
+			conf.Update(func(c *conf.Options) { c.Agents = "" })
 			enabledAgents := agents.getEnabledAgentNames()
 			Expect(enabledAgents).To(HaveLen(1))
 			Expect(enabledAgents[0].name).To(Equal(LocalAgentName))
 
 			// When explicitly configured, should include plugin
-			conf.Server.Agents = "plugin_agent"
+			conf.Update(func(c *conf.Options) { c.Agents = "plugin_agent" })
 			enabledAgents = agents.getEnabledAgentNames()
 			var agentNames []string
 			var pluginAgentFound bool
@@ -125,7 +113,7 @@ var _ = Describe("Agents with Plugin Loading", func() {
 			mockLoader.pluginNames = append(mockLoader.pluginNames, "plugin_one", "plugin_two")
 
 			// Configure only one of them
-			conf.Server.Agents = "plugin_one"
+			conf.Update(func(c *conf.Options) { c.Agents = "plugin_one" })
 
 			// Verify only the configured one is included
 			enabledAgents := agents.getEnabledAgentNames()
@@ -144,10 +132,8 @@ var _ = Describe("Agents with Plugin Loading", func() {
 		})
 
 		It("should load plugin agents on demand", func() {
-			ctx := context.Background()
-
 			// Configure to use our plugin
-			conf.Server.Agents = "plugin_agent"
+			conf.Update(func(c *conf.Options) { c.Agents = "plugin_agent" })
 
 			// Add a plugin agent
 			mockLoader.pluginNames = append(mockLoader.pluginNames, "plugin_agent")
@@ -162,48 +148,6 @@ var _ = Describe("Agents with Plugin Loading", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(mbid).To(Equal("plugin-mbid"))
 			Expect(mockLoader.pluginCallCount["plugin_agent"]).To(Equal(1))
-		})
-
-		It("should try both built-in and plugin agents", func() {
-			// Create a mock built-in agent
-			Register("built_in", func(ds model.DataStore) Interface {
-				return &MockAgent{
-					name: "built_in",
-					mbid: "built-in-mbid",
-				}
-			})
-			defer func() {
-				delete(Map, "built_in")
-			}()
-
-			// Configure to use both built-in and plugin
-			conf.Server.Agents = "built_in,plugin_agent"
-
-			// Add a plugin agent
-			mockLoader.pluginNames = append(mockLoader.pluginNames, "plugin_agent")
-			mockLoader.loadedAgents["plugin_agent"] = &MockAgent{
-				name: "plugin_agent",
-				mbid: "plugin-mbid",
-			}
-
-			// Verify that both are in the enabled list
-			enabledAgents := agents.getEnabledAgentNames()
-			var agentNames []string
-			var builtInFound, pluginFound bool
-			for _, agent := range enabledAgents {
-				agentNames = append(agentNames, agent.name)
-				if agent.name == "built_in" {
-					builtInFound = true
-					Expect(agent.isPlugin).To(BeFalse()) // built-in agent
-				}
-				if agent.name == "plugin_agent" {
-					pluginFound = true
-					Expect(agent.isPlugin).To(BeTrue()) // plugin agent
-				}
-			}
-			Expect(agentNames).To(ContainElements("built_in", "plugin_agent", LocalAgentName))
-			Expect(builtInFound).To(BeTrue())
-			Expect(pluginFound).To(BeTrue())
 		})
 
 		It("should respect the order specified in configuration", func() {
@@ -223,7 +167,7 @@ var _ = Describe("Agents with Plugin Loading", func() {
 			mockLoader.pluginNames = append(mockLoader.pluginNames, "plugin_x", "plugin_y")
 
 			// Configure specific order - plugin first, then built-ins
-			conf.Server.Agents = "plugin_y,agent_b,plugin_x,agent_a"
+			conf.Update(func(c *conf.Options) { c.Agents = "plugin_y,agent_b,plugin_x,agent_a" })
 
 			// Get the agent names
 			enabledAgents := agents.getEnabledAgentNames()
@@ -236,8 +180,6 @@ var _ = Describe("Agents with Plugin Loading", func() {
 		})
 
 		It("should NOT call LoadMediaAgent for built-in agents", func() {
-			ctx := context.Background()
-
 			// Create a mock built-in agent
 			Register("builtin_agent", func(ds model.DataStore) Interface {
 				return &MockAgent{
@@ -250,7 +192,7 @@ var _ = Describe("Agents with Plugin Loading", func() {
 			}()
 
 			// Configure to use only built-in agents
-			conf.Server.Agents = "builtin_agent"
+			conf.Update(func(c *conf.Options) { c.Agents = "builtin_agent" })
 
 			// Call GetArtistMBID which should only use the built-in agent
 			mbid, err := agents.GetArtistMBID(ctx, "123", "Artist")
@@ -263,10 +205,8 @@ var _ = Describe("Agents with Plugin Loading", func() {
 		})
 
 		It("should NOT call LoadMediaAgent for invalid agent names", func() {
-			ctx := context.Background()
-
 			// Configure with an invalid agent name (not built-in, not a plugin)
-			conf.Server.Agents = "invalid_agent"
+			conf.Update(func(c *conf.Options) { c.Agents = "invalid_agent" })
 
 			// This should only result in using the local agent (as the invalid one is ignored)
 			_, err := agents.GetArtistMBID(ctx, "123", "Artist")

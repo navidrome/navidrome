@@ -19,7 +19,8 @@ func (s *localStorage) Start(ctx context.Context) (<-chan string, error) {
 		return nil, errors.New("watcher already started")
 	}
 	input := make(chan notify.EventInfo, 500)
-	libPath := filepath.Join(s.u.Path, "...")
+	// notify mangles absolute symlink targets on Windows (D:\x becomes /D:\x), so give it the resolved path
+	libPath := filepath.Join(s.resolvedPath, "...")
 	log.Debug(ctx, "Starting watcher", "lib", libPath)
 	if err := notify.Watch(libPath, input, WatchEvents); err != nil {
 		s.watching.Store(false)

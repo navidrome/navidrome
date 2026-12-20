@@ -72,6 +72,8 @@ func TestJellyfinE2E(t *testing.T) {
 	RunSpecs(t, "Jellyfin API E2E Suite")
 }
 
+var _ = configtest.RestoreAfterEachSpec()
+
 // testID maps a readable label to a deterministic canonical id, so fixtures exercise the same
 // id shape production uses.
 func testID(label string) string { return id.NewHash("jellyfin-test", label) }
@@ -87,7 +89,7 @@ var (
 // Shared test state
 var (
 	ctx               context.Context
-	ds                *tests.MockDataStore
+	ds                model.DataStore
 	router            http.Handler
 	streamerSpy       *harness.SpyStreamer
 	artworkSpy        *spyArtwork
@@ -147,7 +149,7 @@ func jReq(user model.User, method, path, body string) *httptest.ResponseRecorder
 	if body != "" {
 		reader = strings.NewReader(body)
 	}
-	r := httptest.NewRequest(method, path, reader)
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), method, path, reader)
 	token, err := auth.CreateToken(&user)
 	Expect(err).ToNot(HaveOccurred())
 	r.Header.Set("X-Emby-Token", token)
@@ -166,7 +168,7 @@ func rawReq(method, path, body string) *httptest.ResponseRecorder {
 	if body != "" {
 		reader = strings.NewReader(body)
 	}
-	r := httptest.NewRequest(method, path, reader)
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), method, path, reader)
 	if body != "" {
 		r.Header.Set("Content-Type", "application/json")
 	}
@@ -186,7 +188,7 @@ func delAs(u model.User, path string) *httptest.ResponseRecorder { return jReq(u
 // upload performs an authenticated POST with a custom Content-Type and raw body (image upload).
 func upload(user model.User, path, contentType string, body []byte) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest("POST", path, bytes.NewReader(body))
+	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, path, bytes.NewReader(body))
 	token, err := auth.CreateToken(&user)
 	Expect(err).ToNot(HaveOccurred())
 	r.Header.Set("X-Emby-Token", token)
@@ -298,9 +300,11 @@ var _ = BeforeSuite(func() {
 	dataFolder = filepath.Join(GinkgoT().TempDir(), "data")
 	Expect(os.MkdirAll(dataFolder, 0o755)).To(Succeed())
 
-	conf.Server.MusicFolder = "fake:///music"
-	conf.Server.DataFolder = conf.NewDir(dataFolder)
-	conf.Server.DevExternalScanner = false
+	conf.Update(func(c *conf.Options) {
+		c.MusicFolder = "fake:///music"
+		c.DataFolder = conf.NewDir(dataFolder)
+		c.DevExternalScanner = false
+	})
 
 	buildTestFS()
 	goldenDB = harness.SetupDB(ctx, &adminUser, &regularUser)
@@ -316,16 +320,18 @@ var _ = AfterSuite(func() {
 func setupTestDB() {
 	ctx = request.WithUser(GinkgoT().Context(), adminUser)
 
-	DeferCleanup(configtest.SetupConfig())
-	conf.Server.MusicFolder = "fake:///music"
-	conf.Server.DataFolder = conf.NewDir(dataFolder)
-	conf.Server.DevExternalScanner = false
-	conf.Server.DevEnableMediaFileProbe = false
+	DeferCleanup(conf.SnapshotConfig())
+	conf.Update(func(c *conf.Options) {
+		c.MusicFolder = "fake:///music"
+		c.DataFolder = conf.NewDir(dataFolder)
+		c.DevExternalScanner = false
+		c.DevEnableMediaFileProbe = false
+	})
 
-	goldenDB.Restore()
+	goldenDB.Restore(ctx)
 
-	ds = &tests.MockDataStore{RealDS: persistence.New(db.Db())}
-	auth.Init(ds)
+	ds = persistence.New(db.Db())
+	auth.Init(ctx, ds)
 
 	streamerSpy = &harness.SpyStreamer{}
 	artworkSpy = &spyArtwork{}

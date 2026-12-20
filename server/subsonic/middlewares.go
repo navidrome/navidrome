@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,7 +24,7 @@ import (
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
-	. "github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/req"
 )
 
@@ -58,7 +57,13 @@ func fromInternalOrProxyAuth(r *http.Request) (string, bool) {
 		return username, true
 	}
 
-	return server.UsernameFromExtAuthHeader(r), false
+	username = server.UsernameFromExtAuthHeader(r)
+	// Any site can read a JSONP response, and plain-HTTP script loads carry no Origin to check.
+	if username != "" && req.Params(r).StringOr("f", "") == "jsonp" {
+		log.Warn(r.Context(), "Ignoring ExtAuth.UserHeader on a JSONP request", "username", username)
+		return "", false
+	}
+	return username, false
 }
 
 func checkRequiredParameters(next http.Handler) http.Handler {
@@ -99,7 +104,7 @@ func checkRequiredParameters(next http.Handler) http.Handler {
 }
 
 func authenticate(ds model.DataStore) func(next http.Handler) http.Handler {
-	limiter := newAuthLimiter(conf.Server.AuthRequestLimit, conf.Server.AuthWindowLength)
+	limiter := newAuthLimiter(conf.Server().AuthRequestLimit, conf.Server().AuthWindowLength)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
@@ -113,7 +118,7 @@ func authenticate(ds model.DataStore) func(next http.Handler) http.Handler {
 			username, isInternalAuth := fromInternalOrProxyAuth(r)
 			switch {
 			case username != "":
-				authType := If(isInternalAuth, "internal", "reverse-proxy")
+				authType := gg.If(isInternalAuth, "internal", "reverse-proxy")
 				usr, err = ds.User().FindByUsername(ctx, username)
 				if errors.Is(err, context.Canceled) {
 					log.Debug(ctx, "API: Request canceled when authenticating", "auth", authType, "username", username, "remoteAddr", r.RemoteAddr, err)
@@ -294,7 +299,7 @@ func getPlayer(players core.Players) func(next http.Handler) http.Handler {
 			ctx := r.Context()
 			userName, _ := request.UsernameFrom(ctx)
 			client, _ := request.ClientFrom(ctx)
-			ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+			ip := middleware.GetClientIP(r.Context())
 			userAgent := canonicalUserAgent(r)
 
 			var player *model.Player
@@ -326,7 +331,7 @@ func getPlayer(players core.Players) func(next http.Handler) http.Handler {
 					MaxAge:   consts.CookieExpiry,
 					HttpOnly: true,
 					SameSite: http.SameSiteStrictMode,
-					Path:     cmp.Or(conf.Server.BasePath, "/"),
+					Path:     cmp.Or(conf.Server().BasePath, "/"),
 				}
 				http.SetCookie(w, cookie)
 			}
@@ -369,8 +374,9 @@ func recordStats(metrics metrics.Metrics) func(next http.Handler) http.Handler {
 		fn := func(w http.ResponseWriter, r *http.Request) {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 
+			ctx := r.Context()
 			status := int32(-1)
-			contextWithStatus := context.WithValue(r.Context(), subsonicErrorPointer, &status)
+			contextWithStatus := context.WithValue(ctx, subsonicErrorPointer, &status)
 
 			start := time.Now()
 			defer func() {
@@ -387,7 +393,7 @@ func recordStats(metrics metrics.Metrics) func(next http.Handler) http.Handler {
 
 				shortPath := strings.Replace(r.URL.Path, ".view", "", 1)
 
-				metrics.RecordRequest(r.Context(), shortPath, r.Method, client, status, elapsed)
+				metrics.RecordRequest(ctx, shortPath, r.Method, client, status, elapsed)
 			}()
 
 			next.ServeHTTP(ww, r.WithContext(contextWithStatus))

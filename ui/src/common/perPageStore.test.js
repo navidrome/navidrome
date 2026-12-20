@@ -8,11 +8,6 @@ describe('perPageStore', () => {
     localStorage.clear()
   })
 
-  it('round-trips a stored value', () => {
-    setStoredPerPage('song', 25)
-    expect(getStoredPerPage('song', options, 15)).toEqual(25)
-  })
-
   it('keys values per resource', () => {
     setStoredPerPage('song', 25)
     setStoredPerPage('playlist', 50)

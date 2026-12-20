@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/plugins/host"
@@ -147,13 +147,13 @@ func (s *scrobbleRetrieverServiceImpl) GetScrobbleCount(ctx context.Context, use
 	})
 }
 
-func scrobbleRangeFilters(from, to *int64) squirrel.And {
-	var filters squirrel.And
+func scrobbleRangeFilters(from, to *int64) sqlb.And {
+	var filters sqlb.And
 	if from != nil {
-		filters = append(filters, squirrel.GtOrEq{"scrobbles.submission_time": *from})
+		filters = append(filters, sqlb.GtOrEq{"scrobbles.submission_time": *from})
 	}
 	if to != nil {
-		filters = append(filters, squirrel.LtOrEq{"scrobbles.submission_time": *to})
+		filters = append(filters, sqlb.LtOrEq{"scrobbles.submission_time": *to})
 	}
 	return filters
 }

@@ -2,13 +2,18 @@ package scanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"path"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	ppl "github.com/google/go-pipeline/pkg/pipeline"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/log"
@@ -31,6 +36,7 @@ type scanState struct {
 	targets           map[int][]string // Optional: map[libraryID][]folderPaths for selective scans
 	totalLibraryCount int              // Total number of libraries (unfiltered), for cross-library move detection
 	failedLibs        map[int]bool     // Libraries that could not be scanned in this run
+	partial           bool             // A library resumed an interrupted scan, or ran a full PID rescan in a quick scan
 }
 
 func (s *scanState) sendProgress(info *ProgressInfo) {
@@ -43,8 +49,34 @@ func (s *scanState) isSelectiveScan() bool {
 	return len(s.targets) > 0
 }
 
+// walked reports whether the library-relative folder lies under a target of this run.
+func (s *scanState) walked(libID int, folder string) bool {
+	if !s.isSelectiveScan() {
+		return true
+	}
+	folder = filepath.ToSlash(folder)
+	for _, target := range s.targets[libID] {
+		target = path.Clean(filepath.ToSlash(target))
+		if target == "." || folder == target || strings.HasPrefix(folder, target+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// purgeMissing reports whether Scanner.PurgeMissing asks this run to delete what lost its file.
+func (s *scanState) purgeMissing() bool {
+	mode := conf.Server().Scanner.PurgeMissing
+	return mode == consts.PurgeMissingAlways || (mode == consts.PurgeMissingFull && s.fullScan)
+}
+
 func (s *scanState) sendWarning(msg string) {
 	s.sendProgress(&ProgressInfo{Warning: msg})
+}
+
+// isCompleteRun reports whether every library was scanned from the start, so the run's duration is comparable.
+func (s *scanState) isCompleteRun() bool {
+	return !s.isSelectiveScan() && !s.partial && len(s.failedLibs) == 0
 }
 
 func (s *scanState) markFailed(libID int) {
@@ -174,7 +206,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 		// Refresh artist and tags stats
 		s.runRefreshStats(ctx, &state),
 
-		// Update last_scan_completed_at for all libraries
+		// Update last_scan_at for the scanned libraries
 		s.runUpdateLibraries(ctx, &state),
 	)
 	if err != nil {
@@ -185,6 +217,13 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 	}
 
 	_ = s.ds.Property().Put(ctx, consts.LastScanErrorKey, "")
+	if state.isCompleteRun() {
+		key := consts.LastQuickScanDurationKey
+		if state.fullScan {
+			key = consts.LastFullScanDurationKey
+		}
+		_ = s.ds.Property().Put(ctx, key, time.Since(startTime).String())
+	}
 
 	if state.changesDetected.Load() {
 		state.sendProgress(&ProgressInfo{ChangesDetected: true})
@@ -198,7 +237,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 }
 
 // prepareLibrariesForScan initializes the scan for all libraries in the state.
-// It calls ScanBegin for libraries that haven't started scanning yet (LastScanStartedAt is zero),
+// It calls ScanBegin for libraries with no scan in progress (LastScanStartedAt is zero) or that need a PID rescan,
 // reloads them to get the updated state, and filters out any libraries that fail to initialize.
 func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanState) error {
 	var successfulLibs []model.Library
@@ -207,6 +246,9 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 		// A library with a changed PID config restarts its scan: resuming would skip the folders that
 		// the interrupted scan already processed with the old config
 		pidRescan := lib.NeedsPIDRescan()
+		if pidRescan && !state.fullScan {
+			state.partial = true
+		}
 		if lib.LastScanStartedAt.IsZero() || pidRescan {
 			// This is a new scan - mark it as started
 			err := s.ds.WithTxRetry(ctx, func(ctx context.Context, tx model.DataStore) error {
@@ -215,6 +257,7 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 			if err != nil {
 				log.Error(ctx, "Scanner: Error marking scan start", "lib", lib.Name, err)
 				state.sendWarning(err.Error())
+				state.markFailed(lib.ID)
 				continue
 			}
 
@@ -223,11 +266,12 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 			if err != nil {
 				log.Error(ctx, "Scanner: Error reloading library", "lib", lib.Name, err)
 				state.sendWarning(err.Error())
+				state.markFailed(lib.ID)
 				continue
 			}
 			lib = *reloadedLib
 		} else {
-			// This is a resumed scan
+			state.partial = true
 			log.Debug(ctx, "Scanner: Resuming previous scan", "lib", lib.Name,
 				"lastScanStartedAt", lib.LastScanStartedAt, "fullScan", lib.FullScanInProgress)
 		}
@@ -236,7 +280,7 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 	}
 
 	if len(successfulLibs) == 0 {
-		return fmt.Errorf("no libraries available for scanning")
+		return errors.New("no libraries available for scanning")
 	}
 
 	// Update state with only successfully initialized libraries

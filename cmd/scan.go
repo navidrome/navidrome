@@ -141,7 +141,7 @@ func runPostScanAnalysis(ctx context.Context, changesDetected, effectiveFullScan
 
 // readTargetsFromFile reads scan targets from a file, one per line.
 // Each line should be in the format "libraryID:folderPath".
-// Empty lines and lines starting with # are ignored.
+// Empty lines are ignored.
 func readTargetsFromFile(filePath string) ([]model.ScanTarget, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
@@ -153,7 +153,6 @@ func readTargetsFromFile(filePath string) ([]model.ScanTarget, error) {
 	scanner := bufio.NewScanner(file)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
-		// Skip empty lines and comments
 		if line == "" {
 			continue
 		}

@@ -45,18 +45,20 @@ func (o outcome) String() string {
 		return "foundStale"
 	case outcomeAbsent:
 		return "absent"
+	case outcomeFailed:
+		fallthrough
 	default:
 		return "failed"
 	}
 }
 
-// thumbnailSize is the max dimension fed to both hash encoders; thumbhash rejects anything larger.
+// thumbnailSize is the max dimension fed to both hash encoders; thumbhash would downscale anything larger again.
 const thumbnailSize = 100
 
 // maxImageBytes caps a resolved image read: a user-editable ExternalImageURL could point at
 // an arbitrarily large endpoint.
 func maxImageBytes() int64 {
-	return parseSize(conf.Server.MaxImageSize, consts.DefaultMaxImageSize)
+	return parseSize(conf.Server().MaxImageSize, consts.DefaultMaxImageSize)
 }
 
 // maxImagePixels guards against decompression bombs: a tiny file can declare a canvas that

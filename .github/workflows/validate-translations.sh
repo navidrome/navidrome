@@ -7,10 +7,9 @@
 #
 # The script performs the following validations:
 # 1. JSON syntax validation using jq
-# 2. Structural validation - ensures all keys from English file are present
-# 3. Reports missing keys (translation incomplete)
-# 4. Reports extra keys (keys not in English reference, possibly deprecated)
-# 5. Emits GitHub Actions annotations for CI/CD integration
+# 2. Structural validation - fails on extra keys (not in the English file, possibly deprecated)
+# 3. Counts missing keys (translation incomplete), which is not a failure
+# 4. Emits GitHub Actions annotations for CI/CD integration
 #
 # Usage:
 #   ./validate-translations.sh
@@ -24,8 +23,8 @@
 #   1 - One or more translations have structural issues
 #
 # GitHub Actions Integration:
-#   The script outputs GitHub Actions annotations using ::error and ::warning
-#   format that will be displayed in PR checks and workflow summaries.
+#   The script outputs GitHub Actions annotations using the ::error format,
+#   displayed in PR checks and workflow summaries.
 
 # Script to validate JSON translation files structure against en.json
 set -e
@@ -92,7 +91,7 @@ extract_keys() {
     jq -r 'paths(scalars) as $p | $p | join(".")' "$file" 2>/dev/null | sort
 }
 
-# Function to extract all non-empty string keys (to identify structural issues)
+# Function to extract the keys whose value is not an empty string
 extract_structure_keys() {
     local file="$1"
     # Get only keys where values are not empty strings
@@ -117,14 +116,13 @@ validate_translation() {
         return 1
     fi
     
-    # Extract all keys from both files (for statistics)
+    # Extract all keys from both files
     local en_keys_file=$(mktemp)
     local translation_keys_file=$(mktemp)
     
     extract_keys "$EN_FILE" > "$en_keys_file"
     extract_keys "$translation_file" > "$translation_keys_file"
     
-    # Extract only non-empty structure keys (to validate structural issues)
     local en_structure_file=$(mktemp)
     local translation_structure_file=$(mktemp)
     

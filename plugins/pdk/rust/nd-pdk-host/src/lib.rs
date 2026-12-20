@@ -11,13 +11,13 @@
 //!
 //! ```toml
 //! [dependencies]
-//! nd-host = { path = "../../host/rust" }
+//! nd-pdk-host = { path = "../../pdk/rust/nd-pdk-host" }
 //! ```
 //!
 //! Then import the services you need:
 //!
 //! ```ignore
-//! use nd_host::{cache, scheduler};
+//! use nd_pdk_host::{cache, scheduler};
 //!
 //! fn my_plugin_function() -> Result<(), extism_pdk::Error> {
 //!     // Use the cache service

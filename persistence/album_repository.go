@@ -5,38 +5,35 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"iter"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
-	"github.com/navidrome/navidrome/conf"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/utils/slice"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/str"
-	"github.com/pocketbase/dbx"
 )
 
 type albumRepository struct {
 	sqlRepository
+	annotations
+	artwork model.ArtworkRepository
 }
 
 type dbAlbum struct {
-	*model.Album `structs:",flatten"`
-	Discs        string `structs:"-" json:"discs"`
-	Participants string `structs:"-" json:"-"`
-	Tags         string `structs:"-" json:"-"`
-	FolderIDs    string `structs:"-" json:"-"`
-	// dbx maps columns to fields by name; RGAlbumGain doesn't convert to
-	// rg_album_gain, so shim fields carry the read and PostScan copies them over.
-	RgAlbumGain *float64 `structs:"-" json:"-"`
-	RgAlbumPeak *float64 `structs:"-" json:"-"`
+	*model.Album
+	Discs        string `db:",readonly" json:"discs"`
+	Participants string `db:",readonly" json:"-"`
+	Tags         string `db:",readonly" json:"-"`
+	FolderIDs    string `db:",readonly" json:"-"`
 }
+
+func (a dbAlbum) toModel() *model.Album { return a.Album }
 
 func (a *dbAlbum) PostScan() error {
 	var err error
@@ -63,12 +60,10 @@ func (a *dbAlbum) PostScan() error {
 		}
 		a.Album.FolderIDs = ids
 	}
-	a.Album.RGAlbumGain = a.RgAlbumGain
-	a.Album.RGAlbumPeak = a.RgAlbumPeak
 	return nil
 }
 
-func (a *dbAlbum) PostMapArgs(args map[string]any) error {
+func (a *dbAlbum) PostValues(args map[SQL]any) error {
 	fullText := []string{a.Name, a.SortAlbumName, a.AlbumArtist}
 	participantNames := a.Album.Participants.AllNames()
 	fullText = append(fullText, participantNames...)
@@ -79,8 +74,13 @@ func (a *dbAlbum) PostMapArgs(args map[string]any) error {
 	args["search_participants"] = strings.Join(participantNames, " ")
 	args["search_normalized"] = str.NormalizeForFTS(a.Name, a.AlbumArtist)
 
-	args["tags"] = marshalTags(a.Album.Tags)
-	args["participants"] = marshalParticipants(a.Album.Participants)
+	var err error
+	if args["tags"], err = marshalTags(a.Album.Tags); err != nil {
+		return err
+	}
+	if args["participants"], err = marshalParticipants(a.Album.Participants); err != nil {
+		return err
+	}
 
 	folderIDs, err := json.Marshal(a.Album.FolderIDs)
 	if err != nil {
@@ -96,32 +96,32 @@ func (a *dbAlbum) PostMapArgs(args map[string]any) error {
 	return nil
 }
 
-type dbAlbums []dbAlbum
-
-func (as dbAlbums) toModels() model.Albums {
-	return slice.Map(as, func(a dbAlbum) model.Album { return *a.Album })
+func newAlbumRepository(db DBTX, artwork model.ArtworkRepository) model.AlbumRepository {
+	r := newRepository[model.Album](db, "album", tableConfig{
+		filters: albumRestFilters(),
+		sorts:   albumSorts(),
+	})
+	return &albumRepository{r, annotations{r}, artwork}
 }
 
-func NewAlbumRepository(db dbx.Builder) model.AlbumRepository {
-	r := &albumRepository{}
-	r.db = db
-	r.tableName = "album"
-	r.registerModel(&model.Album{}, albumFilters())
-	r.setSortMappings(map[string]string{
+// albumSorts is shared by the album list and the album criteria sorts, and built per call since some entries
+// read the config.
+func albumSorts() map[string]SQL {
+	return map[string]SQL{
 		"name":         "order_album_name, order_album_artist_name",
 		"artist":       "compilation, order_album_artist_name, order_album_name",
 		"album_artist": "compilation, order_album_artist_name, order_album_name",
 		// TODO Rename this to just year (or date)
 		"max_year":       "coalesce(nullif(original_date,''), cast(max_year as text)), release_date, " + naturalSort("album.name"),
+		"release_date":   "coalesce(nullif(release_date,''), nullif(date,''), cast(max_year as text)), " + naturalSort("album.name"),
 		"random":         "random",
-		"recently_added": recentlyAddedSort(),
+		"recently_added": recentlyAddedSort("album"),
 		"starred_at":     "starred, starred_at",
 		"rated_at":       "rating, rated_at",
-	})
-	return r
+	}
 }
 
-var albumFilters = sync.OnceValue(func() map[string]filterFunc {
+var albumRestFilters = sync.OnceValue(func() map[string]filterFunc {
 	filters := map[string]filterFunc{
 		"id":              idFilter("album"),
 		"name":            fullTextFilter("album", "mbz_album_id", "mbz_release_group_id"),
@@ -133,13 +133,13 @@ var albumFilters = sync.OnceValue(func() map[string]filterFunc {
 		"has_rating":      annotationBoolFilter("rating"),
 		"played":          annotationBoolFilter("play_count"),
 		"missing":         booleanFilter,
-		"genre_id":        genreFilter(AlbumGenres),
+		"genre_id":        genreFilter(AlbumFilters),
 		"role_total_id":   allRolesFilter,
 		"library_id":      libraryIdFilter,
 	}
 	// Add all album tags as filters
 	for tag := range model.AlbumLevelTags() {
-		filters[string(tag)] = tagIDFilter
+		filters[string(tag)] = tagIDFilter(string(tag))
 	}
 
 	for role := range model.AllRoles {
@@ -149,18 +149,11 @@ var albumFilters = sync.OnceValue(func() map[string]filterFunc {
 	return filters
 })
 
-func recentlyAddedSort() string {
-	if conf.Server.RecentlyAddedByModTime {
-		return "album.updated_at, album.id"
-	}
-	return "album.created_at, album.id"
-}
-
-func recentlyPlayedFilter(string, any) Sqlizer {
+func recentlyPlayedFilter(SQL, any) Sqlizer {
 	return Gt{"play_count": 0}
 }
 
-func yearFilter(_ string, value any) Sqlizer {
+func yearFilter(_ SQL, value any) Sqlizer {
 	return Or{
 		And{
 			Gt{"min_year": 0},
@@ -171,23 +164,23 @@ func yearFilter(_ string, value any) Sqlizer {
 	}
 }
 
-func artistFilter(_ string, value any) Sqlizer {
-	return ParticipantIDFilter("album", value, model.RoleAlbumArtist, model.RoleArtist)
+func artistFilter(_ SQL, value any) Sqlizer {
+	return AlbumFilters.ByArtistIDs(restValues(value), model.RoleAlbumArtist, model.RoleArtist)
 }
 
-func artistRoleFilter(name string, value any) Sqlizer {
-	roleName := strings.TrimSuffix(strings.TrimPrefix(name, "role_"), "_id")
+func artistRoleFilter(name SQL, value any) Sqlizer {
+	roleName := strings.TrimSuffix(strings.TrimPrefix(string(name), "role_"), "_id")
 
 	// Check if the role name is valid. If not, return an invalid filter
 	role, ok := model.AllRoles[roleName]
 	if !ok {
 		return Gt{"": nil}
 	}
-	return ParticipantIDFilter("album", value, role)
+	return AlbumFilters.ByArtistIDs(restValues(value), role)
 }
 
-func allRolesFilter(_ string, value any) Sqlizer {
-	return ParticipantIDFilter("album", value)
+func allRolesFilter(_ SQL, value any) Sqlizer {
+	return AlbumFilters.ByArtistIDs(restValues(value))
 }
 
 func (r *albumRepository) CountAll(ctx context.Context, options ...model.QueryOptions) (int64, error) {
@@ -207,6 +200,13 @@ func (r *albumRepository) Exists(ctx context.Context, id string) (bool, error) {
 
 func (r *albumRepository) Put(ctx context.Context, al *model.Album) error {
 	al.ImportedAt = time.Now()
+	// The scanner saves a new album before its tracks, so there is no track created_at to aggregate yet.
+	if al.CreatedAt.IsZero() {
+		al.CreatedAt = al.ImportedAt
+	}
+	if al.BirthTime.IsZero() {
+		al.BirthTime = al.CreatedAt
+	}
 	id, err := r.put(ctx, al.ID, &dbAlbum{Album: al})
 	if err != nil {
 		return err
@@ -219,16 +219,20 @@ func (r *albumRepository) Put(ctx context.Context, al *model.Album) error {
 }
 
 // TODO Move external metadata to a separated table
+
 func (r *albumRepository) UpdateExternalInfo(ctx context.Context, al *model.Album) error {
 	_, err := r.put(ctx, al.ID, &dbAlbum{Album: al}, "description", "small_image_url", "medium_image_url", "large_image_url", "external_url", "external_info_updated_at")
 	return err
 }
 
 func (r *albumRepository) selectAlbum(ctx context.Context, options ...model.QueryOptions) SelectBuilder {
-	sql := r.newSelect(ctx, options...).Columns("album.*", "library.path as library_path", "library.name as library_name").
+	return r.withAlbumColumns(ctx, r.applyLibraryFilter(ctx, r.newSelect(ctx, options...)))
+}
+
+func (r *albumRepository) withAlbumColumns(ctx context.Context, sq SelectBuilder) SelectBuilder {
+	sq = sq.Columns("album.*", "library.path as library_path", "library.name as library_name").
 		LeftJoin("library on album.library_id = library.id")
-	sql = r.withAnnotation(ctx, sql, "album.id")
-	return r.applyLibraryFilter(ctx, sql)
+	return r.withAnnotation(ctx, sq, "album.id")
 }
 
 func (r *albumRepository) Get(ctx context.Context, id string) (*model.Album, error) {
@@ -244,18 +248,40 @@ func (r *albumRepository) Get(ctx context.Context, id string) (*model.Album, err
 
 func (r *albumRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Albums, error) {
 	sq := r.selectAlbum(ctx, options...)
-	var res dbAlbums
-	err := r.queryAll(ctx, sq, &res)
+	albums, err := r.queryModels[dbAlbum](ctx, sq)
 	if err != nil {
 		return nil, err
 	}
-	albums := res.toModels()
 	r.hydrateArtwork(ctx, albums)
 	return albums, nil
 }
 
+func (r *albumRepository) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.Albums, error) {
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx)))
+	sq, err := r.criteriaPage(ctx, cSQL)
+	if err != nil {
+		return nil, err
+	}
+	sq = r.withAlbumColumns(ctx, sq)
+	albums, err := r.queryModels[dbAlbum](ctx, sq)
+	if err != nil {
+		return nil, err
+	}
+	r.hydrateArtwork(ctx, albums)
+	return albums, nil
+}
+
+func (r *albumRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
+	cSQL := newSmartPlaylistCriteria(c, withCriteriaEntity(albumEntity), withSmartPlaylistOwner(*loggedUser(ctx)))
+	sq, err := whereCriteria(Select("count(*) as count").From(r.tableName), cSQL, nil)
+	if err != nil {
+		return 0, err
+	}
+	return r.queryValue[int64](ctx, r.applyLibraryFilter(ctx, sq))
+}
+
 func (r *albumRepository) hydrateArtwork(ctx context.Context, albums model.Albums) {
-	hydrateItems(ctx, r.db, model.KindAlbumArtwork, albums,
+	hydrateItems(ctx, r.artwork, model.KindAlbumArtwork, albums,
 		func(a *model.Album) (string, *model.ItemImage) { return a.ID, &a.ItemImage })
 }
 
@@ -265,9 +291,7 @@ func (r *albumRepository) getAllIDs(ctx context.Context, options ...model.QueryO
 	if filtersNeedAnnotation(sq) {
 		sq = r.withAnnotation(ctx, sq, "album.id")
 	}
-	ids := []string{}
-	err := r.queryAllSlice(ctx, sq, &ids)
-	return ids, err
+	return sq.Column[string](ctx, r.db)
 }
 
 // soleAlbumArtistFilter matches albums with exactly one album artist. The artist artwork
@@ -277,7 +301,7 @@ var soleAlbumArtistFilter = Eq{"json_array_length(participants, '$.albumartist')
 // SoleAlbumArtistFilter matches the albums where the given artist is the only album artist.
 // Matches by album-artist participation, not the deprecated album_artist_id column.
 func SoleAlbumArtistFilter(artistID string) Sqlizer {
-	return And{ParticipantIDFilter("album", artistID, model.RoleAlbumArtist), soleAlbumArtistFilter}
+	return And{AlbumFilters.ByArtistID(artistID, model.RoleAlbumArtist), soleAlbumArtistFilter}
 }
 
 // GetSoleAlbumArtistIDsInSubtrees matches albums by their own folder_ids, which is the resolver's
@@ -294,8 +318,8 @@ func (r *albumRepository) GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, l
 		// Sole album artist, so participants[0] is the only one.
 		sq := Select("distinct json_extract(participants, '$.albumartist[0].id')").From("album").
 			Where(And{soleAlbumArtistFilter, inSubtree})
-		var chunkIDs []string
-		if err := r.queryAllSlice(ctx, sq, &chunkIDs); err != nil {
+		chunkIDs, err := sq.Column[string](ctx, r.db)
+		if err != nil {
 			return nil, err
 		}
 		ids = append(ids, chunkIDs...)
@@ -304,14 +328,7 @@ func (r *albumRepository) GetSoleAlbumArtistIDsInSubtrees(ctx context.Context, l
 }
 
 func (r *albumRepository) GetCursor(ctx context.Context, options ...model.QueryOptions) (model.AlbumCursor, error) {
-	ids, err := r.getAllIDs(ctx, options...)
-	if err != nil {
-		return nil, err
-	}
-	opts := chunkOptions(options, "album.id")
-	return model.AlbumCursor(streamByIDs(ids, func(chunk []string) (model.Albums, error) {
-		return r.GetAll(ctx, opts(chunk))
-	})), nil
+	return r.cursorByIDs(ctx, options, r.getAllIDs, r.GetAll)
 }
 
 func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]int, error) {
@@ -320,8 +337,7 @@ func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]in
 		cond = append(cond, Eq{"library_id": libraryIDs})
 	}
 	sq := r.applyLibraryFilter(ctx, Select("distinct max_year").From("album").Where(cond).OrderBy("max_year"))
-	years := []int{}
-	err := r.queryAllSlice(ctx, sq, &years)
+	years, err := sq.Column[int](ctx, r.db)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return nil, err
 	}
@@ -329,21 +345,23 @@ func (r *albumRepository) GetYears(ctx context.Context, libraryIDs ...int) ([]in
 }
 
 func (r *albumRepository) CopyAttributes(ctx context.Context, fromID, toID string, columns ...string) error {
-	// Cast values to text so go-sqlite3 does not decode datetime columns as time.Time
-	// and reformat them as RFC3339 when written back.
-	sel := slice.Map(columns, func(c string) string { return fmt.Sprintf("cast(%[1]s as text) as %[1]s", c) })
-	var from dbx.NullStringMap
-	err := r.queryOne(ctx, Select(sel...).From(r.tableName).Where(Eq{"id": fromID}), &from)
+	cols := make([]SQL, len(columns))
+	for i, c := range columns {
+		col, err := Ident(c)
+		if err != nil {
+			return err
+		}
+		cols[i] = col
+	}
+	from, err := r.queryOneMap(ctx, Select(cols...).From(r.tableName).Where(Eq{"id": fromID}))
 	if err != nil {
 		return fmt.Errorf("getting album to copy fields from: %w", err)
 	}
-	to := make(map[string]any)
-	for _, col := range columns {
-		v := from[col]
-		// created_at is aggregated from song birth_times and must never be
-		// overwritten with a zero/poisoned value, or it propagates forward on
-		// every metadata-driven album ID change.
-		if col == "created_at" && (!v.Valid || v.String == "" || strings.HasPrefix(v.String, "0001-")) {
+	to := make(map[SQL]any)
+	for _, col := range cols {
+		v := from[string(col)]
+		// A zero recently-added timestamp would propagate forward on every metadata-driven album ID change.
+		if (col == "created_at" || col == "birth_time") && !v.Valid {
 			continue
 		}
 		to[col] = v
@@ -377,7 +395,7 @@ func (r *albumRepository) TouchByMissingFolder(ctx context.Context) (int64, erro
 	upd := Update(r.tableName).Set("imported_at", time.Now()).
 		Where(And{
 			NotEq{"folder_ids": nil},
-			ConcatExpr("EXISTS (SELECT 1 FROM json_each(folder_ids) AS je JOIN main.folder AS f ON je.value = f.id WHERE f.missing = true)"),
+			Expr("EXISTS (SELECT 1 FROM json_each(folder_ids) AS je JOIN main.folder AS f ON je.value = f.id WHERE f.missing = true)"),
 		})
 	c, err := r.executeSQL(ctx, upd)
 	if err != nil {
@@ -393,17 +411,9 @@ func (r *albumRepository) GetTouchedAlbums(ctx context.Context, libID int) (mode
 	query := r.selectAlbum(ctx).
 		Where(And{
 			Eq{"library.id": libID},
-			ConcatExpr("album.imported_at > library.last_scan_at"),
+			Expr("album.imported_at > " + lastScanOrNever("library.last_scan_at")),
 		})
-	cursor, err := queryWithStableResults[dbAlbum](ctx, r.sqlRepository, query)
-	if err != nil {
-		return nil, err
-	}
-	return wrapAlbumCursor(cursor), nil
-}
-
-func wrapAlbumCursor(cursor iter.Seq2[dbAlbum, error]) model.AlbumCursor {
-	return model.AlbumCursor(wrapCursor(cursor, func(a dbAlbum) *model.Album { return a.Album }))
+	return r.queryCursor[dbAlbum](ctx, query)
 }
 
 // RefreshPlayCounts updates the play count and last play date annotations for all albums, based
@@ -428,7 +438,7 @@ on conflict (user_id, item_id, item_type) do update
 }
 
 func (r *albumRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) error {
-	del := Delete(r.tableName).Where("id not in (select distinct(album_id) from media_file)")
+	del := Delete(r.tableName).Where(Expr("id not in (select distinct(album_id) from media_file)"))
 	// If libraryIDs are specified, only purge albums from those libraries
 	if len(libraryIDs) > 0 {
 		del = del.Where(Eq{"library_id": libraryIDs})
@@ -445,8 +455,8 @@ func (r *albumRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) err
 
 var albumSearchConfig = searchConfig{
 	NaturalOrder: "album.rowid",
-	OrderBy:      []string{"name"},
-	MBIDFields:   []string{"mbz_album_id", "mbz_release_group_id"},
+	OrderBy:      []SQL{"name"},
+	MBIDFields:   []SQL{"mbz_album_id", "mbz_release_group_id"},
 }
 
 func (r *albumRepository) Search(ctx context.Context, q string, options ...model.QueryOptions) (model.Albums, error) {
@@ -454,12 +464,10 @@ func (r *albumRepository) Search(ctx context.Context, q string, options ...model
 	if len(options) > 0 {
 		opts = options[0]
 	}
-	var res dbAlbums
-	err := r.doSearch(ctx, r.selectAlbum(ctx, options...), q, &res, albumSearchConfig, opts)
+	albums, err := r.doSearch[dbAlbum](ctx, r.selectAlbum(ctx, options...), q, albumSearchConfig, opts)
 	if err != nil {
 		return nil, fmt.Errorf("searching album %q: %w", q, err)
 	}
-	albums := res.toModels()
 	r.hydrateArtwork(ctx, albums)
 	return albums, nil
 }
@@ -469,11 +477,20 @@ func (r *albumRepository) Count(ctx context.Context, options ...rest.QueryOption
 }
 
 func (r *albumRepository) Read(ctx context.Context, id string) (*model.Album, error) {
-	return r.Get(ctx, id)
+	al, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	hideServerPath(ctx, &al.LibraryPath)
+	return al, nil
 }
 
 func (r *albumRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Album, error) {
-	return r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	albums, err := r.GetAll(ctx, r.parseRestOptions(ctx, options...))
+	for i := range albums {
+		hideServerPath(ctx, &albums[i].LibraryPath)
+	}
+	return albums, err
 }
 
 var _ model.AlbumRepository = (*albumRepository)(nil)

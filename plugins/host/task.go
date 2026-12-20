@@ -66,8 +66,8 @@ type TaskService interface {
 	//nd:hostfunc
 	Cancel(ctx context.Context, taskID string) error
 
-	// ClearQueue removes all pending tasks from the named queue.
-	// Running tasks are not affected. Returns the number of tasks removed.
+	// ClearQueue cancels all pending tasks in the named queue.
+	// Running tasks are not affected. Returns the number of tasks cancelled.
 	//nd:hostfunc
 	ClearQueue(ctx context.Context, queueName string) (int64, error)
 }

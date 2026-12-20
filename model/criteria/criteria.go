@@ -23,7 +23,13 @@ type Criteria struct {
 	Limit        int
 	LimitPercent int
 	Offset       int
-	RefreshDelay time.Duration // 0 = use conf.Server.SmartPlaylistRefreshDelay
+	RefreshDelay time.Duration // 0 = use conf.Server().SmartPlaylistRefreshDelay
+	// Seed makes a random sort repeatable: the same seed gives the same order on every query. Not in the JSON form.
+	Seed string
+	// HideUnknownArtist makes artist filters skip the [Unknown Artist] placeholder, as if it were absent. Not in the JSON form.
+	HideUnknownArtist bool
+	// Text keeps only the items that match this text, as search3 matches it. Not in the JSON form.
+	Text string
 }
 
 // EffectiveLimit resolves the effective limit for a query. If a fixed Limit is

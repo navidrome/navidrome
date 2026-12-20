@@ -7,8 +7,7 @@ import (
 	"github.com/navidrome/navidrome/model"
 )
 
-// PluginUnloader defines the interface for unloading disabled plugins.
-// This is satisfied by plugins.Manager but defined here to avoid import cycles.
+// PluginUnloader is the part of plugins.Manager that the User service needs.
 type PluginUnloader interface {
 	UnloadDisabledPlugins(ctx context.Context)
 }

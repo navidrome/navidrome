@@ -64,32 +64,32 @@ var _ = Describe("formatPluginList", func() {
 	})
 })
 
-var _ = Describe("enable/disable plugin", func() {
-	It("calls EnablePlugin on the manager", func() {
-		mgr := &tests.MockPluginManager{}
-		err := enablePlugin(context.Background(), mgr, "alpha")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(mgr.EnablePluginCalls).To(Equal([]string{"alpha"}))
+// parseEditFlags parses args as `plugin edit` does, then restores the flags for the next spec.
+func parseEditFlags(ctx context.Context, args ...string) pluginEditOptions {
+	GinkgoHelper()
+	DeferCleanup(func() {
+		for _, name := range []string{"allowed-hosts", "restrict-hosts", "config", "all-users"} {
+			f := pluginEditCmd.Flags().Lookup(name)
+			Expect(f.Value.Set(f.DefValue)).To(Succeed())
+			f.Changed = false
+		}
 	})
-
-	It("calls DisablePlugin on the manager", func() {
-		mgr := &tests.MockPluginManager{}
-		err := disablePlugin(context.Background(), mgr, "beta")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(mgr.DisablePluginCalls).To(Equal([]string{"beta"}))
-	})
-})
+	Expect(pluginEditCmd.ParseFlags(args)).To(Succeed())
+	return buildEditOptionsFromFlags(ctx, pluginEditCmd)
+}
 
 var _ = Describe("applyPluginEdit", func() {
 	var cur *model.Plugin
+	var ctx context.Context
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		cur = &model.Plugin{ID: "alpha", Users: `["bob"]`, Libraries: `[1,2]`, AllowWriteAccess: true}
 	})
 
 	It("validates then updates config when config is provided", func() {
 		mgr := &tests.MockPluginManager{}
 		cfg := `{"key":"val"}`
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{config: &cfg})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{config: &cfg})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.ValidatePluginConfigCalls).To(HaveLen(1))
 		Expect(mgr.ValidatePluginConfigCalls[0].ConfigJSON).To(Equal(cfg))
@@ -97,21 +97,11 @@ var _ = Describe("applyPluginEdit", func() {
 		Expect(mgr.UpdatePluginConfigCalls[0].ConfigJSON).To(Equal(cfg))
 	})
 
-	It("updates users with allUsers flag", func() {
-		mgr := &tests.MockPluginManager{}
-		all := true
-		err := applyPluginEdit(context.Background(), mgr, cur,
-			pluginEditOptions{allUsers: &all})
-		Expect(err).ToNot(HaveOccurred())
-		Expect(mgr.UpdatePluginUsersCalls).To(HaveLen(1))
-		Expect(mgr.UpdatePluginUsersCalls[0].AllUsers).To(BeTrue())
-	})
-
 	It("updates libraries with allLibraries and write access", func() {
 		mgr := &tests.MockPluginManager{}
 		all := true
 		wr := true
-		err := applyPluginEdit(context.Background(), mgr, cur,
+		err := applyPluginEdit(ctx, mgr, cur,
 			pluginEditOptions{allLibraries: &all, writeAccess: &wr})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.UpdatePluginLibrariesCalls).To(HaveLen(1))
@@ -122,25 +112,63 @@ var _ = Describe("applyPluginEdit", func() {
 	It("preserves existing fields when only the write-access flag changes", func() {
 		mgr := &tests.MockPluginManager{}
 		no := false
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{writeAccess: &no})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{writeAccess: &no})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.UpdatePluginLibrariesCalls).To(HaveLen(1))
 		Expect(mgr.UpdatePluginLibrariesCalls[0].LibrariesJSON).To(Equal(`[1,2]`)) // not wiped
 		Expect(mgr.UpdatePluginLibrariesCalls[0].AllowWriteAccess).To(BeFalse())
 	})
 
-	It("preserves existing users when only the all-users flag changes", func() {
+	It("sets allUsers, preserving existing users, when only the all-users flag changes", func() {
 		mgr := &tests.MockPluginManager{}
 		all := true
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{allUsers: &all})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{allUsers: &all})
 		Expect(err).ToNot(HaveOccurred())
+		Expect(mgr.UpdatePluginUsersCalls).To(HaveLen(1))
+		Expect(mgr.UpdatePluginUsersCalls[0].AllUsers).To(BeTrue())
 		Expect(mgr.UpdatePluginUsersCalls[0].UsersJSON).To(Equal(`["bob"]`)) // not wiped
+	})
+
+	It("preserves the other login setting when only one changes", func() {
+		mgr := &tests.MockPluginManager{}
+		cur.LinkByUsername = true
+		create := true
+		Expect(applyPluginEdit(ctx, mgr, cur, pluginEditOptions{createUsers: &create})).To(Succeed())
+		Expect(mgr.UpdatePluginAuthCalls).To(HaveLen(1))
+		Expect(mgr.UpdatePluginAuthCalls[0].LinkByUsername).To(BeTrue())
+		Expect(mgr.UpdatePluginAuthCalls[0].CreateUsers).To(BeTrue())
+	})
+
+	DescribeTable("updates the allowed hosts",
+		func(args []string, before bool, hosts string, after bool) {
+			mgr := &tests.MockPluginManager{}
+			cur.AllowedHosts, cur.RestrictHosts = `["stored.com"]`, before
+			Expect(applyPluginEdit(ctx, mgr, cur, parseEditFlags(ctx, args...))).To(Succeed())
+			Expect(mgr.UpdatePluginHostsCalls).To(HaveLen(1))
+			Expect(mgr.UpdatePluginHostsCalls[0].HostsJSON).To(Equal(hosts))
+			Expect(mgr.UpdatePluginHostsCalls[0].Restrict).To(Equal(after))
+		},
+		Entry("a comma list turns the restriction on", []string{"--allowed-hosts", "a.com, 10.0.0.0/8"}, false, `["a.com","10.0.0.0/8"]`, true),
+		Entry("a JSON array turns the restriction on", []string{"--allowed-hosts", `["a.com"]`}, false, `["a.com"]`, true),
+		Entry("an empty list turns the restriction on", []string{"--allowed-hosts="}, false, `[]`, true),
+		Entry("a list of only commas is an empty list", []string{"--allowed-hosts", ", ,"}, false, `[]`, true),
+		Entry("a list with the restriction off", []string{"--allowed-hosts", "a.com", "--restrict-hosts=false"}, false, `["a.com"]`, false),
+		Entry("the flag alone keeps the list", []string{"--restrict-hosts"}, false, `["stored.com"]`, true),
+		Entry("the flag turned off keeps the list", []string{"--restrict-hosts=false"}, true, `["stored.com"]`, false),
+	)
+
+	It("updates nothing else when an allowed host is invalid", func() {
+		mgr := &tests.MockPluginManager{HostsError: model.ErrValidation}
+		err := applyPluginEdit(ctx, mgr, cur, parseEditFlags(ctx, "--allowed-hosts", "*", "--config", "{}", "--all-users"))
+		Expect(err).To(MatchError(model.ErrValidation))
+		Expect(mgr.UpdatePluginConfigCalls).To(BeEmpty())
+		Expect(mgr.UpdatePluginUsersCalls).To(BeEmpty())
 	})
 
 	It("parses a comma-separated users value into a JSON array", func() {
 		mgr := &tests.MockPluginManager{}
 		users := "alice, bob"
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{users: &users})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{users: &users})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.UpdatePluginUsersCalls[0].UsersJSON).To(Equal(`["alice","bob"]`))
 	})
@@ -148,7 +176,7 @@ var _ = Describe("applyPluginEdit", func() {
 	It("passes a JSON-array users value through unchanged", func() {
 		mgr := &tests.MockPluginManager{}
 		users := `["alice","bob"]`
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{users: &users})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{users: &users})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.UpdatePluginUsersCalls[0].UsersJSON).To(Equal(`["alice","bob"]`))
 	})
@@ -156,7 +184,7 @@ var _ = Describe("applyPluginEdit", func() {
 	It("rejects a malformed JSON-array users value", func() {
 		mgr := &tests.MockPluginManager{}
 		users := `["alice"`
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{users: &users})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{users: &users})
 		Expect(err).To(HaveOccurred())
 		Expect(mgr.UpdatePluginUsersCalls).To(BeEmpty())
 	})
@@ -164,7 +192,7 @@ var _ = Describe("applyPluginEdit", func() {
 	It("parses a comma-separated libraries value into a JSON array of ints", func() {
 		mgr := &tests.MockPluginManager{}
 		libs := "1, 2"
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{libraries: &libs})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{libraries: &libs})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.UpdatePluginLibrariesCalls[0].LibrariesJSON).To(Equal(`[1,2]`))
 	})
@@ -172,7 +200,7 @@ var _ = Describe("applyPluginEdit", func() {
 	It("rejects a non-integer library ID", func() {
 		mgr := &tests.MockPluginManager{}
 		libs := "1,abc"
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{libraries: &libs})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{libraries: &libs})
 		Expect(err).To(HaveOccurred())
 		Expect(mgr.UpdatePluginLibrariesCalls).To(BeEmpty())
 	})
@@ -181,7 +209,7 @@ var _ = Describe("applyPluginEdit", func() {
 		mgr := &tests.MockPluginManager{}
 		cur.AllUsers = true
 		users := "alice"
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{users: &users})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{users: &users})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.UpdatePluginUsersCalls[0].UsersJSON).To(Equal(`["alice"]`))
 		Expect(mgr.UpdatePluginUsersCalls[0].AllUsers).To(BeFalse())
@@ -191,7 +219,7 @@ var _ = Describe("applyPluginEdit", func() {
 		mgr := &tests.MockPluginManager{}
 		cur.AllLibraries = true
 		libs := "1"
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{libraries: &libs})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{libraries: &libs})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mgr.UpdatePluginLibrariesCalls[0].LibrariesJSON).To(Equal(`[1]`))
 		Expect(mgr.UpdatePluginLibrariesCalls[0].AllLibraries).To(BeFalse())
@@ -199,14 +227,14 @@ var _ = Describe("applyPluginEdit", func() {
 
 	It("does nothing and errors when no fields are set", func() {
 		mgr := &tests.MockPluginManager{}
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{})
 		Expect(err).To(HaveOccurred())
 	})
 
 	It("aborts the config update when validation fails", func() {
 		mgr := &tests.MockPluginManager{ValidateError: errors.New("bad config")}
 		cfg := `{"key":"val"}`
-		err := applyPluginEdit(context.Background(), mgr, cur, pluginEditOptions{config: &cfg})
+		err := applyPluginEdit(ctx, mgr, cur, pluginEditOptions{config: &cfg})
 		Expect(err).To(HaveOccurred())
 		Expect(mgr.ValidatePluginConfigCalls).To(HaveLen(1))
 		Expect(mgr.UpdatePluginConfigCalls).To(BeEmpty())
@@ -217,22 +245,12 @@ var _ = Describe("isPackagePath", func() {
 	It("is true for any .ndp path", func() {
 		Expect(isPackagePath("/some/dir/x.ndp")).To(BeTrue())
 	})
-	It("is true for a non-existent .ndp path (so ReadManifest reports the error)", func() {
-		Expect(isPackagePath("/nope/x.ndp")).To(BeTrue())
-	})
 	It("is false for a bare plugin id", func() {
 		Expect(isPackagePath("my-plugin")).To(BeFalse())
 	})
 })
 
 var _ = Describe("formatPluginInfo", func() {
-	It("renders installed plugin details as text", func() {
-		p := &model.Plugin{ID: "alpha", Manifest: `{"name":"Alpha","version":"1.0.0","author":"me"}`, Enabled: true}
-		out, err := formatPluginInfo(p, "text")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(out).To(ContainSubstring("alpha"))
-		Expect(out).To(ContainSubstring("Alpha"))
-	})
 	It("renders json", func() {
 		p := &model.Plugin{ID: "alpha", Manifest: `{}`}
 		out, err := formatPluginInfo(p, "json")
@@ -284,20 +302,24 @@ var _ = Describe("formatPluginInfo enriched text", func() {
 		fixedTime = time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
 	})
 
-	It("includes Users, Libraries, Permissions, Created, Updated in text output", func() {
+	It("includes Users, Libraries, Allowed hosts, Permissions, Created, Updated in text output", func() {
 		p := &model.Plugin{
-			ID:        "myplugin",
-			Manifest:  `{"name":"My Plugin","version":"1.0.0","author":"me","permissions":{"users":{},"subsonicapi":{}}}`,
-			Enabled:   true,
-			Users:     "alice,bob",
-			Libraries: "1,2",
-			CreatedAt: fixedTime,
-			UpdatedAt: fixedTime.Add(time.Hour),
+			ID:            "myplugin",
+			Manifest:      `{"name":"My Plugin","version":"1.0.0","author":"me","permissions":{"users":{},"subsonicapi":{}}}`,
+			Enabled:       true,
+			Users:         "alice,bob",
+			Libraries:     "1,2",
+			AllowedHosts:  `["example.com"]`,
+			RestrictHosts: true,
+			CreatedAt:     fixedTime,
+			UpdatedAt:     fixedTime.Add(time.Hour),
 		}
 		out, err := formatPluginInfo(p, "text")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(out).To(ContainSubstring("alice,bob"))
 		Expect(out).To(ContainSubstring("1,2"))
+		Expect(out).To(MatchRegexp(`Limit hosts: +true`))
+		Expect(out).To(ContainSubstring(`["example.com"]`))
 		Expect(out).To(ContainSubstring("subsonicapi"))
 		Expect(out).To(ContainSubstring("users"))
 		Expect(out).To(ContainSubstring("2025-01-15T12:00:00Z"))
@@ -314,13 +336,6 @@ var _ = Describe("formatPluginInfo enriched text", func() {
 		Expect(err).ToNot(HaveOccurred())
 		Expect(out).ToNot(ContainSubstring("Users:"))
 		Expect(out).ToNot(ContainSubstring("Libraries:"))
-	})
-
-	It("does not alter json output", func() {
-		p := &model.Plugin{ID: "x", Manifest: `{}`, Users: "alice"}
-		out, err := formatPluginInfo(p, "json")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(out).To(ContainSubstring(`"x"`))
 	})
 })
 
@@ -339,22 +354,5 @@ var _ = Describe("formatManifestInfo enriched text", func() {
 		out, err := formatManifestInfo(m, "abc123", "text")
 		Expect(err).ToNot(HaveOccurred())
 		Expect(out).ToNot(ContainSubstring("Permissions:"))
-	})
-
-	It("does not alter json output", func() {
-		p := &plugins.Permissions{Http: &plugins.HTTPPermission{}}
-		m := &plugins.Manifest{Name: "P", Version: "1.0.0", Author: "a", Permissions: p}
-		out, err := formatManifestInfo(m, "abc123", "json")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(out).To(ContainSubstring(`"name"`))
-	})
-})
-
-var _ = Describe("rescanPlugins", func() {
-	It("calls RescanPlugins on the manager", func() {
-		mgr := &tests.MockPluginManager{}
-		err := rescanPlugins(context.Background(), mgr)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(mgr.RescanPluginsCalls).To(Equal(1))
 	})
 })

@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -61,7 +62,7 @@ func (api *Router) Download(w http.ResponseWriter, r *http.Request) (*responses.
 		return nil, err
 	}
 
-	if !conf.Server.EnableDownloads {
+	if !conf.Server().EnableDownloads {
 		log.Warn(ctx, "Downloads are disabled", "user", username, "id", id)
 		return nil, newError(responses.ErrorAuthorizationFail, "downloads are disabled")
 	}
@@ -75,7 +76,7 @@ func (api *Router) Download(w http.ResponseWriter, r *http.Request) (*responses.
 	format, _ := p.String("format")
 
 	if format == "" {
-		if conf.Server.AutoTranscodeDownload {
+		if conf.Server().AutoTranscodeDownload {
 			// if we are not provided a format, see if we have requested transcoding for this client
 			// This must be enabled via a config option. For the UI, we are always given an option.
 			// This will impact other clients which do not use the UI
@@ -90,6 +91,9 @@ func (api *Router) Download(w http.ResponseWriter, r *http.Request) (*responses.
 		} else {
 			format = "raw"
 		}
+	} else {
+		// An explicit download format must win over the player's forced transcoding
+		ctx = request.WithTranscoding(ctx, model.Transcoding{})
 	}
 
 	setHeaders := func(name string) {
@@ -112,7 +116,11 @@ func (api *Router) Download(w http.ResponseWriter, r *http.Request) (*responses.
 			}
 		}()
 
-		w.Header().Set("Content-Disposition", str.ContentDispositionAttachment(stream.Name()))
+		name := stream.Name()
+		if v.Artist != consts.UnknownArtist {
+			name = v.Artist + " - " + name
+		}
+		w.Header().Set("Content-Disposition", str.ContentDispositionAttachment(name))
 
 		_, err = stream.Serve(ctx, w, r)
 		return nil, err

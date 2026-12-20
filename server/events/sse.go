@@ -24,7 +24,8 @@ type Broker interface {
 
 const (
 	keepAliveFrequency = 15 * time.Second
-	// The timeout must be higher than the keepAliveFrequency, or the lack of activity will cause the channel to close.
+	// writeTimeOut must be higher than the keepAliveFrequency, or the lack of activity will cause the channel
+	// to close.
 	writeTimeOut = keepAliveFrequency + 5*time.Second
 	bufferSize   = 1
 )
@@ -42,6 +43,7 @@ type (
 		id             string
 		address        string
 		username       string
+		isAdmin        bool
 		userAgent      string
 		clientUniqueId string
 		displayString  string
@@ -54,7 +56,6 @@ func (c client) String() string {
 }
 
 type broker struct {
-	// Events are pushed to this channel by the main events-gathering routine
 	publish messageChan
 
 	// New client connections
@@ -105,7 +106,7 @@ func writeEvent(ctx context.Context, w io.Writer, event message, timeout time.Du
 		log.Debug(ctx, "Error setting write timeout", err)
 	}
 
-	_, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", event.id, event.event, event.data) //nolint:gosec
+	_, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", event.id, event.event, event.data)
 	if err != nil {
 		return err
 	}
@@ -172,6 +173,7 @@ func (b *broker) subscribe(r *http.Request) client {
 	c := client{
 		id:             id.NewRandom(),
 		username:       user.UserName,
+		isAdmin:        user.IsAdmin,
 		address:        r.RemoteAddr,
 		userAgent:      r.UserAgent(),
 		clientUniqueId: clientUniqueId,
@@ -194,6 +196,9 @@ func (b *broker) unsubscribe(c client) {
 }
 
 func (b *broker) shouldSend(msg message, c client) bool {
+	if adminsOnly, _ := msg.senderCtx.Value(adminsOnlyKey).(bool); adminsOnly && !c.isAdmin {
+		return false
+	}
 	if broadcastToAll, ok := msg.senderCtx.Value(broadcastToAllKey).(bool); ok && broadcastToAll {
 		return true
 	}

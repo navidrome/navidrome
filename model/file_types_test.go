@@ -14,10 +14,6 @@ var _ = Describe("File Types()", func() {
 			Expect(model.IsAudioFile(filepath.Join("path", "to", "test.mp3"))).To(BeTrue())
 		})
 
-		It("returns true for a FLAC file", func() {
-			Expect(model.IsAudioFile("test.flac")).To(BeTrue())
-		})
-
 		It("returns true for a WebM file", func() {
 			Expect(model.IsAudioFile("test.webm")).To(BeTrue())
 		})

@@ -6,11 +6,8 @@
 //!
 //! ## Configuration
 //!
-//! Set the `urls` config key to a comma-separated list of webhook URLs:
-//! ```toml
-//! [PluginConfig.webhook-rs]
-//! urls = "https://example.com/webhook1,https://example.com/webhook2"
-//! ```
+//! Set the `urls` config key to a comma-separated list of webhook URLs, e.g.
+//! "https://example.com/webhook1,https://example.com/webhook2".
 
 use extism_pdk::{config, error, info, warn};
 use nd_pdk::host::http::{self, HTTPRequest};

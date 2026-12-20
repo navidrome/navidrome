@@ -1,6 +1,7 @@
 package subsonic
 
 import (
+	"context"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -87,7 +88,7 @@ func New(ds model.DataStore, artwork artwork.Artwork, streamer stream.MediaStrea
 func (api *Router) routes() http.Handler {
 	r := chi.NewRouter()
 
-	if conf.Server.Prometheus.Enabled {
+	if conf.Server().Prometheus.Enabled {
 		r.Use(recordStats(api.metrics))
 	}
 
@@ -191,8 +192,8 @@ func (api *Router) routes() http.Handler {
 			hr(r, "getTranscodeStream", api.GetTranscodeStream)
 		})
 		r.Group(func(r chi.Router) {
-			r.Use(server.ThrottleBacklog(conf.Server.DevArtworkMaxRequests, conf.Server.DevArtworkThrottleBacklogLimit,
-				conf.Server.DevArtworkThrottleBacklogTimeout))
+			r.Use(server.ThrottleBacklog(conf.Server().DevArtworkMaxRequests, conf.Server().DevArtworkThrottleBacklogLimit,
+				conf.Server().DevArtworkThrottleBacklogTimeout))
 			hr(r, "getCoverArt", api.GetCoverArt)
 		})
 		r.Group(func(r chi.Router) {
@@ -205,7 +206,7 @@ func (api *Router) routes() http.Handler {
 				h(r, "updateInternetRadioStation", api.UpdateInternetRadio)
 			})
 		})
-		if conf.Server.EnableSharing {
+		if conf.Server().EnableSharing {
 			r.Group(func(r chi.Router) {
 				r.Use(getPlayer(api.players))
 				h(r, "getShares", api.GetShares)
@@ -217,7 +218,7 @@ func (api *Router) routes() http.Handler {
 			h501(r, "getShares", "createShare", "updateShare", "deleteShare")
 		}
 
-		if conf.Server.Jukebox.Enabled {
+		if conf.Server().Jukebox.Enabled {
 			r.Group(func(r chi.Router) {
 				r.Use(getPlayer(api.players))
 				h(r, "jukeboxControl", api.JukeboxControl)
@@ -239,14 +240,14 @@ func (api *Router) routes() http.Handler {
 	return r
 }
 
-// Add a Subsonic handler
+// h adds a Subsonic handler
 func h(r chi.Router, path string, f handler) {
 	hr(r, path, func(_ http.ResponseWriter, r *http.Request) (*responses.Subsonic, error) {
 		return f(r)
 	})
 }
 
-// Add a Subsonic handler that requires an http.ResponseWriter (ex: stream, getCoverArt...)
+// hr adds a Subsonic handler that requires an http.ResponseWriter (ex: stream, getCoverArt...)
 func hr(r chi.Router, path string, f handlerRaw) {
 	handle := func(w http.ResponseWriter, r *http.Request) {
 		res, err := f(w, r)
@@ -267,7 +268,8 @@ func hr(r chi.Router, path string, f handlerRaw) {
 	addHandler(r, path, handle)
 }
 
-// Add a handler that returns 501 - Not implemented. Used to signal that an endpoint is not implemented yet
+// h501 adds a handler that returns 501 - Not implemented. Used to signal that an endpoint is not
+// implemented yet
 func h501(r chi.Router, paths ...string) {
 	for _, path := range paths {
 		handle := func(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +281,7 @@ func h501(r chi.Router, paths ...string) {
 	}
 }
 
-// Add a handler that returns 410 - Gone. Used to signal that an endpoint will not be implemented
+// h410 adds a handler that returns 410 - Gone. Used to signal that an endpoint will not be implemented
 func h410(r chi.Router, paths ...string) {
 	for _, path := range paths {
 		handle := func(w http.ResponseWriter, r *http.Request) {
@@ -295,7 +297,7 @@ func addHandler(r chi.Router, path string, handle func(w http.ResponseWriter, r 
 	r.HandleFunc("/"+path+".view", handle)
 }
 
-func mapToSubsonicError(err error) subError {
+func mapToSubsonicError(ctx context.Context, err error) subError {
 	switch {
 	case errors.Is(err, errSubsonic): // do nothing
 	case errors.Is(err, req.ErrMissingParam):
@@ -309,7 +311,9 @@ func mapToSubsonicError(err error) subError {
 	case errors.Is(err, stream.ErrTooManyTranscodes):
 		err = newError(responses.ErrorGeneric, "too many concurrent transcodes, please retry shortly")
 	default:
-		err = newError(responses.ErrorGeneric, fmt.Sprintf("Internal Server Error: %s", err))
+		// The text can hold server details, such as file paths: keep it in the log
+		log.Error(ctx, "Internal error in Subsonic API", err)
+		err = newError(responses.ErrorGeneric, "Internal Server Error")
 	}
 	var subErr subError
 	errors.As(err, &subErr)
@@ -319,14 +323,14 @@ func mapToSubsonicError(err error) subError {
 func sendError(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, stream.ErrTooManyTranscodes) {
 		w.Header().Set("Retry-After", strconv.Itoa(stream.RetryAfterSeconds))
-		sendResponseWithStatus(w, r, errorResponse(err), http.StatusTooManyRequests)
+		sendResponseWithStatus(w, r, errorResponse(r.Context(), err), http.StatusTooManyRequests)
 		return
 	}
-	sendResponse(w, r, errorResponse(err))
+	sendResponse(w, r, errorResponse(r.Context(), err))
 }
 
-func errorResponse(err error) *responses.Subsonic {
-	subErr := mapToSubsonicError(err)
+func errorResponse(ctx context.Context, err error) *responses.Subsonic {
+	subErr := mapToSubsonicError(ctx, err)
 	response := newResponse()
 	response.Status = responses.StatusFailed
 	response.Error = &responses.Error{Code: subErr.code, Message: subErr.Error()}
@@ -359,7 +363,7 @@ func sendResponseWithStatus(w http.ResponseWriter, r *http.Request, payload *res
 			errResp := newResponse()
 			errResp.Status = responses.StatusFailed
 			errResp.Error = &responses.Error{Code: responses.ErrorGeneric, Message: "invalid callback parameter"}
-			response, _ = json.Marshal(responses.JsonWrapper{Subsonic: *errResp})
+			response, err = json.Marshal(responses.JsonWrapper{Subsonic: *errResp})
 			break
 		}
 		w.Header().Set("Content-Type", "application/javascript")

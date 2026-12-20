@@ -88,7 +88,7 @@ func (c *imageChangeCollector) queueItems(ctx context.Context, lib model.Library
 	if len(artistFolderPaths) == 0 {
 		return items, nil
 	}
-	// The resolver climbs to the library root, so the subtree below the folder is the affected set.
+	// The resolver climbs from the artist folder to its parents, so any artist in the subtree may be affected.
 	// A failure here must not discard the album items already collected.
 	artistIDs, err := c.ds.Album().GetSoleAlbumArtistIDsInSubtrees(ctx, lib, artistFolderPaths...)
 	if err != nil {

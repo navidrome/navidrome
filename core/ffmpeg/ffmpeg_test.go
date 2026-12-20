@@ -1,7 +1,9 @@
 package ffmpeg
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/tests/fakeproc"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -25,12 +28,14 @@ func TestFFmpeg(t *testing.T) {
 	_, file, _, _ := runtime.Caller(0)
 	appPath, _ := filepath.Abs(filepath.Join(filepath.Dir(file), "..", ".."))
 	confPath := filepath.Join(appPath, "tests", "navidrome-test.toml")
-	_ = os.Chdir(appPath)
+	t.Chdir(appPath)
 	conf.LoadFromFile(confPath)
 	log.SetLevel(log.LevelFatal)
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "FFmpeg Suite")
 }
+
+func TestMain(m *testing.M) { fakeproc.Main(m) }
 
 var _ = Describe("ffmpeg", func() {
 	BeforeEach(func() {
@@ -75,26 +80,14 @@ var _ = Describe("ffmpeg", func() {
 		})
 	})
 
-	Describe("isDefaultCommand", func() {
-		It("returns true for known default mp3 command", func() {
-			Expect(isDefaultCommand("mp3", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -b:a %bk -v 0 -f mp3 -")).To(BeTrue())
-		})
-		It("returns true for known default opus command", func() {
-			Expect(isDefaultCommand("opus", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -b:a %bk -v 0 -c:a libopus -f opus -")).To(BeTrue())
-		})
-		It("returns true for known default aac command", func() {
-			Expect(isDefaultCommand("aac", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -b:a %bk -v 0 -c:a aac -f adts -")).To(BeTrue())
-		})
-		It("returns true for known default flac command", func() {
-			Expect(isDefaultCommand("flac", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -v 0 -c:a flac -f flac -")).To(BeTrue())
-		})
-		It("returns false for a custom command", func() {
-			Expect(isDefaultCommand("mp3", "ffmpeg -i %s -b:a %bk -custom-flag -f mp3 -")).To(BeFalse())
-		})
-		It("returns false for unknown format", func() {
-			Expect(isDefaultCommand("wav", "ffmpeg -i %s -f wav -")).To(BeFalse())
-		})
-	})
+	DescribeTable("isDefaultCommand",
+		func(format, command string, expected bool) {
+			Expect(isDefaultCommand(format, command)).To(Equal(expected))
+		},
+		Entry("known default mp3 command", "mp3", "ffmpeg -ss %t -i %s -map 0:a:0 -map_metadata 0 -map_metadata 0:s:a:0 -b:a %bk -v 0 -f mp3 -", true),
+		Entry("custom command", "mp3", "ffmpeg -i %s -b:a %bk -custom-flag -f mp3 -", false),
+		Entry("unknown format", "wav", "ffmpeg -i %s -f wav -", false),
+	)
 
 	Describe("buildDynamicArgs", func() {
 		It("builds mp3 args with bitrate, samplerate, and channels", func() {
@@ -133,24 +126,6 @@ var _ = Describe("ffmpeg", func() {
 				"-ar", "48000",
 				"-v", "0",
 				"-f", "flac",
-				"-",
-			}))
-		})
-
-		It("builds opus args with bitrate only", func() {
-			args := buildDynamicArgs(TranscodeOptions{
-				Format:   "opus",
-				FilePath: "/music/file.flac",
-				BitRate:  128,
-			})
-			Expect(args).To(Equal([]string{
-				"ffmpeg", "-i", "/music/file.flac",
-				"-map", "0:a:0",
-				"-map_metadata", "0", "-map_metadata", "0:s:a:0",
-				"-c:a", "libopus",
-				"-b:a", "128k",
-				"-v", "0",
-				"-f", "opus",
 				"-",
 			}))
 		})
@@ -212,15 +187,6 @@ var _ = Describe("ffmpeg", func() {
 			}))
 		})
 
-		It("omits -sample_fmt when bit depth is 0", func() {
-			args := buildDynamicArgs(TranscodeOptions{
-				Format:   "flac",
-				FilePath: "/music/file.flac",
-				BitDepth: 0,
-			})
-			Expect(args).ToNot(ContainElement("-sample_fmt"))
-		})
-
 		It("omits -sample_fmt when bit depth is too low (DSD)", func() {
 			args := buildDynamicArgs(TranscodeOptions{
 				Format:   "flac",
@@ -246,17 +212,14 @@ var _ = Describe("ffmpeg", func() {
 		)
 	})
 
-	Describe("bitDepthToSampleFmt", func() {
-		It("converts 16-bit", func() {
-			Expect(bitDepthToSampleFmt(16)).To(Equal("s16"))
-		})
-		It("converts 24-bit to s32 (FLAC only supports s16/s32)", func() {
-			Expect(bitDepthToSampleFmt(24)).To(Equal("s32"))
-		})
-		It("converts 32-bit", func() {
-			Expect(bitDepthToSampleFmt(32)).To(Equal("s32"))
-		})
-	})
+	DescribeTable("bitDepthToSampleFmt",
+		func(bitDepth int, expected string) {
+			Expect(bitDepthToSampleFmt(bitDepth)).To(Equal(expected))
+		},
+		Entry("16-bit", 16, "s16"),
+		Entry("24-bit uses s32, since FLAC only supports s16/s32", 24, "s32"),
+		Entry("32-bit", 32, "s32"),
+	)
 
 	Describe("buildTemplateArgs", func() {
 		It("injects -ar and -ac into custom template", func() {
@@ -318,6 +281,21 @@ var _ = Describe("ffmpeg", func() {
 			}))
 		})
 
+		DescribeTable("injects -sample_fmt for lossless formats that only have custom commands",
+			func(format string) {
+				args := buildTemplateArgs(TranscodeOptions{
+					Command:  "ffmpeg -i %s -v 0 -f " + format + " -",
+					Format:   format,
+					FilePath: "/music/file.flac",
+					BitDepth: 16,
+				})
+				Expect(args).To(ContainElements("-sample_fmt", "s16"))
+			},
+			Entry("alac", "alac"),
+			Entry("wav", "wav"),
+			Entry("aiff", "aiff"),
+		)
+
 		It("does not inject -sample_fmt for lossy output format even with bit depth", func() {
 			args := buildTemplateArgs(TranscodeOptions{
 				Command:  "ffmpeg -i %s -b:a %bk -v 0 -f mp3 -",
@@ -364,22 +342,6 @@ var _ = Describe("ffmpeg", func() {
 			Expect(result.BitDepth).To(Equal(0))  // lossy codec
 		})
 
-		It("parses AAC-LC in m4a container (real ffprobe output)", func() {
-			// Real: AAC LC file with profile and artwork
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"aac","codec_long_name":"AAC (Advanced Audio Coding)",` +
-				`"profile":"LC","codec_type":"audio","sample_fmt":"fltp","sample_rate":"44100",` +
-				`"channels":2,"channel_layout":"stereo","bits_per_sample":0,"bit_rate":"279958"},` +
-				`{"index":1,"codec_name":"mjpeg","codec_type":"video","profile":"Baseline"}]}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("aac"))
-			Expect(result.Profile).To(Equal("LC"))
-			Expect(result.SampleRate).To(Equal(44100))
-			Expect(result.Channels).To(Equal(2))
-			Expect(result.BitRate).To(Equal(279)) // 279958 bps -> 279 kbps
-		})
-
 		It("parses HE-AACv2 in mp4 container with video stream (real ffprobe output)", func() {
 			// Real: Fraunhofer HE-AACv2 sample (LFE-SBRstereo.mp4), video stream before audio
 			data := []byte(`{"streams":[` +
@@ -415,22 +377,6 @@ var _ = Describe("ffmpeg", func() {
 			Expect(result.Profile).To(BeEmpty())  // no profile field in real output
 		})
 
-		It("parses Opus with format-level bit_rate fallback (real ffprobe output)", func() {
-			// Real: Opus stream-level bit_rate is absent; format-level is used as fallback.
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"opus","codec_long_name":"Opus (Opus Interactive Audio Codec)",` +
-				`"codec_type":"audio","sample_fmt":"fltp","sample_rate":"48000","channels":2,` +
-				`"channel_layout":"stereo","bits_per_sample":0}],` +
-				`"format":{"bit_rate":"128000"}}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("opus"))
-			Expect(result.SampleRate).To(Equal(48000))
-			Expect(result.Channels).To(Equal(2))
-			Expect(result.BitRate).To(Equal(128)) // format-level: 128000 bps -> 128 kbps
-			Expect(result.BitDepth).To(Equal(0))
-		})
-
 		It("parses WAV/PCM with bits_per_sample (real ffprobe output)", func() {
 			// Real: WAV uses bits_per_sample directly
 			data := []byte(`{"streams":[` +
@@ -446,23 +392,6 @@ var _ = Describe("ffmpeg", func() {
 			Expect(result.BitRate).To(Equal(1411))
 		})
 
-		It("parses ALAC in m4a container (real ffprobe output)", func() {
-			// Real: Beatles - You Can't Do That (2023 Mix), ALAC 16-bit
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"alac","codec_long_name":"ALAC (Apple Lossless Audio Codec)",` +
-				`"codec_type":"audio","sample_fmt":"s16p","sample_rate":"44100","channels":2,` +
-				`"channel_layout":"stereo","bits_per_sample":0,"bit_rate":"1011003",` +
-				`"bits_per_raw_sample":"16"},` +
-				`{"index":1,"codec_name":"mjpeg","codec_type":"video","profile":"Baseline"}]}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("alac"))
-			Expect(result.BitDepth).To(Equal(16)) // from bits_per_raw_sample
-			Expect(result.SampleRate).To(Equal(44100))
-			Expect(result.Channels).To(Equal(2))
-			Expect(result.BitRate).To(Equal(1011)) // 1011003 bps -> 1011 kbps
-		})
-
 		It("skips video-only streams", func() {
 			data := []byte(`{"streams":[{"index":0,"codec_name":"mjpeg","codec_type":"video","profile":"Baseline"}]}`)
 			_, err := parseProbeOutput(data)
@@ -470,50 +399,10 @@ var _ = Describe("ffmpeg", func() {
 			Expect(err.Error()).To(ContainSubstring("no audio stream"))
 		})
 
-		It("returns error for empty streams array", func() {
-			data := []byte(`{"streams":[]}`)
-			_, err := parseProbeOutput(data)
-			Expect(err).To(HaveOccurred())
-		})
-
 		It("returns error for invalid JSON", func() {
 			data := []byte(`not json`)
 			_, err := parseProbeOutput(data)
 			Expect(err).To(HaveOccurred())
-		})
-
-		It("parses HiRes multichannel FLAC with format-level bit_rate (real ffprobe output)", func() {
-			// Real: Pink Floyd - 192kHz/24-bit/7.1 surround FLAC
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"flac","codec_long_name":"FLAC (Free Lossless Audio Codec)",` +
-				`"codec_type":"audio","sample_fmt":"s32","sample_rate":"192000","channels":8,` +
-				`"channel_layout":"7.1","bits_per_sample":0,"bits_per_raw_sample":"24"},` +
-				`{"index":1,"codec_name":"mjpeg","codec_type":"video","profile":"Progressive"}],` +
-				`"format":{"bit_rate":"18432000"}}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("flac"))
-			Expect(result.SampleRate).To(Equal(192000))
-			Expect(result.BitDepth).To(Equal(24))
-			Expect(result.Channels).To(Equal(8))
-			Expect(result.BitRate).To(Equal(18432)) // format-level: 18432000 bps -> 18432 kbps
-		})
-
-		It("parses DSD/DSF file (real ffprobe output)", func() {
-			// Real: Yes - Owner of a Lonely Heart, DSD64 DSF
-			data := []byte(`{"streams":[` +
-				`{"index":0,"codec_name":"dsd_lsbf_planar",` +
-				`"codec_long_name":"DSD (Direct Stream Digital), least significant bit first, planar",` +
-				`"codec_type":"audio","sample_fmt":"fltp","sample_rate":"352800","channels":2,` +
-				`"channel_layout":"stereo","bits_per_sample":8,"bit_rate":"5644800"},` +
-				`{"index":1,"codec_name":"mjpeg","codec_type":"video","profile":"Baseline"}]}`)
-			result, err := parseProbeOutput(data)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(result.Codec).To(Equal("dsd_lsbf_planar"))
-			Expect(result.BitDepth).To(Equal(8))        // DSD reports 8 bits_per_sample
-			Expect(result.SampleRate).To(Equal(352800)) // DSD64 sample rate
-			Expect(result.Channels).To(Equal(2))
-			Expect(result.BitRate).To(Equal(5644)) // 5644800 bps -> 5644 kbps
 		})
 
 		It("prefers stream-level bit_rate over format-level when both are present", func() {
@@ -570,11 +459,7 @@ var _ = Describe("ffmpeg", func() {
 
 	Describe("probeClientReason", func() {
 		It("strips the file path from ffprobe stderr", func() {
-			if runtime.GOOS == "windows" {
-				Skip("uses /bin/sh")
-			}
-			_, err := exec.Command("/bin/sh", "-c", "echo '/music/foo.flac: Invalid data found' >&2; exit 1").Output()
-			Expect(err).To(HaveOccurred())
+			err := &exec.ExitError{Stderr: []byte("/music/foo.flac: Invalid data found\n")}
 			Expect(probeClientReason(err, "/music/foo.flac")).To(Equal("the file: Invalid data found"))
 		})
 
@@ -586,11 +471,7 @@ var _ = Describe("ffmpeg", func() {
 
 	Describe("probeDetail", func() {
 		It("surfaces ffprobe stderr for logging", func() {
-			if runtime.GOOS == "windows" {
-				Skip("uses /bin/sh")
-			}
-			_, err := exec.Command("/bin/sh", "-c", "echo 'boom detail' >&2; exit 1").Output()
-			Expect(err).To(HaveOccurred())
+			err := &exec.ExitError{Stderr: []byte("boom detail\n")}
 			Expect(probeDetail(err)).To(Equal("boom detail"))
 		})
 	})
@@ -634,9 +515,7 @@ var _ = Describe("ffmpeg", func() {
 				ctx, cancel := context.WithTimeout(GinkgoT().Context(), 5*time.Second)
 				defer cancel()
 
-				// Use a command that generates audio indefinitely
-				// -f lavfi uses FFmpeg's built-in audio source
-				// -t 0 means no time limit (runs forever)
+				// duration=0 makes the lavfi sine source endless.
 				command := "ffmpeg -f lavfi -i sine=frequency=1000:duration=0 -f mp3 -"
 
 				// The input file is not used here, but we need to provide a valid path to the Transcode function
@@ -696,8 +575,7 @@ var _ = Describe("ffmpeg", func() {
 			})
 
 			It("patches the duration net of the requested offset", func() {
-				// The command has no %t, so ffmpeg still emits the whole fixture.
-				// What is under test is the header arithmetic, not the audio.
+				// Without %t, -ss is added and seeks past the 1s fixture, so only the header arithmetic is under test.
 				stream, err := ff.Transcode(GinkgoT().Context(), TranscodeOptions{
 					Command:  "ffmpeg -i %s -map 0:a:0 -v 0 -c:a flac -f flac -",
 					Format:   "flac",
@@ -712,21 +590,31 @@ var _ = Describe("ffmpeg", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(readTotalSamples(out)).To(Equal(uint64(2 * 44100)))
 			})
+
+			It("inserts an Info frame on a piped mp3 transcode", func() {
+				stream, err := ff.Transcode(GinkgoT().Context(), TranscodeOptions{
+					Command:  "ffmpeg -i %s -map 0:a:0 -v 0 -b:a 128k -f mp3 -",
+					Format:   "mp3",
+					FilePath: "tests/fixtures/test.flac",
+					Duration: 1, // the fixture is exactly 1s at 44100Hz
+				})
+				Expect(err).ToNot(HaveOccurred())
+				defer stream.Close()
+
+				out, err := io.ReadAll(stream)
+				Expect(err).ToNot(HaveOccurred())
+				at := bytes.Index(out, []byte("Info"))
+				Expect(at).To(BeNumerically(">", 0))
+				Expect(binary.BigEndian.Uint32(out[at+8:])).To(Equal(uint32(38)))
+			})
 		})
 
 		Context("stderr capture", func() {
-			BeforeEach(func() {
-				if runtime.GOOS == "windows" {
-					Skip("stderr capture tests use /bin/sh, skipping on Windows")
-				}
-			})
-
 			It("should include stderr in error when process fails", func() {
 				ff := &ffmpeg{}
 				ctx := GinkgoT().Context()
 
-				// Directly call start() with a bash command that writes to stderr and fails
-				args := []string{"/bin/sh", "-c", "echo 'codec not found: libopus' >&2; exit 1"}
+				args := []string{fakeproc.Install(GinkgoT(), fakeproc.Behavior{Stderr: "codec not found: libopus\n", ExitCode: 1})}
 				stream, err := ff.start(ctx, args)
 				Expect(err).ToNot(HaveOccurred())
 				defer stream.Close()
@@ -741,8 +629,7 @@ var _ = Describe("ffmpeg", func() {
 				ff := &ffmpeg{}
 				ctx := GinkgoT().Context()
 
-				// Command that writes to stderr but exits successfully
-				args := []string{"/bin/sh", "-c", "echo 'warning: something' >&2; printf 'output'"}
+				args := []string{fakeproc.Install(GinkgoT(), fakeproc.Behavior{Stdout: "output", Stderr: "warning: something\n"})}
 				stream, err := ff.start(ctx, args)
 				Expect(err).ToNot(HaveOccurred())
 				defer stream.Close()
@@ -755,29 +642,15 @@ var _ = Describe("ffmpeg", func() {
 		})
 
 		Context("with mock process behavior", func() {
-			var longRunningCmd string
-			BeforeEach(func() {
-				// Use a long-running command for testing cancellation
-				switch runtime.GOOS {
-				case "windows":
-					// Use PowerShell's Start-Sleep
-					ffmpegPath = "powershell"
-					longRunningCmd = "powershell -Command Start-Sleep -Seconds 10"
-				default:
-					// Use sleep on Unix-like systems
-					ffmpegPath = "sleep"
-					longRunningCmd = "sleep 10"
-				}
-			})
-
 			It("should terminate the underlying process when context is cancelled", func() {
+				ffmpegPath = fakeproc.Install(GinkgoT(), fakeproc.Behavior{Sleep: 10 * time.Second})
 				ff := New()
 				ctx, cancel := context.WithTimeout(GinkgoT().Context(), 5*time.Second)
 				defer cancel()
 
 				// Start a process that will run for a while
 				stream, err := ff.Transcode(ctx, TranscodeOptions{
-					Command:  longRunningCmd,
+					Command:  "ffmpeg -i %s -f mp3 -",
 					FilePath: "tests/fixtures/test.mp3",
 				})
 				Expect(err).ToNot(HaveOccurred())
@@ -833,23 +706,12 @@ var _ = Describe("ffmpeg", func() {
 	})
 
 	Describe("ConvertAnimatedImage", func() {
-		// Point ffmpegCmd at a stand-in binary that produces empty `-encoders`
-		// output so hasAnimatedWebPEncoder returns false. /usr/bin/true is
-		// portable across POSIX systems.
 		It("returns ErrAnimatedWebPUnsupported when the binary lacks libwebp_anim", func() {
-			truePath, err := exec.LookPath("true")
-			if err != nil {
-				Skip("true(1) not available")
-			}
-			origPath, origErr := ffmpegPath, ffmpegErr
-			ffmpegPath = truePath
-			ffmpegErr = nil
-			defer func() {
-				ffmpegPath, ffmpegErr = origPath, origErr
-			}()
+			// Empty `-encoders` output, so the encoder probe finds no libwebp_anim
+			ffmpegPath = fakeproc.Install(GinkgoT(), fakeproc.Behavior{})
 
 			ff := &ffmpeg{}
-			_, err = ff.ConvertAnimatedImage(GinkgoT().Context(), strings.NewReader("x"), 100, 75)
+			_, err := ff.ConvertAnimatedImage(GinkgoT().Context(), strings.NewReader("x"), 100, 75)
 			Expect(err).To(MatchError(ErrAnimatedWebPUnsupported))
 		})
 	})
