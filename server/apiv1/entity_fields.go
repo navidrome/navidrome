@@ -22,6 +22,7 @@ type entityConfig struct {
 	// criteria maps each sortable or filterable spec path to its criteria field. tags.<name> maps to the tag <name>,
 	// and participants.<role>.<member> to the role's field plus the suffix held under participants.*.<member>.
 	criteria     map[string]string
+	queryOnly    map[string]FieldType
 	aliases      map[string]string
 	validTag     func(name string) bool // which names tags.<name> accepts
 	placeholders map[string]criteria.Expression
@@ -52,6 +53,7 @@ type entityFields struct {
 
 var trackConfig = entityConfig{
 	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName,
+	queryOnly:    map[string]FieldType{"release.year": FieldTypeInteger, "release.addedAt": FieldTypeDateTime},
 	placeholders: trackPlaceholders, defaultSort: "title",
 }
 
@@ -104,9 +106,7 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig, repo criteriaFieldChecke
 			return entityFields{}, err
 		}
 	}
-	if cfg.schema == "Track" {
-		f.types["release.year"], f.types["release.addedAt"] = FieldTypeInteger, FieldTypeDateTime
-	}
+	maps.Copy(f.types, cfg.queryOnly)
 	if _, ok := f.filterable["tags.*"]; ok {
 		f.filterable["tags.*.id"] = tagIDOperators
 		f.multi["tags.*.id"] = f.multi["tags.*"]
@@ -266,9 +266,10 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 		ops, filterable := f.operators(key, t)
 		top, member, _ := strings.Cut(name, ".")
 		_, extra := f.extras[top]
+		_, queryOnly := f.queryOnly[key]
 		field := Field{
 			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
-			Sortable: sortable && usable, Base: !extra, MultiValued: f.multi[key],
+			Sortable: sortable && usable, Base: !extra && !queryOnly, MultiValued: f.multi[key],
 			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && (model.TagName(member) == model.TagGenre || model.TagMappings()[model.TagName(member)].Browsable),
 		}
 		if usable {

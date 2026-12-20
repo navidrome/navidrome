@@ -94,10 +94,13 @@ var _ = Describe("GET /fields", func() {
 			"replayGain.trackGain":           HaveField("Type", FieldTypeNumber),
 			"dates.releaseDate":              HaveField("Type", FieldTypeDate),
 			"artists.name":                   SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue()), HaveField("MultiValued", true)),
+			"release.id":                     HaveField("Base", BeTrue()),
+			"release.name":                   SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue())),
+			"release.year":                   SatisfyAll(HaveField("Base", BeFalse()), HaveField("Sortable", BeTrue()), HaveField("Type", FieldTypeInteger)),
+			"release.addedAt":                SatisfyAll(HaveField("Base", BeFalse()), HaveField("Sortable", BeTrue()), HaveField("Type", FieldTypeDateTime)),
 		}))
 		Expect(f["release"]).To(SatisfyAll(HaveField("Type", FieldTypeRef), HaveField("Buckets", []Granularity{GranularityValue})))
 		Expect(f["participants.composer"]).To(SatisfyAll(HaveField("Type", FieldTypeRef), HaveField("MultiValued", true)))
-		Expect(f["release.year"].Sortable).To(BeTrue())
 		Expect(f).ToNot(HaveKey("participants.maincredit.name"))
 		Expect(f).ToNot(HaveKey("participants.*.name"))
 		Expect(f).ToNot(HaveKey("tags"))

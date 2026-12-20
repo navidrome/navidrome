@@ -614,7 +614,8 @@ type Field struct {
 	// Aggregates The statistics the field supports. Empty when it has none.
 	Aggregates []Aggregate `json:"aggregates"`
 
-	// Base Whether every item carries the field. Other fields are sent only when named in `include`.
+	// Base Whether every item carries the field. Use `include` for optional response fields.
+	// On tracks, `release.year` and `release.addedAt` are sort keys only. `include` rejects both.
 	Base bool `json:"base"`
 
 	// Browsable For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields.
