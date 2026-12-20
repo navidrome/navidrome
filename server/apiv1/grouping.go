@@ -10,6 +10,8 @@ import (
 	"github.com/navidrome/navidrome/utils/gg"
 )
 
+const maxIndexBuckets = 500
+
 type groupRepository interface {
 	GroupsByCriteria(context.Context, criteria.Criteria, criteria.Grouping) (criteria.GroupCursor, error)
 	CountByCriteria(context.Context, criteria.Criteria) (int64, error)
@@ -208,14 +210,6 @@ func (f entityFields) planPositions(c criteria.Criteria, levels []bucketField, s
 	return c, g, nil
 }
 
-func (f entityFields) positionRows(ctx context.Context, repo groupRepository, c criteria.Criteria, levels []bucketField, sort, param string) (criteria.GroupCursor, error) {
-	c, g, err := f.planPositions(c, levels, sort, param)
-	if err != nil {
-		return nil, err
-	}
-	return repo.GroupsByCriteria(ctx, c, g)
-}
-
 func (p *listPage) positions(ctx context.Context, f entityFields, args listParams, repo groupRepository) ([]string, bool, error) {
 	levels, index, param, err := p.parsePositionFields(f, args)
 	if err != nil {
@@ -234,10 +228,7 @@ func (p *listPage) positions(ctx context.Context, f entityFields, args listParam
 		if args.wantTotal() {
 			p.total = &total
 		}
-		if args.Sections == nil {
-			return nil, true, nil
-		}
-		if p.sectionsFromIndex(levels, index) {
+		if args.Sections == nil || p.sectionsFromIndex(levels, index) {
 			return nil, true, nil
 		}
 		args.Index = nil
@@ -334,24 +325,26 @@ func (p *listPage) loadSQLIndex(ctx context.Context, repo groupRepository, c cri
 		if err != nil {
 			return 0, err
 		}
-		if len(p.index.Buckets) < 500 {
-			var b Bucket
+		if !p.index.HasMore {
+			b := index.bucketFromAgg(row)
 			if index.gran == GranularityLetter && (row.Key == "#0" || row.Key == "~#") {
 				other++
-				b = index.bucket("#", "")
-				b.Key += strconv.Itoa(other)
-			} else {
-				b, _ = index.bucketFromAgg(row)
+				b.Key, b.Label = "#"+strconv.Itoa(other), new("#")
 			}
 			b.Offset = new(pos)
-			b.Count = row.Count
-			p.index.Buckets = append(p.index.Buckets, b)
-		} else {
-			p.index.HasMore = true
+			p.addIndexBucket(b)
 		}
 		pos += row.Count
 	}
 	return pos, nil
+}
+
+func (p *listPage) addIndexBucket(b Bucket) {
+	if len(p.index.Buckets) < maxIndexBuckets {
+		p.index.Buckets = append(p.index.Buckets, b)
+	} else {
+		p.index.HasMore = true
+	}
 }
 
 // completeBoundaries counts only the sections that may extend beyond a SQL page.
@@ -415,13 +408,8 @@ func (p *listPage) collectPositions(rows criteria.GroupCursor, levels []bucketFi
 		children = nil
 	}
 	addJump := func() {
-		if jump.bucket.Count == 0 {
-			return
-		}
-		if len(p.index.Buckets) < 500 {
-			p.index.Buckets = append(p.index.Buckets, jump.bucket)
-		} else {
-			p.index.HasMore = true
+		if jump.bucket.Count > 0 {
+			p.addIndexBucket(jump.bucket)
 		}
 	}
 	complete := start == 0
@@ -464,7 +452,7 @@ func (p *listPage) canStopPositions(gotIDs int, args listParams, top bucketField
 	if gotIDs < p.Limit {
 		return false
 	}
-	if args.Index != nil && !p.index.HasMore && (len(p.index.Buckets) < 500 || jump.bucket.Count == 0) {
+	if args.Index != nil && !p.index.HasMore && (len(p.index.Buckets) < maxIndexBuckets || jump.bucket.Count == 0) {
 		return false
 	}
 	return args.Sections == nil || p.Limit == 0 || (section.bucket.Count > 0 && top.key(row.Key, row.Label) != section.key)

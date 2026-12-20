@@ -23,9 +23,10 @@ const (
 
 // Grouping projects up to two levels in list order, or summarizes fields.
 type Grouping struct {
-	Fields  []GroupField
-	Mode    GroupMode
-	Order   string
+	Fields []GroupField
+	Mode   GroupMode
+	Order  string
+	// RefSort orders buckets by the fields of the album or artist they name, and replaces Order.
 	RefSort string
 	Keys    []string
 	Limit   int

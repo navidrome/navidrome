@@ -90,9 +90,7 @@ func (b bucketField) loadValues(ctx context.Context, f entityFields, repo groupR
 	if err != nil {
 		return err
 	}
-	for _, bucket := range facet.Buckets {
-		page.Items = append(page.Items, facetValue(bucket))
-	}
+	page.Items = slice.Map(facet.Buckets, facetValue)
 	if lp.wantTotal() {
 		page.Total = &facet.TotalValues
 	}
@@ -122,10 +120,7 @@ func (b bucketField) parseFacetOrder(itemFields entityFields, order string) (sql
 			}
 		}
 		refSort, err = itemFields.parseSort(order)
-		if err != nil {
-			return "", "", err
-		}
-		return "ref", refSort, nil
+		return "", refSort, err
 	}
 }
 

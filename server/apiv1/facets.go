@@ -65,7 +65,7 @@ func (f entityFields) facet(ctx context.Context, repo groupRepository, p listPar
 	}
 
 	var values []Bucket
-	if g.Order == "ref" {
+	if g.RefSort != "" {
 		// The join already provides reference order, even when filtering labels in Go.
 		all, err := field.sqlFacet(ctx, repo, c, g)
 		if err != nil {
@@ -81,6 +81,12 @@ func (f entityFields) facet(ctx context.Context, repo groupRepository, p listPar
 		if err != nil {
 			return Facet{}, err
 		}
+	}
+	if opts.search != nil {
+		values = slices.DeleteFunc(values, func(b Bucket) bool { return !labelMatches(gg.V(b.Label), *opts.search) })
+	}
+	// RefSort buckets are already in order.
+	if g.RefSort == "" {
 		sortBuckets(values, opts.order)
 	}
 	return opts.page(field, values, own), nil
@@ -89,9 +95,6 @@ func (f entityFields) facet(ctx context.Context, repo groupRepository, p listPar
 func (opts facetParams) page(field bucketField, values []Bucket, own []string) Facet {
 	var page Facet
 	for _, b := range values {
-		if opts.search != nil && !labelMatches(gg.V(b.Label), *opts.search) {
-			continue
-		}
 		pos := page.TotalValues
 		if b.Count > 0 {
 			page.TotalValues++
@@ -119,7 +122,7 @@ func (field bucketField) sqlFacet(ctx context.Context, repo groupRepository, c c
 		if err != nil {
 			return Facet{}, err
 		}
-		if b, ok := field.bucketFromAgg(row); ok {
+		if b := field.bucketFromAgg(row); b.Key != "" {
 			b.Selected = new(false)
 			facet.Buckets = append(facet.Buckets, b)
 			facet.TotalValues = row.Total
@@ -185,8 +188,8 @@ func countBuckets(ctx context.Context, repo groupRepository, c criteria.Criteria
 		if err != nil {
 			return nil, err
 		}
-		b, ok := field.bucketFromAgg(row)
-		if !ok {
+		b := field.bucketFromAgg(row)
+		if b.Key == "" {
 			continue
 		}
 		if prev, exists := values[b.Key]; exists {
@@ -289,7 +292,11 @@ func (b bucketField) listValues(ctx context.Context, f entityFields, repo groupR
 	if err != nil {
 		return err
 	}
-	rows, err := f.positionRows(ctx, repo, c, []bucketField{b}, gg.V(p.Sort), "listSort")
+	planned, g, err := f.planPositions(c, []bucketField{b}, gg.V(p.Sort), "listSort")
+	if err != nil {
+		return err
+	}
+	rows, err := repo.GroupsByCriteria(ctx, planned, g)
 	if err != nil {
 		return err
 	}

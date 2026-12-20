@@ -114,20 +114,17 @@ func (f bucketField) bucket(key, label string) Bucket {
 }
 
 // bucketFromAgg builds a Bucket from a SQL-aggregated GroupRow whose key already reflects granularity.
-func (f bucketField) bucketFromAgg(row criteria.GroupRow) (Bucket, bool) {
+func (f bucketField) bucketFromAgg(row criteria.GroupRow) Bucket {
 	key := row.Key
 	if f.path == "explicitStatus" {
 		key = gg.V(toExplicitStatus(key))
-	}
-	if key == "" {
-		return Bucket{}, false
 	}
 	b := f.bucket(key, row.Label)
 	if row.Variants && f.gran == GranularityValue && f.kind == FieldTypeString {
 		b.Filter = nil
 	}
 	b.Count = row.Count
-	return b, true
+	return b
 }
 
 func (f bucketField) period(key string) (*string, any, *string) {
