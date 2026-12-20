@@ -29,6 +29,23 @@ var _ = Describe("Facets on lists", func() {
 			SatisfyAll(HaveField("Key", "Z"), HaveField("Count", 0), HaveField("Selected", HaveValue(BeTrue())))))
 	})
 
+	It("pins selected initials even when the year or missing status excludes the track", func() {
+		ctx := GinkgoT().Context()
+		api := testClient{ctx: ctx, router: New(realDS)}
+		grant := api.setup().Secret
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "lost", Title: "Lost", OrderTitle: "lost", Year: 1990, Missing: true},
+			model.MediaFile{ID: "zoo", Title: "Zoo", OrderTitle: "zoo", Year: 2000})
+
+		w := api.call(http.MethodGet, "/api/v1/tracks?facets=title:letter&filter=title:in:Lost,Zoo&filter=missing:true&filter=year:2000", grant, nil)
+		Expect(w.Code).To(Equal(200), w.Body.String())
+		var page TrackList
+		decodeJSON(w, &page)
+		Expect((*page.Facets)["title:letter"].Buckets).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "L"), HaveField("Count", 0), HaveField("Selected", HaveValue(BeTrue()))),
+			SatisfyAll(HaveField("Key", "Z"), HaveField("Count", 0), HaveField("Selected", HaveValue(BeTrue())))))
+	})
+
 	It("counts alternatives and pins selected values, including zero matches only within visible libraries", func() {
 		ctx := GinkgoT().Context()
 		api := testClient{ctx: ctx, router: New(realDS)}

@@ -34,13 +34,29 @@ func (f entityFields) facetRequest(p listParams, field bucketField, pin bool) (b
 		req.Selected = func(b browse.Bucket) bool { return field.selected(b, own) }
 	}
 	if field.gran == GranularityLetter || pin && (len(rest) > 0 || p.Q != nil || p.Ids != nil) {
-		selected, err := f.listCriteria(listParams{Filter: &own})
+		filters := selectionFilters(own, rest, pin)
+		selected, err := f.listCriteria(listParams{Filter: &filters})
 		if err != nil {
 			return req, err
 		}
 		req.Selection = &selected
 	}
 	return req, nil
+}
+
+func selectionFilters(own, rest []string, pin bool) []string {
+	// Omitting missing would hide missing items even when the request includes them.
+	for _, raw := range rest {
+		if !strings.HasPrefix(raw, "missing:") {
+			continue
+		}
+		if pin {
+			// A selected value filtered out by either status still gets a zero-count pin.
+			return append(own, "missing:true", "missing:false")
+		}
+		own = append(own, raw)
+	}
+	return own
 }
 
 func (f entityFields) ownsFilter(b bucketField, path string) bool {

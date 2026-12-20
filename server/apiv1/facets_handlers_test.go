@@ -58,6 +58,21 @@ var _ = Describe("API facet values", func() {
 			SatisfyAll(HaveField("Key", "Z"), HaveField("Selected", HaveValue(BeTrue())))))
 	})
 
+	It("resolves selected initials within the requested missing status", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "gone", Title: "Lost", OrderTitle: "lost", Missing: true},
+			model.MediaFile{ID: "here", Title: "Lost", OrderTitle: "zulu"},
+			model.MediaFile{ID: "other", Title: "Zoo", OrderTitle: "zoo", Missing: true})
+
+		const query = "tracks/facets/title?granularity=letter&sort=label&filter=title:Lost&filter=missing:true"
+		Expect(get(query).Items).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "L"), HaveField("Count", 1), HaveField("Selected", HaveValue(BeTrue()))),
+			SatisfyAll(HaveField("Key", "Z"), HaveField("Count", 1), HaveField("Selected", HaveValue(BeFalse())))))
+		Expect(get(query + "&filter=missing:false").Items).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "L"), HaveField("Selected", HaveValue(BeTrue()))),
+			SatisfyAll(HaveField("Key", "Z"), HaveField("Selected", HaveValue(BeTrue())))))
+	})
+
 	It("sorts release references by the release's year and loads extras only for visible items", func() {
 		persistencetest.PutAlbums(ctx, realDS,
 			model.Album{ID: "o", Name: "Água", MaxYear: 1970},
