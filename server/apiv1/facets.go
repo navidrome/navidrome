@@ -12,19 +12,32 @@ import (
 	"github.com/navidrome/navidrome/utils/str"
 )
 
+func (b bucketField) canSQLFacet() bool {
+	return b.path != "explicitStatus"
+}
+
 func (f entityFields) listFacets(ctx context.Context, repo groupRepository, p listParams) (*map[string]Facet, error) {
 	out := make(map[string]Facet)
+	limit := cmp.Or(gg.V(p.FacetLimit), 10)
 	for _, raw := range *p.Facets {
 		field, err := f.bucket(raw, "facets")
 		if err != nil {
 			return nil, err
 		}
-		values, err := f.facetBuckets(ctx, repo, p, field, true)
+		own, rest := f.splitFacetFilters(field, gg.V(p.Filter))
+		if len(own) == 0 && field.canSQLFacet() {
+			facet, err := f.sqlTopFacet(ctx, repo, p, field, limit)
+			if err != nil {
+				return nil, err
+			}
+			out[raw] = facet
+			continue
+		}
+		values, err := f.facetBuckets(ctx, repo, p, field, own, rest, true)
 		if err != nil {
 			return nil, err
 		}
 		sortBuckets(values, "-count")
-		limit := cmp.Or(gg.V(p.FacetLimit), 10)
 		var facet Facet
 		for i, b := range values {
 			if b.Count > 0 {
@@ -41,6 +54,34 @@ func (f entityFields) listFacets(ctx context.Context, repo groupRepository, p li
 	return &out, nil
 }
 
+func (f entityFields) sqlTopFacet(ctx context.Context, repo groupRepository, p listParams, field bucketField, limit int) (Facet, error) {
+	c, err := f.listCriteria(p)
+	if err != nil {
+		return Facet{}, err
+	}
+	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{
+		Fields: []criteria.GroupField{field.column}, Counts: true, Order: "-count", Limit: limit,
+	})
+	if err != nil {
+		return Facet{}, err
+	}
+	var facet Facet
+	for row, err := range rows {
+		if err != nil {
+			return Facet{}, err
+		}
+		b, ok := field.bucketFromAgg(row)
+		if !ok {
+			continue
+		}
+		b.Selected = new(false)
+		facet.Buckets = append(facet.Buckets, b)
+		facet.TotalValues = row.Total
+	}
+	facet.HasMore = facet.TotalValues > len(facet.Buckets)
+	return facet, nil
+}
+
 func (f entityFields) ownsFilter(b bucketField, path string) bool {
 	if b.path == path || b.path+".name" == path || b.path+".id" == path {
 		return true
@@ -50,10 +91,8 @@ func (f entityFields) ownsFilter(b bucketField, path string) bool {
 	return b.column.Multi && (name == b.column.Name || name == b.column.Name+"_id")
 }
 
-// facetBuckets separates filters on the facet itself from filters on other dimensions.
-func (f entityFields) facetBuckets(ctx context.Context, repo groupRepository, p listParams, field bucketField, pin bool) ([]Bucket, error) {
-	var own, rest []string
-	for _, raw := range gg.V(p.Filter) {
+func (f entityFields) splitFacetFilters(field bucketField, filters []string) (own, rest []string) {
+	for _, raw := range filters {
 		path, _, _ := strings.Cut(raw, ":")
 		if f.ownsFilter(field, path) {
 			own = append(own, raw)
@@ -61,6 +100,11 @@ func (f entityFields) facetBuckets(ctx context.Context, repo groupRepository, p 
 			rest = append(rest, raw)
 		}
 	}
+	return own, rest
+}
+
+// facetBuckets separates filters on the facet itself from filters on other dimensions.
+func (f entityFields) facetBuckets(ctx context.Context, repo groupRepository, p listParams, field bucketField, own, rest []string, pin bool) ([]Bucket, error) {
 	if gg.V(p.FacetMode) != FacetModeConjunctive {
 		p.Filter = &rest
 	}
@@ -107,19 +151,17 @@ func countBuckets(ctx context.Context, repo groupRepository, c criteria.Criteria
 		if err != nil {
 			return nil, err
 		}
-		key := field.key(row.Key, row.Label)
-		if key == "" {
+		b, ok := field.bucketFromAgg(row)
+		if !ok {
 			continue
 		}
-		b, ok := values[key]
-		if !ok {
-			b = field.bucket(key, row.Label)
+		if prev, exists := values[b.Key]; exists {
+			if prev.Filter == nil || b.Filter == nil {
+				b.Filter = nil
+			}
+			b.Count += prev.Count
 		}
-		if row.Variants && field.kind == FieldTypeString {
-			b.Filter = nil
-		}
-		b.Count += row.Count
-		values[key] = b
+		values[b.Key] = b
 	}
 	return values, nil
 }
@@ -203,6 +245,7 @@ func (b bucketField) listValues(ctx context.Context, f entityFields, repo groupR
 	if err != nil {
 		return err
 	}
+	canCountDistinct := !b.column.Multi && b.gran != GranularityLetter && b.canSQLFacet()
 	var run bucketRun
 	n, position := 0, 0
 	add := func() {
@@ -214,19 +257,36 @@ func (b bucketField) listValues(ctx context.Context, f entityFields, repo groupR
 		}
 		n++
 	}
+	stoppedEarly := false
 	for row, err := range rows {
 		if err != nil {
 			return err
 		}
 		run.add(b, row.Key, row.Label, position, add)
-		if !total && len(page.Items) == page.Limit {
-			return nil
+		if len(page.Items) == page.Limit && (!total || canCountDistinct) {
+			stoppedEarly = true
+			break
 		}
 		position++
 	}
-	add()
+	if !stoppedEarly {
+		add()
+		if total {
+			page.Total = &n
+		}
+		return nil
+	}
 	if total {
-		page.Total = &n
+		counts, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: []criteria.GroupField{b.column}, DistinctCount: true})
+		if err != nil {
+			return err
+		}
+		for row, err := range counts {
+			if err != nil {
+				return err
+			}
+			page.Total = new(row.Count)
+		}
 	}
 	return nil
 }

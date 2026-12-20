@@ -113,6 +113,23 @@ func (f bucketField) bucket(key, label string) Bucket {
 	return b
 }
 
+// bucketFromAgg builds a Bucket from a SQL-aggregated GroupRow whose key already reflects granularity.
+func (f bucketField) bucketFromAgg(row criteria.GroupRow) (Bucket, bool) {
+	key := row.Key
+	if f.path == "explicitStatus" {
+		key = gg.V(toExplicitStatus(key))
+	}
+	if key == "" {
+		return Bucket{}, false
+	}
+	b := f.bucket(key, row.Label)
+	if row.Variants && f.gran == GranularityValue && f.kind == FieldTypeString {
+		b.Filter = nil
+	}
+	b.Count = row.Count
+	return b, true
+}
+
 func (f bucketField) period(key string) (*string, any, *string) {
 	label, from, to := key, key, key
 	var value any = key
@@ -161,28 +178,35 @@ func scalarValue(t FieldType, raw string) any {
 	return raw
 }
 
-func (f entityFields) listStats(ctx context.Context, repo groupRepository, c criteria.Criteria, fields []string) (*map[string]FieldStats, error) {
-	out := make(map[string]FieldStats, len(fields))
-	for _, path := range fields {
-		marks := f.aggregates[path]
-		if len(marks) == 0 {
-			return nil, groupError("stats", fmt.Sprintf("no aggregates for %q", path))
+func (f entityFields) listStats(ctx context.Context, repo groupRepository, c criteria.Criteria, fields []string) (*map[string]FieldStats, int, error) {
+	groupFields := make([]criteria.GroupField, len(fields))
+	for i, path := range fields {
+		if len(f.aggregates[path]) == 0 {
+			return nil, 0, groupError("stats", fmt.Sprintf("no aggregates for %q", path))
 		}
-		field := criteria.GroupField{Name: f.criteria[path], NullZero: f.nullable[path] && f.types[path] == FieldTypeInteger}
-		rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: []criteria.GroupField{field}, Stats: true})
-		if err != nil {
-			return nil, err
-		}
-		for row, err := range rows {
-			if err != nil {
-				return nil, err
-			}
-			stats := FieldStats{Min: scalarValue(f.types[path], row.Min), Max: scalarValue(f.types[path], row.Max)}
-			if slices.Contains(marks, AggregateSum) {
-				stats.Sum = new(row.Sum)
-			}
-			out[path] = stats
-		}
+		groupFields[i] = criteria.GroupField{Name: f.criteria[path], NullZero: f.nullable[path] && f.types[path] == FieldTypeInteger}
 	}
-	return &out, nil
+	out := make(map[string]FieldStats, len(fields))
+	if len(fields) == 0 {
+		return &out, 0, nil
+	}
+	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: groupFields, Stats: true})
+	if err != nil {
+		return nil, 0, err
+	}
+	total, i := 0, 0
+	for row, err := range rows {
+		if err != nil {
+			return nil, 0, err
+		}
+		path := fields[i]
+		total = row.Count
+		stats := FieldStats{Min: scalarValue(f.types[path], row.Min), Max: scalarValue(f.types[path], row.Max)}
+		if slices.Contains(f.aggregates[path], AggregateSum) {
+			stats.Sum = new(row.Sum)
+		}
+		out[path] = stats
+		i++
+	}
+	return &out, total, nil
 }

@@ -70,6 +70,24 @@ var _ = Describe("API facet values", func() {
 		Expect(page.Items).To(HaveExactElements(SatisfyAll(HaveField("Value", 1995.0), HaveField("Offset", HaveValue(Equal(1))))))
 	})
 
+	It("reports total values past the end of a SQL-paged ref facet and counts distinct list jumps", func() {
+		persistencetest.PutAlbums(ctx, realDS,
+			model.Album{ID: "r1", Name: "First", MaxYear: 2020},
+			model.Album{ID: "r2", Name: "Second", MaxYear: 2021})
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "t1", Title: "Alpha", OrderTitle: "alpha", AlbumID: "r1", Album: "First"},
+			model.MediaFile{ID: "t2", Title: "Beta", OrderTitle: "beta", AlbumID: "r2", Album: "Second"},
+			model.MediaFile{ID: "t3", Title: "Ghost", OrderTitle: "ghost", AlbumID: "r2", Album: "Second", Missing: true})
+
+		pastEnd := get("tracks/facets/release?sort=-year&offset=5&limit=2")
+		Expect(pastEnd.Items).To(BeEmpty())
+		Expect(pastEnd.Total).To(HaveValue(Equal(2)))
+
+		jumps := get("tracks/facets/title?sort=list&listSort=title&limit=1")
+		Expect(jumps.Total).To(HaveValue(Equal(2)))
+		Expect(jumps.Items).To(HaveExactElements(SatisfyAll(HaveField("Key", "alpha"), HaveField("Offset", HaveValue(Equal(0))))))
+	})
+
 	It("identifies artist selections through the equivalent participant role", func() {
 		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "a", Name: "Ada"}, model.Artist{ID: "b", Name: "Bea"})
 		persistencetest.PutMediaFiles(ctx, realDS,

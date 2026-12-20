@@ -215,6 +215,99 @@ var _ = Describe("Grouped API lists", func() {
 		Expect(ids(tracks("sort=dates.recordingDate&filter=" + *b.Filter))).To(Equal([]string{"u", "t"}))
 	})
 
+	It("excludes missing tracks from unfiltered facets, multi-field stats, and covering-index jumps", func() {
+		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "c1", Name: "Bach"})
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Title: "Alpha", OrderTitle: "alpha", Year: 1995, Duration: 10, Size: 100,
+				Tags: model.Tags{"genre": {"Rock"}}, Participants: model.Participants{model.RoleComposer: {{ID: "c1", Name: "Bach"}}}},
+			model.MediaFile{ID: "m", Title: "Missing", OrderTitle: "missing", Year: 1985, Duration: 90, Size: 900, Missing: true,
+				Tags: model.Tags{"genre": {"Rock", "Ghost"}}, Participants: model.Participants{model.RoleComposer: {{ID: "c1", Name: "Bach"}}}},
+		)
+		p := tracks("limit=0&stats=duration,year,file.size&facets=genres,year:decade,participants.composer&index=title:letter")
+		Expect(p.Total).To(HaveValue(Equal(1)))
+		Expect((*p.Stats)["duration"].Sum).To(HaveValue(Equal(10.0)))
+		Expect((*p.Stats)["year"].Min).To(Equal(1995.0))
+		Expect((*p.Stats)["file.size"].Max).To(Equal(100.0))
+		Expect((*p.Facets)["genres"].TotalValues).To(Equal(1))
+		Expect((*p.Facets)["genres"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Count", 1), HaveField("Label", HaveValue(Equal("Rock"))))))
+		Expect((*p.Facets)["year:decade"].TotalValues).To(Equal(1))
+		Expect((*p.Facets)["participants.composer"].Buckets).To(HaveExactElements(HaveField("Count", 1)))
+		Expect(p.Index.Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "A"), HaveField("Count", 1))))
+	})
+
+	It("reconstructs exact section counts and offsets on deep pages past offset 500", func() {
+		persistencetest.PutAlbums(ctx, realDS,
+			model.Album{ID: "r1", Name: "Alpha"},
+			model.Album{ID: "r2", Name: "Beta"},
+			model.Album{ID: "r3", Name: "Gamma"})
+		files := make(model.MediaFiles, 0, 507)
+		for i := range 502 {
+			files = append(files, model.MediaFile{ID: "a" + strconv.Itoa(i), AlbumID: "r1", Album: "Alpha", OrderAlbumName: "alpha", Title: "T", OrderTitle: "t"})
+		}
+		for i := range 3 {
+			files = append(files, model.MediaFile{ID: "b" + strconv.Itoa(i), AlbumID: "r2", Album: "Beta", OrderAlbumName: "beta", Title: "T", OrderTitle: "t"})
+		}
+		for i := range 2 {
+			files = append(files, model.MediaFile{ID: "c" + strconv.Itoa(i), AlbumID: "r3", Album: "Gamma", OrderAlbumName: "gamma", Title: "T", OrderTitle: "t"})
+		}
+		persistencetest.PutMediaFiles(ctx, realDS, files...)
+
+		// Multi-section boundary page: crosses from r1 into r2.
+		p := tracks("sections=release&offset=501&limit=3")
+		Expect(p.Total).To(HaveValue(Equal(507)))
+		Expect(p.Items).To(HaveLen(3))
+		Expect(*p.Sections).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "r1"), HaveField("Offset", HaveValue(Equal(0))), HaveField("Count", 502)),
+			SatisfyAll(HaveField("Key", "r2"), HaveField("Offset", HaveValue(Equal(502))), HaveField("Count", 3)),
+		))
+
+		// Single-section full page fallback: stays entirely within r1.
+		within := tracks("sections=release&offset=501&limit=1")
+		Expect(within.Total).To(HaveValue(Equal(507)))
+		Expect(*within.Sections).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "r1"), HaveField("Offset", HaveValue(Equal(0))), HaveField("Count", 502)),
+		))
+	})
+
+	It("stops streaming after 500 release index buckets while keeping sections and total accurate", func() {
+		albums := make([]model.Album, 502)
+		files := make(model.MediaFiles, 502)
+		for i := range 502 {
+			name := "Album " + strconv.Itoa(1000+i)
+			id := "r" + strconv.Itoa(i)
+			albums[i] = model.Album{ID: id, Name: name}
+			files[i] = model.MediaFile{ID: "t" + strconv.Itoa(i), AlbumID: id, Album: name, OrderAlbumName: name}
+		}
+		persistencetest.PutAlbums(ctx, realDS, albums...)
+		persistencetest.PutMediaFiles(ctx, realDS, files...)
+
+		p := tracks("sections=release&index=release&limit=2")
+		Expect(p.Total).To(HaveValue(Equal(502)))
+		Expect(p.Index.HasMore).To(BeTrue())
+		Expect(p.Index.Buckets).To(HaveLen(500))
+		Expect(*p.Sections).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "r0"), HaveField("Offset", HaveValue(Equal(0))), HaveField("Count", 1)),
+			SatisfyAll(HaveField("Key", "r1"), HaveField("Offset", HaveValue(Equal(1))), HaveField("Count", 1)),
+		))
+	})
+
+	It("reuses complete letter index buckets for matching single-level sections", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "t1", Title: "1st", OrderTitle: "1st"},
+			model.MediaFile{ID: "t2", Title: "Alpha", OrderTitle: "alpha"},
+			model.MediaFile{ID: "t3", Title: "Beta", OrderTitle: "beta"},
+			model.MediaFile{ID: "t4", Title: "静寂", OrderTitle: "静寂"},
+		)
+		p := tracks("sections=title:letter&index=title:letter&offset=1&limit=2")
+		Expect(p.Total).To(HaveValue(Equal(4)))
+		Expect(ids(p)).To(Equal([]string{"t2", "t3"}))
+		Expect(p.Index.Buckets).To(HaveLen(4))
+		Expect(*p.Sections).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "A"), HaveField("Offset", HaveValue(Equal(1))), HaveField("Count", 1)),
+			SatisfyAll(HaveField("Key", "B"), HaveField("Offset", HaveValue(Equal(2))), HaveField("Count", 1)),
+		))
+	})
+
 	DescribeTable("rejects invalid grouping combinations", func(query, field string) {
 		expectValidationError(api.call(http.MethodGet, "/api/v1/tracks?"+query, grant, nil), field)
 	},

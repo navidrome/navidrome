@@ -3,17 +3,26 @@ package criteria
 import "iter"
 
 type GroupField struct {
-	Name     string
-	Multi    bool
-	NullZero bool
-	Order    []SortField
+	Name        string
+	Granularity string
+	Multi       bool
+	NullZero    bool
+	Timestamp   bool
+	Order       []SortField
 }
 
-// Grouping projects up to two levels in list order, or summarizes a single field.
+// Grouping projects up to two levels in list order, or summarizes fields.
 type Grouping struct {
-	Fields []GroupField
-	Counts bool
-	Stats  bool
+	Fields        []GroupField
+	Counts        bool
+	Stats         bool
+	Index         bool
+	DistinctCount bool
+	Order         string
+	RefSort       string
+	Keys          []string
+	Limit         int
+	Offset        int
 }
 
 type GroupRow struct {
@@ -21,6 +30,7 @@ type GroupRow struct {
 	Key, Label       string
 	SubKey, SubLabel string
 	Count            int
+	Total            int
 	Variants         bool
 	Min, Max         string
 	Sum              float64

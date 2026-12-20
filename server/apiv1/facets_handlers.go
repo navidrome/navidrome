@@ -68,29 +68,9 @@ func (rt *Router) facetValues(ctx context.Context, f entityFields, repo groupRep
 	if _, err := f.parseFilters(gg.V(lp.Filter)); err != nil {
 		return page, err
 	}
-	if order == "list" {
-		err = b.listValues(ctx, f, repo, lp, &page, p.Total == nil || *p.Total)
-		if err != nil {
-			return page, err
-		}
-	} else {
-		buckets, err := f.facetBuckets(ctx, repo, lp, b, false)
-		if err != nil {
-			return page, err
-		}
-		if p.Q != nil {
-			buckets = slices.DeleteFunc(buckets, func(b Bucket) bool { return !labelMatches(gg.V(b.Label), *p.Q) })
-		}
-		if err := orderFacetValues(ctx, itemFields, itemRepo, path, order, buckets); err != nil {
-			return page, err
-		}
-		if p.Total == nil || *p.Total {
-			page.Total = new(len(buckets))
-		}
-		buckets = buckets[min(page.Offset, len(buckets)):]
-		for _, b := range buckets[:min(page.Limit, len(buckets))] {
-			page.Items = append(page.Items, facetValue(b))
-		}
+	needTotal := p.Total == nil || *p.Total
+	if err := loadFacetValues(ctx, f, repo, itemFields, itemRepo, path, b, order, lp, p.Q, &page, needTotal); err != nil {
+		return page, err
 	}
 	if gg.V(p.Item) && len(page.Items) > 0 {
 		err = rt.facetItems(ctx, page.Items, path, inc)
@@ -98,31 +78,113 @@ func (rt *Router) facetValues(ctx context.Context, f entityFields, repo groupRep
 	return page, err
 }
 
+func loadFacetValues(ctx context.Context, f entityFields, repo groupRepository, itemFields entityFields, itemRepo groupRepository, path string, b bucketField, order string, lp listParams, q *string, page *FacetValueList, needTotal bool) error {
+	if order == "list" {
+		return b.listValues(ctx, f, repo, lp, page, needTotal)
+	}
+	own, rest := f.splitFacetFilters(b, gg.V(lp.Filter))
+	sqlOrder, refSort, err := parseFacetOrder(itemFields, itemRepo, path, order)
+	if err != nil {
+		return err
+	}
+	if q == nil && len(own) == 0 && b.canSQLFacet() && (sqlOrder != "ref" || itemRepo != nil) {
+		return f.sqlFacetPage(ctx, repo, lp, b, sqlOrder, refSort, page, needTotal)
+	}
+	buckets, err := f.facetBuckets(ctx, repo, lp, b, own, rest, false)
+	if err != nil {
+		return err
+	}
+	if q != nil {
+		buckets = slices.DeleteFunc(buckets, func(b Bucket) bool { return !labelMatches(gg.V(b.Label), *q) })
+	}
+	if sqlOrder == "ref" {
+		if err := orderByRef(ctx, itemFields, itemRepo, buckets, order); err != nil {
+			return err
+		}
+	} else {
+		sortBuckets(buckets, sqlOrder)
+	}
+	if needTotal {
+		page.Total = new(len(buckets))
+	}
+	buckets = buckets[min(page.Offset, len(buckets)):]
+	for _, b := range buckets[:min(page.Limit, len(buckets))] {
+		page.Items = append(page.Items, facetValue(b))
+	}
+	return nil
+}
+
+func (f entityFields) sqlFacetPage(ctx context.Context, repo groupRepository, lp listParams, b bucketField, sqlOrder, refSort string, page *FacetValueList, needTotal bool) error {
+	c, err := f.listCriteria(lp)
+	if err != nil {
+		return err
+	}
+	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{
+		Fields: []criteria.GroupField{b.column}, Counts: true,
+		Order: sqlOrder, RefSort: refSort, Limit: page.Limit, Offset: page.Offset,
+	})
+	if err != nil {
+		return err
+	}
+	total := 0
+	for row, err := range rows {
+		if err != nil {
+			return err
+		}
+		bucket, ok := b.bucketFromAgg(row)
+		if !ok {
+			continue
+		}
+		bucket.Selected = new(false)
+		page.Items = append(page.Items, facetValue(bucket))
+		total = row.Total
+	}
+	if needTotal {
+		if len(page.Items) == 0 && page.Offset > 0 {
+			counts, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: []criteria.GroupField{b.column}, DistinctCount: true})
+			if err != nil {
+				return err
+			}
+			for row, err := range counts {
+				if err != nil {
+					return err
+				}
+				total = row.Count
+			}
+		}
+		page.Total = new(total)
+	}
+	return nil
+}
+
 func facetValue(b Bucket) FacetValue {
 	return FacetValue{Key: b.Key, Label: b.Label, Count: b.Count, Offset: b.Offset,
 		Ref: b.Ref, Value: b.Value, Selected: b.Selected, Filter: b.Filter}
 }
 
-func orderFacetValues(ctx context.Context, itemFields entityFields, itemRepo groupRepository, path, order string, buckets []Bucket) error {
+func parseFacetOrder(itemFields entityFields, itemRepo groupRepository, path, order string) (sqlOrder, refSort string, err error) {
 	switch order {
 	case "label", "-label", "count", "-count":
-		sortBuckets(buckets, order)
+		return order, "", nil
 	default:
 		if itemRepo == nil || order == "random" {
-			return invalidSort("unsupported facet sort")
+			return "", "", invalidSort("unsupported facet sort")
 		}
 		if path != "release" {
 			for key := range strings.SplitSeq(order, ",") {
 				switch strings.TrimPrefix(key, "-") {
 				case "name", "sortName", "addedAt", "updatedAt":
 				default:
-					return invalidSort("unsupported artist sort")
+					return "", "", invalidSort("unsupported artist sort")
 				}
 			}
 		}
-		return orderByRef(ctx, itemFields, itemRepo, buckets, order)
+		refSort, err = itemFields.parseSort(order)
+		if err != nil {
+			return "", "", err
+		}
+		return "ref", refSort, nil
 	}
-	return nil
 }
 
 func orderByRef(ctx context.Context, f entityFields, repo groupRepository, buckets []Bucket, order string) error {
