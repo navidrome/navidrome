@@ -10,6 +10,25 @@ import (
 )
 
 var _ = Describe("Facets on lists", func() {
+	It("pins a filtered-out initial only when the selected title is in a visible library", func() {
+		ctx := GinkgoT().Context()
+		api := testClient{ctx: ctx, router: New(realDS)}
+		api.setup()
+		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Title: "The Zoo", OrderTitle: "zoo", Year: 1990},
+			model.MediaFile{ID: "b", Title: "Trees", OrderTitle: "trees", Year: 2000},
+			model.MediaFile{ID: "c", Title: "Hidden", OrderTitle: "hidden", Year: 1990, LibraryID: 2})
+		grant := defaultLibraryUserGrant(ctx, api)
+		w := api.call(http.MethodGet, "/api/v1/tracks?filter=title:in:The+Zoo,Hidden&filter=year:2000&facets=title:letter&facetLimit=1", grant, nil)
+		Expect(w.Code).To(Equal(200), w.Body.String())
+		var page TrackList
+		decodeJSON(w, &page)
+		Expect((*page.Facets)["title:letter"].Buckets).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "T"), HaveField("Count", 1), HaveField("Selected", HaveValue(BeFalse()))),
+			SatisfyAll(HaveField("Key", "Z"), HaveField("Count", 0), HaveField("Selected", HaveValue(BeTrue())))))
+	})
+
 	It("counts alternatives and pins selected values, including zero matches only within visible libraries", func() {
 		ctx := GinkgoT().Context()
 		api := testClient{ctx: ctx, router: New(realDS)}

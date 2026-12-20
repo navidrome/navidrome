@@ -23,7 +23,7 @@ type FacetRequest struct {
 	WantTotal    bool
 	Selected     func(Bucket) bool
 	PinSelected  bool
-	// Selection restricts zero-count candidates to selections visible in the caller's libraries.
+	// Selection resolves selected initials and zero-count candidates within the caller's libraries.
 	Selection *criteria.Criteria
 }
 
@@ -37,7 +37,7 @@ type Facet struct {
 func (req FacetRequest) grouping() criteria.Grouping {
 	g := criteria.Grouping{Field: req.Field.Column, RefSort: req.RefSort}
 	typed := req.Field.Labels != nil || req.NumericLabel != nil && g.Field.Multi
-	if req.Search == nil && req.Selected == nil && !typed {
+	if req.Search == nil && req.Selected == nil && req.Selection == nil && !typed {
 		g.Order, g.Limit, g.Offset = req.Order, req.Limit, req.Offset
 	}
 	return g
@@ -60,8 +60,8 @@ func FacetValues(ctx context.Context, repo model.CriteriaGrouper, req FacetReque
 		return facet, err
 	}
 	values := facet.Buckets
-	if req.PinSelected && req.Selection != nil && req.Selected != nil {
-		values, err = req.pinSelections(ctx, repo, values)
+	if req.Selection != nil {
+		values, err = req.applySelection(ctx, repo, values)
 		if err != nil {
 			return Facet{}, err
 		}
@@ -124,10 +124,19 @@ func (field Field) readFacet(ctx context.Context, repo model.CriteriaGrouper, c 
 	return facet, nil
 }
 
-func (req FacetRequest) pinSelections(ctx context.Context, repo model.CriteriaGrouper, values []Bucket) ([]Bucket, error) {
+func (req *FacetRequest) applySelection(ctx context.Context, repo model.CriteriaGrouper, values []Bucket) ([]Bucket, error) {
 	candidates, err := req.Field.readFacet(ctx, repo, *req.Selection, criteria.Grouping{Field: req.Field.Column})
 	if err != nil {
 		return nil, err
+	}
+	if req.Field.Column.Granularity == "letter" {
+		// Only the stored sort key knows the initial of a title with a custom sort tag.
+		req.Selected = func(b Bucket) bool {
+			return slices.ContainsFunc(candidates.Buckets, func(c Bucket) bool { return c.Key == b.Key })
+		}
+	}
+	if !req.PinSelected || req.Selected == nil {
+		return values, nil
 	}
 	present := make(map[string]bool, len(values))
 	for _, b := range values {
@@ -167,6 +176,15 @@ func (req FacetRequest) sortBuckets(values []Bucket) {
 }
 
 func compareBucketLabels(a, b Bucket) int {
+	// A tag type change can leave old text values alongside numbers until the next scan.
+	_, aText := a.number.(string)
+	_, bText := b.number.(string)
+	if aText != bText {
+		if aText {
+			return 1
+		}
+		return -1
+	}
 	switch x := a.number.(type) {
 	case int64:
 		if y, ok := b.number.(int64); ok {

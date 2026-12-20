@@ -50,17 +50,6 @@ func (f entityFields) planGrouping(plan *listPlan, p listParams) error {
 	return nil
 }
 
-func (b bucketField) matchesSort(key string) bool {
-	key = strings.TrimPrefix(key, "-")
-	if b.path == "release" {
-		return strings.HasPrefix(key, "release.")
-	}
-	if b.kind == FieldTypeRef {
-		return key == b.path+".name"
-	}
-	return key == b.path
-}
-
 func (f entityFields) planPositions(c criteria.Criteria, levels []bucketField, sort, param string) (criteria.Criteria, error) {
 	if sort == "random" {
 		return c, groupError(param, "random order has no groups")
@@ -114,15 +103,23 @@ func (parent bucketField) checkChild(child bucketField, param string) error {
 
 // groupOrder consumes only the leading keys belonging to this level, leaving the rest for the next one.
 func (f entityFields) groupOrder(b bucketField, keys []string, param string) ([]criteria.SortField, []string, error) {
+	matches := func(key string) bool {
+		path := strings.TrimPrefix(key, "-")
+		if b.path == "release" {
+			return strings.HasPrefix(path, "release.")
+		}
+		_, field, _ := f.queryField(path)
+		return field == b.column.Name
+	}
 	var order []criteria.SortField
-	for len(keys) > 0 && b.matchesSort(keys[0]) {
+	for len(keys) > 0 && matches(keys[0]) {
 		name, desc := strings.CutPrefix(keys[0], "-")
 		_, field, _ := f.queryField(name)
 		order = append(order, criteria.SortField{Field: field, Desc: desc})
 		keys = keys[1:]
 	}
 	requiresPrefix := param != "sections" && !b.column.Multi
-	if slices.ContainsFunc(keys, b.matchesSort) || requiresPrefix && len(order) == 0 {
+	if slices.ContainsFunc(keys, matches) || requiresPrefix && len(order) == 0 {
 		return nil, nil, groupError(param, "the bucket field must lead the sort")
 	}
 	if len(order) == 0 && b.path == "release" {

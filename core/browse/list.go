@@ -3,6 +3,7 @@ package browse
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/navidrome/navidrome/model"
@@ -35,8 +36,19 @@ type listPage struct {
 	ids []string
 }
 
+var errStalePositions = errors.New("a grouped item no longer matches the list")
+
 // List keeps totals in list positions even when a multi-valued section repeats items.
 func List[S ~[]T, T any](ctx context.Context, repo model.CriteriaRepository[S], req Request, id func(T) string) (S, Page, error) {
+	items, page, err := readList(ctx, repo, req, id)
+	// A scan can invalidate positions before hydration. Rebuild the page once with fresh offsets.
+	if errors.Is(err, errStalePositions) {
+		return readList(ctx, repo, req, id)
+	}
+	return items, page, err
+}
+
+func readList[S ~[]T, T any](ctx context.Context, repo model.CriteriaRepository[S], req Request, id func(T) string) (S, Page, error) {
 	p := listPage{req: req}
 	if req.Index != nil || len(req.Sections) > 0 {
 		p.expanded = slices.ContainsFunc(req.Sections, func(f Field) bool { return f.Column.Multi })
@@ -113,9 +125,11 @@ func loadPage[S ~[]T, T any](ctx context.Context, repo model.CriteriaRepository[
 	}
 	items := make(S, 0, len(positions))
 	for _, key := range positions {
-		if i, ok := byID[key]; ok {
-			items = append(items, rows[i])
+		i, ok := byID[key]
+		if !ok {
+			return nil, errStalePositions
 		}
+		items = append(items, rows[i])
 	}
 	return items, nil
 }

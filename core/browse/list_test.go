@@ -17,6 +17,14 @@ import (
 type trackQueries struct {
 	model.MediaFileRepository
 	counts, positions int
+	beforeLoad        func()
+}
+
+func (r *trackQueries) GetAllByCriteria(ctx context.Context, c criteria.Criteria) (model.MediaFiles, error) {
+	if r.beforeLoad != nil {
+		r.beforeLoad()
+	}
+	return r.MediaFileRepository.GetAllByCriteria(ctx, c)
 }
 
 func (r *trackQueries) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {
@@ -65,6 +73,22 @@ var _ = Describe("List", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(page.Total).To(HaveValue(Equal(3)))
 		Expect(repo.counts).To(BeZero())
+	})
+
+	It("recomputes section offsets if a track disappears between the position and item reads", func() {
+		req.Criteria.Limit = 3
+		req.Sections = []browse.Field{{Column: criteria.GroupField{Name: "year", Granularity: "value"}}}
+		repo.beforeLoad = func() {
+			repo.beforeLoad = nil
+			Expect(repo.MarkMissing(ctx, true, &model.MediaFile{ID: "a"})).To(Succeed())
+		}
+		items, page, err := browse.List(ctx, repo, req, id)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(items).To(HaveExactElements(HaveField("ID", "b"), HaveField("ID", "c")))
+		Expect(page.Total).To(HaveValue(Equal(2)))
+		Expect(page.Sections).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "1990"), HaveField("Count", 1)),
+			SatisfyAll(HaveField("Key", "1995"), HaveField("Offset", HaveValue(Equal(1))))))
 	})
 
 	It("replays expanded positions while statistics count only the filtered tracks", func() {

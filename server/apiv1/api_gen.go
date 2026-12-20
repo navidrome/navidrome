@@ -551,8 +551,8 @@ type Facet struct {
 	TotalValues int `json:"totalValues"`
 }
 
-// FacetMode How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows
-// how many items picking it too would add; `conjunctive` counts within the filtered list.
+// FacetMode `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the
+// remaining filters, including items already selected. `conjunctive` counts within the filtered list.
 type FacetMode string
 
 // FacetValue A value of the field, with the number of the base list's items that have it.
@@ -969,9 +969,9 @@ type ReleaseLibrary struct {
 
 // ReleaseList A page of releases.
 type ReleaseList struct {
-	// ExpandedBy With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is
-	// expanded: a release appears once per value of the field, in each value's section, and `offset`, `limit`,
-	// `total` and every `count` count these rows.
+	// ExpandedBy The multi-valued field that expands the list, such as `genres` or `participants.composer`. A release appears
+	// once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+	// these rows. Facet counts and statistics still use distinct releases.
 	ExpandedBy *string `json:"expandedBy,omitempty"`
 
 	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
@@ -1272,9 +1272,9 @@ type TrackLibrary struct {
 
 // TrackList A page of tracks.
 type TrackList struct {
-	// ExpandedBy With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is
-	// expanded: a track appears once per value of the field, in each value's section, and `offset`, `limit`,
-	// `total` and every `count` count these rows.
+	// ExpandedBy The multi-valued field that expands the list, such as `genres` or `participants.composer`. A track appears
+	// once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+	// these rows. Facet counts and statistics still use distinct tracks.
 	ExpandedBy *string `json:"expandedBy,omitempty"`
 
 	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
@@ -1402,8 +1402,8 @@ type FacetQ = string
 // FacetSort defines model for facetSort.
 type FacetSort = string
 
-// FacetValueMode How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows
-// how many items picking it too would add; `conjunctive` counts within the filtered list.
+// FacetValueMode `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the
+// remaining filters, including items already selected. `conjunctive` counts within the filtered list.
 type FacetValueMode = FacetMode
 
 // Facets defines model for facets.

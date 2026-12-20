@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/core/browse"
@@ -21,8 +22,18 @@ func (f entityFields) facetRequest(p listParams, field bucketField, pin bool) (b
 	if err != nil || len(own) == 0 {
 		return req, err
 	}
-	req.Selected = func(b browse.Bucket) bool { return field.selected(b, own) }
-	if pin && (len(rest) > 0 || p.Q != nil || p.Ids != nil) {
+	if field.gran == GranularityLetter {
+		own = slices.DeleteFunc(own, func(raw string) bool {
+			_, picks := facetPicks(raw)
+			return len(picks) == 0
+		})
+		if len(own) == 0 {
+			return req, nil
+		}
+	} else {
+		req.Selected = func(b browse.Bucket) bool { return field.selected(b, own) }
+	}
+	if field.gran == GranularityLetter || pin && (len(rest) > 0 || p.Q != nil || p.Ids != nil) {
 		selected, err := f.listCriteria(listParams{Filter: &own})
 		if err != nil {
 			return req, err
@@ -53,19 +64,25 @@ func (f entityFields) splitFacetFilters(field bucketField, filters []string) (ow
 	return own, rest
 }
 
+func facetPicks(raw string) (string, []string) {
+	path, value, _ := strings.Cut(raw, ":")
+	op, arg, found := strings.Cut(value, ":")
+	switch {
+	case !found || !FilterOperator(op).Valid():
+		return path, []string{value}
+	case op == "eq":
+		return path, []string{arg}
+	case op == "in":
+		picks, _ := splitList(arg)
+		return path, picks
+	}
+	return path, nil
+}
+
 func (f bucketField) selected(b browse.Bucket, filters []string) bool {
 	for _, raw := range filters {
-		path, value, _ := strings.Cut(raw, ":")
-		op, arg, found := strings.Cut(value, ":")
-		var picks []string
-		switch {
-		case !found || !FilterOperator(op).Valid():
-			picks = []string{value}
-		case op == "eq":
-			picks = []string{arg}
-		case op == "in":
-			picks, _ = splitList(arg)
-		case op == "between" && gg.V(f.bucket(b).Filter) == raw:
+		path, picks := facetPicks(raw)
+		if len(picks) == 0 && f.gran != GranularityValue && gg.V(f.bucket(b).Filter) == raw {
 			return true
 		}
 		for _, pick := range picks {
@@ -85,6 +102,8 @@ func (f bucketField) matchesPick(b browse.Bucket, path, pick string) bool {
 	switch {
 	case f.path == "audio.codec":
 		return strings.ToLower(pick) == label
+	case f.gran == GranularityValue && (f.kind == FieldTypeInteger || f.kind == FieldTypeNumber):
+		return scalarValue(f.kind, pick) == scalarValue(f.kind, label)
 	case f.kind == FieldTypeUuid || f.column.Multi && hasTagIDs(f.column.Name):
 		return strings.EqualFold(pick, label)
 	default:

@@ -151,6 +151,23 @@ var _ = Describe("Grouped API lists", func() {
 		Expect(page.Index.Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "b"), HaveField("Offset", HaveValue(Equal(0))))))
 	})
 
+	DescribeTable("orders artist groups by equivalent sort keys", func(query string) {
+		for _, credit := range []model.Participant{{ID: "a", Name: "Ada"}, {ID: "b", Name: "Ben"}} {
+			persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: credit.ID, Name: credit.Name})
+			persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{
+				ID: credit.ID, Artist: credit.Name, OrderArtistName: credit.Name,
+				Participants: model.Participants{model.RoleArtist: {credit}, model.RoleAlbumArtist: {credit}},
+			})
+		}
+		page := tracks(query)
+		Expect(ids(page)).To(Equal([]string{"b", "a"}))
+		Expect(page.Index.Buckets).To(HaveExactElements(HaveField("Label", HaveValue(Equal("Ben"))), HaveField("Label", HaveValue(Equal("Ada")))))
+	},
+		Entry("track artists", "sections=artists&index=artists&sort=-participants.artist.name"),
+		Entry("release artists", "sections=participants.releaseartist&index=participants.releaseartist&sort=-releaseArtists.name"),
+		Entry("display artist", "index=displayArtist&sort=-artists.name"),
+	)
+
 	It("orders tracks inside an expanded section without sorting again on their first genre", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "a", Title: "Zoo", OrderTitle: "zoo", Tags: model.Tags{"genre": {"Jazz", "Rock"}}},

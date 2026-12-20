@@ -45,6 +45,19 @@ var _ = Describe("API facet values", func() {
 		Expect(after.Items[0].Label).To(Equal(before.Items[0].Label))
 	})
 
+	It("selects title initials by the stored sort keys, including custom sort tags", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "echo", Title: "Écho", OrderTitle: "echo"},
+			model.MediaFile{ID: "custom", Title: "Song", OrderTitle: "zulu"},
+			model.MediaFile{ID: "other", Title: "1999", OrderTitle: "1999"})
+		const query = "tracks/facets/title?granularity=letter&sort=label&filter="
+		page := get(query + url.QueryEscape("title:in:Écho,Song"))
+		Expect(page.Items).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "#"), HaveField("Selected", HaveValue(BeFalse()))),
+			SatisfyAll(HaveField("Key", "E"), HaveField("Selected", HaveValue(BeTrue()))),
+			SatisfyAll(HaveField("Key", "Z"), HaveField("Selected", HaveValue(BeTrue())))))
+	})
+
 	It("sorts release references by the release's year and loads extras only for visible items", func() {
 		persistencetest.PutAlbums(ctx, realDS,
 			model.Album{ID: "o", Name: "Água", MaxYear: 1970},
@@ -88,7 +101,7 @@ var _ = Describe("API facet values", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "a", TrackNumber: 10}, model.MediaFile{ID: "b", TrackNumber: 2})
 		const query = "tracks/facets/trackNumber?sort=label"
-		for _, suffix := range []string{"", "&filter=trackNumber:2"} {
+		for _, suffix := range []string{"", "&filter=trackNumber:2", "&filter=trackNumber:02", "&filter=trackNumber:in:02,7"} {
 			page := get(query + suffix)
 			Expect(page.Items).To(HaveExactElements(HaveField("Value", 2.0), HaveField("Value", 10.0)))
 			Expect(page.Items[0].Selected).To(HaveValue(Equal(suffix != "")))
@@ -102,10 +115,11 @@ var _ = Describe("API facet values", func() {
 		DeferCleanup(func() { delete(mappings, tag) })
 		criteria.AddNumericTags([]string{tag})
 		persistencetest.PutMediaFiles(ctx, realDS,
-			model.MediaFile{ID: "a", Tags: model.Tags{tag: {"10.5", "2.5"}}})
+			model.MediaFile{ID: "a", Tags: model.Tags{tag: {"10.5", "2.5", "15x"}}})
 
-		page := get("tracks/facets/tags.apiv1score?sort=-label&limit=1")
-		Expect(page.Items).To(HaveExactElements(HaveField("Value", 10.5)))
+		const query = "tracks/facets/tags.apiv1score?sort="
+		Expect(get(query + "label").Items).To(HaveExactElements(HaveField("Value", 2.5), HaveField("Value", 10.5), HaveField("Value", "15x")))
+		Expect(get(query + "-label&offset=1&limit=1").Items).To(HaveExactElements(HaveField("Value", 10.5)))
 	})
 
 	It("skips null facet values while preserving their positions in the base list", func() {

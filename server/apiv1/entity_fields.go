@@ -105,6 +105,7 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig, knows func(string) bool)
 	}
 	if _, ok := f.filterable["tags.*"]; ok {
 		f.filterable["tags.*.id"] = tagIDOperators
+		f.multi["tags.*.id"] = f.multi["tags.*"]
 	}
 	return f, errors.Join(f.checkFieldMap(cfg.criteria), f.checkCriteria())
 }
@@ -126,6 +127,7 @@ func (f entityFields) addTypes(path string, s *openapi3.Schema) {
 	if entries {
 		path, s = path+".*", unwrap(s.AdditionalProperties.Schema.Value)
 	}
+	f.multi[path] = entries || s.Type.Is("array")
 	if s.Type.Is("array") && s.Items != nil {
 		s = unwrap(s.Items.Value)
 	}
@@ -136,6 +138,7 @@ func (f entityFields) addTypes(path string, s *openapi3.Schema) {
 	}
 	for member, ms := range s.Properties {
 		value := unwrap(ms.Value)
+		f.multi[path+"."+member] = f.multi[path] || isMap(value) || value.Type.Is("array")
 		if isMap(value) {
 			value = value.AdditionalProperties.Schema.Value
 		}
@@ -234,11 +237,8 @@ func (f entityFields) groupFields(name string, s *openapi3.Schema) {
 	}
 	readGroupMarks(f.buckets, key, s.Extensions["x-buckets"])
 	readGroupMarks(f.aggregates, key, s.Extensions["x-aggregates"])
-	if len(f.buckets[key]) > 0 {
-		f.multi[key] = s.Type.Is("array") || isMap(s)
-		if key != "tags.*" && f.types[key] == "" {
-			f.types[key] = FieldTypeRef
-		}
+	if len(f.buckets[key]) > 0 && key != "tags.*" && f.types[key] == "" {
+		f.types[key] = FieldTypeRef
 	}
 }
 
@@ -264,11 +264,11 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 		_, extra := f.extras[top]
 		field := Field{
 			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
-			Sortable: sortable && usable, Base: !extra,
+			Sortable: sortable && usable, Base: !extra, MultiValued: f.multi[key],
 			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && (model.TagName(member) == model.TagGenre || model.TagMappings()[model.TagName(member)].Browsable),
 		}
 		if usable {
-			field.Buckets, field.Aggregates, field.MultiValued = f.buckets[key], f.aggregates[key], f.multi[key]
+			field.Buckets, field.Aggregates = f.buckets[key], f.aggregates[key]
 		}
 		fields = append(fields, field)
 	}

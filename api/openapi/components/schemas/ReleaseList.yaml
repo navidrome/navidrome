@@ -23,9 +23,9 @@ properties:
   expandedBy:
     type: string
     description: |
-      With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is
-      expanded: a release appears once per value of the field, in each value's section, and `offset`, `limit`,
-      `total` and every `count` count these rows.
+      The multi-valued field that expands the list, such as `genres` or `participants.composer`. A release appears
+      once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+      these rows. Facet counts and statistics still use distinct releases.
   sections:
     type: array
     description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."

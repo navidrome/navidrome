@@ -1381,9 +1381,9 @@ components:
         expandedBy:
           type: string
           description: |
-            With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is
-            expanded: a track appears once per value of the field, in each value's section, and `offset`, `limit`,
-            `total` and every `count` count these rows.
+            The multi-valued field that expands the list, such as `genres` or `participants.composer`. A track appears
+            once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+            these rows. Facet counts and statistics still use distinct tracks.
         sections:
           type: array
           description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
@@ -1461,8 +1461,8 @@ components:
     FacetMode:
       type: string
       description: |
-        How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows
-        how many items picking it too would add; `conjunctive` counts within the filtered list.
+        `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the
+        remaining filters, including items already selected. `conjunctive` counts within the filtered list.
       enum:
         - disjunctive
         - conjunctive
@@ -2352,9 +2352,9 @@ components:
         expandedBy:
           type: string
           description: |
-            With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is
-            expanded: a release appears once per value of the field, in each value's section, and `offset`, `limit`,
-            `total` and every `count` count these rows.
+            The multi-valued field that expands the list, such as `genres` or `participants.composer`. A release appears
+            once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+            these rows. Facet counts and statistics still use distinct releases.
         sections:
           type: array
           description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."

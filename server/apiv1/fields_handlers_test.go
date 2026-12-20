@@ -74,26 +74,26 @@ var _ = Describe("GET /fields", func() {
 				Operators:  []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
 			"participants.composer.name": Field{
-				Name: "participants.composer.name", Type: FieldTypeString,
+				Name: "participants.composer.name", Type: FieldTypeString, MultiValued: true,
 				Buckets: []Granularity{}, Aggregates: []Aggregate{},
 				Sortable: true, Filterable: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorContains, FilterOperatorStartsWith,
 					FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 			},
 			"participants.releaseartist.id": Field{
-				Name: "participants.releaseartist.id", Type: FieldTypeString,
+				Name: "participants.releaseartist.id", Type: FieldTypeString, MultiValued: true,
 				Buckets: []Granularity{}, Aggregates: []Aggregate{},
 				Filterable: true,
 				Operators:  []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
 			},
 			"participants.performer.subRole": SatisfyAll(HaveField("Filterable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorContains))),
-			"musicBrainz.artistIds":          SatisfyAll(HaveField("Type", FieldTypeUuid), HaveField("Operators", ContainElement(FilterOperatorIn))),
+			"musicBrainz.artistIds":          SatisfyAll(HaveField("Type", FieldTypeUuid), HaveField("MultiValued", true), HaveField("Operators", ContainElement(FilterOperatorIn))),
 			"genres.name":                    HaveField("Sortable", BeTrue()),
 			"file.path":                      HaveField("Sortable", BeTrue()),
 			"compilation":                    HaveField("Type", FieldTypeBoolean),
 			"replayGain.trackGain":           HaveField("Type", FieldTypeNumber),
 			"dates.releaseDate":              HaveField("Type", FieldTypeDate),
-			"artists.name":                   SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue())),
+			"artists.name":                   SatisfyAll(HaveField("Base", BeTrue()), HaveField("Sortable", BeTrue()), HaveField("MultiValued", true)),
 		}))
 		Expect(f["release"]).To(SatisfyAll(HaveField("Type", FieldTypeRef), HaveField("Buckets", []Granularity{GranularityValue})))
 		Expect(f["participants.composer"]).To(SatisfyAll(HaveField("Type", FieldTypeRef), HaveField("MultiValued", true)))
@@ -113,7 +113,7 @@ var _ = Describe("GET /fields", func() {
 				FilterOperatorEndsWith, FilterOperatorIn, FilterOperatorNotIn},
 		}))
 		Expect(f).To(HaveKeyWithValue("tags.mood.id", Field{
-			Name: "tags.mood.id", Type: FieldTypeString,
+			Name: "tags.mood.id", Type: FieldTypeString, MultiValued: true,
 			Buckets: []Granularity{}, Aggregates: []Aggregate{},
 			Filterable: true,
 			Operators:  []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn},
@@ -171,7 +171,7 @@ var _ = Describe("GET /fields", func() {
 			"releaseCount":  SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeInteger), HaveField("Sortable", BeTrue()), HaveField("Operators", ContainElement(FilterOperatorGt))),
 			"trackCount":    SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue()), HaveField("Sortable", BeTrue())),
 			"musicBrainzId": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Type", FieldTypeUuid)),
-			"roles": Field{Name: "roles", Type: FieldTypeString, Buckets: []Granularity{}, Aggregates: []Aggregate{}, Filterable: true, Sortable: true,
+			"roles": Field{Name: "roles", Type: FieldTypeString, Buckets: []Granularity{}, Aggregates: []Aggregate{}, Filterable: true, Sortable: true, MultiValued: true,
 				Operators: []FilterOperator{FilterOperatorEq, FilterOperatorNe, FilterOperatorIn, FilterOperatorNotIn}},
 			"libraries.id": SatisfyAll(HaveField("Base", BeFalse()), HaveField("Filterable", BeTrue())),
 			"sortName":     HaveField("Sortable", BeTrue()),

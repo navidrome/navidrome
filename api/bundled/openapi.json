@@ -2177,7 +2177,7 @@
           },
           "expandedBy": {
             "type": "string",
-            "description": "With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is\nexpanded: a track appears once per value of the field, in each value's section, and `offset`, `limit`,\n`total` and every `count` count these rows.\n"
+            "description": "The multi-valued field that expands the list, such as `genres` or `participants.composer`. A track appears\nonce per value, in each value's section. Pagination, `total`, section counts and index counts refer to\nthese rows. Facet counts and statistics still use distinct tracks.\n"
           },
           "sections": {
             "type": "array",
@@ -2260,7 +2260,7 @@
       },
       "FacetMode": {
         "type": "string",
-        "description": "How facets count: `disjunctive` counts each facet without the list's filters on its own field, so a value shows\nhow many items picking it too would add; `conjunctive` counts within the filtered list.\n",
+        "description": "`disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the\nremaining filters, including items already selected. `conjunctive` counts within the filtered list.\n",
         "enum": [
           "disjunctive",
           "conjunctive"
@@ -3683,7 +3683,7 @@
           },
           "expandedBy": {
             "type": "string",
-            "description": "With `sections` on a multi-valued field, such as `genres` or `participants.composer`: that field. The list is\nexpanded: a release appears once per value of the field, in each value's section, and `offset`, `limit`,\n`total` and every `count` count these rows.\n"
+            "description": "The multi-valued field that expands the list, such as `genres` or `participants.composer`. A release appears\nonce per value, in each value's section. Pagination, `total`, section counts and index counts refer to\nthese rows. Facet counts and statistics still use distinct releases.\n"
           },
           "sections": {
             "type": "array",
