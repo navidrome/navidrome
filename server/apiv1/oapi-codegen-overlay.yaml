@@ -43,11 +43,6 @@ actions:
   - target: "$.components.schemas['TrackMusicBrainz','ReleaseMusicBrainz'].properties.artistIds.additionalProperties"
     update:
       x-go-type: string
-  # Stats send only the aggregates a field has, and null for one with no value.
-  - target: "$.components.schemas.FieldStats.properties['min','max']"
-    update:
-      x-go-type: "any"
-      x-omitempty: true
   # A facet value carries an item only with include=item, and null for one that does not exist.
   - target: "$.components.schemas.FacetValue.allOf[1].properties.item"
     update:

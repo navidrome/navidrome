@@ -140,7 +140,7 @@ func (f entityFields) parseFilter(filter string) (string, criteria.Expression, e
 			return "", nil, invalidFilter("unknown operator")
 		}
 		r, _ := errors.AsType[rule](err)
-		return "", nil, invalidFilter(r)
+		return "", nil, invalidFilter(cmp.Or(r, "invalid value"))
 	}
 	if f.float32[path] {
 		v = toFloat32(v)

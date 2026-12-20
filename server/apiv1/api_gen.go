@@ -659,10 +659,10 @@ type FieldList struct {
 // type: a number, or a string for dates and times. Each is null when no item has a value.
 type FieldStats struct {
 	// Max The highest value. Null when no item has a value.
-	Max *any `json:"max,omitempty"`
+	Max any `json:"max"`
 
 	// Min The lowest value. Null when no item has a value.
-	Min *any `json:"min,omitempty"`
+	Min any `json:"min"`
 
 	// Sum The total of the field's values.
 	Sum *float64 `json:"sum,omitempty"`

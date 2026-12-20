@@ -21,7 +21,7 @@ func (f entityFields) stats(fields []string, result criteria.Stats) *map[string]
 	out := make(map[string]FieldStats, len(fields))
 	for _, path := range fields {
 		v := result.Fields[f.criteria[path]]
-		stats := FieldStats{Min: new(scalarValue(f.types[path], v.Min)), Max: new(scalarValue(f.types[path], v.Max))}
+		stats := FieldStats{Min: scalarValue(f.types[path], v.Min), Max: scalarValue(f.types[path], v.Max)}
 		if slices.Contains(f.aggregates[path], AggregateSum) {
 			stats.Sum = new(v.Sum)
 		}

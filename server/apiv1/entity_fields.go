@@ -40,13 +40,13 @@ type entityFields struct {
 	repo   criteriaFieldChecker
 	extras map[string]map[string]bool // each optional property, with its object members
 	// types holds every scalar path: top-level scalars, and the scalar members of objects and lists of objects.
-	types      map[string]FieldType
-	sortable   map[string]bool
-	buckets    map[string][]Granularity
-	aggregates map[string][]Aggregate
-	multi      map[string]bool
-	nullable   map[string]bool // scalar paths the response sends as null when the value is zero
-	float32    map[string]bool // number paths the database stores as float32
+	types         map[string]FieldType
+	sortable      map[string]bool
+	granularities map[string][]Granularity
+	aggregates    map[string][]Aggregate
+	multi         map[string]bool
+	nullable      map[string]bool // scalar paths the response sends as null when the value is zero
+	float32       map[string]bool // number paths the database stores as float32
 	// filterable holds the operators an x-filterable mark lists, or nil for all of the field type's.
 	filterable map[string][]FilterOperator
 }
@@ -90,8 +90,8 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig, repo criteriaFieldChecke
 		entityConfig: cfg, repo: repo,
 		extras: map[string]map[string]bool{}, types: map[string]FieldType{},
 		sortable: map[string]bool{}, nullable: map[string]bool{}, float32: map[string]bool{},
-		filterable: map[string][]FilterOperator{},
-		buckets:    map[string][]Granularity{}, aggregates: map[string][]Aggregate{}, multi: map[string]bool{},
+		filterable:    map[string][]FilterOperator{},
+		granularities: map[string][]Granularity{}, aggregates: map[string][]Aggregate{}, multi: map[string]bool{},
 	}
 	for name, prop := range schema.Properties {
 		if !slices.Contains(schema.Required, name) {
@@ -239,9 +239,9 @@ func (f entityFields) groupFields(name string, s *openapi3.Schema) {
 	if isMap(s) {
 		key += ".*"
 	}
-	readGroupMarks(f.buckets, key, s.Extensions["x-granularities"])
+	readGroupMarks(f.granularities, key, s.Extensions["x-granularities"])
 	readGroupMarks(f.aggregates, key, s.Extensions["x-aggregates"])
-	if len(f.buckets[key]) > 0 && key != "tags.*" && f.types[key] == "" {
+	if len(f.granularities[key]) > 0 && key != "tags.*" && f.types[key] == "" {
 		f.types[key] = FieldTypeRef
 	}
 }
@@ -273,7 +273,7 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && (model.TagName(member) == model.TagGenre || model.TagMappings()[model.TagName(member)].Browsable),
 		}
 		if usable {
-			field.Granularities, field.Aggregates = f.buckets[key], f.aggregates[key]
+			field.Granularities, field.Aggregates = f.granularities[key], f.aggregates[key]
 		}
 		fields = append(fields, field)
 	}

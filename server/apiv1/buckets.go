@@ -33,13 +33,13 @@ func (f entityFields) bucket(raw, param string) (bucketField, error) {
 			key, name, kind = "participants.*", r.String(), FieldTypeRef
 		}
 	}
-	if len(f.buckets[key]) == 0 {
+	if len(f.granularities[key]) == 0 {
 		if param == "granularity" {
 			param = "field"
 		}
 		return bucketField{}, groupError(param, "the field cannot group")
 	}
-	if !slices.Contains(f.buckets[key], Granularity(gran)) {
+	if !slices.Contains(f.granularities[key], Granularity(gran)) {
 		return bucketField{}, groupError(param, "the field has no such granularity")
 	}
 	filter := path

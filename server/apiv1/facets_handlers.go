@@ -42,24 +42,23 @@ func (rt *Router) facetValues(ctx context.Context, f entityFields, repo model.Cr
 	if path == "release" {
 		itemFields = rt.releases
 	}
-	withItems, inc, err := rt.itemIncludes(ctx, b, itemFields, p.Include)
+	inc, err := rt.itemIncludes(ctx, b, itemFields, p.Include)
 	if err != nil {
 		return page, err
 	}
 	if err := b.loadValues(ctx, f, repo, itemFields, p, &page); err != nil {
 		return page, err
 	}
-	if withItems && len(page.Items) > 0 {
+	if p.Include != nil && len(page.Items) > 0 {
 		err = rt.facetItems(ctx, page.Items, path, inc)
 	}
 	return page, err
 }
 
-// itemIncludes parses include, where item adds each value's release or artist and item.<extra> adds it with that
-// extra.
-func (rt *Router) itemIncludes(ctx context.Context, b bucketField, itemFields entityFields, include *[]string) (bool, includeSet, error) {
+// itemIncludes parses include: item adds each value's release or artist, item.<extra> adds it with that extra.
+func (rt *Router) itemIncludes(ctx context.Context, b bucketField, itemFields entityFields, include *[]string) (includeSet, error) {
 	if include == nil {
-		return false, nil, nil
+		return nil, nil
 	}
 	var extras []string
 	for _, name := range *include {
@@ -68,14 +67,13 @@ func (rt *Router) itemIncludes(ctx context.Context, b bucketField, itemFields en
 		case nested:
 			extras = append(extras, extra)
 		case name != "item":
-			return false, nil, groupError("include", "unknown field")
+			return nil, groupError("include", "unknown field")
 		}
 	}
 	if !b.hasItems() {
-		return false, nil, groupError("include", "only releases and artists have items")
+		return nil, groupError("include", "only releases and artists have items")
 	}
-	inc, err := rt.includes(ctx, itemFields, &extras)
-	return true, inc, err
+	return rt.includes(ctx, itemFields, &extras)
 }
 
 func (b bucketField) hasItems() bool {
@@ -195,9 +193,7 @@ func (rt *Router) facetItems(ctx context.Context, values []FacetValue, path stri
 		}
 	}
 	for i := range values {
-		if values[i].Item = items[values[i].Key]; values[i].Item == nil {
-			values[i].Item = &FacetValue_Item{} // an empty union sends null
-		}
+		values[i].Item = cmp.Or(items[values[i].Key], &FacetValue_Item{}) // an empty union sends null
 	}
 	return nil
 }

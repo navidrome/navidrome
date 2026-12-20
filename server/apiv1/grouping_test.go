@@ -108,7 +108,7 @@ var _ = Describe("Grouped API lists", func() {
 		Expect(all.ExpandedBy).To(HaveValue(Equal("genres")))
 		Expect((*all.Sections)[0].Label).To(BeNil())
 		Expect((*all.Stats)["duration"].Sum).To(HaveValue(Equal(17.0)))
-		Expect((*all.Stats)["year"].Min).To(HaveValue(Equal(1992.0)))
+		Expect((*all.Stats)["year"].Min).To(Equal(1992.0))
 		page := tracks(query + "&offset=3&limit=2")
 		Expect(ids(page)).To(Equal([]string{"b", "a"}))
 		Expect(page.Index.Buckets).To(HaveLen(3))
@@ -313,7 +313,7 @@ var _ = Describe("Grouped API lists", func() {
 		var page ArtistList
 		decodeJSON(w, &page)
 		Expect(page.Items).To(HaveExactElements(HaveField("TrackCount", HaveValue(Equal(4)))))
-		Expect((*page.Stats)["trackCount"].Max).To(HaveValue(Equal(4.0)))
+		Expect((*page.Stats)["trackCount"].Max).To(Equal(4.0))
 		Expect((*page.Sections)[0].Count).To(Equal(1))
 	})
 
@@ -322,7 +322,7 @@ var _ = Describe("Grouped API lists", func() {
 		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "t", UpdatedAt: stamp, Date: "1992-05"}, model.MediaFile{ID: "u", UpdatedAt: stamp, Date: "1992"})
 		p := tracks("limit=0&index=updatedAt:month&sort=updatedAt&facets=dates.recordingDate:year&stats=updatedAt")
 		Expect(p.Index.Buckets[0].Filter).To(HaveValue(Equal("updatedAt:between:2024-02-01,2024-02-29T23:59:59.999Z")))
-		Expect((*p.Stats)["updatedAt"].Min).To(HaveValue(Equal("2024-02-29T23:00:00.000Z")))
+		Expect((*p.Stats)["updatedAt"].Min).To(Equal("2024-02-29T23:00:00.000Z"))
 		b := (*p.Facets)["dates.recordingDate:year"].Buckets[0]
 		Expect(ids(tracks("sort=dates.recordingDate&filter=" + *b.Filter))).To(Equal([]string{"u", "t"}))
 	})
@@ -338,8 +338,8 @@ var _ = Describe("Grouped API lists", func() {
 		p := tracks("limit=0&stats=duration,year,file.size&facets=genres,year:decade,participants.composer&index=title:letter")
 		Expect(p.Total).To(HaveValue(Equal(1)))
 		Expect((*p.Stats)["duration"].Sum).To(HaveValue(Equal(10.0)))
-		Expect((*p.Stats)["year"].Min).To(HaveValue(Equal(1995.0)))
-		Expect((*p.Stats)["file.size"].Max).To(HaveValue(Equal(100.0)))
+		Expect((*p.Stats)["year"].Min).To(Equal(1995.0))
+		Expect((*p.Stats)["file.size"].Max).To(Equal(100.0))
 		Expect((*p.Facets)["genres"].Total).To(Equal(1))
 		Expect((*p.Facets)["genres"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Count", 1), HaveField("Label", HaveValue(Equal("Rock"))))))
 		Expect((*p.Facets)["year:decade"].Total).To(Equal(1))
