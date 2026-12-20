@@ -22,7 +22,6 @@ linters:
     - forbidigo
     - ginkgolinter
     - gocritic
-    - gocyclo
     - godoclint
     - goprintffuncname
     - gosec
@@ -172,10 +171,15 @@ linters:
       options:
         start-with-name:
           include-unexported: true
+    # gocognit and gocyclo are not enabled above: check-complexity.sh runs them with these caps against the PR base
+    gocognit:
+      min-complexity: 20
     gocritic:
       disable-all: true
       enabled-checks:
         - deprecatedComment
+    gocyclo:
+      min-complexity: 15
     gosec:
       excludes:
         - G501
