@@ -59,6 +59,17 @@ type folderEntry struct {
 	missingTracks       []*model.MediaFile
 }
 
+// newlyMissingTracks returns the missing tracks that were not already marked missing by an earlier scan.
+func (f *folderEntry) newlyMissingTracks() []*model.MediaFile {
+	var tracks []*model.MediaFile
+	for _, mf := range f.missingTracks {
+		if !mf.Missing {
+			tracks = append(tracks, mf)
+		}
+	}
+	return tracks
+}
+
 func (f *folderEntry) hasNoFiles() bool {
 	return len(f.audioFiles) == 0 && len(f.imageFiles) == 0 && len(f.playlistFiles) == 0
 }
