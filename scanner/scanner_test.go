@@ -905,6 +905,9 @@ var _ = Describe("Scanner", func() {
 			By("Removing a file")
 			fsys.Remove("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(runScanner(ctx, false)).To(Succeed())
+			// Backdated, so the album touch cannot tie with last_scan_at on Windows' coarse clock.
+			_, err := sqlb.Expr("UPDATE library SET last_scan_at = ?", time.Now().Add(-time.Hour)).Exec(ctx, db.Db())
+			Expect(err).ToNot(HaveOccurred())
 			missing, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(missing.Missing).To(BeTrue())
