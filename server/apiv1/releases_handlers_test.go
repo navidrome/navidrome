@@ -531,7 +531,7 @@ var _ = Describe("GET /releases filters", func() {
 		Entry("sortable but not filterable", "displayArtist:Ann", "unknown field"),
 		Entry("a track-level tag", "tags.musicbrainz_workid:0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", "unknown field"),
 		Entry("the criteria name", "album:x", "unknown field"),
-		Entry("operator the field's mark leaves out", "artists.id:contains:a", "artists.id does not allow contains"),
+		Entry("operator the field's mark leaves out", "artists.id:contains:a", "does not allow this operator"),
 		Entry("role no release has", "participants.maincredit.name:x", "unknown field"),
 	)
 })

@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/core/apiauth"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/utils/slice"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -169,4 +170,55 @@ var _ = Describe("problem", func() {
 			Expect(p.Errors).To(BeNil())
 		})
 	})
+})
+
+var _ = Describe("validation messages", func() {
+	var ctx context.Context
+	var api testClient
+	var grant string
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		api = testClient{ctx: ctx, router: New(realDS)}
+		grant = api.setup().Secret
+	})
+
+	DescribeTable("never echo what the client sent",
+		func(path string, sent ...string) {
+			w := api.call(http.MethodGet, "/api/v1/"+path, grant, nil)
+			Expect(w.Code).To(Equal(http.StatusBadRequest), w.Body.String())
+			p := decodeProblem(w)
+			Expect(p.Errors).ToNot(BeNil())
+			texts := slice.Map(*p.Errors, func(e ValidationError) string { return e.Message })
+			if p.Detail != nil {
+				texts = append(texts, *p.Detail)
+			}
+			for _, text := range texts {
+				for _, s := range sent {
+					Expect(text).ToNot(ContainSubstring(s))
+				}
+			}
+		},
+		Entry("a filter without an operator", "tracks?filter=zqtitle", "zqtitle"),
+		Entry("a filter on an unknown field", "tracks?filter=zqfield:1", "zqfield"),
+		Entry("an operator the field does not allow", "tracks?filter=title:gt:a", "title", "gt"),
+		Entry("an unknown operator", "tracks?filter=year:zqop:1990", "zqop"),
+		Entry("a bad filter value", "tracks?filter=year:zq1", "zq1"),
+		Entry("a bad filter value in a list", "tracks?filter=year:in:1990,zq1", "zq1"),
+		Entry("an unknown role", "artists?filter=roles:zqrole", "zqrole"),
+		Entry("a bad explicit status", "tracks?filter=explicitStatus:zqstatus", "zqstatus"),
+		Entry("an unknown sort key", "tracks?sort=zqsort", "zqsort"),
+		Entry("an unknown include", "tracks?include=zqextra", "zqextra"),
+		Entry("a sections field that cannot group", "tracks?sections=zqfield", "zqfield"),
+		Entry("an unknown granularity", "tracks?sections=year:zqgran", "zqgran", "year"),
+		Entry("another field after a granularity", "tracks?sections=year:decade,release", "year", "release", "decade"),
+		Entry("a sort that does not lead with the sections field", "tracks?sections=year&sort=title,year", "year"),
+		Entry("a sort that does not lead with the expanded field", "tracks?sections=genres&sort=title,genres.name", "genres"),
+		Entry("an unknown index field", "tracks?index=zqfield", "zqfield"),
+		Entry("a stats field with no stats", "tracks?stats=zqstat", "zqstat"),
+		Entry("a facet field that cannot group", "tracks/facets/zqfield", "zqfield"),
+		Entry("a facet ref sort key that cannot order", "tracks/facets/releaseArtists?sort=trackCount", "trackCount", "releaseArtists"),
+		Entry("an item of a field with no entity", "tracks/facets/year?include=item", "year"),
+		Entry("an unknown tag name", "tags/zqtag", "zqtag"),
+	)
 })

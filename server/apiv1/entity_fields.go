@@ -641,6 +641,6 @@ func (f entityFields) queryableTagName(name string) bool {
 	return f.validTag(name) && f.repo.HasCriteriaField(name)
 }
 
-func invalidSort(msg string) error {
-	return validationFailed(ValidationError{Field: "sort", Message: msg})
+func invalidSort(msg rule) error {
+	return validationFailed(ValidationError{Field: "sort", Message: string(msg)})
 }

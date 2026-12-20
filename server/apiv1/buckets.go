@@ -10,8 +10,8 @@ import (
 	"github.com/navidrome/navidrome/model/criteria"
 )
 
-func groupError(field, message string) error {
-	return validationFailed(ValidationError{Field: field, Message: message})
+func groupError(field string, message rule) error {
+	return validationFailed(ValidationError{Field: field, Message: string(message)})
 }
 
 type bucketField struct {
@@ -37,10 +37,10 @@ func (f entityFields) bucket(raw, param string) (bucketField, error) {
 		if param == "granularity" {
 			param = "field"
 		}
-		return bucketField{}, groupError(param, "unsupported bucket field: "+path)
+		return bucketField{}, groupError(param, "the field cannot group")
 	}
 	if !slices.Contains(f.buckets[key], Granularity(gran)) {
-		return bucketField{}, groupError(param, "unsupported granularity for "+path)
+		return bucketField{}, groupError(param, "the field has no such granularity")
 	}
 	filter := path
 	if kind == FieldTypeRef {
