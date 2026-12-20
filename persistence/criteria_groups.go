@@ -56,7 +56,7 @@ func (r sqlRepository) projectGroups(ctx context.Context, sq SelectBuilder, q sm
 	for i, field := range g.Fields {
 		var col groupColumns
 		var err error
-		sq, col, err = q.entity.groupColumns(sq, field)
+		sq, col, err = q.groupColumns(sq, field)
 		if err != nil {
 			return nil, err
 		}
@@ -92,7 +92,8 @@ func (r sqlRepository) projectGroups(ctx context.Context, sq SelectBuilder, q sm
 	return sq.Iter[criteria.GroupRow](ctx, r.db)
 }
 
-func (e criteriaEntity) groupColumns(sq SelectBuilder, f criteria.GroupField) (SelectBuilder, groupColumns, error) {
+func (q smartPlaylistCriteria) groupColumns(sq SelectBuilder, f criteria.GroupField) (SelectBuilder, groupColumns, error) {
+	e := q.entity
 	var col groupColumns
 	dir := gg.If[SQL](len(f.Order) > 0 && f.Order[0].Desc, " DESC", " ASC")
 	switch {
@@ -105,6 +106,11 @@ func (e criteriaEntity) groupColumns(sq SelectBuilder, f criteria.GroupField) (S
 		if _, role := model.AllRoles[f.Name]; role {
 			col.label = "json_extract(entry.value, '$.name')"
 			sq = sq.LeftJoin("json_each("+e.table+".participants, "+path+") AS entry ON "+col.key+" != ? AND "+col.label+" != ?", consts.UnknownArtistID, consts.UnknownArtist)
+			filter, err := q.subRoleFilter(f.Name)
+			if err != nil {
+				return sq, col, err
+			}
+			sq = sq.Where(filter)
 		} else {
 			col.label = "json_extract(entry.value, '$.value')"
 			sq = sq.LeftJoin("json_each(" + e.table + ".tags, " + path + ") AS entry ON 1")
@@ -156,4 +162,31 @@ func (e criteriaEntity) groupColumns(sq SelectBuilder, f criteria.GroupField) (S
 		col.order = []SQL{key + dir}
 	}
 	return sq, col, nil
+}
+
+// subRoleFilter keeps a matching item's other instruments out of performer buckets.
+func (q smartPlaylistCriteria) subRoleFilter(role string) (Sqlizer, error) {
+	field := role + ".subrole"
+	filters, _ := q.Expression.(criteria.All)
+	for _, filter := range filters {
+		credit, ok := filter.(*criteria.Credit)
+		if !ok || credit.Role != role {
+			continue
+		}
+		for _, terms := range credit.Filters {
+			if len(terms) == 0 {
+				continue
+			}
+			if _, ok := criteria.Fields(terms[0])[field]; !ok {
+				continue
+			}
+			row := smartPlaylistCriteria{entity: criteriaEntity{columnsOnly: true, fields: map[string]smartPlaylistField{
+				field: {expr: "nullif(json_extract(entry.value, '$.subRole'), '')"},
+			}}}
+			q.entity.participantFilters = true
+			match, _, err := q.creditTerms(row, terms)
+			return match, err
+		}
+	}
+	return nil, nil
 }

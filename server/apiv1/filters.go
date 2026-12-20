@@ -13,6 +13,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -84,10 +85,32 @@ func (f entityFields) parseFilters(filters []string) (criteria.All, error) {
 		byPath[path] = append(byPath[path], expr)
 	}
 	all := make(criteria.All, 0, len(paths))
+	credits := map[string]*criteria.Credit{}
 	for _, path := range paths {
-		all = append(all, byPath[path])
+		terms := byPath[path]
+		_, field, _ := f.queryField(path)
+		role := strings.TrimSuffix(strings.TrimSuffix(field, ".subrole"), "_id")
+		if _, ok := model.AllRoles[role]; !ok || excludesOnly(terms) {
+			all = append(all, terms)
+			continue
+		}
+		if credits[role] == nil {
+			credits[role] = &criteria.Credit{Role: role}
+			all = append(all, credits[role])
+		}
+		credits[role].Filters = append(credits[role].Filters, terms)
 	}
 	return all, nil
+}
+
+// excludesOnly identifies item-wide constraints that need no matching credit.
+func excludesOnly(terms criteria.Any) bool {
+	for _, term := range terms {
+		if _, negative := term.(criteria.IsNot); !negative {
+			return false
+		}
+	}
+	return true
 }
 
 // parseFilter reads field:operator:value, where a missing or unknown operator means eq of all after the field.

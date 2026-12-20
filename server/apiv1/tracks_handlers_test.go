@@ -582,6 +582,25 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("participants.performer.subRole:notIn:Drums,Bass Guitar")).To(ConsistOf("f1", "f2", "f3", "f4", "f6"))
 	})
 
+	It("matches a performer's identity and instrument on the same credit", func() {
+		piano := model.Participant{ID: "ann", Name: "Ann", SubRole: "Piano"}
+		guitar := model.Participant{ID: "bob", Name: "Bob", SubRole: "Guitar"}
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "duet", Participants: model.Participants{model.RolePerformer: {piano, guitar}, model.RoleComposer: {guitar}}},
+			model.MediaFile{ID: "solo", Participants: model.Participants{model.RolePerformer: {{ID: "bob", Name: "Bob", SubRole: "Piano"}}}})
+		const instrument = "participants.performer.subRole:Piano"
+		Expect(filtered("participants.performer.id:bob", instrument)).To(Equal([]string{"solo"}))
+		Expect(filtered(instrument, "participants.performer.name:startsWith:bo")).To(Equal([]string{"solo"}))
+		Expect(filtered("participants.performer.id:ann", "participants.performer.name:Bob")).To(BeEmpty())
+		Expect(filtered("participants.performer.id:in:ann,bob", instrument, "participants.performer.subRole:Drums")).To(ConsistOf("duet", "solo"))
+		Expect(filtered(instrument, "participants.composer.id:bob")).To(Equal([]string{"duet"}))
+		Expect(filtered(instrument, "participants.performer.id:ne:bob")).To(BeEmpty())
+		Expect(filtered(instrument, "participants.performer.id:ne:ann", "participants.performer.id:bob")).To(Equal([]string{"solo"}))
+		Expect(filtered("participants.performer.id:ne:bob", "participants.performer.subRole:notIn:Piano,Guitar")).To(ConsistOf("f1", "f2", "f3", "f4"))
+		Expect(filtered("participants.performer.id:ne:bob", "participants.performer.id:ann", "participants.performer.subRole:ne:Piano", instrument)).
+			To(ConsistOf("f1", "f2", "f3", "f4", "duet"))
+	})
+
 	It("matches the visible participant MusicBrainz IDs returned for a track", func() {
 		const visible = "ac32e59e-5674-4ee0-9f4d-cba20193ce12"
 		const private = "b1356cbb-10e6-4df5-8d38-ad0eff63465c"

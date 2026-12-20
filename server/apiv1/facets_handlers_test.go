@@ -95,6 +95,24 @@ var _ = Describe("API facet values", func() {
 		Expect(get(query + "&facetMode=conjunctive").Items).To(HaveExactElements(HaveField("Key", "a")))
 	})
 
+	It("counts only the performers playing the filtered instrument and pins an unmatched selection at zero", func() {
+		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "a", Name: "Ada"}, model.Artist{ID: "b", Name: "Ben"})
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "duet", Participants: model.Participants{
+			model.RolePerformer: {{ID: "a", Name: "Ada", SubRole: "Piano"}, {ID: "b", Name: "Ben", SubRole: "Guitar"}},
+		}})
+		const filter = "filter=participants.performer.subRole:Piano"
+		const field = "participants.performer"
+		Expect(get("tracks/facets/" + field + "?" + filter).Items).To(HaveExactElements(HaveField("Key", "a")))
+		w := api.call(http.MethodGet, "/api/v1/tracks?limit=0&facets="+field+"&"+filter+"&filter=participants.performer.id:b", grant, nil)
+		Expect(w.Code).To(Equal(200), w.Body.String())
+		var page TrackList
+		decodeJSON(w, &page)
+		Expect(page.Total).To(HaveValue(Equal(0)))
+		Expect((*page.Facets)[field].Buckets).To(HaveExactElements(
+			SatisfyAll(HaveField("Key", "a"), HaveField("Count", 1), HaveField("Selected", HaveValue(BeFalse()))),
+			SatisfyAll(HaveField("Key", "b"), HaveField("Count", 0), HaveField("Selected", HaveValue(BeTrue())))))
+	})
+
 	It("returns a scalar record label whose filter selects the same tracks regardless of case", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "a", Tags: model.Tags{"recordlabel": {"Blue Note"}}},

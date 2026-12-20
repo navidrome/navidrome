@@ -352,6 +352,8 @@ func (c smartPlaylistCriteria) where() (sqlb.Sqlizer, error) {
 
 func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, error) {
 	switch e := expr.(type) {
+	case *criteria.Credit:
+		return c.creditSQL(e)
 	case criteria.All:
 		and := sqlb.And{}
 		for _, child := range e {
@@ -415,6 +417,66 @@ func (c smartPlaylistCriteria) exprSQL(expr criteria.Expression) (sqlb.Sqlizer, 
 	default:
 		return nil, fmt.Errorf("unknown criteria expression type %T", expr)
 	}
+}
+
+func (c smartPlaylistCriteria) creditSQL(credit *criteria.Credit) (sqlb.Sqlizer, error) {
+	if len(credit.Filters) == 1 {
+		return c.exprSQL(credit.Filters[0])
+	}
+	role, table := credit.Role, c.entity.table
+	row := smartPlaylistCriteria{entity: criteriaEntity{columnsOnly: true, fields: map[string]smartPlaylistField{
+		role + "_id":      {expr: "credit.artist_id"},
+		role:              {expr: "artist.name"},
+		role + ".subrole": {expr: "nullif(credit.sub_role, '')"},
+	}}}
+	matches := sqlb.Select("credit." + table + "_id").From(table + "_artists credit").
+		Join("artist ON artist.id = credit.artist_id").Where(sqlb.Eq{"credit.role": role})
+	if c.entity.hiddenArtist != "" {
+		matches = matches.Where(sqlb.NotEq{"credit.artist_id": c.entity.hiddenArtist, "artist.name": consts.UnknownArtist})
+	}
+	var withoutCredit sqlb.And
+	for _, terms := range credit.Filters {
+		anyMatch, exclusions, err := c.creditTerms(row, terms)
+		if err != nil {
+			return nil, err
+		}
+		matches = matches.Where(anyMatch)
+		if len(exclusions) > 0 {
+			withoutCredit = append(withoutCredit, exclusions)
+		}
+	}
+	if len(withoutCredit) == 0 {
+		return sqlb.Expr(table+".id IN (?)", matches), nil
+	}
+	// Exclusions refer to the outer item, so restrict the correlated lookup to its own credits.
+	matches = matches.Where(sqlb.Expr("credit." + table + "_id = " + table + ".id"))
+	exists := sqlb.Expr("EXISTS (?)", matches)
+	// If every field has a satisfied negative alternative, even an uncredited item can match.
+	if len(withoutCredit) == len(credit.Filters) {
+		return sqlb.Or{withoutCredit, exists}, nil
+	}
+	return exists, nil
+}
+
+func (c smartPlaylistCriteria) creditTerms(row smartPlaylistCriteria, terms criteria.Any) (sqlb.Or, sqlb.Or, error) {
+	var matches, exclusions sqlb.Or
+	for _, term := range terms {
+		// An exclusion rejects the whole item if any credit has the excluded value.
+		_, negative := term.(criteria.IsNot)
+		scope := row
+		if negative {
+			scope = c
+		}
+		cond, err := scope.exprSQL(term)
+		if err != nil {
+			return nil, nil, err
+		}
+		matches = append(matches, cond)
+		if negative {
+			exclusions = append(exclusions, cond)
+		}
+	}
+	return matches, exclusions, nil
 }
 
 // memberExpr matches the items linked to any of the values of a field with members.

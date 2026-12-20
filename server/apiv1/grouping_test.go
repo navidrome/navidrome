@@ -64,6 +64,18 @@ var _ = Describe("Grouped API lists", func() {
 		Expect((*page.Sections)[1].Offset).To(HaveValue(Equal(4)))
 	})
 
+	It("expands and indexes only credits matching the requested instrument", func() {
+		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "a", Name: "Ada"}, model.Artist{ID: "b", Name: "Ben"})
+		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "duet", Participants: model.Participants{
+			model.RolePerformer: {{ID: "a", Name: "Ada", SubRole: "Guitar"}, {ID: "b", Name: "Ben", SubRole: "Piano"}},
+		}})
+		page := tracks("filter=participants.performer.subRole:startsWith:pia&sections=participants.performer&index=participants.performer")
+		Expect(ids(page)).To(Equal([]string{"duet"}))
+		Expect(page.Total).To(HaveValue(Equal(1)))
+		Expect(*page.Sections).To(HaveExactElements(HaveField("Key", "b")))
+		Expect(page.Index.Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "b"), HaveField("Offset", HaveValue(Equal(0))))))
+	})
+
 	It("orders tracks inside an expanded section without sorting again on their first genre", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "a", Title: "Zoo", OrderTitle: "zoo", Tags: model.Tags{"genre": {"Jazz", "Rock"}}},
