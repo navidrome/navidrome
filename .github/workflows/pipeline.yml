@@ -63,6 +63,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # the complexity check needs the first parent of the PR's merge commit
 
       - uses: actions/setup-go@v6
         with:
@@ -84,6 +86,13 @@ jobs:
           version: ${{ steps.golangci-version.outputs.version }}
           problem-matchers: true
           args: --timeout 3m
+
+      # Uses the golangci-lint that the action above built and left on PATH
+      - name: Check function complexity against the PR base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: HEAD^1
+        run: ./.github/workflows/check-complexity.sh
 
       - name: Run go goimports
         run: go run golang.org/x/tools/cmd/goimports@latest -w `find . -name '*.go' | grep -v '_gen.go$' | grep -v '.pb.go$'`
