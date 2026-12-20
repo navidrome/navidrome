@@ -1673,6 +1673,27 @@ var _ = Describe("ArtistRepository", func() {
 				Expect(got.Stats).To(HaveKeyWithValue(model.RoleComposer, model.ArtistStats{SongCount: 2, AlbumCount: 2, Size: 1300}))
 			})
 
+			It("counts every file for each artist credited on it, even when the files have the same size", func() {
+				other := model.Artist{ID: "refresh-multi-other", Name: "Multi Role Guest"}
+				Expect(createArtistWithLibrary(ctx, repo, &other, 1)).To(Succeed())
+				DeferCleanup(func() {
+					_, _ = repo.executeSQL(ctx, sqlb.Delete("library_artist").Where(sqlb.Eq{"artist_id": other.ID}))
+					_ = repo.delete(ctx, sqlb.Eq{"id": other.ID})
+				})
+				p := credits(model.RoleAlbumArtist, model.RoleArtist)
+				p.Add(model.RoleArtist, other)
+				putFile("1", 1, "al-1", 1000, p)
+				putFile("2", 1, "al-1", 1000, p)
+
+				got := refreshAndGet()
+				Expect(got.Size).To(Equal(int64(2000)))
+				Expect(got.SongCount).To(Equal(2))
+				guest, err := repo.Get(ctx, other.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(guest.Size).To(Equal(int64(2000)))
+				Expect(guest.Stats).To(HaveKeyWithValue(model.RoleMainCredit, model.ArtistStats{SongCount: 2, AlbumCount: 1, Size: 2000}))
+			})
+
 			It("counts the file once in each library", func() {
 				_, lib2, _ := restrictedFixture("refresh-multi")
 				Expect(newSQLStore(testDB()).Library().AddArtist(ctx, lib2.ID, artist.ID)).To(Succeed())
