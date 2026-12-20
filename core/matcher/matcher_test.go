@@ -121,6 +121,18 @@ var _ = Describe("Matcher", func() {
 				Expect(result[0].ID).To(Equal("track-fuzzy"))
 			})
 
+			It("does not match a different title whose letters only share bytes", func() {
+				conf.Update(func(c *conf.Options) { c.Matcher.FuzzyThreshold = 85 })
+				songs := []agents.Song{
+					{Name: "ひかり", Artists: []agents.Artist{{Name: "Queen"}}},
+				}
+				queen := artistParticipants(model.Artist{ID: "queen", Name: "Queen", OrderArtistName: "queen"})
+				putTracks(ctx, ds, model.MediaFiles{{ID: "other", Title: "ひまわり", Artist: "Queen", Participants: queen}})
+				result, err := m.MatchSongs(ctx, songs, 5)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(result).To(BeEmpty())
+			})
+
 			It("does not match completely different titles", func() {
 				conf.Update(func(c *conf.Options) { c.Matcher.FuzzyThreshold = 85 })
 				songs := []agents.Song{

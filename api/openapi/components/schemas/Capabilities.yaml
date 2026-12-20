@@ -12,3 +12,5 @@ properties:
     $ref: ./PasswordCapability.yaml
   grants:
     $ref: ./GrantsCapability.yaml
+  grouping:
+    $ref: ./GroupingCapability.yaml

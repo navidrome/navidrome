@@ -34,17 +34,7 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam, total: p.Total}
-	c, err := rt.tracks.listCriteria(lp)
-	if err != nil {
-		return nil, err
-	}
-	repo := rt.ds.MediaFile()
-	mfs, err := repo.GetAllByCriteria(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-	total, err := lp.pageTotal(ctx, c, len(mfs), repo.CountByCriteria)
+	mfs, page, err := readList(ctx, rt.tracks, listParams(p), rt.ds.MediaFile(), func(item model.MediaFile) string { return item.ID })
 	if err != nil {
 		return nil, err
 	}
@@ -53,5 +43,6 @@ func (rt *Router) ListTracks(ctx context.Context, req ListTracksRequestObject) (
 		return nil, err
 	}
 	items := slice.Map(mfs, func(mf model.MediaFile) Track { return toTrack(mf, inc, mbids) })
-	return ListTracks200JSONResponse{Items: items, Total: total, Offset: c.Offset, Limit: c.Limit, Seed: nullable(c.Seed)}, nil
+	return ListTracks200JSONResponse{Items: items, Total: page.total, Offset: page.Offset, Limit: page.Limit, Seed: nullable(page.Seed),
+		Sections: page.sections, Index: page.index, Stats: page.stats, Facets: page.facets, ExpandedBy: page.expandedBy}, nil
 }

@@ -134,6 +134,17 @@ linters:
               desc: *api_isolation
             - pkg: github.com/navidrome/navidrome/server/apiv1
               desc: *api_isolation
+        browse-storage:
+          list-mode: lax
+          files:
+            - "**/server/apiv1/**"
+            - "**/core/browse/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/navidrome/navidrome/persistence
+              desc: &browse_storage "Use the model repositories for library queries. Keep SQL in persistence."
+            - pkg: github.com/navidrome/navidrome/db/sqlb
+              desc: *browse_storage
         persistence-layer:
           list-mode: lax
           files:

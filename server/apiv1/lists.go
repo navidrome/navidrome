@@ -7,54 +7,143 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/core/browse"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/random"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 // listParams holds the query parameters every list takes.
-type listParams struct {
-	q, sort, seed *string
-	filter, ids   *[]string
-	offset, limit *int
-	total         *bool
+type listParams ListTracksParams
+
+type listPage struct {
+	Limit, Offset int
+	Seed          string
+	total         *int
+	sections      *[]Section
+	index         *BucketIndex
+	expandedBy    *string
+	facets        *map[string]Facet
+	stats         *map[string]FieldStats
+}
+
+// listPlan retains public field names and types for the response.
+type listPlan struct {
+	query    browse.Request
+	sections []bucketField
+	index    *bucketField
+	facets   []bucketField
+}
+
+func readList[S ~[]T, T any](ctx context.Context, f entityFields, p listParams, repo model.CriteriaRepository[S], id func(T) string) (S, listPage, error) {
+	plan, err := f.listRequest(p)
+	if err != nil {
+		return nil, listPage{}, err
+	}
+	items, result, err := browse.List(ctx, repo, plan.query, id)
+	if err != nil {
+		return nil, listPage{}, err
+	}
+	return items, plan.response(f, p, result), nil
+}
+
+func (f entityFields) listRequest(p listParams) (listPlan, error) {
+	var plan listPlan
+	c, err := f.listCriteria(p)
+	if err != nil {
+		return plan, err
+	}
+	plan.query.Criteria, plan.query.WantTotal = c, p.wantTotal()
+	if p.Sections != nil || p.Index != nil {
+		if err := f.planGrouping(&plan, p); err != nil {
+			return plan, err
+		}
+	}
+	plan.query.Stats, err = f.statFields(gg.V(p.Stats))
+	if err != nil {
+		return plan, err
+	}
+	for _, raw := range gg.V(p.Facets) {
+		field, err := f.bucket(raw, "facets")
+		if err != nil {
+			return plan, err
+		}
+		req, err := f.facetRequest(p, field, true)
+		if err != nil {
+			return plan, err
+		}
+		req.Order, req.Limit = "-count", cmp.Or(gg.V(p.FacetLimit), 10)
+		plan.facets = append(plan.facets, field)
+		plan.query.Facets = append(plan.query.Facets, req)
+	}
+	return plan, nil
+}
+
+func (plan listPlan) response(f entityFields, p listParams, result browse.Page) listPage {
+	c := plan.query.Criteria
+	page := listPage{Limit: c.Limit, Offset: c.Offset, Seed: c.Seed, total: result.Total}
+	if len(plan.sections) > 0 {
+		page.sections = new(slice.Map(result.Sections, plan.section))
+		for _, level := range plan.sections {
+			if level.column.Multi {
+				page.expandedBy = new(level.path)
+			}
+		}
+	}
+	if index := result.Index; index != nil {
+		page.index = &BucketIndex{
+			Field: plan.index.path, Granularity: plan.index.gran,
+			HasMore: index.HasMore, Buckets: slice.Map(index.Buckets, plan.index.bucket),
+		}
+	}
+	if p.Stats != nil {
+		page.stats = f.stats(*p.Stats, result.Stats)
+	}
+	if p.Facets != nil {
+		facets := make(map[string]Facet, len(result.Facets))
+		for i, v := range result.Facets {
+			facets[(*p.Facets)[i]] = Facet{
+				Buckets: slice.Map(v.Buckets, plan.facets[i].bucket),
+				HasMore: v.HasMore, Total: v.TotalValues,
+			}
+		}
+		page.facets = &facets
+	}
+	return page
 }
 
 // listCriteria compiles a list request to criteria: its sort, filters, ids, page and, for a random order, its seed.
-func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression) (criteria.Criteria, error) {
-	sort, err := f.parseSort(gg.V(p.sort))
+func (f entityFields) listCriteria(p listParams) (criteria.Criteria, error) {
+	sort, err := f.parseSort(gg.V(p.Sort))
 	if err != nil {
 		return criteria.Criteria{}, err
 	}
-	parsed, err := f.parseFilters(gg.V(p.filter))
+	filters, err := f.parseFilters(gg.V(p.Filter))
 	if err != nil {
 		return criteria.Criteria{}, err
 	}
-	filters = append(parsed, filters...)
-	if p.ids != nil {
-		filters = append(filters, criteria.Is{"id": *p.ids})
+	if f.baseFilter != nil {
+		filters = append(filters, f.baseFilter)
 	}
-	c := criteria.Criteria{Expression: criteria.All(filters), Text: gg.V(p.q), Sort: sort, Offset: gg.V(p.offset),
-		Limit: cmp.Or(gg.V(p.limit), defaultPageSize), HideUnknownArtist: true}
+	if p.Ids != nil {
+		filters = append(filters, criteria.Is{"id": *p.Ids})
+	}
+	c := criteria.Criteria{Expression: filters, Text: gg.V(p.Q), Sort: sort, Offset: gg.V(p.OffsetParam),
+		Limit: defaultPageSize, HideUnknownArtist: true}
+	if p.Limit != nil {
+		c.Limit = *p.Limit
+	}
 	if sort == "random" {
-		c.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))
+		c.Seed = cmp.Or(gg.V(p.Seed), strconv.FormatUint(random.Uint64(), 36))
 	}
 	return c, nil
 }
 
-// pageTotal counts the matches only when a page of n items cannot tell: when it is full, or empty past the end.
-func (p listParams) pageTotal(ctx context.Context, c criteria.Criteria, n int, count func(context.Context, criteria.Criteria) (int64, error)) (*int, error) {
-	if p.total != nil && !*p.total {
-		return nil, nil
-	}
-	if n < c.Limit && (n > 0 || c.Offset == 0) {
-		return new(c.Offset + n), nil
-	}
-	total, err := count(ctx, c)
-	return new(int(total)), err
+func (p listParams) wantTotal() bool {
+	return p.Total == nil || *p.Total
 }
 
 // includes parses the include param. library.path reveals the server's filesystem layout, so only admins get it.
@@ -91,7 +180,7 @@ func (rt *Router) mbzArtistIDs(ctx context.Context, participants []model.Partici
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	artists, err := rt.ds.Artist().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"artist.id": slices.Collect(maps.Keys(ids))}})
+	artists, err := rt.ds.Artist().GetByIDs(ctx, slices.Collect(maps.Keys(ids)))
 	if err != nil {
 		return nil, err
 	}

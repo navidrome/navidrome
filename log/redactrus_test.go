@@ -152,7 +152,8 @@ func TestFireRedactsContextSecrets(t *testing.T) {
 
 func TestFireRedactsContextSecretsInAnyValueType(t *testing.T) {
 	ctx := WithSecrets(t.Context(), "s3cr3t-value")
-	var nilErr *url.Error
+	// A value receiver panics on a nil pointer without triggering a Windows access violation.
+	var nilErr *url.EscapeError
 	e := &logrus.Entry{
 		Context: ctx,
 		Data: logrus.Fields{

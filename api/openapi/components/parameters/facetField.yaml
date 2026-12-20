@@ -1,0 +1,11 @@
+name: field
+in: path
+required: true
+description: |
+  The bucket field to page, without a granularity (see `granularity`), for example `release`, `genres` or `year`.
+  `GET /fields` lists each field's granularities in `granularities`. A field that cannot group is a `validation` problem
+  on field `field`.
+schema:
+  type: string
+  maxLength: 64
+example: release

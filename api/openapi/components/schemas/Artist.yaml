@@ -12,16 +12,19 @@ properties:
     type: string
     x-sortable: true
     x-filterable: true
+    x-granularities: [value, letter]
     description: Artist name.
   releaseCount:
     type: integer
     x-sortable: true
     x-filterable: true
+    x-aggregates: [min, max]
     description: Number of distinct releases that credit the artist. Tracks without an album tag add no release.
   trackCount:
     type: integer
     x-sortable: true
     x-filterable: true
+    x-aggregates: [min, max]
     description: Number of distinct tracks that credit the artist.
   addedAt:
     type: string
@@ -29,6 +32,8 @@ properties:
     nullable: true
     x-sortable: true
     x-filterable: true
+    x-granularities: [year, month, day]
+    x-aggregates: [min, max]
     description: When the server first added the artist. Null if unknown.
   updatedAt:
     type: string
@@ -36,6 +41,8 @@ properties:
     nullable: true
     x-sortable: true
     x-filterable: true
+    x-granularities: [year, month, day]
+    x-aggregates: [min, max]
     description: When the server last updated the artist. Null if unknown.
   roles:
     type: array

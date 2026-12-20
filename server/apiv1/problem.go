@@ -47,6 +47,11 @@ type fieldErrors struct {
 func (e *fieldErrors) Error() string { return "validation failed" }
 func (e *fieldErrors) Unwrap() error { return model.ErrValidation }
 
+// rule is a validation message. Only a constant converts to it implicitly, so a message never echoes a request.
+type rule string
+
+func (r rule) Error() string { return string(r) }
+
 func validationFailed(fields ...ValidationError) error {
 	return &fieldErrors{fields: fields}
 }

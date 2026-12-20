@@ -53,7 +53,7 @@ func toGrantCreated(i *apiauth.Issued) GrantCreated {
 		Grant:  toGrant(i.Grant, i.Grant.ID),
 		User: AuthUser{
 			Id:                 i.User.ID,
-			UserName:           i.User.UserName,
+			Username:           i.User.UserName,
 			Name:               i.User.Name,
 			IsAdmin:            i.User.IsAdmin,
 			PasswordChangeable: apiauth.PasswordChangeable(i.User),
