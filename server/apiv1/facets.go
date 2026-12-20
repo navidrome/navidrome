@@ -8,20 +8,18 @@ import (
 	"strings"
 
 	"github.com/deluan/sanitize"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/str"
 )
 
-func (b bucketField) canSQLFacet() bool {
-	// Numeric tags are stored as text. Sort their typed values before paging.
-	if b.column.Multi && (b.kind == FieldTypeInteger || b.kind == FieldTypeNumber) {
-		return false
-	}
-	return b.path != "explicitStatus"
+// needsTypedLabels identifies values whose API order differs from their stored order.
+func (b bucketField) needsTypedLabels() bool {
+	return b.path == "explicitStatus" || b.column.Multi && (b.kind == FieldTypeInteger || b.kind == FieldTypeNumber)
 }
 
-func (f entityFields) listFacets(ctx context.Context, repo groupRepository, p listParams) (*map[string]Facet, error) {
+func (f entityFields) listFacets(ctx context.Context, repo model.CriteriaRepository, p listParams) (*map[string]Facet, error) {
 	out := make(map[string]Facet)
 	limit := cmp.Or(gg.V(p.FacetLimit), 10)
 	for _, raw := range *p.Facets {
@@ -45,7 +43,7 @@ type facetParams struct {
 }
 
 // facet pages in SQL unless selection, label search or typed ordering needs the complete set.
-func (f entityFields) facet(ctx context.Context, repo groupRepository, p listParams, field bucketField, opts facetParams) (Facet, error) {
+func (f entityFields) facet(ctx context.Context, repo model.CriteriaRepository, p listParams, field bucketField, opts facetParams) (Facet, error) {
 	own, rest := f.splitFacetFilters(field, gg.V(p.Filter))
 	if gg.V(p.FacetMode) != FacetModeConjunctive {
 		p.Filter = &rest
@@ -54,10 +52,10 @@ func (f entityFields) facet(ctx context.Context, repo groupRepository, p listPar
 	if err != nil {
 		return Facet{}, err
 	}
-	g := criteria.Grouping{Fields: []criteria.GroupField{field.column}, Mode: criteria.GroupCounts, Order: opts.order, RefSort: opts.refSort}
-	if opts.search == nil && len(own) == 0 && field.canSQLFacet() {
+	g := criteria.Grouping{Field: field.column, Mode: criteria.GroupCounts, Order: opts.order, RefSort: opts.refSort}
+	if opts.search == nil && len(own) == 0 && !field.needsTypedLabels() {
 		g.Limit, g.Offset = opts.limit, opts.offset
-		page, err := field.sqlFacet(ctx, repo, c, g)
+		page, err := field.orderedFacet(ctx, repo, c, g)
 		if err == nil && g.Offset > 0 && len(page.Buckets) == 0 && p.wantTotal() {
 			page.TotalValues, err = field.distinctCount(ctx, repo, c)
 		}
@@ -67,7 +65,7 @@ func (f entityFields) facet(ctx context.Context, repo groupRepository, p listPar
 	var values []Bucket
 	if g.RefSort != "" {
 		// The join already provides reference order, even when filtering labels in Go.
-		all, err := field.sqlFacet(ctx, repo, c, g)
+		all, err := field.orderedFacet(ctx, repo, c, g)
 		if err != nil {
 			return Facet{}, err
 		}
@@ -112,7 +110,7 @@ func (opts facetParams) page(field bucketField, values []Bucket, own []string) F
 	return page
 }
 
-func (field bucketField) sqlFacet(ctx context.Context, repo groupRepository, c criteria.Criteria, g criteria.Grouping) (Facet, error) {
+func (field bucketField) orderedFacet(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria, g criteria.Grouping) (Facet, error) {
 	rows, err := repo.GroupsByCriteria(ctx, c, g)
 	if err != nil {
 		return Facet{}, err
@@ -153,7 +151,7 @@ func (f entityFields) splitFacetFilters(field bucketField, filters []string) (ow
 	return own, rest
 }
 
-func (f entityFields) facetBuckets(ctx context.Context, repo groupRepository, c criteria.Criteria, field bucketField, pin []string) ([]Bucket, error) {
+func (f entityFields) facetBuckets(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria, field bucketField, pin []string) ([]Bucket, error) {
 	values, err := countBuckets(ctx, repo, c, field)
 	if err != nil {
 		return nil, err
@@ -178,8 +176,8 @@ func (f entityFields) facetBuckets(ctx context.Context, repo groupRepository, c 
 	return slices.Collect(maps.Values(values)), nil
 }
 
-func countBuckets(ctx context.Context, repo groupRepository, c criteria.Criteria, field bucketField) (map[string]Bucket, error) {
-	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: []criteria.GroupField{field.column}, Mode: criteria.GroupCounts})
+func countBuckets(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria, field bucketField) (map[string]Bucket, error) {
+	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Field: field.column, Mode: criteria.GroupCounts})
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +269,25 @@ func compareBucketLabels(a, b Bucket) int {
 			return cmp.Compare(x, y)
 		}
 	}
-	return cmp.Compare(strings.ToLower(gg.V(a.Label)), strings.ToLower(gg.V(b.Label)))
+	return compareLabels(gg.V(a.Label), gg.V(b.Label))
+}
+
+// compareLabels matches SQLite NOCASE when a selection or search moves sorting to Go.
+func compareLabels(a, b string) int {
+	lower := func(c byte) byte {
+		if c >= 'A' && c <= 'Z' {
+			return c + ('a' - 'A')
+		}
+		return c
+	}
+	for i := range min(len(a), len(b)) {
+		if a[i] != b[i] {
+			if n := cmp.Compare(lower(a[i]), lower(b[i])); n != 0 {
+				return n
+			}
+		}
+	}
+	return cmp.Compare(len(a), len(b))
 }
 
 func labelMatches(label, query string) bool {
@@ -287,21 +303,22 @@ func labelMatches(label, query string) bool {
 	return true
 }
 
-func (b bucketField) listValues(ctx context.Context, f entityFields, repo groupRepository, p listParams, page *FacetValueList) error {
+func (b bucketField) listValues(ctx context.Context, f entityFields, repo model.CriteriaRepository, p listParams, page *FacetValueList) error {
 	c, err := f.listCriteria(p)
 	if err != nil {
 		return err
 	}
-	planned, g, err := f.planPositions(c, []bucketField{b}, gg.V(p.Sort), "listSort")
+	planned, fields, err := f.planPositions(c, []bucketField{b}, gg.V(p.Sort), "listSort")
 	if err != nil {
 		return err
 	}
-	rows, err := repo.GroupsByCriteria(ctx, planned, g)
+	planned.Limit, planned.Offset = 0, 0
+	positions, err := repo.PositionsByCriteria(ctx, planned, fields)
 	if err != nil {
 		return err
 	}
 	total := p.wantTotal()
-	canCountDistinct := !b.column.Multi && b.gran != GranularityLetter && b.canSQLFacet()
+	canCountDistinct := !b.column.Multi && b.gran != GranularityLetter && !b.needsTypedLabels()
 	var run bucketRun
 	n, position := 0, 0
 	add := func() {
@@ -314,7 +331,7 @@ func (b bucketField) listValues(ctx context.Context, f entityFields, repo groupR
 		n++
 	}
 	stopAtLimit := !total || canCountDistinct
-	for row, err := range rows {
+	for row, err := range positions.Rows {
 		if err != nil {
 			return err
 		}
@@ -335,8 +352,8 @@ func (b bucketField) listValues(ctx context.Context, f entityFields, repo groupR
 	return err
 }
 
-func (b bucketField) distinctCount(ctx context.Context, repo groupRepository, c criteria.Criteria) (int, error) {
-	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: []criteria.GroupField{b.column}, Mode: criteria.GroupDistinctCount})
+func (b bucketField) distinctCount(ctx context.Context, repo model.CriteriaRepository, c criteria.Criteria) (int, error) {
+	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Field: b.column, Mode: criteria.GroupDistinctCount})
 	if err != nil {
 		return 0, err
 	}

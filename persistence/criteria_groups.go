@@ -5,8 +5,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
@@ -25,38 +23,55 @@ func (r *albumRepository) GroupsByCriteria(ctx context.Context, c criteria.Crite
 
 type groupQuery struct {
 	smartPlaylistCriteria
+	base       SelectBuilder
 	unfiltered bool
 }
 
 func (r sqlRepository) listGroups(ctx context.Context, c criteria.Criteria, entity criteriaEntity, g criteria.Grouping) (criteria.GroupCursor, error) {
+	var leadSort []criteria.SortField
+	if g.Mode != criteria.GroupCounts {
+		leadSort = leadingGroupSort(g.Field)
+	}
+	q, err := r.groupSource(ctx, c, entity, true, leadSort)
+	if err != nil {
+		return nil, err
+	}
+	return r.queryAggregatedGroups(ctx, q, g, nil)
+}
+
+func (r sqlRepository) groupSource(ctx context.Context, c criteria.Criteria, entity criteriaEntity, aggregate bool, leadSort []criteria.SortField) (groupQuery, error) {
 	q := newSmartPlaylistCriteria(c, withCriteriaEntity(entity), withSmartPlaylistOwner(*loggedUser(ctx)))
-	leadSort := leadingGroupSort(g)
 	var sq SelectBuilder
 	var err error
-	unfiltered := g.Mode != criteria.GroupRows && leadSort == nil && r.tableName == "media_file" &&
+	unfiltered := aggregate && leadSort == nil && r.tableName == "media_file" &&
 		q.Text == "" && isEmptyCriteriaExpr(q.Expression) && r.skipsLibraryFilter(ctx)
 	if unfiltered {
 		// Excluding missing rows by rowid lets SQLite scan single-column covering indexes (year, duration, etc.).
 		sq = r.newSelect(ctx).Where(Expr("media_file.rowid NOT IN (SELECT rowid FROM media_file WHERE missing = 1)"))
 	} else {
 		sq, err = whereCriteria(r.applyLibraryFilter(ctx, r.newSelect(ctx)), q, leadSort)
-		if err != nil {
-			return nil, err
-		}
 	}
-	return r.projectGroups(ctx, sq, groupQuery{smartPlaylistCriteria: q, unfiltered: unfiltered}, g)
+	return groupQuery{smartPlaylistCriteria: q, base: sq, unfiltered: unfiltered}, err
 }
 
 func (r *artistRepository) GroupsByCriteria(ctx context.Context, c criteria.Criteria, g criteria.Grouping) (criteria.GroupCursor, error) {
-	q, err := r.artistQuery(ctx, c)
+	q, err := r.artistGroupSource(ctx, c)
 	if err != nil {
 		return nil, err
+	}
+	return r.queryAggregatedGroups(ctx, q, g, nil)
+}
+
+func (r *artistRepository) artistGroupSource(ctx context.Context, c criteria.Criteria) (groupQuery, error) {
+	q, err := r.artistQuery(ctx, c)
+	if err != nil {
+		return groupQuery{}, err
 	}
 	sq, err := q.filter(q.base)
 	if err != nil {
-		return nil, err
+		return groupQuery{}, err
 	}
-	return r.projectGroups(ctx, q.withRoleScope(sq), groupQuery{smartPlaylistCriteria: q.smartPlaylistCriteria}, g)
+	return groupQuery{smartPlaylistCriteria: q.smartPlaylistCriteria, base: q.withRoleScope(sq)}, nil
 }
 
 func isEmptyCriteriaExpr(expr criteria.Expression) bool {
@@ -68,11 +83,7 @@ func isEmptyCriteriaExpr(expr criteria.Expression) bool {
 }
 
 // leadingGroupSort returns the group's sort only when it can use a title index.
-func leadingGroupSort(g criteria.Grouping) []criteria.SortField {
-	if len(g.Fields) == 0 || g.Mode == criteria.GroupCounts || g.Mode == criteria.GroupStats {
-		return nil
-	}
-	f := g.Fields[0]
+func leadingGroupSort(f criteria.GroupField) []criteria.SortField {
 	if f.Name != "title" || f.Multi {
 		return nil
 	}
@@ -90,125 +101,28 @@ type groupColumns struct {
 	refEntity    *criteriaEntity
 	sqlGran      bool
 	nonEmptyKey  bool
+	artistIndex  bool
 }
 
-func (r sqlRepository) projectGroups(ctx context.Context, sq SelectBuilder, q groupQuery, g criteria.Grouping) (criteria.GroupCursor, error) {
-	if g.Mode == criteria.GroupStats {
-		return r.queryStats(ctx, sq, q, g.Fields)
+func (r sqlRepository) queryAggregatedGroups(ctx context.Context, q groupQuery, g criteria.Grouping, keys []string) (criteria.GroupCursor, error) {
+	field := g.Field
+	if g.Mode == criteria.GroupIndex && (field.Multi || field.Granularity == "value" && field.Name != "year") {
+		return nil, nil
 	}
-	if g.Mode != criteria.GroupRows {
-		return r.queryAggregatedGroups(ctx, sq, q, g)
-	}
-	joins := q.requiredJoins()
-	sq = sq.Columns(r.tableName + ".id AS id")
-	var orders []SQL
-	for i, field := range g.Fields {
-		var col groupColumns
-		var err error
-		sq, col, err = q.groupColumns(sq, field, criteria.GroupRows)
-		if err != nil {
-			return nil, err
-		}
-		joins |= col.joins
-		prefix := gg.If[SQL](i == 0, "", "sub_")
-		sq = sq.Columns("coalesce("+col.key+", '') AS "+prefix+"key", "coalesce("+col.label+", '') AS "+prefix+"label")
-		orders = append(orders, col.order...)
-	}
-	if r.tableName == "media_file" {
-		sq = q.applyFilterJoins(sq, joins, q.owner.ID)
-	}
-	sq, err := orderGroupPage(sq, q.smartPlaylistCriteria, orders)
-	if err != nil {
-		return nil, err
-	}
-	if g.Limit > 0 {
-		sq = sq.Limit(uint64(g.Limit)).Offset(uint64(g.Offset))
-	}
-	return sq.Iter[criteria.GroupRow](ctx, r.db)
-}
-
-// orderGroupPage combines group orders with the list page sort, dropping adjacent duplicates.
-func orderGroupPage(sq SelectBuilder, q smartPlaylistCriteria, prefix []SQL) (SelectBuilder, error) {
-	prev := ""
-	add := func(term SQL) {
-		norm := strings.ToLower(strings.TrimSpace(string(term)))
-		if norm == "" || norm == prev {
-			return
-		}
-		prev = norm
-		sq = sq.OrderBy(term)
-	}
-	for _, term := range prefix {
-		add(term)
-	}
-	fields := q.OrderByFields()
-	if q.Seed != "" && len(fields) == 1 && fields[0].Field == "random" {
-		return q.orderPage(sq, fields)
-	}
-	order, err := q.sortSQL(fields)
-	if err != nil {
-		return sq, err
-	}
-	for _, part := range Split(order, ',') {
-		add(part)
-	}
-	return sq.OrderBy(q.entity.table + ".rowid asc"), nil
-}
-
-// queryStats computes count and min/max/sum for all requested stat fields in one scan.
-func (r sqlRepository) queryStats(ctx context.Context, sq SelectBuilder, q groupQuery, fields []criteria.GroupField) (criteria.GroupCursor, error) {
-	joins := q.expressionJoins()
-	for i, field := range fields {
-		var col groupColumns
-		var err error
-		sq, col, err = q.groupColumns(sq, field, criteria.GroupStats)
-		if err != nil {
-			return nil, err
-		}
-		joins |= col.joins
-		sq = sq.Columns(col.key + " AS v" + Int(i))
-	}
-	if r.tableName == "media_file" {
-		sq = q.applyFilterJoins(sq, joins, q.owner.ID)
-	}
-	outer := Select("count(*) AS count").With("matches AS (?)", sq).From("matches")
-	for i := range fields {
-		n := Int(i)
-		outer = outer.Columns("coalesce(min(v"+n+"), '') AS min"+n, "coalesce(max(v"+n+"), '') AS max"+n, "total(v"+n+") AS sum"+n)
-	}
-	res, err := r.queryOneMap(ctx, outer)
-	if err != nil {
-		return nil, err
-	}
-	count, err := strconv.Atoi(res["count"].String)
-	if err != nil {
-		return nil, err
-	}
-	return func(yield func(criteria.GroupRow, error) bool) {
-		for i, field := range fields {
-			n := strconv.Itoa(i)
-			sum, err := strconv.ParseFloat(res["sum"+n].String, 64)
-			row := criteria.GroupRow{Key: field.Name, Count: count, Min: res["min"+n].String, Max: res["max"+n].String, Sum: sum}
-			if !yield(row, err) {
-				return
-			}
-		}
-	}, nil
-}
-
-func (r sqlRepository) queryAggregatedGroups(ctx context.Context, sq SelectBuilder, q groupQuery, g criteria.Grouping) (criteria.GroupCursor, error) {
-	field := g.Fields[0]
-	sq, col, err := q.groupColumns(sq, field, g.Mode)
+	sq, col, err := q.groupColumns(q.base, field, true, g.Mode == criteria.GroupIndex)
 	if err != nil {
 		return nil, err
 	}
 	if r.tableName == "media_file" {
 		sq = q.applyFilterJoins(sq, q.expressionJoins()|col.joins, q.owner.ID)
 	}
+	if col.artistIndex {
+		return r.artistLetterIndex(ctx, sq, col, groupDescending(field))
+	}
 	key := gg.If(col.nonEmptyKey, col.key, "coalesce("+col.key+", '')")
 	sq = sq.Columns(key + " AS key")
-	if len(g.Keys) > 0 {
-		sq = sq.Where(Eq{cmp.Or(col.matchCol, col.key): g.Keys})
+	if len(keys) > 0 {
+		sq = sq.Where(Eq{cmp.Or(col.matchCol, col.key): keys})
 	}
 	count := SQL("count(*)")
 	if col.distinctItem != "" {
@@ -248,9 +162,45 @@ func (r sqlRepository) queryAggregatedGroups(ctx context.Context, sq SelectBuild
 		if !col.sqlGran {
 			grouped = grouped.OrderBy("min(ord)" + dir)
 		}
-		return grouped.OrderBy("key" + dir).Iter[criteria.GroupRow](ctx, r.db)
+		grouped = grouped.OrderBy("key" + dir)
+		return grouped.Iter[criteria.GroupRow](ctx, r.db)
 	}
 	return r.finishFacetQuery(ctx, grouped, field, g, col.refEntity)
+}
+
+// artistLetterIndex preserves the position of hidden artists even when a sort tag puts them inside a letter.
+func (r sqlRepository) artistLetterIndex(ctx context.Context, sq SelectBuilder, col groupColumns, desc bool) (criteria.GroupCursor, error) {
+	type artistRun struct {
+		Key           string
+		Count, Hidden int
+	}
+	rows, err := sq.Columns("coalesce(substr("+col.key+", 1, 1), '') AS key", "count(*) AS count",
+		"count(*) FILTER (WHERE "+col.label+" = '"+consts.UnknownArtist+"') AS hidden").
+		GroupBy(col.key).OrderBy(col.key).Iter[artistRun](ctx, r.db)
+	if err != nil {
+		return nil, err
+	}
+	var runs []criteria.GroupRow
+	for row, err := range rows {
+		if err != nil {
+			return nil, err
+		}
+		// Only the remaining sort fields can break a tie with a visible artist.
+		if row.Hidden > 0 && row.Hidden < row.Count {
+			return nil, nil
+		}
+		if row.Hidden > 0 {
+			row.Key = ""
+		}
+		if len(runs) == 0 || runs[len(runs)-1].Key != row.Key {
+			runs = append(runs, criteria.GroupRow{Key: row.Key})
+		}
+		runs[len(runs)-1].Count += row.Count
+	}
+	if desc {
+		slices.Reverse(runs)
+	}
+	return sliceCursor(runs), nil
 }
 
 func (r sqlRepository) finishFacetQuery(ctx context.Context, grouped SelectBuilder, field criteria.GroupField, g criteria.Grouping, refEntity *criteriaEntity) (criteria.GroupCursor, error) {
@@ -295,13 +245,16 @@ func facetOrderSQL(order string) SQL {
 	}
 }
 
-func groupDirection(f criteria.GroupField) SQL {
-	return gg.If[SQL](len(f.Order) > 0 && f.Order[0].Desc, " DESC", " ASC")
+func groupDescending(f criteria.GroupField) bool {
+	return len(f.Order) > 0 && f.Order[0].Desc
 }
 
-func (q groupQuery) groupColumns(sq SelectBuilder, f criteria.GroupField, mode criteria.GroupMode) (SelectBuilder, groupColumns, error) {
+func groupDirection(f criteria.GroupField) SQL {
+	return gg.If[SQL](groupDescending(f), " DESC", " ASC")
+}
+
+func (q groupQuery) groupColumns(sq SelectBuilder, f criteria.GroupField, agg, forIndex bool) (SelectBuilder, groupColumns, error) {
 	dir := groupDirection(f)
-	agg := mode != criteria.GroupRows
 	switch {
 	case f.Multi:
 		return q.multiGroupColumns(sq, f, agg, dir)
@@ -311,7 +264,7 @@ func (q groupQuery) groupColumns(sq SelectBuilder, f criteria.GroupField, mode c
 	case f.Name == "album_id":
 		return q.albumGroupColumns(sq, f, agg, dir)
 	default:
-		return q.scalarGroupColumns(sq, f, agg, mode == criteria.GroupIndex, dir)
+		return q.scalarGroupColumns(sq, f, agg, forIndex, dir)
 	}
 }
 
@@ -447,6 +400,10 @@ func (q smartPlaylistCriteria) scalarGroupColumns(sq SelectBuilder, f criteria.G
 	if f.NullZero {
 		// Matching the raw column keeps its index usable.
 		col.key, col.matchCol = "nullif("+key+", 0)", key
+	}
+	if forIndex && (f.Name == "artist" || f.Name == "albumartist") {
+		col.artistIndex = true
+		return sq, col, nil
 	}
 	if agg && f.Granularity != "" && f.Granularity != "value" {
 		if !forIndex && f.Granularity == "decade" && f.NullZero && !f.Timestamp {

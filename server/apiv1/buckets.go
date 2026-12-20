@@ -1,9 +1,6 @@
 package apiv1
 
 import (
-	"context"
-	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -20,7 +17,10 @@ type bucketRun struct {
 }
 
 func (r *bucketRun) add(field bucketField, raw, label string, pos int, finish func()) {
-	key := field.key(raw, label)
+	r.addKey(field, field.key(raw, label), label, pos, 1, finish)
+}
+
+func (r *bucketRun) addKey(field bucketField, key, label string, pos, count int, finish func()) {
 	if r.bucket.Count == 0 || r.key != key {
 		if r.bucket.Count > 0 {
 			finish()
@@ -35,7 +35,7 @@ func (r *bucketRun) add(field bucketField, raw, label string, pos int, finish fu
 	} else if field.gran == GranularityValue && field.kind == FieldTypeString && r.label != label {
 		r.bucket.Filter = nil
 	}
-	r.bucket.Count++
+	r.bucket.Count += count
 }
 
 func (f bucketField) key(raw, label string) string {
@@ -173,37 +173,4 @@ func scalarValue(t FieldType, raw string) any {
 		return time.UnixMilli(ms).UTC().Format(timestampLayout)
 	}
 	return raw
-}
-
-func (f entityFields) listStats(ctx context.Context, repo groupRepository, c criteria.Criteria, fields []string) (*map[string]FieldStats, int, error) {
-	groupFields := make([]criteria.GroupField, len(fields))
-	for i, path := range fields {
-		if len(f.aggregates[path]) == 0 {
-			return nil, 0, groupError("stats", fmt.Sprintf("no aggregates for %q", path))
-		}
-		groupFields[i] = criteria.GroupField{Name: f.criteria[path], NullZero: f.nullable[path] && f.types[path] == FieldTypeInteger}
-	}
-	out := make(map[string]FieldStats, len(fields))
-	if len(fields) == 0 {
-		return &out, 0, nil
-	}
-	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Fields: groupFields, Mode: criteria.GroupStats})
-	if err != nil {
-		return nil, 0, err
-	}
-	total, i := 0, 0
-	for row, err := range rows {
-		if err != nil {
-			return nil, 0, err
-		}
-		path := fields[i]
-		total = row.Count
-		stats := FieldStats{Min: scalarValue(f.types[path], row.Min), Max: scalarValue(f.types[path], row.Max)}
-		if slices.Contains(f.aggregates[path], AggregateSum) {
-			stats.Sum = new(row.Sum)
-		}
-		out[path] = stats
-		i++
-	}
-	return &out, total, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/model/criteria"
 )
 
 type QueryOptions struct {
@@ -25,6 +26,17 @@ func (o QueryOptions) Where(cond sqlb.Sqlizer) QueryOptions {
 	}
 	o.Filters = cond
 	return o
+}
+
+// CriteriaRepository summarizes the same filtered items as GetAllByCriteria.
+type CriteriaRepository interface {
+	// CountByCriteria ignores the page limit and offset.
+	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
+	// PositionsByCriteria streams the full list when c.Limit is zero.
+	PositionsByCriteria(ctx context.Context, c criteria.Criteria, fields []criteria.GroupField) (criteria.Positions, error)
+	// GroupIndex returns a nil cursor when the index needs the ordered positions.
+	GroupsByCriteria(ctx context.Context, c criteria.Criteria, g criteria.Grouping) (criteria.GroupCursor, error)
+	StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []criteria.StatField) (criteria.Stats, error)
 }
 
 type DataStore interface {

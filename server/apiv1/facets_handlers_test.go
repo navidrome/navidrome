@@ -31,6 +31,20 @@ var _ = Describe("API facet values", func() {
 		return page
 	}
 
+	It("keeps accented labels on the same facet page after a disjunctive selection", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "echo", Title: "Écho", OrderTitle: "echo"},
+			model.MediaFile{ID: "toi", Title: "à toi", OrderTitle: "a toi"})
+
+		const query = "tracks/facets/title?sort=label&limit=1"
+		before := get(query)
+		after := get(query + "&filter=" + url.QueryEscape("title:Écho"))
+		Expect(before.Total).To(HaveValue(Equal(2)))
+		Expect(after.Total).To(HaveValue(Equal(2)))
+		Expect(before.Items[0].Label).To(HaveValue(Equal("Écho")))
+		Expect(after.Items[0].Label).To(Equal(before.Items[0].Label))
+	})
+
 	It("sorts release references by the release's year and loads extras only for visible items", func() {
 		persistencetest.PutAlbums(ctx, realDS,
 			model.Album{ID: "o", Name: "Água", MaxYear: 1970},

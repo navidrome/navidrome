@@ -10,6 +10,7 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/utils/slice"
+	"github.com/navidrome/navidrome/utils/str"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -36,6 +37,42 @@ var _ = Describe("Grouped API lists", func() {
 	ids := func(page TrackList) []string {
 		return slice.Map(page.Items, func(t Track) string { return t.Id })
 	}
+
+	DescribeTable("keeps the missing artist between its neighbors in the index", func(before, missing, after string) {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "first", OrderTitle: "a", Artist: before, OrderArtistName: str.SanitizeFieldForSortingNoArticle(before)},
+			model.MediaFile{ID: "missing", OrderTitle: "b", Artist: consts.UnknownArtist, OrderArtistName: str.SanitizeFieldForSortingNoArticle(missing)},
+			model.MediaFile{ID: "last", OrderTitle: "c", Artist: after, OrderArtistName: str.SanitizeFieldForSortingNoArticle(after)})
+
+		const query = "sections=displayArtist:letter&index=displayArtist:letter"
+		for _, sort := range []string{"", "&sort=-displayArtist"} {
+			page := tracks(query + sort)
+			Expect(page.Index.Buckets).To(HaveLen(3))
+			b := page.Index.Buckets[1]
+			Expect(b.Label).To(BeNil())
+			Expect(b.Offset).To(HaveValue(Equal(1)))
+			Expect(b.Count).To(Equal(1))
+			Expect(page.Items[*b.Offset].Id).To(Equal("missing"))
+			Expect(*page.Sections).To(Equal(*tracks("sections=displayArtist:letter" + sort).Sections))
+		}
+	},
+		Entry("between non-letter names", "1st Band", consts.UnknownArtist, "_Band"),
+		Entry("inside a letter with a custom sort key", "Ada", "alice", "Amy"),
+		Entry("when names share a sort key", "Alice", "alice", "Alice"),
+	)
+
+	It("keeps adjacent non-letter titles in the same section when an index is requested", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "first", Title: "1st", OrderTitle: "1st"},
+			model.MediaFile{ID: "second", Title: "静寂", OrderTitle: "静寂"})
+
+		plain := tracks("sections=title:letter")
+		indexed := tracks("sections=title:letter&index=title:letter")
+		Expect(ids(plain)).To(Equal([]string{"first", "second"}))
+		Expect(ids(indexed)).To(Equal(ids(plain)))
+		Expect(*plain.Sections).To(HaveExactElements(SatisfyAll(HaveField("Count", 2), HaveField("Label", HaveValue(Equal("#"))))))
+		Expect(*indexed.Sections).To(Equal(*plain.Sections))
+	})
 
 	It("returns complete nested counts and absolute offsets across pages of expanded genres", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
