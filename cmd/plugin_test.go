@@ -197,7 +197,7 @@ var _ = Describe("applyPluginEdit", func() {
 		mgr := &tests.MockPluginManager{}
 		users := `["alice"`
 		err := applyPluginEdit(ctx, ds, mgr, cur, pluginEditOptions{users: &users})
-		Expect(err).To(HaveOccurred())
+		Expect(err).To(MatchError(ContainSubstring("invalid JSON in --users")))
 		Expect(mgr.UpdatePluginUsersCalls).To(BeEmpty())
 	})
 
