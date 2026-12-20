@@ -1,6 +1,7 @@
 package apiv1
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -9,6 +10,57 @@ import (
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
 )
+
+func groupError(field, message string) error {
+	return validationFailed(ValidationError{Field: field, Message: message})
+}
+
+type bucketField struct {
+	path   string
+	gran   Granularity
+	kind   FieldType
+	column criteria.GroupField
+	filter string
+}
+
+func (f entityFields) bucket(raw, param string) (bucketField, error) {
+	path, gran, specified := strings.Cut(raw, ":")
+	if !specified {
+		gran = string(GranularityValue)
+	}
+	key, name, kind := f.queryField(path)
+	if role, ok := strings.CutPrefix(path, "participants."); ok {
+		if r, found := apiRoles()[role]; found {
+			key, name, kind = "participants.*", r.String(), FieldTypeRef
+		}
+	}
+	if len(f.buckets[key]) == 0 {
+		if param == "granularity" {
+			param = "field"
+		}
+		return bucketField{}, groupError(param, "unsupported bucket field: "+path)
+	}
+	if !slices.Contains(f.buckets[key], Granularity(gran)) {
+		return bucketField{}, groupError(param, "unsupported granularity for "+path)
+	}
+	filter := path
+	if kind == FieldTypeRef {
+		filter = path + ".id"
+		if key != "participants.*" {
+			name = f.criteria[filter]
+			if f.multi[key] {
+				name = f.criteria[path+".name"]
+			}
+		}
+	} else if _, ok := f.filterable[key]; !ok {
+		filter = ""
+	}
+	return bucketField{path: path, gran: Granularity(gran), kind: kind, filter: filter,
+		column: criteria.GroupField{
+			Name: name, Granularity: gran, Multi: f.multi[key],
+			NullZero: f.nullable[key] && kind == FieldTypeInteger, Timestamp: kind == FieldTypeDateTime,
+		}}, nil
+}
 
 type bucketRun struct {
 	bucket     Bucket

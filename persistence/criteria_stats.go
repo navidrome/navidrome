@@ -49,9 +49,7 @@ func (r sqlRepository) queryStats(ctx context.Context, q groupQuery, fields []cr
 		}
 		sq = sq.Columns(expr + " AS v" + Int(i))
 	}
-	if r.tableName == "media_file" {
-		sq = q.applyFilterJoins(sq, joins, q.owner.ID)
-	}
+	sq = q.withJoins(sq, joins)
 	outer := Select("count(*) AS count").With("matches AS (?)", sq).From("matches")
 	for i := range fields {
 		n := Int(i)

@@ -1,16 +1,12 @@
 package persistence
 
 import (
-	"cmp"
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
-	"github.com/navidrome/navidrome/utils/gg"
 )
 
 func (r *mediaFileRepository) GroupsByCriteria(ctx context.Context, c criteria.Criteria, g criteria.Grouping) (criteria.GroupCursor, error) {
@@ -36,7 +32,7 @@ func (r sqlRepository) listGroups(ctx context.Context, c criteria.Criteria, enti
 	if err != nil {
 		return nil, err
 	}
-	return r.queryAggregatedGroups(ctx, q, g, nil)
+	return r.queryGroups(ctx, q, g)
 }
 
 func (r sqlRepository) groupSource(ctx context.Context, c criteria.Criteria, entity criteriaEntity, aggregate bool, leadSort []criteria.SortField) (groupQuery, error) {
@@ -59,7 +55,7 @@ func (r *artistRepository) GroupsByCriteria(ctx context.Context, c criteria.Crit
 	if err != nil {
 		return nil, err
 	}
-	return r.queryAggregatedGroups(ctx, q, g, nil)
+	return r.queryGroups(ctx, q, g)
 }
 
 func (r *artistRepository) artistGroupSource(ctx context.Context, c criteria.Criteria) (groupQuery, error) {
@@ -90,123 +86,29 @@ func leadingGroupSort(f criteria.GroupField) []criteria.SortField {
 	return []criteria.SortField{{Field: f.Name}}
 }
 
-type groupColumns struct {
-	key, label   SQL
-	order        []SQL
-	joins        smartPlaylistJoinType
-	distinctItem SQL
-	matchCol     SQL
-	deferredJoin SQL
-	deferredArgs []any
-	refEntity    *criteriaEntity
-	sqlGran      bool
-	nonEmptyKey  bool
-	artistIndex  bool
+func (q groupQuery) withJoins(sq SelectBuilder, joins smartPlaylistJoinType) SelectBuilder {
+	if q.entity.table == "media_file" {
+		return q.applyFilterJoins(sq, joins, q.owner.ID)
+	}
+	return sq
 }
 
-func (r sqlRepository) queryAggregatedGroups(ctx context.Context, q groupQuery, g criteria.Grouping, keys []string) (criteria.GroupCursor, error) {
-	field := g.Field
-	if g.Mode == criteria.GroupIndex && (field.Multi || field.Granularity == "value" && field.Name != "year") {
-		return nil, nil
-	}
-	sq, col, err := q.groupColumns(q.base, field, true, g.Mode == criteria.GroupIndex)
-	if err != nil {
-		return nil, err
-	}
-	if r.tableName == "media_file" {
-		sq = q.applyFilterJoins(sq, q.expressionJoins()|col.joins, q.owner.ID)
-	}
-	if col.artistIndex {
-		return r.artistLetterIndex(ctx, sq, col, groupDescending(field))
-	}
-	key := gg.If(col.nonEmptyKey, col.key, "coalesce("+col.key+", '')")
-	sq = sq.Columns(key + " AS key")
-	if len(keys) > 0 {
-		sq = sq.Where(Eq{cmp.Or(col.matchCol, col.key): keys})
-	}
-	count := SQL("count(*)")
-	if col.distinctItem != "" {
-		sq = sq.Columns(col.distinctItem + " AS item_id")
-		count = "count(DISTINCT item_id)"
-	}
-	if col.deferredJoin == "" && !col.sqlGran && g.Mode != criteria.GroupDistinctCount {
-		sq = sq.Columns("coalesce(" + cmp.Or(col.label, "''") + ", '') AS label")
-	}
-	if g.Mode == criteria.GroupIndex && !col.sqlGran {
-		sq = sq.Columns(col.key + " AS ord")
-	}
-
-	matches := Select().With("matches AS (?)", sq).From("matches")
-	if !col.nonEmptyKey && g.Mode != criteria.GroupIndex {
-		matches = matches.Where(NotEq{"key": ""})
-	}
-	if g.Mode == criteria.GroupDistinctCount && col.deferredJoin == "" {
-		return matches.Columns("count(DISTINCT key) AS count").Iter[criteria.GroupRow](ctx, r.db)
-	}
-	grouped := matches.Columns("key").GroupBy("key")
-	if col.deferredJoin != "" {
-		if g.Mode == criteria.GroupDistinctCount {
-			return Select("count(*) AS count").With("agg AS (?)", grouped).From("agg").
-				Join(col.deferredJoin, col.deferredArgs...).Iter[criteria.GroupRow](ctx, r.db)
-		}
-		grouped = Select("agg.key AS key", "coalesce("+col.label+", '') AS label", "agg.count AS count", "0 AS variants").
-			With("agg AS (?)", grouped.Columns(count+" AS count")).From("agg").Join(col.deferredJoin, col.deferredArgs...)
-	} else if col.sqlGran {
-		// Letter and period labels are derived from the key after SQL has paged the buckets.
-		grouped = grouped.Columns("key AS label", count+" AS count", "0 AS variants")
-	} else {
-		grouped = grouped.Columns("min(label) AS label", count+" AS count", "min(label) != max(label) AS variants")
-	}
+func (r sqlRepository) queryGroups(ctx context.Context, q groupQuery, g criteria.Grouping) (criteria.GroupCursor, error) {
 	if g.Mode == criteria.GroupIndex {
-		dir := groupDirection(field)
-		if !col.sqlGran {
-			grouped = grouped.OrderBy("min(ord)" + dir)
-		}
-		grouped = grouped.OrderBy("key" + dir)
-		return grouped.Iter[criteria.GroupRow](ctx, r.db)
+		return r.queryGroupIndex(ctx, q, g.Field)
 	}
-	return r.finishFacetQuery(ctx, grouped, field, g, col.refEntity)
-}
-
-// artistLetterIndex preserves the position of hidden artists even when a sort tag puts them inside a letter.
-func (r sqlRepository) artistLetterIndex(ctx context.Context, sq SelectBuilder, col groupColumns, desc bool) (criteria.GroupCursor, error) {
-	type artistRun struct {
-		Key           string
-		Count, Hidden int
-	}
-	rows, err := sq.Columns("coalesce(substr("+col.key+", 1, 1), '') AS key", "count(*) AS count",
-		"count(*) FILTER (WHERE "+col.label+" = '"+consts.UnknownArtist+"') AS hidden").
-		GroupBy(col.key).OrderBy(col.key).Iter[artistRun](ctx, r.db)
+	source, err := q.facetSource(g.Field)
 	if err != nil {
 		return nil, err
 	}
-	var runs []criteria.GroupRow
-	for row, err := range rows {
-		if err != nil {
-			return nil, err
-		}
-		// Only the remaining sort fields can break a tie with a visible artist.
-		if row.Hidden > 0 && row.Hidden < row.Count {
-			return nil, nil
-		}
-		if row.Hidden > 0 {
-			row.Key = ""
-		}
-		if len(runs) == 0 || runs[len(runs)-1].Key != row.Key {
-			runs = append(runs, criteria.GroupRow{Key: row.Key})
-		}
-		runs[len(runs)-1].Count += row.Count
+	if g.Mode == criteria.GroupDistinctCount {
+		return source.distinctCount().Iter[criteria.GroupRow](ctx, r.db)
 	}
-	if desc {
-		slices.Reverse(runs)
-	}
-	return sliceCursor(runs), nil
-}
-
-func (r sqlRepository) finishFacetQuery(ctx context.Context, grouped SelectBuilder, field criteria.GroupField, g criteria.Grouping, refEntity *criteriaEntity) (criteria.GroupCursor, error) {
+	grouped := source.counts()
 	if g.RefSort != "" {
+		refEntity := source.refEntity
 		if refEntity == nil {
-			return nil, fmt.Errorf("cannot order %s by %s", field.Name, g.RefSort)
+			return nil, fmt.Errorf("cannot order %s by %s", g.Field.Name, g.RefSort)
 		}
 		rc := newSmartPlaylistCriteria(criteria.Criteria{Sort: g.RefSort}, withCriteriaEntity(*refEntity))
 		refOrder, err := rc.sortSQL(rc.OrderByFields())
@@ -245,253 +147,131 @@ func facetOrderSQL(order string) SQL {
 	}
 }
 
-func groupDescending(f criteria.GroupField) bool {
-	return len(f.Order) > 0 && f.Order[0].Desc
+// facetSource delays reference lookups until each item has been counted once per non-empty key.
+type facetSource struct {
+	rows         SelectBuilder
+	key, label   SQL
+	nonEmpty     bool
+	distinctItem SQL
+	lookup       SQL
+	args         []any
+	refEntity    *criteriaEntity
 }
 
-func groupDirection(f criteria.GroupField) SQL {
-	return gg.If[SQL](groupDescending(f), " DESC", " ASC")
+func (s facetSource) matches(mode criteria.GroupMode) SelectBuilder {
+	key := s.key
+	if !s.nonEmpty {
+		key = "coalesce(" + key + ", '')"
+	}
+	rows := s.rows.Columns(key + " AS key")
+	if s.distinctItem != "" {
+		rows = rows.Columns(s.distinctItem + " AS item_id")
+	}
+	if mode == criteria.GroupCounts && s.lookup == "" && s.label != "" {
+		rows = rows.Columns("coalesce(" + s.label + ", '') AS label")
+	}
+	matches := Select().With("matches AS (?)", rows).From("matches")
+	if !s.nonEmpty {
+		matches = matches.Where(NotEq{"key": ""})
+	}
+	return matches
 }
 
-func (q groupQuery) groupColumns(sq SelectBuilder, f criteria.GroupField, agg, forIndex bool) (SelectBuilder, groupColumns, error) {
-	dir := groupDirection(f)
+func (s facetSource) distinctCount() SelectBuilder {
+	matches := s.matches(criteria.GroupDistinctCount)
+	if s.lookup == "" {
+		return matches.Columns("count(DISTINCT key) AS count")
+	}
+	keys := matches.Columns("key").GroupBy("key")
+	return Select("count(*) AS count").With("agg AS (?)", keys).From("agg").Join(s.lookup, s.args...)
+}
+
+func (s facetSource) counts() SelectBuilder {
+	grouped := s.matches(criteria.GroupCounts).Columns("key").GroupBy("key")
+	count := SQL("count(*) AS count")
+	if s.distinctItem != "" {
+		count = "count(DISTINCT item_id) AS count"
+	}
 	switch {
-	case f.Multi:
-		return q.multiGroupColumns(sq, f, agg, dir)
-	case f.Name == "library_id":
-		sq, col := q.libraryGroupColumns(sq, agg, dir)
-		return sq, col, nil
-	case f.Name == "album_id":
-		return q.albumGroupColumns(sq, f, agg, dir)
+	case s.lookup != "":
+		return Select("agg.key AS key", "coalesce("+s.label+", '') AS label", "agg.count AS count", "0 AS variants").
+			With("agg AS (?)", grouped.Columns(count)).From("agg").Join(s.lookup, s.args...)
+	case s.label == "":
+		return grouped.Columns("key AS label", count, "0 AS variants")
 	default:
-		return q.scalarGroupColumns(sq, f, agg, forIndex, dir)
+		return grouped.Columns("min(label) AS label", count, "min(label) != max(label) AS variants")
 	}
 }
 
+func (q groupQuery) facetSource(f criteria.GroupField) (facetSource, error) {
+	table := q.entity.table
+	s := facetSource{rows: q.base}
+	joins := q.expressionJoins()
+	switch {
+	case q.isIndexedTag(f):
+		s.rows = q.groupLinks("_tags", "bt")
+		s.key, s.nonEmpty = "bt.tag_id", q.unfiltered
+		s.lookup, s.args = "tag t ON t.id = agg.key AND t.tag_name = ?", []any{f.Name}
+		s.label = "t.tag_value"
+	case q.isParticipant(f):
+		filter, err := q.subRoleFilter(f.Name)
+		if err != nil {
+			return s, err
+		}
+		s.rows = q.groupLinks("_artists", "ba").
+			Where(Eq{"ba.role": f.Name}).Where(NotEq{"ba.artist_id": consts.UnknownArtistID}).Where(filter)
+		s.key, s.nonEmpty = "ba.artist_id", true
+		s.distinctItem = table + ".rowid"
+		if q.unfiltered {
+			s.distinctItem = "ba." + table + "_id"
+		}
+		s.lookup, s.args = "artist ON artist.id = agg.key AND artist.name != ?", []any{consts.UnknownArtist}
+		s.label, s.refEntity = "artist.name", &artistEntity
+	case f.Multi:
+		path, err := JSONPath(f.Name)
+		if err != nil {
+			return s, err
+		}
+		s.key, s.label = "json_extract(entry.value, '$.id')", "json_extract(entry.value, '$.value')"
+		s.rows = s.rows.Join("json_each(" + table + ".tags, " + path + ") AS entry ON 1")
+		s.distinctItem = table + ".rowid"
+	case f.Name == "library_id" && table != "artist":
+		s.key = table + ".library_id"
+		s.lookup, s.label = "library group_library ON group_library.id = agg.key", "group_library.name"
+	case f.Name == "library_id":
+		s.rows = s.rows.Join("library AS group_library ON group_library.id = " + table + ".library_id")
+		s.key, s.label = "group_library.id", "group_library.name"
+	case f.Name == "album_id":
+		s.key = "media_file.album_id"
+		s.lookup, s.args = "album ON album.id = agg.key AND album.name != ?", []any{consts.UnknownAlbum}
+		s.label, s.refEntity = "album.name", &albumEntity
+	default:
+		col, err := q.entity.scalarGroup(f)
+		if err != nil {
+			return s, err
+		}
+		joins |= col.joins
+		switch {
+		case f.Granularity == "" || f.Granularity == "value":
+			s.key, s.label = col.valueKey(f), col.label
+		case f.Granularity == "decade" && f.NullZero && !f.Timestamp:
+			s.rows = s.rows.Where(GtOrEq{col.sort: 1000})
+			s.key, s.nonEmpty = "("+col.sort+" / 10) * 10", true
+		default:
+			s.key = col.granularityKey(f, criteria.GroupCounts)
+		}
+	}
+	s.rows = q.withJoins(s.rows, joins)
+	return s, nil
+}
+
 // groupLinks skips the parent table only when filters and library permissions allow every visible track.
-func (q groupQuery) groupLinks(sq SelectBuilder, suffix, alias SQL) SelectBuilder {
+func (q groupQuery) groupLinks(suffix, alias SQL) SelectBuilder {
 	table := q.entity.table
 	id := alias + "." + table + "_id"
 	links := table + suffix + " " + alias
 	if q.unfiltered {
 		return Select().From(links).Where(Expr(id + " NOT IN (SELECT id FROM media_file WHERE missing = 1)"))
 	}
-	return sq.Join(links + " ON " + id + " = " + table + ".id")
-}
-
-func (q groupQuery) multiGroupColumns(sq SelectBuilder, f criteria.GroupField, agg bool, dir SQL) (SelectBuilder, groupColumns, error) {
-	e := q.entity
-	var col groupColumns
-	switch {
-	case e.table != "artist" && slices.Contains(indexedTagNames, model.TagName(f.Name)):
-		if agg {
-			sq = q.groupLinks(sq, "_tags", "bt")
-			col.key, col.nonEmptyKey = "bt.tag_id", q.unfiltered
-			col.deferredJoin, col.deferredArgs, col.label = "tag t ON t.id = agg.key AND t.tag_name = ?", []any{f.Name}, "t.tag_value"
-		} else {
-			sq = sq.LeftJoin(e.table + "_tags bt ON bt." + e.table + "_id = " + e.table + ".id").
-				LeftJoin("tag t ON t.id = bt.tag_id")
-			col.key, col.label = "bt.tag_id", "t.tag_value"
-			col.order = []SQL{"t.tag_value COLLATE NOCASE" + dir, "bt.tag_id" + dir}
-		}
-	case e.table != "artist" && isParticipantRole(f.Name):
-		filter, err := q.subRoleFilter(f.Name, "nullif(ba.sub_role, '')")
-		if err != nil {
-			return sq, col, err
-		}
-		if agg {
-			sq = q.groupLinks(sq, "_artists", "ba").
-				Where(Eq{"ba.role": f.Name}).Where(NotEq{"ba.artist_id": consts.UnknownArtistID}).Where(filter)
-			col.key, col.nonEmptyKey = "ba.artist_id", true
-			col.distinctItem = gg.If(q.unfiltered, "ba."+e.table+"_id", e.table+".rowid")
-			col.deferredJoin, col.deferredArgs, col.label, col.refEntity = "artist ON artist.id = agg.key AND artist.name != ?", []any{consts.UnknownArtist}, "artist.name", &artistEntity
-		} else {
-			joinCond := e.table + "_artists ba ON ba." + e.table + "_id = " + e.table + ".id AND ba.role = ? AND ba.artist_id != ?"
-			if filter == nil {
-				joinCond += " AND (ba.sub_role = '' OR NOT EXISTS (SELECT 1 FROM " + e.table + "_artists d" +
-					" WHERE d.artist_id = ba.artist_id AND d." + e.table + "_id = ba." + e.table + "_id AND d.role = ba.role AND d.sub_role < ba.sub_role))"
-			}
-			// Exclude hidden credits before the outer join can turn them into extra empty sections.
-			joinCond += " AND ba.artist_id NOT IN (SELECT id FROM artist WHERE name = ?)"
-			sq = sq.LeftJoin(joinCond, f.Name, consts.UnknownArtistID, consts.UnknownArtist).
-				LeftJoin("artist a ON a.id = ba.artist_id")
-			if filter != nil {
-				sq = sq.Where(filter).GroupBy(e.table+".id", "a.id")
-			}
-			col.key, col.label = "a.id", "a.name"
-			col.order = []SQL{"a.name COLLATE NOCASE" + dir, "a.id" + dir}
-		}
-	default:
-		path, err := JSONPath(f.Name)
-		if err != nil {
-			return sq, col, err
-		}
-		col.key, col.label = "json_extract(entry.value, '$.id')", "json_extract(entry.value, '$.value')"
-		if agg {
-			sq = sq.Join("json_each(" + e.table + ".tags, " + path + ") AS entry ON 1")
-			col.distinctItem = e.table + ".rowid"
-		} else {
-			sq = sq.LeftJoin("json_each(" + e.table + ".tags, " + path + ") AS entry ON 1")
-			sq = sq.GroupBy(e.table+".id", col.key)
-			col.order = []SQL{col.label + " COLLATE NOCASE" + dir, col.key + dir}
-		}
-	}
-	return sq, col, nil
-}
-
-func (q smartPlaylistCriteria) libraryGroupColumns(sq SelectBuilder, agg bool, dir SQL) (SelectBuilder, groupColumns) {
-	e := q.entity
-	var col groupColumns
-	if agg && e.table != "artist" {
-		col.key = e.table + ".library_id"
-		col.deferredJoin, col.label = "library group_library ON group_library.id = agg.key", "group_library.name"
-		return sq, col
-	}
-	sq = sq.Join("library AS group_library ON group_library.id = " + e.table + ".library_id")
-	col.key, col.label = "group_library.id", "group_library.name"
-	col.order = []SQL{col.label + " COLLATE NOCASE" + dir, col.key + dir}
-	return sq, col
-}
-
-func (q smartPlaylistCriteria) albumGroupColumns(sq SelectBuilder, f criteria.GroupField, agg bool, dir SQL) (SelectBuilder, groupColumns, error) {
-	var col groupColumns
-	if agg {
-		col.key = "media_file.album_id"
-		col.deferredJoin, col.deferredArgs, col.label, col.refEntity = "album ON album.id = agg.key AND album.name != ?", []any{consts.UnknownAlbum}, "album.name", &albumEntity
-		return sq, col, nil
-	}
-	col.key, col.label = namedAlbumValue("media_file.album_id"), "media_file.album"
-	for _, sf := range f.Order {
-		order, err := q.entity.sortExpr(sf.Field, false)
-		if err != nil {
-			return sq, col, err
-		}
-		col.joins |= q.entity.fieldJoinType(sf.Field)
-		dir = gg.If[SQL](sf.Desc, " DESC", " ASC")
-		col.order = append(col.order, order+dir)
-	}
-	// Ordering by raw album_id after order_album_name matches media_file_album_sort while keeping unknown albums adjacent.
-	tieKey := col.key
-	if len(f.Order) == 1 && f.Order[0].Field == "album" {
-		tieKey = "media_file.album_id"
-	}
-	col.order = append(col.order, tieKey+dir)
-	return sq, col, nil
-}
-
-func (q smartPlaylistCriteria) scalarGroupColumns(sq SelectBuilder, f criteria.GroupField, agg, forIndex bool, dir SQL) (SelectBuilder, groupColumns, error) {
-	e := q.entity
-	var col groupColumns
-	key, err := e.sortExpr(f.Name, false)
-	if err != nil {
-		return sq, col, err
-	}
-	field, ok := e.fieldFor(f.Name)
-	if !ok {
-		return sq, col, fmt.Errorf("unknown group field %q", f.Name)
-	}
-	col.key, col.label, col.joins = key, field.expr, field.joinType
-	switch f.Name {
-	case "albumartist":
-		col.label = e.table + ".album_artist"
-	case "artist":
-		col.label = e.table + ".artist"
-	}
-	if f.NullZero {
-		// Matching the raw column keeps its index usable.
-		col.key, col.matchCol = "nullif("+key+", 0)", key
-	}
-	if forIndex && (f.Name == "artist" || f.Name == "albumartist") {
-		col.artistIndex = true
-		return sq, col, nil
-	}
-	if agg && f.Granularity != "" && f.Granularity != "value" {
-		if !forIndex && f.Granularity == "decade" && f.NullZero && !f.Timestamp {
-			sq = sq.Where(GtOrEq{key: 1000})
-			col.key, col.nonEmptyKey = "("+key+" / 10) * 10", true
-		} else {
-			col.key = sqlGranularityKey(key, col.label, f, forIndex)
-		}
-		col.sqlGran = true
-	} else {
-		switch f.Name {
-		case "artist", "albumartist":
-			col.key = "CASE WHEN " + col.label + " = '" + consts.UnknownArtist + "' THEN '' ELSE lower(" + key + ") END"
-		case "title", "album", "artistname":
-			// The sort key may come from a mixed-case sort tag.
-			col.key = "lower(" + key + ")"
-		}
-	}
-	col.order = []SQL{key + dir}
-	return sq, col, nil
-}
-
-func isParticipantRole(name string) bool {
-	_, ok := model.AllRoles[name]
-	return ok
-}
-
-func sqlGranularityKey(expr, label SQL, f criteria.GroupField, forIndex bool) SQL {
-	if f.Granularity == "letter" {
-		empty := expr + " IS NULL OR " + expr + " = ''"
-		if f.Name == "artist" || f.Name == "albumartist" {
-			empty += " OR " + label + " = '" + consts.UnknownArtist + "'"
-		}
-		return "CASE WHEN " + empty + " THEN ''" +
-			" WHEN " + expr + " >= 'a' COLLATE NOCASE AND " + expr + " < '{' COLLATE NOCASE THEN upper(substr(" + expr + ", 1, 1))" +
-			" WHEN " + expr + " < 'a' COLLATE NOCASE THEN " + gg.If[SQL](forIndex, "'#0'", "'#'") +
-			" ELSE " + gg.If[SQL](forIndex, "'~#'", "'#'") + " END"
-	}
-	if f.Granularity == "decade" && f.NullZero && !f.Timestamp {
-		return "CASE WHEN " + expr + " >= 1000 THEN CAST((" + expr + " / 10) * 10 AS TEXT) ELSE '' END"
-	}
-	var format, length SQL
-	switch f.Granularity {
-	case "decade", "year":
-		format, length = "%Y", "4"
-	case "month":
-		format, length = "%Y-%m", "7"
-	case "day":
-		format, length = "%Y-%m-%d", "10"
-	default:
-		return expr
-	}
-	val, empty := expr, "length("+expr+") < "+length
-	if f.Timestamp {
-		val = "strftime('" + format + "', CAST(" + expr + " AS REAL) / 1000.0, 'unixepoch')"
-		empty = expr + " IS NULL OR " + expr + " = ''"
-	}
-	if f.Granularity == "decade" {
-		val = "substr(" + val + ", 1, 3) || '0'"
-	} else if !f.Timestamp {
-		val = "substr(" + val + ", 1, " + length + ")"
-	}
-	return "CASE WHEN " + empty + " THEN '' ELSE " + val + " END"
-}
-
-// subRoleFilter keeps a matching item's other instruments out of performer buckets.
-func (q smartPlaylistCriteria) subRoleFilter(role string, subRoleExpr SQL) (Sqlizer, error) {
-	field := role + ".subrole"
-	filters, _ := q.Expression.(criteria.All)
-	for _, filter := range filters {
-		credit, ok := filter.(*criteria.Credit)
-		if !ok || credit.Role != role {
-			continue
-		}
-		for _, terms := range credit.Filters {
-			if len(terms) == 0 {
-				continue
-			}
-			if _, ok := criteria.Fields(terms[0])[field]; !ok {
-				continue
-			}
-			row := smartPlaylistCriteria{entity: criteriaEntity{columnsOnly: true, fields: map[string]smartPlaylistField{
-				field: {expr: subRoleExpr},
-			}}}
-			q.entity.participantFilters = true
-			match, _, err := q.creditTerms(row, terms)
-			return match, err
-		}
-	}
-	return nil, nil
+	return q.base.Join(links + " ON " + id + " = " + table + ".id")
 }

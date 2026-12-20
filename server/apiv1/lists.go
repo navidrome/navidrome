@@ -18,6 +18,91 @@ import (
 // listParams holds the query parameters every list takes.
 type listParams ListTracksParams
 
+type listPage struct {
+	criteria.Criteria
+	// A nil ids slice uses ordinary paging. Otherwise it gives the exact positions to load, including repeats.
+	ids        []string
+	total      *int
+	sections   *[]Section
+	index      *BucketIndex
+	expandedBy *string
+	facets     *map[string]Facet
+	stats      *map[string]FieldStats
+}
+
+func readList[S ~[]T, T any](ctx context.Context, f entityFields, p listParams, repo model.CriteriaRepository[S], id func(T) string) (S, listPage, error) {
+	c, err := f.listCriteria(p)
+	page := listPage{Criteria: c}
+	if err != nil {
+		return nil, page, err
+	}
+	if p.Sections != nil || p.Index != nil {
+		plan, err := f.planGrouping(c, p)
+		if err != nil {
+			return nil, page, err
+		}
+		if err := page.group(ctx, repo, plan); err != nil {
+			return nil, page, err
+		}
+	}
+	items, err := loadPage(ctx, repo, page, id)
+	if err != nil {
+		return nil, page, err
+	}
+	if p.Stats != nil {
+		var total int
+		page.stats, total, err = f.listStats(ctx, repo, page.Criteria, *p.Stats)
+		if err != nil {
+			return nil, page, err
+		}
+		// Statistics count items, while multi-valued sections count positions.
+		if page.expandedBy == nil && p.wantTotal() && len(*p.Stats) > 0 {
+			page.total = &total
+		}
+	}
+	if page.total == nil {
+		page.total, err = p.pageTotal(ctx, page.Criteria, len(items), repo.CountByCriteria)
+		if err != nil {
+			return nil, page, err
+		}
+	}
+	if p.Facets != nil {
+		page.facets, err = f.listFacets(ctx, repo, p)
+	}
+	return items, page, err
+}
+
+func loadPage[S ~[]T, T any](ctx context.Context, repo model.CriteriaRepository[S], page listPage, id func(T) string) (S, error) {
+	if page.Limit == 0 {
+		return nil, nil
+	}
+	if page.ids == nil {
+		return repo.GetAllByCriteria(ctx, page.Criteria)
+	}
+	if len(page.ids) == 0 {
+		return nil, nil
+	}
+	// Load each item once within the original role and library scope, then replay expanded positions.
+	c := page.Criteria
+	c.Expression = append(c.Expression.(criteria.All), criteria.Is{"id": page.ids})
+	c.Limit, c.Offset, c.Sort = 0, 0, ""
+	rows, err := repo.GetAllByCriteria(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]int, len(rows))
+	for i, row := range rows {
+		byID[id(row)] = i
+	}
+	items := make(S, 0, len(page.ids))
+	for _, key := range page.ids {
+		if i, ok := byID[key]; ok {
+			items = append(items, rows[i])
+		}
+	}
+	return items, nil
+}
+
 // listCriteria compiles a list request to criteria: its sort, filters, ids, page and, for a random order, its seed.
 func (f entityFields) listCriteria(p listParams) (criteria.Criteria, error) {
 	sort, err := f.parseSort(gg.V(p.Sort))
