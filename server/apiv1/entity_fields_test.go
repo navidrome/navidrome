@@ -11,6 +11,10 @@ import (
 	. "github.com/onsi/gomega"
 )
 
+func newTrackFields(doc *openapi3.T) (entityFields, error) {
+	return newEntityFields(doc, trackConfig, realDS.MediaFile().HasCriteriaField)
+}
+
 func loadSpec() *openapi3.T {
 	doc, err := openapi3.NewLoader().LoadFromData(api.SpecJSON())
 	ExpectWithOffset(1, err).ToNot(HaveOccurred())
@@ -115,7 +119,7 @@ var _ = Describe("entityFields", func() {
 				cfg := trackConfig
 				cfg.criteria = maps.Clone(trackCriteriaFields)
 				cfg.criteria[path] = field
-				_, err := newEntityFields(loadSpec(), cfg)
+				_, err := newEntityFields(loadSpec(), cfg, realDS.MediaFile().HasCriteriaField)
 				Expect(err).To(MatchError(ContainSubstring(path)))
 			},
 			Entry("misspelled", "year", "yearz"),

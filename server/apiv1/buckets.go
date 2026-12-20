@@ -6,9 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/core/browse"
 	"github.com/navidrome/navidrome/model/criteria"
-	"github.com/navidrome/navidrome/utils/gg"
 )
 
 func groupError(field, message string) error {
@@ -62,130 +61,50 @@ func (f entityFields) bucket(raw, param string) (bucketField, error) {
 		}}, nil
 }
 
-type bucketRun struct {
-	bucket     Bucket
-	key, label string
-	other      int
-}
-
-func (r *bucketRun) add(field bucketField, raw, label string, pos int, finish func()) {
-	r.addKey(field, field.key(raw, label), label, pos, 1, finish)
-}
-
-func (r *bucketRun) addKey(field bucketField, key, label string, pos, count int, finish func()) {
-	if r.bucket.Count == 0 || r.key != key {
-		if r.bucket.Count > 0 {
-			finish()
-		}
-		r.key, r.label = key, label
-		r.bucket = field.bucket(key, label)
-		r.bucket.Offset = new(pos)
-		if field.gran == GranularityLetter && key == "#" {
-			r.other++
-			r.bucket.Key += strconv.Itoa(r.other)
-		}
-	} else if field.gran == GranularityValue && field.kind == FieldTypeString && r.label != label {
-		r.bucket.Filter = nil
+func (f bucketField) field() browse.Field {
+	field := browse.Field{Column: f.column}
+	if f.path == "explicitStatus" {
+		field.Labels = explicitStatuses
 	}
-	r.bucket.Count += count
+	return field
 }
 
-func (f bucketField) key(raw, label string) string {
-	if raw == "" || (f.column.Name == "artist" || f.column.Name == "albumartist") && label == consts.UnknownArtist {
-		return ""
-	}
-	switch f.gran {
-	case GranularityValue:
-		if f.path == "explicitStatus" {
-			return gg.V(toExplicitStatus(raw))
-		}
-	case GranularityLetter:
-		c := raw[0]
-		if c >= 'a' && c <= 'z' {
-			c -= 'a' - 'A'
-		}
-		if c >= 'A' && c <= 'Z' {
-			return string(c)
-		}
-		return "#"
-	case GranularityDecade, GranularityYear, GranularityMonth, GranularityDay:
-		if f.kind == FieldTypeDateTime {
-			ms, err := strconv.ParseInt(raw, 10, 64)
-			if err != nil {
-				return ""
-			}
-			raw = time.UnixMilli(ms).UTC().Format(time.DateOnly)
-		}
-		if len(raw) < 4 {
-			return ""
-		}
-		if f.gran == GranularityDecade {
-			return raw[:3] + "0"
-		}
-		if f.gran == GranularityYear {
-			return raw[:4]
-		}
-		if f.gran == GranularityMonth {
-			return raw[:7]
-		}
-	}
-	return raw
-}
-
-func (f bucketField) bucket(key, label string) Bucket {
-	b := Bucket{Key: key}
-	if key == "" {
+func (f bucketField) bucket(v browse.Bucket) Bucket {
+	b := Bucket{Key: v.Key, Count: v.Count, Offset: v.Offset, Selected: v.Selected}
+	if v.Key == "" {
 		return b
 	}
+	b.Label = new(v.Label)
 	if f.gran == GranularityLetter {
-		b.Label = new(key)
 		return b
 	}
 	if f.gran != GranularityValue {
-		b.Label, b.Value, b.Filter = f.period(key)
+		b.Value, b.Filter = f.period(v.Key)
 		return b
 	}
-	if f.path == "explicitStatus" {
-		label = key
-	}
-	b.Label = new(label)
-	value := label
+	value := v.Label
 	if f.kind == FieldTypeRef {
-		b.Ref = &EntityRef{Id: key, Name: label}
-		value = key
+		b.Ref = &EntityRef{Id: v.Key, Name: v.Label}
+		value = v.Key
 	} else {
-		b.Value = scalarValue(f.kind, label)
+		b.Value = scalarValue(f.kind, v.Label)
 	}
-	if f.filter != "" {
-		if op, _, found := strings.Cut(value, ":"); found && FilterOperator(op).Valid() {
-			value = "eq:" + value
-		}
-		b.Filter = new(f.filter + ":" + value)
+	if f.filter == "" || v.Variants && f.kind == FieldTypeString {
+		return b
 	}
+	if op, _, found := strings.Cut(value, ":"); found && FilterOperator(op).Valid() {
+		value = "eq:" + value
+	}
+	b.Filter = new(f.filter + ":" + value)
 	return b
 }
 
-// bucketFromAgg builds a Bucket from a SQL-aggregated GroupRow whose key already reflects granularity.
-func (f bucketField) bucketFromAgg(row criteria.GroupRow) Bucket {
-	key := row.Key
-	if f.path == "explicitStatus" {
-		key = gg.V(toExplicitStatus(key))
-	}
-	b := f.bucket(key, row.Label)
-	if row.Variants && f.gran == GranularityValue && f.kind == FieldTypeString {
-		b.Filter = nil
-	}
-	b.Count = row.Count
-	return b
-}
-
-func (f bucketField) period(key string) (*string, any, *string) {
-	label, from, to := key, key, key
+func (f bucketField) period(key string) (any, *string) {
+	from, to := key, key
 	var value any = key
 	switch f.gran {
 	case GranularityLetter, GranularityValue, GranularityDay:
 	case GranularityDecade:
-		label += "s"
 		n, _ := strconv.Atoi(key)
 		value, to = n, strconv.Itoa(n+9)
 	case GranularityYear:
@@ -207,7 +126,7 @@ func (f bucketField) period(key string) (*string, any, *string) {
 			to += "T23:59:59.999Z"
 		}
 	}
-	return &label, value, new(f.filter + ":between:" + from + "," + to)
+	return value, new(f.filter + ":between:" + from + "," + to)
 }
 
 func scalarValue(t FieldType, raw string) any {

@@ -11,14 +11,12 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
-	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/utils/gg"
 )
 
-// entityConfig is what the Go side adds to a spec schema: how its paths reach the criteria SQL.
+// entityConfig is what the Go side adds to a spec schema: how its paths map to criteria.
 type entityConfig struct {
 	schema string
 	// criteria maps each sortable or filterable spec path to its criteria field. tags.<name> maps to the tag <name>,
@@ -26,7 +24,6 @@ type entityConfig struct {
 	criteria     map[string]string
 	aliases      map[string]string
 	validTag     func(name string) bool // which names tags.<name> accepts
-	knows        func(field string) bool
 	placeholders map[string]criteria.Expression
 	defaultSort  string
 	baseFilter   criteria.Expression
@@ -35,6 +32,7 @@ type entityConfig struct {
 // entityFields is what a spec schema declares. Paths are dotted, and "<map>.*" stands for any key of a map property.
 type entityFields struct {
 	entityConfig
+	knows  func(string) bool
 	extras map[string]map[string]bool // each optional property, with its object members
 	// types holds every scalar path: top-level scalars, and the scalar members of objects and lists of objects.
 	types      map[string]FieldType
@@ -49,23 +47,17 @@ type entityFields struct {
 }
 
 var trackConfig = entityConfig{
-	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName, knows: persistence.TrackCriteriaField,
+	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName,
 	placeholders: trackPlaceholders, defaultSort: "title",
 }
 
-func newTrackFields(doc *openapi3.T) (entityFields, error) { return newEntityFields(doc, trackConfig) }
-
 var releaseConfig = entityConfig{
-	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
+	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName,
 	defaultSort: "name", baseFilter: criteria.IsNot{"album": consts.UnknownAlbum},
 }
 
-func newReleaseFields(doc *openapi3.T) (entityFields, error) {
-	return newEntityFields(doc, releaseConfig)
-}
-
 var artistConfig = entityConfig{
-	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "name",
+	schema: "Artist", defaultSort: "name",
 	validTag: func(string) bool { return false },
 	aliases:  map[string]string{"role": "roles", "library.id": "libraries.id"},
 	criteria: map[string]string{
@@ -82,15 +74,15 @@ var artistConfig = entityConfig{
 	},
 }
 
-func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
+func newEntityFields(doc *openapi3.T, cfg entityConfig, knows func(string) bool) (entityFields, error) {
 	ref := doc.Components.Schemas[cfg.schema]
 	if ref == nil || ref.Value == nil {
 		return entityFields{}, fmt.Errorf("the spec has no %s schema", cfg.schema)
 	}
 	schema := ref.Value
 	f := entityFields{
-		entityConfig: cfg,
-		extras:       map[string]map[string]bool{}, types: map[string]FieldType{},
+		entityConfig: cfg, knows: knows,
+		extras: map[string]map[string]bool{}, types: map[string]FieldType{},
 		sortable: map[string]bool{}, nullable: map[string]bool{}, float32: map[string]bool{},
 		filterable: map[string][]FilterOperator{},
 		buckets:    map[string][]Granularity{}, aggregates: map[string][]Aggregate{}, multi: map[string]bool{},
@@ -573,7 +565,7 @@ func (f entityFields) checkFieldMap(m map[string]string) error {
 	return fmt.Errorf("sortable or filterable in the spec but not mapped: %v; mapped but neither in the spec: %v", notInMap, notInSpec)
 }
 
-// checkCriteria fails on a criteria field the entity's SQL does not know, which a sort or filter would fail on.
+// checkCriteria fails on a criteria field the repository does not support, which a sort or filter would fail on.
 func (f entityFields) checkCriteria() error {
 	var unknown []string
 	check := func(path, name string) {
@@ -640,10 +632,8 @@ func (f entityFields) parseSort(raw string) (string, error) {
 	return strings.Join(fields, ","), nil
 }
 
-// queryableTagName reports whether sort and filter can use the tag, which needs its name in a JSON path.
 func (f entityFields) queryableTagName(name string) bool {
-	_, err := sqlb.JSONPath(name)
-	return f.validTag(name) && err == nil
+	return f.validTag(name) && f.knows(name)
 }
 
 func invalidSort(msg string) error {

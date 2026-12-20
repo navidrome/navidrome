@@ -5,6 +5,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/navidrome/navidrome/core/browse"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
@@ -26,7 +27,7 @@ func (rt *Router) ListArtistFacetValues(ctx context.Context, req ListArtistFacet
 	return ListArtistFacetValues200JSONResponse(page), err
 }
 
-func (rt *Router) facetValues(ctx context.Context, f entityFields, repo model.CriteriaAggregator, path string, p ListTrackFacetValuesParams) (FacetValueList, error) {
+func (rt *Router) facetValues(ctx context.Context, f entityFields, repo model.CriteriaGrouper, path string, p ListTrackFacetValuesParams) (FacetValueList, error) {
 	page := FacetValueList{Limit: cmp.Or(gg.V(p.LimitParam), defaultPageSize), Offset: gg.V(p.OffsetParam)}
 	if strings.Contains(path, ":") {
 		return page, groupError("field", "use the granularity parameter")
@@ -63,7 +64,7 @@ func (b bucketField) hasItems() bool {
 	return b.path == "release" || b.kind == FieldTypeRef && b.column.Multi && b.path != "genres"
 }
 
-func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.CriteriaAggregator, itemFields entityFields, p ListTrackFacetValuesParams, page *FacetValueList) error {
+func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.CriteriaGrouper, itemFields entityFields, p ListTrackFacetValuesParams, page *FacetValueList) error {
 	order := cmp.Or(gg.V(p.Sort), "-count")
 	lp := listParams{Total: p.Total, Filter: p.Filter, Ids: p.Ids, Q: p.ListQ, Sort: p.ListSort, FacetMode: p.FacetMode}
 	if p.ListSort != nil && order != "list" {
@@ -78,31 +79,48 @@ func (b bucketField) loadValues(ctx context.Context, f entityFields, repo model.
 	if _, err := f.parseFilters(gg.V(lp.Filter)); err != nil {
 		return err
 	}
-	if order == "list" {
-		return b.listValues(ctx, f, repo, lp, page)
-	}
-	sort, refSort, err := b.parseFacetOrder(itemFields, order)
+	req, err := f.valueRequest(lp, b, itemFields, order)
 	if err != nil {
 		return err
 	}
-	opts := facetParams{order: sort, refSort: refSort, limit: page.Limit, offset: page.Offset, search: p.Q}
-	facet, err := f.facet(ctx, repo, lp, b, opts)
+	req.Limit, req.Offset, req.Search = page.Limit, page.Offset, p.Q
+	facet, err := browse.FacetValues(ctx, repo, req)
 	if err != nil {
 		return err
 	}
-	page.Items = slice.Map(facet.Buckets, facetValue)
-	if lp.wantTotal() {
+	page.Items = slice.Map(facet.Buckets, b.facetValue)
+	if req.WantTotal {
 		page.Total = &facet.TotalValues
 	}
 	return nil
 }
 
-func facetValue(b Bucket) FacetValue {
+func (f entityFields) valueRequest(p listParams, b bucketField, itemFields entityFields, order string) (browse.FacetRequest, error) {
+	if order == "list" {
+		c, err := f.listCriteria(p)
+		if err != nil {
+			return browse.FacetRequest{}, err
+		}
+		levels := []bucketField{b}
+		c, err = f.planPositions(c, levels, gg.V(p.Sort), "listSort")
+		return browse.FacetRequest{Criteria: c, Field: levels[0].field(), Order: order, WantTotal: p.wantTotal()}, err
+	}
+	sort, refSort, err := b.parseFacetOrder(itemFields, order)
+	if err != nil {
+		return browse.FacetRequest{}, err
+	}
+	req, err := f.facetRequest(p, b, false)
+	req.Order, req.RefSort = sort, refSort
+	return req, err
+}
+
+func (f bucketField) facetValue(v browse.Bucket) FacetValue {
+	b := f.bucket(v)
 	return FacetValue{Key: b.Key, Label: b.Label, Count: b.Count, Offset: b.Offset,
 		Ref: b.Ref, Value: b.Value, Selected: b.Selected, Filter: b.Filter}
 }
 
-func (b bucketField) parseFacetOrder(itemFields entityFields, order string) (sqlOrder, refSort string, err error) {
+func (b bucketField) parseFacetOrder(itemFields entityFields, order string) (labelOrder, refSort string, err error) {
 	switch order {
 	case "label", "-label", "count", "-count":
 		return order, "", nil

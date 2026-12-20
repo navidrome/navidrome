@@ -145,6 +145,7 @@ type Albums []Album
 type AlbumCursor = iter.Seq2[Album, error]
 
 type AlbumRepository interface {
+	HasCriteriaField(name string) bool
 	rest.Repository[Album]
 	CriteriaRepository[Albums]
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)

@@ -1,130 +1,35 @@
 package apiv1
 
 import (
-	"cmp"
-	"context"
-	"slices"
 	"strings"
 
-	"github.com/deluan/sanitize"
-	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/core/browse"
 	"github.com/navidrome/navidrome/utils/gg"
-	"github.com/navidrome/navidrome/utils/str"
 )
 
-// needsTypedLabels identifies values whose API order differs from their stored order.
-func (b bucketField) needsTypedLabels() bool {
-	return b.path == "explicitStatus" || b.column.Multi && (b.kind == FieldTypeInteger || b.kind == FieldTypeNumber)
-}
-
-func (f entityFields) listFacets(ctx context.Context, repo model.CriteriaAggregator, p listParams) (*map[string]Facet, error) {
-	out := make(map[string]Facet)
-	limit := cmp.Or(gg.V(p.FacetLimit), 10)
-	for _, raw := range *p.Facets {
-		field, err := f.bucket(raw, "facets")
-		if err != nil {
-			return nil, err
-		}
-		out[raw], err = f.facet(ctx, repo, p, field, facetParams{order: "-count", limit: limit, pinSelected: true})
-		if err != nil {
-			return nil, err
-		}
+func (f entityFields) facetRequest(p listParams, field bucketField, pin bool) (browse.FacetRequest, error) {
+	req := browse.FacetRequest{Field: field.field(), WantTotal: p.wantTotal(), PinSelected: pin}
+	if field.gran == GranularityValue && (field.kind == FieldTypeInteger || field.kind == FieldTypeNumber) {
+		req.NumericLabel = func(label string) any { return scalarValue(field.kind, label) }
 	}
-	return &out, nil
-}
-
-type facetParams struct {
-	order, refSort string
-	limit, offset  int
-	search         *string
-	pinSelected    bool
-}
-
-// facet pages in SQL unless selection, label search or typed ordering needs the complete set.
-func (f entityFields) facet(ctx context.Context, repo model.CriteriaAggregator, p listParams, field bucketField, opts facetParams) (Facet, error) {
 	own, rest := f.splitFacetFilters(field, gg.V(p.Filter))
 	if gg.V(p.FacetMode) != FacetModeConjunctive {
 		p.Filter = &rest
 	}
-	c, err := f.listCriteria(p)
-	if err != nil {
-		return Facet{}, err
+	var err error
+	req.Criteria, err = f.listCriteria(p)
+	if err != nil || len(own) == 0 {
+		return req, err
 	}
-	g := criteria.Grouping{Field: field.column, Mode: criteria.GroupCounts, RefSort: opts.refSort}
-	if opts.search == nil && len(own) == 0 && !field.needsTypedLabels() {
-		g.Order, g.Limit, g.Offset = opts.order, opts.limit, opts.offset
-	}
-	facet, err := field.readFacet(ctx, repo, c, g)
-	if err != nil {
-		return Facet{}, err
-	}
-	if g.Limit > 0 {
-		// Past the end there is no row to carry the total.
-		if g.Offset > 0 && len(facet.Buckets) == 0 && p.wantTotal() {
-			facet.TotalValues, err = field.distinctCount(ctx, repo, c)
-		}
-		return facet, err
-	}
-
-	values := facet.Buckets
-	if opts.pinSelected && len(own) > 0 && (len(rest) > 0 || p.Q != nil || p.Ids != nil) {
-		values, err = f.pinSelections(ctx, repo, field, values, own)
+	req.Selected = func(b browse.Bucket) bool { return field.selected(b, own) }
+	if pin && (len(rest) > 0 || p.Q != nil || p.Ids != nil) {
+		selected, err := f.listCriteria(listParams{Filter: &own})
 		if err != nil {
-			return Facet{}, err
+			return req, err
 		}
+		req.Selection = &selected
 	}
-	if opts.search != nil {
-		values = slices.DeleteFunc(values, func(b Bucket) bool { return !labelMatches(gg.V(b.Label), *opts.search) })
-	}
-	if g.RefSort == "" {
-		sortBuckets(values, opts.order)
-	}
-	return opts.page(field, values, own), nil
-}
-
-func (opts facetParams) page(field bucketField, values []Bucket, own []string) Facet {
-	var page Facet
-	for _, b := range values {
-		pos := page.TotalValues
-		if b.Count > 0 {
-			page.TotalValues++
-		}
-		if pos < opts.offset {
-			continue
-		}
-		b.Selected = new(field.selected(b, own))
-		if len(page.Buckets) < opts.limit || opts.pinSelected && *b.Selected {
-			page.Buckets = append(page.Buckets, b)
-		} else {
-			page.HasMore = true
-		}
-	}
-	return page
-}
-
-func (field bucketField) readFacet(ctx context.Context, repo model.CriteriaAggregator, c criteria.Criteria, g criteria.Grouping) (Facet, error) {
-	rows, err := repo.GroupsByCriteria(ctx, c, g)
-	if err != nil {
-		return Facet{}, err
-	}
-	var facet Facet
-	for row, err := range rows {
-		if err != nil {
-			return Facet{}, err
-		}
-		b := field.bucketFromAgg(row)
-		if b.Key == "" {
-			continue
-		}
-		if g.Limit > 0 {
-			b.Selected = new(false)
-			facet.TotalValues = row.Total
-		}
-		facet.Buckets = append(facet.Buckets, b)
-	}
-	facet.HasMore = facet.TotalValues > g.Offset+len(facet.Buckets)
-	return facet, nil
+	return req, nil
 }
 
 func (f entityFields) ownsFilter(b bucketField, path string) bool {
@@ -148,30 +53,7 @@ func (f entityFields) splitFacetFilters(field bucketField, filters []string) (ow
 	return own, rest
 }
 
-// pinSelections resolves zero-count selections within the caller's libraries.
-func (f entityFields) pinSelections(ctx context.Context, repo model.CriteriaAggregator, field bucketField, values []Bucket, own []string) ([]Bucket, error) {
-	visible, err := f.listCriteria(listParams{Filter: &own})
-	if err != nil {
-		return nil, err
-	}
-	candidates, err := field.readFacet(ctx, repo, visible, criteria.Grouping{Field: field.column})
-	if err != nil {
-		return nil, err
-	}
-	present := make(map[string]bool, len(values))
-	for _, b := range values {
-		present[b.Key] = true
-	}
-	for _, b := range candidates.Buckets {
-		if !present[b.Key] && field.selected(b, own) {
-			b.Count = 0
-			values = append(values, b)
-		}
-	}
-	return values, nil
-}
-
-func (f bucketField) selected(b Bucket, filters []string) bool {
+func (f bucketField) selected(b browse.Bucket, filters []string) bool {
 	for _, raw := range filters {
 		path, value, _ := strings.Cut(raw, ":")
 		op, arg, found := strings.Cut(value, ":")
@@ -183,7 +65,7 @@ func (f bucketField) selected(b Bucket, filters []string) bool {
 			picks = []string{arg}
 		case op == "in":
 			picks, _ = splitList(arg)
-		case op == "between" && gg.V(b.Filter) == raw:
+		case op == "between" && gg.V(f.bucket(b).Filter) == raw:
 			return true
 		}
 		for _, pick := range picks {
@@ -195,140 +77,17 @@ func (f bucketField) selected(b Bucket, filters []string) bool {
 	return false
 }
 
-func (f bucketField) matchesPick(b Bucket, path, pick string) bool {
+func (f bucketField) matchesPick(b browse.Bucket, path, pick string) bool {
 	if strings.HasSuffix(path, ".id") {
 		return pick == b.Key
 	}
-	label := gg.V(b.Label)
+	label := b.Label
 	switch {
 	case f.path == "audio.codec":
 		return strings.ToLower(pick) == label
 	case f.kind == FieldTypeUuid || f.column.Multi && hasTagIDs(f.column.Name):
 		return strings.EqualFold(pick, label)
 	default:
-		return pick == label || f.gran != GranularityValue && f.key(pick, pick) == b.Key
+		return pick == label || f.gran != GranularityValue && f.field().Key(pick, pick) == b.Key
 	}
-}
-
-func sortBuckets(values []Bucket, order string) {
-	slices.SortFunc(values, func(a, b Bucket) int {
-		if a.Count != b.Count {
-			switch order {
-			case "-count":
-				return cmp.Compare(b.Count, a.Count)
-			case "count":
-				return cmp.Compare(a.Count, b.Count)
-			}
-		}
-		n := compareBucketLabels(a, b)
-		if order == "-label" {
-			n = -n
-		}
-		return cmp.Or(n, cmp.Compare(a.Key, b.Key))
-	})
-}
-
-func compareBucketLabels(a, b Bucket) int {
-	switch x := a.Value.(type) {
-	case int64:
-		if y, ok := b.Value.(int64); ok {
-			return cmp.Compare(x, y)
-		}
-	case float64:
-		if y, ok := b.Value.(float64); ok {
-			return cmp.Compare(x, y)
-		}
-	}
-	return compareLabels(gg.V(a.Label), gg.V(b.Label))
-}
-
-// compareLabels matches SQLite NOCASE when a selection or search moves sorting to Go.
-func compareLabels(a, b string) int {
-	lower := func(c byte) byte {
-		if c >= 'A' && c <= 'Z' {
-			return c + ('a' - 'A')
-		}
-		return c
-	}
-	for i := range min(len(a), len(b)) {
-		if a[i] != b[i] {
-			if n := cmp.Compare(lower(a[i]), lower(b[i])); n != 0 {
-				return n
-			}
-		}
-	}
-	return cmp.Compare(len(a), len(b))
-}
-
-func labelMatches(label, query string) bool {
-	words := func(text string) []string {
-		return strings.Fields(str.FTSPunctStrip.ReplaceAllString(strings.ToLower(sanitize.Accents(text)), " "))
-	}
-	names := words(label)
-	for _, q := range words(query) {
-		if !slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, q) }) {
-			return false
-		}
-	}
-	return true
-}
-
-func (b bucketField) listValues(ctx context.Context, f entityFields, repo model.CriteriaAggregator, p listParams, page *FacetValueList) error {
-	c, err := f.listCriteria(p)
-	if err != nil {
-		return err
-	}
-	planned, fields, err := f.planPositions(c, []bucketField{b}, gg.V(p.Sort), "listSort")
-	if err != nil {
-		return err
-	}
-	planned.Limit, planned.Offset = 0, 0
-	positions, err := repo.PositionsByCriteria(ctx, planned, fields)
-	if err != nil {
-		return err
-	}
-	total := p.wantTotal()
-	canCountDistinct := !b.column.Multi && b.gran != GranularityLetter && !b.needsTypedLabels()
-	var run bucketRun
-	n, position := 0, 0
-	add := func() {
-		if run.bucket.Key == "" {
-			return
-		}
-		if n >= page.Offset && len(page.Items) < page.Limit {
-			page.Items = append(page.Items, facetValue(run.bucket))
-		}
-		n++
-	}
-	stopAtLimit := !total || canCountDistinct
-	for row, err := range positions.Rows {
-		if err != nil {
-			return err
-		}
-		run.add(b, row.Key, row.Label, position, add)
-		if stopAtLimit && len(page.Items) == page.Limit {
-			break
-		}
-		position++
-	}
-	if !stopAtLimit || len(page.Items) < page.Limit {
-		add()
-	} else if total {
-		n, err = b.distinctCount(ctx, repo, c)
-	}
-	if total {
-		page.Total = &n
-	}
-	return err
-}
-
-func (b bucketField) distinctCount(ctx context.Context, repo model.CriteriaAggregator, c criteria.Criteria) (int, error) {
-	rows, err := repo.GroupsByCriteria(ctx, c, criteria.Grouping{Field: b.column, Mode: criteria.GroupDistinctCount})
-	if err != nil {
-		return 0, err
-	}
-	for row, err := range rows {
-		return row.Count, err
-	}
-	return 0, nil
 }

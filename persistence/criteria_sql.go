@@ -134,14 +134,11 @@ func withSmartPlaylistOwner(owner model.User) func(*smartPlaylistCriteria) {
 	}
 }
 
-// TrackCriteriaField reports whether tracks can be filtered and sorted by the named criteria field.
-func TrackCriteriaField(name string) bool { return trackEntity.knows(name) }
+func (*mediaFileRepository) HasCriteriaField(name string) bool { return trackEntity.knows(name) }
 
-// AlbumCriteriaField reports whether albums can be filtered and sorted by the named criteria field.
-func AlbumCriteriaField(name string) bool { return albumEntity.knows(name) }
+func (*albumRepository) HasCriteriaField(name string) bool { return albumEntity.knows(name) }
 
-// ArtistCriteriaField reports whether artist queries support the named criteria field.
-func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
+func (*artistRepository) HasCriteriaField(name string) bool { return artistEntity.knows(name) }
 
 func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
 	key := strings.ToLower(name)
@@ -169,8 +166,12 @@ func (e criteriaEntity) knows(name string) bool {
 	if !ok {
 		return false
 	}
+	if info.IsTag {
+		_, err := sqlb.JSONPath(info.Name())
+		return err == nil
+	}
 	_, ok = e.fields[info.Name()]
-	return ok || info.IsTag || info.IsRole
+	return ok || info.IsRole
 }
 
 func withCriteriaEntity(e criteriaEntity) func(*smartPlaylistCriteria) {

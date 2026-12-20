@@ -96,6 +96,7 @@ type ArtistFields struct {
 }
 
 type ArtistRepository interface {
+	HasCriteriaField(name string) bool
 	rest.Repository[Artist]
 	CriteriaAggregator
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
@@ -104,6 +105,7 @@ type ArtistRepository interface {
 	UpdateExternalInfo(ctx context.Context, a *Artist) error
 	Get(ctx context.Context, id string) (*Artist, error)
 	GetAll(ctx context.Context, options ...QueryOptions) (Artists, error)
+	GetByIDs(ctx context.Context, ids []string) (Artists, error)
 	// GetAllByCriteria filters and sorts across the caller's libraries independently of the fields requested.
 	GetAllByCriteria(ctx context.Context, c criteria.Criteria, fields ArtistFields) (Artists, error)
 	GetCursor(ctx context.Context, options ...QueryOptions) (ArtistCursor, error)

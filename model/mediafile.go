@@ -510,6 +510,7 @@ func (mfs MediaFiles) ToM3U8(title string, absolutePaths bool) string {
 type MediaFileCursor = iter.Seq2[MediaFile, error]
 
 type MediaFileRepository interface {
+	HasCriteriaField(name string) bool
 	rest.Repository[MediaFile]
 	CriteriaRepository[MediaFiles]
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
