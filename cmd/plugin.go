@@ -400,7 +400,7 @@ var pluginEditCmd = &cobra.Command{
 		}
 		mgr := GetPluginManager(ctx)
 		opts := buildEditOptionsFromFlags(ctx, cmd)
-		if err := applyPluginEdit(ctx, mgr, cur, opts); err != nil {
+		if err := applyPluginEdit(ctx, ds, mgr, cur, opts); err != nil {
 			log.Fatal(ctx, "Failed to edit plugin", "id", args[0], err)
 		}
 	},
@@ -471,7 +471,7 @@ func readConfigFile(ctx context.Context, path string) string {
 // state. Like the native API, it reads the existing users/libraries before
 // updating so that flipping one flag (e.g. --write-access) does not wipe
 // unspecified fields.
-func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
+func applyPluginEdit(ctx context.Context, _ model.DataStore, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
 	if opts == (pluginEditOptions{}) {
 		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access/--link-by-username/--create-users/--allowed-hosts/--restrict-hosts")
 	}
