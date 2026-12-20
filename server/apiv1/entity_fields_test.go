@@ -52,7 +52,7 @@ var _ = Describe("entityFields", func() {
 			"musicBrainz.artistIds":   FieldTypeUuid,
 			"compilation":             FieldTypeBoolean,
 		}))
-		Expect(f.types).ToNot(HaveKey("release"))
+		Expect(f.types).To(HaveKeyWithValue("release", FieldTypeRef))
 	})
 
 	It("fails when the spec has no Track schema", func() {
@@ -160,7 +160,7 @@ var _ = Describe("entityFields", func() {
 				Expect(sort).To(Equal(want))
 			},
 			Entry("default", "", "title"),
-			Entry("several keys, one descending", "-release.name,year", "-album,year"),
+			Entry("several keys, one descending", "-release.name,year", "-album,-album_id,year"),
 			Entry("tag", "tags.mood", "mood"),
 			Entry("role, by its model name", "-participants.releaseartist.name", "-albumartist"),
 			Entry("random", "random", "random"),

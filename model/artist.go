@@ -107,6 +107,7 @@ type ArtistRepository interface {
 	GetAllByCriteria(ctx context.Context, c criteria.Criteria, fields ArtistFields) (Artists, error)
 	// CountByCriteria counts matching artists without the limit and offset.
 	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
+	GroupsByCriteria(ctx context.Context, c criteria.Criteria, g criteria.Grouping) (criteria.GroupCursor, error)
 	GetCursor(ctx context.Context, options ...QueryOptions) (ArtistCursor, error)
 	GetIndex(ctx context.Context, includeMissing bool, libraryIds []int, roles ...Role) (ArtistIndexes, error)
 

@@ -17,5 +17,6 @@ get:
             tags: {version: 1}
             password: {version: 1}
             grants: {version: 1}
+            grouping: {version: 1}
     '401': {$ref: ../components/responses/Unauthorized.yaml}
     '500': {$ref: ../components/responses/InternalError.yaml}

@@ -145,7 +145,7 @@ func ArtistCriteriaField(name string) bool { return artistEntity.knows(name) }
 
 func (e criteriaEntity) lookupField(name string) (criteria.FieldInfo, bool) {
 	key := strings.ToLower(name)
-	if e.columnsOnly {
+	if e.columnsOnly || (e.table == "media_file" && (key == "albumyear" || key == "albumadded")) {
 		_, ok := e.fields[key]
 		return criteria.ColumnField(key), ok
 	}
@@ -231,6 +231,8 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"albumlastplayed":      {expr: "album_annotation.play_date", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdateloved":       {expr: "album_annotation.starred_at", joinType: smartPlaylistJoinAlbumAnnotation},
 	"albumdaterated":       {expr: "album_annotation.rated_at", joinType: smartPlaylistJoinAlbumAnnotation},
+	"albumyear":            {expr: "album.max_year", joinType: smartPlaylistJoinAlbum},
+	"albumadded":           {expr: "album.created_at", joinType: smartPlaylistJoinAlbum},
 	"albumdateadded":       {expr: "album.created_at", joinType: smartPlaylistJoinAlbum},
 	"albumdatemodified":    {expr: "album.updated_at", joinType: smartPlaylistJoinAlbum},
 	"albumduration":        {expr: "album.duration", joinType: smartPlaylistJoinAlbum},
@@ -317,12 +319,23 @@ func withArtistRole(f itemFilters, role model.Role) func([]string) sqlb.SelectBu
 // affinity, so a quoted threshold ("gt": {"albumPlayCount": "0"}) compares as a number, not TEXT.
 var normalizedAlbumPlayCount sqlb.SQL = "cast(" + normalizedAlbumPlayCountExpr("album_annotation.play_count", "album") + " as integer)"
 
+// namedAlbumValue keeps placeholder albums in the same null group regardless of their metadata.
+func namedAlbumValue(expr sqlb.SQL) sqlb.SQL {
+	return "(CASE WHEN media_file.album != '" + consts.UnknownAlbum + "' THEN " + expr + " END)"
+}
+
 // fieldFor resolves the fields whose SQL value depends on server configuration.
 func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 	field, ok := e.fields[name]
 	if ok && name == "albumplaycount" && conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized {
 		field.expr = normalizedAlbumPlayCount
 		field.joinType |= smartPlaylistJoinAlbum
+	}
+	switch name {
+	case "albumyear":
+		field.expr = namedAlbumValue(field.expr)
+	case "albumadded":
+		field.expr = namedAlbumValue(recentlyAddedColumn("album"))
 	}
 	if field.sortKey == "recently_added" {
 		field.expr = recentlyAddedColumn(e.table)
@@ -1193,8 +1206,8 @@ func (c smartPlaylistCriteria) names(field string) bool {
 
 func (c smartPlaylistCriteria) requiredJoins() smartPlaylistJoinType {
 	joins := c.expressionJoins()
-	for _, name := range c.SortFieldNames() {
-		joins |= c.entity.fieldJoinType(name)
+	for _, sf := range c.OrderByFields() {
+		joins |= c.entity.fieldJoinType(sf.Field)
 	}
 	return joins
 }

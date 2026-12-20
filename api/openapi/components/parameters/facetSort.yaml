@@ -1,0 +1,16 @@
+name: sort
+in: query
+description: |
+  The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal
+  counts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,
+  comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
+  `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
+  order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
+  size; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it
+  counts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value
+  is a `validation` problem on field `sort`.
+required: false
+schema:
+  type: string
+  maxLength: 64
+example: -count

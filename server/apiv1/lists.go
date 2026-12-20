@@ -16,38 +16,38 @@ import (
 )
 
 // listParams holds the query parameters every list takes.
-type listParams struct {
-	q, sort, seed *string
-	filter, ids   *[]string
-	offset, limit *int
-	total         *bool
-}
+type listParams ListTracksParams
 
 // listCriteria compiles a list request to criteria: its sort, filters, ids, page and, for a random order, its seed.
-func (f entityFields) listCriteria(p listParams, filters ...criteria.Expression) (criteria.Criteria, error) {
-	sort, err := f.parseSort(gg.V(p.sort))
+func (f entityFields) listCriteria(p listParams) (criteria.Criteria, error) {
+	sort, err := f.parseSort(gg.V(p.Sort))
 	if err != nil {
 		return criteria.Criteria{}, err
 	}
-	parsed, err := f.parseFilters(gg.V(p.filter))
+	filters, err := f.parseFilters(gg.V(p.Filter))
 	if err != nil {
 		return criteria.Criteria{}, err
 	}
-	filters = append(parsed, filters...)
-	if p.ids != nil {
-		filters = append(filters, criteria.Is{"id": *p.ids})
+	if f.baseFilter != nil {
+		filters = append(filters, f.baseFilter)
 	}
-	c := criteria.Criteria{Expression: criteria.All(filters), Text: gg.V(p.q), Sort: sort, Offset: gg.V(p.offset),
-		Limit: cmp.Or(gg.V(p.limit), defaultPageSize), HideUnknownArtist: true}
+	if p.Ids != nil {
+		filters = append(filters, criteria.Is{"id": *p.Ids})
+	}
+	c := criteria.Criteria{Expression: filters, Text: gg.V(p.Q), Sort: sort, Offset: gg.V(p.OffsetParam),
+		Limit: defaultPageSize, HideUnknownArtist: true}
+	if p.Limit != nil {
+		c.Limit = *p.Limit
+	}
 	if sort == "random" {
-		c.Seed = cmp.Or(gg.V(p.seed), strconv.FormatUint(random.Uint64(), 36))
+		c.Seed = cmp.Or(gg.V(p.Seed), strconv.FormatUint(random.Uint64(), 36))
 	}
 	return c, nil
 }
 
 // pageTotal counts the matches only when a page of n items cannot tell: when it is full, or empty past the end.
 func (p listParams) pageTotal(ctx context.Context, c criteria.Criteria, n int, count func(context.Context, criteria.Criteria) (int64, error)) (*int, error) {
-	if p.total != nil && !*p.total {
+	if p.Total != nil && !*p.Total {
 		return nil, nil
 	}
 	if n < c.Limit && (n > 0 || c.Offset == 0) {

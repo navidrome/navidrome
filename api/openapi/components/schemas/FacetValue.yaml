@@ -1,0 +1,10 @@
+description: A value of the field, with the number of the base list's items that have it.
+allOf:
+  - $ref: ./Bucket.yaml
+  - type: object
+    properties:
+      item:
+        description: With `item=true`, the release or artist the value names. Absent when it does not exist or is hidden.
+        anyOf:
+          - $ref: ./Release.yaml
+          - $ref: ./Artist.yaml

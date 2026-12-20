@@ -1,0 +1,17 @@
+type: object
+description: The buckets of the whole list, in list order, each with the offset of its first item.
+required: [field, granularity, buckets, hasMore]
+properties:
+  field:
+    type: string
+    description: The bucket field, as requested.
+  granularity:
+    $ref: ./Granularity.yaml
+  buckets:
+    type: array
+    description: At most 500 buckets, in list order.
+    items:
+      $ref: ./Bucket.yaml
+  hasMore:
+    type: boolean
+    description: Whether the list has more buckets than `buckets` holds.
