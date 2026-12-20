@@ -1709,6 +1709,73 @@ var _ = Describe("ArtistRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(sizes).To(Equal([]int64{1000, 300}))
 			})
+
+			It("counts repeated tracks on an unnamed album without adding a named release", func() {
+				unnamed := model.Album{ID: "refresh-unnamed", Name: consts.UnknownAlbum, LibraryID: 1}
+				Expect(newSQLStore(testDB()).Album().Put(ctx, &unnamed)).To(Succeed())
+				DeferCleanup(func() {
+					_, _ = repo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": unnamed.ID}))
+				})
+				putFile("named", 1, "al-1", 100, credits(model.RoleArtist))
+				putFile("unnamed-1", 1, unnamed.ID, 200, credits(model.RoleArtist))
+				putFile("unnamed-2", 1, unnamed.ID, 300, credits(model.RoleArtist))
+
+				got := refreshAndGet()
+				Expect(got.AlbumCount).To(Equal(2))
+				stats, err := sqlb.Select("stats").From("library_artist").
+					Where(sqlb.Eq{"artist_id": artist.ID, "library_id": 1}).Value[string](ctx, repo.db)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(stats).To(MatchJSON(`{
+					"artist": {"a":2,"r":1,"m":3,"s":600},
+					"maincredit": {"a":2,"r":1,"m":3,"s":600},
+					"total": {"a":2,"r":1,"m":3,"s":600}
+				}`))
+			})
+
+			It("skips unchanged rows on a repeated refresh", func() {
+				putFile("1", 1, "al-1", 1000, credits(model.RoleArtist))
+				n, err := repo.RefreshStats(ctx, true)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(n).To(BeNumerically(">", 0))
+
+				n, err = repo.RefreshStats(ctx, true)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(n).To(BeZero())
+			})
+
+			It("refreshes only artists changed since the last scan", func() {
+				putFile("1", 1, "al-1", 1000, credits(model.RoleAlbumArtist, model.RoleArtist))
+				tx, err := testDB().BeginTx(ctx, nil)
+				Expect(err).NotTo(HaveOccurred())
+				DeferCleanup(func() { Expect(tx.Rollback()).To(Succeed()) })
+				artists := newSQLStore(tx).Artist()
+				other := model.Artist{ID: "refresh-untouched", Name: "Untouched"}
+				Expect(artists.Put(ctx, &other)).To(Succeed())
+				const cached = `{"total":{"a":1,"r":1,"m":1,"s":99}}`
+				_, err = sqlb.Insert("library_artist").Columns("library_id", "artist_id", "stats").
+					Values(1, other.ID, cached).Exec(ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+
+				scanned := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+				_, err = sqlb.Update("library").Set("last_scan_at", scanned).Exec(ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = sqlb.Update("artist").Set("updated_at", scanned).Exec(ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = sqlb.Update("artist").Set("updated_at", scanned.Add(time.Second)).
+					Where(sqlb.Eq{"id": artist.ID}).Exec(ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+
+				n, err := artists.RefreshStats(ctx, false)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(n).To(Equal(int64(1)))
+				got, err := artists.Get(ctx, artist.ID)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(got.Size).To(Equal(int64(1000)))
+				stats, err := sqlb.Select("stats").From("library_artist").
+					Where(sqlb.Eq{"artist_id": other.ID}).Value[string](ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(stats).To(Equal(cached))
+			})
 		})
 	})
 })
