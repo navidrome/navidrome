@@ -27,35 +27,41 @@ git archive "$base" | tar -x -C "$tmp/base"
 cp .golangci.yml "$tmp/base/.golangci.yml"
 score "$tmp/base" "$tmp/base.json"
 score "$PWD" "$tmp/head.json"
-# init and _ are the only names that Go lets repeat in one file
-decls='^func (init|_)\('
-{ git grep -nE "$decls" "$base" -- '*.go' || true; } | sed "s/^$base://" > "$tmp/base.decls"
-{ git grep -nE --untracked "$decls" -- '*.go' || true; } > "$tmp/head.decls"
+# Every function declaration, to find names that repeat in a folder: init, or one name in both foo and foo_test
+{ git grep -nE '^func ' "$base" -- '*.go' || true; } | sed "s/^$base://" > "$tmp/base.decls"
+{ git grep -nE --untracked '^func ' -- '*.go' || true; } > "$tmp/head.decls"
 git -c core.quotePath=false diff -M --diff-filter=R --name-status "$base" -- '*.go' > "$tmp/renames"
 
-# A name that repeats in a package (init) is matched by its file and its place among the declarations of that name there.
+# A name that repeats in a folder is matched by its file and its place among the declarations of that name there.
 jq -nr --rawfile renames "$tmp/renames" --slurpfile base "$tmp/base.json" --slurpfile head "$tmp/head.json" \
 	--rawfile basedecls "$tmp/base.decls" --rawfile headdecls "$tmp/head.decls" '
-	def declarations:
-		[split("\n")[] | capture("^(?<file>.+):(?<line>\\d+):func (?<name>init|_)\\(")?]
-		| group_by([.file, .name]) | map({key: ([.[0].file, .[0].name] | tojson), value: map(.line | tonumber)}) | from_entries;
+	def folder: sub("[^/]*$"; "");
+	def declarations(moved):
+		[split("\n")[]
+		| capture("^(?<file>[^:]+):(?<line>\\d+):func (\\((\\w+\\s+)?\\*?(?<recv>\\w+)[^)]*\\)\\s*)?(?<fn>\\w+)")?
+		| {file, line: (.line | tonumber), fn: (if .recv then "(\(.recv)).\(.fn)" else .fn end)}
+		| .where = ([(moved[.file] // .file | folder), .fn] | tojson)];
 	def functions(moved; decls):
-		[.[0].Issues[]?
+		(decls | group_by([.file, .fn]) | map({key: ([.[0].file, .[0].fn] | tojson), value: map(.line)}) | from_entries) as $lines
+		| [.[0].Issues[]?
 		| (.Text | capture("complexity (?<score>\\d+) of func `(?<name>.+)` is high \\(> (?<cap>\\d+)\\)")
 			// error("unknown message: " + .)) as $m
 		| {linter: .FromLinter, file: .Pos.Filename, line: .Pos.Line, name: $m.name, score: ($m.score | tonumber), cap: $m.cap}
-		| .line as $line | .place = ([decls[[.file, .name] | tojson][]? | select(. < $line)] | length)
-		| .id = [.linter, (moved[.file] // .file), (.name | sub("^\\(\\*"; "(")), .place]];
-	def package: [.id[0], (.id[1] | sub("[^/]*$"; "")), .id[2]];
+		| .fn = (.name | sub("^\\(\\*"; "("))
+		| .line as $line | .place = ([$lines[[.file, .fn] | tojson][]? | select(. < $line)] | length)
+		| .where = ([(moved[.file] // .file | folder), .fn] | tojson)
+		| .id = [.linter, (moved[.file] // .file), .fn, .place]];
 	def ranked(repeated):
-		map(.key = (if repeated[package | tojson] then .id else package end))
+		map(.key = (if repeated[.where] then .id else [.linter, .where] end))
 		| group_by(.key)
 		| map(sort_by(-.score) | to_entries[] | {key: (.value.key + [.key] | tojson), value})
 		| from_entries;
 	([$renames | split("\n")[] | select(. != "") | split("\t") | {key: .[1], value: .[2]}] | from_entries) as $moved
-	| ($base | functions($moved; $basedecls | declarations)) as $before
-	| ($head | functions({}; $headdecls | declarations)) as $after
-	| ([[$before, $after][] | group_by(package)[] | select(length > 1) | {key: (.[0] | package | tojson), value: true}]
+	| ($basedecls | declarations($moved)) as $basedecls
+	| ($headdecls | declarations({})) as $headdecls
+	| ($base | functions($moved; $basedecls)) as $before
+	| ($head | functions({}; $headdecls)) as $after
+	| ([[$basedecls, $headdecls][] | group_by(.where)[] | select(length > 1) | {key: .[0].where, value: true}]
 		| from_entries) as $repeated
 	| ($before | ranked($repeated)) as $old
 	| $after | ranked($repeated) | to_entries[]
