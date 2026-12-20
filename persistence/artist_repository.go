@@ -541,28 +541,36 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 
 	const batchUpdateStatsSQL SQL = `
     WITH ` + unnamedAlbums + `,
+    -- DISTINCT because media_file_artists has one row per sub-role
     credits AS MATERIALIZED (
-        SELECT mfa.artist_id, mf.library_id, mfa.role, mf.id AS track_id, mf.size, mf.album_id,
+        SELECT DISTINCT mfa.artist_id, mf.library_id, mfa.role, mf.id AS track_id, mf.size, mf.album_id,
                ` + namedReleaseID + ` AS release_id
         FROM media_file_artists mfa
         JOIN media_file mf ON mf.id = mfa.media_file_id
         WHERE mfa.artist_id IN (?)
     ),
+    -- One row per artist and file, so a file's size counts once even when the artist has several roles in it
+    artist_tracks AS MATERIALIZED (
+        SELECT artist_id, library_id, track_id, size, album_id, release_id,
+               max(role IN ('albumartist', 'artist')) AS main_credit
+        FROM credits
+        GROUP BY artist_id, track_id
+    ),
     combined_counters AS (
         SELECT artist_id, library_id, role, count(DISTINCT album_id) AS album_count,
-               count(DISTINCT release_id) AS release_count, count(DISTINCT track_id) AS track_count, sum(size) AS size
+               count(DISTINCT release_id) AS release_count, count(*) AS track_count, sum(size) AS size
         FROM credits
         GROUP BY artist_id, library_id, role
         UNION ALL
         SELECT artist_id, library_id, 'total', count(DISTINCT album_id),
-               count(DISTINCT release_id), count(DISTINCT track_id), sum(size)
-        FROM credits
+               count(DISTINCT release_id), count(*), sum(size)
+        FROM artist_tracks
         GROUP BY artist_id, library_id
         UNION ALL
         SELECT artist_id, library_id, 'maincredit', count(DISTINCT album_id),
-               count(DISTINCT release_id), count(DISTINCT track_id), sum(size)
-        FROM credits
-        WHERE role IN ('albumartist', 'artist')
+               count(DISTINCT release_id), count(*), sum(size)
+        FROM artist_tracks
+        WHERE main_credit
         GROUP BY artist_id, library_id
     ),
     library_artist_counters AS (
