@@ -13,7 +13,6 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/str"
-	"github.com/xrash/smetrics"
 )
 
 // Matcher matches agent song results to local library tracks.
@@ -324,7 +323,7 @@ func (o ownedArtists) identifies(a queryArtist, t sanitizedTrack) bool {
 // to a different artist by the same name).
 func computeSpecificityLevel(q songQuery, t sanitizedTrack, owned ownedArtists, albumThreshold float64) int {
 	best := 0
-	albumOK := q.album != "" && similarityRatio(t.album, q.album) >= albumThreshold
+	albumOK := q.album != "" && str.Similarity(t.album, q.album) >= albumThreshold
 	for _, a := range q.artists {
 		identity := owned.identifies(a, t)
 		level := 0
@@ -568,13 +567,13 @@ func durationProximity(durationMs uint32, mediaFileDurationSec float32) float64 
 // title/album similarity and specificity scoring. It reports false when the title is below threshold.
 func (r resolvedArtists) score(iq indexedQuery, c sanitizedTrack, threshold float64, preferStarred bool) (matchScore, bool) {
 	q := iq.query
-	titleSim := similarityRatio(q.title, c.title)
+	titleSim := str.Similarity(q.title, c.title)
 	if titleSim < threshold {
 		return matchScore{}, false
 	}
 	var albumSim float64
 	if q.album != "" {
-		albumSim = similarityRatio(q.album, c.album)
+		albumSim = str.Similarity(q.album, c.album)
 	}
 	owned := ownedArtists{ids: r.byQuery[iq.index], mbids: r.mbid}
 	return matchScore{
@@ -617,15 +616,4 @@ func orderAndDedup(songs []agents.Song, matches map[int]model.MediaFile, count i
 		mfs = append(mfs, mf)
 	}
 	return mfs
-}
-
-// similarityRatio calculates the similarity between two strings using Jaro-Winkler algorithm.
-func similarityRatio(a, b string) float64 {
-	if a == b {
-		return 1.0
-	}
-	if len(a) == 0 || len(b) == 0 {
-		return 0.0
-	}
-	return smetrics.JaroWinkler(a, b, 0.7, 4)
 }
