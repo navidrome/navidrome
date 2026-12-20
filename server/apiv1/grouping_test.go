@@ -8,6 +8,7 @@ import (
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/navidrome/navidrome/utils/str"
@@ -362,9 +363,10 @@ var _ = Describe("Grouped API lists", func() {
 	})
 
 	It("stops streaming after 500 release index buckets while keeping sections and total accurate", func() {
-		albums := make([]model.Album, 502)
-		files := make(model.MediaFiles, 502)
-		for i := range 502 {
+		const releases = 510
+		albums := make([]model.Album, releases)
+		files := make(model.MediaFiles, releases)
+		for i := range albums {
 			name := "Album " + strconv.Itoa(1000+i)
 			id := "r" + strconv.Itoa(i)
 			albums[i] = model.Album{ID: id, Name: name}
@@ -373,8 +375,16 @@ var _ = Describe("Grouped API lists", func() {
 		persistencetest.PutAlbums(ctx, realDS, albums...)
 		persistencetest.PutMediaFiles(ctx, realDS, files...)
 
+		rowsRead := 0
+		api.router = New(persistencetest.Stub(realDS, persistencetest.Repos{
+			MediaFile: func(repo model.MediaFileRepository) model.MediaFileRepository {
+				return countingPositionRepo{MediaFileRepository: repo, rowsRead: &rowsRead}
+			},
+		}))
 		p := tracks("sections=release&index=release&limit=2")
-		Expect(p.Total).To(HaveValue(Equal(502)))
+		// The next release proves there are more buckets. One further row can establish the section boundary.
+		Expect(rowsRead).To(BeElementOf(501, 502))
+		Expect(p.Total).To(HaveValue(Equal(releases)))
 		Expect(p.Index.HasMore).To(BeTrue())
 		Expect(p.Index.Buckets).To(HaveLen(500))
 		Expect(*p.Sections).To(HaveExactElements(
@@ -413,3 +423,23 @@ var _ = Describe("Grouped API lists", func() {
 		Entry("wrong granularity", "facets=year:month", "facets"),
 	)
 })
+
+type countingPositionRepo struct {
+	model.MediaFileRepository
+	rowsRead *int
+}
+
+func (r countingPositionRepo) PositionsByCriteria(ctx context.Context, c criteria.Criteria, fields []criteria.GroupField) (criteria.Positions, error) {
+	positions, err := r.MediaFileRepository.PositionsByCriteria(ctx, c, fields)
+	if err != nil {
+		return positions, err
+	}
+	rows := positions.Rows
+	positions.Rows = func(yield func(criteria.Position, error) bool) {
+		rows(func(row criteria.Position, err error) bool {
+			*r.rowsRead++
+			return yield(row, err)
+		})
+	}
+	return positions, nil
+}
