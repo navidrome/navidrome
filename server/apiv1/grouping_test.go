@@ -64,6 +64,44 @@ var _ = Describe("Grouped API lists", func() {
 		Expect((*page.Sections)[1].Offset).To(HaveValue(Equal(4)))
 	})
 
+	It("keeps items in their indexed year sections when the section field is implicit", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "b", Title: "Beta", OrderTitle: "beta", Year: 1994},
+			model.MediaFile{ID: "a", Title: "Alpha", OrderTitle: "alpha", Year: 2001},
+			model.MediaFile{ID: "z", Title: "Zulu", OrderTitle: "zulu", Year: 1994})
+
+		page := tracks("sections=year&index=year&limit=2")
+		Expect(ids(page)).To(Equal([]string{"b", "z"}))
+		Expect(*page.Sections).To(HaveExactElements(SatisfyAll(HaveField("Key", "1994"), HaveField("Count", 2))))
+		Expect(page.Index.Buckets[1].Offset).To(HaveValue(Equal(2)))
+	})
+
+	It("sorts titles within indexed decades across a page boundary", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Title: "Alpha", OrderTitle: "alpha", Year: 1992},
+			model.MediaFile{ID: "b", Title: "Beta", OrderTitle: "beta", Year: 1992},
+			model.MediaFile{ID: "z", Title: "Zulu", OrderTitle: "zulu", Year: 2001})
+
+		page := tracks("sections=year:decade&index=year:decade&sort=-title&offset=1&limit=2")
+		Expect(ids(page)).To(Equal([]string{"a", "z"}))
+		Expect(*page.Sections).To(HaveExactElements(HaveField("Key", "1990"), HaveField("Key", "2000")))
+	})
+
+	It("puts only tracks without visible performers in the empty section", func() {
+		persistencetest.PutArtists(ctx, realDS, 1,
+			model.Artist{ID: "ada", Name: "Ada"}, model.Artist{ID: "alias", Name: consts.UnknownArtist})
+		hidden := model.Participant{ID: "alias", Name: consts.UnknownArtist}
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "duet", Participants: model.Participants{model.RolePerformer: {hidden, {ID: "ada", Name: "Ada"}}}},
+			model.MediaFile{ID: "solo", Participants: model.Participants{model.RolePerformer: {hidden}}})
+
+		page := tracks("sections=participants.performer&index=participants.performer")
+		Expect(ids(page)).To(Equal([]string{"solo", "duet"}))
+		Expect(page.Total).To(HaveValue(Equal(2)))
+		Expect(*page.Sections).To(HaveExactElements(HaveField("Label", BeNil()), HaveField("Key", "ada")))
+		Expect(page.Index.Buckets[1].Offset).To(HaveValue(Equal(1)))
+	})
+
 	It("expands and indexes only credits matching the requested instrument", func() {
 		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "a", Name: "Ada"}, model.Artist{ID: "b", Name: "Ben"})
 		persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: "duet", Participants: model.Participants{

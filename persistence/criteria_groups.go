@@ -292,7 +292,7 @@ func (r sqlRepository) queryAggregatedGroups(ctx context.Context, sq SelectBuild
 	if col.distinctItem {
 		sq = sq.Columns(r.tableName + ".rowid AS item_id")
 	}
-	if col.deferredJoin == "" && !g.DistinctCount {
+	if col.deferredJoin == "" && !g.DistinctCount && !col.sqlGran {
 		labelExpr := col.label
 		if labelExpr == "" {
 			labelExpr = "''"
@@ -319,13 +319,17 @@ func (r sqlRepository) queryAggregatedGroups(ctx context.Context, sq SelectBuild
 		return nonEmpty(Select("count(DISTINCT key) AS count").With("matches AS (?)", sq).From("matches")).Iter[criteria.GroupRow](ctx, r.db)
 	}
 
-	if g.Index {
-		dir := gg.If[SQL](len(field.Order) > 0 && field.Order[0].Desc, " DESC", " ASC")
-		if col.sqlGran {
-			return Select("key", "'' AS label", "count(*) AS count", "0 AS variants").
-				With("matches AS (?)", sq).From("matches").GroupBy("key").OrderBy("key" + dir).
-				Iter[criteria.GroupRow](ctx, r.db)
+	dir := gg.If[SQL](len(field.Order) > 0 && field.Order[0].Desc, " DESC", " ASC")
+	if col.sqlGran {
+		// Letter and period labels are derived from the key after SQL has paged the buckets.
+		grouped := Select("key", "key AS label", "count(*) AS count", "0 AS variants").
+			With("matches AS (?)", sq).From("matches").GroupBy("key")
+		if g.Index {
+			return grouped.OrderBy("key" + dir).Iter[criteria.GroupRow](ctx, r.db)
 		}
+		return r.finishFacetQuery(ctx, nonEmpty(grouped), field, g, nil)
+	}
+	if g.Index {
 		return Select("key", "min(label) AS label", "count(*) AS count", "min(label) != max(label) AS variants").
 			With("matches AS (?)", sq).From("matches").GroupBy("key").OrderBy("min(ord)"+dir, "key"+dir).
 			Iter[criteria.GroupRow](ctx, r.db)
@@ -444,8 +448,10 @@ func (q smartPlaylistCriteria) multiGroupColumns(sq SelectBuilder, f criteria.Gr
 				joinCond += " AND (ba.sub_role = '' OR NOT EXISTS (SELECT 1 FROM " + e.table + "_artists d" +
 					" WHERE d.artist_id = ba.artist_id AND d." + e.table + "_id = ba." + e.table + "_id AND d.role = ba.role AND d.sub_role < ba.sub_role))"
 			}
-			sq = sq.LeftJoin(joinCond, f.Name, consts.UnknownArtistID).
-				LeftJoin("artist a ON a.id = ba.artist_id AND a.name != ?", consts.UnknownArtist)
+			// Exclude hidden credits before the outer join can turn them into extra empty sections.
+			joinCond += " AND ba.artist_id NOT IN (SELECT id FROM artist WHERE name = ?)"
+			sq = sq.LeftJoin(joinCond, f.Name, consts.UnknownArtistID, consts.UnknownArtist).
+				LeftJoin("artist a ON a.id = ba.artist_id")
 			if filter != nil {
 				sq = sq.Where(filter).GroupBy(e.table+".id", "a.id")
 			}
@@ -544,7 +550,7 @@ func (q smartPlaylistCriteria) scalarGroupColumns(sq SelectBuilder, f criteria.G
 		} else {
 			col.key = sqlGranularityKey(key, col.label, f, forIndex)
 		}
-		col.label, col.sqlGran = "''", true
+		col.sqlGran = true
 	} else {
 		switch f.Name {
 		case "artist", "albumartist":

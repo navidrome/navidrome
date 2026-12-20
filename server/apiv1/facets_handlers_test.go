@@ -6,6 +6,7 @@ import (
 	"net/url"
 
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -60,6 +61,37 @@ var _ = Describe("API facet values", func() {
 		page := get("tracks/facets/tags.mood?sort=list&listSort=-tags.mood&filter=tags.mood:Moody&offset=1&total=false")
 		Expect(page.Total).To(BeNil())
 		Expect(page.Items).To(HaveExactElements(SatisfyAll(HaveField("Label", HaveValue(Equal("Bright"))), HaveField("Count", 1), HaveField("Offset", HaveValue(Equal(2))))))
+	})
+
+	It("orders generated decade labels before paging descending facets", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Year: 1987}, model.MediaFile{ID: "b", Year: 2001}, model.MediaFile{ID: "c", Year: 1992})
+		page := get("tracks/facets/year?granularity=decade&sort=-label&limit=2")
+		Expect(page.Items).To(HaveExactElements(HaveField("Label", HaveValue(Equal("2000s"))), HaveField("Label", HaveValue(Equal("1990s")))))
+	})
+
+	It("keeps track numbers in numeric order when selecting a facet value", func() {
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", TrackNumber: 10}, model.MediaFile{ID: "b", TrackNumber: 2})
+		const query = "tracks/facets/trackNumber?sort=label"
+		for _, suffix := range []string{"", "&filter=trackNumber:2"} {
+			page := get(query + suffix)
+			Expect(page.Items).To(HaveExactElements(HaveField("Value", 2.0), HaveField("Value", 10.0)))
+			Expect(page.Items[0].Selected).To(HaveValue(Equal(suffix != "")))
+		}
+	})
+
+	It("pages numeric tag labels by value even when they are stored as text", func() {
+		const tag = "apiv1score"
+		mappings := model.TagMappings()
+		mappings[tag] = model.TagConf{Type: model.TagTypeFloat}
+		DeferCleanup(func() { delete(mappings, tag) })
+		criteria.AddNumericTags([]string{tag})
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "a", Tags: model.Tags{tag: {"10.5", "2.5"}}})
+
+		page := get("tracks/facets/tags.apiv1score?sort=-label&limit=1")
+		Expect(page.Items).To(HaveExactElements(HaveField("Value", 10.5)))
 	})
 
 	It("skips null facet values while preserving their positions in the base list", func() {

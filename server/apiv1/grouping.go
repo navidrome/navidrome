@@ -42,7 +42,7 @@ func readList[S ~[]T, T any](ctx context.Context, f entityFields, p listParams, 
 		}
 		if useDirectLoad {
 			if c.Limit > 0 {
-				items, err = load(ctx, c)
+				items, err = load(ctx, page.Criteria)
 				if err != nil {
 					return nil, page, err
 				}
@@ -339,6 +339,10 @@ func (p *listPage) positionsWithSQLIndex(ctx context.Context, repo groupReposito
 	}
 	// When a single section level matches the complete index, reuse the index buckets directly.
 	if len(levels) == 1 && levels[0].path == index.path && levels[0].gran == index.gran && !p.index.HasMore {
+		// Direct loads bypass the grouping query that normally prepends the section order.
+		if len(idxField.Order) == 0 && idxField.Name != c.Sort {
+			p.Sort = idxField.Name + "," + c.Sort
+		}
 		var sections []Section
 		for _, b := range p.index.Buckets {
 			if b.Count > 0 && *b.Offset-p.Offset < p.Limit && *b.Offset+b.Count > p.Offset {

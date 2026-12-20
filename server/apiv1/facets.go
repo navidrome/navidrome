@@ -13,6 +13,10 @@ import (
 )
 
 func (b bucketField) canSQLFacet() bool {
+	// Numeric tags are stored as text. Sort their typed values before paging.
+	if b.column.Multi && (b.kind == FieldTypeInteger || b.kind == FieldTypeNumber) {
+		return false
+	}
 	return b.path != "explicitStatus"
 }
 
@@ -215,12 +219,26 @@ func sortBuckets(values []Bucket, order string) {
 				return cmp.Compare(a.Count, b.Count)
 			}
 		}
-		n := cmp.Compare(strings.ToLower(gg.V(a.Label)), strings.ToLower(gg.V(b.Label)))
+		n := compareBucketLabels(a, b)
 		if order == "-label" {
 			n = -n
 		}
 		return cmp.Or(n, cmp.Compare(a.Key, b.Key))
 	})
+}
+
+func compareBucketLabels(a, b Bucket) int {
+	switch x := a.Value.(type) {
+	case int64:
+		if y, ok := b.Value.(int64); ok {
+			return cmp.Compare(x, y)
+		}
+	case float64:
+		if y, ok := b.Value.(float64); ok {
+			return cmp.Compare(x, y)
+		}
+	}
+	return cmp.Compare(strings.ToLower(gg.V(a.Label)), strings.ToLower(gg.V(b.Label)))
 }
 
 func labelMatches(label, query string) bool {
