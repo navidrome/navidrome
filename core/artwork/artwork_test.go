@@ -165,9 +165,10 @@ var _ = Describe("Artwork", func() {
 		It("stops serving a cached playlist image once its link points outside the library", func() {
 			tests.SkipOnWindows("symlink semantics")
 			dir, outsideDir := GinkgoT().TempDir(), GinkgoT().TempDir()
-			Expect(os.WriteFile(filepath.Join(outsideDir, "secret.jpg"), []byte("outside the library"), 0600)).To(Succeed())
+			real := filepath.Join(dir, "real.jpg")
+			Expect(os.WriteFile(real, coverBytes, 0600)).To(Succeed())
 			link := filepath.Join(dir, "cover.jpg")
-			Expect(os.Symlink(filepath.Join(outsideDir, "secret.jpg"), link)).To(Succeed())
+			Expect(os.Symlink(real, link)).To(Succeed())
 			putPlaylist(ctx, ds, model.Playlist{ID: "plcached", Name: "Playlist", ExternalImageURL: link})
 			Expect(artRepo.PutImage(ctx, &model.Artwork{Hash: "ffffffffffffffff", Mime: "image/jpeg"})).To(Succeed())
 			Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
@@ -175,10 +176,20 @@ var _ = Describe("Artwork", func() {
 				Source: "folder", SourcePath: link, RefMtime: fileMtime(link),
 			})).To(Succeed())
 
-			for _, size := range []int{0, 100} {
-				_, err := svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), size, false)
-				Expect(err).To(MatchError(ErrUnavailable))
-			}
+			// Removing the target proves the resized entry is served from the cache alone.
+			_, err := svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), 100, false)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(os.Remove(real)).To(Succeed())
+			Eventually(func() error {
+				_, err := svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), 100, false)
+				return err
+			}).Should(Succeed())
+
+			Expect(os.WriteFile(filepath.Join(outsideDir, "secret.jpg"), coverBytes, 0600)).To(Succeed())
+			Expect(os.Remove(link)).To(Succeed())
+			Expect(os.Symlink(filepath.Join(outsideDir, "secret.jpg"), link)).To(Succeed())
+			_, err = svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), 100, false)
+			Expect(err).To(MatchError(ErrUnavailable))
 			Expect(queuedPriority("pl", "plcached")).To(Equal(model.ArtworkPriorityBump))
 		})
 
