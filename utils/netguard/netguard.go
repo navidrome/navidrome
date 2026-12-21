@@ -17,7 +17,8 @@ var (
 	sixToFour  = netip.MustParsePrefix("2002::/16")
 	nat64      = netip.MustParsePrefix("64:ff9b::/96")
 
-	// nonGlobal lists the IANA special-purpose blocks that are not globally reachable.
+	// nonGlobal lists the IANA special-purpose blocks that are not globally reachable. It blocks each
+	// block whole, including its few global anycast exceptions (such as 192.0.0.9), so it fails closed.
 	nonGlobal = []netip.Prefix{
 		netip.MustParsePrefix("0.0.0.0/8"),
 		netip.MustParsePrefix("10.0.0.0/8"),
