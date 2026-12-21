@@ -2,7 +2,6 @@ package subsonic
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 
@@ -148,8 +147,7 @@ var _ = Describe("Users", func() {
 			Expect(response).To(BeNil())
 
 			var subErr subError
-			ok := errors.As(err, &subErr)
-			Expect(ok).To(BeTrue())
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorAuthorizationFail))
 		})
 
@@ -173,8 +171,7 @@ var _ = Describe("Users", func() {
 			Expect(response).To(BeNil())
 
 			var subErr subError
-			ok := errors.As(err, &subErr)
-			Expect(ok).To(BeTrue())
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
 	})

@@ -2,7 +2,6 @@ package subsonic
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -189,7 +188,7 @@ var _ = Describe("MediaAnnotationController", func() {
 
 				Expect(err).To(MatchError(errSubsonic))
 				var subErr subError
-				Expect(errors.As(err, &subErr)).To(BeTrue())
+				Expect(err).To(BeAssignableToError(&subErr))
 				Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 				Expect(storedPlaylist().Rating).To(Equal(4))
 			},

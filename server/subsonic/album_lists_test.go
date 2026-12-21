@@ -107,7 +107,7 @@ var _ = Describe("Album Lists", func() {
 
 			Expect(err).To(MatchError(errSubsonic))
 			var subErr subError
-			errors.As(err, &subErr)
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
 
@@ -177,7 +177,7 @@ var _ = Describe("Album Lists", func() {
 
 			Expect(err).To(MatchError(errSubsonic))
 			var subErr subError
-			errors.As(err, &subErr)
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
 
