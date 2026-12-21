@@ -8,6 +8,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/navidrome/navidrome/core/storage"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -293,6 +294,20 @@ var _ = Describe("sources", func() {
 			Entry("relative link", false),
 			Entry("absolute link", true),
 		)
+
+		It("rejects an open file that is not the one the sidecar path resolves to now", func() {
+			Expect(os.WriteFile(filepath.Join(libDir, "song.txt"), []byte("inside the library"), 0600)).To(Succeed())
+			// The file opened while song.txt still linked outside, before the link was swapped back.
+			opened, err := os.Open(filepath.Join(outsideDir, "canary.txt"))
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(opened.Close)
+			store, err := storage.For(libDir)
+			Expect(err).ToNot(HaveOccurred())
+			fsys, err := store.FS()
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(insideLibrary(fsys, "song.txt", opened)).To(BeFalse())
+		})
 
 		It("reads a sidecar in a linked album folder outside the library", func() {
 			Expect(os.WriteFile(filepath.Join(outsideDir, "song.txt"), []byte("linked album"), 0600)).To(Succeed())
