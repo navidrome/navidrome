@@ -13,9 +13,9 @@ import (
 // The manifest's migrations create and update the schema when the plugin loads.
 //
 // The database is sandboxed: ATTACH, VACUUM, temporary tables, load_extension and
-// most PRAGMAs are refused. The allowed PRAGMAs are user_version, foreign_keys and
-// the read-only table_info, table_xinfo, index_list, index_info, foreign_key_list,
-// page_count, page_size and freelist_count.
+// most PRAGMAs are refused. A plugin may read foreign_keys, page_count, page_size,
+// freelist_count and max_page_count, and run optimize, quick_check, integrity_check and
+// foreign_key_check. It may also set user_version when the manifest has no migrations.
 //
 // Arguments cross the host boundary as JSON. An argument that is a whole number in the
 // int64 range binds as an integer, any other number as a real; strings, booleans and null
