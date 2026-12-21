@@ -43,10 +43,11 @@ var (
 // 6to4 and NAT64 addresses by the IPv4 address they carry. An invalid ip counts as private.
 func IsPrivateIP(ip net.IP) bool {
 	addr, ok := netip.AddrFromSlice(ip)
-	if !ok {
-		return true
-	}
-	addr = embeddedIPv4(addr.Unmap())
+	return !ok || isPrivateAddr(addr.Unmap())
+}
+
+func isPrivateAddr(addr netip.Addr) bool {
+	addr = embeddedIPv4(addr)
 	if addr.Is6() && !globalIPv6.Contains(addr) {
 		return true
 	}
@@ -73,7 +74,7 @@ func DialControl(allowed ...netip.Prefix) func(network, address string, c syscal
 			return fmt.Errorf("%w: unparseable address %q: %w", ErrPrivateAddress, address, err)
 		}
 		addr := ap.Addr().Unmap()
-		if !IsPrivateIP(addr.AsSlice()) {
+		if !isPrivateAddr(addr.WithZone("")) {
 			return nil
 		}
 		for _, p := range allowed {
