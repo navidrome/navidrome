@@ -25,6 +25,7 @@ import (
 
 const (
 	maxSimilarArtists  = 100
+	maxTopSongs        = 500
 	refreshDelay       = 5 * time.Second
 	refreshTimeout     = 15 * time.Second
 	refreshQueueLength = 2000
@@ -325,6 +326,11 @@ func (e *provider) RefreshInfo(ctx context.Context, kind model.Kind, id string) 
 }
 
 func (e *provider) TopSongs(ctx context.Context, artistName, id string, count int) (model.MediaFiles, error) {
+	// The local agent turns count into a SQL limit, where 0 or less means no limit at all.
+	if count <= 0 {
+		return nil, nil
+	}
+	count = min(count, maxTopSongs)
 	artist, err := e.findArtist(ctx, artistName, id)
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {

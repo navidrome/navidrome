@@ -522,12 +522,12 @@ func (api *Router) queryTypeWindow(ctx context.Context, itemType string, window 
 // mergeTypesPaged runs each type's query concurrently, then round-robins the per-type rows so the limited page
 // is a mix rather than one type's rows followed by the next.
 func (api *Router) mergeTypesPaged(ctx context.Context, q itemsQuery, offset int) (itemsResult, error) {
-	// Each per-type query needs at most offset+limit rows (worst case: one type fills the whole window).
-	window := offset + q.limit
+	// Each type needs at most offset+limit rows; each term is capped so a huge one can't overflow the sum.
+	ceiling := maxMergeWindow
 	if q.search != "" {
-		// Capping offset before the sum keeps a huge StartIndex from wrapping the window negative.
-		window = min(min(offset, maxSearchLimit)+q.limit, maxSearchLimit)
+		ceiling = maxSearchLimit
 	}
+	window := min(min(offset, ceiling)+min(q.limit, ceiling), ceiling)
 	lists := make([][]dto.BaseItemDto, len(q.types))
 	totals := make([]int, len(q.types))
 	g, ctx := errgroup.WithContext(ctx)
@@ -554,12 +554,10 @@ func (api *Router) mergeTypesPaged(ctx context.Context, q itemsQuery, offset int
 		total += t
 	}
 	items := interleave(lists)
-	if q.search != "" {
-		// Past the window the merged order isn't the true one, so drop it rather than serve another
-		// type's rows. The total is what's pageable overall, so a client paging on it won't stop early.
-		items = items[:min(window, len(items))]
-		total = min(total, maxSearchLimit)
-	}
+	// Past the window the merged order isn't the true one, so drop it rather than serve another
+	// type's rows. The total is what's pageable overall, so a client paging on it won't stop early.
+	items = items[:min(window, len(items))]
+	total = min(total, ceiling)
 	return materialized(result(paginate(items, offset, q.limit), total, q.offset)), nil
 }
 
@@ -672,9 +670,9 @@ func parseTypes(types string) []string {
 	return slice.Unique(recognized)
 }
 
-// pageParams reads StartIndex/Limit; Jellyfin treats a negative StartIndex as 0.
+// pageParams reads StartIndex/Limit, treating a negative StartIndex as 0 and a negative Limit as none.
 func pageParams(p *req.Values) (offset, limit int) {
-	return max(p.IntOr("startindex", 0), 0), p.IntOr("limit", 0)
+	return max(p.IntOr("startindex", 0), 0), max(p.IntOr("limit", 0), 0)
 }
 
 // paginate applies StartIndex/Limit to an in-memory item list (single-type queries push Offset/Max
@@ -750,6 +748,7 @@ func interleave(lists [][]dto.BaseItemDto) []dto.BaseItemDto {
 const (
 	defaultSearchLimit = 100
 	maxSearchLimit     = 2000
+	maxMergeWindow     = 10000
 )
 
 // clampLimit bounds a client-supplied limit, 0 or less meaning it sent none, so it can't drive an
@@ -1062,7 +1061,7 @@ func (api *Router) getLatest(w http.ResponseWriter, r *http.Request) {
 	p := req.Params(r)
 	fields := dto.ParseFields(p.Strings("fields")...)
 	opts := filter.AlbumsByNewest()
-	opts.Max = p.IntOr("limit", 20)
+	opts.Max = clampLimit(p.IntOr("limit", 0), 20, maxSearchLimit)
 	parentID, ok := decodeFilterParam(p.StringOr("parentid", ""))
 	if !ok {
 		http.Error(w, "Not Found", http.StatusNotFound)
