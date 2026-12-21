@@ -43,8 +43,8 @@ func New(ds model.DataStore, aw artwork.Artwork) *Router {
 
 var gateRulesV1 = gateRules{
 	limited: map[string]bool{"login": true, "setupFirstAdmin": true, "changePassword": true},
-	noScope: map[string]bool{"getCapabilities": true, "logout": true},
-	noStore: map[string]bool{"login": true, "setupFirstAdmin": true},
+	noScope: map[string]bool{"getCapabilities": true, "logout": true, "createMediaToken": true},
+	noStore: map[string]bool{"login": true, "setupFirstAdmin": true, "createMediaToken": true},
 }
 
 func (rt *Router) routes() http.Handler {

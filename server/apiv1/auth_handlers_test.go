@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/auth"
@@ -287,6 +288,47 @@ var _ = Describe("auth endpoints", func() {
 		// io.MultiReader hides the length, so the request has ContentLength -1, like a chunked upload.
 		Entry("with no declared length", func(s string) io.Reader { return io.MultiReader(strings.NewReader(s)) }),
 	)
+
+	Describe("POST /auth/media-tokens", func() {
+		mint := func(secret string, body any) *httptest.ResponseRecorder {
+			return api.call(http.MethodPost, "/api/v1/auth/media-tokens", secret, body)
+		}
+
+		It("mints a non-expiring token with every media scope the grant holds, never stored by caches", func() {
+			api.setup()
+			w := mint(api.login(nil).Secret, nil)
+			Expect(w.Code).To(Equal(http.StatusCreated), w.Body.String())
+			Expect(w.Header().Get("Cache-Control")).To(Equal("no-store"))
+			var mt MediaTokenCreated
+			decodeJSON(w, &mt)
+			Expect(mt.Token).ToNot(BeEmpty())
+			Expect(mt.Scopes).To(Equal([]MediaScope{MediaScopeArtwork}))
+			Expect(mt.ExpiresAt).To(BeNil())
+		})
+
+		It("sets expiresAt from expiresIn", func() {
+			api.setup()
+			w := mint(api.login(nil).Secret, map[string]any{"scopes": []string{"artwork"}, "expiresIn": 3600})
+			Expect(w.Code).To(Equal(http.StatusCreated), w.Body.String())
+			var mt MediaTokenCreated
+			decodeJSON(w, &mt)
+			Expect(*mt.ExpiresAt).To(BeTemporally("~", time.Now().Add(time.Hour), 5*time.Second))
+		})
+
+		DescribeTable("answers 403 for a scope the grant does not hold",
+			func(grantScopes []string, body map[string]any, missing string) {
+				api.setup()
+				w := mint(api.login(grantScopes).Secret, body)
+				Expect(w.Code).To(Equal(http.StatusForbidden), w.Body.String())
+				Expect(decodeProblem(w).Code).To(Equal(ProblemCodeInsufficientScope))
+				Expect(w.Header().Get("WWW-Authenticate")).To(ContainSubstring(`scope="` + missing + `"`))
+			},
+			Entry("asked by name", []string{"read"}, map[string]any{"scopes": []string{"artwork"}}, "artwork"),
+			Entry("by default, holding no media scope", []string{"read"}, map[string]any{}, "artwork"),
+			Entry("not a media scope", nil, map[string]any{"scopes": []string{"read"}}, "read"),
+			Entry("unknown to the server", nil, map[string]any{"scopes": []string{"streaming"}}, "streaming"),
+		)
+	})
 })
 
 // beforeTxDS calls before as each immediate transaction starts; authentication opens none, so it lands after the gate.

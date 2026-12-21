@@ -213,6 +213,39 @@ var _ = Describe("Images", func() {
 			Entry("a malformed disc id", "dc-r1"),
 		)
 
+		Describe("with a media token", func() {
+			var token string
+			BeforeEach(func() {
+				w := api.call(http.MethodPost, "/api/v1/auth/media-tokens", grant, nil)
+				Expect(w.Code).To(Equal(http.StatusCreated), w.Body.String())
+				var mt MediaTokenCreated
+				decodeJSON(w, &mt)
+				token = mt.Token
+			})
+
+			It("serves the image to access_token, with no Authorization header", func() {
+				res := getImage("al-r1?size=100&access_token="+token, "")
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+				Expect(res.Header.Get("Cache-Control")).To(HavePrefix("private,"))
+				Expect(io.ReadAll(res.Body)).To(Equal(pngBytes()))
+			})
+
+			It("is refused by any other operation, even in the Authorization header", func() {
+				Expect(api.call(http.MethodGet, "/api/v1/releases/r1?access_token="+token, "", nil).Code).To(Equal(http.StatusUnauthorized))
+				Expect(api.call(http.MethodGet, "/api/v1/releases/r1", token, nil).Code).To(Equal(http.StatusUnauthorized))
+				Expect(api.call(http.MethodPost, "/api/v1/auth/media-tokens", token, nil).Code).To(Equal(http.StatusUnauthorized))
+			})
+
+			It("dies when its grant is revoked", func() {
+				Expect(api.call(http.MethodPost, "/api/v1/auth/logout", grant, nil).Code).To(Equal(http.StatusOK))
+				Expect(getImage("al-r1?access_token="+token, "").StatusCode).To(Equal(http.StatusUnauthorized))
+			})
+
+			It("is never confused with a grant secret in the query", func() {
+				Expect(getImage("al-r1?access_token="+grant, "").StatusCode).To(Equal(http.StatusUnauthorized))
+			})
+		})
+
 		It("requires the artwork scope", func() {
 			readOnly := api.login([]string{"read"}).Secret
 			res := getImage("al-r1", readOnly)

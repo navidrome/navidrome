@@ -3,7 +3,7 @@
   "info": {
     "title": "Navidrome API",
     "version": "1.0.0",
-    "description": "Navidrome API v1. Spec-first, additive within v1. Clients discover implemented\ncapability modules through `GET /capabilities` and never sniff versions.\n\nEnums are open: new values may be added to any enum within v1. Clients must\naccept values they do not recognise instead of failing.\n\nTimestamps are RFC 3339 in UTC, in milliseconds with exactly 3 fraction digits, for example\n`2026-12-07T03:29:33.806Z`.\n\nEvery operation declares `x-stability-level`: `alpha` operations may change or\ndisappear without notice, `beta` and `stable` operations only change additively.\nA level is only ever raised, never lowered.\n\n`HEAD` is accepted wherever `GET` is. A `405` response lists the allowed methods\nin its `Allow` header.\n\nOperations that need a grant declare `security: [{bearerAuth: []}]` and the scope they need in\n`x-scope` (OpenAPI 3.0 does not allow scopes on bearer schemes). Clients send the grant secret as\n`Authorization: Bearer \u003csecret\u003e`. A revoked grant stops working within one minute at most.\n",
+    "description": "Navidrome API v1. Spec-first, additive within v1. Clients discover implemented\ncapability modules through `GET /capabilities` and never sniff versions.\n\nEnums are open: new values may be added to any enum within v1. Clients must\naccept values they do not recognise instead of failing.\n\nTimestamps are RFC 3339 in UTC, in milliseconds with exactly 3 fraction digits, for example\n`2026-12-07T03:29:33.806Z`.\n\nEvery operation declares `x-stability-level`: `alpha` operations may change or\ndisappear without notice, `beta` and `stable` operations only change additively.\nA level is only ever raised, never lowered.\n\n`HEAD` is accepted wherever `GET` is. A `405` response lists the allowed methods\nin its `Allow` header.\n\nOperations that need a grant declare `security: [{bearerAuth: []}]` and the scope they need in\n`x-scope` (OpenAPI 3.0 does not allow scopes on bearer schemes). Clients send the grant secret as\n`Authorization: Bearer \u003csecret\u003e`. A revoked grant stops working within one minute at most.\n\nOperations that serve media to tags like `\u003cimg\u003e` also declare `{mediaToken: []}`: they accept a media token\n(`POST /auth/media-tokens`) as the `access_token` query parameter instead of the header.\n",
     "license": {
       "name": "GPL-3.0",
       "url": "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -506,6 +506,73 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/auth/media-tokens": {
+      "post": {
+        "operationId": "createMediaToken",
+        "x-module": "core",
+        "x-stability-level": "alpha",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create a media token",
+        "description": "Mints a token for URLs a client cannot attach a header to, such as an `\u003cimg\u003e` `src`. It authenticates only\noperations whose `security` lists `mediaToken`, sent as the `access_token` query parameter (or as a Bearer\ntoken). It acts for the calling grant: it carries only the scopes that grant still holds, and stops working\nwhen the grant is revoked, idles out or loses its user's password epoch. Using it does not count as use of\nthe grant. Needs no scope of its own; a token can only carry media scopes the grant holds.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "The token's scopes and lifetime. Optional.",
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new media token.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTokenCreated"
+                },
+                "example": {
+                  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJnaWQiOiJ4In0.c2ln",
+                  "scopes": [
+                    "artwork"
+                  ],
+                  "expiresAt": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -1728,6 +1795,9 @@
         "security": [
           {
             "bearerAuth": []
+          },
+          {
+            "mediaToken": []
           }
         ],
         "parameters": [
@@ -1799,6 +1869,12 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Grant secret from a login method (`POST /auth/login`, `POST /auth/setup`). Opaque. The required scope is in each operation's `x-scope`."
+      },
+      "mediaToken": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "access_token",
+        "description": "Media token from `POST /auth/media-tokens`, for URLs that cannot carry a header. Accepted only by operations whose `security` lists it; a grant secret is never read from the query."
       }
     },
     "schemas": {
@@ -2175,6 +2251,55 @@
           }
         }
       },
+      "MediaTokenRequest": {
+        "type": "object",
+        "description": "What the new media token may do, and for how long.",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "description": "The media scopes the token carries. Default: every media scope the grant holds. Asking for one the grant does not hold is a 403 `insufficient_scope`.",
+            "items": {
+              "$ref": "#/components/schemas/ScopeRequest"
+            }
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 315360000,
+            "description": "Seconds until the token expires. Default: never, though it still dies with its grant."
+          }
+        }
+      },
+      "MediaTokenCreated": {
+        "type": "object",
+        "description": "A new media token.",
+        "required": [
+          "token",
+          "scopes",
+          "expiresAt"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token. Opaque. Send it as `?access_token=` on operations that accept `mediaToken`, such as `GET /images/{id}`."
+          },
+          "scopes": {
+            "type": "array",
+            "description": "The scopes the token carries.",
+            "items": {
+              "$ref": "#/components/schemas/MediaScope"
+            }
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the token expires. Null when it does not."
+          }
+        }
+      },
       "Grant": {
         "type": "object",
         "description": "A long-lived grant held by one client of one user.",
@@ -2290,6 +2415,13 @@
             "description": "Whether `POST /auth/password` can change this user's password. Clients hide \"change password\" when false."
           }
         }
+      },
+      "MediaScope": {
+        "type": "string",
+        "description": "A scope a media token can carry: one whose operations accept `mediaToken`. Open enum: `streaming` and `download` will join it.",
+        "enum": [
+          "artwork"
+        ]
       },
       "TrackList": {
         "type": "object",

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -208,6 +209,21 @@ func (e ImageType) Valid() bool {
 	case ImageTypeOther:
 		return true
 	case ImageTypePortrait:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MediaScope.
+const (
+	MediaScopeArtwork MediaScope = "artwork"
+)
+
+// Valid indicates whether the value is a known member of the MediaScope enum.
+func (e MediaScope) Valid() bool {
+	switch e {
+	case MediaScopeArtwork:
 		return true
 	default:
 		return false
@@ -871,6 +887,30 @@ type LoginMethods struct {
 type LogoutResponse struct {
 	// LogoutUrl Where to send the browser to finish logging out of an external provider. Null when there is nothing more to do.
 	LogoutUrl *string `json:"logoutUrl"`
+}
+
+// MediaScope A scope a media token can carry: one whose operations accept `mediaToken`. Open enum: `streaming` and `download` will join it.
+type MediaScope string
+
+// MediaTokenCreated A new media token.
+type MediaTokenCreated struct {
+	// ExpiresAt When the token expires. Null when it does not.
+	ExpiresAt *time.Time `json:"expiresAt"`
+
+	// Scopes The scopes the token carries.
+	Scopes []MediaScope `json:"scopes"`
+
+	// Token The token. Opaque. Send it as `?access_token=` on operations that accept `mediaToken`, such as `GET /images/{id}`.
+	Token string `json:"token"`
+}
+
+// MediaTokenRequest What the new media token may do, and for how long.
+type MediaTokenRequest struct {
+	// ExpiresIn Seconds until the token expires. Default: never, though it still dies with its grant.
+	ExpiresIn *int `json:"expiresIn,omitempty"`
+
+	// Scopes The media scopes the token carries. Default: every media scope the grant holds. Asking for one the grant does not hold is a 403 `insufficient_scope`.
+	Scopes *[]ScopeRequest `json:"scopes,omitempty"`
 }
 
 // Participant An artist credited in a given role.
@@ -2242,6 +2282,9 @@ type GetTrackParams struct {
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = CredentialsRequest
 
+// CreateMediaTokenJSONRequestBody defines body for CreateMediaToken for application/json ContentType.
+type CreateMediaTokenJSONRequestBody = MediaTokenRequest
+
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = PasswordChangeRequest
 
@@ -2333,6 +2376,9 @@ type ServerInterface interface {
 	// Logout Log out
 	// (POST /auth/logout)
 	Logout(w http.ResponseWriter, r *http.Request)
+	// CreateMediaToken Create a media token
+	// (POST /auth/media-tokens)
+	CreateMediaToken(w http.ResponseWriter, r *http.Request)
 	// ChangePassword Change my password
 	// (POST /auth/password)
 	ChangePassword(w http.ResponseWriter, r *http.Request)
@@ -2416,6 +2462,12 @@ func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
 // Logout Log out
 // (POST /auth/logout)
 func (_ Unimplemented) Logout(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMediaToken Create a media token
+// (POST /auth/media-tokens)
+func (_ Unimplemented) CreateMediaToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3039,6 +3091,20 @@ func (siw *ServerInterfaceWrapper) Logout(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Logout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMediaToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateMediaToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMediaToken(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4336,6 +4402,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/auth/logout", wrapper.Logout)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/media-tokens", wrapper.CreateMediaToken)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/password", wrapper.ChangePassword)
 	})
 	r.Group(func(r chi.Router) {
@@ -5175,6 +5244,142 @@ type Logout500ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response Logout500ApplicationProblemPlusJSONResponse) VisitLogoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaTokenRequestObject struct {
+	Body *CreateMediaTokenJSONRequestBody
+}
+
+type CreateMediaTokenResponseObject interface {
+	VisitCreateMediaTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateMediaToken201ResponseHeaders struct {
+	CacheControl *string
+}
+
+type CreateMediaToken201JSONResponse struct {
+	Body    MediaTokenCreated
+	Headers CreateMediaToken201ResponseHeaders
+}
+
+func (response CreateMediaToken201JSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken400ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken401ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken403ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken413ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken500ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
@@ -6563,6 +6768,9 @@ type StrictServerInterface interface {
 	// Logout Log out
 	// (POST /auth/logout)
 	Logout(ctx context.Context, request LogoutRequestObject) (LogoutResponseObject, error)
+	// CreateMediaToken Create a media token
+	// (POST /auth/media-tokens)
+	CreateMediaToken(ctx context.Context, request CreateMediaTokenRequestObject) (CreateMediaTokenResponseObject, error)
 	// ChangePassword Change my password
 	// (POST /auth/password)
 	ChangePassword(ctx context.Context, request ChangePasswordRequestObject) (ChangePasswordResponseObject, error)
@@ -6826,6 +7034,40 @@ func (sh *strictHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(LogoutResponseObject); ok {
 		if err := validResponse.VisitLogoutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateMediaToken operation middleware
+func (sh *strictHandler) CreateMediaToken(w http.ResponseWriter, r *http.Request) {
+	var request CreateMediaTokenRequestObject
+
+	var body CreateMediaTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateMediaToken(ctx, request.(CreateMediaTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMediaToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateMediaTokenResponseObject); ok {
+		if err := validResponse.VisitCreateMediaTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
