@@ -15,6 +15,8 @@ func New(handle uint32) *Stream { return &Stream{handle: handle} }
 
 func (s *Stream) Handle() uint32 { return s.handle }
 
+func NewBuffer() (*Stream, error) { return nil, errNotWasm }
+
 func (s *Stream) Read([]byte) (int, error) { return 0, errNotWasm }
 
 func (s *Stream) Write([]byte) (int, error) { return 0, errNotWasm }

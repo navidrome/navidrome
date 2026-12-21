@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/pdk"
+	"github.com/navidrome/navidrome/plugins/pdk/go/stream"
 
 	"test-streams/host"
 )
@@ -177,5 +178,70 @@ func drainLoop() int32 {
 			}
 		}
 		return output{Size: 800}
+	})
+}
+
+func newBuffer(text string) (*stream.Stream, error) {
+	b, err := stream.NewBuffer()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := b.Write([]byte(text)); err != nil {
+		_ = b.Close()
+		return nil, err
+	}
+	return b, nil
+}
+
+// buffer_roundtrip writes and reads back a buffer twice, so the second read follows an end of stream.
+//
+//go:wasmexport buffer_roundtrip
+func bufferRoundtrip() int32 {
+	return run(func(in input) output {
+		b, err := stream.NewBuffer()
+		if err != nil {
+			return fail(err)
+		}
+		defer b.Close()
+		var parts []string
+		for range 2 {
+			if _, err := b.Write([]byte(in.Text)); err != nil {
+				return fail(err)
+			}
+			data, err := io.ReadAll(b)
+			if err != nil {
+				return fail(err)
+			}
+			parts = append(parts, string(data))
+		}
+		return output{Data: strings.Join(parts, "|")}
+	})
+}
+
+//go:wasmexport buffer_drain
+func bufferDrain() int32 {
+	return run(func(in input) output {
+		b, err := newBuffer(in.Text)
+		if err != nil {
+			return fail(err)
+		}
+		data, err := host.StreamTestDrain(b)
+		if err != nil {
+			return fail(err)
+		}
+		return output{Data: data}
+	})
+}
+
+//go:wasmexport buffer_copy_self
+func bufferCopySelf() int32 {
+	return run(func(in input) output {
+		b, err := newBuffer(in.Text)
+		if err != nil {
+			return fail(err)
+		}
+		defer b.Close()
+		n, err := stream.Copy(b, b)
+		return output{Count: n, Error: errString(err)}
 	})
 }

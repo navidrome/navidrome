@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -618,6 +619,15 @@ var _ = Describe("streamBackend", func() {
 	})
 
 	Describe("Close", func() {
+		It("makes a buffer fail reads instead of reporting a clean end", func() {
+			b := newBufferStream()
+			_, err := b.Write([]byte("abc"))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(b.Close()).To(Succeed())
+			_, err = b.Read(make([]byte, 8))
+			Expect(err).To(MatchError(os.ErrClosed))
+		})
+
 		It("closes the wrapped value once and repeats its result", func() {
 			r := &trackingReader{Reader: strings.NewReader("")}
 			b := newReadStream(r)
