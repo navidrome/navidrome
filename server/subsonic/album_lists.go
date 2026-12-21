@@ -71,14 +71,10 @@ func (api *Router) getAlbumList(r *http.Request) (model.Albums, int64, error) {
 
 	opts.Offset = p.IntOr("offset", 0)
 	opts.Max = min(p.IntOr("size", 10), 500)
-	var albums model.Albums
-	// To the repository a Max of 0 or less means no limit, not an empty page.
-	if opts.Max > 0 {
-		albums, err = api.ds.Album().GetAll(r.Context(), opts)
-		if err != nil {
-			log.Error(r, "Error retrieving albums", err)
-			return nil, 0, newError(responses.ErrorGeneric, "internal error")
-		}
+	albums, err := api.getAlbums(r.Context(), opts)
+	if err != nil {
+		log.Error(r, "Error retrieving albums", err)
+		return nil, 0, newError(responses.ErrorGeneric, "internal error")
 	}
 
 	count, err := api.ds.Album().CountAll(r.Context(), opts)
@@ -88,6 +84,14 @@ func (api *Router) getAlbumList(r *http.Request) (model.Albums, int64, error) {
 	}
 
 	return albums, count, nil
+}
+
+func (api *Router) getAlbums(ctx context.Context, opts filter.Options) (model.Albums, error) {
+	// To the repository a Max of 0 or less means no limit, not an empty page.
+	if opts.Max <= 0 {
+		return nil, nil
+	}
+	return api.ds.Album().GetAll(ctx, opts)
 }
 
 func (api *Router) GetAlbumList(w http.ResponseWriter, r *http.Request) (*responses.Subsonic, error) {
