@@ -85,6 +85,19 @@ rules:
     then:
       field: description
       function: truthy
+  # OpenAPI 3.0 validators reject null unless the enum lists it; kin-openapi does not check this.
+  nd-nullable-enum-lists-null:
+    description: A nullable enum lists null.
+    severity: error
+    given: $..[?(@.nullable == true && @.enum)]
+    then:
+      field: enum
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          contains:
+            const: null
   # patternProperties covers the full 4xx/5xx range; needs an explicit
   # `properties` entry too, or `additionalProperties: false` rejects it.
   nd-error-responses-are-problems:

@@ -2482,7 +2482,8 @@
             ],
             "enum": [
               "explicit",
-              "clean"
+              "clean",
+              null
             ]
           },
           "addedAt": {
@@ -3253,7 +3254,8 @@
             ],
             "enum": [
               "explicit",
-              "clean"
+              "clean",
+              null
             ]
           },
           "addedAt": {

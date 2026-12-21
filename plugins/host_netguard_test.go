@@ -53,3 +53,35 @@ var _ = Describe("normalizeAllowedHosts", func() {
 		Entry("a JSON null", `null`, "must be a JSON array"),
 	)
 })
+
+var _ = Describe("host_netguard", func() {
+	DescribeTable("checkPrivateDial",
+		func(requiredHosts []string, address string, allowed bool) {
+			err := checkPrivateDial(requiredHosts, address)
+			if allowed {
+				Expect(err).ToNot(HaveOccurred())
+			} else {
+				Expect(err).To(MatchError(ContainSubstring("blocked")))
+			}
+		},
+		Entry("blocks IPv6 loopback with a zone", nil, "[::1%lo]:80", false),
+		// Go's dialer reports an IPv4-mapped address with a zone in this form.
+		Entry("blocks IPv4 loopback with a zone", nil, "127.0.0.1%lo:80", false),
+		Entry("allows public IPv6 with a zone", nil, "[2606:4700:4700::1111%eth0]:443", true),
+		Entry("allows a zoned address covered by a CIDR entry", []string{"fe80::/10"}, "[fe80::1%eth0]:80", true),
+		Entry("allows a zoned address listed with its zone", []string{"fe80::1%eth0"}, "[fe80::1%eth0]:80", true),
+		Entry("blocks a zoned address outside the CIDR entry", []string{"fd00::/8"}, "[fe80::1%eth0]:80", false),
+	)
+
+	DescribeTable("isHostInAllowlist",
+		func(requiredHosts []string, hostname string, expected bool) {
+			Expect(isHostInAllowlist(requiredHosts, hostname)).To(Equal(expected))
+		},
+		Entry("a zone does not match a name wildcard", []string{"*.example.com"}, "::ffff:93.184.216.34%x.example.com", false),
+		Entry("a name matches a name wildcard", []string{"*.example.com"}, "x.example.com", true),
+		Entry("'*' matches an IP", []string{"*"}, "::1%lo", true),
+		Entry("an IP entry matches with a zone", []string{"::1"}, "::1%lo", true),
+		Entry("an entry with a zone matches", []string{"fe80::1%eth0"}, "fe80::1%eth0", true),
+		Entry("a CIDR entry matches an IPv4-mapped address", []string{"10.0.0.0/8"}, "::ffff:10.0.0.1", true),
+	)
+})

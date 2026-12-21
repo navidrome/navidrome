@@ -39,6 +39,10 @@ actions:
     update:
       x-go-type: "*string"
       x-omitempty: true
+  # oapi-codegen turns the null enum member into a "<nil>" constant.
+  - target: $.components.schemas.Release.properties.explicitStatus
+    update:
+      x-go-type: string
   # The scanner already stores MusicBrainz ids in canonical form, so they stay plain strings.
   - target: "$.components.schemas['TrackMusicBrainz','ReleaseMusicBrainz'].properties.artistIds.additionalProperties"
     update:

@@ -71,8 +71,7 @@ func (api *Router) getAlbumList(r *http.Request) (model.Albums, int64, error) {
 
 	opts.Offset = p.IntOr("offset", 0)
 	opts.Max = min(p.IntOr("size", 10), 500)
-	albums, err := api.ds.Album().GetAll(r.Context(), opts)
-
+	albums, err := api.getAlbums(r.Context(), opts)
 	if err != nil {
 		log.Error(r, "Error retrieving albums", err)
 		return nil, 0, newError(responses.ErrorGeneric, "internal error")
@@ -85,6 +84,14 @@ func (api *Router) getAlbumList(r *http.Request) (model.Albums, int64, error) {
 	}
 
 	return albums, count, nil
+}
+
+func (api *Router) getAlbums(ctx context.Context, opts filter.Options) (model.Albums, error) {
+	// To the repository a Max of 0 or less means no limit, not an empty page.
+	if opts.Max <= 0 {
+		return nil, nil
+	}
+	return api.ds.Album().GetAll(ctx, opts)
 }
 
 func (api *Router) GetAlbumList(w http.ResponseWriter, r *http.Request) (*responses.Subsonic, error) {
@@ -244,10 +251,13 @@ func (api *Router) GetRandomSongs(r *http.Request) (*responses.Subsonic, error) 
 	opts = filter.ApplyLibraryFilter(opts, musicFolderIds)
 	opts.Max = size
 
-	songs, err := api.ds.MediaFile().GetRandom(r.Context(), opts)
-	if err != nil {
-		log.Error(r, "Error retrieving random songs", err)
-		return nil, err
+	var songs model.MediaFiles
+	if size > 0 {
+		songs, err = api.ds.MediaFile().GetRandom(r.Context(), opts)
+		if err != nil {
+			log.Error(r, "Error retrieving random songs", err)
+			return nil, err
+		}
 	}
 
 	response := newResponse()
@@ -284,6 +294,9 @@ func (api *Router) GetSongsByGenre(r *http.Request) (*responses.Subsonic, error)
 }
 
 func (api *Router) getSongs(ctx context.Context, offset, size int, opts filter.Options) (model.MediaFiles, error) {
+	if size <= 0 {
+		return nil, nil
+	}
 	opts.Offset = offset
 	opts.Max = size
 	return api.ds.MediaFile().GetAll(ctx, opts)
