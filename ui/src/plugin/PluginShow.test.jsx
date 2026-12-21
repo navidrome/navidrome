@@ -216,7 +216,7 @@ describe('<PluginShow /> SQLite size limit', () => {
   it('shows the default size and an empty limit, and saves the empty limit', async () => {
     renderPlugin({}, { sqlite: {} })
     expect(screen.getByText(/messages\.sqliteRequestedSize/)).toHaveTextContent(
-      /: 1MB$/,
+      /: 1MiB$/,
     )
     expect(screen.getByLabelText(sizeField)).toHaveValue('')
 

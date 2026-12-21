@@ -4,7 +4,7 @@ import { useTranslate } from 'react-admin'
 import PropTypes from 'prop-types'
 
 // The server's default when the manifest sets no maxSize
-const defaultRequestedSize = '1MB'
+const defaultRequestedSize = '1MiB'
 
 export const SQLitePermissionCard = ({
   manifest,
