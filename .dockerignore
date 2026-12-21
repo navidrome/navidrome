@@ -17,3 +17,6 @@ cache
 music
 music.old
 !Dockerfile
+.worktrees
+.claude
+.agents
