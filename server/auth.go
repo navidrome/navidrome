@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"slices"
@@ -387,19 +388,20 @@ func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any 
 			return nil
 		}
 		log.Info(r, "User passed in header not found", "user", username)
-		// Check if this is the first user being created
-		count, _ := userRepo.CountAll(ctx)
-		isFirstUser := count == 0
-
-		newUser := model.User{
-			ID:          id.NewRandom(),
-			UserName:    username,
-			Name:        username,
-			Email:       "",
-			NewPassword: consts.PasswordAutogenPrefix + id.NewRandom(),
-			IsAdmin:     isFirstUser, // Make the first user an admin
-		}
-		err := userRepo.Put(ctx, &newUser)
+		// Locked so two racing first logins cannot both become admin
+		err = ds.WithTxImmediate(func(tx model.DataStore) error {
+			count, err := tx.User().CountAll(ctx)
+			if err != nil {
+				return fmt.Errorf("counting users: %w", err)
+			}
+			return tx.User().Put(ctx, &model.User{
+				ID:          id.NewRandom(),
+				UserName:    username,
+				Name:        username,
+				NewPassword: consts.PasswordAutogenPrefix + id.NewRandom(),
+				IsAdmin:     count == 0,
+			})
+		})
 		if err != nil {
 			log.Error(r, "Could not create new user", "user", username, err)
 			return nil
