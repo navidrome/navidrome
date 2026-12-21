@@ -35,23 +35,12 @@ type SQLiteQueryResponse struct {
 	Error   string   `json:"error,omitempty"`
 }
 
-// SQLiteMigrateRequest is the request type for SQLite.Migrate.
-type SQLiteMigrateRequest struct {
-	Migrations []string `json:"migrations"`
-}
-
-// SQLiteMigrateResponse is the response type for SQLite.Migrate.
-type SQLiteMigrateResponse struct {
-	Error string `json:"error,omitempty"`
-}
-
 // RegisterSQLiteHostFunctions registers SQLite service host functions.
 // The returned host functions should be added to the plugin's configuration.
 func RegisterSQLiteHostFunctions(service SQLiteService) []extism.HostFunction {
 	return []extism.HostFunction{
 		newSQLiteExecHostFunction(service),
 		newSQLiteQueryHostFunction(service),
-		newSQLiteMigrateHostFunction(service),
 	}
 }
 
@@ -118,37 +107,6 @@ func newSQLiteQueryHostFunction(service SQLiteService) extism.HostFunction {
 				Columns: columns,
 				Rows:    rows,
 			}
-			sqliteWriteResponse(p, stack, resp)
-		},
-		[]extism.ValueType{extism.ValueTypePTR},
-		[]extism.ValueType{extism.ValueTypePTR},
-	)
-}
-
-func newSQLiteMigrateHostFunction(service SQLiteService) extism.HostFunction {
-	return extism.NewHostFunctionWithStack(
-		"sqlite_migrate",
-		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
-			// Read JSON request from plugin memory
-			reqBytes, err := p.ReadBytes(stack[0])
-			if err != nil {
-				sqliteWriteError(p, stack, err)
-				return
-			}
-			var req SQLiteMigrateRequest
-			if err := json.Unmarshal(reqBytes, &req); err != nil {
-				sqliteWriteError(p, stack, err)
-				return
-			}
-
-			// Call the service method
-			if svcErr := service.Migrate(ctx, req.Migrations); svcErr != nil {
-				sqliteWriteError(p, stack, svcErr)
-				return
-			}
-
-			// Write JSON response to plugin memory
-			resp := SQLiteMigrateResponse{}
 			sqliteWriteResponse(p, stack, resp)
 		},
 		[]extism.ValueType{extism.ValueTypePTR},

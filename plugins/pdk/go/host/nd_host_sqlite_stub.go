@@ -65,20 +65,3 @@ func (m *mockSQLiteService) Query(query string, args []any) ([]string, [][]any, 
 func SQLiteQuery(query string, args []any) ([]string, [][]any, error) {
 	return SQLiteMock.Query(query, args)
 }
-
-// Migrate is the mock method for SQLiteMigrate.
-func (m *mockSQLiteService) Migrate(migrations []string) error {
-	args := m.Called(migrations)
-	return args.Error(0)
-}
-
-// SQLiteMigrate delegates to the mock instance.
-// Migrate brings the database schema up to date.
-//
-// Entry i is the script for schema version i+1, and may hold several statements.
-// The version is kept in PRAGMA user_version. Only the entries after the current
-// version run, all in one transaction: if one fails, none of them is applied.
-// Always pass the full list, appending new entries at the end.
-func SQLiteMigrate(migrations []string) error {
-	return SQLiteMock.Migrate(migrations)
-}

@@ -42,24 +42,10 @@ struct SQLiteQueryResponse {
     error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SQLiteMigrateRequest {
-    migrations: Vec<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SQLiteMigrateResponse {
-    #[serde(default)]
-    error: Option<String>,
-}
-
 #[link(wasm_import_module = "extism:host/user")]
 extern "C" {
     fn sqlite_exec(input: u64) -> u64;
     fn sqlite_query(input: u64) -> u64;
-    fn sqlite_migrate(input: u64) -> u64;
 }
 
 /// Exec runs one or more statements that return no rows.
@@ -121,28 +107,4 @@ pub fn query(query: &str, args: Vec<serde_json::Value>) -> Result<(Vec<String>, 
     }
 
     Ok((response.columns, response.rows))
-}
-
-/// Migrate brings the database schema up to date.
-/// 
-/// Entry i is the script for schema version i+1, and may hold several statements.
-/// The version is kept in PRAGMA user_version. Only the entries after the current
-/// version run, all in one transaction: if one fails, none of them is applied.
-/// Always pass the full list, appending new entries at the end.
-///
-/// # Arguments
-/// * `migrations` - Vec<String> parameter.
-///
-/// # Errors
-/// Returns an error if the host function call fails.
-pub fn migrate(migrations: Vec<String>) -> Result<(), Error> {
-    let response: SQLiteMigrateResponse = unsafe { nd_pdk_types::hostcall::call(sqlite_migrate, &SQLiteMigrateRequest {
-        migrations: migrations,
-    }) }?;
-
-    if let Some(err) = response.error {
-        return Err(Error::msg(err));
-    }
-
-    Ok(())
 }

@@ -135,13 +135,23 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 	}
 	dbPath := filepath.Join(dataDir, "sqlite.db")
 	drv := &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn) error { return sandboxSQLite(c, maxSize) }}
-	db := sql.OpenDB(sqliteConnector{driver: drv, dsn: dbPath + "?_busy_timeout=5000&_journal_mode=WAL&_txlock=immediate"})
+	db := sql.OpenDB(sqliteConnector{driver: drv, dsn: dbPath + "?_busy_timeout=5000&_journal_mode=WAL"})
 	db.SetMaxOpenConns(3)
 	db.SetMaxIdleConns(1)
 	// The first connection turns on WAL; concurrent first opens fail with "database is locked" instead of waiting
 	if err := db.PingContext(ctx); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("opening plugin database: %w", err)
+	}
+	if perm != nil {
+		migrations := make([]sqlb.SQL, len(perm.Migrations))
+		for i, m := range perm.Migrations {
+			migrations[i] = sqlb.SQL(m)
+		}
+		if err := migrateDB(ctx, db, migrations); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("migrating plugin database: %w", err)
+		}
 	}
 
 	log.Debug("Initialized plugin SQLite database", "plugin", pluginName, "path", dbPath, "maxSize", humanize.Bytes(uint64(maxSize)))
@@ -251,18 +261,6 @@ func (s *sqliteServiceImpl) Query(ctx context.Context, query string, args []any)
 	}
 	log.Trace(ctx, "SQLite.Query", "plugin", s.pluginName, "rows", len(result))
 	return columns, result, nil
-}
-
-func (s *sqliteServiceImpl) Migrate(ctx context.Context, migrations []string) error {
-	scripts := make([]sqlb.SQL, len(migrations))
-	for i, m := range migrations {
-		scripts[i] = sqlb.SQL(m)
-	}
-	if err := migrateDB(ctx, s.db, scripts); err != nil {
-		return err
-	}
-	log.Trace(ctx, "SQLite.Migrate", "plugin", s.pluginName, "migrations", len(migrations))
-	return nil
 }
 
 func (s *sqliteServiceImpl) Close() error {

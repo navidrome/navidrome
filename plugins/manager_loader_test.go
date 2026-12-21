@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
@@ -75,6 +76,32 @@ var _ = Describe("plugin SQLite size cap", func() {
 		Entry("a stored size lower than the manifest's", int64(16*1000), 1, 16),
 		Entry("a stored size higher than the manifest's", int64(128*1000), 64, 128),
 	)
+})
+
+var _ = Describe("plugin SQLite migrations", func() {
+	It("does not load a plugin whose manifest migration fails, and stores the error", func() {
+		ctx := GinkgoT().Context()
+		tmpDir := GinkgoT().TempDir()
+		conf.Update(func(c *conf.Options) {
+			c.DataFolder = conf.NewDir(tmpDir)
+			c.CacheFolder = conf.NewDir(tmpDir)
+		})
+		pkg, err := openPackage(filepath.Join(testdataDir, "test-sqlite"+PackageExtension))
+		Expect(err).ToNot(HaveOccurred())
+		pkg.Manifest.Permissions.Sqlite.Migrations = []string{"CREATE TABLE t (x)", "INSERT INTO missing VALUES (1)"}
+		ndpPath := filepath.Join(tmpDir, "test-sqlite"+PackageExtension)
+		Expect(createTestPackage(ndpPath, pkg.Manifest, pkg.WasmBytes)).To(Succeed())
+
+		ds := newTestDataStore(model.Plugin{ID: "test-sqlite", Path: ndpPath, Enabled: true, AllUsers: true})
+		m := &Manager{plugins: make(map[string]*plugin), ds: ds, metrics: noopMetricsRecorder{}}
+		DeferCleanup(func() { _ = m.Stop(ctx) })
+		Expect(m.loadEnabledPlugins(ctx)).To(Succeed())
+
+		Expect(m.plugins).ToNot(HaveKey("test-sqlite"))
+		stored, err := ds.Plugin().Get(adminContext(ctx), "test-sqlite")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(stored.LastError).To(ContainSubstring("migration 2 failed"))
+	})
 })
 
 var _ = Describe("buildExtismManifest", func() {

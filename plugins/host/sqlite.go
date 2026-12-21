@@ -7,6 +7,7 @@ import "context"
 // The database lives in the plugin's data folder and survives restarts. Its size
 // is capped by the manifest's maxSize, which an admin can change per plugin. A write
 // past the cap fails with "database or disk is full"; reads and deletes still work.
+// The manifest's migrations create and update the schema when the plugin loads.
 //
 // The database is sandboxed: ATTACH, VACUUM, temporary tables, load_extension and
 // most PRAGMAs are refused. The allowed PRAGMAs are user_version, foreign_keys and
@@ -41,13 +42,4 @@ type SQLiteService interface {
 	// Returns the column names and the rows, each row holding one value per column in the same order.
 	//nd:hostfunc
 	Query(ctx context.Context, query string, args []any) (columns []string, rows [][]any, err error)
-
-	// Migrate brings the database schema up to date.
-	//
-	// Entry i is the script for schema version i+1, and may hold several statements.
-	// The version is kept in PRAGMA user_version. Only the entries after the current
-	// version run, all in one transaction: if one fails, none of them is applied.
-	// Always pass the full list, appending new entries at the end.
-	//nd:hostfunc
-	Migrate(ctx context.Context, migrations []string) error
 }

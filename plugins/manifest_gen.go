@@ -218,6 +218,12 @@ type SQLitePermission struct {
 	// 1MB
 	MaxSize *string `json:"maxSize,omitempty" yaml:"maxSize,omitempty" mapstructure:"maxSize,omitempty"`
 
+	// Schema migrations, applied when the plugin loads. Entry i is the SQL for schema
+	// version i+1 and may hold several statements; the version is kept in PRAGMA
+	// user_version. The list is append-only: never edit, remove or reorder an entry
+	// already released
+	Migrations []string `json:"migrations,omitempty" yaml:"migrations,omitempty" mapstructure:"migrations,omitempty"`
+
 	// Explanation for why a database is needed
 	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`
 }

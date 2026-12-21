@@ -8,10 +8,9 @@ import (
 )
 
 type testSQLiteInput struct {
-	Operation  string   `json:"operation"` // "exec", "query" or "migrate"
-	Query      string   `json:"query"`
-	Args       []any    `json:"args"`
-	Migrations []string `json:"migrations"`
+	Operation string `json:"operation"` // "exec" or "query"
+	Query     string `json:"query"`
+	Args      []any  `json:"args"`
 }
 
 type testSQLiteOutput struct {
@@ -33,8 +32,6 @@ func ndTestSQLite() int32 {
 			out.RowsAffected, out.LastInsertID, err = host.SQLiteExec(input.Query, input.Args)
 		case "query":
 			out.Columns, out.Rows, err = host.SQLiteQuery(input.Query, input.Args)
-		case "migrate":
-			err = host.SQLiteMigrate(input.Migrations)
 		default:
 			out.Error = "unknown operation: " + input.Operation
 		}

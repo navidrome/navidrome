@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/onsi/ginkgo/v2"
@@ -228,61 +227,76 @@ var _ = Describe("SQLiteService", func() {
 		)
 	})
 
-	Describe("Migrate", func() {
-		var svc *sqliteServiceImpl
+	Describe("migrations", func() {
 		const createT = "CREATE TABLE t (x INTEGER)"
 		const insertT = "INSERT INTO t VALUES (1)"
 
-		userVersion := func() int64 {
+		open := func(migrations ...string) (*sqliteServiceImpl, error) {
+			svc, err := newSQLiteService(ctx, "test_plugin", &SQLitePermission{Migrations: migrations}, 0)
+			if err == nil {
+				DeferCleanup(svc.Close)
+			}
+			return svc, err
+		}
+
+		reopen := func(svc *sqliteServiceImpl, migrations ...string) *sqliteServiceImpl {
+			GinkgoHelper()
+			Expect(svc.Close()).To(Succeed())
+			svc, err := open(migrations...)
+			Expect(err).ToNot(HaveOccurred())
+			return svc
+		}
+
+		userVersion := func(svc *sqliteServiceImpl) int64 {
 			GinkgoHelper()
 			_, rows, err := svc.Query(ctx, "PRAGMA user_version", nil)
 			Expect(err).ToNot(HaveOccurred())
 			return rows[0][0].(int64)
 		}
 
-		BeforeEach(func() {
-			svc = newService("1MB", 0)
-		})
-
-		It("runs only the entries after the current version", func() {
-			Expect(svc.Migrate(ctx, []string{createT})).To(Succeed())
-			Expect(svc.Migrate(ctx, []string{createT, insertT})).To(Succeed())
-			Expect(count(svc, "t")).To(BeEquivalentTo(1))
-			Expect(userVersion()).To(BeEquivalentTo(2))
-		})
-
-		It("does nothing when called again with the same entries", func() {
-			Expect(svc.Migrate(ctx, []string{createT, insertT})).To(Succeed())
-			Expect(svc.Migrate(ctx, []string{createT, insertT})).To(Succeed())
-			Expect(count(svc, "t")).To(BeEquivalentTo(1))
-		})
-
-		It("runs an entry with several statements", func() {
-			Expect(svc.Migrate(ctx, []string{createT + "; " + insertT + "; " + insertT})).To(Succeed())
+		It("runs the entries when the database opens, each with possibly several statements", func() {
+			svc, err := open(createT+"; "+insertT, insertT)
+			Expect(err).ToNot(HaveOccurred())
 			Expect(count(svc, "t")).To(BeEquivalentTo(2))
-			Expect(userVersion()).To(BeEquivalentTo(1))
+			Expect(userVersion(svc)).To(BeEquivalentTo(2))
 		})
 
-		It("rolls back every entry of the call when one fails", func() {
-			Expect(svc.Migrate(ctx, []string{createT})).To(Succeed())
-			err := svc.Migrate(ctx, []string{createT, insertT, "CREATE TABLE u (y)", "INSERT INTO missing VALUES (1)"})
+		It("runs only the new entries when reopened with a longer list", func() {
+			svc, err := open(createT, insertT)
+			Expect(err).ToNot(HaveOccurred())
+			svc = reopen(svc, createT, insertT, insertT)
+			Expect(count(svc, "t")).To(BeEquivalentTo(2))
+			Expect(userVersion(svc)).To(BeEquivalentTo(3))
+		})
+
+		It("changes nothing when reopened with the same list", func() {
+			svc, err := open(createT, insertT)
+			Expect(err).ToNot(HaveOccurred())
+			svc = reopen(svc, createT, insertT)
+			Expect(count(svc, "t")).To(BeEquivalentTo(1))
+		})
+
+		It("keeps the schema version when reopened with a shorter list", func() {
+			svc, err := open(createT, insertT)
+			Expect(err).ToNot(HaveOccurred())
+			svc = reopen(svc, createT)
+			Expect(userVersion(svc)).To(BeEquivalentTo(2))
+		})
+
+		It("fails to open, applying none of the new entries, when one fails", func() {
+			svc, err := open(createT)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(svc.Close()).To(Succeed())
+
+			_, err = open(createT, insertT, "CREATE TABLE u (y)", "INSERT INTO missing VALUES (1)")
 			Expect(err).To(MatchError(ContainSubstring("migration 4 failed")))
 
-			Expect(userVersion()).To(BeEquivalentTo(1))
+			svc, err = open(createT)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(userVersion(svc)).To(BeEquivalentTo(1))
 			Expect(count(svc, "t")).To(BeZero())
 			_, _, err = svc.Query(ctx, "SELECT * FROM u", nil)
 			Expect(err).To(MatchError(ContainSubstring("no such table")))
-		})
-
-		It("applies each entry once when called concurrently", func() {
-			var wg sync.WaitGroup
-			errs := make([]error, 8)
-			for i := range errs {
-				wg.Go(func() { errs[i] = svc.Migrate(ctx, []string{createT, insertT}) })
-			}
-			wg.Wait()
-			Expect(errs).To(HaveEach(Succeed()))
-			Expect(count(svc, "t")).To(BeEquivalentTo(1))
 		})
 	})
 
@@ -295,10 +309,9 @@ var _ = Describe("SQLiteService", func() {
 })
 
 type sqliteCall struct {
-	Operation  string   `json:"operation"`
-	Query      string   `json:"query,omitempty"`
-	Args       []any    `json:"args,omitempty"`
-	Migrations []string `json:"migrations,omitempty"`
+	Operation string `json:"operation"`
+	Query     string `json:"query,omitempty"`
+	Args      []any  `json:"args,omitempty"`
 }
 
 type sqliteResult struct {
@@ -352,11 +365,7 @@ var _ = Describe("SQLiteService Integration", Ordered, func() {
 		ctx = GinkgoT().Context()
 	})
 
-	It("migrates, writes and reads through the plugin", func() {
-		Expect(call(sqliteCall{Operation: "migrate", Migrations: []string{
-			"CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT, score)",
-		}}).Error).To(BeEmpty())
-
+	It("creates the manifest's tables at load, then writes and reads through the plugin", func() {
 		res := call(sqliteCall{Operation: "exec", Query: "INSERT INTO notes (body, score) VALUES (?, ?)", Args: []any{"hello", 42}})
 		Expect(res.Error).To(BeEmpty())
 		Expect(res.RowsAffected).To(BeEquivalentTo(1))

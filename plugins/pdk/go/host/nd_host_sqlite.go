@@ -24,11 +24,6 @@ func sqlite_exec(uint64) uint64
 //go:wasmimport extism:host/user sqlite_query
 func sqlite_query(uint64) uint64
 
-// sqlite_migrate is the host function provided by Navidrome.
-//
-//go:wasmimport extism:host/user sqlite_migrate
-func sqlite_migrate(uint64) uint64
-
 type sQLiteExecRequest struct {
 	Query string `json:"query"`
 	Args  []any  `json:"args"`
@@ -49,10 +44,6 @@ type sQLiteQueryResponse struct {
 	Columns []string `json:"columns,omitempty"`
 	Rows    [][]any  `json:"rows,omitempty"`
 	Error   string   `json:"error,omitempty"`
-}
-
-type sQLiteMigrateRequest struct {
-	Migrations []string `json:"migrations"`
 }
 
 // SQLiteExec calls the sqlite_exec host function.
@@ -140,44 +131,4 @@ func SQLiteQuery(query string, args []any) ([]string, [][]any, error) {
 	}
 
 	return response.Columns, response.Rows, nil
-}
-
-// SQLiteMigrate calls the sqlite_migrate host function.
-// Migrate brings the database schema up to date.
-//
-// Entry i is the script for schema version i+1, and may hold several statements.
-// The version is kept in PRAGMA user_version. Only the entries after the current
-// version run, all in one transaction: if one fails, none of them is applied.
-// Always pass the full list, appending new entries at the end.
-func SQLiteMigrate(migrations []string) error {
-	// Marshal request to JSON
-	req := sQLiteMigrateRequest{
-		Migrations: migrations,
-	}
-	reqBytes, err := json.Marshal(req)
-	if err != nil {
-		return err
-	}
-	reqMem := pdk.AllocateBytes(reqBytes)
-	defer reqMem.Free()
-
-	// Call the host function
-	responsePtr := sqlite_migrate(reqMem.Offset())
-
-	// Read the response from memory
-	responseMem := pdk.FindMemory(responsePtr)
-	responseBytes := responseMem.ReadBytes()
-	responseMem.Free()
-
-	// Parse error-only response
-	var response struct {
-		Error string `json:"error,omitempty"`
-	}
-	if err := json.Unmarshal(responseBytes, &response); err != nil {
-		return err
-	}
-	if response.Error != "" {
-		return errors.New(response.Error)
-	}
-	return nil
 }

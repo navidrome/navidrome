@@ -230,6 +230,14 @@
         "maxSize": {
           "type": "string",
           "description": "Maximum database size (e.g., '10MB', '1GB'). An admin can change it. Default: 1MB"
+        },
+        "migrations": {
+          "type": "array",
+          "description": "Schema migrations, applied when the plugin loads. Entry i is the SQL for schema version i+1 and may hold several statements; the version is kept in PRAGMA user_version. The list is append-only: never edit, remove or reorder an entry already released",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },

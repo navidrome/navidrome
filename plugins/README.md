@@ -711,13 +711,18 @@ A private SQLite database for each plugin, for data that needs tables, indexes o
   "permissions": {
     "sqlite": {
       "reason": "Keep a local index of listening history",
-      "maxSize": "10MB"
+      "maxSize": "10MB",
+      "migrations": [
+        "CREATE TABLE plays (id INTEGER PRIMARY KEY, track_id TEXT NOT NULL, played_at INTEGER NOT NULL)",
+        "CREATE INDEX plays_track ON plays (track_id)"
+      ]
     }
   }
 }
 ```
 
 - `maxSize`: Maximum database size (e.g., `"10MB"`, `"1GB"`). Default: 1MB
+- `migrations`: The database schema, as a list of SQL scripts (see below)
 
 **Admin limit:** an administrator can set the size of an installed plugin's database, lower or higher than the manifest's `maxSize`, on the plugin's page or with `navidrome plugin edit --sqlite-max-size`. A limit below the database's current size keeps the data and blocks growth.
 
@@ -731,22 +736,16 @@ When the database reaches its size, writes fail with `database or disk is full`.
 |------------------|---------------|--------------------------------|------------------------------------------------------|
 | `sqlite_exec`    | `query, args` | `rowsAffected, lastInsertId`   | Run one or more statements that return no rows       |
 | `sqlite_query`   | `query, args` | `columns, rows`                | Run one statement and return all its rows            |
-| `sqlite_migrate` | `migrations`  | –                              | Bring the schema up to date (see below)              |
 
 **Values:** arguments and results travel as JSON. An argument that is a whole number binds as an INTEGER, any other number as a REAL, and strings, booleans and `null` as they are. Arrays and objects are refused. In results, each row holds one value per column, in the order of `columns`: INTEGER and REAL are numbers, TEXT is a string, NULL is `null`, and a BLOB is a base64 string. JSON numbers are exact only up to 2^53, so keep larger integers in TEXT columns. A column declared as `DATE`, `DATETIME` or `TIMESTAMP` comes back as an RFC 3339 time, and one declared as `BOOLEAN` as `true` or `false`; declare the column as `TEXT` or `INTEGER` to get the stored value.
 
-**Transactions:** a transaction must begin and end in the same `Exec` call, for example `BEGIN; ...; COMMIT`. A transaction left open at the end of a call, also after an error, is rolled back, and the call fails.
+**Transactions:** a transaction must begin and end in the same `Exec` call, for example `BEGIN; ...; COMMIT`. A transaction left open at the end of a call, also after an error, is rolled back, and the call fails. Start a transaction that reads and then writes with `BEGIN IMMEDIATE`: with a plain `BEGIN`, a concurrent write can make it fail with `database is locked`.
 
-**Migrations:** pass every migration, oldest first, on each call. Entry *i* is the script for schema version *i+1*, and may hold several statements. The version is kept in `PRAGMA user_version`. Only the entries after the current version run, all in one transaction: if one fails, none is applied. A second call with the same list does nothing, so it is safe to call from `OnInit` in every instance.
+**Migrations:** Navidrome applies the manifest's `migrations` when it loads the plugin, before any plugin code runs. Entry *i* is the script for schema version *i+1*, and may hold several statements. The version is kept in `PRAGMA user_version`. Only the entries after the current version run, all in one transaction: if one fails, none is applied and the plugin fails to load, with the error shown on its page. The list is append-only: to change the schema in a new release, add an entry at the end, and never edit, remove or reorder an entry already released.
 
 **Usage:**
 
 ```go
-err := host.SQLiteMigrate([]string{
-    `CREATE TABLE plays (id INTEGER PRIMARY KEY, track_id TEXT NOT NULL, played_at INTEGER NOT NULL)`,
-    `CREATE INDEX plays_track ON plays (track_id)`,
-})
-
 _, lastID, err := host.SQLiteExec(`INSERT INTO plays (track_id, played_at) VALUES (?, ?)`, []any{"tr-1", time.Now().Unix()})
 
 columns, rows, err := host.SQLiteQuery(`SELECT track_id, count(*) FROM plays GROUP BY track_id`, nil)

@@ -6,7 +6,8 @@
   "permissions": {
     "sqlite": {
       "reason": "For testing SQLite operations",
-      "maxSize": "64KB"
+      "maxSize": "64KB",
+      "migrations": ["CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT, score)"]
     }
   }
 }
