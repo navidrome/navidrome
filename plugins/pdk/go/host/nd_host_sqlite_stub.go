@@ -62,6 +62,7 @@ func (m *mockSQLiteService) Query(query string, args []any) ([]string, [][]any, 
 //   - args: Values for the '?' placeholders
 //
 // Returns the column names and the rows, each row holding one value per column in the same order.
+// A result over 500 rows or 2MB of data fails: read a larger one with QueryRows.
 func SQLiteQuery(query string, args []any) ([]string, [][]any, error) {
 	return SQLiteMock.Query(query, args)
 }

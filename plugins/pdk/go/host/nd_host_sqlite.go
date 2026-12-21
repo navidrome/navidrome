@@ -98,6 +98,7 @@ func SQLiteExec(query string, args []any) (int64, int64, error) {
 //   - args: Values for the '?' placeholders
 //
 // Returns the column names and the rows, each row holding one value per column in the same order.
+// A result over 500 rows or 2MB of data fails: read a larger one with QueryRows.
 func SQLiteQuery(query string, args []any) ([]string, [][]any, error) {
 	// Marshal request to JSON
 	req := sQLiteQueryRequest{

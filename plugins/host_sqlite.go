@@ -212,6 +212,24 @@ func bindSQLiteArgs(args []any) ([]any, error) {
 
 var errSQLiteOpenTx = errors.New("transaction left open at the end of the call was rolled back")
 
+const (
+	sqliteMaxResultRows  = 500
+	sqliteMaxResultBytes = 2 * 1024 * 1024
+)
+
+var errSQLiteResultTooLarge = errors.New("query result is over 500 rows or 2MB: use QueryRows to read it row by row")
+
+// sqliteValueSize is the size a value adds to a query result: the length of a text or blob, 8 bytes for the rest.
+func sqliteValueSize(v any) int {
+	switch v := v.(type) {
+	case string:
+		return len(v)
+	case []byte:
+		return len(v)
+	}
+	return 8
+}
+
 // withConn runs fn on one connection and rolls back a transaction it leaves open, as the next call may get another connection.
 func (s *sqliteServiceImpl) withConn(ctx context.Context, fn func(*sql.Conn) error) error {
 	conn, err := s.db.Conn(ctx)
@@ -276,13 +294,23 @@ func (s *sqliteServiceImpl) Query(ctx context.Context, query string, args []any)
 			return err
 		}
 		dest := make([]any, len(columns))
+		size := 0
 		for rows.Next() {
+			if len(result) == sqliteMaxResultRows {
+				return errSQLiteResultTooLarge
+			}
 			row := make([]any, len(columns))
 			for i := range row {
 				dest[i] = &row[i]
 			}
 			if err := rows.Scan(dest...); err != nil {
 				return err
+			}
+			for _, v := range row {
+				size += sqliteValueSize(v)
+			}
+			if size > sqliteMaxResultBytes {
+				return errSQLiteResultTooLarge
 			}
 			result = append(result, row)
 		}

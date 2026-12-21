@@ -86,6 +86,7 @@ pub fn exec(query: &str, args: Vec<serde_json::Value>) -> Result<(i64, i64), Err
 ///   - args: Values for the '?' placeholders
 /// 
 /// Returns the column names and the rows, each row holding one value per column in the same order.
+/// A result over 500 rows or 2MB of data fails: read a larger one with QueryRows.
 ///
 /// # Arguments
 /// * `query` - String parameter.

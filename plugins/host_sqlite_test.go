@@ -192,6 +192,22 @@ var _ = Describe("SQLiteService", func() {
 			Expect(rows).To(Equal([][]any{{int64(1), 2.5, "x", nil, []byte{1, 2}}}))
 		})
 
+		DescribeTable("refuses a result over 500 rows or 2MB",
+			func(query string, limit int, tooLarge bool) {
+				_, _, err := svc.Query(ctx, "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT ?) "+query, []any{float64(limit)})
+				if tooLarge {
+					Expect(err).To(MatchError(errSQLiteResultTooLarge))
+				} else {
+					Expect(err).ToNot(HaveOccurred())
+				}
+			},
+			Entry("500 rows", "SELECT x FROM c", 500, false),
+			Entry("501 rows", "SELECT x FROM c", 501, true),
+			Entry("2MB", "SELECT zeroblob(1048576) FROM c", 2, false),
+			Entry("over 2MB", "SELECT zeroblob(1048577) FROM c", 2, true),
+			Entry("over 2MB of text", "SELECT hex(zeroblob(524289)) FROM c", 2, true),
+		)
+
 		It("binds JSON values by kind, with whole numbers as integers", func() {
 			_, rows, err := svc.Query(ctx, "SELECT typeof(?), typeof(?), typeof(?), typeof(?), typeof(?), typeof(?), ? + 0",
 				[]any{float64(3), 3.5, "s", true, nil, math.Pow(2, 63), float64(-7)})

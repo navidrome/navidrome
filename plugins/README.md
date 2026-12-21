@@ -747,7 +747,7 @@ To read the schema, query `sqlite_schema`.
 | Function         | Parameters    | Returns                        | Description                                          |
 |------------------|---------------|--------------------------------|------------------------------------------------------|
 | `sqlite_exec`    | `query, args` | `rowsAffected, lastInsertId`   | Run one or more statements that return no rows       |
-| `sqlite_query`   | `query, args` | `columns, rows`                | Run one statement and return all its rows            |
+| `sqlite_query`   | `query, args` | `columns, rows`                | Run one statement and return all its rows, up to 500 rows or 2MB of data (larger results fail) |
 
 **Values:** arguments and results travel as JSON. An argument that is a whole number binds as an INTEGER, any other number as a REAL, and strings, booleans and `null` as they are. Arrays and objects are refused. In results, each row holds one value per column, in the order of `columns`: INTEGER and REAL are numbers, TEXT is a string, NULL is `null`, and a BLOB is a base64 string. JSON numbers are exact only up to 2^53, so keep larger integers in TEXT columns. A column declared as `DATE`, `DATETIME` or `TIMESTAMP` comes back as an RFC 3339 time, and one declared as `BOOLEAN` as `true` or `false`; declare the column as `TEXT` or `INTEGER` to get the stored value.
 

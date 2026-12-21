@@ -40,6 +40,7 @@ type SQLiteService interface {
 	//   - args: Values for the '?' placeholders
 	//
 	// Returns the column names and the rows, each row holding one value per column in the same order.
+	// A result over 500 rows or 2MB of data fails: read a larger one with QueryRows.
 	//nd:hostfunc
 	Query(ctx context.Context, query string, args []any) (columns []string, rows [][]any, err error)
 }
