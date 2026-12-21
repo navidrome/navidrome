@@ -58,7 +58,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/tetratelabs/wazero v1.12.0
 	github.com/unrolled/secure v1.18.0
-	github.com/zeebo/xxh3 v1.2.0
+	github.com/zeebo/xxh3 v1.2.1
 	go.senan.xyz/taglib v0.11.1
 	go.uber.org/goleak v1.3.0
 	golang.org/x/image v0.49.0
