@@ -210,16 +210,46 @@ var _ = Describe("PlayTracker", func() {
 			Expect(tracker.ReportPlayback(ctx2, ReportPlaybackParams{
 				MediaId: "456", State: StatePlaying, PlaybackRate: 1.0, ClientId: "",
 			})).To(Succeed())
+
+			playing, err := tracker.GetNowPlaying(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playing).To(ConsistOf(
+				And(HaveField("Username", "user-1"), HaveField("MediaFile.ID", "123")),
+				And(HaveField("Username", "user-2"), HaveField("MediaFile.ID", "456")),
+			))
+
 			Expect(tracker.ReportPlayback(ctx2, ReportPlaybackParams{
 				MediaId: "456", State: StateStopped, PlaybackRate: 1.0, ClientId: "",
 			})).To(Succeed())
 
-			playing, err := tracker.GetNowPlaying(ctx)
+			playing, err = tracker.GetNowPlaying(ctx)
 
 			Expect(err).ToNot(HaveOccurred())
 			Expect(playing).To(HaveLen(1))
 			Expect(playing[0].Username).To(Equal("user-1"))
 			Expect(playing[0].MediaFile.ID).To(Equal("123"))
+		})
+
+		It("queues a NowPlaying update for each user when they share a client id", func() {
+			track2 := track
+			track2.ID = "456"
+			track2.Path = "456.mp3"
+			Expect(ds.MediaFile().Put(ctx, &track2)).To(Succeed())
+			idle := newPlayTracker(ds, eventBroker, nil)
+			idle.stopBackgroundWorkers() // keeps the queue from being drained before it is read
+			for _, r := range []struct{ user, media string }{{"u-1", "123"}, {"u-2", "456"}} {
+				c := request.WithUser(GinkgoT().Context(), model.User{ID: r.user})
+				c = request.WithPlayer(c, model.Player{ScrobbleEnabled: true})
+				Expect(idle.ReportPlayback(c, ReportPlaybackParams{
+					MediaId: r.media, State: StatePlaying, PlaybackRate: 1.0, ClientId: "",
+				})).To(Succeed())
+			}
+
+			queued := map[string]string{}
+			for _, e := range idle.npQueue {
+				queued[e.userId] = e.track.ID
+			}
+			Expect(queued).To(Equal(map[string]string{"u-1": "123", "u-2": "456"}))
 		})
 
 		It("hides sessions playing from libraries the caller cannot access", func() {

@@ -451,7 +451,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		if filtered {
 			log.Debug(ctx, "Ignoring external NowPlaying update for filtered track", "mediaId", params.MediaId)
 		} else if info, err := p.playMap.Get(key); err == nil {
-			p.enqueueNowPlaying(ctx, clientId, user.ID, &info.MediaFile, int(params.PositionMs/1000))
+			p.enqueueNowPlaying(ctx, key, user.ID, &info.MediaFile, int(params.PositionMs/1000))
 		}
 	}
 
