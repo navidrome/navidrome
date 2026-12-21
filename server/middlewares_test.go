@@ -406,6 +406,13 @@ var _ = Describe("middlewares", func() {
 				call("10.0.0.1:1234", map[string]string{"X-Real-IP": "203.0.113.6"})
 				Expect(resolved).To(Equal("203.0.113.6"))
 			})
+			It("prefers True-Client-IP over X-Real-IP when there is no X-Forwarded-For", func() {
+				call("10.0.0.1:1234", map[string]string{
+					"X-Real-IP":      "203.0.113.6",
+					"True-Client-IP": "203.0.113.7",
+				})
+				Expect(resolved).To(Equal("203.0.113.7"))
+			})
 			It("prefers X-Forwarded-For over X-Real-IP and True-Client-IP", func() {
 				call("10.0.0.1:1234", map[string]string{
 					"X-Forwarded-For": "203.0.113.5",

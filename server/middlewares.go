@@ -193,8 +193,8 @@ func realIPMiddleware(next http.Handler) http.Handler {
 	// True-Client-IP, which proxies such as Caddy pass through from the client unchanged.
 	fromProxy := chi.Chain(
 		middleware.ClientIPFromRemoteAddr,
-		middleware.ClientIPFromHeader("True-Client-IP"),
 		middleware.ClientIPFromHeader("X-Real-IP"),
+		middleware.ClientIPFromHeader("True-Client-IP"),
 		xff,
 	).Handler(mirrorClientIP(next))
 
