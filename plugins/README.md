@@ -724,7 +724,7 @@ A private SQLite database for each plugin, for data that needs tables, indexes o
 }
 ```
 
-- `maxSize`: Maximum database size (e.g., `"10MB"`, `"1GB"`). Default: 1MB
+- `maxSize`: Maximum database size (e.g., `"10MB"`, `"1GB"`). Default: 1MiB
 - `migrations`: The database schema, as a list of SQL scripts (see below)
 - `options`: Settings applied to every connection to the database:
   - `foreignKeys`: Enforce foreign key constraints. Default: `true`
@@ -734,10 +734,14 @@ A private SQLite database for each plugin, for data that needs tables, indexes o
 
 When the database reaches its size, writes fail with `database or disk is full`. Reads and deletes still work, and space freed by deletes is reused.
 
+The size also bounds the WAL, the file next to the database where SQLite keeps recent writes. An open `QueryRows` cursor, or a long query, stops SQLite from emptying the WAL. Writes made meanwhile fail with `database or disk is full` once the WAL reaches the size, and work again when the cursor closes or the query ends. To write while reading a large result, batch the writes, or read to the end and close the cursor first.
+
+**Value limits:** a value, and a whole stored row, can hold at most 256KB, and a table or a result at most 64 columns. A statement that would build a larger value fails with `string or blob too big`, and one with more columns with `too many columns`. Keep larger data in the plugin's [storage](#storage) folder.
+
 **Sandbox:** the plugin only reaches its own database. `ATTACH`, `VACUUM`, temporary tables, views and triggers, and `load_extension` are refused. Of the PRAGMAs, only these are allowed:
 
 - Read only: `foreign_keys`, `page_count`, `page_size`, `freelist_count` and `max_page_count`. The space in use is `(page_count - freelist_count) * page_size`, and the size limit is `max_page_count * page_size`.
-- With or without an argument: `optimize`, `quick_check`, `integrity_check` and `foreign_key_check`.
+- With or without an argument: `optimize`, `quick_check`, `integrity_check`, `foreign_key_check` and `wal_checkpoint`.
 - `user_version`: read only if the manifest has `migrations`. Without them, the plugin may also set it, to keep the version of migrations it runs itself (for example in `OnInit`).
 
 To read the schema, query `sqlite_schema`.
@@ -754,7 +758,7 @@ To read the schema, query `sqlite_schema`.
 
 **Transactions:** a transaction must begin and end in the same `Exec` call, for example `BEGIN; ...; COMMIT`. A transaction left open at the end of a call, also after an error, is rolled back, and the call fails. Start a transaction that reads and then writes with `BEGIN IMMEDIATE`: with a plain `BEGIN`, a concurrent write can make it fail with `database is locked`.
 
-**Migrations:** Navidrome applies the manifest's `migrations` when it loads the plugin, before any plugin code runs. Entry *i* is the script for schema version *i+1*, and may hold several statements. The version is kept in `PRAGMA user_version`. Only the entries after the current version run, all in one transaction: if one fails, none is applied and the plugin fails to load, with the error shown on its page. Foreign keys are off while the migrations run, so a migration can rebuild a table that other tables refer to. If foreign keys are on, the migrations fail when they leave a row that refers to a missing row. The list is append-only: to change the schema in a new release, add an entry at the end, and never edit, remove or reorder an entry already released.
+**Migrations:** Navidrome applies the manifest's `migrations` when it loads the plugin, before any plugin code runs. Entry *i* is the script for schema version *i+1*, and may hold several statements. The version is kept in `PRAGMA user_version`. Only the entries after the current version run, all in one transaction: if one fails, none is applied and the plugin fails to load, with the error shown on its page. An entry must not begin, commit or roll back a transaction; one that does fails. Foreign keys are off while the migrations run, so a migration can rebuild a table that other tables refer to. If foreign keys are on, the migrations fail when they leave a row that refers to a missing row. The list is append-only: to change the schema in a new release, add an entry at the end, and never edit, remove or reorder an entry already released.
 
 A plugin can run its own migrations instead, with `Exec`, and keep their version in `PRAGMA user_version`. Use one way or the other: with manifest `migrations`, the plugin cannot set `user_version`. Its own migrations run with foreign keys on, so rebuilding a table that other tables refer to needs manifest migrations.
 

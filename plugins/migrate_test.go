@@ -40,7 +40,7 @@ var _ = Describe("migrateDB", func() {
 			`ALTER TABLE test ADD COLUMN email TEXT`,
 		}
 
-		Expect(migrateDB(ctx, db, migrations)).To(Succeed())
+		Expect(migrateDB(ctx, db, migrations, nil)).To(Succeed())
 		Expect(getUserVersion()).To(Equal(2))
 
 		// Verify schema
@@ -52,7 +52,7 @@ var _ = Describe("migrateDB", func() {
 		migrations1 := []sqlb.SQL{
 			`CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT)`,
 		}
-		Expect(migrateDB(ctx, db, migrations1)).To(Succeed())
+		Expect(migrateDB(ctx, db, migrations1, nil)).To(Succeed())
 		Expect(getUserVersion()).To(Equal(1))
 
 		// Add a new migration
@@ -60,7 +60,7 @@ var _ = Describe("migrateDB", func() {
 			`CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT)`,
 			`ALTER TABLE test ADD COLUMN email TEXT`,
 		}
-		Expect(migrateDB(ctx, db, migrations2)).To(Succeed())
+		Expect(migrateDB(ctx, db, migrations2, nil)).To(Succeed())
 		Expect(getUserVersion()).To(Equal(2))
 
 		// Verify the new column exists
@@ -69,14 +69,14 @@ var _ = Describe("migrateDB", func() {
 	})
 
 	It("is a no-op with empty migrations slice", func() {
-		Expect(migrateDB(ctx, db, nil)).To(Succeed())
+		Expect(migrateDB(ctx, db, nil, nil)).To(Succeed())
 		Expect(getUserVersion()).To(Equal(0))
 	})
 
 	It("fails, applying nothing, when the schema version is negative", func() {
 		_, err := db.ExecContext(ctx, `PRAGMA user_version = -1`)
 		Expect(err).ToNot(HaveOccurred())
-		Expect(migrateDB(ctx, db, []sqlb.SQL{`CREATE TABLE test (id INTEGER PRIMARY KEY)`})).To(MatchError(ContainSubstring("invalid schema version -1")))
+		Expect(migrateDB(ctx, db, []sqlb.SQL{`CREATE TABLE test (id INTEGER PRIMARY KEY)`}, nil)).To(MatchError(ContainSubstring("invalid schema version -1")))
 		Expect(getUserVersion()).To(Equal(-1))
 	})
 
@@ -86,7 +86,7 @@ var _ = Describe("migrateDB", func() {
 			`INVALID SQL STATEMENT`,
 		}
 
-		err := migrateDB(ctx, db, migrations)
+		err := migrateDB(ctx, db, migrations, nil)
 		Expect(err).To(HaveOccurred())
 		Expect(err.Error()).To(ContainSubstring("migration 2 failed"))
 
@@ -124,18 +124,18 @@ CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(
 INSERT INTO parent_new (id) SELECT id FROM parent;
 DROP TABLE parent;
 ALTER TABLE parent_new RENAME TO parent`,
-			})).To(Succeed())
+			}, nil)).To(Succeed())
 			Expect(count("child")).To(Equal(1))
 		})
 
 		It("fails, applying nothing, when the migrations leave a child without its parent", func() {
-			err := migrateDB(ctx, db, []sqlb.SQL{schema + `; INSERT INTO child VALUES (1, 99)`})
+			err := migrateDB(ctx, db, []sqlb.SQL{schema + `; INSERT INTO child VALUES (1, 99)`}, nil)
 			Expect(err).To(MatchError(ContainSubstring(`foreign key violations in table "child"`)))
 			Expect(getUserVersion()).To(Equal(0))
 		})
 
 		It("turns foreign keys back on after migrating", func() {
-			Expect(migrateDB(ctx, db, []sqlb.SQL{schema})).To(Succeed())
+			Expect(migrateDB(ctx, db, []sqlb.SQL{schema}, nil)).To(Succeed())
 			var on bool
 			Expect(db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&on)).To(Succeed())
 			Expect(on).To(BeTrue())

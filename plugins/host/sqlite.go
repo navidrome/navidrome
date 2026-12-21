@@ -14,8 +14,9 @@ import (
 //
 // The database is sandboxed: ATTACH, VACUUM, temporary tables, load_extension and
 // most PRAGMAs are refused. A plugin may read foreign_keys, page_count, page_size,
-// freelist_count and max_page_count, and run optimize, quick_check, integrity_check and
-// foreign_key_check. It may also set user_version when the manifest has no migrations.
+// freelist_count and max_page_count, and run optimize, quick_check, integrity_check,
+// foreign_key_check and wal_checkpoint. It may also set user_version when the manifest
+// has no migrations. A value or stored row holds at most 256KB, and a result at most 64 columns.
 //
 // Arguments cross the host boundary as JSON. An argument that is a whole number in the
 // int64 range binds as an integer, any other number as a real; strings, booleans and null

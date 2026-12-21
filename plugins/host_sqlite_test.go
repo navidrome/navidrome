@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -104,6 +105,60 @@ var _ = Describe("SQLiteService", func() {
 		})
 	})
 
+	Describe("WAL size", func() {
+		const update = "UPDATE t SET v = v + 1 WHERE id = 1"
+		var svc *sqliteServiceImpl
+
+		walSize := func() int64 {
+			GinkgoHelper()
+			fi, err := os.Stat(filepath.Join(tmpDir, "plugins", "test_plugin", "sqlite.db-wal"))
+			Expect(err).ToNot(HaveOccurred())
+			return fi.Size()
+		}
+
+		BeforeEach(func() {
+			svc = newService("32KB", 0)
+			_, _, err := svc.Exec(ctx, `CREATE TABLE t (id INTEGER PRIMARY KEY, v INTEGER);
+				INSERT INTO t WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 300) SELECT x, 0 FROM c`, nil)
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("checkpoints often enough to keep the WAL well under the cap", func() {
+			var peak int64
+			for range 1000 {
+				_, _, err := svc.Exec(ctx, update, nil)
+				Expect(err).ToNot(HaveOccurred())
+				peak = max(peak, walSize())
+			}
+			Expect(peak).To(BeNumerically("<", 16*1000))
+		})
+
+		It("refuses writes while an open cursor keeps the WAL over the cap, and allows them once it closes", func() {
+			_, rows, err := svc.QueryRows(ctx, "SELECT id FROM t", nil)
+			Expect(err).ToNot(HaveOccurred())
+			_, err = rows.Read(make([]byte, 1))
+			Expect(err).ToNot(HaveOccurred())
+
+			for range 2000 {
+				if _, _, err = svc.Exec(ctx, update, nil); err != nil {
+					break
+				}
+			}
+			Expect(err).To(MatchError(errSQLiteWALFull))
+			Expect(walSize()).To(BeNumerically("<", 2*32*1000))
+			_, returning, err := svc.QueryRows(ctx, "UPDATE t SET v = v + 1 WHERE id = 1 RETURNING v", nil)
+			Expect(err).ToNot(HaveOccurred())
+			_, err = io.ReadAll(returning)
+			Expect(err).To(MatchError(errSQLiteWALFull))
+			Expect(returning.Close()).To(Succeed())
+
+			Expect(rows.Close()).To(Succeed())
+			_, _, err = svc.Exec(ctx, update, nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(walSize()).To(BeNumerically("<=", 32*1000))
+		})
+	})
+
 	Describe("sandbox", func() {
 		var svc *sqliteServiceImpl
 
@@ -178,6 +233,21 @@ var _ = Describe("SQLiteService", func() {
 			Expect(rows).To(Equal([][]any{{int64(-1)}}))
 		})
 
+		DescribeTable("caps a value at 256KB and a result at 64 columns, before building it",
+			func(query, failure string) {
+				_, _, err := svc.Query(ctx, query, nil)
+				if failure == "" {
+					Expect(err).ToNot(HaveOccurred())
+				} else {
+					Expect(err).To(MatchError(ContainSubstring(failure)))
+				}
+			},
+			Entry("a 256KB value", "SELECT length(zeroblob(262144))", ""),
+			Entry("a value over 256KB", "SELECT length(zeroblob(262145))", "string or blob too big"),
+			Entry("64 columns", "SELECT "+strings.Repeat("1, ", 63)+"1", ""),
+			Entry("65 columns", "SELECT "+strings.Repeat("1, ", 64)+"1", "too many columns"),
+		)
+
 		It("allows CTEs, which use temporary storage without temp tables", func() {
 			_, rows, err := svc.Query(ctx, "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 5) SELECT sum(x) FROM c", nil)
 			Expect(err).ToNot(HaveOccurred())
@@ -218,9 +288,9 @@ var _ = Describe("SQLiteService", func() {
 			},
 			Entry("500 rows", "SELECT x FROM c", 500, false),
 			Entry("501 rows", "SELECT x FROM c", 501, true),
-			Entry("2MB", "SELECT zeroblob(1048576) FROM c", 2, false),
-			Entry("over 2MB", "SELECT zeroblob(1048577) FROM c", 2, true),
-			Entry("over 2MB of text", "SELECT hex(zeroblob(524289)) FROM c", 2, true),
+			Entry("2MB", "SELECT zeroblob(262144) FROM c", 8, false),
+			Entry("over 2MB", "SELECT zeroblob(262144), iif(x = 1, 'a', '') FROM c", 8, true),
+			Entry("over 2MB of text", "SELECT CAST(zeroblob(262144) AS TEXT), iif(x = 1, 'a', '') FROM c", 8, true),
 		)
 
 		It("binds JSON values by kind, with whole numbers as integers", func() {
@@ -292,6 +362,17 @@ var _ = Describe("SQLiteService", func() {
 			Expect(err).ToNot(HaveOccurred())
 			return rows[0][0].(int64)
 		}
+
+		It("fails to open, applying nothing, when an entry ends the migration transaction", func() {
+			_, err := open(createT + "; COMMIT")
+			Expect(err).To(MatchError(ContainSubstring("not authorized")))
+
+			svc, err := open()
+			Expect(err).ToNot(HaveOccurred())
+			_, rows, err := svc.Query(ctx, "SELECT count(*) FROM sqlite_master WHERE name = 't'", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows).To(Equal([][]any{{int64(0)}}))
+		})
 
 		It("runs the entries when the database opens, each with possibly several statements", func() {
 			svc, err := open(createT+"; "+insertT, insertT)
@@ -438,12 +519,12 @@ CREATE TRIGGER next AFTER INSERT ON n WHEN new.v < 3 BEGIN INSERT INTO n VALUES 
 		})
 
 		It("ends a batch once it passes 2MB", func() {
-			rows := queryRows("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 3) SELECT zeroblob(1048576) FROM c")
-			const rowSize = 1 + 4 + 1048576
-			Expect(firstRead(rows)).To(HaveLen(2 * rowSize))
+			rows := queryRows("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 10) SELECT zeroblob(262144) FROM c")
+			const rowSize = 1 + 4 + 262144
+			Expect(firstRead(rows)).To(HaveLen(8 * rowSize))
 			rest, err := io.ReadAll(rows)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(rest).To(HaveLen(rowSize))
+			Expect(rest).To(HaveLen(2 * rowSize))
 		})
 
 		It("allows 2 open cursors per plugin, and Close frees a slot", func() {

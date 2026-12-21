@@ -104,7 +104,7 @@ func createKVStoreSchema(ctx context.Context, db *sql.DB) error {
 		`ALTER TABLE kvstore ADD COLUMN expires_at DATETIME DEFAULT NULL`,
 		`CREATE INDEX idx_kvstore_expires_at ON kvstore(expires_at)`,
 		`UPDATE kvstore SET size = length(CAST(key AS BLOB)) + length(value)`,
-	})
+	}, nil)
 }
 
 // storageUsed returns the current total storage used by non-expired keys.

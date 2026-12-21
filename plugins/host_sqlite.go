@@ -29,6 +29,11 @@ import (
 
 const defaultMaxSQLiteSize = 1 * 1024 * 1024
 
+const (
+	sqliteMaxValueSize = 256 * 1024 // also caps a stored row
+	sqliteMaxColumns   = 64
+)
+
 // sqlitePragmas lists the PRAGMAs a plugin may run, mapped to whether they may take an argument.
 var sqlitePragmas = map[string]bool{
 	"user_version":      false,
@@ -41,6 +46,7 @@ var sqlitePragmas = map[string]bool{
 	"quick_check":       true,
 	"integrity_check":   true,
 	"foreign_key_check": true,
+	"wal_checkpoint":    true,
 }
 
 var sqliteDeniedActions = map[int]bool{
@@ -62,6 +68,9 @@ func (s *sqliteSandbox) authorize(action int, arg1, arg2, database string) int {
 		allowed = ok && (takesArg || arg2 == "" || s.canSet(name))
 	case sqlite3.SQLITE_FUNCTION:
 		allowed = !strings.EqualFold(arg2, "load_extension")
+	case sqlite3.SQLITE_TRANSACTION:
+		// A migration that commits would leave its changes when a later one fails
+		allowed = !s.runningMigrations
 	default:
 		allowed = !sqliteDeniedActions[action]
 	}
@@ -94,9 +103,11 @@ func manifestSQLiteSize(perm *SQLitePermission) (int64, error) {
 // sqliteSandbox caps the connections of a plugin database at maxSize bytes and keeps them to its own file.
 type sqliteSandbox struct {
 	maxSize            int64
+	walPath            string
 	manifestMigrations bool
-	// migrating is set only while migrateDB runs, before the plugin can reach the database
-	migrating bool
+	// migrating and runningMigrations are set only while migrateDB runs, before the plugin can reach the database
+	migrating         bool
+	runningMigrations bool
 }
 
 // canSet reports whether a read-only PRAGMA may be set: migrateDB sets the ones it manages, and a
@@ -129,9 +140,24 @@ func (s *sqliteSandbox) connect(c *sqlite3.SQLiteConn) error {
 	if _, err := c.Exec("PRAGMA journal_size_limit = 0", nil); err != nil {
 		return err
 	}
+	if _, err := c.Exec(string("PRAGMA wal_autocheckpoint = "+sqlb.Int(int(min(max(maxPages/4, 1), 1000)))), nil); err != nil {
+		return err
+	}
 	c.SetLimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+	// SQLite builds each value and row in memory before the result limits can see it
+	c.SetLimit(sqlite3.SQLITE_LIMIT_LENGTH, sqliteMaxValueSize)
+	c.SetLimit(sqlite3.SQLITE_LIMIT_COLUMN, sqliteMaxColumns)
+	c.RegisterCommitHook(s.refuseOverWAL)
 	c.RegisterAuthorizer(s.authorize)
 	return nil
+}
+
+// refuseOverWAL rolls back a commit while the WAL is over the cap: a reader on an old snapshot stops it from being reset.
+func (s *sqliteSandbox) refuseOverWAL() int {
+	if fi, err := os.Stat(s.walPath); err == nil && fi.Size() > s.maxSize {
+		return 1
+	}
+	return 0
 }
 
 type sqliteConnector struct {
@@ -146,6 +172,8 @@ func (c sqliteConnector) Driver() driver.Driver                        { return 
 type sqliteServiceImpl struct {
 	pluginName string
 	db         *sql.DB
+	walPath    string
+	maxSize    int64
 	cursors    chan struct{} // a slot per open QueryRows cursor
 }
 
@@ -168,7 +196,7 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 	dsn := dbPath + "?_busy_timeout=5000&_journal_mode=WAL" +
 		"&_foreign_keys=" + strconv.FormatBool(opts.ForeignKeys == nil || *opts.ForeignKeys) +
 		"&_recursive_triggers=" + strconv.FormatBool(opts.RecursiveTriggers != nil && *opts.RecursiveTriggers)
-	sandbox := &sqliteSandbox{maxSize: maxSize, manifestMigrations: perm != nil && len(perm.Migrations) > 0}
+	sandbox := &sqliteSandbox{maxSize: maxSize, walPath: dbPath + "-wal", manifestMigrations: perm != nil && len(perm.Migrations) > 0}
 	drv := &sqlite3.SQLiteDriver{ConnectHook: sandbox.connect}
 	db := sql.OpenDB(sqliteConnector{driver: drv, dsn: dsn})
 	db.SetMaxOpenConns(sqliteMaxCursors + 1)
@@ -184,7 +212,7 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 			migrations[i] = sqlb.SQL(m)
 		}
 		sandbox.migrating = true
-		err := migrateDB(ctx, db, migrations)
+		err := migrateDB(ctx, db, migrations, func(running bool) { sandbox.runningMigrations = running })
 		sandbox.migrating = false
 		if err != nil {
 			_ = db.Close()
@@ -193,7 +221,8 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 	}
 
 	log.Debug("Initialized plugin SQLite database", "plugin", pluginName, "path", dbPath, "maxSize", humanize.Bytes(uint64(maxSize)))
-	return &sqliteServiceImpl{pluginName: pluginName, db: db, cursors: make(chan struct{}, sqliteMaxCursors)}, nil
+	return &sqliteServiceImpl{pluginName: pluginName, db: db, walPath: sandbox.walPath, maxSize: maxSize,
+		cursors: make(chan struct{}, sqliteMaxCursors)}, nil
 }
 
 // bindSQLiteArgs turns JSON-decoded arguments into driver values, binding whole numbers as integers.
@@ -215,6 +244,8 @@ func bindSQLiteArgs(args []any) ([]any, error) {
 	}
 	return bound, nil
 }
+
+var errSQLiteWALFull = errors.New("database or disk is full: too many writes while a QueryRows cursor or a long query was open")
 
 var errSQLiteOpenTx = errors.New("transaction left open at the end of the call was rolled back")
 
@@ -247,7 +278,30 @@ func (s *sqliteServiceImpl) withConn(ctx context.Context, fn func(*sql.Conn) err
 	if err != nil {
 		return err
 	}
-	return releaseSQLiteConn(conn, fn(conn))
+	s.trimWAL(ctx, conn)
+	return sqliteWALError(releaseSQLiteConn(conn, fn(conn)))
+}
+
+// trimWAL resets a WAL over the cap once no reader needs its frames, since refuseOverWAL blocks the commit that would.
+func (s *sqliteServiceImpl) trimWAL(ctx context.Context, conn *sql.Conn) {
+	if fi, err := os.Stat(s.walPath); err != nil || fi.Size() <= s.maxSize || len(s.cursors) > 0 {
+		return
+	}
+	var busy, frames, done int
+	// PASSIVE does not wait for a long reader, as TRUNCATE would
+	if conn.QueryRowContext(ctx, "PRAGMA wal_checkpoint(PASSIVE)").Scan(&busy, &frames, &done) != nil || frames != done {
+		return
+	}
+	_, _ = conn.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)")
+}
+
+// sqliteWALError turns the error of a commit refused by refuseOverWAL, which plugins cannot get any other way, into errSQLiteWALFull.
+func sqliteWALError(err error) error {
+	var se sqlite3.Error
+	if errors.As(err, &se) && se.ExtendedCode == sqlite3.ErrConstraintCommitHook {
+		return errSQLiteWALFull
+	}
+	return err
 }
 
 // releaseSQLiteConn rolls back a transaction left open on conn, returns conn to the pool and passes err on.
@@ -439,7 +493,7 @@ func (c *sqliteCursor) fetch() error {
 			return nil
 		}
 		if !c.rows.Next() {
-			return cmp.Or(c.rows.Err(), io.EOF)
+			return cmp.Or(sqliteWALError(c.rows.Err()), io.EOF)
 		}
 		row, err := scanSQLiteRow(c.rows, len(c.columns))
 		if err != nil {

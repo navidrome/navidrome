@@ -13,8 +13,9 @@ import (
 //
 // Each entry in migrations may hold several SQL statements. The current schema version
 // is tracked using SQLite's built-in PRAGMA user_version. Only entries after the
-// current version are executed, within a single transaction.
-func migrateDB(ctx context.Context, db *sql.DB, migrations []sqlb.SQL) (err error) {
+// current version are executed, within a single transaction. When set, running is called with true
+// before the entries run and with false after them.
+func migrateDB(ctx context.Context, db *sql.DB, migrations []sqlb.SQL, running func(bool)) (err error) {
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return fmt.Errorf("getting a connection: %w", err)
@@ -55,10 +56,8 @@ func migrateDB(ctx context.Context, db *sql.DB, migrations []sqlb.SQL) (err erro
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for i := version; i < len(migrations); i++ {
-		if _, err := tx.ExecContext(ctx, string(migrations[i])); err != nil {
-			return fmt.Errorf("migration %d failed: %w", i+1, err)
-		}
+	if err := runMigrations(ctx, tx, migrations[version:], version, running); err != nil {
+		return err
 	}
 
 	if foreignKeys {
@@ -91,4 +90,17 @@ func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
 		return fmt.Errorf("checking foreign keys: %w", err)
 	}
 	return fmt.Errorf("migrations leave foreign key violations in table %q", table)
+}
+
+func runMigrations(ctx context.Context, tx *sql.Tx, migrations []sqlb.SQL, version int, running func(bool)) error {
+	if running != nil {
+		running(true)
+		defer running(false)
+	}
+	for i, m := range migrations {
+		if _, err := tx.ExecContext(ctx, string(m)); err != nil {
+			return fmt.Errorf("migration %d failed: %w", version+i+1, err)
+		}
+	}
+	return nil
 }
