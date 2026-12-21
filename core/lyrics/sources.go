@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -118,35 +117,18 @@ func openSidecar(fsys fs.FS, relPath string) (fs.File, string, error) {
 	return f, relPath, err
 }
 
-// insideLibrary reports whether f is the file relPath resolves to, and that file is in the library
-// or in the sidecar's own folder, which may be a linked folder outside the library.
+// insideLibrary reports whether the sidecar f, opened from relPath, stays inside the library.
 func insideLibrary(fsys fs.FS, relPath string, f fs.File) bool {
 	resolver, ok := fsys.(storage.SymlinkResolverFS)
 	if !ok {
 		return true
 	}
-	target, err := resolver.ResolveSymlink(relPath)
+	root, err := resolver.ResolveSymlink(".")
 	if err != nil {
 		return false
 	}
-	// Checked against the open file, so a link swapped after the open is caught.
-	openInfo, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	if targetInfo, err := os.Stat(target); err != nil || !os.SameFile(openInfo, targetInfo) {
-		return false
-	}
-	for _, dir := range []string{".", path.Dir(relPath)} {
-		resolvedDir, err := resolver.ResolveSymlink(dir)
-		if err != nil {
-			continue
-		}
-		if rel, err := filepath.Rel(resolvedDir, target); err == nil && filepath.IsLocal(rel) {
-			return true
-		}
-	}
-	return false
+	_, err = model.CheckInLibrary(root, filepath.Join(root, filepath.FromSlash(relPath)), f)
+	return err == nil
 }
 
 // fromPlugin attempts to load lyrics from a plugin with the given name. Results are cached,

@@ -2,6 +2,9 @@ package model
 
 import (
 	"cmp"
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -54,4 +57,39 @@ func LibraryRelativePath(libPath, path string) string {
 		return path
 	}
 	return filepath.ToSlash(rel)
+}
+
+var ErrOutsideLibrary = errors.New("file resolves outside the library")
+
+// CheckInLibrary returns the file path resolves to, if f (opened from path) is that file and it is inside
+// libPath or inside path's own folder, which may be a linked folder outside the library.
+func CheckInLibrary(libPath, path string, f fs.File) (string, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", err
+	}
+	if target, err = filepath.Abs(target); err != nil {
+		return "", err
+	}
+	// Checked against the open file, so a link swapped after the open is caught.
+	openInfo, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if targetInfo, err := os.Stat(target); err != nil || !os.SameFile(openInfo, targetInfo) {
+		return "", ErrOutsideLibrary
+	}
+	for _, dir := range []string{libPath, filepath.Dir(path)} {
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			continue
+		}
+		if root, err = filepath.Abs(root); err != nil {
+			continue
+		}
+		if rel, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(rel) {
+			return target, nil
+		}
+	}
+	return "", ErrOutsideLibrary
 }
