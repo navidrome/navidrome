@@ -223,24 +223,6 @@ func (e ProblemCode) Valid() bool {
 	}
 }
 
-// Defines values for ReleaseExplicitStatus.
-const (
-	ReleaseExplicitStatusClean    ReleaseExplicitStatus = "clean"
-	ReleaseExplicitStatusExplicit ReleaseExplicitStatus = "explicit"
-)
-
-// Valid indicates whether the value is a known member of the ReleaseExplicitStatus enum.
-func (e ReleaseExplicitStatus) Valid() bool {
-	switch e {
-	case ReleaseExplicitStatusClean:
-		return true
-	case ReleaseExplicitStatusExplicit:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for Scope.
 const (
 	ScopeAll      Scope = "all"
@@ -892,7 +874,7 @@ type Release struct {
 	Duration float32 `json:"duration"`
 
 	// ExplicitStatus Explicit-content advisory of the release. Null when its tracks have none. Open enum.
-	ExplicitStatus *ReleaseExplicitStatus `json:"explicitStatus"`
+	ExplicitStatus *string `json:"explicitStatus"`
 
 	// Genres Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
 	// `notIn` ignores case.
@@ -942,9 +924,6 @@ type Release struct {
 	// Year The latest year of the release's tracks. Null when none has a date.
 	Year *int `json:"year"`
 }
-
-// ReleaseExplicitStatus Explicit-content advisory of the release. Null when its tracks have none. Open enum.
-type ReleaseExplicitStatus string
 
 // ReleaseDates Dates from the tracks' tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the release has none.
 type ReleaseDates struct {

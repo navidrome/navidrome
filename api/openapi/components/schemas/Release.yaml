@@ -82,7 +82,7 @@ properties:
     description: "Explicit-content advisory of the release. Null when its tracks have none. Open enum."
     x-filterable: [eq, ne, in, notIn]
     x-granularities: [value]
-    enum: [explicit, clean]
+    enum: [explicit, clean, null]
   addedAt:
     type: string
     format: date-time
