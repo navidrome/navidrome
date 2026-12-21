@@ -101,6 +101,15 @@ var _ = Describe("Radio Image Endpoints", func() {
 		Expect(uploader.calls).To(Equal([]string{"RemoveImage", "EnqueueArtwork"}))
 		Expect(uploadedImage()).To(BeEmpty())
 	})
+
+	DescribeTable("rejects a body over the size limit with 413 without reading all of it",
+		func(user model.User, method, path string) {
+			expectOversizedRejected(router, user, method, path)
+		},
+		Entry("POST /radio as a regular user", regular, http.MethodPost, "/radio"),
+		Entry("PUT /radio/{id} as a regular user", regular, http.MethodPut, "/radio/rd-1"),
+		Entry("PUT /radio/{id} as an admin", admin, http.MethodPut, "/radio/rd-1"),
+	)
 })
 
 type fakeUploader struct {
