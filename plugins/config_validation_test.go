@@ -93,7 +93,6 @@ var _ = Describe("Config Validation", func() {
 
 			It("rejects invalid JSON", func() {
 				err := ValidateConfig(manifest, `{invalid json}`)
-				Expect(err).To(HaveOccurred())
 				var validationErr *ConfigValidationErrors
 				Expect(err).To(BeAssignableToError(&validationErr))
 				Expect(validationErr.Errors[0].Message).To(ContainSubstring("invalid JSON"))
