@@ -81,7 +81,7 @@ func init() {
 	pluginEditCmd.Flags().BoolVar(&editCreateUsers, "create-users", false, "let the plugin's logins create users (needs --all-users)")
 	pluginEditCmd.Flags().StringVar(&editHosts, "allowed-hosts", "", `limit the plugin to these hosts: comma-separated (example.com,10.0.0.0/8) or a JSON array; empty blocks all network access`)
 	pluginEditCmd.Flags().BoolVar(&editLimitHosts, "restrict-hosts", false, "limit the plugin to the stored allowed hosts (=false removes the limit and keeps the list)")
-	pluginEditCmd.Flags().StringVar(&editSQLiteSize, "sqlite-max-size", "", `cap the plugin's SQLite database below the size its manifest asks for (10MB, 512KB); empty removes the cap`)
+	pluginEditCmd.Flags().StringVar(&editSQLiteSize, "sqlite-max-size", "", `set the size of the plugin's SQLite database, instead of the size its manifest asks for (10MB, 2GB); empty goes back to the manifest size`)
 	pluginRoot.AddCommand(pluginEditCmd)
 
 	pluginInfoCmd.Flags().StringVarP(&pluginInfoFormat, "format", "f", "text", "output format [supported values: text, json]")

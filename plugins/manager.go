@@ -493,8 +493,8 @@ func (m *Manager) UpdatePluginHosts(ctx context.Context, id, hostsJSON string, r
 	})
 }
 
-// UpdatePluginSQLiteMaxSize caps the plugin's SQLite database at maxSize bytes, or at the manifest size if lower.
-// Zero removes the cap; a negative size is a model.ErrValidation.
+// UpdatePluginSQLiteMaxSize caps the plugin's SQLite database at maxSize bytes, instead of its manifest size.
+// Zero goes back to the manifest size; a negative size is a model.ErrValidation.
 func (m *Manager) UpdatePluginSQLiteMaxSize(ctx context.Context, id string, maxSize int64) error {
 	if maxSize < 0 {
 		return fmt.Errorf("%w: SQLite max size cannot be negative", model.ErrValidation)

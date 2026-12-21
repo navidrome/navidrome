@@ -214,7 +214,7 @@ type Permissions struct {
 
 // Private SQLite database permissions
 type SQLitePermission struct {
-	// Maximum database size (e.g., '10MB', '1GB'). An admin can lower it. Default:
+	// Maximum database size (e.g., '10MB', '1GB'). An admin can change it. Default:
 	// 1MB
 	MaxSize *string `json:"maxSize,omitempty" yaml:"maxSize,omitempty" mapstructure:"maxSize,omitempty"`
 

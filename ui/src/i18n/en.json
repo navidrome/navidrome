@@ -465,7 +465,7 @@
         "requiredHosts": "Required hosts",
         "restrictHostsHelp": "Only allow connections to the hosts below: host names, *.example.com, IP addresses or CIDR ranges. Leave the list empty to block all network access.",
         "sqliteRequestedSize": "Requested size",
-        "sqliteMaxSizeHelp": "Lower the size the plugin asks for, like 512KB or 5MB. It can't be raised. Leave empty to use the plugin's size."
+        "sqliteMaxSizeHelp": "Set a different size than the plugin asks for, like 512KB or 2GB. Leave empty to use the plugin's size."
       },
       "placeholders": {
         "configKey": "key",

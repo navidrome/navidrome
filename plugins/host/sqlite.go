@@ -5,7 +5,7 @@ import "context"
 // SQLiteService gives each plugin its own private SQLite database.
 //
 // The database lives in the plugin's data folder and survives restarts. Its size
-// is capped by the manifest's maxSize, which an admin can lower per plugin. A write
+// is capped by the manifest's maxSize, which an admin can change per plugin. A write
 // past the cap fails with "database or disk is full"; reads and deletes still work.
 //
 // The database is sandboxed: ATTACH, VACUUM, temporary tables, load_extension and

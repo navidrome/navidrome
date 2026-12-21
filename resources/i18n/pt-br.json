@@ -463,7 +463,7 @@
         "idHelp": "O ID do plugin, derivado do nome do arquivo. Use-o ao referenciar este plugin em opções de configuração, como Agents.",
         "restrictHostsHelp": "Permite conexões apenas com os hosts abaixo: nomes de host, *.example.com, endereços IP ou faixas CIDR. Deixe a lista vazia para bloquear todo o acesso à rede.",
         "sqliteRequestedSize": "Tamanho solicitado",
-        "sqliteMaxSizeHelp": "Reduz o tamanho solicitado pelo plugin, como 512KB ou 5MB. Não é possível aumentá-lo. Deixe vazio para usar o tamanho do plugin."
+        "sqliteMaxSizeHelp": "Define um tamanho diferente do solicitado pelo plugin, como 512KB ou 2GB. Deixe vazio para usar o tamanho do plugin."
       },
       "placeholders": {
         "configKey": "chave",

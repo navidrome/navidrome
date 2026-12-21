@@ -229,7 +229,7 @@
         },
         "maxSize": {
           "type": "string",
-          "description": "Maximum database size (e.g., '10MB', '1GB'). An admin can lower it. Default: 1MB"
+          "description": "Maximum database size (e.g., '10MB', '1GB'). An admin can change it. Default: 1MB"
         }
       }
     },

@@ -79,14 +79,14 @@ var _ = Describe("SQLiteService", func() {
 			Expect(err).ToNot(HaveOccurred())
 		})
 
-		DescribeTable("uses the manifest size, lowered by the admin cap",
+		DescribeTable("uses the admin size when set, or else the manifest size",
 			func(manifestSize string, adminSize int64, minRows, maxRows int) {
 				Expect(fill(newService(manifestSize, adminSize))).To(And(
 					BeNumerically(">=", minRows), BeNumerically("<", maxRows)))
 			},
 			Entry("manifest size without an admin cap", "64KB", int64(0), 32, 64),
-			Entry("an admin cap lower than the manifest wins", "64KB", int64(32*1000), 1, 32),
-			Entry("an admin cap higher than the manifest does not raise it", "32KB", int64(1000*1000), 1, 32),
+			Entry("an admin size lower than the manifest's", "64KB", int64(32*1000), 1, 32),
+			Entry("an admin size higher than the manifest's", "32KB", int64(64*1000), 32, 64),
 		)
 
 		It("keeps the data when reopened with a cap below its size, and blocks growth", func() {

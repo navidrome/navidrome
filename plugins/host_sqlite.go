@@ -65,10 +65,10 @@ func authorizeSQLite(action int, arg1, arg2, database string) int {
 	return sqlite3.SQLITE_DENY
 }
 
-// sqliteMaxSize returns the size cap of a plugin database: the manifest size, lowered by a positive admin cap.
+// sqliteMaxSize returns the size cap of a plugin database: the admin size when set, else the manifest size.
 func sqliteMaxSize(manifest, admin int64) int64 {
 	if admin > 0 {
-		return min(manifest, admin)
+		return admin
 	}
 	return manifest
 }

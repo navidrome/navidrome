@@ -62,7 +62,7 @@ var _ = Describe("plugin allowed hosts", func() {
 })
 
 var _ = Describe("plugin SQLite size cap", func() {
-	DescribeTable("caps the database of a loaded plugin at the lower of the manifest's 64KB and the stored size",
+	DescribeTable("caps the database of a loaded plugin at the stored size, not the manifest's 64KB",
 		func(storedSize int64, minRows, maxRows int) {
 			ctx := GinkgoT().Context()
 			conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(GinkgoT().TempDir()) })
@@ -73,7 +73,7 @@ var _ = Describe("plugin SQLite size cap", func() {
 			Expect(fillTestSQLite(ctx, manager)).To(And(BeNumerically(">=", minRows), BeNumerically("<", maxRows)))
 		},
 		Entry("a stored size lower than the manifest's", int64(16*1000), 1, 16),
-		Entry("a stored size higher than the manifest's", int64(1000*1000), 32, 64),
+		Entry("a stored size higher than the manifest's", int64(128*1000), 64, 128),
 	)
 })
 
