@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -1590,6 +1591,29 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(missing(legacyOrphan.ID)).To(BeTrue())
+		})
+
+		It("reads credited track sizes from the covering index during refresh", func() {
+			tx, err := testDB().BeginTx(ctx, nil)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(func() {
+				Expect(tx.Rollback()).To(Succeed())
+				_, err := testDB().ExecContext(ctx, "ANALYZE sqlite_schema")
+				Expect(err).NotTo(HaveOccurred())
+			})
+			_, err = tx.ExecContext(ctx, "ANALYZE media_file; ANALYZE media_file_artists")
+			Expect(err).NotTo(HaveOccurred())
+			spy := &querySpy{DBTX: tx}
+			_, err = newSQLStore(spy).Artist().RefreshStats(ctx, true)
+			Expect(err).NotTo(HaveOccurred())
+			i := slices.IndexFunc(spy.statements, func(s spiedStatement) bool {
+				return strings.Contains(s.query, "UPDATE library_artist")
+			})
+			Expect(i).To(BeNumerically(">=", 0))
+			stmt := spy.statements[i]
+			plan, err := queryPlan(tx, stmt.query, stmt.args...)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(plan).To(ContainElement(ContainSubstring("USING COVERING INDEX media_file_id_missing")))
 		})
 
 		Describe("when an artist has several credits on the same file", func() {
