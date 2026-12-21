@@ -3,6 +3,7 @@ package external_test
 import (
 	"context"
 	"errors"
+	"math"
 
 	_ "github.com/navidrome/navidrome/adapters/lastfm"
 	_ "github.com/navidrome/navidrome/adapters/listenbrainz"
@@ -219,6 +220,30 @@ var _ = Describe("Provider - TopSongs", func() {
 
 		Expect(err).ToNot(HaveOccurred())
 		Expect(ids(songs)).To(Equal([]string{"song-1"}))
+		ag.AssertExpectations(GinkgoT())
+	})
+
+	DescribeTable("returns no songs, without asking the agents, for a count of zero or less",
+		func(count int) {
+			persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist1)
+
+			songs, err := p.TopSongs(ctx, "Artist One", "", count)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(songs).To(BeEmpty())
+			ag.AssertNotCalled(GinkgoT(), "GetArtistTopSongs", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		},
+		Entry("zero", 0),
+		Entry("negative", -1),
+	)
+
+	It("caps an enormous count before it reaches the agents", func() {
+		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, artist1)
+		ag.On("GetArtistTopSongs", ctx, "artist-1", "Artist One", "mbid-artist-1", 500).Return([]agents.Song{}, nil).Once()
+
+		_, err := p.TopSongs(ctx, "Artist One", "", math.MaxInt)
+
+		Expect(err).ToNot(HaveOccurred())
 		ag.AssertExpectations(GinkgoT())
 	})
 
