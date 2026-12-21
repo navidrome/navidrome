@@ -486,6 +486,53 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.refMtime).To(BeNumerically(">", 0))
 		})
 
+		DescribeTable("checks where a symlinked playlist image points",
+			func(sidecar bool, target func(libDir, outsideDir string) string, served bool) {
+				tests.SkipOnWindows("symlink semantics")
+				artless("t1") // no grid tiles, so only the linked image could produce a reader
+				libDir, outsideDir := GinkgoT().TempDir(), GinkgoT().TempDir()
+				Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Plain", Path: libDir})).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(libDir, "real.png"), []byte("image"), 0600)).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(libDir, "config.ini"), []byte("password=secret"), 0600)).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(outsideDir, "secret.jpg"), []byte("secret"), 0600)).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(outsideDir, "passwd"), []byte("secret"), 0600)).To(Succeed())
+				pl := model.Playlist{ID: "plsym", Name: "Playlist"}
+				link := filepath.Join(libDir, "cover.jpg")
+				if sidecar {
+					pl.Path = filepath.Join(libDir, "list.m3u")
+					Expect(os.WriteFile(pl.Path, []byte("#EXTM3U"), 0600)).To(Succeed())
+					link = filepath.Join(libDir, "list.jpg")
+				} else {
+					pl.ExternalImageURL = link
+				}
+				Expect(os.Symlink(target(libDir, outsideDir), link)).To(Succeed())
+
+				putPlaylist(ctx, ds, pl, "t1")
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "pl", ItemID: "plsym"})
+				Expect(err).ToNot(HaveOccurred())
+				if !served {
+					Expect(res.reader).To(BeNil())
+					return
+				}
+				Expect(res.reader).ToNot(BeNil())
+				defer res.reader.Close()
+				Expect(io.ReadAll(res.reader)).To(Equal([]byte("image")))
+			},
+			Entry("serves an ExternalImageURL image inside the library",
+				false, func(lib, _ string) string { return filepath.Join(lib, "real.png") }, true),
+			Entry("never serves an ExternalImageURL image outside the library",
+				false, func(_, out string) string { return filepath.Join(out, "secret.jpg") }, false),
+			Entry("never serves an ExternalImageURL non-image file outside the library",
+				false, func(_, out string) string { return filepath.Join(out, "passwd") }, false),
+			Entry("never serves an ExternalImageURL non-image file inside the library",
+				false, func(lib, _ string) string { return filepath.Join(lib, "config.ini") }, false),
+			Entry("serves a sidecar image inside the library",
+				true, func(lib, _ string) string { return filepath.Join(lib, "real.png") }, true),
+			Entry("never serves a sidecar image outside the library",
+				true, func(_, out string) string { return filepath.Join(out, "secret.jpg") }, false),
+		)
+
 		It("never opens a local ExternalImageURL that is not an image file", func() {
 			artless("t1") // no grid tiles, so only the local file could produce a reader
 			dir := GinkgoT().TempDir()

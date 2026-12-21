@@ -189,6 +189,51 @@ var _ = Describe("Playlists - Import", func() {
 				Entry("relative path escaping the library to a non-image file", "../../etc/passwd"),
 			)
 
+			DescribeTable("checks where a symlinked #EXTALBUMARTURL image points",
+				func(target func(libDir, outsideDir string) string, accepted bool) {
+					tests.SkipOnWindows("symlink semantics")
+					libDir, outsideDir := GinkgoT().TempDir(), GinkgoT().TempDir()
+					Expect(os.WriteFile(filepath.Join(libDir, "real.png"), []byte("image"), 0600)).To(Succeed())
+					Expect(os.WriteFile(filepath.Join(libDir, "config.ini"), []byte("password=secret"), 0600)).To(Succeed())
+					Expect(os.WriteFile(filepath.Join(outsideDir, "secret.jpg"), []byte("secret"), 0600)).To(Succeed())
+					Expect(os.WriteFile(filepath.Join(outsideDir, "passwd"), []byte("secret"), 0600)).To(Succeed())
+					Expect(os.Symlink(target(libDir, outsideDir), filepath.Join(libDir, "cover.jpg"))).To(Succeed())
+					useLibrary(libDir, "test.mp3")
+					writeM3U(libDir, "#EXTALBUMARTURL:cover.jpg\ntest.mp3\n")
+
+					pls, err := ps.ImportFromFolder(ctx, rootFolder(libDir), "test.m3u")
+					Expect(err).ToNot(HaveOccurred())
+					if accepted {
+						Expect(pls.ExternalImageURL).To(Equal(filepath.Join(libDir, "cover.jpg")))
+					} else {
+						Expect(pls.ExternalImageURL).To(BeEmpty())
+					}
+				},
+				Entry("accepts an image inside the library",
+					func(lib, _ string) string { return filepath.Join(lib, "real.png") }, true),
+				Entry("accepts a relative link to an image inside the library",
+					func(_, _ string) string { return "real.png" }, true),
+				Entry("rejects an image outside the library",
+					func(_, out string) string { return filepath.Join(out, "secret.jpg") }, false),
+				Entry("rejects a non-image file outside the library",
+					func(_, out string) string { return filepath.Join(out, "passwd") }, false),
+				Entry("rejects a non-image file inside the library",
+					func(lib, _ string) string { return filepath.Join(lib, "config.ini") }, false),
+			)
+
+			It("accepts an #EXTALBUMARTURL image in a linked folder outside the library", func() {
+				tests.SkipOnWindows("symlink semantics")
+				libDir, outsideDir := GinkgoT().TempDir(), GinkgoT().TempDir()
+				Expect(os.WriteFile(filepath.Join(outsideDir, "cover.jpg"), []byte("image"), 0600)).To(Succeed())
+				Expect(os.Symlink(outsideDir, filepath.Join(libDir, "linked"))).To(Succeed())
+				useLibrary(libDir, "test.mp3")
+				writeM3U(libDir, "#EXTALBUMARTURL:linked/cover.jpg\ntest.mp3\n")
+
+				pls, err := ps.ImportFromFolder(ctx, rootFolder(libDir), "test.m3u")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(pls.ExternalImageURL).To(Equal(filepath.Join(libDir, "linked", "cover.jpg")))
+			})
+
 			It("rejects #EXTALBUMARTURL pointing at a non-image file inside the library", func() {
 				tmpDir := GinkgoT().TempDir()
 				Expect(os.WriteFile(filepath.Join(tmpDir, "config.ini"), []byte("password=secret"), 0600)).To(Succeed())
