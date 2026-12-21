@@ -406,6 +406,14 @@ var _ = Describe("middlewares", func() {
 				call("10.0.0.1:1234", map[string]string{"X-Real-IP": "203.0.113.6"})
 				Expect(resolved).To(Equal("203.0.113.6"))
 			})
+			It("prefers X-Forwarded-For over X-Real-IP and True-Client-IP", func() {
+				call("10.0.0.1:1234", map[string]string{
+					"X-Forwarded-For": "203.0.113.5",
+					"X-Real-IP":       "203.0.113.6",
+					"True-Client-IP":  "203.0.113.7",
+				})
+				Expect(resolved).To(Equal("203.0.113.5"))
+			})
 			It("ignores forwarding headers when the peer is not a trusted proxy", func() {
 				call("198.51.100.9:1234", map[string]string{"X-Forwarded-For": "203.0.113.5"})
 				Expect(resolved).To(Equal("198.51.100.9"))
@@ -469,10 +477,12 @@ var _ = Describe("middlewares", func() {
 			handler = realIPMiddleware(ClientIPRateLimiter(2, time.Minute)(
 				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })))
 		})
-		attempt := func(peer string, header, value string) int {
+		attempt := func(peer string, headerPairs ...string) int {
 			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/auth/login", nil)
 			r.RemoteAddr = peer
-			r.Header.Set(header, value)
+			for i := 0; i+1 < len(headerPairs); i += 2 {
+				r.Header.Set(headerPairs[i], headerPairs[i+1])
+			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
 			return w.Code
@@ -505,6 +515,17 @@ var _ = Describe("middlewares", func() {
 				Expect(attempt("10.0.0.1:3", "X-Forwarded-For", "203.0.113.1")).To(Equal(http.StatusTooManyRequests))
 				Expect(attempt("10.0.0.1:4", "X-Forwarded-For", "203.0.113.2")).To(Equal(http.StatusOK))
 			})
+
+			DescribeTable("keeps one bucket per client when X-Real-IP or True-Client-IP is rotated",
+				func(header string) {
+					xff := "X-Forwarded-For"
+					Expect(attempt("10.0.0.1:1", xff, "203.0.113.1", header, "198.51.100.1")).To(Equal(http.StatusOK))
+					Expect(attempt("10.0.0.1:2", xff, "203.0.113.1", header, "198.51.100.2")).To(Equal(http.StatusOK))
+					Expect(attempt("10.0.0.1:3", xff, "203.0.113.1", header, "198.51.100.3")).To(Equal(http.StatusTooManyRequests))
+				},
+				Entry("X-Real-IP", "X-Real-IP"),
+				Entry("True-Client-IP", "True-Client-IP"),
+			)
 		})
 	})
 })
