@@ -55,6 +55,8 @@ type UserRepository interface {
 	rest.Persistable[User]
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
 	Get(ctx context.Context, id string) (*User, error)
+	// GetWithPassword is the same as above, but also returns the decrypted password
+	GetWithPassword(ctx context.Context, id string) (*User, error)
 	GetAll(ctx context.Context, options ...QueryOptions) (Users, error)
 	Put(ctx context.Context, u *User) error
 	UpdateLastLoginAt(ctx context.Context, id string) error

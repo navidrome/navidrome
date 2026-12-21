@@ -92,6 +92,15 @@ func (r *userRepository) Get(ctx context.Context, id string) (*model.User, error
 	return r.queryModel[dbUser](ctx, sel)
 }
 
+func (r *userRepository) GetWithPassword(ctx context.Context, id string) (*model.User, error) {
+	usr, err := r.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	_ = r.decryptPassword(ctx, usr)
+	return usr, nil
+}
+
 func (r *userRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Users, error) {
 	sel := r.selectUserWithLibraries(ctx, options...)
 	return r.queryModels[dbUser](ctx, sel)
