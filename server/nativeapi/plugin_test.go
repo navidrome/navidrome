@@ -229,6 +229,33 @@ var _ = Describe("Plugin API", func() {
 					Expect(mockManager.EnablePluginCalls).To(BeEmpty())
 				})
 
+				DescribeTable("parses the SQLite max size into bytes",
+					func(body string, expected int64) {
+						Expect(put(body).Code).To(Equal(http.StatusOK))
+						Expect(mockManager.UpdatePluginSQLiteMaxSizeCalls).To(HaveLen(1))
+						Expect(mockManager.UpdatePluginSQLiteMaxSizeCalls[0].MaxSize).To(Equal(expected))
+					},
+					Entry("a size with a unit", `{"sqliteMaxSize":"1MB"}`, int64(1000*1000)),
+					Entry("an empty value removes the cap", `{"sqliteMaxSize":""}`, int64(0)),
+				)
+
+				It("does not touch the SQLite max size when the field is omitted", func() {
+					Expect(put(`{"config":"{}"}`).Code).To(Equal(http.StatusOK))
+					Expect(mockManager.UpdatePluginSQLiteMaxSizeCalls).To(BeEmpty())
+				})
+
+				It("returns 400 and saves nothing when the SQLite max size is invalid", func() {
+					w := put(`{"sqliteMaxSize":"lots","allowedHosts":"[]","config":"{}","allUsers":true,"enabled":true}`)
+
+					Expect(w.Code).To(Equal(http.StatusBadRequest))
+					Expect(w.Body.String()).To(ContainSubstring(`SQLite max size: invalid size \"lots\"`))
+					Expect(mockManager.UpdatePluginSQLiteMaxSizeCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginHostsCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginConfigCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginUsersCalls).To(BeEmpty())
+					Expect(mockManager.EnablePluginCalls).To(BeEmpty())
+				})
+
 				DescribeTable("rejects invalid JSON",
 					func(body string) {
 						w := put(body)

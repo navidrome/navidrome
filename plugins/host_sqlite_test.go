@@ -3,7 +3,6 @@ package plugins
 import (
 	"context"
 	"math"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -295,50 +294,58 @@ var _ = Describe("SQLiteService", func() {
 	})
 })
 
+type sqliteCall struct {
+	Operation  string   `json:"operation"`
+	Query      string   `json:"query,omitempty"`
+	Args       []any    `json:"args,omitempty"`
+	Migrations []string `json:"migrations,omitempty"`
+}
+
+type sqliteResult struct {
+	RowsAffected int64    `json:"rowsAffected"`
+	LastInsertID int64    `json:"lastInsertId"`
+	Columns      []string `json:"columns"`
+	Rows         [][]any  `json:"rows"`
+	Error        string   `json:"error"`
+}
+
+// callTestSQLite runs one SQLite host call through the test-sqlite plugin.
+func callTestSQLite(ctx context.Context, manager *Manager, in sqliteCall) sqliteResult {
+	GinkgoHelper()
+	out, err := callPluginFunction[sqliteCall, sqliteResult](ctx, loadedTestPlugin(manager, "test-sqlite"), "nd_test_sqlite", in)
+	Expect(err).ToNot(HaveOccurred())
+	return out
+}
+
+// fillTestSQLite inserts 1KB rows through the test-sqlite plugin until its database is full, and returns how many fit.
+func fillTestSQLite(ctx context.Context, manager *Manager) int {
+	GinkgoHelper()
+	Expect(callTestSQLite(ctx, manager, sqliteCall{Operation: "exec", Query: "CREATE TABLE blobs (v BLOB)"}).Error).To(BeEmpty())
+	for n := range 200 {
+		if res := callTestSQLite(ctx, manager, sqliteCall{Operation: "exec", Query: "INSERT INTO blobs VALUES (randomblob(1024))"}); res.Error != "" {
+			Expect(res.Error).To(ContainSubstring("database or disk is full"))
+			return n
+		}
+	}
+	Fail("the database never filled up")
+	return 0
+}
+
 var _ = Describe("SQLiteService Integration", Ordered, func() {
 	var ctx context.Context
 	var manager *Manager
 	var dataDir string
 
-	type sqliteCall struct {
-		Operation  string   `json:"operation"`
-		Query      string   `json:"query,omitempty"`
-		Args       []any    `json:"args,omitempty"`
-		Migrations []string `json:"migrations,omitempty"`
-	}
-	type sqliteResult struct {
-		RowsAffected int64    `json:"rowsAffected"`
-		LastInsertID int64    `json:"lastInsertId"`
-		Columns      []string `json:"columns"`
-		Rows         [][]any  `json:"rows"`
-		Error        string   `json:"error"`
-	}
-
 	call := func(in sqliteCall) sqliteResult {
 		GinkgoHelper()
-		out, err := callPluginFunction[sqliteCall, sqliteResult](ctx, loadedTestPlugin(manager, "test-sqlite"), "nd_test_sqlite", in)
-		Expect(err).ToNot(HaveOccurred())
-		return out
+		return callTestSQLite(ctx, manager, in)
 	}
 
 	BeforeAll(func() {
-		tmpDir := GinkgoT().TempDir()
 		dataDir = GinkgoT().TempDir()
 		DeferCleanup(conf.SnapshotConfig())
-		conf.Update(func(c *conf.Options) {
-			c.Plugins.Enabled = true
-			c.Plugins.Folder = conf.NewDir(tmpDir)
-			c.Plugins.AutoReload = false
-			c.DataFolder = conf.NewDir(dataDir)
-		})
-		manager = &Manager{
-			plugins:        make(map[string]*plugin),
-			ds:             newTestDataStore(installTestPlugins(tmpDir, "test-sqlite"+PackageExtension)...),
-			metrics:        noopMetricsRecorder{},
-			subsonicRouter: http.NotFoundHandler(),
-		}
-		Expect(manager.Start(GinkgoT().Context())).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) { _ = manager.Stop(ctx) })
+		conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(dataDir) })
+		manager, _ = createTestManagerWithPlugins(nil, "test-sqlite"+PackageExtension)
 	})
 
 	BeforeEach(func() {
@@ -369,13 +376,6 @@ var _ = Describe("SQLiteService Integration", Ordered, func() {
 	})
 
 	It("caps the database at the manifest size", func() {
-		Expect(call(sqliteCall{Operation: "exec", Query: "CREATE TABLE blobs (v BLOB)"}).Error).To(BeEmpty())
-		var res sqliteResult
-		for range 200 {
-			if res = call(sqliteCall{Operation: "exec", Query: "INSERT INTO blobs VALUES (randomblob(1024))"}); res.Error != "" {
-				break
-			}
-		}
-		Expect(res.Error).To(ContainSubstring("database or disk is full"))
+		Expect(fillTestSQLite(ctx, manager)).To(And(BeNumerically(">=", 32), BeNumerically("<", 64)))
 	})
 })

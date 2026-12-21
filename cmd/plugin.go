@@ -12,11 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dustin/go-humanize"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/plugins"
 	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/number"
 	"github.com/spf13/cobra"
 )
 
@@ -30,6 +32,7 @@ type pluginManager interface {
 	UpdatePluginLibraries(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
 	UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error
 	UpdatePluginHosts(ctx context.Context, id, hostsJSON string, restrict bool) error
+	UpdatePluginSQLiteMaxSize(ctx context.Context, id string, maxSize int64) error
 	RescanPlugins(ctx context.Context) error
 }
 
@@ -51,6 +54,7 @@ var (
 	editCreateUsers bool
 	editHosts       string
 	editLimitHosts  bool
+	editSQLiteSize  string
 )
 
 func init() {
@@ -77,6 +81,7 @@ func init() {
 	pluginEditCmd.Flags().BoolVar(&editCreateUsers, "create-users", false, "let the plugin's logins create users (needs --all-users)")
 	pluginEditCmd.Flags().StringVar(&editHosts, "allowed-hosts", "", `limit the plugin to these hosts: comma-separated (example.com,10.0.0.0/8) or a JSON array; empty blocks all network access`)
 	pluginEditCmd.Flags().BoolVar(&editLimitHosts, "restrict-hosts", false, "limit the plugin to the stored allowed hosts (=false removes the limit and keeps the list)")
+	pluginEditCmd.Flags().StringVar(&editSQLiteSize, "sqlite-max-size", "", `cap the plugin's SQLite database below the size its manifest asks for (10MB, 512KB); empty removes the cap`)
 	pluginRoot.AddCommand(pluginEditCmd)
 
 	pluginInfoCmd.Flags().StringVarP(&pluginInfoFormat, "format", "f", "text", "output format [supported values: text, json]")
@@ -183,6 +188,9 @@ func formatPluginInfo(p *model.Plugin, format string) (string, error) {
 	fmt.Fprintf(&sb, "Limit hosts:  %t\n", p.RestrictHosts)
 	if p.AllowedHosts != "" {
 		fmt.Fprintf(&sb, "Hosts:        %s\n", p.AllowedHosts)
+	}
+	if p.SQLiteMaxSize > 0 {
+		fmt.Fprintf(&sb, "SQLite limit: %s\n", humanize.Bytes(uint64(p.SQLiteMaxSize)))
 	}
 	if p.Users != "" {
 		fmt.Fprintf(&sb, "Users:        %s\n", p.Users)
@@ -385,6 +393,7 @@ type pluginEditOptions struct {
 	createUsers    *bool
 	allowedHosts   *string
 	restrictHosts  *bool
+	sqliteMaxSize  *string
 }
 
 var pluginEditCmd = &cobra.Command{
@@ -450,6 +459,9 @@ func buildEditOptionsFromFlags(ctx context.Context, cmd *cobra.Command) pluginEd
 	if cmd.Flags().Changed("restrict-hosts") {
 		opts.restrictHosts = &editLimitHosts
 	}
+	if cmd.Flags().Changed("sqlite-max-size") {
+		opts.sqliteMaxSize = &editSQLiteSize
+	}
 	return opts
 }
 
@@ -473,24 +485,12 @@ func readConfigFile(ctx context.Context, path string) string {
 // unspecified fields.
 func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
 	if opts == (pluginEditOptions{}) {
-		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access/--link-by-username/--create-users/--allowed-hosts/--restrict-hosts")
+		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access/--link-by-username/--create-users/--allowed-hosts/--restrict-hosts/--sqlite-max-size")
 	}
 	id := cur.ID
-	// Hosts go first, so an invalid entry saves nothing from the command
-	if opts.allowedHosts != nil || opts.restrictHosts != nil {
-		hosts := cur.AllowedHosts
-		if opts.allowedHosts != nil {
-			parsed, err := listToJSON("allowed-hosts", *opts.allowedHosts)
-			if err != nil {
-				return err
-			}
-			hosts = parsed
-		}
-		// an explicit list means "restrict to these hosts"
-		restrict := gg.Or(opts.restrictHosts, opts.allowedHosts != nil || cur.RestrictHosts)
-		if err := mgr.UpdatePluginHosts(ctx, id, hosts, restrict); err != nil {
-			return err
-		}
+	// These go first, so an invalid value saves nothing from the command
+	if err := applyValidatedEdits(ctx, mgr, cur, opts); err != nil {
+		return err
 	}
 	if opts.config != nil {
 		if err := mgr.ValidatePluginConfig(ctx, id, *opts.config); err != nil {
@@ -539,6 +539,40 @@ func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, 
 	}
 	if opts.linkByUsername != nil || opts.createUsers != nil {
 		return mgr.UpdatePluginAuth(ctx, id, gg.Or(opts.linkByUsername, cur.LinkByUsername), gg.Or(opts.createUsers, cur.CreateUsers))
+	}
+	return nil
+}
+
+// applyValidatedEdits updates the allowed hosts and the SQLite max size, after checking the size.
+func applyValidatedEdits(ctx context.Context, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
+	id := cur.ID
+	var sqliteMaxSize int64
+	if opts.sqliteMaxSize != nil {
+		size, err := number.ParseSize(*opts.sqliteMaxSize)
+		if err != nil {
+			return fmt.Errorf("--sqlite-max-size: %w", err)
+		}
+		sqliteMaxSize = size
+	}
+	if opts.allowedHosts != nil || opts.restrictHosts != nil {
+		hosts := cur.AllowedHosts
+		if opts.allowedHosts != nil {
+			parsed, err := listToJSON("allowed-hosts", *opts.allowedHosts)
+			if err != nil {
+				return err
+			}
+			hosts = parsed
+		}
+		// an explicit list means "restrict to these hosts"
+		restrict := gg.Or(opts.restrictHosts, opts.allowedHosts != nil || cur.RestrictHosts)
+		if err := mgr.UpdatePluginHosts(ctx, id, hosts, restrict); err != nil {
+			return err
+		}
+	}
+	if opts.sqliteMaxSize != nil {
+		if err := mgr.UpdatePluginSQLiteMaxSize(ctx, id, sqliteMaxSize); err != nil {
+			return err
+		}
 	}
 	return nil
 }

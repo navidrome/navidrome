@@ -719,6 +719,8 @@ A private SQLite database for each plugin, for data that needs tables, indexes o
 
 - `maxSize`: Maximum database size (e.g., `"10MB"`, `"1GB"`). Default: 1MB
 
+**Admin limit:** an administrator can lower the size of an installed plugin's database, on the plugin's page or with `navidrome plugin edit --sqlite-max-size`. The limit never raises the manifest's `maxSize`: the database gets the smaller of the two. A limit below the database's current size keeps the data and blocks growth.
+
 When the database reaches its size, writes fail with `database or disk is full`. Reads and deletes still work, and space freed by deletes is reused.
 
 **Sandbox:** the plugin only reaches its own database. `ATTACH`, `VACUUM`, temporary tables, views and triggers, and `load_extension` are refused. Of the PRAGMAs, only `user_version` and `foreign_keys` (read or set), `table_info`, `table_xinfo`, `index_list`, `index_info`, `foreign_key_list`, and the read-only `page_count`, `page_size` and `freelist_count` are allowed.
@@ -1347,6 +1349,7 @@ Manage plugins from the command line with `navidrome plugin`:
 - `--write-access` / `--no-write-access` – Allow or deny the plugin write access to libraries
 - `--allowed-hosts <list>` – Limit the plugin to these hosts (comma-separated or JSON array; an empty list blocks all network access)
 - `--restrict-hosts` – Turn the limit on or off (`=false`), keeping the stored list
+- `--sqlite-max-size <size>` – Limit the plugin's [SQLite](#sqlite) database below the size its manifest asks for (`10MB`, `512KB`; empty removes the limit)
 - `--link-by-username` / `--create-users` – What the logins of an [Auth](#auth) plugin may do to the users (`=false` turns it off)
 
 ---

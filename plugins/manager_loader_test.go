@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -58,6 +59,22 @@ var _ = Describe("plugin allowed hosts", func() {
 		Expect(manager.EnablePlugin(ctx, "test-streams")).To(MatchError(ContainSubstring("parsing plugin allowed hosts")))
 		Expect(manager.plugins).ToNot(HaveKey("test-streams"))
 	})
+})
+
+var _ = Describe("plugin SQLite size cap", func() {
+	DescribeTable("caps the database of a loaded plugin at the lower of the manifest's 64KB and the stored size",
+		func(storedSize int64, minRows, maxRows int) {
+			ctx := GinkgoT().Context()
+			conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(GinkgoT().TempDir()) })
+			manager, _ := createTestManagerWithPlugins(nil, "test-sqlite"+PackageExtension)
+
+			Expect(manager.UpdatePluginSQLiteMaxSize(ctx, "test-sqlite", storedSize)).To(Succeed())
+
+			Expect(fillTestSQLite(ctx, manager)).To(And(BeNumerically(">=", minRows), BeNumerically("<", maxRows)))
+		},
+		Entry("a stored size lower than the manifest's", int64(16*1000), 1, 16),
+		Entry("a stored size higher than the manifest's", int64(1000*1000), 32, 64),
+	)
 })
 
 var _ = Describe("buildExtismManifest", func() {
