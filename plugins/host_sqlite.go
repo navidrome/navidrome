@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/dustin/go-humanize"
@@ -25,16 +26,16 @@ const defaultMaxSQLiteSize = 1 * 1024 * 1024
 
 // sqlitePragmas lists the PRAGMAs a plugin may run, mapped to whether they may take an argument.
 var sqlitePragmas = map[string]bool{
-	"user_version":     true,
-	"foreign_keys":     true,
-	"table_info":       true,
-	"table_xinfo":      true,
-	"index_list":       true,
-	"index_info":       true,
-	"foreign_key_list": true,
-	"page_count":       false,
-	"page_size":        false,
-	"freelist_count":   false,
+	"user_version":      false,
+	"foreign_keys":      false,
+	"page_count":        false,
+	"page_size":         false,
+	"freelist_count":    false,
+	"max_page_count":    false,
+	"optimize":          true,
+	"quick_check":       true,
+	"integrity_check":   true,
+	"foreign_key_check": true,
 }
 
 var sqliteDeniedActions = map[int]bool{
@@ -46,13 +47,14 @@ var sqliteDeniedActions = map[int]bool{
 	sqlite3.SQLITE_CREATE_TEMP_VIEW:    true,
 }
 
-// authorizeSQLite is the SQLite authorizer of a plugin database: it denies by default every PRAGMA not in sqlitePragmas.
-func authorizeSQLite(action int, arg1, arg2, database string) int {
+// authorize is the SQLite authorizer of a plugin database: it denies by default every PRAGMA not in sqlitePragmas.
+func (s *sqliteSandbox) authorize(action int, arg1, arg2, database string) int {
 	var allowed bool
 	switch action {
 	case sqlite3.SQLITE_PRAGMA:
-		takesArg, ok := sqlitePragmas[strings.ToLower(arg1)]
-		allowed = ok && (takesArg || arg2 == "")
+		name := strings.ToLower(arg1)
+		takesArg, ok := sqlitePragmas[name]
+		allowed = ok && (takesArg || arg2 == "" || s.canSet(name))
 	case sqlite3.SQLITE_FUNCTION:
 		allowed = !strings.EqualFold(arg2, "load_extension")
 	default:
@@ -84,8 +86,27 @@ func manifestSQLiteSize(perm *SQLitePermission) (int64, error) {
 	return size, nil
 }
 
-// sandboxSQLite caps the database at maxSize bytes and keeps the connection to its own database file.
-func sandboxSQLite(c *sqlite3.SQLiteConn, maxSize int64) error {
+// sqliteSandbox caps the connections of a plugin database at maxSize bytes and keeps them to its own file.
+type sqliteSandbox struct {
+	maxSize            int64
+	manifestMigrations bool
+	// migrating is set only while migrateDB runs, before the plugin can reach the database
+	migrating bool
+}
+
+// canSet reports whether a read-only PRAGMA may be set: migrateDB sets the ones it manages, and a
+// plugin without manifest migrations may keep its own schema version.
+func (s *sqliteSandbox) canSet(pragma string) bool {
+	switch pragma {
+	case "user_version":
+		return s.migrating || !s.manifestMigrations
+	case "foreign_keys":
+		return s.migrating
+	}
+	return false
+}
+
+func (s *sqliteSandbox) connect(c *sqlite3.SQLiteConn) error {
 	rows, err := c.Query("PRAGMA page_size", nil)
 	if err != nil {
 		return err
@@ -96,7 +117,7 @@ func sandboxSQLite(c *sqlite3.SQLiteConn, maxSize int64) error {
 	if err != nil {
 		return err
 	}
-	maxPages := min(max(maxSize/pageSize[0].(int64), 1), math.MaxInt32)
+	maxPages := min(max(s.maxSize/pageSize[0].(int64), 1), math.MaxInt32)
 	if _, err := c.Exec(string("PRAGMA max_page_count = "+sqlb.Int(int(maxPages))), nil); err != nil {
 		return err
 	}
@@ -104,7 +125,7 @@ func sandboxSQLite(c *sqlite3.SQLiteConn, maxSize int64) error {
 		return err
 	}
 	c.SetLimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
-	c.RegisterAuthorizer(authorizeSQLite)
+	c.RegisterAuthorizer(s.authorize)
 	return nil
 }
 
@@ -134,8 +155,16 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 		return nil, fmt.Errorf("creating plugin data directory: %w", err)
 	}
 	dbPath := filepath.Join(dataDir, "sqlite.db")
-	drv := &sqlite3.SQLiteDriver{ConnectHook: func(c *sqlite3.SQLiteConn) error { return sandboxSQLite(c, maxSize) }}
-	db := sql.OpenDB(sqliteConnector{driver: drv, dsn: dbPath + "?_busy_timeout=5000&_journal_mode=WAL"})
+	var opts SQLiteOptions
+	if perm != nil && perm.Options != nil {
+		opts = *perm.Options
+	}
+	dsn := dbPath + "?_busy_timeout=5000&_journal_mode=WAL" +
+		"&_foreign_keys=" + strconv.FormatBool(opts.ForeignKeys == nil || *opts.ForeignKeys) +
+		"&_recursive_triggers=" + strconv.FormatBool(opts.RecursiveTriggers != nil && *opts.RecursiveTriggers)
+	sandbox := &sqliteSandbox{maxSize: maxSize, manifestMigrations: perm != nil && len(perm.Migrations) > 0}
+	drv := &sqlite3.SQLiteDriver{ConnectHook: sandbox.connect}
+	db := sql.OpenDB(sqliteConnector{driver: drv, dsn: dsn})
 	db.SetMaxOpenConns(3)
 	db.SetMaxIdleConns(1)
 	// The first connection turns on WAL; concurrent first opens fail with "database is locked" instead of waiting
@@ -148,7 +177,10 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 		for i, m := range perm.Migrations {
 			migrations[i] = sqlb.SQL(m)
 		}
-		if err := migrateDB(ctx, db, migrations); err != nil {
+		sandbox.migrating = true
+		err := migrateDB(ctx, db, migrations)
+		sandbox.migrating = false
+		if err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("migrating plugin database: %w", err)
 		}

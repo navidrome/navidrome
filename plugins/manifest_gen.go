@@ -212,6 +212,16 @@ type Permissions struct {
 	Websocket *WebSocketPermission `json:"websocket,omitempty" yaml:"websocket,omitempty" mapstructure:"websocket,omitempty"`
 }
 
+// Settings applied to every connection to the database
+type SQLiteOptions struct {
+	// Enforce foreign key constraints. Default: true
+	ForeignKeys *bool `json:"foreignKeys,omitempty" yaml:"foreignKeys,omitempty" mapstructure:"foreignKeys,omitempty"`
+
+	// Let a trigger fire itself again, directly or through other triggers. Default:
+	// false
+	RecursiveTriggers *bool `json:"recursiveTriggers,omitempty" yaml:"recursiveTriggers,omitempty" mapstructure:"recursiveTriggers,omitempty"`
+}
+
 // Private SQLite database permissions
 type SQLitePermission struct {
 	// Maximum database size (e.g., '10MB', '1GB'). An admin can change it. Default:
@@ -223,6 +233,9 @@ type SQLitePermission struct {
 	// user_version. The list is append-only: never edit, remove or reorder an entry
 	// already released
 	Migrations []string `json:"migrations,omitempty" yaml:"migrations,omitempty" mapstructure:"migrations,omitempty"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options *SQLiteOptions `json:"options,omitempty" yaml:"options,omitempty" mapstructure:"options,omitempty"`
 
 	// Explanation for why a database is needed
 	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`

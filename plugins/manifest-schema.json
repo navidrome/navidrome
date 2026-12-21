@@ -238,6 +238,24 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "options": {
+          "$ref": "#/$defs/SQLiteOptions"
+        }
+      }
+    },
+    "SQLiteOptions": {
+      "type": "object",
+      "description": "Settings applied to every connection to the database",
+      "additionalProperties": false,
+      "properties": {
+        "foreignKeys": {
+          "type": "boolean",
+          "description": "Enforce foreign key constraints. Default: true"
+        },
+        "recursiveTriggers": {
+          "type": "boolean",
+          "description": "Let a trigger fire itself again, directly or through other triggers. Default: false"
         }
       }
     },

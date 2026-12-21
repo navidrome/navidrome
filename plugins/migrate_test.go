@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"database/sql"
+	"path/filepath"
 
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/db/sqlb"
@@ -88,5 +89,49 @@ var _ = Describe("migrateDB", func() {
 		// Table should not exist (rolled back)
 		_, err = db.ExecContext(ctx, `INSERT INTO test (id) VALUES (1)`)
 		Expect(err).To(HaveOccurred())
+	})
+
+	Describe("with foreign keys on", func() {
+		const schema = `CREATE TABLE parent (id INTEGER PRIMARY KEY);
+CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id) ON DELETE CASCADE)`
+
+		BeforeEach(func() {
+			db.Close()
+			var err error
+			db, err = sql.Open("sqlite3", filepath.Join(GinkgoT().TempDir(), "fk.db")+"?_foreign_keys=1")
+			Expect(err).ToNot(HaveOccurred())
+			db.SetMaxOpenConns(1)
+		})
+
+		count := func(table string) int {
+			GinkgoHelper()
+			var n int
+			Expect(db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n)).To(Succeed())
+			return n
+		}
+
+		It("rebuilds a parent table without deleting the rows of its children", func() {
+			Expect(migrateDB(ctx, db, []sqlb.SQL{
+				schema + `; INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1, 1)`,
+				`CREATE TABLE parent_new (id INTEGER PRIMARY KEY, name TEXT);
+INSERT INTO parent_new (id) SELECT id FROM parent;
+DROP TABLE parent;
+ALTER TABLE parent_new RENAME TO parent`,
+			})).To(Succeed())
+			Expect(count("child")).To(Equal(1))
+		})
+
+		It("fails, applying nothing, when the migrations leave a child without its parent", func() {
+			err := migrateDB(ctx, db, []sqlb.SQL{schema + `; INSERT INTO child VALUES (1, 99)`})
+			Expect(err).To(MatchError(ContainSubstring(`foreign key violations in table "child"`)))
+			Expect(getUserVersion()).To(Equal(0))
+		})
+
+		It("turns foreign keys back on after migrating", func() {
+			Expect(migrateDB(ctx, db, []sqlb.SQL{schema})).To(Succeed())
+			var on bool
+			Expect(db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&on)).To(Succeed())
+			Expect(on).To(BeTrue())
+		})
 	})
 })

@@ -104,9 +104,10 @@ var _ = Describe("SQLiteService", func() {
 		var svc *sqliteServiceImpl
 
 		BeforeEach(func() {
-			svc = newService("1MB", 0)
-			_, _, err := svc.Exec(ctx, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)", nil)
+			var err error
+			svc, err = newSQLiteService(ctx, "test_plugin", &SQLitePermission{Migrations: []string{"CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)"}}, 0)
 			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(svc.Close)
 		})
 
 		DescribeTable("refuses statements that escape the database or its cap",
@@ -121,6 +122,9 @@ var _ = Describe("SQLiteService", func() {
 			Entry("writable_schema", "PRAGMA writable_schema = ON"),
 			Entry("journal_mode", "PRAGMA journal_mode = DELETE"),
 			Entry("setting page_size", "PRAGMA page_size = 65536"),
+			Entry("setting user_version, which tracks the manifest migrations", "PRAGMA user_version = 0"),
+			Entry("setting foreign_keys", "PRAGMA foreign_keys = OFF"),
+			Entry("table_info", "PRAGMA table_info(t)"),
 			Entry("load_extension", "SELECT load_extension('${dir}/ext')"),
 			Entry("a temp table", "CREATE TEMP TABLE tt (x)"),
 			Entry("a table in the temp schema", "CREATE TABLE temp.tt (x)"),
@@ -138,21 +142,25 @@ var _ = Describe("SQLiteService", func() {
 				_, _, err := svc.Query(ctx, statement, nil)
 				Expect(err).ToNot(HaveOccurred())
 			},
-			Entry("setting user_version", "PRAGMA user_version = 3"),
-			Entry("setting foreign_keys", "PRAGMA foreign_keys = ON"),
-			Entry("table_info", "PRAGMA table_info(t)"),
-			Entry("table_xinfo", "PRAGMA table_xinfo(t)"),
-			Entry("index_list", "PRAGMA index_list(t)"),
-			Entry("foreign_key_list", "PRAGMA foreign_key_list(t)"),
+			Entry("reading user_version", "PRAGMA user_version"),
+			Entry("reading foreign_keys", "PRAGMA foreign_keys"),
 			Entry("reading page_count", "PRAGMA page_count"),
 			Entry("reading page_size", "PRAGMA page_size"),
 			Entry("reading freelist_count", "PRAGMA freelist_count"),
+			Entry("reading max_page_count", "PRAGMA max_page_count"),
+			Entry("optimize", "PRAGMA optimize(0x10002)"),
+			Entry("quick_check", "PRAGMA quick_check(1)"),
+			Entry("integrity_check", "PRAGMA integrity_check(t)"),
+			Entry("foreign_key_check", "SELECT * FROM pragma_foreign_key_check('t')"),
 		)
 
-		It("reads a table's columns with PRAGMA table_info", func() {
-			_, rows, err := svc.Query(ctx, "SELECT name FROM pragma_table_info('t') ORDER BY cid", nil)
+		It("lets a plugin without manifest migrations keep its own schema version", func() {
+			own := newService("1MB", 0)
+			_, _, err := own.Exec(ctx, "PRAGMA user_version = 5", nil)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(rows).To(Equal([][]any{{"id"}, {"name"}}))
+			_, rows, err := own.Query(ctx, "PRAGMA user_version", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows).To(Equal([][]any{{int64(5)}}))
 		})
 
 		It("allows CTEs, which use temporary storage without temp tables", func() {
@@ -298,6 +306,46 @@ var _ = Describe("SQLiteService", func() {
 			_, _, err = svc.Query(ctx, "SELECT * FROM u", nil)
 			Expect(err).To(MatchError(ContainSubstring("no such table")))
 		})
+	})
+
+	Describe("options", func() {
+		const schema = `CREATE TABLE parent (id INTEGER PRIMARY KEY);
+CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id));
+CREATE TABLE n (v INTEGER);
+CREATE TRIGGER next AFTER INSERT ON n WHEN new.v < 3 BEGIN INSERT INTO n VALUES (new.v + 1); END`
+
+		open := func(options *SQLiteOptions) *sqliteServiceImpl {
+			GinkgoHelper()
+			svc, err := newSQLiteService(ctx, "test_plugin", &SQLitePermission{Migrations: []string{schema}, Options: options}, 0)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(svc.Close)
+			return svc
+		}
+
+		DescribeTable("enforces foreign keys unless the manifest turns them off",
+			func(options *SQLiteOptions, enforced bool) {
+				_, _, err := open(options).Exec(ctx, "INSERT INTO child VALUES (1, 99)", nil)
+				if enforced {
+					Expect(err).To(MatchError(ContainSubstring("FOREIGN KEY constraint failed")))
+				} else {
+					Expect(err).ToNot(HaveOccurred())
+				}
+			},
+			Entry("by default", nil, true),
+			Entry("when on", &SQLiteOptions{ForeignKeys: new(true)}, true),
+			Entry("when off", &SQLiteOptions{ForeignKeys: new(false)}, false),
+		)
+
+		DescribeTable("fires triggers recursively only when the manifest turns it on",
+			func(options *SQLiteOptions, rows int) {
+				svc := open(options)
+				_, _, err := svc.Exec(ctx, "INSERT INTO n VALUES (1)", nil)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(count(svc, "n")).To(BeEquivalentTo(rows))
+			},
+			Entry("by default", nil, 2),
+			Entry("when on", &SQLiteOptions{RecursiveTriggers: new(true)}, 3),
+		)
 	})
 
 	It("closes the database", func() {
