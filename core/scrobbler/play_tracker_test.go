@@ -514,7 +514,7 @@ var _ = Describe("PlayTracker", func() {
 				MediaId: "123", State: StatePlaying, ClientId: "player-12", ClientName: "player"})
 
 			Expect(err).ToNot(HaveOccurred())
-			stored, getErr := tracker.playMap.Get("player-12")
+			stored, getErr := tracker.playMap.Get(sessionKey("u-1", "player-12"))
 			Expect(getErr).ToNot(HaveOccurred())
 			Expect(stored.filtered).To(BeTrue())
 		})
@@ -1009,7 +1009,7 @@ var _ = Describe("PlayTracker", func() {
 						})
 					}()
 					wg.Wait()
-					info, err := tracker.playMap.Get(raceClientId)
+					info, err := tracker.playMap.Get(sessionKey("u-1", raceClientId))
 					Expect(err).ToNot(HaveOccurred())
 					Expect(info.State).To(Equal("playing"), "iteration %d", i)
 				}
