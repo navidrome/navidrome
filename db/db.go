@@ -163,8 +163,7 @@ func errorCodes(err error) (code, extended int, ok bool) {
 
 // IsBusy reports whether err is SQLITE_BUSY, including BUSY_SNAPSHOT, which only a new transaction clears.
 func IsBusy(err error) bool {
-	code, _, ok := errorCodes(err)
-	return ok && code == int(sqlite3.ErrBusy)
+	return errors.Is(err, sqlite3.ErrBusy)
 }
 
 // classifyError adds SQLite's result codes to a failed statement's log line; busy errors are transient.

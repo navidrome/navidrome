@@ -506,7 +506,7 @@ var _ = Describe("ffmpeg", func() {
 				Expect(err).To(HaveOccurred())
 				Expect(errors.Is(err, os.ErrNotExist)).To(BeTrue())
 				var pe *ProbeError
-				Expect(errors.As(err, &pe)).To(BeTrue())
+				Expect(err).To(BeAssignableToError(&pe))
 				Expect(pe.SafeReason()).To(Equal("file not found"))
 				Expect(pe.NotFound).To(BeTrue())
 			})

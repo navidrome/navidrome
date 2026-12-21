@@ -1,8 +1,6 @@
 package plugins
 
 import (
-	"errors"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -97,7 +95,7 @@ var _ = Describe("Config Validation", func() {
 				err := ValidateConfig(manifest, `{invalid json}`)
 				Expect(err).To(HaveOccurred())
 				var validationErr *ConfigValidationErrors
-				Expect(errors.As(err, &validationErr)).To(BeTrue())
+				Expect(err).To(BeAssignableToError(&validationErr))
 				Expect(validationErr.Errors[0].Message).To(ContainSubstring("invalid JSON"))
 			})
 		})
