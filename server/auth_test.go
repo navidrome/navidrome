@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -21,6 +22,7 @@ import (
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/sirupsen/logrus"
@@ -479,6 +481,39 @@ var _ = Describe("Auth", func() {
 			Expect(u.IsAdmin).To(BeFalse())
 		})
 
+		It("makes only one of two concurrent first logins an admin", func() {
+			slow := persistencetest.Stub(ds, persistencetest.Repos{User: func(r model.UserRepository) model.UserRepository {
+				return slowCountUsers{r}
+			}})
+			var wg sync.WaitGroup
+			for _, name := range []string{"racer-a", "racer-b"} {
+				wg.Go(func() {
+					defer GinkgoRecover()
+					r := req.Clone(req.Context())
+					r.Header.Set("Remote-User", name)
+					Expect(handleLoginFromHeaders(slow, r)).ToNot(BeNil())
+				})
+			}
+			wg.Wait()
+
+			users, err := ds.User().GetAll(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(users).To(HaveLen(2))
+			Expect(users).To(ContainElement(HaveField("IsAdmin", BeTrue())))
+			Expect(users).To(ContainElement(HaveField("IsAdmin", BeFalse())))
+		})
+
+		It("creates no user when counting users fails", func() {
+			Expect(ds.User().Put(ctx, &model.User{UserName: "admin", NewPassword: "pw", IsAdmin: true})).To(Succeed())
+			req.Header.Set("Remote-User", "newbie")
+
+			failing := withUserErrors(ds, userErrors{countAll: errors.New("db is down")})
+			Expect(handleLoginFromHeaders(failing, req)).To(BeNil())
+
+			_, err := ds.User().FindByUsername(ctx, "newbie")
+			Expect(err).To(MatchError(model.ErrNotFound))
+		})
+
 		It("logs in when a link on another site opened the page", func() {
 			req.Header.Set("Remote-User", "firstuser")
 			req.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -642,3 +677,12 @@ var _ = Describe("Auth", func() {
 		})
 	})
 })
+
+type slowCountUsers struct{ model.UserRepository }
+
+// CountAll holds its transaction open after counting, so an unlocked count would interleave with the other racer.
+func (u slowCountUsers) CountAll(ctx context.Context, opts ...model.QueryOptions) (int64, error) {
+	n, err := u.UserRepository.CountAll(ctx, opts...)
+	time.Sleep(50 * time.Millisecond)
+	return n, err
+}
