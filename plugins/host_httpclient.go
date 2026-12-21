@@ -339,7 +339,7 @@ func isPrivateOrLoopback(hostname string) bool {
 	if strings.EqualFold(hostname, "localhost") {
 		return true
 	}
-	ip := net.ParseIP(hostname)
+	ip := parseHostIP(hostname)
 	if ip == nil {
 		return false
 	}

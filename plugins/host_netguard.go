@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -84,8 +85,11 @@ func checkPrivateDial(requiredHosts []string, address string) error {
 	if err != nil {
 		return err
 	}
-	ip := net.ParseIP(host)
-	if ip == nil || !netguard.IsPrivateIP(ip) {
+	ip := parseHostIP(host)
+	if ip == nil {
+		return fmt.Errorf("dial to %q blocked: not a valid IP address", address)
+	}
+	if !netguard.IsPrivateIP(ip) {
 		return nil
 	}
 	for _, entry := range requiredHosts {
@@ -97,16 +101,23 @@ func checkPrivateDial(requiredHosts []string, address string) error {
 }
 
 func isHostInAllowlist(requiredHosts []string, hostname string) bool {
-	ip := net.ParseIP(hostname)
-	for _, pattern := range requiredHosts {
-		if matchHostPattern(pattern, hostname) {
-			return true
+	ip := parseHostIP(hostname)
+	return slices.ContainsFunc(requiredHosts, func(entry string) bool {
+		// A zone is free text, so "::1%x.example.com" would match the name pattern "*.example.com".
+		if ip != nil && entry != "*" {
+			return ipMatchesEntry(entry, ip)
 		}
-		if ip != nil && ipMatchesEntry(pattern, ip) {
-			return true
-		}
+		return matchHostPattern(entry, hostname)
+	})
+}
+
+// parseHostIP returns nil if host is not an IP. It drops the IPv6 zone, which net.ParseIP rejects but dialers accept.
+func parseHostIP(host string) net.IP {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return nil
 	}
-	return false
+	return addr.WithZone("").AsSlice()
 }
 
 // ipMatchesEntry reports whether a requiredHosts entry is a literal IP or CIDR that covers ip.
@@ -114,7 +125,7 @@ func ipMatchesEntry(entry string, ip net.IP) bool {
 	if _, cidr, err := net.ParseCIDR(entry); err == nil {
 		return cidr.Contains(ip)
 	}
-	if entryIP := net.ParseIP(entry); entryIP != nil {
+	if entryIP := parseHostIP(entry); entryIP != nil {
 		return entryIP.Equal(ip)
 	}
 	return false
