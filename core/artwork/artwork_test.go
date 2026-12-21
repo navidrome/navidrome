@@ -569,7 +569,7 @@ var _ = Describe("EntityExists", func() {
 
 	DescribeTable("reports whether the owning entity is still there",
 		func(id string, expected bool) {
-			Expect(entityExists(ctx, ds, tests.MustParseArtworkID(id))).To(Equal(expected))
+			Expect(EntityExists(ctx, ds, tests.MustParseArtworkID(id))).To(Equal(expected))
 		},
 		Entry("existing album", "al-al1", true),
 		Entry("deleted album", "al-gone", false),

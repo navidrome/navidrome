@@ -21,6 +21,7 @@ required:
   - duration
   - addedAt
   - updatedAt
+  - image
 properties:
   id:
     type: string
@@ -31,6 +32,11 @@ properties:
     x-filterable: true
     x-granularities: [value, letter]
     description: Track title. Falls back to the file name when the file has no title tag.
+  image:
+    description: "The track's image: its own embedded art, else its disc's art, else the release cover. Type `front`, or `disc` with `disc` set. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`."
+    nullable: true
+    allOf:
+      - $ref: ./Image.yaml
   release:
     description: The release (album) the track belongs to. Null when the file has no album tag.
     nullable: true

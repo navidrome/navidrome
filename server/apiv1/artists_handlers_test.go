@@ -21,7 +21,7 @@ var _ = Describe("GET /artists", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		persistencetest.PutArtists(ctx, realDS, 1,
@@ -59,10 +59,11 @@ var _ = Describe("GET /artists", func() {
 
 	It("sends only base fields by default and adds the selected artist metadata", func() {
 		base := get("ann")
-		Expect(base).To(HaveLen(4))
+		Expect(base).To(HaveLen(5))
 		Expect(base).To(ContainMap(map[string]any{
 			"id": "ann", "name": "The Ann Trio",
 			"addedAt": MatchRegexp(`\.\d{3}Z$`), "updatedAt": MatchRegexp(`\.\d{3}Z$`),
+			"image": map[string]any{"id": "ar-ann", "type": "portrait", "disc": nil, "width": nil, "height": nil, "dominantColor": nil, "thumbHash": nil},
 		}))
 		Expect(get("ann?include=sortName,biography,musicBrainzId,missing")).To(ContainMap(map[string]any{
 			"sortName": "Ann Trio, The", "biography": "Formed in 2001.",

@@ -46,6 +46,8 @@ tags:
     description: Distinct tag values in the libraries the caller can access.
   - name: fields
     description: What each entity's lists can include, sort and filter by.
+  - name: artwork
+    description: Images of tracks, releases and artists.
 paths:
   /server:
     $ref: ./paths/server.yaml
@@ -91,6 +93,8 @@ paths:
     $ref: ./paths/tags.yaml
   /fields:
     $ref: ./paths/fields.yaml#/fields
+  /images/{id}:
+    $ref: ./paths/images.yaml#/image
 components:
   securitySchemes:
     bearerAuth:

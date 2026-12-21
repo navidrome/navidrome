@@ -87,6 +87,7 @@ func toTrack(mf model.MediaFile, inc includeSet, mbzArtistIDs map[string]string)
 		Duration:      mf.Duration,
 		AddedAt:       mf.AddedAt,
 		UpdatedAt:     mf.UpdatedAt,
+		Image:         toImage(mf.CoverArtID(), mf.ItemImage),
 	}
 	if mf.Album != consts.UnknownAlbum {
 		t.Release = &EntityRef{Id: mf.AlbumID, Name: mf.Album}
@@ -198,6 +199,10 @@ func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) R
 		ExplicitStatus: toExplicitStatus(al.ExplicitStatus),
 		AddedAt:        al.RecentlyAddedAt(),
 		UpdatedAt:      al.UpdatedAt,
+		Image:          toImage(al.CoverArtID(), al.ItemImage),
+	}
+	if inc.has("images") {
+		r.Images = new(toImages(r.Image))
 	}
 	if inc.has("genres") {
 		r.Genres = new(toGenreRefs(al.Genres))
@@ -254,6 +259,10 @@ func toArtist(a model.Artist, inc includeSet) Artist {
 	artist := Artist{
 		Id: a.ID, Name: a.Name,
 		AddedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+		Image: toImage(a.CoverArtID(), a.ItemImage),
+	}
+	if inc.has("images") {
+		artist.Images = new(toImages(artist.Image))
 	}
 	if inc.has("releaseCount") {
 		artist.ReleaseCount = new(a.AlbumCount)

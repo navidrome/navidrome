@@ -23,7 +23,7 @@ var _ = Describe("auth endpoints", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		conf.Update(func(c *conf.Options) { c.AuthRequestLimit = 0 })
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 	})
 
 	It("lets exactly one of a v1 setup and a v0 first-admin creation win", func() {
@@ -146,7 +146,7 @@ var _ = Describe("auth endpoints", func() {
 		gc := api.setup()
 		revoking := testClient{ctx: ctx, router: New(beforeTxDS{DataStore: realDS, before: func() {
 			Expect(realDS.Grant().DeleteForUser(ctx, gc.User.Id, gc.Grant.Id)).To(Succeed())
-		}})}
+		}}, nil)}
 
 		w := revoking.call(http.MethodPost, "/api/v1/auth/password", gc.Secret, map[string]any{"currentPassword": "pw", "newPassword": "pw2"})
 		Expect(w.Code).To(Equal(http.StatusUnauthorized), w.Body.String())

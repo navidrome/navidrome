@@ -63,7 +63,7 @@ func (pub *Router) handleImages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	defer img.Close()
-	if imghttp.WriteImageHeaders(w, r, img, artId.Hash) {
+	if imghttp.WriteImageHeaders(w, r, img, artId.Hash, imghttp.Public) {
 		return
 	}
 	if err := imghttp.WriteImage(w, r, img); err != nil {

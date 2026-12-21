@@ -86,7 +86,7 @@ func (api *Router) GetCoverArt(w http.ResponseWriter, r *http.Request) (*respons
 	defer img.Close()
 
 	artID, _ := model.ParseArtworkID(id)
-	if imghttp.WriteImageHeaders(w, r, img, artID.Hash) {
+	if imghttp.WriteImageHeaders(w, r, img, artID.Hash, imghttp.Public) {
 		return nil, nil
 	}
 	err = imghttp.WriteImage(w, r, img)

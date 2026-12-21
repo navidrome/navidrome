@@ -11,6 +11,7 @@ import (
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/hasher"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -125,6 +126,14 @@ var _ = Describe("Artwork hydration", func() {
 			got, err := repo.Get(ctx, artistBeatles.ID)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(got.ImageHash).To(Equal("arget5555555555"))
+		})
+
+		It("hydrates GetAllByCriteria", func() {
+			putInfo("ar", artistBeatles.ID, "arcrit777777777")
+			res, err := repo.GetAllByCriteria(ctx, criteria.Criteria{Expression: criteria.Is{"id": artistBeatles.ID}}, model.ArtistFields{})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(res).To(HaveLen(1))
+			Expect(res[0].ImageHash).To(Equal("arcrit777777777"))
 		})
 
 		It("hydrates Search", func() {

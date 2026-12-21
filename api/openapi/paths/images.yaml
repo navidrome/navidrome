@@ -1,0 +1,51 @@
+image:
+  get:
+    operationId: getImage
+    x-module: artwork
+    x-scope: artwork
+    x-stability-level: alpha
+    tags: [artwork]
+    summary: Get an image
+    description: |
+      The bytes of an image, by the `id` of an `Image` object. `Content-Type` comes from the bytes, and the format is
+      the server's choice. When the requested id names the bytes the server has now, the response is cacheable for a
+      year (`immutable`); otherwise it carries `no-cache` and an `ETag` to revalidate. Answers 404 when the id is
+      unknown, the caller cannot see the item, or the item has no image: never a placeholder image.
+    security: [{bearerAuth: []}]
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Image id, from an `Image` object.
+        schema:
+          type: string
+          maxLength: 128
+      - $ref: ../components/parameters/imageSize.yaml
+      - $ref: ../components/parameters/imageFit.yaml
+    responses:
+      '200':
+        description: The image.
+        headers:
+          Cache-Control:
+            $ref: ../components/headers/CacheControlImage.yaml
+          ETag:
+            $ref: ../components/headers/ETag.yaml
+          Last-Modified:
+            $ref: ../components/headers/LastModified.yaml
+        content:
+          image/*:
+            schema:
+              type: string
+              format: binary
+      '304':
+        $ref: ../components/responses/NotModified.yaml
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
+      '404':
+        $ref: ../components/responses/NotFound.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml

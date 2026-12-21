@@ -56,9 +56,9 @@ func NewArtwork(ds model.DataStore, cache cache.FileCache, store *ImageStore, ff
 	return &service{ds: ds, cache: cache, store: store, ffmpeg: ffm}
 }
 
-// entityExists reports whether the entity an artwork id points at is still there: state rows
+// EntityExists reports whether the entity an artwork id points at is still there and visible in ctx: state rows
 // outlive a deleted entity until the next prune, so a servable row is not evidence of its owner.
-func entityExists(ctx context.Context, ds model.DataStore, artID model.ArtworkID) bool {
+func EntityExists(ctx context.Context, ds model.DataStore, artID model.ArtworkID) bool {
 	var found bool
 	var err error
 	switch artID.Kind {
@@ -173,7 +173,7 @@ func (s *service) serveSource(ctx context.Context, key, hash string, lastUpdate 
 // cancelled request is not: it must not enqueue a re-resolution.
 func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *model.ItemArtwork, size int, square bool) (*Image, error) {
 	// Only this path can hand back a deleted entity's bytes; the others load their entity anyway.
-	if !entityExists(ctx, s.ds, artID) {
+	if !EntityExists(ctx, s.ds, artID) {
 		return nil, ErrUnavailable
 	}
 	// Checked here, not in openOriginal: a resize-cache hit never opens the source.

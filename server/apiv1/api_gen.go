@@ -175,6 +175,45 @@ func (e Granularity) Valid() bool {
 	}
 }
 
+// Defines values for ImageType.
+const (
+	ImageTypeBack       ImageType = "back"
+	ImageTypeBackground ImageType = "background"
+	ImageTypeBanner     ImageType = "banner"
+	ImageTypeBooklet    ImageType = "booklet"
+	ImageTypeDisc       ImageType = "disc"
+	ImageTypeFront      ImageType = "front"
+	ImageTypeLogo       ImageType = "logo"
+	ImageTypeOther      ImageType = "other"
+	ImageTypePortrait   ImageType = "portrait"
+)
+
+// Valid indicates whether the value is a known member of the ImageType enum.
+func (e ImageType) Valid() bool {
+	switch e {
+	case ImageTypeBack:
+		return true
+	case ImageTypeBackground:
+		return true
+	case ImageTypeBanner:
+		return true
+	case ImageTypeBooklet:
+		return true
+	case ImageTypeDisc:
+		return true
+	case ImageTypeFront:
+		return true
+	case ImageTypeLogo:
+		return true
+	case ImageTypeOther:
+		return true
+	case ImageTypePortrait:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProblemCode.
 const (
 	ProblemCodeForbidden                 ProblemCode = "forbidden"
@@ -226,6 +265,7 @@ func (e ProblemCode) Valid() bool {
 // Defines values for Scope.
 const (
 	ScopeAll      Scope = "all"
+	ScopeArtwork  Scope = "artwork"
 	ScopeGrants   Scope = "grants"
 	ScopePassword Scope = "password"
 	ScopeRead     Scope = "read"
@@ -235,6 +275,8 @@ const (
 func (e Scope) Valid() bool {
 	switch e {
 	case ScopeAll:
+		return true
+	case ScopeArtwork:
 		return true
 	case ScopeGrants:
 		return true
@@ -320,6 +362,12 @@ type Artist struct {
 	// Id Artist id, as used in track and release credits.
 	Id string `json:"id"`
 
+	// Image The artist's primary image, a portrait. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.
+	Image *Image `json:"image"`
+
+	// Images Every image the server has for the artist, primary first. Empty when it has none.
+	Images *[]Image `json:"images,omitempty"`
+
 	// Libraries Accessible libraries that match the library filter and credit the artist in a selected role.
 	Libraries *[]EntityRef `json:"libraries,omitempty"`
 
@@ -394,6 +442,12 @@ type ArtistResponse struct {
 // `GET /fields?entity=track` or `GET /fields?entity=release`.
 type ArtistRole = string
 
+// ArtworkCapability The artwork module (`GET /images/{id}`).
+type ArtworkCapability struct {
+	// Version Module version. Bumped only on semantic change.
+	Version int `json:"version"`
+}
+
 // AuthUser The user a grant belongs to.
 type AuthUser struct {
 	// Id User id.
@@ -465,6 +519,9 @@ type BucketIndex struct {
 // module is not implemented. New modules are added as new optional keys. These are server facts, not what
 // the calling grant may use.
 type Capabilities struct {
+	// Artwork The artwork module (`GET /images/{id}`).
+	Artwork *ArtworkCapability `json:"artwork,omitempty"`
+
 	// Core The mandatory core module.
 	Core *CoreCapability `json:"core,omitempty"`
 
@@ -773,6 +830,35 @@ type GroupingCapability struct {
 	Version int `json:"version"`
 }
 
+// Image One image of an item. Fetch it with `GET /images/{id}`. Clients key their caches on `id` and never parse it.
+type Image struct {
+	// Disc The disc number, for type `disc`. Null otherwise.
+	Disc *int `json:"disc"`
+
+	// DominantColor A flat placeholder color, `#rrggbb`, that needs no decode. Null when unknown.
+	DominantColor *string `json:"dominantColor"`
+
+	// Height Height of the original in pixels. Null when `width` is.
+	Height *int `json:"height"`
+
+	// Id Opaque image id, and the cache key. It changes when the server learns the bytes changed. A response for an
+	// older id still serves the current bytes, so a stale list keeps showing art.
+	Id string `json:"id"`
+
+	// ThumbHash A base64 ThumbHash: a blurred placeholder with the image's aspect ratio. Null when unknown.
+	ThumbHash *string `json:"thumbHash"`
+
+	// Type What the image shows. Open enum.
+	Type ImageType `json:"type"`
+
+	// Width Width of the original in pixels. Null when the server has not resolved the image yet: its `id` still works,
+	// and answers 404 if resolution finds nothing.
+	Width *int `json:"width"`
+}
+
+// ImageType What the image shows. Open enum.
+type ImageType string
+
 // LoginMethods Login methods this server accepts, keyed by method. A missing key means the method is not offered.
 // Keys are optional on purpose: discovery is read by clients of any version against servers of any
 // version, so new methods are added as new optional keys. Clients ignore keys they do not know.
@@ -882,6 +968,12 @@ type Release struct {
 
 	// Id Release id.
 	Id string `json:"id"`
+
+	// Image The release's primary image, its front cover. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.
+	Image *Image `json:"image"`
+
+	// Images Every image the server has for the release, primary first. Empty when it has none.
+	Images *[]Image `json:"images,omitempty"`
 
 	// Library The library holding the release.
 	Library *ReleaseLibrary `json:"library,omitempty"`
@@ -1149,6 +1241,9 @@ type Track struct {
 
 	// Id Track id.
 	Id string `json:"id"`
+
+	// Image The track's image: its own embedded art, else its disc's art, else the release cover. Type `front`, or `disc` with `disc` set. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.
+	Image *Image `json:"image"`
 
 	// Library The library holding the track.
 	Library *TrackLibrary `json:"library,omitempty"`
@@ -1580,7 +1675,7 @@ type ListArtistsParams struct {
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+	// `libraries`, `sortName`, `biography`, `musicBrainzId`, `missing`, and `images`.
 	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
 	// `include=roles` returns all of the artist's roles in those libraries.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
@@ -1701,7 +1796,7 @@ type ListArtistFacetValuesParams struct {
 // GetArtistParams defines parameters for GetArtist.
 type GetArtistParams struct {
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+	// `libraries`, `sortName`, `biography`, `musicBrainzId`, `missing`, and `images`.
 	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
 	// `include=roles` returns all of the artist's roles in those libraries.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
@@ -1804,7 +1899,7 @@ type ListReleasesParams struct {
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
-	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+	// `dates`, `library`, `size`, `missing` and `images`. An object extra followed by `.` and a member name sends only that member, for
 	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
 	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
 	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
@@ -1925,7 +2020,7 @@ type ListReleaseFacetValuesParams struct {
 // GetReleaseParams defines parameters for GetRelease.
 type GetReleaseParams struct {
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
-	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+	// `dates`, `library`, `size`, `missing` and `images`. An object extra followed by `.` and a member name sends only that member, for
 	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
 	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
 	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
