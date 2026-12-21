@@ -167,6 +167,17 @@ var _ = Describe("SQLiteService", func() {
 			Expect(rows).To(Equal([][]any{{int64(5)}}))
 		})
 
+		It("reopens a database whose own schema version is negative", func() {
+			own := newService("1MB", 0)
+			_, _, err := own.Exec(ctx, "PRAGMA user_version = -1", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(own.Close()).To(Succeed())
+
+			_, rows, err := newService("1MB", 0).Query(ctx, "PRAGMA user_version", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows).To(Equal([][]any{{int64(-1)}}))
+		})
+
 		It("allows CTEs, which use temporary storage without temp tables", func() {
 			_, rows, err := svc.Query(ctx, "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 5) SELECT sum(x) FROM c", nil)
 			Expect(err).ToNot(HaveOccurred())

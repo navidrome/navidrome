@@ -73,6 +73,13 @@ var _ = Describe("migrateDB", func() {
 		Expect(getUserVersion()).To(Equal(0))
 	})
 
+	It("fails, applying nothing, when the schema version is negative", func() {
+		_, err := db.ExecContext(ctx, `PRAGMA user_version = -1`)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(migrateDB(ctx, db, []sqlb.SQL{`CREATE TABLE test (id INTEGER PRIMARY KEY)`})).To(MatchError(ContainSubstring("invalid schema version -1")))
+		Expect(getUserVersion()).To(Equal(-1))
+	})
+
 	It("rolls back on failure", func() {
 		migrations := []sqlb.SQL{
 			`CREATE TABLE test (id INTEGER PRIMARY KEY)`,

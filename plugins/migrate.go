@@ -26,6 +26,9 @@ func migrateDB(ctx context.Context, db *sql.DB, migrations []sqlb.SQL) (err erro
 		return fmt.Errorf("reading schema version: %w", err)
 	}
 
+	if version < 0 {
+		return fmt.Errorf("invalid schema version %d", version)
+	}
 	if version >= len(migrations) {
 		return nil
 	}

@@ -178,7 +178,7 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 		_ = db.Close()
 		return nil, fmt.Errorf("opening plugin database: %w", err)
 	}
-	if perm != nil {
+	if sandbox.manifestMigrations {
 		migrations := make([]sqlb.SQL, len(perm.Migrations))
 		for i, m := range perm.Migrations {
 			migrations[i] = sqlb.SQL(m)
