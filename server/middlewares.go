@@ -189,13 +189,13 @@ func realIPMiddleware(next http.Handler) http.Handler {
 		xff = middleware.ClientIPFromXFF(prefixes...)
 	}
 
-	// Last match wins, so this order reproduces RealIP's precedence: True-Client-IP, X-Real-IP,
-	// X-Forwarded-For, peer. Only X-Forwarded-For is checked against the trusted list.
+	// Last match wins, so the trusted-list-checked X-Forwarded-For beats X-Real-IP and
+	// True-Client-IP, which proxies such as Caddy pass through from the client unchanged.
 	fromProxy := chi.Chain(
 		middleware.ClientIPFromRemoteAddr,
-		xff,
 		middleware.ClientIPFromHeader("X-Real-IP"),
 		middleware.ClientIPFromHeader("True-Client-IP"),
+		xff,
 	).Handler(mirrorClientIP(next))
 
 	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
