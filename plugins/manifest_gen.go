@@ -193,6 +193,9 @@ type Permissions struct {
 	// ScrobbleRetriever corresponds to the JSON schema field "scrobbleRetriever".
 	ScrobbleRetriever *ScrobbleRetrieverPermission `json:"scrobbleRetriever,omitempty" yaml:"scrobbleRetriever,omitempty" mapstructure:"scrobbleRetriever,omitempty"`
 
+	// Sqlite corresponds to the JSON schema field "sqlite".
+	Sqlite *SQLitePermission `json:"sqlite,omitempty" yaml:"sqlite,omitempty" mapstructure:"sqlite,omitempty"`
+
 	// Storage corresponds to the JSON schema field "storage".
 	Storage *StoragePermission `json:"storage,omitempty" yaml:"storage,omitempty" mapstructure:"storage,omitempty"`
 
@@ -207,6 +210,16 @@ type Permissions struct {
 
 	// Websocket corresponds to the JSON schema field "websocket".
 	Websocket *WebSocketPermission `json:"websocket,omitempty" yaml:"websocket,omitempty" mapstructure:"websocket,omitempty"`
+}
+
+// Private SQLite database permissions
+type SQLitePermission struct {
+	// Maximum database size (e.g., '10MB', '1GB'). An admin can lower it. Default:
+	// 1MB
+	MaxSize *string `json:"maxSize,omitempty" yaml:"maxSize,omitempty" mapstructure:"maxSize,omitempty"`
+
+	// Explanation for why a database is needed
+	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`
 }
 
 // Scheduler service permissions for scheduling tasks

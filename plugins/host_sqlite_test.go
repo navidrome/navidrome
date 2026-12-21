@@ -1,0 +1,381 @@
+package plugins
+
+import (
+	"context"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/navidrome/navidrome/conf"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+)
+
+var _ = Describe("SQLiteService", func() {
+	var ctx context.Context
+	var tmpDir string
+
+	newService := func(manifestSize string, adminSize int64) *sqliteServiceImpl {
+		GinkgoHelper()
+		svc, err := newSQLiteService(ctx, "test_plugin", &SQLitePermission{MaxSize: new(manifestSize)}, adminSize)
+		Expect(err).ToNot(HaveOccurred())
+		DeferCleanup(svc.Close)
+		return svc
+	}
+
+	count := func(svc *sqliteServiceImpl, table string) int64 {
+		GinkgoHelper()
+		_, rows, err := svc.Query(ctx, "SELECT count(*) FROM "+table, nil)
+		Expect(err).ToNot(HaveOccurred())
+		return rows[0][0].(int64)
+	}
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+		tmpDir = GinkgoT().TempDir()
+		conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(tmpDir) })
+	})
+
+	It("stores the database in the plugin's data folder", func() {
+		svc := newService("1MB", 0)
+		_, _, err := svc.Exec(ctx, "CREATE TABLE t (x)", nil)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(filepath.Join(tmpDir, "plugins", "test_plugin", "sqlite.db")).To(BeAnExistingFile())
+	})
+
+	It("fails to open with an invalid manifest size", func() {
+		_, err := newSQLiteService(ctx, "test_plugin", &SQLitePermission{MaxSize: new("lots")}, 0)
+		Expect(err).To(MatchError(ContainSubstring(`invalid maxSize: invalid size "lots"`)))
+	})
+
+	Describe("size cap", func() {
+		// fill inserts 1KB rows until the database is full, and returns how many fit.
+		fill := func(svc *sqliteServiceImpl) int {
+			GinkgoHelper()
+			_, _, err := svc.Exec(ctx, "CREATE TABLE IF NOT EXISTS blobs (id INTEGER PRIMARY KEY, v BLOB)", nil)
+			Expect(err).ToNot(HaveOccurred())
+			for n := range 2000 {
+				if _, _, err = svc.Exec(ctx, "INSERT INTO blobs (v) VALUES (randomblob(1024))", nil); err != nil {
+					Expect(err).To(MatchError(ContainSubstring("database or disk is full")))
+					return n
+				}
+			}
+			Fail("the database never filled up")
+			return 0
+		}
+
+		It("fails writes at the limit, and still allows reads and deletes", func() {
+			svc := newService("32KB", 0)
+			inserted := fill(svc)
+			Expect(inserted).To(BeNumerically(">", 0))
+
+			Expect(count(svc, "blobs")).To(BeEquivalentTo(inserted))
+			affected, _, err := svc.Exec(ctx, "DELETE FROM blobs WHERE id % 2 = 0", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(affected).To(BeEquivalentTo(inserted / 2))
+
+			_, _, err = svc.Exec(ctx, "INSERT INTO blobs (v) VALUES (randomblob(1024))", nil)
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		DescribeTable("uses the manifest size, lowered by the admin cap",
+			func(manifestSize string, adminSize int64, minRows, maxRows int) {
+				Expect(fill(newService(manifestSize, adminSize))).To(And(
+					BeNumerically(">=", minRows), BeNumerically("<", maxRows)))
+			},
+			Entry("manifest size without an admin cap", "64KB", int64(0), 32, 64),
+			Entry("an admin cap lower than the manifest wins", "64KB", int64(32*1000), 1, 32),
+			Entry("an admin cap higher than the manifest does not raise it", "32KB", int64(1000*1000), 1, 32),
+		)
+
+		It("keeps the data when reopened with a cap below its size, and blocks growth", func() {
+			svc := newService("64KB", 0)
+			inserted := fill(svc)
+			Expect(svc.Close()).To(Succeed())
+
+			svc = newService("64KB", 16*1000)
+			Expect(count(svc, "blobs")).To(BeEquivalentTo(inserted))
+			_, _, err := svc.Exec(ctx, "INSERT INTO blobs (v) VALUES (randomblob(1024))", nil)
+			Expect(err).To(MatchError(ContainSubstring("database or disk is full")))
+		})
+	})
+
+	Describe("sandbox", func() {
+		var svc *sqliteServiceImpl
+
+		BeforeEach(func() {
+			svc = newService("1MB", 0)
+			_, _, err := svc.Exec(ctx, "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)", nil)
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		DescribeTable("refuses statements that escape the database or its cap",
+			func(statement string) {
+				_, _, err := svc.Exec(ctx, os.Expand(statement, func(string) string { return tmpDir }), nil)
+				Expect(err).To(HaveOccurred())
+			},
+			Entry("ATTACH", "ATTACH DATABASE '${dir}/other.db' AS other"),
+			Entry("VACUUM", "VACUUM"),
+			Entry("VACUUM INTO", "VACUUM INTO '${dir}/copy.db'"),
+			Entry("raising max_page_count", "PRAGMA max_page_count = 1000000"),
+			Entry("writable_schema", "PRAGMA writable_schema = ON"),
+			Entry("journal_mode", "PRAGMA journal_mode = DELETE"),
+			Entry("setting page_size", "PRAGMA page_size = 65536"),
+			Entry("load_extension", "SELECT load_extension('${dir}/ext')"),
+			Entry("a temp table", "CREATE TEMP TABLE tt (x)"),
+			Entry("a table in the temp schema", "CREATE TABLE temp.tt (x)"),
+			Entry("a temp view", "CREATE TEMP VIEW tv AS SELECT 1"),
+			Entry("a temp trigger", "CREATE TEMP TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END"),
+		)
+
+		It("does not write the file of a refused VACUUM INTO", func() {
+			_, _, _ = svc.Exec(ctx, "VACUUM INTO '"+filepath.Join(tmpDir, "copy.db")+"'", nil)
+			Expect(filepath.Join(tmpDir, "copy.db")).ToNot(BeAnExistingFile())
+		})
+
+		DescribeTable("allows the PRAGMAs in the allow-list",
+			func(statement string) {
+				_, _, err := svc.Query(ctx, statement, nil)
+				Expect(err).ToNot(HaveOccurred())
+			},
+			Entry("setting user_version", "PRAGMA user_version = 3"),
+			Entry("setting foreign_keys", "PRAGMA foreign_keys = ON"),
+			Entry("table_info", "PRAGMA table_info(t)"),
+			Entry("table_xinfo", "PRAGMA table_xinfo(t)"),
+			Entry("index_list", "PRAGMA index_list(t)"),
+			Entry("foreign_key_list", "PRAGMA foreign_key_list(t)"),
+			Entry("reading page_count", "PRAGMA page_count"),
+			Entry("reading page_size", "PRAGMA page_size"),
+			Entry("reading freelist_count", "PRAGMA freelist_count"),
+		)
+
+		It("reads a table's columns with PRAGMA table_info", func() {
+			_, rows, err := svc.Query(ctx, "SELECT name FROM pragma_table_info('t') ORDER BY cid", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows).To(Equal([][]any{{"id"}, {"name"}}))
+		})
+
+		It("allows CTEs, which use temporary storage without temp tables", func() {
+			_, rows, err := svc.Query(ctx, "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 5) SELECT sum(x) FROM c", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows).To(Equal([][]any{{int64(15)}}))
+		})
+	})
+
+	Describe("Exec and Query", func() {
+		var svc *sqliteServiceImpl
+
+		BeforeEach(func() {
+			svc = newService("1MB", 0)
+		})
+
+		It("runs several statements in one Exec and reports the last insert", func() {
+			affected, lastID, err := svc.Exec(ctx, `CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT);
+				INSERT INTO t (name) VALUES (?), (?)`, []any{"a", "b"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(affected).To(BeEquivalentTo(2))
+			Expect(lastID).To(BeEquivalentTo(2))
+		})
+
+		It("returns each storage class as its Go type, in column order", func() {
+			columns, rows, err := svc.Query(ctx, "SELECT 1 AS i, 2.5 AS r, 'x' AS t, NULL AS n, x'0102' AS b", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(columns).To(Equal([]string{"i", "r", "t", "n", "b"}))
+			Expect(rows).To(Equal([][]any{{int64(1), 2.5, "x", nil, []byte{1, 2}}}))
+		})
+
+		It("binds JSON values by kind, with whole numbers as integers", func() {
+			_, rows, err := svc.Query(ctx, "SELECT typeof(?), typeof(?), typeof(?), typeof(?), typeof(?), typeof(?), ? + 0",
+				[]any{float64(3), 3.5, "s", true, nil, math.Pow(2, 63), float64(-7)})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows).To(Equal([][]any{{"integer", "real", "text", "integer", "null", "real", int64(-7)}}))
+		})
+
+		It("rolls back a transaction left open by a failed Exec", func() {
+			_, _, err := svc.Exec(ctx, "CREATE TABLE t (id INTEGER)", nil)
+			Expect(err).ToNot(HaveOccurred())
+			_, _, err = svc.Exec(ctx, "BEGIN; INSERT INTO t VALUES (1); INSERT INTO missing VALUES (1); COMMIT", nil)
+			Expect(err).To(HaveOccurred())
+
+			_, rows, err := svc.Query(ctx, "SELECT count(*) FROM t", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows).To(Equal([][]any{{int64(0)}}))
+		})
+
+		It("rolls back a transaction left open by a successful call, and reports it", func() {
+			_, _, err := svc.Exec(ctx, "CREATE TABLE t (id INTEGER)", nil)
+			Expect(err).ToNot(HaveOccurred())
+			_, _, err = svc.Exec(ctx, "BEGIN; INSERT INTO t VALUES (1)", nil)
+			Expect(err).To(MatchError(errSQLiteOpenTx))
+			_, _, err = svc.Query(ctx, "BEGIN", nil)
+			Expect(err).To(MatchError(errSQLiteOpenTx))
+
+			_, rows, err := svc.Query(ctx, "SELECT count(*) FROM t", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows).To(Equal([][]any{{int64(0)}}))
+		})
+
+		DescribeTable("refuses arrays and objects as arguments",
+			func(arg any) {
+				_, _, err := svc.Query(ctx, "SELECT ?", []any{arg})
+				Expect(err).To(MatchError(ContainSubstring("arrays and objects cannot be bound")))
+				_, _, err = svc.Exec(ctx, "SELECT ?", []any{arg})
+				Expect(err).To(MatchError(ContainSubstring("arrays and objects cannot be bound")))
+			},
+			Entry("array", []any{float64(1)}),
+			Entry("object", map[string]any{"a": float64(1)}),
+		)
+	})
+
+	Describe("Migrate", func() {
+		var svc *sqliteServiceImpl
+		const createT = "CREATE TABLE t (x INTEGER)"
+		const insertT = "INSERT INTO t VALUES (1)"
+
+		userVersion := func() int64 {
+			GinkgoHelper()
+			_, rows, err := svc.Query(ctx, "PRAGMA user_version", nil)
+			Expect(err).ToNot(HaveOccurred())
+			return rows[0][0].(int64)
+		}
+
+		BeforeEach(func() {
+			svc = newService("1MB", 0)
+		})
+
+		It("runs only the entries after the current version", func() {
+			Expect(svc.Migrate(ctx, []string{createT})).To(Succeed())
+			Expect(svc.Migrate(ctx, []string{createT, insertT})).To(Succeed())
+			Expect(count(svc, "t")).To(BeEquivalentTo(1))
+			Expect(userVersion()).To(BeEquivalentTo(2))
+		})
+
+		It("does nothing when called again with the same entries", func() {
+			Expect(svc.Migrate(ctx, []string{createT, insertT})).To(Succeed())
+			Expect(svc.Migrate(ctx, []string{createT, insertT})).To(Succeed())
+			Expect(count(svc, "t")).To(BeEquivalentTo(1))
+		})
+
+		It("runs an entry with several statements", func() {
+			Expect(svc.Migrate(ctx, []string{createT + "; " + insertT + "; " + insertT})).To(Succeed())
+			Expect(count(svc, "t")).To(BeEquivalentTo(2))
+			Expect(userVersion()).To(BeEquivalentTo(1))
+		})
+
+		It("rolls back every entry of the call when one fails", func() {
+			Expect(svc.Migrate(ctx, []string{createT})).To(Succeed())
+			err := svc.Migrate(ctx, []string{createT, insertT, "CREATE TABLE u (y)", "INSERT INTO missing VALUES (1)"})
+			Expect(err).To(MatchError(ContainSubstring("migration 4 failed")))
+
+			Expect(userVersion()).To(BeEquivalentTo(1))
+			Expect(count(svc, "t")).To(BeZero())
+			_, _, err = svc.Query(ctx, "SELECT * FROM u", nil)
+			Expect(err).To(MatchError(ContainSubstring("no such table")))
+		})
+
+		It("applies each entry once when called concurrently", func() {
+			var wg sync.WaitGroup
+			errs := make([]error, 8)
+			for i := range errs {
+				wg.Go(func() { errs[i] = svc.Migrate(ctx, []string{createT, insertT}) })
+			}
+			wg.Wait()
+			Expect(errs).To(HaveEach(Succeed()))
+			Expect(count(svc, "t")).To(BeEquivalentTo(1))
+		})
+	})
+
+	It("closes the database", func() {
+		svc := newService("1MB", 0)
+		Expect(svc.Close()).To(Succeed())
+		_, _, err := svc.Exec(ctx, "CREATE TABLE t (x)", nil)
+		Expect(err).To(MatchError(ContainSubstring("database is closed")))
+	})
+})
+
+var _ = Describe("SQLiteService Integration", Ordered, func() {
+	var ctx context.Context
+	var manager *Manager
+	var dataDir string
+
+	type sqliteCall struct {
+		Operation  string   `json:"operation"`
+		Query      string   `json:"query,omitempty"`
+		Args       []any    `json:"args,omitempty"`
+		Migrations []string `json:"migrations,omitempty"`
+	}
+	type sqliteResult struct {
+		RowsAffected int64    `json:"rowsAffected"`
+		LastInsertID int64    `json:"lastInsertId"`
+		Columns      []string `json:"columns"`
+		Rows         [][]any  `json:"rows"`
+		Error        string   `json:"error"`
+	}
+
+	call := func(in sqliteCall) sqliteResult {
+		GinkgoHelper()
+		out, err := callPluginFunction[sqliteCall, sqliteResult](ctx, loadedTestPlugin(manager, "test-sqlite"), "nd_test_sqlite", in)
+		Expect(err).ToNot(HaveOccurred())
+		return out
+	}
+
+	BeforeAll(func() {
+		tmpDir := GinkgoT().TempDir()
+		dataDir = GinkgoT().TempDir()
+		DeferCleanup(conf.SnapshotConfig())
+		conf.Update(func(c *conf.Options) {
+			c.Plugins.Enabled = true
+			c.Plugins.Folder = conf.NewDir(tmpDir)
+			c.Plugins.AutoReload = false
+			c.DataFolder = conf.NewDir(dataDir)
+		})
+		manager = &Manager{
+			plugins:        make(map[string]*plugin),
+			ds:             newTestDataStore(installTestPlugins(tmpDir, "test-sqlite"+PackageExtension)...),
+			metrics:        noopMetricsRecorder{},
+			subsonicRouter: http.NotFoundHandler(),
+		}
+		Expect(manager.Start(GinkgoT().Context())).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) { _ = manager.Stop(ctx) })
+	})
+
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
+	It("migrates, writes and reads through the plugin", func() {
+		Expect(call(sqliteCall{Operation: "migrate", Migrations: []string{
+			"CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT, score)",
+		}}).Error).To(BeEmpty())
+
+		res := call(sqliteCall{Operation: "exec", Query: "INSERT INTO notes (body, score) VALUES (?, ?)", Args: []any{"hello", 42}})
+		Expect(res.Error).To(BeEmpty())
+		Expect(res.RowsAffected).To(BeEquivalentTo(1))
+		Expect(res.LastInsertID).To(BeEquivalentTo(1))
+
+		res = call(sqliteCall{Operation: "query", Query: "SELECT body, score, typeof(score) FROM notes WHERE id = ?", Args: []any{1}})
+		Expect(res.Error).To(BeEmpty())
+		Expect(res.Columns).To(Equal([]string{"body", "score", "typeof(score)"}))
+		Expect(res.Rows).To(Equal([][]any{{"hello", float64(42), "integer"}}))
+
+		Expect(filepath.Join(dataDir, "plugins", "test-sqlite", "sqlite.db")).To(BeAnExistingFile())
+	})
+
+	It("returns the error of a refused statement to the plugin", func() {
+		res := call(sqliteCall{Operation: "exec", Query: "PRAGMA writable_schema = ON"})
+		Expect(res.Error).To(ContainSubstring("not authorized"))
+	})
+
+	It("caps the database at the manifest size", func() {
+		Expect(call(sqliteCall{Operation: "exec", Query: "CREATE TABLE blobs (v BLOB)"}).Error).To(BeEmpty())
+		var res sqliteResult
+		for range 200 {
+			if res = call(sqliteCall{Operation: "exec", Query: "INSERT INTO blobs VALUES (randomblob(1024))"}); res.Error != "" {
+				break
+			}
+		}
+		Expect(res.Error).To(ContainSubstring("database or disk is full"))
+	})
+})

@@ -76,6 +76,7 @@ The `host` package provides wrappers for calling Navidrome's host services:
 | `Cache`       | Temporary key-value storage with TTL               |
 | `KVStore`     | Persistent key-value storage                       |
 | `Library`     | Access the music library (albums, artists, tracks) |
+| `SQLite`      | Private SQLite database                            |
 | `Scheduler`   | Schedule one-time and recurring tasks              |
 | `SubsonicAPI` | Make Subsonic API calls                            |
 | `WebSocket`   | Send real-time messages to clients                 |
@@ -326,6 +327,7 @@ Each host service has an auto-instantiated mock instance:
 | `Config`      | `host.ConfigMock`        |
 | `KVStore`     | `host.KVStoreMock`       |
 | `Library`     | `host.LibraryMock`       |
+| `SQLite`      | `host.SQLiteMock`        |
 | `Scheduler`   | `host.SchedulerMock`     |
 | `SubsonicAPI` | `host.SubsonicAPIMock`   |
 | `WebSocket`   | `host.WebSocketMock`     |

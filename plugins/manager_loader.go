@@ -110,6 +110,17 @@ var hostServices = []hostServiceEntry{
 		},
 	},
 	{
+		name:          "SQLite",
+		hasPermission: func(p *Permissions) bool { return p != nil && p.Sqlite != nil },
+		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
+			service, err := newSQLiteService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.permissions.Sqlite, 0)
+			if err != nil {
+				return nil, nil, err
+			}
+			return host.RegisterSQLiteHostFunctions(service), service, nil
+		},
+	},
+	{
 		name:          "Users",
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Users != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {

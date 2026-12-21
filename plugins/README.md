@@ -31,6 +31,7 @@ The plugin system is built on **[Extism](https://extism.org/)**, a cross-languag
   - [Scheduler](#scheduler)
   - [Cache](#cache)
   - [KVStore](#kvstore)
+  - [SQLite](#sqlite)
   - [Storage](#storage)
   - [Streams](#streams)
   - [Task](#task)
@@ -697,6 +698,60 @@ host.KVStoreDeleteByPrefix("user:")
 // Check storage usage
 usage, err := host.KVStoreGetStorageUsed()
 fmt.Printf("Using %d bytes\n", usage)
+```
+
+### SQLite
+
+A private SQLite database for each plugin, for data that needs tables, indexes or queries. Survives server restarts. The database is at `${DataFolder}/plugins/${pluginID}/sqlite.db`, and all instances of a plugin share it.
+
+**Manifest permission:**
+
+```json
+{
+  "permissions": {
+    "sqlite": {
+      "reason": "Keep a local index of listening history",
+      "maxSize": "10MB"
+    }
+  }
+}
+```
+
+- `maxSize`: Maximum database size (e.g., `"10MB"`, `"1GB"`). Default: 1MB
+
+When the database reaches its size, writes fail with `database or disk is full`. Reads and deletes still work, and space freed by deletes is reused.
+
+**Sandbox:** the plugin only reaches its own database. `ATTACH`, `VACUUM`, temporary tables, views and triggers, and `load_extension` are refused. Of the PRAGMAs, only `user_version` and `foreign_keys` (read or set), `table_info`, `table_xinfo`, `index_list`, `index_info`, `foreign_key_list`, and the read-only `page_count`, `page_size` and `freelist_count` are allowed.
+
+**Host functions:**
+
+| Function         | Parameters    | Returns                        | Description                                          |
+|------------------|---------------|--------------------------------|------------------------------------------------------|
+| `sqlite_exec`    | `query, args` | `rowsAffected, lastInsertId`   | Run one or more statements that return no rows       |
+| `sqlite_query`   | `query, args` | `columns, rows`                | Run one statement and return all its rows            |
+| `sqlite_migrate` | `migrations`  | –                              | Bring the schema up to date (see below)              |
+
+**Values:** arguments and results travel as JSON. An argument that is a whole number binds as an INTEGER, any other number as a REAL, and strings, booleans and `null` as they are. Arrays and objects are refused. In results, each row holds one value per column, in the order of `columns`: INTEGER and REAL are numbers, TEXT is a string, NULL is `null`, and a BLOB is a base64 string. JSON numbers are exact only up to 2^53, so keep larger integers in TEXT columns. A column declared as `DATE`, `DATETIME` or `TIMESTAMP` comes back as an RFC 3339 time, and one declared as `BOOLEAN` as `true` or `false`; declare the column as `TEXT` or `INTEGER` to get the stored value.
+
+**Transactions:** a transaction must begin and end in the same `Exec` call, for example `BEGIN; ...; COMMIT`. A transaction left open at the end of a call, also after an error, is rolled back, and the call fails.
+
+**Migrations:** pass every migration, oldest first, on each call. Entry *i* is the script for schema version *i+1*, and may hold several statements. The version is kept in `PRAGMA user_version`. Only the entries after the current version run, all in one transaction: if one fails, none is applied. A second call with the same list does nothing, so it is safe to call from `OnInit` in every instance.
+
+**Usage:**
+
+```go
+err := host.SQLiteMigrate([]string{
+    `CREATE TABLE plays (id INTEGER PRIMARY KEY, track_id TEXT NOT NULL, played_at INTEGER NOT NULL)`,
+    `CREATE INDEX plays_track ON plays (track_id)`,
+})
+
+_, lastID, err := host.SQLiteExec(`INSERT INTO plays (track_id, played_at) VALUES (?, ?)`, []any{"tr-1", time.Now().Unix()})
+
+columns, rows, err := host.SQLiteQuery(`SELECT track_id, count(*) FROM plays GROUP BY track_id`, nil)
+for _, row := range rows {
+    trackID, count := row[0].(string), int64(row[1].(float64))
+    fmt.Println(trackID, count)
+}
 ```
 
 ### Storage

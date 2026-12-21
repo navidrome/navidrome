@@ -84,6 +84,9 @@
         "kvstore": {
           "$ref": "#/$defs/KVStorePermission"
         },
+        "sqlite": {
+          "$ref": "#/$defs/SQLitePermission"
+        },
         "users": {
           "$ref": "#/$defs/UsersPermission"
         },
@@ -212,6 +215,21 @@
         "maxSize": {
           "type": "string",
           "description": "Maximum storage size (e.g., '1MB', '500KB'). Default: 1MB"
+        }
+      }
+    },
+    "SQLitePermission": {
+      "type": "object",
+      "description": "Private SQLite database permissions",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "Explanation for why a database is needed"
+        },
+        "maxSize": {
+          "type": "string",
+          "description": "Maximum database size (e.g., '10MB', '1GB'). An admin can lower it. Default: 1MB"
         }
       }
     },
