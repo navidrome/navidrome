@@ -195,7 +195,7 @@ func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) R
 		TrackCount:     al.SongCount,
 		Duration:       al.Duration,
 		Compilation:    al.Compilation,
-		ExplicitStatus: (*ReleaseExplicitStatus)(toExplicitStatus(al.ExplicitStatus)),
+		ExplicitStatus: toExplicitStatus(al.ExplicitStatus),
 		AddedAt:        al.RecentlyAddedAt(),
 		UpdatedAt:      al.UpdatedAt,
 	}

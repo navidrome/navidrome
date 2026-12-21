@@ -125,7 +125,7 @@ properties:
     description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
     x-filterable: [eq, ne, in, notIn]
     x-granularities: [value]
-    enum: [explicit, clean]
+    enum: [explicit, clean, null]
   addedAt:
     type: string
     format: date-time
