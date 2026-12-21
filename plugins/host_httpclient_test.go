@@ -85,6 +85,16 @@ var _ = Describe("httpServiceImpl", func() {
 			Entry("IPv6 loopback without port", "http://[::1]/test"),
 		)
 
+		DescribeTable("should block loopback and link-local IPs that carry an IPv6 zone",
+			func(hostname string) {
+				_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: "http://" + hostname + ":12345", TimeoutMs: 1000})
+				Expect(err).To(MatchError(ContainSubstring("private/loopback")))
+			},
+			Entry("IPv4-mapped loopback", "[::ffff:127.0.0.1%25lo]"),
+			Entry("IPv6 loopback", "[::1%25lo]"),
+			Entry("IPv4-mapped link-local", "[::ffff:169.254.169.254%250]"),
+		)
+
 		It("should allow requests to public hostnames", func() {
 			// This will fail at the network level (connection refused or timeout),
 			// but it should NOT fail with a "private/loopback" error
@@ -332,6 +342,11 @@ var _ = Describe("httpServiceImpl", func() {
 			})
 			Expect(err).To(HaveOccurred())
 			Expect(resp).To(BeNil())
+		})
+
+		It("blocks an IP whose zone matches a wildcard entry", func() {
+			_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: "http://[::ffff:127.0.0.1%25x.allowed.org]:12345", TimeoutMs: 1000})
+			Expect(err).To(MatchError(ContainSubstring("not allowed")))
 		})
 
 		It("blocks a private IP reached via a hostname allowlist entry (rebinding protection)", func() {

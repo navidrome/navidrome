@@ -486,6 +486,12 @@ var _ = Describe("WebSocketService", Ordered, func() {
 			Expect(err).To(MatchError(ContainSubstring("private/loopback")))
 		})
 
+		It("blocks a loopback IP whose zone matches a wildcard entry", func() {
+			testService.requiredHosts = []string{"*.example.com"}
+			_, err := testService.Connect(GinkgoT().Context(), "ws://[::ffff:127.0.0.1%25x.example.com]:"+serverPort(), nil, "")
+			Expect(err).To(MatchError(ContainSubstring("not allowed")))
+		})
+
 		It("allows loopback when a CIDR entry covers it", func() {
 			testService.requiredHosts = []string{"127.0.0.0/8"}
 			_, err := testService.Connect(GinkgoT().Context(), "ws://127.0.0.1:"+serverPort(), nil, "")

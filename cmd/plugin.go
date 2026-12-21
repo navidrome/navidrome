@@ -68,7 +68,7 @@ func init() {
 	pluginEditCmd.Flags().StringVar(&editConfig, "config", "", "plugin config as JSON")
 	pluginEditCmd.Flags().StringVar(&editConfigFile, "config-file", "", "read plugin config JSON from a file ('-' for stdin)")
 	pluginEditCmd.MarkFlagsMutuallyExclusive("config", "config-file")
-	pluginEditCmd.Flags().StringVar(&editUsers, "users", "", `usernames the plugin may access: comma-separated (alice,bob) or a JSON array (["alice","bob"])`)
+	pluginEditCmd.Flags().StringVar(&editUsers, "users", "", `usernames or user IDs the plugin may access: comma-separated (alice,bob) or a JSON array (["alice","bob"])`)
 	pluginEditCmd.Flags().BoolVar(&editAllUsers, "all-users", false, "grant the plugin access to all users")
 	pluginEditCmd.MarkFlagsMutuallyExclusive("users", "all-users")
 	pluginEditCmd.Flags().StringVar(&editLibraries, "libraries", "", `library IDs the plugin may access: comma-separated (1,2) or a JSON array ([1,2])`)
@@ -409,7 +409,7 @@ var pluginEditCmd = &cobra.Command{
 		}
 		mgr := GetPluginManager(ctx)
 		opts := buildEditOptionsFromFlags(ctx, cmd)
-		if err := applyPluginEdit(ctx, mgr, cur, opts); err != nil {
+		if err := applyPluginEdit(ctx, ds, mgr, cur, opts); err != nil {
 			log.Fatal(ctx, "Failed to edit plugin", "id", args[0], err)
 		}
 	},
@@ -483,12 +483,20 @@ func readConfigFile(ctx context.Context, path string) string {
 // state. Like the native API, it reads the existing users/libraries before
 // updating so that flipping one flag (e.g. --write-access) does not wipe
 // unspecified fields.
-func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
+func applyPluginEdit(ctx context.Context, ds model.DataStore, mgr pluginManager, cur *model.Plugin, opts pluginEditOptions) error {
 	if opts == (pluginEditOptions{}) {
 		return errors.New("nothing to update: provide at least one of --config/--users/--libraries/--write-access/--link-by-username/--create-users/--allowed-hosts/--restrict-hosts/--sqlite-max-size")
 	}
 	id := cur.ID
-	// These go first, so an invalid value saves nothing from the command
+	// Users resolve and the size is checked first, so an invalid entry saves nothing from the command
+	users := cur.Users
+	if opts.users != nil {
+		resolved, err := userIDsToJSON(ctx, ds, *opts.users)
+		if err != nil {
+			return err
+		}
+		users = resolved
+	}
 	if err := applyValidatedEdits(ctx, mgr, cur, opts); err != nil {
 		return err
 	}
@@ -501,18 +509,8 @@ func applyPluginEdit(ctx context.Context, mgr pluginManager, cur *model.Plugin, 
 		}
 	}
 	if opts.users != nil || opts.allUsers != nil {
-		users, allUsers := cur.Users, cur.AllUsers
-		if opts.users != nil {
-			parsed, err := listToJSON("users", *opts.users)
-			if err != nil {
-				return err
-			}
-			users = parsed
-			allUsers = false // an explicit list means "restrict to these users"
-		}
-		if opts.allUsers != nil {
-			allUsers = *opts.allUsers
-		}
+		// an explicit list means "restrict to these users"
+		allUsers := gg.Or(opts.allUsers, cur.AllUsers && opts.users == nil)
 		if err := mgr.UpdatePluginUsers(ctx, id, users, allUsers); err != nil {
 			return err
 		}
@@ -580,22 +578,48 @@ func applyValidatedEdits(ctx context.Context, mgr pluginManager, cur *model.Plug
 // listToJSON accepts either a JSON array (starts with '[') or a comma-separated
 // list and returns the JSON-array form the manager stores.
 func listToJSON(flag, value string) (string, error) {
-	if strings.TrimSpace(value) == "" {
-		return "[]", nil
+	items, err := parseList(flag, value)
+	if err != nil {
+		return "", err
 	}
-	if strings.HasPrefix(strings.TrimSpace(value), "[") {
-		if !json.Valid([]byte(value)) {
-			return "", fmt.Errorf("invalid JSON in --%s", flag)
-		}
-		return value, nil
-	}
+	b, err := json.Marshal(items)
+	return string(b), err
+}
+
+// parseList reads a list flag given either as a JSON array of strings or as
+// comma-separated values.
+func parseList(flag, value string) ([]string, error) {
 	items := []string{}
+	if strings.HasPrefix(strings.TrimSpace(value), "[") {
+		if err := json.Unmarshal([]byte(value), &items); err != nil {
+			return nil, fmt.Errorf("invalid JSON in --%s: %w", flag, err)
+		}
+		return items, nil
+	}
 	for item := range strings.SplitSeq(value, ",") {
 		if item = strings.TrimSpace(item); item != "" {
 			items = append(items, item)
 		}
 	}
-	b, err := json.Marshal(items)
+	return items, nil
+}
+
+// userIDsToJSON resolves each --users entry, a username or a user ID, to the
+// user ID that the plugin host services check.
+func userIDsToJSON(ctx context.Context, ds model.DataStore, value string) (string, error) {
+	entries, err := parseList("users", value)
+	if err != nil {
+		return "", err
+	}
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		u, err := getUser(ctx, entry, ds)
+		if err != nil {
+			return "", fmt.Errorf("unknown user %q in --users: %w", entry, err)
+		}
+		ids = append(ids, u.ID)
+	}
+	b, err := json.Marshal(ids)
 	return string(b), err
 }
 
