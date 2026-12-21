@@ -182,6 +182,21 @@ var _ = Describe("Artwork", func() {
 			Expect(queuedPriority("pl", "plcached")).To(Equal(model.ArtworkPriorityBump))
 		})
 
+		It("reads a cached playlist image only through a handle checked to stay inside the library", func() {
+			tests.SkipOnWindows("symlink semantics")
+			dir, outsideDir := GinkgoT().TempDir(), GinkgoT().TempDir()
+			Expect(os.WriteFile(filepath.Join(outsideDir, "secret.jpg"), []byte("outside the library"), 0600)).To(Succeed())
+			link := filepath.Join(dir, "cover.jpg")
+			Expect(os.Symlink(filepath.Join(outsideDir, "secret.jpg"), link)).To(Succeed())
+			ia := &model.ItemArtwork{ItemKind: "pl", ItemID: "plswap", Source: "folder", SourcePath: link, RefMtime: fileMtime(link)}
+
+			r, err := openOriginal(ctx, ds, ia, "image/jpeg", store)
+			if r != nil {
+				r.Close()
+			}
+			Expect(err).To(MatchError(model.ErrOutsideLibrary))
+		})
+
 		It("keeps serving a cached playlist image that is still inside its folder", func() {
 			dir := GinkgoT().TempDir()
 			imgPath := filepath.Join(dir, "cover.jpg")

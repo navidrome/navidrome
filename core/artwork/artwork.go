@@ -199,7 +199,7 @@ func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *mode
 		return nil, err
 	}
 	img, err := s.serveSource(ctx, ia.Hash, ia.Hash, ia.UpdatedAt, size, square,
-		func() (io.ReadCloser, error) { return openOriginal(ia, art.Mime, s.store) })
+		func() (io.ReadCloser, error) { return openOriginal(ctx, s.ds, ia, art.Mime, s.store) })
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return nil, err
@@ -211,9 +211,15 @@ func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *mode
 }
 
 // openOriginal enforces the mtime invariant: bytes are never served under a hash they no longer match.
-func openOriginal(ia *model.ItemArtwork, mime string, store *ImageStore) (io.ReadCloser, error) {
+func openOriginal(ctx context.Context, ds model.DataStore, ia *model.ItemArtwork, mime string, store *ImageStore) (io.ReadCloser, error) {
 	if isFileBacked(ia.Source) {
-		f, err := os.Open(ia.SourcePath)
+		var f *os.File
+		var err error
+		if ia.ItemKind == model.KindPlaylistArtwork.Prefix() && ia.Source == "folder" {
+			f, err = openPlaylistImage(ctx, ds, ia.SourcePath)
+		} else {
+			f, err = os.Open(ia.SourcePath)
+		}
 		if err != nil {
 			return nil, err
 		}
