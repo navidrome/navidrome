@@ -406,12 +406,16 @@ var _ = Describe("middlewares", func() {
 				call("10.0.0.1:1234", map[string]string{"X-Real-IP": "203.0.113.6"})
 				Expect(resolved).To(Equal("203.0.113.6"))
 			})
-			It("prefers True-Client-IP over X-Real-IP when there is no X-Forwarded-For", func() {
+			It("honours True-Client-IP from a trusted proxy", func() {
+				call("10.0.0.1:1234", map[string]string{"True-Client-IP": "203.0.113.7"})
+				Expect(resolved).To(Equal("203.0.113.7"))
+			})
+			It("prefers X-Real-IP over True-Client-IP when there is no X-Forwarded-For", func() {
 				call("10.0.0.1:1234", map[string]string{
 					"X-Real-IP":      "203.0.113.6",
 					"True-Client-IP": "203.0.113.7",
 				})
-				Expect(resolved).To(Equal("203.0.113.7"))
+				Expect(resolved).To(Equal("203.0.113.6"))
 			})
 			It("prefers X-Forwarded-For over X-Real-IP and True-Client-IP", func() {
 				call("10.0.0.1:1234", map[string]string{
@@ -523,15 +527,15 @@ var _ = Describe("middlewares", func() {
 				Expect(attempt("10.0.0.1:4", "X-Forwarded-For", "203.0.113.2")).To(Equal(http.StatusOK))
 			})
 
-			DescribeTable("keeps one bucket per client when X-Real-IP or True-Client-IP is rotated",
-				func(header string) {
-					xff := "X-Forwarded-For"
-					Expect(attempt("10.0.0.1:1", xff, "203.0.113.1", header, "198.51.100.1")).To(Equal(http.StatusOK))
-					Expect(attempt("10.0.0.1:2", xff, "203.0.113.1", header, "198.51.100.2")).To(Equal(http.StatusOK))
-					Expect(attempt("10.0.0.1:3", xff, "203.0.113.1", header, "198.51.100.3")).To(Equal(http.StatusTooManyRequests))
+			DescribeTable("keeps one bucket per client when a lower-precedence header is rotated",
+				func(proxySet, rotated string) {
+					Expect(attempt("10.0.0.1:1", proxySet, "203.0.113.1", rotated, "198.51.100.1")).To(Equal(http.StatusOK))
+					Expect(attempt("10.0.0.1:2", proxySet, "203.0.113.1", rotated, "198.51.100.2")).To(Equal(http.StatusOK))
+					Expect(attempt("10.0.0.1:3", proxySet, "203.0.113.1", rotated, "198.51.100.3")).To(Equal(http.StatusTooManyRequests))
 				},
-				Entry("X-Real-IP", "X-Real-IP"),
-				Entry("True-Client-IP", "True-Client-IP"),
+				Entry("X-Real-IP behind X-Forwarded-For", "X-Forwarded-For", "X-Real-IP"),
+				Entry("True-Client-IP behind X-Forwarded-For", "X-Forwarded-For", "True-Client-IP"),
+				Entry("True-Client-IP behind X-Real-IP", "X-Real-IP", "True-Client-IP"),
 			)
 		})
 	})

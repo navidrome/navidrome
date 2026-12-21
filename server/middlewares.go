@@ -189,12 +189,12 @@ func realIPMiddleware(next http.Handler) http.Handler {
 		xff = middleware.ClientIPFromXFF(prefixes...)
 	}
 
-	// Last match wins, so the trusted-list-checked X-Forwarded-For beats X-Real-IP and
-	// True-Client-IP, which proxies such as Caddy pass through from the client unchanged.
+	// Last match wins. Proxies pass headers they do not set through from the client unchanged, so
+	// X-Forwarded-For beats all, and X-Real-IP (often the only one nginx sets) beats True-Client-IP.
 	fromProxy := chi.Chain(
 		middleware.ClientIPFromRemoteAddr,
-		middleware.ClientIPFromHeader("X-Real-IP"),
 		middleware.ClientIPFromHeader("True-Client-IP"),
+		middleware.ClientIPFromHeader("X-Real-IP"),
 		xff,
 	).Handler(mirrorClientIP(next))
 
