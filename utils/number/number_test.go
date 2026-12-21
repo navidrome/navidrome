@@ -26,6 +26,8 @@ var _ = Describe("number package", func() {
 		},
 		Entry("a decimal unit", "1MB", int64(1000*1000)),
 		Entry("a binary unit with a space", "2 KiB", int64(2048)),
+		Entry("plain bytes", "1500B", int64(1500)),
+		Entry("gibibytes", "1GiB", int64(1<<30)),
 		Entry("an empty string", "  ", int64(0)),
 	)
 
