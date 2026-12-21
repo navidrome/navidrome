@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 
 	extism "github.com/extism/go-sdk"
+	"github.com/navidrome/navidrome/plugins/streams"
 )
 
 // SQLiteExecRequest is the request type for SQLite.Exec.
@@ -35,12 +36,26 @@ type SQLiteQueryResponse struct {
 	Error   string   `json:"error,omitempty"`
 }
 
+// SQLiteQueryRowsRequest is the request type for SQLite.QueryRows.
+type SQLiteQueryRowsRequest struct {
+	Query string `json:"query"`
+	Args  []any  `json:"args"`
+}
+
+// SQLiteQueryRowsResponse is the response type for SQLite.QueryRows.
+type SQLiteQueryRowsResponse struct {
+	Columns []string `json:"columns,omitempty"`
+	Rows    uint32   `json:"rows,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
 // RegisterSQLiteHostFunctions registers SQLite service host functions.
 // The returned host functions should be added to the plugin's configuration.
 func RegisterSQLiteHostFunctions(service SQLiteService) []extism.HostFunction {
 	return []extism.HostFunction{
 		newSQLiteExecHostFunction(service),
 		newSQLiteQueryHostFunction(service),
+		newSQLiteQueryRowsHostFunction(service),
 	}
 }
 
@@ -114,6 +129,46 @@ func newSQLiteQueryHostFunction(service SQLiteService) extism.HostFunction {
 	)
 }
 
+func newSQLiteQueryRowsHostFunction(service SQLiteService) extism.HostFunction {
+	return extism.NewHostFunctionWithStack(
+		"sqlite_queryrows",
+		func(ctx context.Context, p *extism.CurrentPlugin, stack []uint64) {
+			conv := streams.NewConv(ctx)
+
+			// Read JSON request from plugin memory
+			reqBytes, err := p.ReadBytes(stack[0])
+			if err != nil {
+				sqliteWriteError(p, stack, err)
+				return
+			}
+			var req SQLiteQueryRowsRequest
+			if err := json.Unmarshal(reqBytes, &req); err != nil {
+				sqliteWriteError(p, stack, err)
+				return
+			}
+
+			// Call the service method
+			columns, rows, svcErr := service.QueryRows(ctx, req.Query, req.Args)
+			if svcErr != nil {
+				conv.Fail(svcErr)
+			}
+
+			// Write JSON response to plugin memory
+			resp := SQLiteQueryRowsResponse{
+				Columns: columns,
+				Rows:    conv.ReaderHandle(rows),
+			}
+			if err := conv.Err(); err != nil {
+				sqliteWriteError(p, stack, err)
+				return
+			}
+			sqliteWriteStreamResponse(p, stack, resp, conv)
+		},
+		[]extism.ValueType{extism.ValueTypePTR},
+		[]extism.ValueType{extism.ValueTypePTR},
+	)
+}
+
 // sqliteWriteResponse writes a JSON response to plugin memory.
 func sqliteWriteResponse(p *extism.CurrentPlugin, stack []uint64, resp any) {
 	respBytes, err := json.Marshal(resp)
@@ -127,6 +182,19 @@ func sqliteWriteResponse(p *extism.CurrentPlugin, stack []uint64, resp any) {
 		return
 	}
 	stack[0] = respPtr
+}
+
+// sqliteWriteStreamResponse writes a response with stream handles, and releases the streams
+// when it cannot: the plugin would never get the handles.
+func sqliteWriteStreamResponse(p *extism.CurrentPlugin, stack []uint64, resp any, conv *streams.Conv) {
+	respBytes, err := json.Marshal(resp)
+	if err == nil {
+		stack[0], err = p.WriteBytes(respBytes)
+	}
+	if err != nil {
+		conv.Release()
+		sqliteWriteError(p, stack, err)
+	}
 }
 
 // sqliteWriteError writes an error response to plugin memory.

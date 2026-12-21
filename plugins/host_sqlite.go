@@ -1,9 +1,12 @@
 package plugins
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +15,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dustin/go-humanize"
 	"github.com/mattn/go-sqlite3"
@@ -141,6 +146,7 @@ func (c sqliteConnector) Driver() driver.Driver                        { return 
 type sqliteServiceImpl struct {
 	pluginName string
 	db         *sql.DB
+	cursors    chan struct{} // a slot per open QueryRows cursor
 }
 
 func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermission, adminMaxSize int64) (*sqliteServiceImpl, error) {
@@ -165,7 +171,7 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 	sandbox := &sqliteSandbox{maxSize: maxSize, manifestMigrations: perm != nil && len(perm.Migrations) > 0}
 	drv := &sqlite3.SQLiteDriver{ConnectHook: sandbox.connect}
 	db := sql.OpenDB(sqliteConnector{driver: drv, dsn: dsn})
-	db.SetMaxOpenConns(3)
+	db.SetMaxOpenConns(sqliteMaxCursors + 1)
 	db.SetMaxIdleConns(1)
 	// The first connection turns on WAL; concurrent first opens fail with "database is locked" instead of waiting
 	if err := db.PingContext(ctx); err != nil {
@@ -187,7 +193,7 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 	}
 
 	log.Debug("Initialized plugin SQLite database", "plugin", pluginName, "path", dbPath, "maxSize", humanize.Bytes(uint64(maxSize)))
-	return &sqliteServiceImpl{pluginName: pluginName, db: db}, nil
+	return &sqliteServiceImpl{pluginName: pluginName, db: db, cursors: make(chan struct{}, sqliteMaxCursors)}, nil
 }
 
 // bindSQLiteArgs turns JSON-decoded arguments into driver values, binding whole numbers as integers.
@@ -219,6 +225,11 @@ const (
 
 var errSQLiteResultTooLarge = errors.New("query result is over 500 rows or 2MB: use QueryRows to read it row by row")
 
+// sqliteMaxCursors is below the pool size, so one connection always stays free for Exec and Query.
+const sqliteMaxCursors = 2
+
+var errSQLiteTooManyCursors = errors.New("too many open QueryRows cursors: a plugin may keep at most 2 open, close one first")
+
 // sqliteValueSize is the size a value adds to a query result: the length of a text or blob, 8 bytes for the rest.
 func sqliteValueSize(v any) int {
 	switch v := v.(type) {
@@ -230,14 +241,18 @@ func sqliteValueSize(v any) int {
 	return 8
 }
 
-// withConn runs fn on one connection and rolls back a transaction it leaves open, as the next call may get another connection.
+// withConn runs fn on one connection, and ends it with releaseSQLiteConn as the next call may get another connection.
 func (s *sqliteServiceImpl) withConn(ctx context.Context, fn func(*sql.Conn) error) error {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return err
 	}
+	return releaseSQLiteConn(conn, fn(conn))
+}
+
+// releaseSQLiteConn rolls back a transaction left open on conn, returns conn to the pool and passes err on.
+func releaseSQLiteConn(conn *sql.Conn, err error) error {
 	defer conn.Close()
-	err = fn(conn)
 	return conn.Raw(func(dc any) error {
 		c := dc.(*sqlite3.SQLiteConn)
 		if c.AutoCommit() {
@@ -290,37 +305,205 @@ func (s *sqliteServiceImpl) Query(ctx context.Context, query string, args []any)
 			return err
 		}
 		defer rows.Close()
-		if columns, err = rows.Columns(); err != nil {
-			return err
-		}
-		dest := make([]any, len(columns))
-		size := 0
-		for rows.Next() {
-			if len(result) == sqliteMaxResultRows {
-				return errSQLiteResultTooLarge
-			}
-			row := make([]any, len(columns))
-			for i := range row {
-				dest[i] = &row[i]
-			}
-			if err := rows.Scan(dest...); err != nil {
-				return err
-			}
-			for _, v := range row {
-				size += sqliteValueSize(v)
-			}
-			if size > sqliteMaxResultBytes {
-				return errSQLiteResultTooLarge
-			}
-			result = append(result, row)
-		}
-		return rows.Err()
+		columns, result, err = readSQLiteResult(rows)
+		return err
 	})
 	if err != nil {
 		return nil, nil, err
 	}
 	log.Trace(ctx, "SQLite.Query", "plugin", s.pluginName, "rows", len(result))
 	return columns, result, nil
+}
+
+// readSQLiteResult reads a whole Query result, refusing one over the Query limits.
+func readSQLiteResult(rows *sql.Rows) ([]string, [][]any, error) {
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, nil, err
+	}
+	var result [][]any
+	size := 0
+	for rows.Next() {
+		if len(result) == sqliteMaxResultRows {
+			return nil, nil, errSQLiteResultTooLarge
+		}
+		row, err := scanSQLiteRow(rows, len(columns))
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, v := range row {
+			size += sqliteValueSize(v)
+		}
+		if size > sqliteMaxResultBytes {
+			return nil, nil, errSQLiteResultTooLarge
+		}
+		result = append(result, row)
+	}
+	return columns, result, rows.Err()
+}
+
+func scanSQLiteRow(rows *sql.Rows, columns int) ([]any, error) {
+	row := make([]any, columns)
+	dest := make([]any, columns)
+	for i := range row {
+		dest[i] = &row[i]
+	}
+	return row, rows.Scan(dest...)
+}
+
+func (s *sqliteServiceImpl) QueryRows(ctx context.Context, query string, args []any) ([]string, io.ReadCloser, error) {
+	bound, err := bindSQLiteArgs(args)
+	if err != nil {
+		return nil, nil, err
+	}
+	select {
+	case s.cursors <- struct{}{}:
+	default:
+		return nil, nil, errSQLiteTooManyCursors
+	}
+	// ctx is the plugin call's: it lives until the call ends, past this host function
+	c, err := s.openCursor(ctx, query, bound)
+	if err != nil {
+		<-s.cursors
+		return nil, nil, err
+	}
+	c.release = func() { <-s.cursors }
+	log.Trace(ctx, "SQLite.QueryRows", "plugin", s.pluginName, "columns", len(c.columns))
+	return c.columns, c, nil
+}
+
+func (s *sqliteServiceImpl) openCursor(ctx context.Context, query string, args []any) (*sqliteCursor, error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := conn.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, releaseSQLiteConn(conn, err)
+	}
+	return newSQLiteCursor(conn, rows)
+}
+
+func newSQLiteCursor(conn *sql.Conn, rows *sql.Rows) (*sqliteCursor, error) {
+	columns, err := rows.Columns()
+	if err != nil {
+		_ = rows.Close()
+		return nil, releaseSQLiteConn(conn, err)
+	}
+	return &sqliteCursor{conn: conn, rows: rows, columns: columns}, nil
+}
+
+const sqliteCursorBatchRows = 100
+
+// Type bytes of the QueryRows wire format; see the SQLite section of plugins/README.md.
+const (
+	sqliteWireNull byte = iota
+	sqliteWireInteger
+	sqliteWireReal
+	sqliteWireText
+	sqliteWireBlob
+	sqliteWireBool
+)
+
+var errSQLiteCursorClosed = errors.New("cursor is closed")
+
+// sqliteCursor streams the rows of a QueryRows result in batches, on a connection it holds until closed.
+type sqliteCursor struct {
+	conn    *sql.Conn
+	rows    *sql.Rows
+	columns []string
+	release func()
+
+	mu     sync.Mutex // the call's timeout may close the cursor while the plugin reads it
+	buf    bytes.Buffer
+	err    error // io.EOF, a query error, or errSQLiteCursorClosed
+	closed bool
+}
+
+func (c *sqliteCursor) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for c.buf.Len() == 0 && c.err == nil {
+		c.err = c.fetch()
+	}
+	if c.buf.Len() > 0 {
+		return c.buf.Read(p)
+	}
+	return 0, c.err
+}
+
+// fetch encodes the next batch of rows into buf, and returns io.EOF after the last row.
+func (c *sqliteCursor) fetch() error {
+	for range sqliteCursorBatchRows {
+		if c.buf.Len() > sqliteMaxResultBytes {
+			return nil
+		}
+		if !c.rows.Next() {
+			return cmp.Or(c.rows.Err(), io.EOF)
+		}
+		row, err := scanSQLiteRow(c.rows, len(c.columns))
+		if err != nil {
+			return err
+		}
+		for _, v := range row {
+			if err := appendSQLiteValue(&c.buf, v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// appendSQLiteValue encodes v as its type byte and little-endian payload. Times are TEXT in the
+// RFC 3339 form that Query returns them in.
+func appendSQLiteValue(buf *bytes.Buffer, v any) error {
+	switch v := v.(type) {
+	case nil:
+		buf.WriteByte(sqliteWireNull)
+	case int64:
+		buf.WriteByte(sqliteWireInteger)
+		buf.Write(binary.LittleEndian.AppendUint64(buf.AvailableBuffer(), uint64(v)))
+	case float64:
+		buf.WriteByte(sqliteWireReal)
+		buf.Write(binary.LittleEndian.AppendUint64(buf.AvailableBuffer(), math.Float64bits(v)))
+	case string:
+		writeSQLiteLength(buf, sqliteWireText, len(v))
+		buf.WriteString(v)
+	case []byte:
+		writeSQLiteLength(buf, sqliteWireBlob, len(v))
+		buf.Write(v)
+	case bool:
+		var b byte
+		if v {
+			b = 1
+		}
+		buf.Write([]byte{sqliteWireBool, b})
+	case time.Time:
+		return appendSQLiteValue(buf, v.Format(time.RFC3339Nano))
+	default:
+		return fmt.Errorf("unsupported SQLite value type %T", v)
+	}
+	return nil
+}
+
+func writeSQLiteLength(buf *bytes.Buffer, typ byte, n int) {
+	buf.WriteByte(typ)
+	buf.Write(binary.LittleEndian.AppendUint32(buf.AvailableBuffer(), uint32(n)))
+}
+
+// Close returns the connection, rolling back a transaction the query left open, and frees the cursor's slot.
+func (c *sqliteCursor) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil
+	}
+	c.closed = true
+	c.err = errSQLiteCursorClosed
+	c.buf = bytes.Buffer{}
+	err := releaseSQLiteConn(c.conn, c.rows.Close())
+	c.release()
+	return err
 }
 
 func (s *sqliteServiceImpl) Close() error {

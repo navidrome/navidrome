@@ -9,6 +9,8 @@
 package host
 
 import (
+	"io"
+
 	"github.com/stretchr/testify/mock"
 )
 
@@ -23,8 +25,8 @@ var SQLiteMock = &mockSQLiteService{}
 
 // Exec is the mock method for SQLiteExec.
 func (m *mockSQLiteService) Exec(query string, args []any) (int64, int64, error) {
-	args := m.Called(query, args)
-	return args.Get(0).(int64), args.Get(1).(int64), args.Error(2)
+	mockArgs := m.Called(query, args)
+	return mockArgs.Get(0).(int64), mockArgs.Get(1).(int64), mockArgs.Error(2)
 }
 
 // SQLiteExec delegates to the mock instance.
@@ -42,16 +44,16 @@ func SQLiteExec(query string, args []any) (int64, int64, error) {
 
 // Query is the mock method for SQLiteQuery.
 func (m *mockSQLiteService) Query(query string, args []any) ([]string, [][]any, error) {
-	args := m.Called(query, args)
+	mockArgs := m.Called(query, args)
 	var r0 []string
-	if v := args.Get(0); v != nil {
+	if v := mockArgs.Get(0); v != nil {
 		r0 = v.([]string)
 	}
 	var r1 [][]any
-	if v := args.Get(1); v != nil {
+	if v := mockArgs.Get(1); v != nil {
 		r1 = v.([][]any)
 	}
-	return r0, r1, args.Error(2)
+	return r0, r1, mockArgs.Error(2)
 }
 
 // SQLiteQuery delegates to the mock instance.
@@ -65,4 +67,32 @@ func (m *mockSQLiteService) Query(query string, args []any) ([]string, [][]any, 
 // A result over 500 rows or 2MB of data fails: read a larger one with QueryRows.
 func SQLiteQuery(query string, args []any) ([]string, [][]any, error) {
 	return SQLiteMock.Query(query, args)
+}
+
+// QueryRows is the mock method for SQLiteQueryRows.
+func (m *mockSQLiteService) QueryRows(query string, args []any) ([]string, io.ReadCloser, error) {
+	mockArgs := m.Called(query, args)
+	var r0 []string
+	if v := mockArgs.Get(0); v != nil {
+		r0 = v.([]string)
+	}
+	var r1 io.ReadCloser
+	if v := mockArgs.Get(1); v != nil {
+		r1 = v.(io.ReadCloser)
+	}
+	return r0, r1, mockArgs.Error(2)
+}
+
+// SQLiteQueryRows delegates to the mock instance.
+// QueryRows runs one statement and reads a result of any size, row by row.
+//
+// Parameters:
+//   - query: A single SQL statement
+//   - args: Values for the '?' placeholders
+//
+// Returns the column names and the rows as a binary stream, which the PDK Rows helpers
+// decode. At most 2 cursors may be open per plugin, and each holds a database connection:
+// close it when done. Any cursor still open is closed when the plugin call ends.
+func SQLiteQueryRows(query string, args []any) ([]string, io.ReadCloser, error) {
+	return SQLiteMock.QueryRows(query, args)
 }

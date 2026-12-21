@@ -2,9 +2,13 @@ package plugins
 
 import (
 	"context"
+	"encoding/binary"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/onsi/ginkgo/v2"
@@ -364,6 +368,138 @@ CREATE TRIGGER next AFTER INSERT ON n WHEN new.v < 3 BEGIN INSERT INTO n VALUES 
 		)
 	})
 
+	Describe("QueryRows", func() {
+		var svc *sqliteServiceImpl
+
+		BeforeEach(func() {
+			svc = newService("8MB", 0)
+		})
+
+		queryRows := func(query string, args ...any) io.ReadCloser {
+			GinkgoHelper()
+			_, rows, err := svc.QueryRows(ctx, query, args)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(rows.Close)
+			return rows
+		}
+
+		// firstRead is what a single large Read returns: at most one batch.
+		firstRead := func(rows io.Reader) []byte {
+			GinkgoHelper()
+			buf := make([]byte, 8<<20)
+			n, err := rows.Read(buf)
+			Expect(err).ToNot(HaveOccurred())
+			return buf[:n]
+		}
+
+		It("encodes each value as a type byte and a little-endian payload, times as RFC 3339 text", func() {
+			_, _, err := svc.Exec(ctx, `CREATE TABLE typed (b BOOLEAN, d DATETIME);
+				INSERT INTO typed VALUES (1, '2024-05-06 07:08:09')`, nil)
+			Expect(err).ToNot(HaveOccurred())
+
+			columns, rows, err := svc.QueryRows(ctx, "SELECT 1 AS i, 2.5 AS r, 'hé' AS t, NULL AS n, x'0102' AS bl, b, d FROM typed", nil)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(rows.Close)
+			Expect(columns).To(Equal([]string{"i", "r", "t", "n", "bl", "b", "d"}))
+			Expect(io.ReadAll(rows)).To(Equal(slices.Concat(
+				[]byte{1, 1, 0, 0, 0, 0, 0, 0, 0},
+				[]byte{2, 0, 0, 0, 0, 0, 0, 4, 0x40},
+				[]byte{3, 3, 0, 0, 0, 'h', 0xc3, 0xa9},
+				[]byte{0},
+				[]byte{4, 2, 0, 0, 0, 1, 2},
+				[]byte{5, 1},
+				[]byte{3, 20, 0, 0, 0}, []byte("2024-05-06T07:08:09Z"),
+			)))
+		})
+
+		It("sends a large result in batches of 100 rows, complete and in order", func() {
+			rows := queryRows("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 250) SELECT x FROM c")
+			var want []byte
+			for i := range 250 {
+				want = binary.LittleEndian.AppendUint64(append(want, 1), uint64(i+1))
+			}
+
+			first := firstRead(rows)
+			Expect(first).To(HaveLen(100 * 9))
+			rest, err := io.ReadAll(rows)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(append(first, rest...)).To(Equal(want))
+		})
+
+		It("ends a batch once it passes 2MB", func() {
+			rows := queryRows("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 3) SELECT zeroblob(1048576) FROM c")
+			const rowSize = 1 + 4 + 1048576
+			Expect(firstRead(rows)).To(HaveLen(2 * rowSize))
+			rest, err := io.ReadAll(rows)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rest).To(HaveLen(rowSize))
+		})
+
+		It("allows 2 open cursors per plugin, and Close frees a slot", func() {
+			first := queryRows("SELECT 1")
+			queryRows("SELECT 2")
+			_, _, err := svc.QueryRows(ctx, "SELECT 3", nil)
+			Expect(err).To(MatchError(errSQLiteTooManyCursors))
+
+			Expect(first.Close()).To(Succeed())
+			queryRows("SELECT 3")
+		})
+
+		It("frees the slot only once when closed twice", func() {
+			first := queryRows("SELECT 1")
+			queryRows("SELECT 2")
+			Expect(first.Close()).To(Succeed())
+			Expect(first.Close()).To(Succeed())
+
+			queryRows("SELECT 3")
+			_, _, err := svc.QueryRows(ctx, "SELECT 4", nil)
+			Expect(err).To(MatchError(errSQLiteTooManyCursors))
+		})
+
+		It("returns the connection to the pool on Close", func() {
+			// A leaked connection would make the pool of 3 block the second round
+			connCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			for range 3 {
+				for range 2 {
+					_, rows, err := svc.QueryRows(connCtx, "SELECT 1", nil)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(io.ReadAll(rows)).ToNot(BeEmpty())
+					Expect(rows.Close()).To(Succeed())
+				}
+			}
+			_, _, err := svc.Exec(connCtx, "CREATE TABLE t (x)", nil)
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("rolls back a transaction the cursor left open, and reports it on Close", func() {
+			_, rows, err := svc.QueryRows(ctx, "BEGIN", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(io.ReadAll(rows)).To(BeEmpty())
+			Expect(rows.Close()).To(MatchError(errSQLiteOpenTx))
+
+			_, _, err = svc.Exec(ctx, "CREATE TABLE t (x)", nil)
+			Expect(err).ToNot(HaveOccurred())
+		})
+
+		It("returns a query error itself, without holding a slot", func() {
+			for range 3 {
+				_, _, err := svc.QueryRows(ctx, "SELECT * FROM missing", nil)
+				Expect(err).To(MatchError(ContainSubstring("no such table")))
+			}
+			queryRows("SELECT 1")
+			queryRows("SELECT 2")
+		})
+
+		It("fails to read after Close", func() {
+			_, rows, err := svc.QueryRows(ctx, "SELECT 1", nil)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(rows.Close()).To(Succeed())
+			_, err = rows.Read(make([]byte, 16))
+			Expect(err).To(MatchError(errSQLiteCursorClosed))
+		})
+	})
+
 	It("closes the database", func() {
 		svc := newService("1MB", 0)
 		Expect(svc.Close()).To(Succeed())
@@ -376,6 +512,7 @@ type sqliteCall struct {
 	Operation string `json:"operation"`
 	Query     string `json:"query,omitempty"`
 	Args      []any  `json:"args,omitempty"`
+	Count     int    `json:"count,omitempty"`
 }
 
 type sqliteResult struct {
@@ -446,6 +583,35 @@ var _ = Describe("SQLiteService Integration", Ordered, func() {
 	It("returns the error of a refused statement to the plugin", func() {
 		res := call(sqliteCall{Operation: "exec", Query: "PRAGMA writable_schema = ON"})
 		Expect(res.Error).To(ContainSubstring("not authorized"))
+	})
+
+	It("reads through QueryRows a result that Query refuses", func() {
+		const sixHundred = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 600) SELECT x FROM c"
+		Expect(call(sqliteCall{Operation: "query", Query: sixHundred}).Error).To(Equal(errSQLiteResultTooLarge.Error()))
+
+		res := call(sqliteCall{Operation: "queryRows", Query: sixHundred})
+		Expect(res.Error).To(BeEmpty())
+		Expect(res.Columns).To(Equal([]string{"x"}))
+		Expect(res.Rows).To(HaveLen(600))
+		for i, row := range res.Rows {
+			Expect(row).To(Equal([]any{float64(i + 1)}))
+		}
+	})
+
+	It("returns the same values through QueryRows as through Query", func() {
+		Expect(call(sqliteCall{Operation: "exec", Query: `CREATE TABLE typed (i INTEGER, r REAL, t TEXT, b BLOB, f BOOLEAN, d DATETIME, n);
+			INSERT INTO typed VALUES (1, 2.5, 'hé', x'0102', 1, '2024-05-06 07:08:09.5', NULL)`}).Error).To(BeEmpty())
+
+		query := call(sqliteCall{Operation: "query", Query: "SELECT * FROM typed"})
+		Expect(query.Error).To(BeEmpty())
+		Expect(query.Rows).To(Equal([][]any{{float64(1), 2.5, "hé", "AQI=", true, "2024-05-06T07:08:09.5Z", nil}}))
+		Expect(call(sqliteCall{Operation: "queryRows", Query: "SELECT * FROM typed"})).To(Equal(query))
+	})
+
+	It("closes the cursors a plugin leaves open when its call ends", func() {
+		Expect(call(sqliteCall{Operation: "openCursors", Query: "SELECT 1", Count: 2}).Error).To(BeEmpty())
+		Expect(call(sqliteCall{Operation: "openCursors", Query: "SELECT 1", Count: 2}).Error).To(BeEmpty())
+		Expect(call(sqliteCall{Operation: "openCursors", Query: "SELECT 1", Count: 3}).Error).To(Equal(errSQLiteTooManyCursors.Error()))
 	})
 
 	It("caps the database at the manifest size", func() {

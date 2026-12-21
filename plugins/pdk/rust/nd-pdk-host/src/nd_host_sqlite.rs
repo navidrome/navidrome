@@ -42,10 +42,29 @@ struct SQLiteQueryResponse {
     error: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SQLiteQueryRowsRequest {
+    query: String,
+    args: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SQLiteQueryRowsResponse {
+    #[serde(default)]
+    columns: Vec<String>,
+    #[serde(rename = "rows", default, with = "nd_pdk_types::stream::optional")]
+    rows: Option<nd_pdk_types::stream::Stream>,
+    #[serde(default)]
+    error: Option<String>,
+}
+
 #[link(wasm_import_module = "extism:host/user")]
 extern "C" {
     fn sqlite_exec(input: u64) -> u64;
     fn sqlite_query(input: u64) -> u64;
+    fn sqlite_queryrows(input: u64) -> u64;
 }
 
 /// Exec runs one or more statements that return no rows.
@@ -99,6 +118,38 @@ pub fn exec(query: &str, args: Vec<serde_json::Value>) -> Result<(i64, i64), Err
 /// Returns an error if the host function call fails.
 pub fn query(query: &str, args: Vec<serde_json::Value>) -> Result<(Vec<String>, Vec<Vec<serde_json::Value>>), Error> {
     let response: SQLiteQueryResponse = unsafe { nd_pdk_types::hostcall::call(sqlite_query, &SQLiteQueryRequest {
+        query: query.to_owned(),
+        args: args,
+    }) }?;
+
+    if let Some(err) = response.error {
+        return Err(Error::msg(err));
+    }
+
+    Ok((response.columns, response.rows))
+}
+
+/// QueryRows runs one statement and reads a result of any size, row by row.
+/// 
+/// Parameters:
+///   - query: A single SQL statement
+///   - args: Values for the '?' placeholders
+/// 
+/// Returns the column names and the rows as a binary stream, which the PDK Rows helpers
+/// decode. At most 2 cursors may be open per plugin, and each holds a database connection:
+/// close it when done. Any cursor still open is closed when the plugin call ends.
+///
+/// # Arguments
+/// * `query` - String parameter.
+/// * `args` - Vec<serde_json::Value> parameter.
+///
+/// # Returns
+/// A tuple of (columns, rows).
+///
+/// # Errors
+/// Returns an error if the host function call fails.
+pub fn query_rows(query: &str, args: Vec<serde_json::Value>) -> Result<(Vec<String>, Option<nd_pdk_types::stream::Stream>), Error> {
+    let response: SQLiteQueryRowsResponse = unsafe { nd_pdk_types::hostcall::call(sqlite_queryrows, &SQLiteQueryRowsRequest {
         query: query.to_owned(),
         args: args,
     }) }?;

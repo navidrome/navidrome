@@ -1,6 +1,9 @@
 package host
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
 // SQLiteService gives each plugin its own private SQLite database.
 //
@@ -14,11 +17,11 @@ import "context"
 // the read-only table_info, table_xinfo, index_list, index_info, foreign_key_list,
 // page_count, page_size and freelist_count.
 //
-// Arguments and results cross the host boundary as JSON. An argument that is a whole
-// number in the int64 range binds as an integer, any other number as a real; strings,
-// booleans and null bind as they are, and arrays or objects are an error. In results,
-// INTEGER and REAL are numbers, TEXT is a string, NULL is null and BLOB is a base64
-// string. JSON numbers are exact only up to 2^53, so store larger integers as TEXT.
+// Arguments cross the host boundary as JSON. An argument that is a whole number in the
+// int64 range binds as an integer, any other number as a real; strings, booleans and null
+// bind as they are, and arrays or objects are an error. In Query results, INTEGER and REAL
+// are numbers, TEXT is a string, NULL is null and BLOB is a base64 string. JSON numbers are
+// exact only up to 2^53, so store larger integers as TEXT, or read them with QueryRows.
 //
 //nd:hostservice name=SQLite permission=sqlite
 type SQLiteService interface {
@@ -43,4 +46,16 @@ type SQLiteService interface {
 	// A result over 500 rows or 2MB of data fails: read a larger one with QueryRows.
 	//nd:hostfunc
 	Query(ctx context.Context, query string, args []any) (columns []string, rows [][]any, err error)
+
+	// QueryRows runs one statement and reads a result of any size, row by row.
+	//
+	// Parameters:
+	//   - query: A single SQL statement
+	//   - args: Values for the '?' placeholders
+	//
+	// Returns the column names and the rows as a binary stream, which the PDK Rows helpers
+	// decode. At most 2 cursors may be open per plugin, and each holds a database connection:
+	// close it when done. Any cursor still open is closed when the plugin call ends.
+	//nd:hostfunc
+	QueryRows(ctx context.Context, query string, args []any) (columns []string, rows io.ReadCloser, err error)
 }

@@ -113,9 +113,12 @@ pub mod scrobbleretriever {
 
 #[doc(hidden)]
 mod nd_host_sqlite;
+#[doc(hidden)]
+mod nd_host_sqlite_ext;
 /// gives each plugin its own private SQLite database.
 pub mod sqlite {
     pub use super::nd_host_sqlite::*;
+    pub use super::nd_host_sqlite_ext::*;
 }
 
 #[doc(hidden)]

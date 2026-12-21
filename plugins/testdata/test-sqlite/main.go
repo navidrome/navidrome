@@ -8,9 +8,10 @@ import (
 )
 
 type testSQLiteInput struct {
-	Operation string `json:"operation"` // "exec" or "query"
+	Operation string `json:"operation"` // "exec", "query", "queryRows" or "openCursors"
 	Query     string `json:"query"`
 	Args      []any  `json:"args"`
+	Count     int    `json:"count"` // cursors openCursors opens and leaves open
 }
 
 type testSQLiteOutput struct {
@@ -32,6 +33,14 @@ func ndTestSQLite() int32 {
 			out.RowsAffected, out.LastInsertID, err = host.SQLiteExec(input.Query, input.Args)
 		case "query":
 			out.Columns, out.Rows, err = host.SQLiteQuery(input.Query, input.Args)
+		case "queryRows":
+			out.Columns, out.Rows, err = queryRows(input.Query, input.Args)
+		case "openCursors":
+			for range input.Count {
+				if _, err = host.SQLiteOpenRows(input.Query, input.Args); err != nil {
+					break
+				}
+			}
 		default:
 			out.Error = "unknown operation: " + input.Operation
 		}
@@ -41,6 +50,19 @@ func ndTestSQLite() int32 {
 	}
 	_ = pdk.OutputJSON(out)
 	return 0
+}
+
+func queryRows(query string, args []any) ([]string, [][]any, error) {
+	rows, err := host.SQLiteOpenRows(query, args)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var result [][]any
+	for rows.Next() {
+		result = append(result, rows.Values())
+	}
+	return rows.Columns(), result, rows.Err()
 }
 
 func main() {}

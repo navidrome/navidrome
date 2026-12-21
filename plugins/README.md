@@ -748,14 +748,17 @@ To read the schema, query `sqlite_schema`.
 |------------------|---------------|--------------------------------|------------------------------------------------------|
 | `sqlite_exec`    | `query, args` | `rowsAffected, lastInsertId`   | Run one or more statements that return no rows       |
 | `sqlite_query`   | `query, args` | `columns, rows`                | Run one statement and return all its rows, up to 500 rows or 2MB of data (larger results fail) |
+| `sqlite_queryrows` | `query, args` | `columns, rows` (a [stream](#streams)) | Run one statement and read a result of any size, row by row |
 
-**Values:** arguments and results travel as JSON. An argument that is a whole number binds as an INTEGER, any other number as a REAL, and strings, booleans and `null` as they are. Arrays and objects are refused. In results, each row holds one value per column, in the order of `columns`: INTEGER and REAL are numbers, TEXT is a string, NULL is `null`, and a BLOB is a base64 string. JSON numbers are exact only up to 2^53, so keep larger integers in TEXT columns. A column declared as `DATE`, `DATETIME` or `TIMESTAMP` comes back as an RFC 3339 time, and one declared as `BOOLEAN` as `true` or `false`; declare the column as `TEXT` or `INTEGER` to get the stored value.
+**Values:** arguments and `Query` results travel as JSON. An argument that is a whole number binds as an INTEGER, any other number as a REAL, and strings, booleans and `null` as they are. Arrays and objects are refused. In results, each row holds one value per column, in the order of `columns`: INTEGER and REAL are numbers, TEXT is a string, NULL is `null`, and a BLOB is a base64 string. JSON numbers are exact only up to 2^53, so keep larger integers in TEXT columns. A column declared as `DATE`, `DATETIME` or `TIMESTAMP` comes back as an RFC 3339 time, and one declared as `BOOLEAN` as `true` or `false`; declare the column as `TEXT` or `INTEGER` to get the stored value.
 
 **Transactions:** a transaction must begin and end in the same `Exec` call, for example `BEGIN; ...; COMMIT`. A transaction left open at the end of a call, also after an error, is rolled back, and the call fails. Start a transaction that reads and then writes with `BEGIN IMMEDIATE`: with a plain `BEGIN`, a concurrent write can make it fail with `database is locked`.
 
 **Migrations:** Navidrome applies the manifest's `migrations` when it loads the plugin, before any plugin code runs. Entry *i* is the script for schema version *i+1*, and may hold several statements. The version is kept in `PRAGMA user_version`. Only the entries after the current version run, all in one transaction: if one fails, none is applied and the plugin fails to load, with the error shown on its page. Foreign keys are off while the migrations run, so a migration can rebuild a table that other tables refer to. If foreign keys are on, the migrations fail when they leave a row that refers to a missing row. The list is append-only: to change the schema in a new release, add an entry at the end, and never edit, remove or reorder an entry already released.
 
 A plugin can run its own migrations instead, with `Exec`, and keep their version in `PRAGMA user_version`. Use one way or the other: with manifest `migrations`, the plugin cannot set `user_version`. Its own migrations run with foreign keys on, so rebuilding a table that other tables refer to needs manifest migrations.
+
+**Reading large results:** `QueryRows` returns the rows as a stream that the PDK decodes one row at a time, so a result of any size reads in flat memory. Each open cursor holds a database connection until it is closed, and a plugin may keep at most 2 open, across all its running calls: a third `QueryRows` fails at once. Close a cursor as soon as you are done with it; Navidrome closes any cursor still open when the plugin call ends. A cursor gives the same values as `Query`, with integers exact over the whole int64 range.
 
 **Usage:**
 
@@ -767,7 +770,53 @@ for _, row := range rows {
     trackID, count := row[0].(string), int64(row[1].(float64))
     fmt.Println(trackID, count)
 }
+
+// SQLiteOpenRows wraps SQLiteQueryRows, which returns the raw stream
+cursor, err := host.SQLiteOpenRows(`SELECT track_id, played_at FROM plays ORDER BY played_at`, nil)
+if err != nil {
+    return err
+}
+defer cursor.Close()
+for cursor.Next() {
+    var trackID string
+    var playedAt int64
+    if err := cursor.Scan(&trackID, &playedAt); err != nil {
+        return err
+    }
+    fmt.Println(trackID, playedAt)
+}
+if err := cursor.Err(); err != nil {
+    return err
+}
 ```
+
+`Scan` takes `*int64`, `*int`, `*float64`, `*string`, `*[]byte`, `*bool` or `*any`, and only `*any` accepts NULL. `Values()` returns the row as `int64`, `float64`, `string`, `[]byte`, `bool` or `nil`.
+
+In Rust, `nd_pdk::host::sqlite::open_rows` returns a `Rows` that iterates over `Result<Vec<Value>, Error>`, with `enum Value { Null, Integer(i64), Real(f64), Text(String), Blob(Vec<u8>), Bool(bool) }`. Dropping it closes the cursor:
+
+```rust
+use nd_pdk::host::sqlite::{self, Value};
+
+let rows = sqlite::open_rows("SELECT track_id, played_at FROM plays", vec![])?;
+for row in rows {
+    if let [Value::Text(track_id), Value::Integer(played_at)] = row?.as_slice() {
+        println!("{track_id} {played_at}");
+    }
+}
+```
+
+**QueryRows wire format** (for other languages): `sqlite_queryrows` returns JSON `{"columns": [...], "rows": <stream handle>}`. The stream holds the rows one after another, each with one value per column, with no row or column count; it ends only between rows. Each value is a type byte followed by its payload, little-endian:
+
+| Type | Value   | Payload                               |
+|------|---------|---------------------------------------|
+| `0`  | NULL    | none                                  |
+| `1`  | INTEGER | int64, 8 bytes                        |
+| `2`  | REAL    | float64 (IEEE 754 bits), 8 bytes      |
+| `3`  | TEXT    | uint32 byte length, then UTF-8 bytes  |
+| `4`  | BLOB    | uint32 byte length, then the bytes    |
+| `5`  | BOOLEAN | 1 byte, `0` or `1`                    |
+
+A column declared as `DATE`, `DATETIME` or `TIMESTAMP` comes as TEXT in RFC 3339 form, as `Query` returns it, and one declared as `BOOLEAN` as type `5`.
 
 ### Storage
 

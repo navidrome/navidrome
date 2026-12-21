@@ -10,8 +10,10 @@ package host
 import (
 	"encoding/json"
 	"errors"
+	"io"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/pdk"
+	"github.com/navidrome/navidrome/plugins/pdk/go/stream"
 )
 
 // sqlite_exec is the host function provided by Navidrome.
@@ -23,6 +25,11 @@ func sqlite_exec(uint64) uint64
 //
 //go:wasmimport extism:host/user sqlite_query
 func sqlite_query(uint64) uint64
+
+// sqlite_queryrows is the host function provided by Navidrome.
+//
+//go:wasmimport extism:host/user sqlite_queryrows
+func sqlite_queryrows(uint64) uint64
 
 type sQLiteExecRequest struct {
 	Query string `json:"query"`
@@ -43,6 +50,17 @@ type sQLiteQueryRequest struct {
 type sQLiteQueryResponse struct {
 	Columns []string `json:"columns,omitempty"`
 	Rows    [][]any  `json:"rows,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+type sQLiteQueryRowsRequest struct {
+	Query string `json:"query"`
+	Args  []any  `json:"args"`
+}
+
+type sQLiteQueryRowsResponse struct {
+	Columns []string `json:"columns,omitempty"`
+	Rows    uint32   `json:"rows,omitempty"`
 	Error   string   `json:"error,omitempty"`
 }
 
@@ -132,4 +150,49 @@ func SQLiteQuery(query string, args []any) ([]string, [][]any, error) {
 	}
 
 	return response.Columns, response.Rows, nil
+}
+
+// SQLiteQueryRows calls the sqlite_queryrows host function.
+// QueryRows runs one statement and reads a result of any size, row by row.
+//
+// Parameters:
+//   - query: A single SQL statement
+//   - args: Values for the '?' placeholders
+//
+// Returns the column names and the rows as a binary stream, which the PDK Rows helpers
+// decode. At most 2 cursors may be open per plugin, and each holds a database connection:
+// close it when done. Any cursor still open is closed when the plugin call ends.
+func SQLiteQueryRows(query string, args []any) ([]string, io.ReadCloser, error) {
+	// Marshal request to JSON
+	req := sQLiteQueryRowsRequest{
+		Query: query,
+		Args:  args,
+	}
+	reqBytes, err := json.Marshal(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	reqMem := pdk.AllocateBytes(reqBytes)
+	defer reqMem.Free()
+
+	// Call the host function
+	responsePtr := sqlite_queryrows(reqMem.Offset())
+
+	// Read the response from memory
+	responseMem := pdk.FindMemory(responsePtr)
+	responseBytes := responseMem.ReadBytes()
+	responseMem.Free()
+
+	// Parse the response
+	var response sQLiteQueryRowsResponse
+	if err := json.Unmarshal(responseBytes, &response); err != nil {
+		return nil, nil, err
+	}
+
+	// Convert Error field to Go error
+	if response.Error != "" {
+		return nil, nil, errors.New(response.Error)
+	}
+
+	return response.Columns, stream.Reader(response.Rows), nil
 }
