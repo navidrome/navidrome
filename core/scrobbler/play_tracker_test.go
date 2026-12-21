@@ -197,6 +197,31 @@ var _ = Describe("PlayTracker", func() {
 			Expect(playing[1].MediaFile.ID).To(Equal("123"))
 		})
 
+		It("keeps sessions of different users apart when they share a client id", func() {
+			track2 := track
+			track2.ID = "456"
+			track2.Path = "456.mp3"
+			Expect(ds.MediaFile().Put(ctx, &track2)).To(Succeed())
+			ctx1 := request.WithUser(GinkgoT().Context(), model.User{ID: "u-1", UserName: "user-1"})
+			ctx2 := request.WithUser(GinkgoT().Context(), model.User{ID: "u-2", UserName: "user-2"})
+			Expect(tracker.ReportPlayback(ctx1, ReportPlaybackParams{
+				MediaId: "123", State: StatePlaying, PlaybackRate: 1.0, ClientId: "",
+			})).To(Succeed())
+			Expect(tracker.ReportPlayback(ctx2, ReportPlaybackParams{
+				MediaId: "456", State: StatePlaying, PlaybackRate: 1.0, ClientId: "",
+			})).To(Succeed())
+			Expect(tracker.ReportPlayback(ctx2, ReportPlaybackParams{
+				MediaId: "456", State: StateStopped, PlaybackRate: 1.0, ClientId: "",
+			})).To(Succeed())
+
+			playing, err := tracker.GetNowPlaying(ctx)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playing).To(HaveLen(1))
+			Expect(playing[0].Username).To(Equal("user-1"))
+			Expect(playing[0].MediaFile.ID).To(Equal("123"))
+		})
+
 		It("hides sessions playing from libraries the caller cannot access", func() {
 			hidden := track
 			hidden.ID = "789"
