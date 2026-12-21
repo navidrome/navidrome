@@ -1,15 +1,5 @@
-// Package nethttp lets plugins use net/http clients. Transport sends each request through Navidrome's HTTP host
-// service, with the same host checks as host.HTTPExecute and streamed bodies:
-//
-//	client := &http.Client{Transport: nethttp.Transport{}}
-//	resp, err := client.Get("https://api.example.com/data")
-//
-// With Go (not TinyGo), SDKs that use http.DefaultClient are covered by replacing the default transport once:
-//
-//	http.DefaultTransport = nethttp.Transport{}
-//
-// A ctx deadline or Client.Timeout bounds only the wait for the response headers, and cancelling a ctx cannot
-// interrupt a request already waiting on Navidrome. The PDK README lists the TinyGo differences.
+// Package nethttp lets plugins use net/http clients: &http.Client{Transport: nethttp.Transport{}}. The PDK README
+// describes its timeouts and TinyGo limits.
 package nethttp
 
 import (
@@ -19,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"reflect"
+	"runtime"
 	"strconv"
 	"sync"
 	"time"
@@ -52,10 +43,11 @@ func (Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		headers.Set("Content-Length", strconv.FormatInt(length, 10))
 	}
 	resp, err := host.HTTPExecute(host.HTTPStreamRequest{
-		Method:            cmp.Or(req.Method, http.MethodGet),
-		URL:               req.URL.String(),
-		Headers:           headers,
-		NoFollowRedirects: !hostFollowsRedirects,
+		Method:  cmp.Or(req.Method, http.MethodGet),
+		URL:     req.URL.String(),
+		Headers: headers,
+		// TinyGo's http.Client calls the Transport once and never follows redirects, so Navidrome does.
+		NoFollowRedirects: runtime.Compiler != "tinygo",
 		Body:              body,
 		TimeoutMs:         timeoutMs,
 	})
@@ -109,14 +101,11 @@ func requestBody(req *http.Request) (io.ReadCloser, int64, error) {
 		_ = buf.Close()
 		return nil, 0, err
 	}
-	if req.ContentLength > 0 {
-		n = req.ContentLength
-	}
 	return buf, n, nil
 }
 
 // recent maps recent responses to their body streams: http.Client with a Timeout wraps resp.Body, and a relay that
-// sends the wrapper on must still pass the stream, not buffer it whole. At most 64 streams are open at a time.
+// sends the wrapper on must still pass the stream, not buffer it whole. Older responses fall back to buffering.
 var recent struct {
 	sync.Mutex
 	ring [64]sentBody
@@ -160,10 +149,6 @@ func newResponse(req *http.Request, r *host.HTTPStreamResponse) *http.Response {
 	if header == nil {
 		header = http.Header{}
 	}
-	var body io.ReadCloser = http.NoBody
-	if r.Body != nil {
-		body = r.Body
-	}
 	length := int64(-1)
 	if n, err := strconv.ParseInt(header.Get("Content-Length"), 10, 64); err == nil && n >= 0 {
 		length = n
@@ -176,12 +161,16 @@ func newResponse(req *http.Request, r *host.HTTPStreamResponse) *http.Response {
 		ProtoMajor:    1,
 		ProtoMinor:    1,
 		Header:        header,
-		Body:          body,
+		Body:          http.NoBody,
 		ContentLength: length,
 		Request:       req,
 	}
-	if s, ok := body.(*stream.Stream); ok {
-		remember(resp, s)
+	if s, ok := r.Body.(*stream.Stream); ok {
+		resp.Body = s
+		// Only Go's http.Client with a Timeout wraps the body, and it then gives the request a deadline.
+		if _, timed := req.Context().Deadline(); timed && runtime.Compiler != "tinygo" {
+			remember(resp, s)
+		}
 	}
 	return resp
 }

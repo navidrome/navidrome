@@ -220,25 +220,15 @@ var _ = Describe("callScope host operations", func() {
 	})
 
 	Describe("hostBuffer", func() {
-		It("reads back what was written, then the end", func() {
+		It("reads back what was written, then the end, then data written after the end", func() {
 			h := scope.hostBuffer()
 			Expect(h).To(BeNumerically(">", 0))
-			in := mem.alloc(5)
-			copy(mem.blocks[in], "hello")
-			Expect(scope.hostWrite(ctx, mem, h, in, 5)).To(Equal(int64(5)))
-
-			out := mem.alloc(16)
-			Expect(scope.hostRead(ctx, mem, h, out, 16)).To(Equal(int64(5)))
-			Expect(string(mem.blocks[out][:5])).To(Equal("hello"))
-			Expect(scope.hostRead(ctx, mem, h, out, 16)).To(BeZero())
-		})
-
-		It("reads data written after the end was reached", func() {
-			h := scope.hostBuffer()
 			buf := mem.alloc(2)
 			copy(mem.blocks[buf], "ab")
 			Expect(scope.hostWrite(ctx, mem, h, buf, 2)).To(Equal(int64(2)))
-			Expect(scope.hostRead(ctx, mem, h, mem.alloc(8), 8)).To(Equal(int64(2)))
+			first := mem.alloc(8)
+			Expect(scope.hostRead(ctx, mem, h, first, 8)).To(Equal(int64(2)))
+			Expect(string(mem.blocks[first][:2])).To(Equal("ab"))
 			Expect(scope.hostRead(ctx, mem, h, mem.alloc(8), 8)).To(BeZero())
 
 			Expect(scope.hostWrite(ctx, mem, h, buf, 1)).To(Equal(int64(1)))

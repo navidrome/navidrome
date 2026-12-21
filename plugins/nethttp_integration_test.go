@@ -67,12 +67,6 @@ var _ = Describe("Go PDK net/http transport", Ordered, func() {
 		mux.HandleFunc("/redirect", func(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/echo", http.StatusTemporaryRedirect)
 		})
-		mux.HandleFunc("/slow", func(_ http.ResponseWriter, r *http.Request) {
-			select {
-			case <-r.Context().Done():
-			case <-time.After(10 * time.Second):
-			}
-		})
 		srv := httptest.NewServer(mux)
 		DeferCleanup(srv.Close)
 		url = srv.URL
@@ -129,12 +123,14 @@ var _ = Describe("Go PDK net/http transport", Ordered, func() {
 
 	DescribeTable("times out waiting for the headers",
 		func(in netHTTPInput) {
-			in.Method, in.URL = "GET", url+"/slow"
+			slow, ended := requestEnds(func(_ http.ResponseWriter, _ *http.Request, wait func()) { wait() })
+			in.Method, in.URL = "GET", slow
 			start := time.Now()
 			out := call("do", in)
 			Expect(time.Since(start)).To(BeNumerically("<", 5*time.Second))
 			Expect(out.Error).ToNot(BeEmpty())
 			Expect(out.Deadline).To(BeTrue(), "errors.Is(err, context.DeadlineExceeded): "+out.Error)
+			Eventually(ended).Should(BeClosed())
 		},
 		Entry("with http.Client.Timeout", netHTTPInput{TimeoutMs: 200}),
 		Entry("with a ctx deadline", netHTTPInput{DeadlineMs: 200}),
@@ -170,24 +166,18 @@ var _ = Describe("Go PDK net/http transport", Ordered, func() {
 			source, sink = srv.URL+"/source", srv.URL+"/sink"
 		})
 
-		DescribeTable("streams it through http.Client, with its Content-Length",
-			func(in netHTTPInput) {
+		DescribeTable("streams it, with its Content-Length",
+			func(fn string, in netHTTPInput) {
 				in.URL, in.To = source, sink
-				out := call("relay", in)
+				out := call(fn, in)
 				Expect(out.Error).To(BeEmpty())
 				Expect(out.Body).To(Equal(first + rest))
 				Expect(out.Header.Get("X-Content-Length")).To(Equal(strconv.Itoa(len(first + rest))))
 			},
-			Entry("with a ctx deadline", netHTTPInput{DeadlineMs: 10000}),
+			Entry("through http.Client with a ctx deadline", "relay", netHTTPInput{DeadlineMs: 10000}),
 			// http.Client wraps the response body when it has a Timeout
-			Entry("with http.Client.Timeout", netHTTPInput{TimeoutMs: 10000}),
+			Entry("through http.Client with a Timeout", "relay", netHTTPInput{TimeoutMs: 10000}),
+			Entry("through host.HTTPExecute", "relay_raw", netHTTPInput{}),
 		)
-
-		It("streams it through host.HTTPExecute", func() {
-			out := call("relay_raw", netHTTPInput{URL: source, To: sink})
-			Expect(out.Error).To(BeEmpty())
-			Expect(out.Body).To(Equal(first + rest))
-			Expect(out.Header.Get("X-Content-Length")).To(Equal(strconv.Itoa(len(first + rest))))
-		})
 	})
 })

@@ -109,11 +109,14 @@ func TestRoundTripDropsAContentLengthHeaderWhenTheLengthIsUnknown(t *testing.T) 
 func TestRoundTripFindsTheStreamBehindAWrappedResponseBody(t *testing.T) {
 	body := stream.New(9)
 	expectExecute(t, &host.HTTPStreamResponse{StatusCode: 200, Body: body}, nil)
-	get, err := http.NewRequest("GET", "http://example.com/src", nil)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	get, err := http.NewRequestWithContext(ctx, "GET", "http://example.com/src", nil)
 	require.NoError(t, err)
 	resp, err := Transport{}.RoundTrip(get)
 	require.NoError(t, err)
-	resp.Body = &trackingBody{Reader: resp.Body} // as http.Client does when it has a Timeout
+	// as http.Client does when it has a Timeout, which also gives the request a deadline
+	resp.Body = &trackingBody{Reader: resp.Body}
 
 	got := expectExecute(t, &host.HTTPStreamResponse{StatusCode: 200}, nil)
 	post, err := http.NewRequest("POST", "http://example.com/dst", resp.Body)
