@@ -520,6 +520,8 @@ Make HTTP requests to external services, with timeouts, redirect control, and pr
 - A request with a body does not follow `307`/`308` redirects, since the body cannot be sent twice. The plugin gets the redirect response. A body declared with `Content-Length: 0` counts as no body.
 - Headers map to a list of values, as in Go's `http.Header`, so repeated headers such as `Set-Cookie` keep every value. `http_send` keeps only the first.
 
+**Go `net/http`:** Go plugins, and SDKs they use, can make requests with `http.Client` through `http_execute`, with the `nethttp` transport in the Go PDK. See [Using `net/http`](pdk/go/README.md#using-nethttp).
+
 **Usage:**
 
 ```go

@@ -21,6 +21,7 @@ This is a consolidated Go module that includes:
 - `host/` - Host function wrappers for calling Navidrome services from plugins
 - `lifecycle/` - Plugin lifecycle hooks (initialization)
 - `metadata/` - Metadata agent capability for artist/album info
+- `nethttp/` - An `http.RoundTripper` that lets `net/http` clients make requests through Navidrome
 - `scheduler/` - Scheduler callback capability for scheduled tasks
 - `scrobbler/` - Scrobbler capability for play tracking
 - `websocket/` - WebSocket callback capability for real-time messages
@@ -114,6 +115,50 @@ func myPluginFunction() error {
     return nil
 }
 ```
+
+### Using `net/http`
+
+The `nethttp` package lets a plugin, or an SDK it uses, make requests with Go's `http.Client`. Each request goes
+through the HTTP host service (`HTTPExecute`), so the manifest's `http` permission and `requiredHosts` apply,
+redirects included:
+
+```go
+import (
+    "net/http"
+
+    "github.com/navidrome/navidrome/plugins/pdk/go/nethttp"
+)
+
+client := &http.Client{Transport: nethttp.Transport{}}
+resp, err := client.Post(url, "application/json", bytes.NewReader(payload))
+```
+
+For an SDK that uses `http.DefaultClient`, set `http.DefaultTransport = nethttp.Transport{}` once, for example in
+`init` (Go only, see TinyGo below).
+
+How it behaves:
+
+- Bodies are [streams](../../README.md#streams). A response body is a `*stream.Stream`, and a request body that is a
+  `*stream.Stream` (a stored file, or another response's body) is sent as is, without passing through plugin
+  memory. Any other request body is first copied into a buffer stream.
+- To relay a download as an upload, pass the response body as the request body, and set the request's
+  `ContentLength` from the response if the server needs it. The bytes stream from one server to the other.
+- `http.Client` follows redirects itself, so `CheckRedirect` applies, and a `307`/`308` with a body is followed
+  when the request can re-create its body (`GetBody`, set by `http.NewRequest` for `bytes` and `strings` readers).
+- A ctx deadline or `Client.Timeout` bounds only the wait for the response headers, as `timeoutMs` does for
+  `HTTPExecute`. Without one, Navidrome's 10-second default applies. A passed deadline is reported as
+  `context.DeadlineExceeded`.
+- Cancelling a ctx does not interrupt a request that is already waiting on Navidrome: plugins run on one thread.
+- `net/http` makes a plugin bigger, so Navidrome takes longer to load it: about 7 MB more with Go (a 5 MB plugin
+  grows to 12 MB), and about 2 MB more with TinyGo.
+
+TinyGo ships its own `http.Client`, which calls the transport once per request. With TinyGo:
+
+- Set `Transport` on the client. TinyGo ignores `http.DefaultTransport`, so `http.Get` and `http.DefaultClient` do
+  not go through Navidrome.
+- Navidrome follows redirects instead of the client, so `CheckRedirect` is not called, and a `307`/`308` for a request
+  with a body is returned to the plugin, not followed.
+- `Client.Timeout` is ignored. Use a ctx deadline (`http.NewRequestWithContext`) to bound the wait for the headers.
 
 ## Capabilities
 
