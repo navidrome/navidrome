@@ -283,13 +283,14 @@ func (s *sqliteServiceImpl) withConn(ctx context.Context, fn func(*sql.Conn) err
 	if err != nil {
 		return err
 	}
-	s.trimWAL(ctx, conn)
+	s.trimWAL(ctx, conn, 0)
 	return sqliteWALError(releaseSQLiteConn(conn, fn(conn)))
 }
 
 // trimWAL resets a WAL over the cap once no reader needs its frames, since refuseOverWAL blocks the commit that would.
-func (s *sqliteServiceImpl) trimWAL(ctx context.Context, conn *sql.Conn) {
-	if fi, err := os.Stat(s.walPath); err != nil || fi.Size() <= s.maxSize || len(s.cursors) > 0 {
+// ownCursors is the number of cursor slots the caller holds, which are not readers yet.
+func (s *sqliteServiceImpl) trimWAL(ctx context.Context, conn *sql.Conn, ownCursors int) {
+	if fi, err := os.Stat(s.walPath); err != nil || fi.Size() <= s.maxSize || len(s.cursors) > ownCursors {
 		return
 	}
 	var busy, frames, done int
@@ -436,6 +437,7 @@ func (s *sqliteServiceImpl) openCursor(ctx context.Context, query string, args [
 	if err != nil {
 		return nil, err
 	}
+	s.trimWAL(ctx, conn, 1)
 	rows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, releaseSQLiteConn(conn, err)

@@ -153,9 +153,14 @@ var _ = Describe("SQLiteService", func() {
 			Expect(returning.Close()).To(Succeed())
 
 			Expect(rows.Close()).To(Succeed())
+			_, returning, err = svc.QueryRows(ctx, "UPDATE t SET v = v + 1 WHERE id = 1 RETURNING v", nil)
+			Expect(err).ToNot(HaveOccurred())
+			_, err = io.ReadAll(returning)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(returning.Close()).To(Succeed())
+			Expect(walSize()).To(BeNumerically("<=", 32*1000))
 			_, _, err = svc.Exec(ctx, update, nil)
 			Expect(err).ToNot(HaveOccurred())
-			Expect(walSize()).To(BeNumerically("<=", 32*1000))
 		})
 	})
 
