@@ -8,7 +8,7 @@ import clsx from 'clsx'
 import { useToggleLove } from './useToggleLove'
 import { useDateLocale } from '../i18n/useDateLocale'
 import { formatDateTime } from '../utils/formatters'
-import { useRecordContext } from 'react-admin'
+import { useRecordContext, useTranslate } from 'react-admin'
 import config from '../config'
 import { isDateSet } from '../utils/validations'
 
@@ -43,6 +43,7 @@ export const LoveButton = ({
   const classes = useStyles({ color, visible, loved: record.starred })
   const [toggleLove, loading] = useToggleLove(resource, record)
   const locale = useDateLocale()
+  const translate = useTranslate()
 
   const handleToggleLove = useCallback(
     (e) => {
@@ -59,6 +60,8 @@ export const LoveButton = ({
   return (
     <Button
       onClick={handleToggleLove}
+      aria-label={translate('resources.album.lists.starred')}
+      aria-pressed={!!record.starred}
       size={'small'}
       disabled={disabled || loading || record.missing}
       className={clsx(classes.love, className)}

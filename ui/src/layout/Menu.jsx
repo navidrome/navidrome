@@ -12,27 +12,30 @@ import PlaylistsSubMenu from './PlaylistsSubMenu'
 import LibrarySelector from '../common/LibrarySelector'
 import config from '../config'
 
-const useStyles = makeStyles((theme) => ({
-  root: {
-    marginTop: theme.spacing(1),
-    marginBottom: theme.spacing(1),
-    transition: theme.transitions.create('width', {
-      easing: theme.transitions.easing.sharp,
-      duration: theme.transitions.duration.leavingScreen,
-    }),
-    paddingBottom: (props) => (props.addPadding ? '80px' : '20px'),
-  },
-  open: {
-    width: 240,
-  },
-  closed: {
-    width: 55,
-  },
-  active: {
-    color: theme.palette.text.primary,
-    fontWeight: 'bold',
-  },
-}))
+const useStyles = makeStyles(
+  (theme) => ({
+    root: {
+      marginTop: theme.spacing(1),
+      marginBottom: theme.spacing(1),
+      transition: theme.transitions.create('width', {
+        easing: theme.transitions.easing.sharp,
+        duration: theme.transitions.duration.leavingScreen,
+      }),
+      paddingBottom: (props) => (props.addPadding ? '112px' : '20px'),
+    },
+    open: {
+      width: 240,
+    },
+    closed: {
+      width: 55,
+    },
+    active: {
+      color: theme.palette.text.primary,
+      fontWeight: 'bold',
+    },
+  }),
+  { name: 'NDMenu' },
+)
 
 const translatedResourceName = (resource, translate) =>
   translate(`resources.${resource.name}.name`, {

@@ -37,8 +37,16 @@ import { detectBrowserProfile, decisionService } from '../transcode'
 
 const Player = () => {
   const theme = useCurrentTheme()
+  const muiTheme = useMemo(() => createMuiTheme(theme), [theme])
+  return (
+    <ThemeProvider theme={muiTheme}>
+      <ThemedPlayer playerTheme={theme.player?.theme || 'dark'} />
+    </ThemeProvider>
+  )
+}
+
+const ThemedPlayer = ({ playerTheme }) => {
   const translate = useTranslate()
-  const playerTheme = theme.player?.theme || 'dark'
   const dataProvider = useDataProvider()
   const playerState = useSelector((state) => state.player)
   const dispatch = useDispatch()
@@ -455,7 +463,7 @@ const Player = () => {
   }, [audioInstance])
 
   return (
-    <ThemeProvider theme={createMuiTheme(theme)}>
+    <>
       <ReactJkMusicPlayer
         {...options}
         className={classes.player}
@@ -473,7 +481,7 @@ const Player = () => {
         getAudioInstance={setAudioInstance}
       />
       <GlobalHotKeys handlers={handlers} keyMap={keyMap} allowChanges />
-    </ThemeProvider>
+    </>
   )
 }
 

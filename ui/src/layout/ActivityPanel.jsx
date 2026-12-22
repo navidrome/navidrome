@@ -100,7 +100,11 @@ const ActivityPanel = () => {
   const triggerScan = (full) => () => subsonic.startScan({ fullScan: full })
 
   useEffect(() => {
-    if (serverStart.version && serverStart.version !== config.version) {
+    if (
+      config.version !== 'dev' &&
+      serverStart.version &&
+      serverStart.version !== config.version
+    ) {
       notify('ra.notification.new_version', 'info', {}, false, 604800000 * 50)
     }
   }, [serverStart, notify])

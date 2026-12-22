@@ -9,6 +9,16 @@ const backendPort = frontendPort + 100
 export default defineConfig({
   plugins: [
     react(),
+    {
+      // In development Vite serves the HTML without Go's template renderer.
+      name: 'navidrome-dev-config',
+      apply: 'serve',
+      transformIndexHtml(html) {
+        return html
+          .replace('{{ .AppConfig }}', "'{}'")
+          .replace('{{ .ShareInfo }}', "'null'")
+      },
+    },
     VitePWA({
       manifest: manifest(),
       strategies: 'injectManifest',

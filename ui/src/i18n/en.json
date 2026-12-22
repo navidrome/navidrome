@@ -56,6 +56,7 @@
     },
     "album": {
       "name": "Album |||| Albums",
+      "spotlight": "Album spotlight",
       "fields": {
         "albumArtist": "Album Artist",
         "artist": "Artist",

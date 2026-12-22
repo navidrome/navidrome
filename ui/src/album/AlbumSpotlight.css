@@ -1,0 +1,368 @@
+.album-spotlight {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5%;
+  padding: clamp(32px, 4.4vw, 80px);
+  color: white;
+  background: #302646;
+  border-radius: 24px;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.spotlight-backdrop,
+.spotlight-backdrop::after {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.spotlight-backdrop > div {
+  width: 100%;
+  height: 100%;
+  filter: blur(42px) saturate(1.65);
+  transform: scale(1.6);
+}
+.spotlight-backdrop::after {
+  content: '';
+  z-index: 0;
+  background:
+    linear-gradient(105deg, #181124f5 1%, #2b1944c9 42%, #6748ad42 84%),
+    linear-gradient(transparent 60%, #120f208a);
+}
+.spotlight-copy {
+  min-width: 0;
+  flex: 1;
+}
+.spotlight-label,
+.spotlight-meta,
+.spotlight-actions,
+.spotlight-actions > span,
+.spotlight-heading,
+.spotlight-track,
+.spotlight-track .track-play {
+  display: flex;
+  align-items: center;
+}
+.spotlight-label {
+  gap: 9px;
+  font-size: 14px;
+  font-weight: 650;
+  color: #e0cfff;
+}
+.spotlight-copy h1 {
+  font-size: clamp(34px, 4.3vw, 84px);
+  line-height: 1.04;
+  letter-spacing: -0.052em;
+  margin: 18px 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-bottom: 0.06em;
+  animation: nd-reveal 330ms ease-out;
+}
+.spotlight-copy a {
+  color: inherit;
+  text-decoration: none;
+}
+.spotlight-copy a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.1em;
+  text-decoration-thickness: 0.045em;
+}
+.spotlight-meta {
+  flex-wrap: wrap;
+  color: #e6e2eb;
+  font-size: 14px;
+  gap: 6px 0;
+}
+.spotlight-meta div {
+  font-weight: 650;
+  color: white;
+  overflow-wrap: anywhere;
+}
+.spotlight-meta > span::before {
+  content: '•';
+  margin: 0 10px;
+  opacity: 0.65;
+}
+.spotlight-actions {
+  margin-top: 32px;
+  gap: 14px;
+}
+.spotlight-actions > span {
+  gap: 10px;
+}
+.spotlight-actions button,
+.spotlight-controls button {
+  background: #ffffff17;
+  border: 1px solid #ffffff1c;
+  height: 44px;
+  width: 44px;
+  border-radius: 50%;
+  backdrop-filter: blur(12px);
+  transition:
+    transform 200ms ease-out,
+    background 200ms;
+}
+.spotlight-actions button:hover {
+  background: #ffffff38;
+}
+.spotlight-actions button[aria-pressed='true'] svg {
+  color: #e7caff;
+}
+.spotlight-actions > button,
+.spotlight-actions > button:hover {
+  background: #d1bbff;
+  color: #211533;
+  font:
+    700 16px system-ui,
+    sans-serif;
+  text-transform: none;
+  min-width: 122px;
+  width: auto;
+  padding: 0 22px 0 16px;
+  height: 48px;
+  border-radius: 32px;
+  box-shadow: 0 5px 22px #160f2733;
+}
+.spotlight-actions > button svg {
+  font-size: 26px;
+  margin-right: 5px;
+}
+.spotlight-actions button:hover,
+.spotlight-controls button:hover {
+  transform: scale(1.06);
+}
+.spotlight-actions button:active,
+.spotlight-controls button:active {
+  transform: scale(0.96);
+}
+.spotlight-sleeve {
+  width: min(27%, 340px);
+  margin-right: 12%;
+  position: relative;
+  aspect-ratio: 1;
+}
+.spotlight-sleeve .spotlight-cover {
+  animation: nd-reveal 320ms ease-out;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  box-shadow:
+    0 16px 35px #0006,
+    3px 0 9px #0006;
+  pointer-events: none;
+}
+.spotlight-vinyl {
+  position: absolute;
+  border-radius: 50%;
+  inset: 1% -42% 1% 44%;
+  box-shadow:
+    0 12px 25px #0007,
+    inset 0 0 0 3px #121217,
+    inset 0 0 0 4px #ffffff29;
+  background:
+    radial-gradient(
+      circle,
+      #131218 2%,
+      #b49bd7 2.4% 16%,
+      #221f29 16.2% 22%,
+      transparent 22.4%
+    ),
+    repeating-radial-gradient(
+      circle,
+      transparent 0 1px,
+      #ffffff12 1.5px,
+      transparent 2px 3px
+    ),
+    conic-gradient(
+      #111015,
+      #474550 12%,
+      #111015 20%,
+      #17171e 33%,
+      #494850 41%,
+      #09090b 49%,
+      #37353e 65%,
+      #111015 78%
+    );
+  transition: transform 480ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.spotlight-sleeve:is(:hover, :focus-visible) .spotlight-vinyl {
+  transform: translateX(9%) rotate(25deg);
+}
+.spotlight-heading {
+  justify-content: space-between;
+  margin: 30px 0 16px;
+}
+.spotlight-heading h2 {
+  font-size: 24px;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.spotlight-controls {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+.spotlight-controls button {
+  color: white;
+  background: #16122188;
+  margin-left: 8px;
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+}
+.track-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.track-actions button {
+  width: 36px;
+  height: 36px;
+}
+.spotlight-track {
+  border-radius: 14px;
+  padding: 10px 16px;
+  gap: 22px;
+  background: var(--album-surface);
+  transition: background 180ms;
+  font-size: 14px;
+}
+.spotlight-track + .spotlight-track {
+  margin-top: 6px;
+}
+.spotlight-track:hover {
+  background: var(--album-hover);
+}
+.spotlight-track > button {
+  background: none;
+  border: none;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  gap: 16px;
+}
+.spotlight-track .track-cover {
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.track-index {
+  width: 24px;
+  text-align: center;
+  opacity: 0.7;
+}
+.spotlight-track > button > svg,
+.spotlight-track > button:is(:hover, :focus-visible) .track-index {
+  display: none;
+}
+.spotlight-track > button:is(:hover, :focus-visible) > svg {
+  display: block;
+}
+.track-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.track-info > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-info > span {
+  opacity: 0.7;
+  font-size: 13px;
+}
+@media (min-width: 721px) {
+  .album-spotlight.collection {
+    padding-block: clamp(32px, 3vw, 54px);
+  }
+  .album-spotlight.collection .spotlight-sleeve {
+    width: min(23%, 280px);
+    margin-right: 14%;
+  }
+  .album-spotlight.collection h1 {
+    font-size: clamp(32px, 3.6vw, 64px);
+  }
+  .album-spotlight.collection .spotlight-actions {
+    margin-top: 22px;
+  }
+}
+@media (max-width: 720px) {
+  .spotlight-controls {
+    display: flex;
+    justify-content: space-between;
+    top: min(28vw, 122px);
+    inset-inline: 8px;
+    pointer-events: none;
+  }
+  .spotlight-controls button {
+    pointer-events: auto;
+    margin: 0;
+  }
+
+  .album-spotlight {
+    flex-direction: column-reverse;
+    padding: 28px 16px;
+    gap: 24px;
+    border-radius: 18px;
+  }
+  .spotlight-sleeve {
+    width: min(49%, 200px);
+    margin-right: 19%;
+  }
+  .spotlight-copy {
+    text-align: center;
+    width: 100%;
+  }
+  .spotlight-copy h1 {
+    font-size: 30px;
+    margin: 10px 0;
+  }
+  .spotlight-meta,
+  .spotlight-actions,
+  .spotlight-label {
+    justify-content: center;
+  }
+  .spotlight-meta {
+    font-size: 13px;
+  }
+  .spotlight-actions {
+    margin-top: 20px;
+  }
+  .track-actions {
+    gap: 0;
+  }
+  .spotlight-track {
+    gap: 6px;
+    padding: 9px 6px;
+  }
+  .spotlight-track > button {
+    gap: 10px;
+  }
+  .spotlight-track .MuiChip-root,
+  .spotlight-track .track-index,
+  .spotlight-track > button:is(:hover, :focus-visible) > svg {
+    display: none;
+  }
+}
+
+.spotlight-track > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.spotlight-controls button:hover {
+  background: #181422c9;
+}

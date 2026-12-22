@@ -9,29 +9,37 @@ import {
 import { makeStyles } from '@material-ui/core/styles'
 import withWidth from '@material-ui/core/withWidth'
 import { Link } from 'react-router-dom'
-import { linkToRecord, useListContext, Loading } from 'react-admin'
+import { linkToRecord, useListContext } from 'react-admin'
 import { withContentRect } from 'react-measure'
 import { useRollChanged } from './useRollChanged'
-import { useDrag } from 'react-dnd'
+import { useAlbumDrag } from './useAlbumDrag'
 import {
   AlbumContextMenu,
   PlayButton,
   ArtistLinkField,
   OverflowTooltip,
 } from '../common'
-import { DraggableTypes } from '../consts'
 import clsx from 'clsx'
 import { AlbumDatesField } from './AlbumDatesField.jsx'
+import Skeleton from '@material-ui/lab/Skeleton'
+import { AlbumSpotlight } from './AlbumSpotlight'
 import { Artwork } from '../common/Artwork'
 
 const useStyles = makeStyles(
   (theme) => ({
     root: {
       margin: '20px',
+      animation: 'nd-reveal 280ms ease-out',
+      '--album-surface': theme.palette.background.paper,
+      '--album-hover': theme.palette.action.hover,
+      minWidth: 0,
+      gridTemplateColumns: 'minmax(0,1fr)',
       display: 'grid',
     },
+    skeleton: { borderRadius: 14, aspectRatio: '1', height: 'auto' },
     tileBar: {
-      transition: 'all 150ms ease-out',
+      transition: 'opacity 210ms ease-out, transform 240ms ease-out',
+      transform: 'translateY(8px)',
       opacity: 0,
       pointerEvents: 'none',
       textAlign: 'left',
@@ -51,7 +59,9 @@ const useStyles = makeStyles(
       fontSize: '1em',
     },
     albumName: {
-      fontSize: '14px',
+      fontSize: '15px',
+      fontWeight: 650,
+      marginTop: 10,
       color: theme.palette.type === 'dark' ? '#eee' : 'black',
       overflow: 'hidden',
       whiteSpace: 'nowrap',
@@ -61,14 +71,14 @@ const useStyles = makeStyles(
       opacity: 0.3,
     },
     albumVersion: {
-      fontSize: '12px',
+      fontSize: '13px',
       color: theme.palette.type === 'dark' ? '#c5c5c5' : '#696969',
       overflow: 'hidden',
       whiteSpace: 'nowrap',
       textOverflow: 'ellipsis',
     },
     albumSubtitle: {
-      fontSize: '12px',
+      fontSize: '13px',
       color: theme.palette.type === 'dark' ? '#c5c5c5' : '#696969',
       overflow: 'hidden',
       whiteSpace: 'nowrap',
@@ -78,8 +88,18 @@ const useStyles = makeStyles(
       position: 'relative',
       display: 'block',
       textDecoration: 'none',
+      borderRadius: 14,
+      overflow: 'hidden',
+      background: theme.palette.action.hover,
+      '& img': {
+        transition:
+          'transform 450ms cubic-bezier(.2,.75,.2,1), opacity 150ms ease-out',
+        cursor: 'pointer',
+      },
+      '&:hover img, &:focus-visible img': { transform: 'scale(1.055)' },
       '&:hover $tileBar, &:focus-within $tileBar': {
         opacity: 1,
+        transform: 'translateY(0)',
         pointerEvents: 'auto',
       },
     },
@@ -89,7 +109,12 @@ const useStyles = makeStyles(
       textDecoration: 'none',
     },
     albumContainer: {},
-    albumPlayButton: { color: 'white' },
+    albumPlayButton: {
+      color: '#15151b',
+      background: 'white',
+      padding: 7,
+      '&:hover': { background: '#ece1ff', transform: 'scale(1.08)' },
+    },
   }),
   { name: 'NDAlbumGridView' },
 )
@@ -128,14 +153,7 @@ const Cover = withContentRect('bounds')(({
   // Force height to be the same as the width determined by the GridList
   // noinspection JSSuspiciousNameCombination
   const classes = useCoverStyles({ height: contentRect.bounds.width })
-  const [, dragAlbumRef] = useDrag(
-    () => ({
-      type: DraggableTypes.ALBUM,
-      item: { albumIds: [record.id] },
-      options: { dropEffect: 'copy' },
-    }),
-    [record],
-  )
+  const dragAlbumRef = useAlbumDrag(record.id)
 
   return (
     <div ref={measureRef} className={classes.coverContainer}>
@@ -153,9 +171,12 @@ const Cover = withContentRect('bounds')(({
 
 const AlbumGridTile = ({ showArtist, record, basePath, ...props }) => {
   const classes = useStyles()
-  const isDesktop = useMediaQuery((theme) => theme.breakpoints.up('md'), {
-    noSsr: true,
-  })
+  const isDesktop = useMediaQuery(
+    (theme) => theme.breakpoints.up('md') + ' and (hover: hover)',
+    {
+      noSsr: true,
+    },
+  )
   if (!record) {
     return null
   }
@@ -208,28 +229,41 @@ const AlbumGridTile = ({ showArtist, record, basePath, ...props }) => {
   )
 }
 
-const LoadedAlbumGrid = ({ ids, data, basePath, width }) => {
+const LoadedAlbumGrid = ({ ids, data, basePath, width, albumListType }) => {
   const classes = useStyles()
-  const { filterValues } = useListContext()
+  const { filterValues, page, total } = useListContext()
   const isArtistView = !!(filterValues && filterValues.artist_id)
+  const spotlight =
+    albumListType === 'recentlyAdded' &&
+    page === 1 &&
+    !Object.keys(filterValues || {}).length
+  const albums = spotlight
+    ? ids.map((id) => data[id]).filter((album) => album && !album.missing)
+    : []
+  const single = albums.length === 1 && total === 1
   return (
     <div className={classes.root}>
-      <GridList
-        component={'div'}
-        cellHeight={'auto'}
-        cols={getColsForWidth(width)}
-        spacing={20}
-      >
-        {ids.map((id) => (
-          <GridListTile className={classes.gridListTile} key={id}>
-            <AlbumGridTile
-              record={data[id]}
-              basePath={basePath}
-              showArtist={!isArtistView}
-            />
-          </GridListTile>
-        ))}
-      </GridList>
+      {albums.length > 0 && (
+        <AlbumSpotlight albums={albums} basePath={basePath} single={single} />
+      )}
+      {!single && (
+        <GridList
+          component={'div'}
+          cellHeight={'auto'}
+          cols={getColsForWidth(width)}
+          spacing={20}
+        >
+          {ids.map((id) => (
+            <GridListTile className={classes.gridListTile} key={id}>
+              <AlbumGridTile
+                record={data[id]}
+                basePath={basePath}
+                showArtist={!isArtistView}
+              />
+            </GridListTile>
+          ))}
+        </GridList>
+      )}
     </div>
   )
 }
@@ -248,8 +282,31 @@ const AlbumGridView = ({
   const rerolling =
     useRollChanged(shownSeed ?? ownSeed, seed, loading) &&
     albumListType === 'random'
-  const hide = rerolling || !props.data || !props.ids
-  return hide ? <Loading /> : <LoadedAlbumGrid {...props} />
+  const classes = useStyles()
+  if (
+    rerolling ||
+    !props.data ||
+    !props.ids ||
+    (loading && !loaded && !props.ids.length)
+  ) {
+    const cols = getColsForWidth(props.width)
+    return (
+      <div
+        className={classes.root}
+        role="status"
+        aria-busy="true"
+        style={{
+          gridTemplateColumns: 'repeat(' + cols + ',minmax(0,1fr))',
+          gap: 20,
+        }}
+      >
+        {Array.from({ length: cols }, (_, i) => (
+          <Skeleton key={i} className={classes.skeleton} variant="rect" />
+        ))}
+      </div>
+    )
+  }
+  return <LoadedAlbumGrid albumListType={albumListType} {...props} />
 }
 
 const AlbumGridViewWithWidth = withWidth()(AlbumGridView)

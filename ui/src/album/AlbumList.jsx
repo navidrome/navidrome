@@ -13,6 +13,7 @@ import {
   useListContext,
   usePermissions,
   useRefresh,
+  useRecordContext,
   useTranslate,
   useVersion,
 } from 'react-admin'
@@ -21,6 +22,7 @@ import { withWidth } from '@material-ui/core'
 import {
   List,
   Pagination,
+  SongInfo,
   Title,
   useAlbumsPerPage,
   useResourceRefresh,
@@ -176,22 +178,26 @@ const AlbumFilter = (props) => {
   )
 }
 
+const ItemInfo = () => {
+  const record = useRecordContext()
+  return record?.albumId ? <SongInfo /> : <AlbumInfo />
+}
+
 const AlbumListTitle = ({ albumListType }) => {
   const translate = useTranslate()
   let title = translate('resources.album.name', { smart_count: 2 })
   if (albumListType) {
-    let listTitle = translate(`resources.album.lists.${albumListType}`, {
+    title = translate(`resources.album.lists.${albumListType}`, {
       smart_count: 2,
     })
-    title = `${title} - ${listTitle}`
   }
   return <Title subTitle={title} args={{ smart_count: 2 }} />
 }
 
 const AlbumListPagination = ({ albumListType, seed, shownSeed, ...rest }) => {
-  const { loading } = useListContext()
+  const { loading, total } = useListContext()
   const rerolling = useRollChanged(shownSeed, seed, loading)
-  if (rerolling && albumListType === 'random') {
+  if (total === 1 || (rerolling && albumListType === 'random')) {
     return null
   }
   return <Pagination {...rest} />
@@ -253,6 +259,7 @@ const AlbumList = (props) => {
   return (
     <>
       <List
+        className={albumView.grid ? 'album-grid-page' : undefined}
         {...props}
         exporter={false}
         bulkActionButtons={false}
@@ -283,7 +290,7 @@ const AlbumList = (props) => {
           )}
         </ScrollRestorer>
       </List>
-      <ExpandInfoDialog content={<AlbumInfo />} />
+      <ExpandInfoDialog content={<ItemInfo />} />
     </>
   )
 }
