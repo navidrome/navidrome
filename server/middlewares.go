@@ -204,8 +204,8 @@ func realIPMiddleware(next http.Handler) http.Handler {
 	return reqToCtx(request.ReverseProxyIp, func(r *http.Request) any { return r.RemoteAddr })(dispatch)
 }
 
-// clientIPResolvers returns the chain that reads the client IP from a trusted proxy's request. A
-// pinned header is the only one read, as the client controls every header the proxy does not set.
+// clientIPResolvers returns the resolvers that override the peer address with a trusted proxy's header.
+// A pinned header is the only one read, as the client controls every header the proxy does not set.
 func clientIPResolvers(header string, xff func(http.Handler) http.Handler) chi.Middlewares {
 	switch {
 	case header == "":
