@@ -1,7 +1,10 @@
 package nativeapi
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"strconv"
@@ -107,17 +110,41 @@ func (api *Router) routes() http.Handler {
 	return r
 }
 
+// maxRESTBody caps POST and PUT bodies of the REST resource routes. The largest is a share listing its items' ids.
+const maxRESTBody = 1 << 20
+
+// limitJSONBody buffers the body so an oversized one is a 413: deluan/rest answers any read error with 422.
+func limitJSONBody(limit func() int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit()))
+			if err != nil {
+				status := http.StatusBadRequest
+				if errors.As(err, new(*http.MaxBytesError)) {
+					status = http.StatusRequestEntityTooLarge
+				}
+				http.Error(w, err.Error(), status)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+var limitRESTBody = limitJSONBody(func() int64 { return maxRESTBody })
+
 func rx[T any](r chi.Router, pathPrefix string, repo rest.Repository[T], persistable bool) {
 	r.Route(pathPrefix, func(r chi.Router) {
 		r.Get("/", rest.GetAll(repo))
 		if persistable {
-			r.Post("/", rest.Post(repo))
+			r.With(limitRESTBody).Post("/", rest.Post(repo))
 		}
 		r.Route("/{id}", func(r chi.Router) {
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
 			if persistable {
-				r.Put("/", rest.Put(repo))
+				r.With(limitRESTBody).Put("/", rest.Put(repo))
 				r.Delete("/", rest.Delete(repo))
 			}
 		})
@@ -129,7 +156,7 @@ func (api *Router) addPlaylistRoute(r chi.Router) {
 
 	r.Route("/playlist", func(r chi.Router) {
 		r.Get("/", rest.GetAll(repo))
-		createJSON := limitPlaylistJSON(rest.Post(repo))
+		createJSON := limitJSONBody(maxPlaylistJSONBody)(rest.Post(repo))
 		r.Post("/", func(w http.ResponseWriter, r *http.Request) {
 			if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType == "application/json" {
 				createJSON.ServeHTTP(w, r)
@@ -141,7 +168,7 @@ func (api *Router) addPlaylistRoute(r chi.Router) {
 		r.Route("/{id}", func(r chi.Router) {
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
-			r.With(limitPlaylistJSON).Put("/", rest.Put(repo))
+			r.With(limitJSONBody(maxPlaylistJSONBody)).Put("/", rest.Put(repo))
 			r.Delete("/", rest.Delete(repo))
 			r.Post("/image", uploadPlaylistImage(api.playlists))
 			r.Delete("/image", deletePlaylistImage(api.playlists))

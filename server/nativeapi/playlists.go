@@ -1,7 +1,6 @@
 package nativeapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,19 +41,6 @@ func maxPlaylistJSONBody() int64 { return playlists.MaxRequestBytes(4<<20, 64) }
 
 // maxContainerIDs keeps album, artist and disc lists under SQLite's variable and expression-depth limits.
 const maxContainerIDs = 500
-
-// limitPlaylistJSON buffers the body so an oversized one is a 413: deluan/rest answers any read error with 422.
-func limitPlaylistJSON(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPlaylistJSONBody()))
-		if err != nil {
-			writePlaylistError(w, err, http.StatusBadRequest)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		next.ServeHTTP(w, r)
-	})
-}
 
 func playlistTracksHandler(pls playlists.Playlists, handler func(rest.Repository[model.PlaylistTrack]) http.HandlerFunc, refreshSmartPlaylist func(*http.Request) bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
