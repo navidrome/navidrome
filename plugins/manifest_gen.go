@@ -193,6 +193,9 @@ type Permissions struct {
 	// ScrobbleRetriever corresponds to the JSON schema field "scrobbleRetriever".
 	ScrobbleRetriever *ScrobbleRetrieverPermission `json:"scrobbleRetriever,omitempty" yaml:"scrobbleRetriever,omitempty" mapstructure:"scrobbleRetriever,omitempty"`
 
+	// Sqlite corresponds to the JSON schema field "sqlite".
+	Sqlite *SQLitePermission `json:"sqlite,omitempty" yaml:"sqlite,omitempty" mapstructure:"sqlite,omitempty"`
+
 	// Storage corresponds to the JSON schema field "storage".
 	Storage *StoragePermission `json:"storage,omitempty" yaml:"storage,omitempty" mapstructure:"storage,omitempty"`
 
@@ -207,6 +210,35 @@ type Permissions struct {
 
 	// Websocket corresponds to the JSON schema field "websocket".
 	Websocket *WebSocketPermission `json:"websocket,omitempty" yaml:"websocket,omitempty" mapstructure:"websocket,omitempty"`
+}
+
+// Settings applied to every connection to the database
+type SQLiteOptions struct {
+	// Enforce foreign key constraints. Default: true
+	ForeignKeys *bool `json:"foreignKeys,omitempty" yaml:"foreignKeys,omitempty" mapstructure:"foreignKeys,omitempty"`
+
+	// Let a trigger fire itself again, directly or through other triggers. Default:
+	// false
+	RecursiveTriggers *bool `json:"recursiveTriggers,omitempty" yaml:"recursiveTriggers,omitempty" mapstructure:"recursiveTriggers,omitempty"`
+}
+
+// Private SQLite database permissions
+type SQLitePermission struct {
+	// Maximum database size (e.g., '10MB', '1GB'). An admin can change it. Default:
+	// 1MB
+	MaxSize *string `json:"maxSize,omitempty" yaml:"maxSize,omitempty" mapstructure:"maxSize,omitempty"`
+
+	// Schema migrations, applied when the plugin loads. Entry i is the SQL for schema
+	// version i+1 and may hold several statements; the version is kept in PRAGMA
+	// user_version. The list is append-only: never edit, remove or reorder an entry
+	// already released
+	Migrations []string `json:"migrations,omitempty" yaml:"migrations,omitempty" mapstructure:"migrations,omitempty"`
+
+	// Options corresponds to the JSON schema field "options".
+	Options *SQLiteOptions `json:"options,omitempty" yaml:"options,omitempty" mapstructure:"options,omitempty"`
+
+	// Explanation for why a database is needed
+	Reason *string `json:"reason,omitempty" yaml:"reason,omitempty" mapstructure:"reason,omitempty"`
 }
 
 // Scheduler service permissions for scheduling tasks

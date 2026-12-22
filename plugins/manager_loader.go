@@ -27,6 +27,8 @@ type serviceContext struct {
 	users       userAccess
 	libraries   libraryAccess
 	hostLimit   hostLimit
+	// sqliteMaxSize is the admin cap on the SQLite database, 0 for none
+	sqliteMaxSize int64
 }
 
 // hostServiceEntry defines a host service for table-driven registration.
@@ -107,6 +109,17 @@ var hostServices = []hostServiceEntry{
 				return nil, nil, err
 			}
 			return host.RegisterKVStoreHostFunctions(service), service, nil
+		},
+	},
+	{
+		name:          "SQLite",
+		hasPermission: func(p *Permissions) bool { return p != nil && p.Sqlite != nil },
+		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
+			service, err := newSQLiteService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.permissions.Sqlite, ctx.sqliteMaxSize)
+			if err != nil {
+				return nil, nil, err
+			}
+			return host.RegisterSQLiteHostFunctions(service), service, nil
 		},
 	},
 	{
@@ -375,13 +388,14 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 	}()
 
 	svcCtx := &serviceContext{
-		pluginName:  p.ID,
-		manager:     m,
-		permissions: pkg.Manifest.Permissions,
-		config:      pluginConfig,
-		users:       users,
-		libraries:   libraries,
-		hostLimit:   limit,
+		pluginName:    p.ID,
+		manager:       m,
+		permissions:   pkg.Manifest.Permissions,
+		config:        pluginConfig,
+		users:         users,
+		libraries:     libraries,
+		hostLimit:     limit,
+		sqliteMaxSize: p.SQLiteMaxSize,
 	}
 	for _, entry := range hostServices {
 		if entry.hasPermission(pkg.Manifest.Permissions) {

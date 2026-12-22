@@ -58,6 +58,10 @@ type MockPluginManager struct {
 		HostsJSON string
 		Restrict  bool
 	}
+	UpdatePluginSQLiteMaxSizeCalls []struct {
+		ID      string
+		MaxSize int64
+	}
 	RescanPluginsCalls int
 }
 
@@ -133,6 +137,14 @@ func (m *MockPluginManager) UpdatePluginHosts(ctx context.Context, id, hostsJSON
 		Restrict  bool
 	}{ID: id, HostsJSON: hostsJSON, Restrict: restrict})
 	return m.HostsError
+}
+
+func (m *MockPluginManager) UpdatePluginSQLiteMaxSize(ctx context.Context, id string, maxSize int64) error {
+	m.UpdatePluginSQLiteMaxSizeCalls = append(m.UpdatePluginSQLiteMaxSizeCalls, struct {
+		ID      string
+		MaxSize int64
+	}{ID: id, MaxSize: maxSize})
+	return nil
 }
 
 func (m *MockPluginManager) RescanPlugins(ctx context.Context) error {
