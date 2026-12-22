@@ -260,6 +260,10 @@ linters:
       - path: (_test\.go|^db/migrations/)
         linters:
           - sqltext
+      # plugins run their own SQL in their own sandboxed database
+      - path: ^plugins/host_sqlite\.go$
+        linters:
+          - sqltext
       # a fresh request ctx keeps the caller's chi route ctx out of the internal Subsonic call
       - path: ^plugins/host_subsonicapi\.go$
         linters:

@@ -38,9 +38,16 @@
 {{range .Services}}
 #[doc(hidden)]
 mod nd_host_{{.Name | lower}};
+{{- if index $.Extended .Name}}
+#[doc(hidden)]
+mod nd_host_{{.Name | lower}}_ext;
+{{- end}}
 /// {{if .Doc}}{{.Doc | firstLine}}{{else}}{{.Name}} host service wrappers.{{end}}
 pub mod {{.Name | lower}} {
     pub use super::nd_host_{{.Name | lower}}::*;
+{{- if index $.Extended .Name}}
+    pub use super::nd_host_{{.Name | lower}}_ext::*;
+{{- end}}
 }
 {{end}}
 // Re-export commonly used types from extism-pdk for convenience
