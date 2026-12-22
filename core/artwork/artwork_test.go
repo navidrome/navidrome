@@ -214,6 +214,12 @@ var _ = Describe("Artwork", func() {
 					ItemKind: "pl", ItemID: "plcached", Hash: "ffffffffffffffff", Source: "folder", SourcePath: link,
 				})).To(Succeed())
 			}, true),
+			Entry("when its row has no recorded mtime and the file has the zero mtime", func(link, libDir, _ string) {
+				Expect(os.Chtimes(filepath.Join(libDir, "real.jpg"), time.Unix(0, 0), time.Unix(0, 0))).To(Succeed())
+				Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
+					ItemKind: "pl", ItemID: "plcached", Hash: "ffffffffffffffff", Source: "folder", SourcePath: link,
+				})).To(Succeed())
+			}, true),
 			Entry("when its target is gone", func(_, libDir, _ string) {
 				Expect(os.Remove(filepath.Join(libDir, "real.jpg"))).To(Succeed())
 			}, false),

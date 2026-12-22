@@ -190,7 +190,7 @@ func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *mode
 		if err != nil {
 			return s.dangling(ctx, artID)
 		}
-		stale := openedMtime(f) != ia.RefMtime
+		stale := ia.RefMtime == 0 || openedMtime(f) != ia.RefMtime
 		f.Close()
 		if stale {
 			return s.dangling(ctx, artID)
