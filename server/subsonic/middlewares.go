@@ -146,8 +146,7 @@ func authenticate(ds model.DataStore) func(next http.Handler) http.Handler {
 				jwt, _ := p.String("jwt")
 
 				// Blocked attempts get the same response as a wrong password, so they reveal nothing
-				limitKey := server.ClientIP(r) + "\x00" + strings.ToLower(username)
-				slot, allowed := limiter.acquire(ctx, limitKey)
+				slot, allowed := limiter.acquire(ctx, server.ClientIP(r), strings.ToLower(username))
 				if !allowed {
 					if ctx.Err() != nil {
 						return
@@ -203,7 +202,7 @@ func authenticateAPIKey(ctx context.Context, ds model.DataStore, limiter *authLi
 	}
 
 	// Per key, so a stale key on one device cannot lock out valid keys sharing the IP
-	slot, allowed := limiter.acquire(ctx, "apikey\x00"+server.ClientIP(r)+"\x00"+key)
+	slot, allowed := limiter.acquire(ctx, server.ClientIP(r), "apikey\x00"+key)
 	if !allowed {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
