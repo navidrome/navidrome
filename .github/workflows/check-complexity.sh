@@ -22,11 +22,16 @@ score() {
 	[ ! -s "$tmp/unscored" ] || { cat "$tmp/unscored" >&2; die "cannot score $1"; }
 }
 
-mkdir "$tmp/base"
+mkdir "$tmp/base" "$tmp/head"
 git archive "$base" | tar -x -C "$tmp/base"
 cp .golangci.yml "$tmp/base/.golangci.yml"
 score "$tmp/base" "$tmp/base.json"
-score "$PWD" "$tmp/head.json"
+# Score a copy of the working tree without the files in .gitignore, because golangci-lint would read them too
+git ls-files -z --cached --others --exclude-standard |
+	while IFS= read -r -d '' file; do
+		if [ -e "$file" ]; then printf '%s\0' "$file"; fi # skip files deleted but not staged
+	done | tar --null -T - -cf - | tar -xf - -C "$tmp/head" || die "cannot copy the working tree"
+score "$tmp/head" "$tmp/head.json"
 # Every function declaration, to find names that repeat in a folder: init, or one name in both foo and foo_test
 { git grep -nE '^func ' "$base" -- '*.go' || true; } | sed "s/^$base://" > "$tmp/base.decls"
 { git grep -nE --untracked '^func ' -- '*.go' || true; } > "$tmp/head.decls"
