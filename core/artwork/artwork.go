@@ -181,8 +181,11 @@ func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *mode
 		log.Warn(ctx, "Artwork: Stored source is not an image file, re-resolving", "artID", artID, "path", ia.SourcePath)
 		return s.dangling(ctx, artID)
 	}
+	cacheKey := ia.Hash
 	// A playlist's image can be any path its M3U names, so even a resize-cache hit must still match a checked file.
 	if artID.Kind == model.KindPlaylistArtwork && ia.Source == "folder" {
+		// Resizes cached before this check existed are keyed by the bare hash, so they are never reused.
+		cacheKey += ":checked"
 		f, err := openPlaylistImage(ctx, s.ds, ia.SourcePath)
 		if errors.Is(err, context.Canceled) {
 			return nil, err
@@ -203,7 +206,7 @@ func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *mode
 		}
 		return nil, err
 	}
-	img, err := s.serveSource(ctx, ia.Hash, ia.Hash, ia.UpdatedAt, size, square,
+	img, err := s.serveSource(ctx, cacheKey, ia.Hash, ia.UpdatedAt, size, square,
 		func() (io.ReadCloser, error) { return openOriginal(ctx, s.ds, ia, art.Mime, s.store) })
 	if err != nil {
 		if errors.Is(err, context.Canceled) {

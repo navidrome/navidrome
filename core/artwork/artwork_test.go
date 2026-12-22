@@ -182,7 +182,7 @@ var _ = Describe("Artwork", func() {
 				_, err := svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), 100, false)
 				Expect(err).ToNot(HaveOccurred())
 				Eventually(func(g Gomega) {
-					s, err := imgCache.Get(ctx, &resizedItem{hash: "ffffffffffffffff", size: 100, ffmpeg: ffm,
+					s, err := imgCache.Get(ctx, &resizedItem{hash: "ffffffffffffffff:checked", size: 100, ffmpeg: ffm,
 						open: func() (io.ReadCloser, error) { return nil, os.ErrNotExist }})
 					g.Expect(err).ToNot(HaveOccurred())
 					g.Expect(s.Cached).To(BeTrue())
@@ -224,6 +224,37 @@ var _ = Describe("Artwork", func() {
 				Expect(os.Remove(filepath.Join(libDir, "real.jpg"))).To(Succeed())
 			}, false),
 		)
+
+		It("never reuses a playlist resize cached before playlist images were checked", func() {
+			dir := GinkgoT().TempDir()
+			imgPath := filepath.Join(dir, "cover.jpg")
+			Expect(os.WriteFile(imgPath, coverBytes, 0600)).To(Succeed())
+			putPlaylist(ctx, ds, model.Playlist{ID: "pllegacy", Name: "Playlist", ExternalImageURL: imgPath})
+			Expect(artRepo.PutImage(ctx, &model.Artwork{Hash: "cdcdcdcdcdcdcdcd", Mime: "image/jpeg"})).To(Succeed())
+			Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
+				ItemKind: "pl", ItemID: "pllegacy", Hash: "cdcdcdcdcdcdcdcd",
+				Source: "folder", SourcePath: imgPath, RefMtime: fileMtime(imgPath),
+			})).To(Succeed())
+
+			// Bytes an older version cached for this hash, from whatever file the playlist named then.
+			legacy := []byte("cached from a file outside the library")
+			seed := func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(legacy)), nil }
+			stream, err := imgCache.Get(ctx, &resizedItem{hash: "cdcdcdcdcdcdcdcd", size: 100, open: seed, ffmpeg: ffm})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(io.ReadAll(stream)).To(Equal(legacy))
+			Expect(stream.Close()).To(Succeed())
+			Eventually(func(g Gomega) {
+				s, err := imgCache.Get(ctx, &resizedItem{hash: "cdcdcdcdcdcdcdcd", size: 100, ffmpeg: ffm,
+					open: func() (io.ReadCloser, error) { return nil, os.ErrNotExist }})
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(s.Cached).To(BeTrue())
+				_ = s.Close()
+			}).Should(Succeed())
+
+			img, err := svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-pllegacy"), 100, false)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(readAll(img)).ToNot(Equal(legacy))
+		})
 
 		It("reads a cached playlist image only through a handle checked to stay inside the library", func() {
 			tests.SkipOnWindows("symlink semantics")
