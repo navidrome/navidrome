@@ -175,7 +175,7 @@ func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreC
 			case model.IsImageFile(name):
 				folder.imageFiles[entry.Name()] = entry
 				folder.imagesUpdatedAt = utils.TimeNewest(folder.imagesUpdatedAt, fileInfo.ModTime(), folder.modTime)
-			case job.isLyricsFile(entry.Name()):
+			case job.isLyricsFile(name):
 				folder.lyricsFiles[entry.Name()] = entry
 			}
 		}

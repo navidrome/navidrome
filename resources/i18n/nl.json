@@ -83,7 +83,8 @@
         "mood": "Sfeer",
         "date": "Opnamedatum",
         "missing": "Ontbrekend",
-        "libraryName": "Bibliotheek"
+        "libraryName": "Bibliotheek",
+        "played": "Afgespeeld"
       },
       "actions": {
         "playAll": "Afspelen",
@@ -162,7 +163,8 @@
       "helperTexts": {
         "name": "Naamswijziging wordt pas zichtbaar bij de volgende login",
         "libraries": "Selecteer specifieke bibliotheken voor deze gebruiker, of laat leeg om de standaardbiblliotheken te gebruiken",
-        "scrobbleFilter": "Nummers binnen deze slimme afspeellijst regels worden niet gestuurd naar Last.fm, ListenBrainz of scrobbler plugins. Gebruikt dezelfde JSON syntaxis en gedrag als slimme afspeellijsten. Voorbeeld:  {\"all\":[{\"lt\":{\"rating\":4}}]}. Leeglaten om alles te scrobblen. Lokale afspeelaantallen vallen hierbuiten."
+        "scrobbleFilter": "Nummers binnen deze slimme afspeellijst regels worden niet gestuurd naar Last.fm, ListenBrainz of scrobbler plugins. Gebruikt dezelfde JSON syntaxis en gedrag als slimme afspeellijsten. Voorbeeld:  {\"all\":[{\"lt\":{\"rating\":4}}]}. Leeglaten om alles te scrobblen. Lokale afspeelaantallen vallen hierbuiten.",
+        "librariesEdit": ""
       },
       "notifications": {
         "created": "Aangemaakt door gebruiker",
@@ -190,7 +192,30 @@
         "userName": "Gebruikersnaam",
         "lastSeen": "Laatst gezien op",
         "reportRealPath": "Toon het echte bestandspad",
-        "scrobbleEnabled": "Scrobbles naar externe dienst sturen"
+        "scrobbleEnabled": "Scrobbles naar externe dienst sturen",
+        "hasApiKey": "API sleutel"
+      },
+      "menuName": "Spelers & API sleutels",
+      "actions": {
+        "generateApiKey": "Creëer API sleutel",
+        "regenerateApiKey": "Opnieuw creëren",
+        "revokeApiKey": "Intrekken",
+        "copyApiKey": "Kopiëren"
+      },
+      "message": {
+        "apiKeyActive": "",
+        "apiKeyNone": "",
+        "apiKeyNoneOther": "Geen API sleutel",
+        "apiKeyPending": "",
+        "apiKeyRevokePending": "",
+        "deleteWithKeyTitle": "Speler wissen",
+        "deleteWithKeyContent": ""
+      },
+      "notifications": {
+        "apiKeyCopied": ""
+      },
+      "validation": {
+        "apiKeyFormat": ""
       }
     },
     "transcoding": {
@@ -305,11 +330,14 @@
         "totalDuration": "Afspeelduur",
         "defaultNewUsers": "Standaard voor nieuwe gebruikers",
         "createdAt": "Aangemaakt",
-        "updatedAt": "Bijgewerkt"
+        "updatedAt": "Bijgewerkt",
+        "pidAlbum": "Album groep",
+        "pidTrack": "Song identiteit"
       },
       "sections": {
         "basic": "Basisinformatie",
-        "statistics": "Statistieken"
+        "statistics": "Statistieken",
+        "pid": "Blijvende ID's"
       },
       "actions": {
         "scan": "Scan bibliotheek",
@@ -339,7 +367,17 @@
       "messages": {
         "deleteConfirm": "Weet je zeker dat je deze bibliotheek wil verwijderen? Dit verwijdert ook alle gerelateerde data en gebruikerstoegang.",
         "scanInProgress": "Scan is bezig...",
-        "noLibrariesAssigned": "Geen bibliotheken aan deze gebruiker toegewezen"
+        "noLibrariesAssigned": "Geen bibliotheken aan deze gebruiker toegewezen",
+        "pidChangeTitle": "",
+        "pidChangeConfirm": ""
+      },
+      "pid": {
+        "global": "",
+        "folder": "",
+        "custom": "",
+        "spec": "",
+        "help": "",
+        "docs": ""
       }
     },
     "plugin": {
@@ -365,7 +403,12 @@
         "selectedUsers": "Geselecteerde gebruikers",
         "allLibraries": "Sta toe voor alle bibliotheken",
         "selectedLibraries": "Geselecteerde bibliotheken",
-        "allowWriteAccess": "Sta schrijftoegang toe"
+        "allowWriteAccess": "Sta schrijftoegang toe",
+        "linkByUsername": "",
+        "createUsers": "",
+        "restrictHosts": "",
+        "allowedHosts": "",
+        "sqliteMaxSize": ""
       },
       "sections": {
         "status": "Status",
@@ -373,7 +416,10 @@
         "configuration": "Configuratie",
         "manifest": "Manifest",
         "usersPermission": "Gebruikers permissie",
-        "libraryPermission": "Bibliotheekpermissie"
+        "libraryPermission": "Bibliotheekpermissie",
+        "authPermission": "",
+        "networkPermission": "",
+        "sqlitePermission": ""
       },
       "status": {
         "enabled": "Aangezet",
@@ -412,7 +458,12 @@
         "configValidationError": "Configuratiecheck mislukt",
         "schemaRenderError": "Kan het configuratieformulier niet verwerken. Het plugin schema is wellicht ongeldig.",
         "allowWriteAccessHelp": "Met dit ingeschakeld, kan de plug-in bestanden bewerken in de bibliotheekmappen. Standaard kunnen plug-ins alleen lezen.",
-        "idHelp": "De plugin ID, afgeleid van zijn bestandsnaam. Gebruik dit als gerefereerd wordt aan deze plugin in de configuratie opties, zoals Agenten."
+        "idHelp": "De plugin ID, afgeleid van zijn bestandsnaam. Gebruik dit als gerefereerd wordt aan deze plugin in de configuratie opties, zoals Agenten.",
+        "linkByUsernameHelp": "",
+        "createUsersHelp": "",
+        "restrictHostsHelp": "",
+        "sqliteRequestedSize": "",
+        "sqliteMaxSizeHelp": ""
       },
       "placeholders": {
         "configKey": "Sleutel",
@@ -433,7 +484,9 @@
       "sign_in": "Inloggen",
       "sign_in_error": "Authenticatie mislukt, probeer opnieuw a.u.b.",
       "logout": "Uitloggen",
-      "insightsCollectionNote": "Navidrome verzamelt anonieme gebruiksdata om het project te verbeteren. Klik [hier] voor meer info en de mogelijkheid om te weigeren"
+      "insightsCollectionNote": "Navidrome verzamelt anonieme gebruiksdata om het project te verbeteren. Klik [hier] voor meer info en de mogelijkheid om te weigeren",
+      "pluginLoginFailed": "",
+      "pluginLoginNotAllowed": ""
     },
     "validation": {
       "invalidChars": "Gebruik alleen letters en cijfers",
@@ -610,9 +663,9 @@
     "coverUploadError": "Fout bij het toevoegen albumhoes",
     "coverRemoveError": "Fout bij verwijderen albumhoes",
     "metadataRefreshStarted": "Metadata verversen op de achtergrond",
-    "quickConnectApproved": "",
-    "quickConnectInvalidCode": "",
-    "quickConnectError": ""
+    "quickConnectApproved": "%{app} op %{device} is nu ingelogd",
+    "quickConnectInvalidCode": "Ongeldige of verlopen code",
+    "quickConnectError": "Kon de code niet goedkeuren"
   },
   "menu": {
     "library": "Bibliotheek",
@@ -635,7 +688,12 @@
           "album": "Gebruik Album Gain",
           "track": "Gebruik Track Gain"
         },
-        "lastfmNotConfigured": "Last.fm API-sleutel is niet geconfigureerd"
+        "lastfmNotConfigured": "Last.fm API-sleutel is niet geconfigureerd",
+        "dateFormat": "Datum notatie",
+        "dateFormats": {
+          "language": "Zelfde als de taal",
+          "browser": "Zelfde als de browser"
+        }
       }
     },
     "albumList": "Albums",
@@ -650,12 +708,12 @@
     },
     "onlyFavourites": "Toon alleen favorieten",
     "quickConnect": {
-      "name": "",
-      "code": "",
-      "help": "",
-      "confirm": "",
-      "continue": "",
-      "approve": ""
+      "name": "Snel verbinden",
+      "code": "Code",
+      "help": "Voer de code in van een Jellyfin app om het in te loggen op je account",
+      "confirm": "Log %{app} %{version} op %{device} in op je account?",
+      "continue": "Doorgaan",
+      "approve": "Goedkeuren"
     }
   },
   "player": {

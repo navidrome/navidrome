@@ -100,7 +100,7 @@ var _ = Describe("httpServiceImpl", func() {
 			// but it should NOT fail with a "private/loopback" error
 			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
-				URL:       "http://203.0.113.1:1/test", // TEST-NET-3, non-routable but not private
+				URL:       "http://93.184.216.34:1/test",
 				TimeoutMs: 100,
 			})
 			// Should get a network error, not a permission error
@@ -526,9 +526,9 @@ var _ = DescribeTable("isPrivateOrLoopback",
 	Entry("IPv6 link-local fe80::/10", "fe80::1", true),
 	Entry("IPv4 unspecified, which dials the local host", "0.0.0.0", true),
 	Entry("IPv6 unspecified", "::", true),
+	Entry("TEST-NET-3", "203.0.113.1", true),
 	Entry("public IPv4", "8.8.8.8", false),
-	Entry("TEST-NET-3", "203.0.113.1", false),
-	Entry("public IPv6", "2001:db8::1", false),
+	Entry("public IPv6", "2606:4700:4700::1111", false),
 	Entry("DNS name", "example.com", false),
 	Entry("DNS subdomain", "api.example.com", false),
 	Entry("172.32.x is outside 172.16/12", "172.32.0.1", false),

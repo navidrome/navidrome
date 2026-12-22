@@ -83,7 +83,8 @@
         "mood": "Tunnelma",
         "date": "Tallennuspäivä",
         "missing": "Puuttuva",
-        "libraryName": "Kirjasto"
+        "libraryName": "Kirjasto",
+        "played": "Toistettu"
       },
       "actions": {
         "playAll": "Soita",
@@ -162,7 +163,8 @@
       "helperTexts": {
         "name": "Nimen muutos tulee voimaan kun seuraavan kerran kirjaudut sisään",
         "libraries": "Valitse tietyt kirjastot tälle käyttäjälle tai jätä tyhjäksi käyttääksesi oletuskirjastoja",
-        "scrobbleFilter": "Älykkään soittolistan sääntöihin osumat kappaleet ohitetaan Last.fm-, ListenBrainz- ja skrobbausliitännäisissä. Käyttää samaa JSON-syntaksia ja toimintalogiikkaa kuin älykkäät soittolistat. Esimerkki: {\"all\":[{\"lt\":{\"rating\":4}}]}. Jätä tyhjäksi, jos haluat skrobata kaiken. Paikallisiin toistokertoihin tämä ei vaikuta."
+        "scrobbleFilter": "Älykkään soittolistan sääntöihin osumat kappaleet ohitetaan Last.fm-, ListenBrainz- ja skrobbausliitännäisissä. Käyttää samaa JSON-syntaksia ja toimintalogiikkaa kuin älykkäät soittolistat. Esimerkki: {\"all\":[{\"lt\":{\"rating\":4}}]}. Jätä tyhjäksi, jos haluat skrobata kaiken. Paikallisiin toistokertoihin tämä ei vaikuta.",
+        "librariesEdit": "Valitse kirjastot, joihin käyttäjällä on pääsy"
       },
       "notifications": {
         "created": "Käyttäjä luotu",
@@ -190,7 +192,30 @@
         "userName": "Käyttäjänimi",
         "lastSeen": "Viimeksi käytetty",
         "reportRealPath": "Ilmoita todellinen polku",
-        "scrobbleEnabled": "Lähetä kuuntelutottumukset ulkoiseen palveluun"
+        "scrobbleEnabled": "Lähetä kuuntelutottumukset ulkoiseen palveluun",
+        "hasApiKey": "API-avain"
+      },
+      "menuName": "Soittimet ja API-avaimet",
+      "actions": {
+        "generateApiKey": "Luo API-avain",
+        "regenerateApiKey": "Luo uudelleen",
+        "revokeApiKey": "Kumoa",
+        "copyApiKey": "Kopio"
+      },
+      "message": {
+        "apiKeyActive": "Tällä soittimella on API-avain. Käytä sitä sovelluksessasi API-avaimena tai salasanana, jos sovellus ei käytä tunnustodennetta.",
+        "apiKeyNone": "Ei API-avainta. Luo sellainen yhdistääksesi sovelluksen tähän soittimeen.",
+        "apiKeyNoneOther": "Ei API-avainta.",
+        "apiKeyPending": "Kopioi tämä avain nyt. Se tallennetaan, kun napsautat Tallenna, eikä sitä näytetä uudelleen.",
+        "apiKeyRevokePending": "API-avain poistetaan, kun tallennat.",
+        "deleteWithKeyTitle": "Poista soitin",
+        "deleteWithKeyContent": "Tällä soittimella on API-avain. Sitä käyttävät sovellukset lakkaavat toimimasta."
+      },
+      "notifications": {
+        "apiKeyCopied": "API-avain kopioitu leikepöydälle"
+      },
+      "validation": {
+        "apiKeyFormat": "Virheellinen API-avaimen muoto"
       }
     },
     "transcoding": {
@@ -305,11 +330,14 @@
         "totalDuration": "Kesto",
         "defaultNewUsers": "Oletus uusille käyttäjille",
         "createdAt": "Luotu",
-        "updatedAt": "Päivitetty"
+        "updatedAt": "Päivitetty",
+        "pidAlbum": "Albumien ryhmittely",
+        "pidTrack": "Kappaleen tunniste"
       },
       "sections": {
         "basic": "Perustiedot",
-        "statistics": "Tilastot"
+        "statistics": "Tilastot",
+        "pid": "Pysyvät tunnisteet"
       },
       "actions": {
         "scan": "Skannaa kirjasto",
@@ -339,7 +367,17 @@
       "messages": {
         "deleteConfirm": "Haluatko varmasti poistaa tämän kirjaston? Kaikki siihen liittyvät tiedot ja käyttäjien pääsy poistetaan.",
         "scanInProgress": "Skannaus käynnissä...",
-        "noLibrariesAssigned": "Tälle käyttäjälle ei ole määritetty kirjastoja"
+        "noLibrariesAssigned": "Tälle käyttäjälle ei ole määritetty kirjastoja",
+        "pidChangeTitle": "Muutetaanko pysyviä tunnisteita?",
+        "pidChangeConfirm": "Tämä ryhmittelee tämän kirjaston albumit ja kappaleet uudelleen. Kirjaston täydellinen uudelleenskannaus alkaa nyt. Kappaleiden tähdet, arvosanat ja toistokerrat säilytetään. Albumien tähdet ja arvosanat siirtyvät uusiin albumeihin, joissa vanha albumi vastaa uutta."
+      },
+      "pid": {
+        "global": "Käytä yleistä asetusta (%{value})",
+        "folder": "Kansio (yksi albumi per kansio)",
+        "custom": "Mukautettu",
+        "spec": "PID-määrittely",
+        "help": "Tunnisteet ja attribuutit, jotka yksilöivät kohteen. Katso syntaksohjeet dokumentaatiosta:",
+        "docs": "Pysyvät tunnisteet"
       }
     },
     "plugin": {
@@ -365,7 +403,12 @@
         "selectedUsers": "Valitut käyttäjät",
         "allLibraries": "Salli kaikki kirjastot",
         "selectedLibraries": "Valitut kirjastot",
-        "allowWriteAccess": "Salli kirjoitusoikeus"
+        "allowWriteAccess": "Salli kirjoitusoikeus",
+        "linkByUsername": "Linkitä olemassa olevat käyttäjät",
+        "createUsers": "Luo uusia käyttäjiä",
+        "restrictHosts": "",
+        "allowedHosts": "",
+        "sqliteMaxSize": ""
       },
       "sections": {
         "status": "Tila",
@@ -373,7 +416,10 @@
         "configuration": "Määritykset",
         "manifest": "Luettelo",
         "usersPermission": "Käyttäjäoikeudet",
-        "libraryPermission": "Kirjaston oikeudet"
+        "libraryPermission": "Kirjaston oikeudet",
+        "authPermission": "Kirjautumisoikeus",
+        "networkPermission": "",
+        "sqlitePermission": ""
       },
       "status": {
         "enabled": "Käytössä",
@@ -412,7 +458,12 @@
         "configValidationError": "Määrityksen validointi epäonnistui:",
         "schemaRenderError": "Konfiguraatiolomaketta ei voi näyttää. Lisäosan skeema saattaa olla virheellinen.",
         "allowWriteAccessHelp": "Kun otettu käyttöön, liitännäinen voi muokata tiedostoja kirjastohakemistoissa. Oletuksena liitännäisillä on vain luku -oikeus.",
-        "idHelp": "Lisäosan ID, joka johdetaan sen tiedostonimestä. Käytä sitä viitatessasi tähän lisäosaan määritelmäasetuksissa, kuten agenteissa."
+        "idHelp": "Lisäosan ID, joka johdetaan sen tiedostonimestä. Käytä sitä viitatessasi tähän lisäosaan määritelmäasetuksissa, kuten agenteissa.",
+        "linkByUsernameHelp": "Ensimmäisellä kirjautumiskerralla tällä lisäosalla käytä olemassa olevaa käyttäjää samalla käyttäjätunnuksella. Ota tämä käyttöön vain, jos luotat kaikkien lisäosan tarjoamien kirjautumisten käyttäjätunnuksiin: kuka tahansa, joka voi valita käyttäjätunnuksensa siellä, voi ottaa haltuunsa samannimisen käyttäjän, myös ylläpitäjät.",
+        "createUsersHelp": "Luo käyttäjä ensimmäisellä kirjautumiskerralla tällä lisäosalla, jos käyttäjätunnus ei ole käytössä. Uudet käyttäjät eivät ole koskaan ylläpitäjiä. Edellyttää 'Salli kaikki käyttäjät' -asetusta.",
+        "restrictHostsHelp": "",
+        "sqliteRequestedSize": "",
+        "sqliteMaxSizeHelp": ""
       },
       "placeholders": {
         "configKey": "avain",
@@ -433,7 +484,9 @@
       "sign_in": "Kirjaudu",
       "sign_in_error": "Kirjautuminen epäonnistui. Yritä uudelleen",
       "logout": "Kirjaudu ulos",
-      "insightsCollectionNote": "Navidrome kerää anonyymejä käyttötietoja auttaakseen parantamaan\nprojektia. Paina [tästä] saadaksesi lisätietoa\nja halutessasi kieltäytyä"
+      "insightsCollectionNote": "Navidrome kerää anonyymejä käyttötietoja auttaakseen parantamaan\nprojektia. Paina [tästä] saadaksesi lisätietoa\nja halutessasi kieltäytyä",
+      "pluginLoginFailed": "Kirjautuminen epäonnistui, yritä uudelleen",
+      "pluginLoginNotAllowed": "Tällä tilillä ei ole oikeutta kirjautua sisään. Pyydä käyttöoikeutta järjestelmänvalvojaltasi."
     },
     "validation": {
       "invalidChars": "Käytä vain kirjaimia ja numeroita",
@@ -610,9 +663,9 @@
     "coverUploadError": "Virhe ladattaessa kansikuvaa",
     "coverRemoveError": "Virhe poistettaessa kansikuvaa",
     "metadataRefreshStarted": "Metatietoja päivitetään taustalla",
-    "quickConnectApproved": "",
-    "quickConnectInvalidCode": "",
-    "quickConnectError": ""
+    "quickConnectApproved": "%{app} laitteessa %{device} on nyt kirjautunut sisään",
+    "quickConnectInvalidCode": "Virheellinen tai vanhentunut koodi",
+    "quickConnectError": "Koodin hyväksyminen epäonnistui"
   },
   "menu": {
     "library": "Kirjasto",
@@ -635,7 +688,12 @@
           "album": "Käytä albumin äänen normalisointia",
           "track": "Käytä kappaleen äänen normalisointia"
         },
-        "lastfmNotConfigured": "Last.fm API-avainta ei ole määritetty"
+        "lastfmNotConfigured": "Last.fm API-avainta ei ole määritetty",
+        "dateFormat": "Päivämäärämuoto",
+        "dateFormats": {
+          "language": "Kielen mukainen",
+          "browser": "Selaimen mukainen"
+        }
       }
     },
     "albumList": "Albumit",
@@ -650,12 +708,12 @@
     },
     "onlyFavourites": "Näytä vain suosikit",
     "quickConnect": {
-      "name": "",
-      "code": "",
-      "help": "",
-      "confirm": "",
-      "continue": "",
-      "approve": ""
+      "name": "Pikayhteys",
+      "code": "Koodi",
+      "help": "Kirjoita Jellyfin-sovelluksen näyttämä koodi kirjautuaksesi tilillesi",
+      "confirm": "Kirjaudutaanko tilillesi sovelluksessa %{app} %{version} laitteella %{device}?",
+      "continue": "Jatka",
+      "approve": "Hyväksy"
     }
   },
   "player": {

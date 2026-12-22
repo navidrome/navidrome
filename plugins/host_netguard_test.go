@@ -67,6 +67,10 @@ var _ = Describe("host_netguard", func() {
 		Entry("blocks IPv6 loopback with a zone", nil, "[::1%lo]:80", false),
 		// Go's dialer reports an IPv4-mapped address with a zone in this form.
 		Entry("blocks IPv4 loopback with a zone", nil, "127.0.0.1%lo:80", false),
+		Entry("blocks CGNAT", nil, "100.64.0.1:80", false),
+		Entry("blocks a 6to4 address that embeds loopback", nil, "[2002:7f00:1::]:80", false),
+		Entry("blocks a NAT64 address that embeds cloud metadata", nil, "[64:ff9b::a9fe:a9fe]:80", false),
+		Entry("allows public IPv4", nil, "93.184.216.34:443", true),
 		Entry("allows public IPv6 with a zone", nil, "[2606:4700:4700::1111%eth0]:443", true),
 		Entry("allows a zoned address covered by a CIDR entry", []string{"fe80::/10"}, "[fe80::1%eth0]:80", true),
 		Entry("allows a zoned address listed with its zone", []string{"fe80::1%eth0"}, "[fe80::1%eth0]:80", true),

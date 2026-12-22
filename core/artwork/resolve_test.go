@@ -486,6 +486,105 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.refMtime).To(BeNumerically(">", 0))
 		})
 
+		It("keeps the previous state when the libraries cannot be read to check a playlist image", func() {
+			tests.SkipOnWindows("symlink semantics")
+			libDir := GinkgoT().TempDir()
+			Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Plain", Path: libDir})).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(libDir, "art"), 0700)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(libDir, "art", "real.png"), []byte("image"), 0600)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(libDir, "lists"), 0700)).To(Succeed())
+			link := filepath.Join(libDir, "lists", "cover.jpg")
+			Expect(os.Symlink(filepath.Join(libDir, "art", "real.png"), link)).To(Succeed())
+
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			res, ok := newResolver(ds, ag, ffm, nil).resolvePlaylistFile(cancelled, link)
+			Expect(ok).To(BeFalse())
+			Expect(res.localError).To(BeTrue())
+		})
+
+		It("does not treat a library with an empty path as the working directory", func() {
+			tests.SkipOnWindows("symlink semantics")
+			baseDir, err := filepath.EvalSymlinks(GinkgoT().TempDir())
+			Expect(err).ToNot(HaveOccurred())
+			GinkgoT().Chdir(baseDir)
+			Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Empty"})).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(baseDir, "art"), 0700)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(baseDir, "art", "real.png"), []byte("image"), 0600)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(baseDir, "lists"), 0700)).To(Succeed())
+			link := filepath.Join(baseDir, "lists", "cover.jpg")
+			Expect(os.Symlink(filepath.Join(baseDir, "art", "real.png"), link)).To(Succeed())
+
+			_, ok := newResolver(ds, ag, ffm, nil).resolvePlaylistFile(ctx, link)
+			Expect(ok).To(BeFalse())
+		})
+
+		It("accepts a playlist image linked to another folder of a library set with a relative path", func() {
+			tests.SkipOnWindows("symlink semantics")
+			libDir, err := filepath.EvalSymlinks(GinkgoT().TempDir()) // as the working directory reports it
+			Expect(err).ToNot(HaveOccurred())
+			GinkgoT().Chdir(filepath.Dir(libDir))
+			Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Relative", Path: filepath.Base(libDir)})).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(libDir, "art"), 0700)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(libDir, "art", "real.png"), []byte("image"), 0600)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(libDir, "lists"), 0700)).To(Succeed())
+			link := filepath.Join(libDir, "lists", "cover.jpg")
+			Expect(os.Symlink(filepath.Join(libDir, "art", "real.png"), link)).To(Succeed())
+
+			for _, path := range []string{link, filepath.Join(filepath.Base(libDir), "lists", "cover.jpg")} {
+				res, ok := newResolver(ds, ag, ffm, nil).resolvePlaylistFile(ctx, path)
+				Expect(ok).To(BeTrue(), path)
+				res.reader.Close()
+			}
+		})
+
+		DescribeTable("checks where a symlinked playlist image points",
+			func(sidecar bool, target func(libDir, outsideDir string) string, served bool) {
+				tests.SkipOnWindows("symlink semantics")
+				artless("t1") // no grid tiles, so only the linked image could produce a reader
+				libDir, outsideDir := GinkgoT().TempDir(), GinkgoT().TempDir()
+				Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Plain", Path: libDir})).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(libDir, "real.png"), []byte("image"), 0600)).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(libDir, "config.ini"), []byte("password=secret"), 0600)).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(outsideDir, "secret.jpg"), []byte("secret"), 0600)).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(outsideDir, "passwd"), []byte("secret"), 0600)).To(Succeed())
+				pl := model.Playlist{ID: "plsym", Name: "Playlist"}
+				link := filepath.Join(libDir, "cover.jpg")
+				if sidecar {
+					pl.Path = filepath.Join(libDir, "list.m3u")
+					Expect(os.WriteFile(pl.Path, []byte("#EXTM3U"), 0600)).To(Succeed())
+					link = filepath.Join(libDir, "list.jpg")
+				} else {
+					pl.ExternalImageURL = link
+				}
+				Expect(os.Symlink(target(libDir, outsideDir), link)).To(Succeed())
+
+				putPlaylist(ctx, ds, pl, "t1")
+
+				res, err := newResolver(ds, ag, ffm, nil).resolve(ctx, model.ArtworkQueueItem{ItemKind: "pl", ItemID: "plsym"})
+				Expect(err).ToNot(HaveOccurred())
+				if !served {
+					Expect(res.reader).To(BeNil())
+					return
+				}
+				Expect(res.reader).ToNot(BeNil())
+				defer res.reader.Close()
+				Expect(io.ReadAll(res.reader)).To(Equal([]byte("image")))
+			},
+			Entry("serves an ExternalImageURL image inside the library",
+				false, func(lib, _ string) string { return filepath.Join(lib, "real.png") }, true),
+			Entry("never serves an ExternalImageURL image outside the library",
+				false, func(_, out string) string { return filepath.Join(out, "secret.jpg") }, false),
+			Entry("never serves an ExternalImageURL non-image file outside the library",
+				false, func(_, out string) string { return filepath.Join(out, "passwd") }, false),
+			Entry("never serves an ExternalImageURL non-image file inside the library",
+				false, func(lib, _ string) string { return filepath.Join(lib, "config.ini") }, false),
+			Entry("serves a sidecar image inside the library",
+				true, func(lib, _ string) string { return filepath.Join(lib, "real.png") }, true),
+			Entry("never serves a sidecar image outside the library",
+				true, func(_, out string) string { return filepath.Join(out, "secret.jpg") }, false),
+		)
+
 		It("never opens a local ExternalImageURL that is not an image file", func() {
 			artless("t1") // no grid tiles, so only the local file could produce a reader
 			dir := GinkgoT().TempDir()
