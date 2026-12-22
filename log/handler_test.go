@@ -1,10 +1,12 @@
 package log_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	stdlog "log"
 	"log/slog"
 	"os"
 	"runtime"
@@ -42,14 +44,14 @@ var _ = Describe("NewHandler", func() {
 		})
 
 		It("logs a key only once, with the value set last", func() {
-			var output keyRecorder
-			slog.SetDefault(slog.New(log.NewHandler(&output)))
+			var output bytes.Buffer
+			slog.SetDefault(slog.New(log.NewHandler(slog.NewTextHandler(&output, nil))))
 
 			slog.InfoContext(ctx, "message", "file", "from-call")
-			Expect(output.attrs).To(Equal([]string{"requestId=abc", "file=from-call"}))
+			Expect(output.String()).To(HaveSuffix(" msg=message requestId=abc file=from-call\n"))
 
 			slog.InfoContext(log.NewContext(ctx, "file", "from-inner-ctx"), "message")
-			Expect(output.attrs).To(Equal([]string{"requestId=abc", "file=from-inner-ctx"}))
+			Expect(output.String()).To(HaveSuffix(" msg=message requestId=abc file=from-inner-ctx\n"))
 		})
 
 		It("does not change the parent context", func() {
@@ -100,23 +102,12 @@ var _ = Describe("NewHandler", func() {
 		Expect(entries.Last().Attrs["sourceLine"]).To(HaveSuffix(fmt.Sprintf("/log/handler_test.go:%d", line+1)))
 		log.Trace("message")
 		Expect(entries.Last().Attrs["sourceLine"]).To(HaveSuffix(fmt.Sprintf("/log/handler_test.go:%d", line+3)))
+
+		stdlog.Print("message")
+		Expect(entries.Last().Message).To(Equal("message"))
+		Expect(entries.Last().Attrs).ToNot(HaveKey("sourceLine"))
 	})
 })
-
-// keyRecorder keeps the attributes of the last entry, including repeated keys.
-type keyRecorder struct {
-	slog.Handler
-	attrs []string
-}
-
-func (h *keyRecorder) Handle(_ context.Context, r slog.Record) error {
-	h.attrs = nil
-	r.Attrs(func(a slog.Attr) bool {
-		h.attrs = append(h.attrs, a.String())
-		return true
-	})
-	return nil
-}
 
 func BenchmarkHandler(b *testing.B) {
 	b.Cleanup(func() {

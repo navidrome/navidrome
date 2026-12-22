@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"runtime"
 	"strings"
+
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 const (
@@ -66,13 +68,14 @@ func callerFile() string {
 
 func (h handler) Handle(ctx context.Context, r slog.Record) error {
 	c := cleaner{redact: redacting.Load(), secrets: secretsFrom(ctx)}
-	ctxAttrs := attrsFrom(ctx)
-	attrs := make([]slog.Attr, 0, len(ctxAttrs)+r.NumAttrs()+1)
+	attrs := make([]slog.Attr, 0, 16) // a constant size keeps it on the stack
 	if logSourceLine.Load() {
-		f, _ := runtime.CallersFrames([]uintptr{r.PC}).Next()
-		attrs = append(attrs, slog.String(sourceLineKey, fmt.Sprintf("file://%s:%d", f.File, f.Line)))
+		// Lines from the standard log package have no source.
+		if src := r.Source(); src != nil {
+			attrs = append(attrs, slog.String(sourceLineKey, fmt.Sprintf("file://%s:%d", src.File, src.Line)))
+		}
 	}
-	for _, a := range ctxAttrs {
+	for _, a := range attrsFrom(ctx) {
 		if !hasAttr(r, a.Key) {
 			attrs = append(attrs, c.attr(a))
 		}
@@ -101,11 +104,7 @@ func hasAttr(r slog.Record, key string) bool {
 
 func (h handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	c := cleaner{redact: redacting.Load()}
-	cleaned := make([]slog.Attr, len(attrs))
-	for i, a := range attrs {
-		cleaned[i] = c.attr(a)
-	}
-	return handler{next: h.next.WithAttrs(cleaned)}
+	return handler{next: h.next.WithAttrs(slice.Map(attrs, c.attr))}
 }
 
 func (h handler) WithGroup(name string) slog.Handler {

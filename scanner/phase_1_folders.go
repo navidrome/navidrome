@@ -181,8 +181,8 @@ func (p *phaseFolders) producer() ppl.Producer[*folderEntry] {
 				})
 
 				// Log folder info
-				log.TraceContext(p.ctx, "Scanner: Checking folder state", "folder", folder.path, "_updTime", folder.updTime,
-					"_modTime", folder.modTime, "_lastScanStartedAt", folder.job.lib.LastScanStartedAt,
+				log.TraceContext(p.ctx, "Scanner: Checking folder state", "folder", folder.path, "updTime", folder.updTime,
+					"modTime", folder.modTime, "lastScanStartedAt", folder.job.lib.LastScanStartedAt,
 					"numAudioFiles", len(folder.audioFiles), "numImageFiles", len(folder.imageFiles),
 					"numPlaylists", len(folder.playlistFiles), "numSubfolders", folder.numSubFolders)
 

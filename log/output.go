@@ -27,17 +27,26 @@ func newTextHandler(w io.Writer) slog.Handler {
 	return slog.NewTextHandler(w, &slog.HandlerOptions{
 		Level: lowestLevel,
 		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
-			if level, ok := levelOf(a); ok {
-				switch level {
-				case LevelTrace:
-					a.Value = slog.StringValue("TRACE")
-				case LevelFatal:
-					a.Value = slog.StringValue("FATAL")
+			if a.Key == slog.LevelKey {
+				// slog allocates to format a Level, but not a string.
+				if level, ok := a.Value.Any().(slog.Level); ok {
+					a.Value = slog.StringValue(levelName(level))
 				}
 			}
 			return a
 		},
 	})
+}
+
+func levelName(level slog.Level) string {
+	switch level {
+	case LevelTrace:
+		return "TRACE"
+	case LevelFatal:
+		return "FATAL"
+	default:
+		return level.String()
+	}
 }
 
 // ANSI color codes
@@ -56,8 +65,8 @@ func newColorHandler(w io.Writer) slog.Handler {
 			if a.Key == errorKey {
 				return tint.Attr(colorBrightRed, a)
 			}
-			if level, ok := levelOf(a); ok {
-				switch level {
+			if a.Key == slog.LevelKey {
+				switch a.Value.Any() {
 				case LevelTrace:
 					return tint.Attr(colorGray, slog.String(a.Key, "TRC"))
 				case slog.LevelDebug:
@@ -73,32 +82,20 @@ func newColorHandler(w io.Writer) slog.Handler {
 	})
 }
 
-func levelOf(a slog.Attr) (slog.Level, bool) {
-	if a.Key != slog.LevelKey {
-		return 0, false
-	}
-	level, ok := a.Value.Any().(slog.Level)
-	return level, ok
-}
-
 // journalHandler prepends a syslog priority prefix (<N>) to each line, which tells
 // systemd-journald the severity of the entry.
 //
 // See https://www.freedesktop.org/software/systemd/man/sd-daemon.html
 type journalHandler struct {
-	next slog.Handler // writes to line
-	mu   *sync.Mutex
-	line *bytes.Buffer
-	w    io.Writer
+	slog.Handler // writes to line
+	mu           *sync.Mutex
+	line         *bytes.Buffer
+	w            io.Writer
 }
 
 func newJournalHandler(w io.Writer) slog.Handler {
 	line := &bytes.Buffer{}
-	return journalHandler{next: newTextHandler(line), mu: &sync.Mutex{}, line: line, w: w}
-}
-
-func (h journalHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	return h.next.Enabled(ctx, level)
+	return journalHandler{Handler: newTextHandler(line), mu: &sync.Mutex{}, line: line, w: w}
 }
 
 func (h journalHandler) Handle(ctx context.Context, r slog.Record) error {
@@ -106,7 +103,7 @@ func (h journalHandler) Handle(ctx context.Context, r slog.Record) error {
 	defer h.mu.Unlock()
 	h.line.Reset()
 	fmt.Fprintf(h.line, "<%d>", syslogPriority(r.Level))
-	if err := h.next.Handle(ctx, r); err != nil {
+	if err := h.Handler.Handle(ctx, r); err != nil {
 		return err
 	}
 	_, err := h.w.Write(h.line.Bytes())
@@ -114,12 +111,12 @@ func (h journalHandler) Handle(ctx context.Context, r slog.Record) error {
 }
 
 func (h journalHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	h.next = h.next.WithAttrs(attrs)
+	h.Handler = h.Handler.WithAttrs(attrs)
 	return h
 }
 
 func (h journalHandler) WithGroup(name string) slog.Handler {
-	h.next = h.next.WithGroup(name)
+	h.Handler = h.Handler.WithGroup(name)
 	return h
 }
 

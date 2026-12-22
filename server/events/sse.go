@@ -279,9 +279,7 @@ func sendOrDrop(client client, msg message) {
 	select {
 	case client.msgC <- msg:
 	default:
-		if slog.Default().Enabled(context.Background(), log.LevelTrace) {
-			log.Trace("Event dropped because client's channel is full", "event", msg, "client", client.String())
-		}
+		log.Trace("Event dropped because client's channel is full", "event", msg, "client", client.String())
 	}
 }
 

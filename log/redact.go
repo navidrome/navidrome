@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 const redactedMark = "[REDACTED]"
@@ -16,7 +18,7 @@ type redaction struct {
 	pattern string
 }
 
-// redactions must all match only text with a ':' or a '=', which redactText checks first.
+// redactions must all match only text with a ':' or a '=', which Redact checks first.
 var redactions = []redaction{
 	// Sensitive request headers, logged as a JSON blob at trace level. Keep this first: the patterns
 	// below can remove the closing quote it needs. Values may hold escaped quotes.
@@ -53,15 +55,13 @@ var redactions = []redaction{
 	// to the next query separator or whitespace, not just word chars. A [\w]+ class would stop
 	// at a JWT's first '.' and leak its payload and signature. Case-insensitive with an
 	// optional underscore: the API accepts api_key, apikey and ApiKey alike.
-	{`=`, `(?i)([^\w]api_?key=)[^&\s]+`},
+	// Listed twice because needs is case-sensitive.
+	{`y=`, `(?i)([^\w]api_?key=)[^&\s]+`},
+	{`Y=`, `(?i)([^\w]api_?key=)[^&\s]+`},
 }
 
 var redactionRegexps = sync.OnceValue(func() []*regexp.Regexp {
-	res := make([]*regexp.Regexp, len(redactions))
-	for i, r := range redactions {
-		res[i] = regexp.MustCompile(r.pattern)
-	}
-	return res
+	return slice.Map(redactions, func(r redaction) *regexp.Regexp { return regexp.MustCompile(r.pattern) })
 })
 
 // Redact hides the credentials found in msg, even when redacting is disabled.
@@ -104,11 +104,7 @@ func (c cleaner) attr(a slog.Attr) slog.Attr {
 	case slog.KindAny:
 		v = slog.StringValue(c.text(formatAny(v.Any())))
 	case slog.KindGroup:
-		group := make([]slog.Attr, len(v.Group()))
-		for i, ga := range v.Group() {
-			group[i] = c.attr(ga)
-		}
-		v = slog.GroupValue(group...)
+		v = slog.GroupValue(slice.Map(v.Group(), c.attr)...)
 	default:
 		// A number can also be a secret.
 		if len(c.secrets) > 0 {
