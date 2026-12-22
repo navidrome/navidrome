@@ -12,6 +12,8 @@ var ParseLanguages = parseLanguages
 
 var ValidateURL = validateURL
 
+var ValidateHeaderName = validateHeaderName
+
 var NormalizeSearchBackend = normalizeSearchBackend
 
 var ToPascalCase = toPascalCase

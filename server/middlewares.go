@@ -176,7 +176,8 @@ func clientUniqueIDMiddleware(next http.Handler) http.Handler {
 // a client cannot pick its own identity and evade controls keyed on it. When TrustedSources is set,
 // the peer address is kept in the context as request.ReverseProxyIp.
 func realIPMiddleware(next http.Handler) http.Handler {
-	trusted := conf.Server().ExtAuth.TrustedSources
+	cfg := conf.Server()
+	trusted := cfg.ExtAuth.TrustedSources
 	fromPeer := middleware.ClientIPFromRemoteAddr(next)
 	if trusted == "" {
 		return fromPeer
@@ -185,18 +186,12 @@ func realIPMiddleware(next http.Handler) http.Handler {
 	// ClientIPFromXFF ignores the header unless the peer is in a trusted CIDR, which a socket peer
 	// ("@") never is. dispatch already checked the peer, so trust the hop the local proxy wrote.
 	xff := middleware.ClientIPFromXFFTrustedProxies(1)
-	if prefixes := trustedProxyPrefixes(trusted); len(prefixes) > 0 && !strings.HasPrefix(conf.Server().Address, "unix:") {
+	if prefixes := trustedProxyPrefixes(trusted); len(prefixes) > 0 && !strings.HasPrefix(cfg.Address, "unix:") {
 		xff = middleware.ClientIPFromXFF(prefixes...)
 	}
 
-	// Last match wins. Proxies pass headers they do not set through from the client unchanged, so
-	// X-Forwarded-For beats all, and X-Real-IP (often the only one nginx sets) beats True-Client-IP.
-	fromProxy := chi.Chain(
-		middleware.ClientIPFromRemoteAddr,
-		middleware.ClientIPFromHeader("True-Client-IP"),
-		middleware.ClientIPFromHeader("X-Real-IP"),
-		xff,
-	).Handler(mirrorClientIP(next))
+	resolvers := append(chi.Middlewares{middleware.ClientIPFromRemoteAddr}, clientIPResolvers(cfg.ClientIPHeader, xff)...)
+	fromProxy := resolvers.Handler(mirrorClientIP(next))
 
 	dispatch := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if validateIPAgainstList(r.RemoteAddr, trusted) {
@@ -207,6 +202,24 @@ func realIPMiddleware(next http.Handler) http.Handler {
 		fromPeer.ServeHTTP(w, r)
 	})
 	return reqToCtx(request.ReverseProxyIp, func(r *http.Request) any { return r.RemoteAddr })(dispatch)
+}
+
+// clientIPResolvers returns the chain that reads the client IP from a trusted proxy's request. A
+// pinned header is the only one read, as the client controls every header the proxy does not set.
+func clientIPResolvers(header string, xff func(http.Handler) http.Handler) chi.Middlewares {
+	switch {
+	case header == "":
+		// Last match wins: X-Forwarded-For beats all, and X-Real-IP (often the only one nginx sets) beats True-Client-IP.
+		return chi.Middlewares{
+			middleware.ClientIPFromHeader("True-Client-IP"),
+			middleware.ClientIPFromHeader("X-Real-IP"),
+			xff,
+		}
+	case http.CanonicalHeaderKey(header) == xForwardedFor:
+		return chi.Middlewares{xff}
+	default:
+		return chi.Middlewares{middleware.ClientIPFromHeader(header)}
+	}
 }
 
 // mirrorClientIP copies the resolved client IP into RemoteAddr when it differs from the peer.
@@ -300,6 +313,7 @@ func serverAddressMiddleware(h http.Handler) http.Handler {
 
 // Define constants for the X-Forwarded-* header keys.
 var (
+	xForwardedFor    = http.CanonicalHeaderKey("X-Forwarded-For")
 	xForwardedHost   = http.CanonicalHeaderKey("X-Forwarded-Host")
 	xForwardedProto  = http.CanonicalHeaderKey("X-Forwarded-Proto")
 	xForwardedScheme = http.CanonicalHeaderKey("X-Forwarded-Scheme")

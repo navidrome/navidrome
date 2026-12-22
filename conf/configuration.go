@@ -28,6 +28,7 @@ import (
 	"github.com/navidrome/navidrome/utils/run"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/spf13/viper"
+	"golang.org/x/net/http/httpguts"
 )
 
 type Options struct {
@@ -116,6 +117,7 @@ type Options struct {
 	AuthWindowLength                time.Duration
 	PasswordEncryptionKey           string
 	ExtAuth                         extAuthOptions
+	ClientIPHeader                  string
 	Plugins                         pluginsOptions
 	HTTPHeaders                     httpHeaderOptions   `json:",omitzero"`
 	Prometheus                      prometheusOptions   `json:",omitzero"`
@@ -455,6 +457,7 @@ func Load(noConfigDump bool) {
 		validateByteSize("MaxImageUploadSize", s.MaxImageUploadSize),
 		validateByteSize("MaxImageSize", s.MaxImageSize),
 		validateURL("ExtAuth.LogoutURL", s.ExtAuth.LogoutURL),
+		validateHeaderName("ClientIPHeader", s.ClientIPHeader),
 	)
 	if err != nil {
 		logFatal(err)
@@ -524,6 +527,10 @@ func Load(noConfigDump bool) {
 	if imgSize < uploadSize {
 		log.Warn("MaxImageSize must be at least MaxImageUploadSize, raising", "value", s.MaxImageSize, "newValue", s.MaxImageUploadSize)
 		s.MaxImageSize = s.MaxImageUploadSize
+	}
+
+	if s.ClientIPHeader != "" && s.ExtAuth.TrustedSources == "" {
+		log.Warn("ClientIPHeader has no effect without ExtAuth.TrustedSources", "header", s.ClientIPHeader)
 	}
 
 	current.Store(s)
@@ -1008,6 +1015,15 @@ func validateSchedule(schedule, field string) (string, error) {
 	return schedule, nil
 }
 
+func validateHeaderName(optionName, name string) func() error {
+	return func() error {
+		if name != "" && !httpguts.ValidHeaderFieldName(name) {
+			return fmt.Errorf("invalid %s %q: not a valid HTTP header name", optionName, name)
+		}
+		return nil
+	}
+}
+
 // validateURL checks if the provided URL is valid and has either http or https scheme.
 // It returns a function that can be used as a hook to validate URLs in the config.
 func validateURL(optionName, optionURL string) func() error {
@@ -1155,6 +1171,7 @@ func setViperDefaults() {
 	viper.SetDefault("extauth.userheader", "Remote-User")
 	viper.SetDefault("extauth.trustedsources", "")
 	viper.SetDefault("extauth.logouturl", "")
+	viper.SetDefault("clientipheader", "")
 	viper.SetDefault("prometheus.enabled", false)
 	viper.SetDefault("prometheus.metricspath", consts.PrometheusDefaultPath)
 	viper.SetDefault("prometheus.password", "")
