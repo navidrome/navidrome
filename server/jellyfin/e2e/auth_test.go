@@ -6,6 +6,8 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/auth"
+	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -96,6 +98,92 @@ var _ = Describe("Authentication", func() {
 			pw = httptest.NewRecorder()
 			router.ServeHTTP(pw, r)
 			Expect(pw.Code).To(Equal(http.StatusUnauthorized))
+		})
+	})
+
+	Describe("API keys", func() {
+		const key = "nds_0123456789abcdefghijkl"
+		var playerID string
+
+		BeforeEach(func() {
+			playerID = testID("key-player")
+			Expect(ds.Player().Put(ctx, &model.Player{
+				ID: playerID, UserId: regularUser.ID, Name: "My phone", Client: "Finamp", UserAgent: "Pixel",
+			})).To(Succeed())
+			Expect(ds.Player().SetAPIKey(request.WithUser(ctx, regularUser), playerID, key)).To(Succeed())
+		})
+
+		meWith := func(token string) *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "/Users/Me", nil)
+			r.Header.Set("Authorization", `MediaBrowser Client="Finamp", Device="Tablet", DeviceId="d1", Version="1.0", Token="`+token+`"`)
+			router.ServeHTTP(w, r)
+			return w
+		}
+
+		It("logs in with a key as the password, until the key is revoked", func() {
+			var res dto.AuthenticationResult
+			parseInto(authenticate("regular", key), &res)
+			Expect(res.User.Name).To(Equal("regular"))
+
+			var me dto.UserDto
+			parseInto(meWith(res.AccessToken), &me)
+			Expect(me.Name).To(Equal("regular"))
+
+			Expect(ds.Player().SetAPIKey(request.WithUser(ctx, regularUser), playerID, "")).To(Succeed())
+			Expect(meWith(res.AccessToken).Code).To(Equal(http.StatusUnauthorized))
+			Expect(authenticate("regular", key).Code).To(Equal(http.StatusUnauthorized))
+		})
+
+		It("rejects the key of another user as the password", func() {
+			Expect(authenticate("admin", key).Code).To(Equal(http.StatusUnauthorized))
+		})
+
+		It("rejects an unknown key, as the password or as a token", func() {
+			const unknown = "nds_unknown6789abcdefghijk"
+			Expect(authenticate("regular", unknown).Code).To(Equal(http.StatusUnauthorized))
+			Expect(meWith(unknown).Code).To(Equal(http.StatusUnauthorized))
+		})
+
+		It("uses the player of the key instead of registering the device", func() {
+			Expect(meWith(key).Code).To(Equal(http.StatusOK))
+
+			players, err := ds.Player().ReadAll(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(players).To(HaveLen(1))
+			Expect(players[0].ID).To(Equal(playerID))
+			Expect(players[0].Name).To(Equal("My phone"))
+			Expect(players[0].UserAgent).To(Equal("Tablet"))
+			Expect(players[0].HasAPIKey).To(BeTrue())
+		})
+
+		It("applies the player settings to a request that has only the key, and keeps its device", func() {
+			plr, err := ds.Player().Get(ctx, playerID)
+			Expect(err).ToNot(HaveOccurred())
+			trc, err := ds.Transcoding().FindByFormat(ctx, "opus")
+			Expect(err).ToNot(HaveOccurred())
+			plr.TranscodingId = trc.ID
+			Expect(ds.Player().Put(ctx, plr)).To(Succeed())
+
+			w := rawReq("GET", "/Audio/"+enc(songID("Something"))+"/stream?ApiKey="+key, "")
+			Expect(w.Code).To(Equal(http.StatusOK))
+			Expect(streamerSpy.LastRequest.Format).To(Equal("opus"))
+
+			plr, err = ds.Player().Get(ctx, playerID)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(plr.UserAgent).To(Equal("Pixel"))
+		})
+
+		It("cannot approve a Quick Connect sign-in, which would outlive the key", func() {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodPost, "/QuickConnect/Initiate", nil)
+			r.Header.Set("Authorization", `MediaBrowser Client="Finamp", Device="Pixel", DeviceId="new", Version="1.0"`)
+			router.ServeHTTP(w, r)
+			var pending dto.QuickConnectResult
+			parseInto(w, &pending)
+
+			Expect(rawReq("POST", "/QuickConnect/Authorize?Code="+pending.Code+"&ApiKey="+key, "").Code).To(Equal(http.StatusForbidden))
+			Expect(postAs(regularUser, "/QuickConnect/Authorize?Code="+pending.Code, "").Code).To(Equal(http.StatusOK))
 		})
 	})
 

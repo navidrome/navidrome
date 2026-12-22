@@ -26,26 +26,37 @@ func (api *Router) authenticateByName(w http.ResponseWriter, r *http.Request) {
 
 	// Navidrome stores recoverable passwords; this mirrors Subsonic's validateCredentials plaintext path.
 	usr, err := api.ds.User().FindByUsernameWithPassword(ctx, body.Username)
-	if body.Pw == "" || err != nil || usr == nil || usr.Password != body.Pw {
-		log.Warn(ctx, "Jellyfin API: invalid login", "username", body.Username, "remoteAddr", r.RemoteAddr)
+	if err == nil && body.Pw != "" && usr.Password == body.Pw {
+		api.signIn(w, r, usr)
+		return
+	}
+	if err == nil {
+		_, err = auth.PlayerFromPassword(ctx, api.ds, usr, body.Pw)
+	}
+	if err != nil {
+		log.Warn(ctx, "Jellyfin API: invalid login", "username", body.Username, "remoteAddr", r.RemoteAddr, err)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	api.signIn(w, r, usr)
+	// The key is its own access token, so revoking it signs the client out
+	api.signInWithToken(w, r, usr, body.Pw)
 }
 
 func (api *Router) signIn(w http.ResponseWriter, r *http.Request, usr *model.User) {
+	token, err := auth.CreateAPIToken(usr, auth.AudienceJellyfin)
+	if err != nil {
+		api.internalError(w, r, err)
+		return
+	}
+	api.signInWithToken(w, r, usr, token)
+}
+
+func (api *Router) signInWithToken(w http.ResponseWriter, r *http.Request, usr *model.User, token string) {
 	ctx := r.Context()
 	// Best-effort, like the web UI's validateLogin: without it, Jellyfin-only users show a
 	// never/stale "Last Login" in the admin UI.
 	if err := api.ds.User().UpdateLastLoginAt(ctx, usr.ID); err != nil {
 		log.Error(ctx, "Jellyfin API: could not update last login date", "username", usr.UserName, err)
-	}
-
-	token, err := auth.CreateAPIToken(usr, auth.AudienceJellyfin)
-	if err != nil {
-		api.internalError(w, r, err)
-		return
 	}
 
 	a := parseMediaBrowserAuth(r)

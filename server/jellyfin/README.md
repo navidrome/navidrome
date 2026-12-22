@@ -87,6 +87,12 @@ surface.
 
 Access tokens do not expire, matching real Jellyfin. They are revoked by a password change, which bumps the user's token epoch.
 
+**API keys:** a player's API key (web UI: **Players & API keys**) works as the password in
+`AuthenticateByName`, or directly as the token. Logging in with a key returns the key itself as the
+`AccessToken`, so the client stays signed in after a password change and is signed out when the key is
+revoked. Requests use the key's player and its settings, so create one key per device. A client signed
+in with a key cannot approve Quick Connect codes, because the new sign-in would outlive the key.
+
 ### Quick Connect
 
 Quick Connect signs a new device in without typing a password. The client shows a 6-digit code,
