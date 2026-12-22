@@ -31,6 +31,7 @@ The plugin system is built on **[Extism](https://extism.org/)**, a cross-languag
   - [Scheduler](#scheduler)
   - [Cache](#cache)
   - [KVStore](#kvstore)
+  - [SQLite](#sqlite)
   - [Storage](#storage)
   - [Streams](#streams)
   - [Task](#task)
@@ -499,7 +500,7 @@ Make HTTP requests to external services, with timeouts, redirect control, and pr
 }
 ```
 
-**Private addresses:** the check runs on the resolved IP when connecting. A named host entry (`api.example.com`, `*.example.com`) never authorizes a loopback, private or link-local address on its own, even if its DNS points there. To reach a service on the local network, also list its IP or a CIDR (`192.168.1.10`, `10.0.0.0/8`), or use `"*"` when the user configures the address. Without `requiredHosts`, only public addresses are allowed.
+**Private addresses:** the check runs on the resolved IP when connecting. A named host entry (`api.example.com`, `*.example.com`) never authorizes an address that is not publicly routable on its own (loopback, private, link-local, CGNAT such as Tailscale's `100.64.0.0/10`, and other special-purpose ranges), even if its DNS points there. To reach a service on the local network, also list its IP or a CIDR (`192.168.1.10`, `10.0.0.0/8`), or use `"*"` when the user configures the address. Without `requiredHosts`, only public addresses are allowed.
 
 **Allowed hosts:** an administrator can limit an installed plugin to a list of hosts, on the plugin's page or with `navidrome plugin edit`. The list applies to [HTTP](#http) (redirects included) and [WebSocket](#websocket), and it only narrows the manifest: a host must pass both `requiredHosts` and the list. Anything else fails with `host "x" is not in the plugin's allowed hosts`. An empty list blocks all network access. Entries are hostnames, `*.example.com`, IP addresses or CIDR ranges, without a scheme or port. They are compared with the host in the URL, not with the IP address it resolves to.
 
@@ -698,6 +699,130 @@ host.KVStoreDeleteByPrefix("user:")
 usage, err := host.KVStoreGetStorageUsed()
 fmt.Printf("Using %d bytes\n", usage)
 ```
+
+### SQLite
+
+A private SQLite database for each plugin, for data that needs tables, indexes or queries. Survives server restarts. The database is at `${DataFolder}/plugins/${pluginID}/sqlite.db`, and all instances of a plugin share it.
+
+**Manifest permission:**
+
+```json
+{
+  "permissions": {
+    "sqlite": {
+      "reason": "Keep a local index of listening history",
+      "maxSize": "10MB",
+      "migrations": [
+        "CREATE TABLE plays (id INTEGER PRIMARY KEY, track_id TEXT NOT NULL, played_at INTEGER NOT NULL)",
+        "CREATE INDEX plays_track ON plays (track_id)"
+      ],
+      "options": {
+        "foreignKeys": true
+      }
+    }
+  }
+}
+```
+
+- `maxSize`: Maximum database size (e.g., `"10MB"`, `"1GB"`). Default: 1MiB
+- `migrations`: The database schema, as a list of SQL scripts (see below)
+- `options`: Settings applied to every connection to the database:
+  - `foreignKeys`: Enforce foreign key constraints. Default: `true`
+  - `recursiveTriggers`: Let a trigger fire itself again, directly or through other triggers. Default: `false`
+
+**Admin limit:** an administrator can set the size of an installed plugin's database, lower or higher than the manifest's `maxSize`, on the plugin's page or with `navidrome plugin edit --sqlite-max-size`. A limit below the database's current size keeps the data and blocks growth.
+
+When the database reaches its size, writes fail with `database or disk is full`. Reads and deletes still work, and space freed by deletes is reused.
+
+The size also bounds the WAL, the file next to the database where SQLite keeps recent writes. An open `QueryRows` cursor, or a long query, stops SQLite from emptying the WAL. Writes made meanwhile fail with `database or disk is full` once the WAL reaches the size, and work again when the cursor closes or the query ends. To write while reading a large result, batch the writes, or read to the end and close the cursor first.
+
+SQLite also writes temporary files for large sorts and some queries, for example an `ORDER BY` over many rows. These files are not counted in the size and are deleted when the statement ends, so a plugin can use more disk than its size for as long as one plugin call lasts. Enable this permission only for plugins you trust.
+
+**Value limits:** a value, and a whole stored row, can hold at most 256KB, and a table or a result at most 64 columns. A statement that would build a larger value fails with `string or blob too big`, and one with more columns with `too many columns`. Keep larger data in the plugin's [storage](#storage) folder.
+
+**Sandbox:** the plugin only reaches its own database. `ATTACH`, `VACUUM`, temporary tables, views and triggers, and `load_extension` are refused. Of the PRAGMAs, only these are allowed:
+
+- Read only: `foreign_keys`, `page_count`, `page_size`, `freelist_count` and `max_page_count`. The space in use is `(page_count - freelist_count) * page_size`, and the size limit is `max_page_count * page_size`.
+- With or without an argument: `optimize`, `quick_check`, `integrity_check`, `foreign_key_check` and `wal_checkpoint`.
+- `user_version`: read only if the manifest has `migrations`. Without them, the plugin may also set it, to keep the version of migrations it runs itself (for example in `OnInit`).
+
+To read the schema, query `sqlite_schema`.
+
+**Host functions:**
+
+| Function         | Parameters    | Returns                        | Description                                          |
+|------------------|---------------|--------------------------------|------------------------------------------------------|
+| `sqlite_exec`    | `query, args` | `rowsAffected, lastInsertId`   | Run one or more statements that return no rows       |
+| `sqlite_query`   | `query, args` | `columns, rows`                | Run one statement and return all its rows, up to 500 rows or 2MB of data (larger results fail) |
+| `sqlite_queryrows` | `query, args` | `columns, rows` (a [stream](#streams)) | Run one statement and read a result of any size, row by row |
+
+**Values:** arguments and `Query` results travel as JSON. An argument that is a whole number binds as an INTEGER, any other number as a REAL, and strings, booleans and `null` as they are. Arrays and objects are refused. In results, each row holds one value per column, in the order of `columns`: INTEGER and REAL are numbers, TEXT is a string, NULL is `null`, and a BLOB is a base64 string. JSON numbers are exact only up to 2^53, so keep larger integers in TEXT columns. A column declared as `DATE`, `DATETIME` or `TIMESTAMP` comes back as an RFC 3339 time, and one declared as `BOOLEAN` as `true` or `false`; declare the column as `TEXT` or `INTEGER` to get the stored value.
+
+**Transactions:** a transaction must begin and end in the same `Exec` call, for example `BEGIN; ...; COMMIT`. A transaction left open at the end of a call, also after an error, is rolled back, and the call fails. Start a transaction that reads and then writes with `BEGIN IMMEDIATE`: with a plain `BEGIN`, a concurrent write can make it fail with `database is locked`.
+
+**Migrations:** Navidrome applies the manifest's `migrations` when it loads the plugin, before any plugin code runs. Entry *i* is the script for schema version *i+1*, and may hold several statements. The version is kept in `PRAGMA user_version`. Only the entries after the current version run, all in one transaction: if one fails, none is applied and the plugin fails to load, with the error shown on its page. An entry must not begin, commit or roll back a transaction; one that does fails. The migrations must finish within 1 minute. Foreign keys are off while the migrations run, so a migration can rebuild a table that other tables refer to. If foreign keys are on, the migrations fail when they leave a row that refers to a missing row. The list is append-only: to change the schema in a new release, add an entry at the end, and never edit, remove or reorder an entry already released.
+
+A plugin can run its own migrations instead, with `Exec`, and keep their version in `PRAGMA user_version`. Use one way or the other: with manifest `migrations`, the plugin cannot set `user_version`. Its own migrations run with foreign keys on, so rebuilding a table that other tables refer to needs manifest migrations.
+
+**Reading large results:** `QueryRows` returns the rows as a stream that the PDK decodes one row at a time, so a result of any size reads in flat memory. Each open cursor holds a database connection until it is closed, and a plugin may keep at most 2 open, across all its running calls: a third `QueryRows` fails at once. Close a cursor as soon as you are done with it; Navidrome closes any cursor still open when the plugin call ends. A cursor gives the same values as `Query`, with integers exact over the whole int64 range.
+
+**Usage:**
+
+```go
+_, lastID, err := host.SQLiteExec(`INSERT INTO plays (track_id, played_at) VALUES (?, ?)`, []any{"tr-1", time.Now().Unix()})
+
+columns, rows, err := host.SQLiteQuery(`SELECT track_id, count(*) FROM plays GROUP BY track_id`, nil)
+for _, row := range rows {
+    trackID, count := row[0].(string), int64(row[1].(float64))
+    fmt.Println(trackID, count)
+}
+
+// SQLiteOpenRows wraps SQLiteQueryRows, which returns the raw stream
+cursor, err := host.SQLiteOpenRows(`SELECT track_id, played_at FROM plays ORDER BY played_at`, nil)
+if err != nil {
+    return err
+}
+defer cursor.Close()
+for cursor.Next() {
+    var trackID string
+    var playedAt int64
+    if err := cursor.Scan(&trackID, &playedAt); err != nil {
+        return err
+    }
+    fmt.Println(trackID, playedAt)
+}
+if err := cursor.Err(); err != nil {
+    return err
+}
+```
+
+`Scan` takes `*int64`, `*int`, `*float64`, `*string`, `*[]byte`, `*bool` or `*any`, and only `*any` accepts NULL. `Values()` returns the row as `int64`, `float64`, `string`, `[]byte`, `bool` or `nil`.
+
+In Rust, `nd_pdk::host::sqlite::open_rows` returns a `Rows` that iterates over `Result<Vec<Value>, Error>`, with `enum Value { Null, Integer(i64), Real(f64), Text(String), Blob(Vec<u8>), Bool(bool) }`. Dropping it closes the cursor:
+
+```rust
+use nd_pdk::host::sqlite::{self, Value};
+
+let rows = sqlite::open_rows("SELECT track_id, played_at FROM plays", vec![])?;
+for row in rows {
+    if let [Value::Text(track_id), Value::Integer(played_at)] = row?.as_slice() {
+        println!("{track_id} {played_at}");
+    }
+}
+```
+
+**QueryRows wire format** (for other languages): `sqlite_queryrows` returns JSON `{"columns": [...], "rows": <stream handle>}`. The stream holds the rows one after another, each with one value per column, with no row or column count; it ends only between rows. Each value is a type byte followed by its payload, little-endian:
+
+| Type | Value   | Payload                               |
+|------|---------|---------------------------------------|
+| `0`  | NULL    | none                                  |
+| `1`  | INTEGER | int64, 8 bytes                        |
+| `2`  | REAL    | float64 (IEEE 754 bits), 8 bytes      |
+| `3`  | TEXT    | uint32 byte length, then UTF-8 bytes  |
+| `4`  | BLOB    | uint32 byte length, then the bytes    |
+| `5`  | BOOLEAN | 1 byte, `0` or `1`                    |
+
+A column declared as `DATE`, `DATETIME` or `TIMESTAMP` comes as TEXT in RFC 3339 form, as `Query` returns it, and one declared as `BOOLEAN` as type `5`.
 
 ### Storage
 
@@ -1292,6 +1417,7 @@ Manage plugins from the command line with `navidrome plugin`:
 - `--write-access` / `--no-write-access` – Allow or deny the plugin write access to libraries
 - `--allowed-hosts <list>` – Limit the plugin to these hosts (comma-separated or JSON array; an empty list blocks all network access)
 - `--restrict-hosts` – Turn the limit on or off (`=false`), keeping the stored list
+- `--sqlite-max-size <size>` – Set the size of the plugin's [SQLite](#sqlite) database, instead of the size its manifest asks for (`10MB`, `2GB`; empty goes back to the manifest size)
 - `--link-by-username` / `--create-users` – What the logins of an [Auth](#auth) plugin may do to the users (`=false` turns it off)
 
 ---

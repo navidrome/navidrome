@@ -407,7 +407,8 @@
         "linkByUsername": "Vincular usuários existentes",
         "createUsers": "Criar novos usuários",
         "restrictHosts": "Limitar acesso à rede",
-        "allowedHosts": "Hosts permitidos (um por linha)"
+        "allowedHosts": "Hosts permitidos (um por linha)",
+        "sqliteMaxSize": "Limite de tamanho"
       },
       "sections": {
         "status": "Status",
@@ -417,7 +418,8 @@
         "usersPermission": "Permissão de Usuários",
         "libraryPermission": "Permissão de Bibliotecas",
         "authPermission": "Permissão de Login",
-        "networkPermission": "Permissão de Rede"
+        "networkPermission": "Permissão de Rede",
+        "sqlitePermission": "Permissão de Banco de Dados"
       },
       "status": {
         "enabled": "Habilitado",
@@ -459,7 +461,9 @@
         "linkByUsernameHelp": "No primeiro login com este plugin, usa o usuário existente com o mesmo nome de usuário. Só habilite se você confia nos nomes de usuário de todos os logins que o plugin oferece: qualquer pessoa que possa escolher seu nome de usuário lá pode assumir o controle do usuário com esse nome, inclusive administradores.",
         "createUsersHelp": "No primeiro login com este plugin, cria um usuário se o nome de usuário ainda não estiver em uso. Novos usuários nunca são administradores. Requer 'Permitir todos os usuários'.",
         "idHelp": "O ID do plugin, derivado do nome do arquivo. Use-o ao referenciar este plugin em opções de configuração, como Agents.",
-        "restrictHostsHelp": "Permite conexões apenas com os hosts abaixo: nomes de host, *.example.com, endereços IP ou faixas CIDR. Deixe a lista vazia para bloquear todo o acesso à rede."
+        "restrictHostsHelp": "Permite conexões apenas com os hosts abaixo: nomes de host, *.example.com, endereços IP ou faixas CIDR. Deixe a lista vazia para bloquear todo o acesso à rede.",
+        "sqliteRequestedSize": "Tamanho solicitado",
+        "sqliteMaxSizeHelp": "Define um tamanho diferente do solicitado pelo plugin, como 512KB ou 2GB. Deixe vazio para usar o tamanho do plugin."
       },
       "placeholders": {
         "configKey": "chave",

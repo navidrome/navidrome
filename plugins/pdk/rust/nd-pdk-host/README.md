@@ -73,6 +73,7 @@ convenient use with logging and serialization.
 | `kvstore`     | Persistent key-value storage                       |
 | `library`     | Access the music library (albums, artists, tracks) |
 | `scheduler`   | Schedule one-time and recurring tasks              |
+| `sqlite`      | Private SQLite database                            |
 | `subsonicapi` | Make Subsonic API calls                            |
 | `websocket`   | Send real-time messages to clients                 |
 

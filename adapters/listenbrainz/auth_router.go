@@ -2,7 +2,6 @@ package listenbrainz
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -72,14 +71,14 @@ func (s *Router) getLinkStatus(w http.ResponseWriter, r *http.Request) {
 	_ = rest.RespondWithJSON(w, http.StatusOK, resp)
 }
 
+const maxLinkBody = 64 << 10
+
 func (s *Router) link(w http.ResponseWriter, r *http.Request) {
 	type tokenPayload struct {
 		Token string `json:"token"`
 	}
 	var payload tokenPayload
-	err := json.NewDecoder(r.Body).Decode(&payload)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	if !server.DecodeJSONBody(w, r, maxLinkBody, &payload) {
 		return
 	}
 	if payload.Token == "" {

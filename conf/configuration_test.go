@@ -68,6 +68,26 @@ var _ = Describe("Configuration", func() {
 		)
 	})
 
+	Describe("ValidateClientIPHeader", func() {
+		DescribeTable("accepts",
+			func(name string) {
+				Expect(conf.ValidateClientIPHeader(&conf.Options{ClientIPHeader: name})).To(Succeed())
+			},
+			Entry("a standard header", "X-Real-IP"),
+			Entry("a custom header", "CF-Connecting-IP"),
+			Entry("empty (optional config)", ""),
+		)
+
+		DescribeTable("rejects",
+			func(name string) {
+				Expect(conf.ValidateClientIPHeader(&conf.Options{ClientIPHeader: name})).To(MatchError(ContainSubstring("invalid ClientIPHeader")))
+			},
+			Entry("a space", "X Real IP"),
+			Entry("a colon", "X-Real-IP:"),
+			Entry("a newline", "X-Real-IP\nX-Evil"),
+		)
+	})
+
 	DescribeTable("NormalizeSearchBackend",
 		func(input, expected string) {
 			Expect(conf.NormalizeSearchBackend(input)).To(Equal(expected))
