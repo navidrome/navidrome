@@ -2,6 +2,7 @@ package log
 
 import (
 	"errors"
+	"maps"
 	"net/url"
 	"testing"
 
@@ -194,4 +195,57 @@ func TestFireIgnoresShortSecrets(t *testing.T) {
 
 	assert.Nil(t, (&Hook{}).Fire(e))
 	assert.Equal(t, "abc in UPDATE ... abc", e.Message)
+}
+
+func BenchmarkFire(b *testing.B) {
+	loginFields := logrus.Fields{
+		"requestId": "host/x7Kp2mQ9aB-000042", "auth": "subsonic", "username": "johndoe",
+		"remoteAddr": "192.168.1.50:51234", "error": "data not found",
+	}
+	benchmarks := []struct {
+		name    string
+		secrets []string
+		message string
+		data    logrus.Fields
+	}{
+		{
+			name:    "invalid login",
+			message: "API: Invalid login",
+			data:    loginFields,
+		},
+		{
+			name:    "request with credentials",
+			message: "HTTP: GET http://music.example.com/rest/ping.view?u=johndoe&t=26719a1196d2a940705a59634eb18eab&s=c19b2d&v=1.16.1&c=app&f=json",
+			data: logrus.Fields{
+				"requestId": "host/x7Kp2mQ9aB-000042", "remoteAddr": "192.168.1.50:51234", "elapsedTime": "1.2ms",
+				"httpStatus": 200, "responseSize": 173, "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36",
+			},
+		},
+		{
+			name:    "map field",
+			message: "SQL: `SELECT * FROM user WHERE user_name = {:p0} LIMIT 1`",
+			data: logrus.Fields{
+				"requestId": "host/x7Kp2mQ9aB-000042", "args": map[string]any{"p0": "johndoe", "p1": 1},
+				"rowsAffected": int64(1), "elapsedTime": "120µs",
+			},
+		},
+		{
+			name:    "context secrets",
+			secrets: []string{"s3cr3t-value"},
+			message: "API: Invalid login",
+			data:    loginFields,
+		},
+	}
+	for _, bm := range benchmarks {
+		b.Run(bm.name, func(b *testing.B) {
+			e := &logrus.Entry{Context: WithSecrets(b.Context(), bm.secrets...), Data: logrus.Fields{}}
+			b.ReportAllocs()
+			for b.Loop() {
+				// Fire changes the entry in place, so restore it for each iteration.
+				e.Message = bm.message
+				maps.Copy(e.Data, bm.data)
+				_ = redacted.Fire(e)
+			}
+		})
+	}
 }

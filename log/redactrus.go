@@ -50,20 +50,31 @@ func (h *Hook) Fire(e *logrus.Entry) error {
 			switch reflect.TypeOf(v).Kind() {
 			case reflect.String:
 				// Via reflect: named string types (e.g. enums) have Kind String but fail v.(string).
-				e.Data[k] = re.ReplaceAllString(reflect.ValueOf(v).String(), "$1[REDACTED]$2")
+				// They also never equal a string, so they are always stored as plain strings.
+				if hidden := replaceMatches(re, reflect.ValueOf(v).String()); hidden != v {
+					e.Data[k] = hidden
+				}
 				continue
 			case reflect.Map:
 				s := fmt.Sprintf("%+v", v)
-				e.Data[k] = re.ReplaceAllString(s, "$1[REDACTED]$2")
+				e.Data[k] = replaceMatches(re, s)
 				continue
 			}
 		}
 
 		// Redact based on text matching in the Message field
-		e.Message = re.ReplaceAllString(e.Message, "$1[REDACTED]$2")
+		e.Message = replaceMatches(re, e.Message)
 	}
 
 	return nil
+}
+
+// replaceMatches checks for a match first because ReplaceAllString copies the string even without one.
+func replaceMatches(re *regexp.Regexp, s string) string {
+	if !re.MatchString(s) {
+		return s
+	}
+	return re.ReplaceAllString(s, "$1[REDACTED]$2")
 }
 
 // redactSecrets hides the values marked with WithSecrets in the context the entry was logged with.
@@ -85,9 +96,12 @@ func redactSecrets(e *logrus.Entry) {
 		}
 		// fmt.Sprint renders like the text formatter and survives typed-nil errors; []byte is written raw.
 		var s string
-		if b, ok := v.([]byte); ok {
-			s = string(b)
-		} else {
+		switch v := v.(type) {
+		case string:
+			s = v
+		case []byte:
+			s = string(v)
+		default:
 			s = fmt.Sprint(v)
 		}
 		if hidden := hide(s); hidden != s {
@@ -114,7 +128,7 @@ func (h *Hook) redact(msg string) (string, error) {
 		return msg, err
 	}
 	for _, re := range h.redactionKeys {
-		msg = re.ReplaceAllString(msg, "$1[REDACTED]$2")
+		msg = replaceMatches(re, msg)
 	}
 
 	return msg, nil
