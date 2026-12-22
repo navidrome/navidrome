@@ -169,7 +169,7 @@ func albumFolders(albums [][]model.MediaFile) map[string]string {
 func (a *archiver) albumFilename(mf model.MediaFile, format string, isMultiDisc bool, folder string) string {
 	_, file := filepath.Split(mf.Path)
 	if format != "raw" {
-		file = strings.TrimSuffix(file, mf.Suffix) + format
+		file = strings.TrimSuffix(file, path.Ext(file)) + "." + format
 	}
 	if isMultiDisc {
 		file = fmt.Sprintf("Disc %02d/%s", mf.DiscNumber, file)
