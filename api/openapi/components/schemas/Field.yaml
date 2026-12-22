@@ -1,0 +1,41 @@
+type: object
+description: A field of an entity, by the name `include`, `sort` and `filter` use for it.
+required: [name, type, operators, sortable, filterable, browsable, base, granularities, multiValued, aggregates]
+properties:
+  name:
+    type: string
+    description: "Dotted path of the field in the entity, for example `release.name` or `tags.mood`."
+  type:
+    $ref: ./FieldType.yaml
+  operators:
+    type: array
+    description: Filter operators the field allows. Empty when it is not filterable.
+    items:
+      $ref: ./FilterOperator.yaml
+  sortable:
+    type: boolean
+    description: Whether `sort` accepts the field.
+  filterable:
+    type: boolean
+    description: Whether `filter` accepts the field.
+  browsable:
+    type: boolean
+    description: "For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields."
+  base:
+    type: boolean
+    description: |
+      Whether every item carries the field. Use `include` for optional response fields.
+      On tracks, `release.year` and `release.addedAt` are sort keys only. `include` rejects both.
+  granularities:
+    type: array
+    description: The granularities the field supports as a bucket field. Empty when it cannot be one.
+    items:
+      $ref: ./Granularity.yaml
+  multiValued:
+    type: boolean
+    description: Whether an item can have more than one value of the field. Sections on it expand the list.
+  aggregates:
+    type: array
+    description: The statistics the field supports. Empty when it has none.
+    items:
+      $ref: ./Aggregate.yaml

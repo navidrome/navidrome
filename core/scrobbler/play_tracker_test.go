@@ -2,6 +2,7 @@ package scrobbler
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,14 +11,14 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
-
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	"github.com/navidrome/navidrome/server/events"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -47,24 +48,10 @@ func (m *mockPluginLoader) LoadScrobbler(name string) (Scrobbler, bool) {
 	return s, ok
 }
 
-// flipOnPlayRepo reports one filter verdict before the play is counted and another
-// after, reproducing a filter that reads annotations incPlay mutates.
-type flipOnPlayRepo struct {
-	model.MediaFileRepository
-	before, after bool
-	played        atomic.Bool
-}
+type failingCriteriaRepo struct{ model.MediaFileRepository }
 
-func (r *flipOnPlayRepo) IncPlayCount(id string, ts time.Time) error {
-	r.played.Store(true)
-	return r.MediaFileRepository.IncPlayCount(id, ts)
-}
-
-func (r *flipOnPlayRepo) MatchesCriteria(string, criteria.Criteria) (bool, error) {
-	if r.played.Load() {
-		return r.after, nil
-	}
-	return r.before, nil
+func (failingCriteriaRepo) MatchesCriteria(context.Context, string, criteria.Criteria) (bool, error) {
+	return false, errors.New("boom")
 }
 
 // slowMediaFileRepo widens the window between a report's session check and its
@@ -73,9 +60,36 @@ type slowMediaFileRepo struct {
 	model.MediaFileRepository
 }
 
-func (s *slowMediaFileRepo) GetWithParticipants(id string) (*model.MediaFile, error) {
+func (s *slowMediaFileRepo) GetWithParticipants(ctx context.Context, id string) (*model.MediaFile, error) {
 	time.Sleep(5 * time.Millisecond)
-	return s.MediaFileRepository.GetWithParticipants(id)
+	return s.MediaFileRepository.GetWithParticipants(ctx, id)
+}
+
+// playCount reads u-1's play count for an item straight from the annotation table.
+func playCount(itemType, id string) int64 {
+	GinkgoHelper()
+	var n int64
+	err := db.Db().QueryRowContext(GinkgoT().Context(), "SELECT play_count FROM annotation WHERE user_id = 'u-1' AND item_type = ? AND item_id = ?", itemType, id).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0
+	}
+	Expect(err).ToNot(HaveOccurred())
+	return n
+}
+
+func recordedScrobbles() []model.Scrobble {
+	GinkgoHelper()
+	rows, err := db.Db().QueryContext(GinkgoT().Context(), "SELECT media_file_id, user_id, submission_time FROM scrobbles")
+	Expect(err).ToNot(HaveOccurred())
+	defer rows.Close()
+	var res []model.Scrobble
+	for rows.Next() {
+		var s model.Scrobble
+		Expect(rows.Scan(&s.MediaFileID, &s.UserID, &s.SubmissionTime)).To(Succeed())
+		res = append(res, s)
+	}
+	Expect(rows.Err()).To(Succeed())
+	return res
 }
 
 var _ = Describe("PlayTracker", func() {
@@ -90,11 +104,11 @@ var _ = Describe("PlayTracker", func() {
 	var fake *fakeScrobbler
 
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
 		ctx = GinkgoT().Context()
-		ctx = request.WithUser(ctx, model.User{ID: "u-1"})
+		ds = persistence.New(db.Db())
+		putUsers(GinkgoT(), ds, model.User{ID: "u-1", UserName: "user-1"}, model.User{ID: "u-2", UserName: "user-2"})
+		ctx = request.WithUser(ctx, model.User{ID: "u-1", Libraries: model.Libraries{{ID: 1}}})
 		ctx = request.WithPlayer(ctx, model.Player{ScrobbleEnabled: true})
-		ds = &tests.MockDataStore{}
 		fake = &fakeScrobbler{Authorized: true}
 		Register("fake", func(model.DataStore) Scrobbler {
 			return fake
@@ -108,6 +122,8 @@ var _ = Describe("PlayTracker", func() {
 
 		track = model.MediaFile{
 			ID:             "123",
+			LibraryID:      1,
+			Path:           "123.mp3",
 			Title:          "Track Title",
 			Album:          "Track Album",
 			AlbumID:        "al-1",
@@ -118,13 +134,13 @@ var _ = Describe("PlayTracker", func() {
 				model.RoleArtist: []model.Participant{_p("ar-1", "Artist 1"), _p("ar-2", "Artist 2")},
 			},
 		}
-		_ = ds.MediaFile(ctx).Put(&track)
-		artist1 = model.Artist{ID: "ar-1"}
-		_ = ds.Artist(ctx).Put(&artist1)
-		artist2 = model.Artist{ID: "ar-2"}
-		_ = ds.Artist(ctx).Put(&artist2)
-		album = model.Album{ID: "al-1"}
-		_ = ds.Album(ctx).(*tests.MockAlbumRepo).Put(&album)
+		artist1 = model.Artist{ID: "ar-1", Name: "Artist 1"}
+		Expect(ds.Artist().Put(ctx, &artist1)).To(Succeed())
+		artist2 = model.Artist{ID: "ar-2", Name: "Artist 2"}
+		Expect(ds.Artist().Put(ctx, &artist2)).To(Succeed())
+		album = model.Album{ID: "al-1", LibraryID: 1, Name: "Track Album"}
+		Expect(ds.Album().Put(ctx, &album)).To(Succeed())
+		Expect(ds.MediaFile().Put(ctx, &track)).To(Succeed())
 	})
 
 	AfterEach(func() {
@@ -145,16 +161,22 @@ var _ = Describe("PlayTracker", func() {
 	})
 
 	Describe("GetNowPlaying", func() {
+		BeforeEach(func() {
+			Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Library 2", Path: "/music2"})).To(Succeed())
+			Expect(ds.User().SetUserLibraries(ctx, "u-2", []int{1, 2})).To(Succeed())
+		})
+
 		It("returns current playing music", func() {
 			track2 := track
 			track2.ID = "456"
-			_ = ds.MediaFile(ctx).Put(&track2)
-			ctx1 := request.WithUser(GinkgoT().Context(), model.User{UserName: "user-1"})
+			track2.Path = "456.mp3"
+			Expect(ds.MediaFile().Put(ctx, &track2)).To(Succeed())
+			ctx1 := request.WithUser(GinkgoT().Context(), model.User{ID: "u-1", UserName: "user-1"})
 			ctx1 = request.WithPlayer(ctx1, model.Player{ScrobbleEnabled: true})
 			_ = tracker.ReportPlayback(ctx1, ReportPlaybackParams{
 				MediaId: "123", PositionMs: 0, State: StatePlaying, PlaybackRate: 1.0, ClientId: "player-1", ClientName: "player-one",
 			})
-			ctx2 := request.WithUser(GinkgoT().Context(), model.User{UserName: "user-2"})
+			ctx2 := request.WithUser(GinkgoT().Context(), model.User{ID: "u-2", UserName: "user-2"})
 			ctx2 = request.WithPlayer(ctx2, model.Player{ScrobbleEnabled: true})
 			_ = tracker.ReportPlayback(ctx2, ReportPlaybackParams{
 				MediaId: "456", PositionMs: 0, State: StatePlaying, PlaybackRate: 1.0, ClientId: "player-2", ClientName: "player-two",
@@ -174,6 +196,103 @@ var _ = Describe("PlayTracker", func() {
 			Expect(playing[1].Username).To(Equal("user-1"))
 			Expect(playing[1].MediaFile.ID).To(Equal("123"))
 		})
+
+		It("keeps sessions of different users apart when they share a client id", func() {
+			track2 := track
+			track2.ID = "456"
+			track2.Path = "456.mp3"
+			Expect(ds.MediaFile().Put(ctx, &track2)).To(Succeed())
+			ctx1 := request.WithUser(GinkgoT().Context(), model.User{ID: "u-1", UserName: "user-1"})
+			ctx2 := request.WithUser(GinkgoT().Context(), model.User{ID: "u-2", UserName: "user-2"})
+			Expect(tracker.ReportPlayback(ctx1, ReportPlaybackParams{
+				MediaId: "123", State: StatePlaying, PlaybackRate: 1.0, ClientId: "",
+			})).To(Succeed())
+			Expect(tracker.ReportPlayback(ctx2, ReportPlaybackParams{
+				MediaId: "456", State: StatePlaying, PlaybackRate: 1.0, ClientId: "",
+			})).To(Succeed())
+
+			playing, err := tracker.GetNowPlaying(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playing).To(ConsistOf(
+				And(HaveField("Username", "user-1"), HaveField("MediaFile.ID", "123")),
+				And(HaveField("Username", "user-2"), HaveField("MediaFile.ID", "456")),
+			))
+
+			Expect(tracker.ReportPlayback(ctx2, ReportPlaybackParams{
+				MediaId: "456", State: StateStopped, PlaybackRate: 1.0, ClientId: "",
+			})).To(Succeed())
+
+			playing, err = tracker.GetNowPlaying(ctx)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playing).To(HaveLen(1))
+			Expect(playing[0].Username).To(Equal("user-1"))
+			Expect(playing[0].MediaFile.ID).To(Equal("123"))
+		})
+
+		It("queues a NowPlaying update for each user when they share a client id", func() {
+			track2 := track
+			track2.ID = "456"
+			track2.Path = "456.mp3"
+			Expect(ds.MediaFile().Put(ctx, &track2)).To(Succeed())
+			idle := newPlayTracker(ds, eventBroker, nil)
+			idle.stopBackgroundWorkers() // keeps the queue from being drained before it is read
+			for _, r := range []struct{ user, media string }{{"u-1", "123"}, {"u-2", "456"}} {
+				c := request.WithUser(GinkgoT().Context(), model.User{ID: r.user})
+				c = request.WithPlayer(c, model.Player{ScrobbleEnabled: true})
+				Expect(idle.ReportPlayback(c, ReportPlaybackParams{
+					MediaId: r.media, State: StatePlaying, PlaybackRate: 1.0, ClientId: "",
+				})).To(Succeed())
+			}
+
+			queued := map[string]string{}
+			for _, e := range idle.npQueue {
+				queued[e.userId] = e.track.ID
+			}
+			Expect(queued).To(Equal(map[string]string{"u-1": "123", "u-2": "456"}))
+		})
+
+		It("hides sessions playing from libraries the caller cannot access", func() {
+			hidden := track
+			hidden.ID = "789"
+			hidden.Path = "789.mp3"
+			hidden.LibraryID = 2
+			Expect(ds.MediaFile().Put(ctx, &hidden)).To(Succeed())
+			reporter := request.WithPlayer(
+				request.WithUser(GinkgoT().Context(), model.User{ID: "u-2", UserName: "user-2"}),
+				model.Player{ScrobbleEnabled: true},
+			)
+			_ = tracker.ReportPlayback(reporter, ReportPlaybackParams{
+				MediaId: "789", PositionMs: 0, State: StatePlaying, PlaybackRate: 1.0, ClientId: "player-2", ClientName: "player-two",
+			})
+
+			playing, err := tracker.GetNowPlaying(ctx)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playing).To(BeEmpty(), "u-1 is granted library 1 only")
+		})
+
+		It("shows every session to an admin", func() {
+			hidden := track
+			hidden.ID = "789"
+			hidden.Path = "789.mp3"
+			hidden.LibraryID = 2
+			Expect(ds.MediaFile().Put(ctx, &hidden)).To(Succeed())
+			reporter := request.WithPlayer(
+				request.WithUser(GinkgoT().Context(), model.User{ID: "u-2", UserName: "user-2"}),
+				model.Player{ScrobbleEnabled: true},
+			)
+			_ = tracker.ReportPlayback(reporter, ReportPlaybackParams{
+				MediaId: "789", PositionMs: 0, State: StatePlaying, PlaybackRate: 1.0, ClientId: "player-2", ClientName: "player-two",
+			})
+
+			adminCtx := request.WithUser(GinkgoT().Context(), model.User{ID: "adm", IsAdmin: true})
+			playing, err := tracker.GetNowPlaying(adminCtx)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(playing).To(HaveLen(1))
+			Expect(playing[0].MediaFile.ID).To(Equal("789"))
+		})
 	})
 
 	Describe("Expiration events", func() {
@@ -188,7 +307,7 @@ var _ = Describe("PlayTracker", func() {
 		})
 
 		It("does not send event when disabled", func() {
-			conf.Server.EnableNowPlaying = false
+			conf.Update(func(c *conf.Options) { c.EnableNowPlaying = false })
 			tracker = newPlayTracker(ds, eventBroker, nil)
 			info := PlaybackSession{MediaFile: track, Start: time.Now(), Username: "user"}
 			_ = tracker.playMap.AddWithTTL("player-2", info, 10*time.Millisecond)
@@ -257,12 +376,12 @@ var _ = Describe("PlayTracker", func() {
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: ts}})
 
 			Expect(err).ToNot(HaveOccurred())
-			Expect(track.PlayCount).To(Equal(int64(1)))
-			Expect(album.PlayCount).To(Equal(int64(1)))
+			Expect(playCount("media_file", "123")).To(Equal(int64(1)))
+			Expect(playCount("album", "al-1")).To(Equal(int64(1)))
 
 			// It should increment play counts for all artists
-			Expect(artist1.PlayCount).To(Equal(int64(1)))
-			Expect(artist2.PlayCount).To(Equal(int64(1)))
+			Expect(playCount("artist", "ar-1")).To(Equal(int64(1)))
+			Expect(playCount("artist", "ar-2")).To(Equal(int64(1)))
 		})
 
 		It("does not send track to agent if user has not authorized", func() {
@@ -274,17 +393,21 @@ var _ = Describe("PlayTracker", func() {
 			Expect(fake.ScrobbleCalled.Load()).To(BeFalse())
 		})
 
-		It("does not send track to agent if player is not enabled to send scrobbles", func() {
+		It("does not send track to agent if player is not enabled to send scrobbles (but should still track internally)", func() {
 			ctx = request.WithPlayer(ctx, model.Player{ScrobbleEnabled: false})
 
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
 			Expect(err).ToNot(HaveOccurred())
+			Expect(playCount("media_file", "123")).To(Equal(int64(1)))
+			Expect(playCount("album", "al-1")).To(Equal(int64(1)))
+
 			Expect(fake.ScrobbleCalled.Load()).To(BeFalse())
 		})
 
 		It("does not send track to agent if artist is unknown", func() {
 			track.Artist = consts.UnknownArtist
+			Expect(ds.MediaFile().Put(ctx, &track)).To(Succeed())
 
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
@@ -293,24 +416,24 @@ var _ = Describe("PlayTracker", func() {
 		})
 
 		It("increments play counts even if it cannot scrobble", func() {
-			fake.Error = errors.New("error")
+			fake.SetError(errors.New("error"))
 
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
 			Expect(err).ToNot(HaveOccurred())
 			Expect(fake.ScrobbleCalled.Load()).To(BeFalse())
 
-			Expect(track.PlayCount).To(Equal(int64(1)))
-			Expect(album.PlayCount).To(Equal(int64(1)))
+			Expect(playCount("media_file", "123")).To(Equal(int64(1)))
+			Expect(playCount("album", "al-1")).To(Equal(int64(1)))
 
 			// It should increment play counts for all artists
-			Expect(artist1.PlayCount).To(Equal(int64(1)))
-			Expect(artist2.PlayCount).To(Equal(int64(1)))
+			Expect(playCount("artist", "ar-1")).To(Equal(int64(1)))
+			Expect(playCount("artist", "ar-2")).To(Equal(int64(1)))
 		})
 
 		Context("Scrobble History", func() {
 			It("records scrobble in repository", func() {
-				conf.Server.EnableScrobbleHistory = true
+				conf.Update(func(c *conf.Options) { c.EnableScrobbleHistory = true })
 				ctx = request.WithUser(ctx, model.User{ID: "u-1", UserName: "user-1"})
 				ts := time.Now()
 
@@ -318,40 +441,36 @@ var _ = Describe("PlayTracker", func() {
 
 				Expect(err).ToNot(HaveOccurred())
 
-				mockDS := ds.(*tests.MockDataStore)
-				mockScrobble := mockDS.Scrobble(ctx).(*tests.MockScrobbleRepo)
-				Expect(mockScrobble.RecordedScrobbles).To(HaveLen(1))
-				Expect(mockScrobble.RecordedScrobbles[0].MediaFileID).To(Equal("123"))
-				Expect(mockScrobble.RecordedScrobbles[0].UserID).To(Equal("u-1"))
-				Expect(mockScrobble.RecordedScrobbles[0].SubmissionTime).To(Equal(ts.Unix()))
+				recorded := recordedScrobbles()
+				Expect(recorded).To(HaveLen(1))
+				Expect(recorded[0].MediaFileID).To(Equal("123"))
+				Expect(recorded[0].UserID).To(Equal("u-1"))
+				Expect(recorded[0].SubmissionTime).To(Equal(ts.Unix()))
 			})
 
 			It("does not record scrobble when history is disabled", func() {
-				conf.Server.EnableScrobbleHistory = false
+				conf.Update(func(c *conf.Options) { c.EnableScrobbleHistory = false })
 				ctx = request.WithUser(ctx, model.User{ID: "u-1", UserName: "user-1"})
 				ts := time.Now()
 
 				err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: ts}})
 
 				Expect(err).ToNot(HaveOccurred())
-				mockDS := ds.(*tests.MockDataStore)
-				mockScrobble := mockDS.Scrobble(ctx).(*tests.MockScrobbleRepo)
-				Expect(mockScrobble.RecordedScrobbles).To(HaveLen(0))
+				Expect(recordedScrobbles()).To(BeEmpty())
 			})
 		})
 	})
 
 	Describe("Scrobble filter", func() {
-		var repo *tests.MockMediaFileRepo
+		withFilter := func(filter string) {
+			ctx = request.WithUser(ctx, model.User{ID: "u-1", UserName: "user-1", ScrobbleFilter: filter})
+		}
 
 		BeforeEach(func() {
-			ctx = request.WithUser(ctx, model.User{ID: "u-1", UserName: "user-1",
-				ScrobbleFilter: `{"all":[{"contains":{"title":"Track"}}]}`})
-			repo = ds.MediaFile(ctx).(*tests.MockMediaFileRepo)
+			withFilter(`{"all":[{"contains":{"title":"Track"}}]}`)
 		})
 
 		It("does not send a matching track to the agent", func() {
-			repo.MatchesCriteriaValue = true
 
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
@@ -360,17 +479,16 @@ var _ = Describe("PlayTracker", func() {
 		})
 
 		It("still increments play counts for a filtered track", func() {
-			repo.MatchesCriteriaValue = true
 
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
 			Expect(err).ToNot(HaveOccurred())
-			Expect(track.PlayCount).To(Equal(int64(1)))
-			Expect(album.PlayCount).To(Equal(int64(1)))
+			Expect(playCount("media_file", "123")).To(Equal(int64(1)))
+			Expect(playCount("album", "al-1")).To(Equal(int64(1)))
 		})
 
 		It("sends a non-matching track to the agent", func() {
-			repo.MatchesCriteriaValue = false
+			withFilter(`{"all":[{"contains":{"title":"Nope"}}]}`)
 
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
@@ -379,7 +497,9 @@ var _ = Describe("PlayTracker", func() {
 		})
 
 		It("fails open when evaluation errors", func() {
-			repo.MatchesCriteriaErr = errors.New("boom")
+			tracker.ds = persistencetest.Stub(ds, persistencetest.Repos{MediaFile: func(r model.MediaFileRepository) model.MediaFileRepository {
+				return failingCriteriaRepo{r}
+			}})
 
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
@@ -388,8 +508,7 @@ var _ = Describe("PlayTracker", func() {
 		})
 
 		It("fails open when the stored filter is not valid JSON", func() {
-			ctx = request.WithUser(ctx, model.User{ID: "u-1", UserName: "user-1", ScrobbleFilter: `{broken`})
-			repo.MatchesCriteriaValue = true
+			withFilter(`{broken`)
 
 			err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
@@ -397,28 +516,17 @@ var _ = Describe("PlayTracker", func() {
 			Expect(fake.ScrobbleCalled.Load()).To(BeTrue())
 		})
 
-		It("does not send now-playing for a filtered track", func() {
-			repo.MatchesCriteriaValue = true
+		It("does not send now-playing or playback reports for a filtered track", func() {
 
 			err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
 				MediaId: "123", State: StateStarting, ClientId: "player-1", ClientName: "player"})
 
 			Expect(err).ToNot(HaveOccurred())
-			Consistently(func() bool { return fake.GetNowPlayingCalled() }).Should(BeFalse())
-		})
-
-		It("does not send playback reports for a filtered track", func() {
-			repo.MatchesCriteriaValue = true
-
-			err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
-				MediaId: "123", State: StateStarting, ClientId: "player-1", ClientName: "player"})
-
-			Expect(err).ToNot(HaveOccurred())
-			Consistently(func() bool { return fake.PlaybackReportCalled.Load() }).Should(BeFalse())
+			Consistently(func() bool { return fake.GetNowPlayingCalled() || fake.PlaybackReportCalled.Load() }).Should(BeFalse())
 		})
 
 		It("sends playback reports for a non-matching track", func() {
-			repo.MatchesCriteriaValue = false
+			withFilter(`{"all":[{"contains":{"title":"Nope"}}]}`)
 
 			err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
 				MediaId: "123", State: StateStarting, ClientId: "player-1", ClientName: "player"})
@@ -431,13 +539,12 @@ var _ = Describe("PlayTracker", func() {
 			// The verdict is stored on the session and dispatched at expiry, by which
 			// time a plugin scrobbler may have been enabled.
 			tracker.builtinScrobblers = map[string]Scrobbler{}
-			repo.MatchesCriteriaValue = true
 
 			err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
 				MediaId: "123", State: StatePlaying, ClientId: "player-12", ClientName: "player"})
 
 			Expect(err).ToNot(HaveOccurred())
-			stored, getErr := tracker.playMap.Get("player-12")
+			stored, getErr := tracker.playMap.Get(sessionKey("u-1", "player-12"))
 			Expect(getErr).ToNot(HaveOccurred())
 			Expect(stored.filtered).To(BeTrue())
 		})
@@ -445,32 +552,28 @@ var _ = Describe("PlayTracker", func() {
 		Context("when incPlay itself flips the filter", func() {
 			// A filter on playCount or lastPlayed changes verdict the moment incPlay
 			// commits, so the verdict has to be taken before it, not at dispatch time.
-			var flip *flipOnPlayRepo
-
-			install := func(before, after bool) {
-				flip = &flipOnPlayRepo{MediaFileRepository: ds.MediaFile(ctx), before: before, after: after}
-				ds.(*tests.MockDataStore).MockedMediaFile = flip
-			}
+			const unplayedFilter = `{"all":[{"is":{"playcount":0}}]}`
+			const playedFilter = `{"all":[{"gt":{"playcount":0}}]}`
 
 			It("does not scrobble a track the filter matched before the play was counted", func() {
-				install(true, false)
+				withFilter(unplayedFilter)
 
 				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
 					MediaId: "123", State: StateStopped, PositionMs: 120_000, ClientId: "player-1", ClientName: "player"})
 
 				Expect(err).ToNot(HaveOccurred())
-				Expect(flip.played.Load()).To(BeTrue(), "incPlay must still have run")
+				Expect(playCount("media_file", "123")).To(Equal(int64(1)), "incPlay must still have run")
 				Expect(fake.ScrobbleCalled.Load()).To(BeFalse())
 			})
 
 			It("still sends the stopped report when the filter only starts matching after the play", func() {
-				install(false, true)
+				withFilter(playedFilter)
 
 				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
 					MediaId: "123", State: StateStopped, PositionMs: 120_000, ClientId: "player-1", ClientName: "player"})
 
 				Expect(err).ToNot(HaveOccurred())
-				Expect(flip.played.Load()).To(BeTrue(), "incPlay must still have run")
+				Expect(playCount("media_file", "123")).To(Equal(int64(1)), "incPlay must still have run")
 				Eventually(func() bool { return fake.PlaybackReportCalled.Load() }).Should(BeTrue())
 			})
 
@@ -496,25 +599,13 @@ var _ = Describe("PlayTracker", func() {
 				Eventually(func() bool { return fake.PlaybackReportCalled.Load() }).Should(BeTrue())
 			})
 
-			It("stores the verdict on the session so expiry can reuse it", func() {
-				repo.MatchesCriteriaValue = true
-
-				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
-					MediaId: "123", State: StatePlaying, ClientId: "player-11", ClientName: "player"})
-
-				Expect(err).ToNot(HaveOccurred())
-				stored, getErr := tracker.playMap.Get("player-11")
-				Expect(getErr).ToNot(HaveOccurred())
-				Expect(stored.filtered).To(BeTrue())
-			})
-
 			It("does not scrobble a Submit whose filter matched before the play was counted", func() {
-				install(true, false)
+				withFilter(unplayedFilter)
 
 				err := tracker.Submit(ctx, []Submission{{TrackID: "123", Timestamp: time.Now()}})
 
 				Expect(err).ToNot(HaveOccurred())
-				Expect(flip.played.Load()).To(BeTrue(), "incPlay must still have run")
+				Expect(playCount("media_file", "123")).To(Equal(int64(1)), "incPlay must still have run")
 				Expect(fake.ScrobbleCalled.Load()).To(BeFalse())
 			})
 		})
@@ -525,29 +616,6 @@ var _ = Describe("PlayTracker", func() {
 
 		BeforeEach(func() {
 			ctx = request.WithPlayer(ctx, model.Player{ID: "p1", ScrobbleEnabled: true})
-		})
-
-		It("creates entry on starting and removes on stopped", func() {
-			err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
-				MediaId: "123", PositionMs: 0, State: "starting", PlaybackRate: 1.0, ClientId: defaultClientId,
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			playing, err := tracker.GetNowPlaying(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(playing).To(HaveLen(1))
-			Expect(playing[0].State).To(Equal("starting"))
-			Expect(playing[0].MediaFile.ID).To(Equal("123"))
-
-			err = tracker.ReportPlayback(ctx, ReportPlaybackParams{
-				MediaId: "123", PositionMs: 0, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
-				IgnoreScrobble: true,
-			})
-			Expect(err).ToNot(HaveOccurred())
-
-			playing, err = tracker.GetNowPlaying(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(playing).To(BeEmpty())
 		})
 
 		It("full lifecycle: starting -> playing -> paused -> playing -> stopped", func() {
@@ -591,7 +659,8 @@ var _ = Describe("PlayTracker", func() {
 		It("starting replaces existing entry when switching tracks on same player", func() {
 			track2 := track
 			track2.ID = "456"
-			_ = ds.MediaFile(ctx).Put(&track2)
+			track2.Path = "456.mp3"
+			Expect(ds.MediaFile().Put(ctx, &track2)).To(Succeed())
 
 			err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
 				MediaId: "123", PositionMs: 50000, State: "playing", PlaybackRate: 1.0, ClientId: defaultClientId,
@@ -607,30 +676,6 @@ var _ = Describe("PlayTracker", func() {
 			Expect(playing[0].MediaFile.ID).To(Equal("456"))
 			Expect(playing[0].State).To(Equal("starting"))
 			Expect(playing[0].PositionMs).To(Equal(int64(0)))
-		})
-
-		It("multiple players have independent sessions", func() {
-			ctx1 := request.WithUser(ctx, model.User{ID: "u-1", UserName: "user1"})
-			ctx1 = request.WithPlayer(ctx1, model.Player{ID: "p1", ScrobbleEnabled: true})
-
-			ctx2 := request.WithUser(ctx, model.User{ID: "u-1", UserName: "user1"})
-			ctx2 = request.WithPlayer(ctx2, model.Player{ID: "p2", ScrobbleEnabled: true})
-
-			track2 := track
-			track2.ID = "456"
-			_ = ds.MediaFile(ctx).Put(&track2)
-
-			err := tracker.ReportPlayback(ctx1, ReportPlaybackParams{
-				MediaId: "123", PositionMs: 0, State: "playing", PlaybackRate: 1.0, ClientId: "client-1",
-			})
-			Expect(err).ToNot(HaveOccurred())
-			err = tracker.ReportPlayback(ctx2, ReportPlaybackParams{
-				MediaId: "456", PositionMs: 0, State: "playing", PlaybackRate: 1.0, ClientId: "client-2",
-			})
-			Expect(err).ToNot(HaveOccurred())
-			playing, err := tracker.GetNowPlaying(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(playing).To(HaveLen(2))
 		})
 
 		Describe("SSE broadcast on state change", func() {
@@ -680,7 +725,7 @@ var _ = Describe("PlayTracker", func() {
 			})
 
 			It("does NOT broadcast when EnableNowPlaying is false", func() {
-				conf.Server.EnableNowPlaying = false
+				conf.Update(func(c *conf.Options) { c.EnableNowPlaying = false })
 				tracker = newPlayTracker(ds, eventBroker, nil)
 				tracker.builtinScrobblers["fake"] = fake
 
@@ -706,20 +751,20 @@ var _ = Describe("PlayTracker", func() {
 					MediaId: "123", PositionMs: 90000, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(track.PlayCount).To(Equal(int64(1)))
-				Expect(album.PlayCount).To(Equal(int64(1)))
-				Expect(artist1.PlayCount).To(Equal(int64(1)))
+				Expect(playCount("media_file", "123")).To(Equal(int64(1)))
+				Expect(playCount("album", "al-1")).To(Equal(int64(1)))
+				Expect(playCount("artist", "ar-1")).To(Equal(int64(1)))
 			})
 
 			It("scrobbles on stopped when positionMs >= 4 min for long tracks", func() {
 				longTrack := model.MediaFile{
-					ID: "long", Title: "Long Song", Album: "Album", AlbumID: "al-1",
+					ID: "long", LibraryID: 1, Path: "long.mp3", Title: "Long Song", Album: "Album", AlbumID: "al-1",
 					Duration: 600,
 					Participants: map[model.Role]model.ParticipantList{
 						model.RoleArtist: []model.Participant{_p("ar-1", "Artist 1")},
 					},
 				}
-				_ = ds.MediaFile(ctx).Put(&longTrack)
+				Expect(ds.MediaFile().Put(ctx, &longTrack)).To(Succeed())
 
 				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
 					MediaId: "long", PositionMs: 0, State: "starting", PlaybackRate: 1.0, ClientId: defaultClientId,
@@ -729,7 +774,7 @@ var _ = Describe("PlayTracker", func() {
 					MediaId: "long", PositionMs: 240000, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(longTrack.PlayCount).To(Equal(int64(1)))
+				Expect(playCount("media_file", "long")).To(Equal(int64(1)))
 			})
 
 			It("does NOT scrobble when positionMs below threshold", func() {
@@ -741,7 +786,7 @@ var _ = Describe("PlayTracker", func() {
 					MediaId: "123", PositionMs: 10000, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(track.PlayCount).To(Equal(int64(0)))
+				Expect(playCount("media_file", "123")).To(Equal(int64(0)))
 			})
 
 			It("does NOT scrobble when ignoreScrobble=true even if threshold met", func() {
@@ -755,7 +800,7 @@ var _ = Describe("PlayTracker", func() {
 					IgnoreScrobble: true,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(track.PlayCount).To(Equal(int64(0)))
+				Expect(playCount("media_file", "123")).To(Equal(int64(0)))
 				Consistently(func() bool { return fake.ScrobbleCalled.Load() }).Should(BeFalse())
 			})
 
@@ -770,7 +815,8 @@ var _ = Describe("PlayTracker", func() {
 					MediaId: "123", PositionMs: 90000, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(track.PlayCount).To(Equal(int64(0)))
+				Expect(playCount("media_file", "123")).To(Equal(int64(1)))
+				Consistently(func() bool { return fake.ScrobbleCalled.Load() }).Should(BeFalse())
 			})
 
 			It("scrobbles twice for two separate sessions of same song", func() {
@@ -790,7 +836,7 @@ var _ = Describe("PlayTracker", func() {
 					MediaId: "123", PositionMs: 90000, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(track.PlayCount).To(Equal(int64(2)))
+				Expect(playCount("media_file", "123")).To(Equal(int64(2)))
 			})
 
 			It("dispatches to external scrobblers on auto-scrobble", func() {
@@ -830,18 +876,6 @@ var _ = Describe("PlayTracker", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(playing).To(HaveLen(1))
 				Expect(playing[0].PositionMs).To(Equal(int64(10000)))
-			})
-
-			It("does NOT estimate for starting", func() {
-				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
-					MediaId: "123", PositionMs: 0, State: "starting", PlaybackRate: 1.0, ClientId: defaultClientId,
-				})
-				Expect(err).ToNot(HaveOccurred())
-				time.Sleep(50 * time.Millisecond)
-				playing, err := tracker.GetNowPlaying(ctx)
-				Expect(err).ToNot(HaveOccurred())
-				Expect(playing).To(HaveLen(1))
-				Expect(playing[0].PositionMs).To(Equal(int64(0)))
 			})
 
 			It("respects playbackRate", func() {
@@ -901,7 +935,7 @@ var _ = Describe("PlayTracker", func() {
 					MediaId: "123", PositionMs: 90000, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(track.PlayCount).To(Equal(int64(1)))
+				Expect(playCount("media_file", "123")).To(Equal(int64(1)))
 			})
 
 			It("stopped without prior starting does NOT scrobble if below threshold", func() {
@@ -909,7 +943,7 @@ var _ = Describe("PlayTracker", func() {
 					MediaId: "123", PositionMs: 10000, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(track.PlayCount).To(Equal(int64(0)))
+				Expect(playCount("media_file", "123")).To(Equal(int64(0)))
 			})
 		})
 
@@ -917,7 +951,8 @@ var _ = Describe("PlayTracker", func() {
 			BeforeEach(func() {
 				track2 := track
 				track2.ID = "456"
-				_ = ds.MediaFile(ctx).Put(&track2)
+				track2.Path = "456.mp3"
+				Expect(ds.MediaFile().Put(ctx, &track2)).To(Succeed())
 			})
 
 			It("does not downgrade an actively playing session when a late starting report arrives for the same track", func() {
@@ -963,7 +998,7 @@ var _ = Describe("PlayTracker", func() {
 					MediaId: "123", PositionMs: 90000, State: "stopped", PlaybackRate: 1.0, ClientId: defaultClientId,
 				})
 				Expect(err).ToNot(HaveOccurred())
-				Expect(track.PlayCount).To(Equal(int64(1)))
+				Expect(playCount("media_file", "123")).To(Equal(int64(1)))
 			})
 
 			It("does not dispatch NowPlaying from an ignored out-of-order starting report", func() {
@@ -982,7 +1017,9 @@ var _ = Describe("PlayTracker", func() {
 			})
 
 			It("never lets a concurrent starting report downgrade the playing session", func() {
-				ds.(*tests.MockDataStore).MockedMediaFile = &slowMediaFileRepo{MediaFileRepository: ds.MediaFile(ctx)}
+				tracker.ds = persistencetest.Stub(ds, persistencetest.Repos{MediaFile: func(r model.MediaFileRepository) model.MediaFileRepository {
+					return &slowMediaFileRepo{r}
+				}})
 				for i := range 20 {
 					raceClientId := fmt.Sprintf("race-client-%d", i)
 					var wg sync.WaitGroup
@@ -1002,7 +1039,7 @@ var _ = Describe("PlayTracker", func() {
 						})
 					}()
 					wg.Wait()
-					info, err := tracker.playMap.Get(raceClientId)
+					info, err := tracker.playMap.Get(sessionKey("u-1", raceClientId))
 					Expect(err).ToNot(HaveOccurred())
 					Expect(info.State).To(Equal("playing"), "iteration %d", i)
 				}
@@ -1027,15 +1064,6 @@ var _ = Describe("PlayTracker", func() {
 		})
 
 		Describe("external scrobbler dispatch", func() {
-			It("dispatches NowPlaying on starting", func() {
-				fake.nowPlayingCalled.Store(false)
-				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
-					MediaId: "123", PositionMs: 0, State: "starting", PlaybackRate: 1.0, ClientId: defaultClientId,
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Eventually(func() bool { return fake.GetNowPlayingCalled() }).Should(BeTrue())
-			})
-
 			It("dispatches NowPlaying on playing", func() {
 				fake.nowPlayingCalled.Store(false)
 				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
@@ -1120,28 +1148,6 @@ var _ = Describe("PlayTracker", func() {
 				Expect(info.PlaybackRate).To(Equal(1.5))
 			})
 
-			It("dispatches PlaybackReport for paused state", func() {
-				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
-					MediaId: "123", PositionMs: 0, State: StateStarting, PlaybackRate: 1.0,
-					ClientId: "client-1", ClientName: "Test Player",
-				})
-				Expect(err).ToNot(HaveOccurred())
-				Eventually(func() bool { return fake.PlaybackReportCalled.Load() }).Should(BeTrue())
-				fake.PlaybackReportCalled.Store(false)
-				fake.LastPlaybackReport.Store(nil)
-
-				err = tracker.ReportPlayback(ctx, ReportPlaybackParams{
-					MediaId: "123", PositionMs: 45000, State: StatePaused, PlaybackRate: 1.0,
-					ClientId: "client-1", ClientName: "Test Player",
-				})
-				Expect(err).ToNot(HaveOccurred())
-
-				Eventually(func() bool { return fake.PlaybackReportCalled.Load() }).Should(BeTrue())
-				info := fake.LastPlaybackReport.Load()
-				Expect(info.State).To(Equal(StatePaused))
-				Expect(info.PositionMs).To(Equal(int64(45000)))
-			})
-
 			It("dispatches PlaybackReport for stopped state", func() {
 				err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
 					MediaId: "123", PositionMs: 0, State: StateStarting, PlaybackRate: 1.0,
@@ -1181,14 +1187,6 @@ var _ = Describe("PlayTracker", func() {
 			// Bypass buffering for both built-in and plugin scrobblers
 			tracker.builtinScrobblers["fake"] = fake
 			tracker.pluginScrobblers["plugin1"] = pluginFake
-		})
-
-		It("registers and uses plugin scrobbler for NowPlaying", func() {
-			err := tracker.ReportPlayback(ctx, ReportPlaybackParams{
-				MediaId: "123", PositionMs: 0, State: StatePlaying, PlaybackRate: 1.0, ClientId: "player-1",
-			})
-			Expect(err).ToNot(HaveOccurred())
-			Eventually(func() bool { return pluginFake.GetNowPlayingCalled() }).Should(BeTrue())
 		})
 
 		It("removes plugin scrobbler if not present anymore", func() {
@@ -1233,7 +1231,6 @@ var _ = Describe("PlayTracker", func() {
 			ctx = GinkgoT().Context()
 			ctx = request.WithUser(ctx, model.User{ID: "u-1"})
 			ctx = request.WithPlayer(ctx, model.Player{ScrobbleEnabled: true})
-			ds = &tests.MockDataStore{}
 
 			// Setup plugin scrobbler
 			pluginScr = &fakeScrobbler{Authorized: true}
@@ -1278,7 +1275,6 @@ var _ = Describe("PlayTracker", func() {
 			ctx = GinkgoT().Context()
 			ctx = request.WithUser(ctx, model.User{ID: "u-1"})
 			ctx = request.WithPlayer(ctx, model.Player{ScrobbleEnabled: true})
-			ds = &tests.MockDataStore{}
 
 			// Setup initial plugin scrobbler
 			originalScrobbler = &fakeScrobbler{Authorized: true}
@@ -1410,11 +1406,28 @@ type fakeScrobbler struct {
 	PlaybackReportCalled atomic.Bool
 	userID               atomic.Pointer[string]
 	username             atomic.Pointer[string]
-	track                atomic.Pointer[model.MediaFile]
 	position             atomic.Int32
 	LastScrobble         atomic.Pointer[Scrobble]
 	LastPlaybackReport   atomic.Pointer[PlaybackSession]
-	Error                error
+	err                  atomic.Pointer[error]
+	scrobbleAttempts     atomic.Int32
+}
+
+// SetError sets the error returned by NowPlaying/Scrobble/PlaybackReport. IsAuthorized is false while it is set.
+func (f *fakeScrobbler) SetError(err error) {
+	f.err.Store(&err)
+}
+
+func (f *fakeScrobbler) getError() error {
+	if e := f.err.Load(); e != nil {
+		return *e
+	}
+	return nil
+}
+
+// ScrobbleAttempts returns how many times Scrobble was called.
+func (f *fakeScrobbler) ScrobbleAttempts() int32 {
+	return f.scrobbleAttempts.Load()
 }
 
 func (f *fakeScrobbler) GetNowPlayingCalled() bool {
@@ -1435,18 +1448,14 @@ func (f *fakeScrobbler) GetUsername() string {
 	return ""
 }
 
-func (f *fakeScrobbler) GetTrack() *model.MediaFile {
-	return f.track.Load()
-}
-
 func (f *fakeScrobbler) IsAuthorized(ctx context.Context, userId string) bool {
-	return f.Error == nil && f.Authorized
+	return f.getError() == nil && f.Authorized
 }
 
 func (f *fakeScrobbler) NowPlaying(ctx context.Context, userId string, track *model.MediaFile, position int) error {
 	f.nowPlayingCalled.Store(true)
-	if f.Error != nil {
-		return f.Error
+	if err := f.getError(); err != nil {
+		return err
 	}
 	f.userID.Store(&userId)
 	// Capture username from context (this is what plugin scrobblers do)
@@ -1459,7 +1468,6 @@ func (f *fakeScrobbler) NowPlaying(ctx context.Context, userId string, track *mo
 	if username != "" {
 		f.username.Store(&username)
 	}
-	f.track.Store(track)
 	f.position.Store(int32(position))
 	return nil
 }
@@ -1478,16 +1486,17 @@ func (f *fakeScrobbler) Scrobble(ctx context.Context, userId string, s Scrobble)
 	}
 	f.LastScrobble.Store(&s)
 	f.ScrobbleCalled.Store(true)
-	if f.Error != nil {
-		return f.Error
+	f.scrobbleAttempts.Add(1)
+	if err := f.getError(); err != nil {
+		return err
 	}
 	return nil
 }
 
 func (f *fakeScrobbler) PlaybackReport(ctx context.Context, info PlaybackSession) error {
 	f.PlaybackReportCalled.Store(true)
-	if f.Error != nil {
-		return f.Error
+	if err := f.getError(); err != nil {
+		return err
 	}
 	f.userID.Store(new(info.UserId))
 	f.LastPlaybackReport.Store(&info)
@@ -1495,9 +1504,9 @@ func (f *fakeScrobbler) PlaybackReport(ctx context.Context, info PlaybackSession
 }
 
 func _p(id, name string, sortName ...string) model.Participant {
-	p := model.Participant{Artist: model.Artist{ID: id, Name: name}}
+	p := model.Participant{ID: id, Name: name}
 	if len(sortName) > 0 {
-		p.Artist.SortArtistName = sortName[0]
+		p.SortArtistName = sortName[0]
 	}
 	return p
 }

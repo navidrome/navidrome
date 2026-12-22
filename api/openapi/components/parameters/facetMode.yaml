@@ -1,0 +1,6 @@
+name: facetMode
+in: query
+description: How `facets` count. By default each facet ignores the list's filters on its own field.
+required: false
+schema:
+  $ref: ../schemas/FacetMode.yaml

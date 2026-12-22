@@ -5,8 +5,8 @@ import "context"
 // CacheService provides in-memory TTL-based caching capabilities for plugins.
 //
 // This service allows plugins to store and retrieve typed values (strings, integers,
-// floats, and byte slices) with configurable time-to-live expiration. Each plugin's
-// cache keys are automatically namespaced to prevent collisions between plugins.
+// floats, and byte slices) with configurable time-to-live expiration. Each plugin
+// has its own cache, so keys never collide between plugins.
 //
 // The cache is in-memory only and will be lost on server restart. Plugins should
 // handle cache misses gracefully.
@@ -16,7 +16,7 @@ type CacheService interface {
 	// SetString stores a string value in the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//   - value: The string value to store
 	//   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 	//
@@ -27,7 +27,7 @@ type CacheService interface {
 	// GetString retrieves a string value from the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//
 	// Returns the value and whether the key exists. If the key doesn't exist
 	// or the stored value is not a string, exists will be false.
@@ -37,7 +37,7 @@ type CacheService interface {
 	// SetInt stores an integer value in the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//   - value: The integer value to store
 	//   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 	//
@@ -48,7 +48,7 @@ type CacheService interface {
 	// GetInt retrieves an integer value from the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//
 	// Returns the value and whether the key exists. If the key doesn't exist
 	// or the stored value is not an integer, exists will be false.
@@ -58,7 +58,7 @@ type CacheService interface {
 	// SetFloat stores a float value in the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//   - value: The float value to store
 	//   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 	//
@@ -69,7 +69,7 @@ type CacheService interface {
 	// GetFloat retrieves a float value from the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//
 	// Returns the value and whether the key exists. If the key doesn't exist
 	// or the stored value is not a float, exists will be false.
@@ -79,7 +79,7 @@ type CacheService interface {
 	// SetBytes stores a byte slice in the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//   - value: The byte slice to store
 	//   - ttlSeconds: Time-to-live in seconds (0 uses default of 24 hours)
 	//
@@ -90,7 +90,7 @@ type CacheService interface {
 	// GetBytes retrieves a byte slice from the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//
 	// Returns the value and whether the key exists. If the key doesn't exist
 	// or the stored value is not a byte slice, exists will be false.
@@ -100,7 +100,7 @@ type CacheService interface {
 	// Has checks if a key exists in the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//
 	// Returns true if the key exists and has not expired.
 	//nd:hostfunc
@@ -109,7 +109,7 @@ type CacheService interface {
 	// Remove deletes a value from the cache.
 	//
 	// Parameters:
-	//   - key: The cache key (will be namespaced with plugin ID)
+	//   - key: The cache key
 	//
 	// Returns an error if the operation fails. Does not return an error if the key doesn't exist.
 	//nd:hostfunc

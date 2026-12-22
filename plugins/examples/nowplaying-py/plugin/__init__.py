@@ -6,10 +6,9 @@
 # Build with:
 #   extism-py plugin/__init__.py -o nowplaying-py.wasm
 #
-# Configuration:
-#   [PluginConfig.nowplaying-py]
-#   cron = "*/1 * * * *"  # Every minute (default)
-#   user = "admin"     # User to query getNowPlaying (default)
+# Configuration keys:
+#   cron: check schedule (default: "*/1 * * * *", every minute)
+#   user: user to query getNowPlaying (default: "admin")
 
 import extism
 import json
@@ -41,7 +40,7 @@ def _subsonicapi_call(offset: int) -> int:
 # Host Function Wrappers
 # =============================================================================
 # These wrappers handle JSON marshalling/unmarshalling and memory management.
-# They were copied from plugins/host/python due to extism-py limitations.
+# There is no Python PDK, so the plugin has its own.
 
 
 def scheduler_schedule_recurring(cron_expression: str, payload: str, schedule_id: str) -> str:

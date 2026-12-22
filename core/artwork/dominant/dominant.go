@@ -10,14 +10,14 @@ import (
 )
 
 const (
-	// 4 bits per channel: coarse enough that near-identical pixels land together, fine enough that
+	// bits per channel: 4 is coarse enough that near-identical pixels land together, fine enough that
 	// distinct colours stay apart.
 	bits  = 4
 	nBins = 1 << (3 * bits)
-	// Only the heaviest bins can win, and merging is O(n^2) over whatever survives.
+	// maxBins caps the bins kept: only the heaviest can win, and merging is O(n^2) over whatever survives.
 	maxBins = 64
-	// Oklab distance below which two bins are the same colour to the eye. Merging matters because a
-	// gradient splits across adjacent bins and would otherwise lose to a smaller flat region.
+	// mergeDist is the Oklab distance below which two bins are the same colour to the eye. Merging matters
+	// because a gradient splits across adjacent bins and would otherwise lose to a smaller flat region.
 	mergeDist = 0.10
 )
 
@@ -87,8 +87,7 @@ func nearest(merged []bin, b bin) int {
 	return -1
 }
 
-// eachPixel walks the image, taking the NRGBA fast path the artwork pipeline always hits: both hash
-// encoders already read the shared thumbnail in that form.
+// eachPixel walks the image. Its fast path is for NRGBA, the type makeThumbnail produces when it downscales.
 func eachPixel(img image.Image, fn func(r, g, b uint8)) {
 	if p, ok := img.(*image.NRGBA); ok {
 		for y := range p.Rect.Dy() {

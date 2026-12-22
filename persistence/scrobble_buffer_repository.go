@@ -5,19 +5,19 @@ import (
 	"errors"
 	"time"
 
-	. "github.com/Masterminds/squirrel"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type scrobbleBufferRepository struct {
 	sqlRepository
+	artist model.ArtistRepository
 }
 
 type dbScrobbleBuffer struct {
 	dbMediaFile
-	*model.ScrobbleEntry `structs:",flatten"`
+	*model.ScrobbleEntry
 }
 
 func (t *dbScrobbleBuffer) PostScan() error {
@@ -29,29 +29,23 @@ func (t *dbScrobbleBuffer) PostScan() error {
 	return nil
 }
 
-func NewScrobbleBufferRepository(ctx context.Context, db dbx.Builder) model.ScrobbleBufferRepository {
-	r := &scrobbleBufferRepository{}
-	r.ctx = ctx
-	r.db = db
-	r.tableName = "scrobble_buffer"
-	return r
+func newScrobbleBufferRepository(db DBTX, artist model.ArtistRepository) model.ScrobbleBufferRepository {
+	return &scrobbleBufferRepository{newRepository[model.ScrobbleEntry](db, "scrobble_buffer", tableConfig{}), artist}
 }
 
-func (r *scrobbleBufferRepository) UserIDs(service string) ([]string, error) {
-	sql := Select().Columns("user_id").
+func (r *scrobbleBufferRepository) UserIDs(ctx context.Context, service string) ([]string, error) {
+	sel := Select().Columns("user_id").
 		From(r.tableName).
 		Where(And{
 			Eq{"service": service},
 		}).
 		GroupBy("user_id").
 		OrderBy("count(*)")
-	var userIds []string
-	err := r.queryAllSlice(sql, &userIds)
-	return userIds, err
+	return sel.Column[string](ctx, r.db)
 }
 
-func (r *scrobbleBufferRepository) Enqueue(service, userId, mediaFileId string, playTime time.Time) error {
-	ins := Insert(r.tableName).SetMap(map[string]any{
+func (r *scrobbleBufferRepository) Enqueue(ctx context.Context, service, userId, mediaFileId string, playTime time.Time) error {
+	ins := Insert(r.tableName).SetMap(map[SQL]any{
 		"id":            id.NewRandom(),
 		"user_id":       userId,
 		"service":       service,
@@ -59,11 +53,11 @@ func (r *scrobbleBufferRepository) Enqueue(service, userId, mediaFileId string, 
 		"play_time":     playTime,
 		"enqueue_time":  time.Now(),
 	})
-	_, err := r.executeSQL(ins)
+	_, err := r.executeSQL(ctx, ins)
 	return err
 }
 
-func (r *scrobbleBufferRepository) Next(service string, userId string) (*model.ScrobbleEntry, error) {
+func (r *scrobbleBufferRepository) Next(ctx context.Context, service string, userId string) (*model.ScrobbleEntry, error) {
 	// Put `s.*` last or else m.id overrides s.id
 	sql := Select().Columns("m.*, s.*").
 		From(r.tableName+" s").
@@ -74,31 +68,30 @@ func (r *scrobbleBufferRepository) Next(service string, userId string) (*model.S
 		}).
 		OrderBy("play_time", "s.rowid").Limit(1)
 
-	var res dbScrobbleBuffer
-	err := r.queryOne(sql, &res)
+	res, err := r.queryOne[dbScrobbleBuffer](ctx, sql)
 	if errors.Is(err, model.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	res.ScrobbleEntry.Participants, err = r.getParticipants(&res.ScrobbleEntry.MediaFile)
+	res.ScrobbleEntry.Participants, err = getParticipants(ctx, r.artist, &res.ScrobbleEntry.MediaFile)
 	if err != nil {
 		return nil, err
 	}
 	return res.ScrobbleEntry, nil
 }
 
-func (r *scrobbleBufferRepository) Dequeue(entry *model.ScrobbleEntry) error {
-	return r.delete(Eq{"id": entry.ID})
+func (r *scrobbleBufferRepository) Dequeue(ctx context.Context, entry *model.ScrobbleEntry) error {
+	return r.delete(ctx, Eq{"id": entry.ID})
 }
 
-func (r *scrobbleBufferRepository) Discard(service string) error {
-	return r.delete(Eq{"service": service})
+func (r *scrobbleBufferRepository) Discard(ctx context.Context, service string) error {
+	return r.delete(ctx, Eq{"service": service})
 }
 
-func (r *scrobbleBufferRepository) Length() (int64, error) {
-	return r.count(Select())
+func (r *scrobbleBufferRepository) Length(ctx context.Context) (int64, error) {
+	return r.count(ctx, Select())
 }
 
 var _ model.ScrobbleBufferRepository = (*scrobbleBufferRepository)(nil)

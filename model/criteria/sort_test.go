@@ -6,87 +6,32 @@ import (
 )
 
 var _ = Describe("OrderByFields", func() {
-	It("defaults to title ascending when Sort is empty", func() {
-		c := Criteria{}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "title", Desc: false}}))
-	})
+	asc := func(f string) SortField { return SortField{Field: f} }
+	desc := func(f string) SortField { return SortField{Field: f, Desc: true} }
 
-	It("parses a single field", func() {
-		c := Criteria{Sort: "title"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "title", Desc: false}}))
-	})
-
-	It("parses descending prefix", func() {
-		c := Criteria{Sort: "-rating"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "rating", Desc: true}}))
-	})
-
-	It("parses ascending prefix", func() {
-		c := Criteria{Sort: "+title"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "title", Desc: false}}))
-	})
-
-	It("parses multiple comma-separated fields", func() {
-		c := Criteria{Sort: "title,-rating"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{
-			{Field: "title", Desc: false},
-			{Field: "rating", Desc: true},
-		}))
-	})
-
-	It("inverts directions when Order is desc", func() {
-		c := Criteria{Sort: "-date,title", Order: "desc"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{
-			{Field: "date", Desc: false},
-			{Field: "title", Desc: true},
-		}))
-	})
-
-	It("skips invalid fields", func() {
-		c := Criteria{Sort: "bogus,title"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "title", Desc: false}}))
-	})
-
-	It("falls back to title when all fields are invalid", func() {
-		c := Criteria{Sort: "bogus,invalid"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "title", Desc: false}}))
-	})
-
-	It("resolves tag aliases (albumtype -> releasetype)", func() {
-		c := Criteria{Sort: "albumtype"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "releasetype", Desc: false}}))
-	})
+	DescribeTable("parses the sort spec",
+		func(sort, order string, expected ...SortField) {
+			c := Criteria{Sort: sort, Order: order}
+			gomega.Expect(c.OrderByFields()).To(gomega.Equal(expected))
+		},
+		Entry("defaults to title ascending when Sort is empty", "", "", asc("title")),
+		Entry("parses descending prefix", "-rating", "", desc("rating")),
+		Entry("parses ascending prefix", "+title", "", asc("title")),
+		Entry("parses multiple comma-separated fields", "title,-rating", "", asc("title"), desc("rating")),
+		Entry("inverts directions when Order is desc", "-date,title", "desc", asc("date"), desc("title")),
+		Entry("skips invalid fields", "bogus,title", "", asc("title")),
+		Entry("falls back to title when all fields are invalid", "bogus,invalid", "", asc("title")),
+		Entry("resolves tag aliases (albumtype -> releasetype)", "albumtype", "", asc("releasetype")),
+		Entry("handles the random field", "random", "", asc("random")),
+		Entry("ignores invalid Order value", "-title", "invalid", desc("title")),
+		Entry("handles whitespace in fields", " title , -rating ", "", asc("title"), desc("rating")),
+		Entry("skips empty parts from trailing commas", "title,,rating,", "", asc("title"), asc("rating")),
+	)
 
 	It("resolves field aliases (recordingdate -> date)", func() {
 		AddTagNames([]string{"recordingdate"})
 		c := Criteria{Sort: "recordingdate"}
 		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "date", Desc: false}}))
-	})
-
-	It("handles the random field", func() {
-		c := Criteria{Sort: "random"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "random", Desc: false}}))
-	})
-
-	It("ignores invalid Order value", func() {
-		c := Criteria{Sort: "-title", Order: "invalid"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{{Field: "title", Desc: true}}))
-	})
-
-	It("handles whitespace in fields", func() {
-		c := Criteria{Sort: " title , -rating "}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{
-			{Field: "title", Desc: false},
-			{Field: "rating", Desc: true},
-		}))
-	})
-
-	It("skips empty parts from trailing commas", func() {
-		c := Criteria{Sort: "title,,rating,"}
-		gomega.Expect(c.OrderByFields()).To(gomega.Equal([]SortField{
-			{Field: "title", Desc: false},
-			{Field: "rating", Desc: false},
-		}))
 	})
 })
 

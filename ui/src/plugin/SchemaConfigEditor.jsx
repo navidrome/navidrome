@@ -12,6 +12,11 @@ import {
   OutlinedEnumRenderer,
   OutlinedOneOfEnumRenderer,
 } from './OutlinedRenderers'
+import {
+  ArrayControlRenderer,
+  ArrayLayoutRenderer,
+  ListWithDetailRenderer,
+} from './ArrayRenderers'
 
 // Error boundary for catching JSONForms rendering errors
 class SchemaErrorBoundary extends React.Component {
@@ -90,7 +95,6 @@ const useStyles = makeStyles(
           theme.palette.type === 'dark'
             ? theme.palette.grey[800]
             : theme.palette.grey[100],
-        // Hide expand icon - items are always expanded
         '& .MuiAccordionSummary-expandIcon': {
           display: 'none',
         },
@@ -127,13 +131,15 @@ const useStyles = makeStyles(
   { name: 'NDSchemaConfigEditor' },
 )
 
-// Custom renderers with outlined text inputs and always-expanded array layout
 const customRenderers = [
-  // Put our custom renderers first (higher priority)
+  // Put our custom renderers first: on equal rank, the first one wins
   OutlinedTextRenderer,
   OutlinedNumberRenderer,
   OutlinedEnumRenderer,
   OutlinedOneOfEnumRenderer,
+  ArrayControlRenderer,
+  ArrayLayoutRenderer,
+  ListWithDetailRenderer,
   // Then all the standard material renderers
   ...materialRenderers,
 ]
@@ -168,7 +174,6 @@ export const SchemaConfigEditor = ({
     return () => observer.disconnect()
   }, [data])
 
-  // Memoize the change handler to extract just the data
   const handleChange = useCallback(
     ({ data: newData, errors }) => {
       if (onChange) {
@@ -178,7 +183,6 @@ export const SchemaConfigEditor = ({
     [onChange],
   )
 
-  // Use custom renderers with always-expanded array layout
   const renderers = useMemo(() => customRenderers, [])
   const cells = useMemo(() => materialCells, [])
 

@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -13,13 +15,15 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type phasePlaylists struct {
-	ctx           context.Context
+	ctx           context.Context //nolint:containedctx // phase runs under a single scan ctx
 	scanState     *scanState
 	ds            model.DataStore
 	pls           playlists.Playlists
@@ -45,7 +49,7 @@ func (p *phasePlaylists) producer() ppl.Producer[*model.Folder] {
 }
 
 func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
-	if !conf.Server.AutoImportPlaylists {
+	if !conf.Server().AutoImportPlaylists {
 		log.Info(p.ctx, "Playlists will not be imported, AutoImportPlaylists is set to false")
 		return nil
 	}
@@ -53,7 +57,7 @@ func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 	// Resolve the admin at phase time (the producer runs late in the scan), so an
 	// admin created while the scan was in progress is picked up. Assigned once,
 	// before any put() below, so the channel send synchronizes it with the stages.
-	admin, err := p.ds.User(p.ctx).FindFirstAdmin()
+	admin, err := p.ds.User().FindFirstAdmin(p.ctx)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return fmt.Errorf("finding admin user: %w", err)
 	}
@@ -63,6 +67,13 @@ func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 	}
 	p.ctx = request.WithUser(p.ctx, *admin)
 
+	if p.scanState.purgeMissing() {
+		if err := p.purgeMissingPlaylists(); err != nil {
+			log.Error(p.ctx, "Scanner: Error purging missing playlists", err)
+			return err
+		}
+	}
+
 	// When recovering a deferred import, scan all playlist folders, not just touched ones.
 	pending, err := p.importPending()
 	if err != nil {
@@ -71,9 +82,9 @@ func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 	p.pendingImport = pending
 	var cursor model.FolderCursor
 	if p.pendingImport {
-		cursor, err = p.ds.Folder(p.ctx).GetAllWithPlaylists()
+		cursor, err = p.ds.Folder().GetAllWithPlaylists(p.ctx)
 	} else {
-		cursor, err = p.ds.Folder(p.ctx).GetTouchedWithPlaylists()
+		cursor, err = p.ds.Folder().GetTouchedWithPlaylists(p.ctx)
 	}
 	if err != nil {
 		return fmt.Errorf("loading folders with playlists: %w", err)
@@ -101,7 +112,10 @@ func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 // import the playlists, and returns an error if the flag can't be persisted (so
 // the scan does not complete as successful without recording the recovery).
 func (p *phasePlaylists) deferImport() error {
-	if err := p.ds.Property(p.ctx).Put(consts.PlaylistsImportPendingFlagKey, "1"); err != nil {
+	err := p.ds.WithTxRetry(p.ctx, func(ctx context.Context, tx model.DataStore) error {
+		return tx.Property().Put(ctx, consts.PlaylistsImportPendingFlagKey, "1")
+	}, "scanner: defer playlist import")
+	if err != nil {
 		return fmt.Errorf("recording pending playlist import: %w", err)
 	}
 	log.Warn(p.ctx, "Playlists will not be imported, as there are no admin users yet. "+
@@ -109,8 +123,79 @@ func (p *phasePlaylists) deferImport() error {
 	return nil
 }
 
+// purgeMissingPlaylists deletes synced playlists whose file is gone, trusting only folders that were
+// scanned in this run and are not marked missing.
+func (p *phasePlaylists) purgeMissingPlaylists() error {
+	synced, err := p.ds.Playlist().GetAll(p.ctx, model.QueryOptions{
+		Filters: sqlb.And{sqlb.Eq{"playlist.sync": true}, sqlb.NotEq{"playlist.path": ""}},
+	})
+	if err != nil {
+		return fmt.Errorf("loading synced playlists: %w", err)
+	}
+	matcher := model.NewLibraryMatcher(p.scanState.libraries)
+	var gone model.Playlists
+	for _, pls := range synced {
+		dir := filepath.Dir(pls.Path)
+		lib, ok := matcher.FindLibrary(dir)
+		if !ok || p.scanState.failedLibs[lib.ID] {
+			continue
+		}
+		if _, err := os.Stat(pls.Path); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		// Joining with "." gives a bare UNC root the trailing separator that Rel needs. Without it,
+		// Rel hangs before Go 1.28 (golang/go#79784).
+		rel, err := filepath.Rel(filepath.Join(lib.Path, "."), dir)
+		if err != nil || !p.scanState.walked(lib.ID, rel) {
+			continue
+		}
+		folder, err := p.ds.Folder().GetByPath(p.ctx, lib, rel)
+		if errors.Is(err, model.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("loading folder of playlist %s: %w", pls.Path, err)
+		}
+		if folder.Missing || !folder.UpdateAt.After(lib.LastScanAt) {
+			continue
+		}
+		gone = append(gone, pls)
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	candidates := slice.Map(gone, func(pls model.Playlist) string { return pls.ID })
+	err = p.ds.WithTxRetry(p.ctx, func(ctx context.Context, tx model.DataStore) error {
+		// The owner may have turned sync off since the candidates were loaded.
+		var err error
+		gone, err = tx.Playlist().GetAll(ctx, model.QueryOptions{
+			Filters: sqlb.And{sqlb.Eq{"playlist.id": candidates}, sqlb.Eq{"playlist.sync": true}},
+		})
+		if err != nil || len(gone) == 0 {
+			return err
+		}
+		return tx.Playlist().Delete(ctx, slice.Map(gone, func(pls model.Playlist) string { return pls.ID })...)
+	}, "scanner: purge missing playlists")
+	if err != nil {
+		return fmt.Errorf("deleting playlists: %w", err)
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	for _, pls := range gone {
+		log.Info(p.ctx, "Scanner: Removed playlist whose file is gone", "name", pls.Name, "path", pls.Path)
+		if path := pls.UploadedImagePath(); path != "" {
+			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+				log.Warn(p.ctx, "Scanner: Could not remove playlist image", "path", path, err)
+			}
+		}
+	}
+	p.scanState.changesDetected.Store(true)
+	return nil
+}
+
 func (p *phasePlaylists) importPending() (bool, error) {
-	v, err := p.ds.Property(p.ctx).DefaultGet(consts.PlaylistsImportPendingFlagKey, "0")
+	v, err := p.ds.Property().DefaultGet(p.ctx, consts.PlaylistsImportPendingFlagKey, "0")
 	return v == "1", err
 }
 
@@ -147,7 +232,7 @@ func (p *phasePlaylists) processPlaylistsInFolder(folder *model.Folder) (*model.
 		}
 		item := model.ArtworkQueueItem{ItemKind: model.KindPlaylistArtwork.Prefix(), ItemID: pls.ID, ImageType: model.ImageTypePrimary,
 			Priority: model.ArtworkPriorityScan}
-		if err := p.ds.ArtworkQueue(p.ctx).Enqueue(item); err != nil {
+		if err := p.ds.ArtworkQueue().Enqueue(p.ctx, item); err != nil {
 			log.Warn(p.ctx, "Scanner: could not enqueue playlist artwork", "id", pls.ID, err)
 		}
 		p.refreshed.Add(1)
@@ -164,7 +249,7 @@ func (p *phasePlaylists) finalize(err error) error {
 		p.scanState.changesDetected.Store(true)
 	}
 	if p.pendingImport && err == nil {
-		if derr := p.ds.Property(p.ctx).Delete(consts.PlaylistsImportPendingFlagKey); derr != nil {
+		if derr := p.ds.Property().Delete(p.ctx, consts.PlaylistsImportPendingFlagKey); derr != nil {
 			log.Warn(p.ctx, "Scanner: Could not clear pending playlist-import flag", derr)
 		}
 	}

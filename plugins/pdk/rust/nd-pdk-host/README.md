@@ -73,6 +73,7 @@ convenient use with logging and serialization.
 | `kvstore`     | Persistent key-value storage                       |
 | `library`     | Access the music library (albums, artists, tracks) |
 | `scheduler`   | Schedule one-time and recurring tasks              |
+| `sqlite`      | Private SQLite database                            |
 | `subsonicapi` | Make Subsonic API calls                            |
 | `websocket`   | Send real-time messages to clients                 |
 
@@ -84,4 +85,4 @@ Rust plugins must be compiled to WebAssembly:
 cargo build --target wasm32-wasip1 --release
 ```
 
-See the [webhook-rs](../../examples/webhook-rs/) example for a complete plugin implementation.
+See the [webhook-rs](../../../examples/webhook-rs/) example for a complete plugin implementation.

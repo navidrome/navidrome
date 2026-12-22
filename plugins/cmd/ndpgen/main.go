@@ -19,9 +19,9 @@
 //
 // Output directories:
 //   - Host wrappers:   $input/<servicename>_gen.go (server-side, used by Navidrome)
-//   - Host functions:  $output/go/host/, $output/rust/host/
-//   - Capabilities:    $output/go/<capability>/ (e.g., $output/go/metadata/)
-//   - Schemas:         $input/<capability>.yaml (co-located with Go sources)
+//   - Host functions:  $output/go/host/, $output/rust/nd-pdk-host/
+//   - Capabilities:    $output/go/<capability>/ (e.g., $output/go/metadata/), $output/rust/nd-pdk-capabilities/src/
+//   - Schemas:         $input/<sourcefile>.yaml (e.g., websocket_callback.yaml for websocket_callback.go)
 //
 // Flags:
 //
@@ -32,6 +32,9 @@
 //	-host-only       Generate PDK client wrappers for calling host functions
 //	-capability-only Generate only capability export wrappers
 //	-schemas         Generate XTP YAML schemas from capabilities
+//	-extism-pdk      Generate PDK abstraction layer by parsing extism/go-pdk
+//	-shared-types    Generate the shared types package
+//	-shared          Directory of shared types to load as a registry
 //	-go              Generate Go client wrappers (default: true when not using -rust)
 //	-rust            Generate Rust client wrappers (default: false)
 //	-v               Verbose output
@@ -56,7 +59,7 @@ type config struct {
 	inputDir         string
 	outputDir        string // Base output directory (e.g., plugins/pdk)
 	goOutputDir      string // Go output: $outputDir/go/host (for host-only)
-	rustOutputDir    string // Rust output: $outputDir/rust/host
+	rustOutputDir    string // Rust output: $outputDir/rust/nd-pdk-host
 	pkgName          string
 	hostOnly         bool
 	hostWrappers     bool // Generate host wrappers (used by Navidrome server)
@@ -873,14 +876,21 @@ func generateRustClientCode(svc internal.Service, outputDir string, dryRun, verb
 
 // generateRustLibFile generates the lib.rs file that exposes all Rust modules.
 func generateRustLibFile(services []internal.Service, outputDir string, dryRun, verbose bool) error {
-	code, err := internal.GenerateRustLib(services)
-	if err != nil {
-		return fmt.Errorf("generating lib.rs: %w", err)
-	}
-
 	// lib.rs goes in src/ subdirectory (standard Rust convention)
 	srcDir := filepath.Join(outputDir, "src")
 	libFile := filepath.Join(srcDir, "lib.rs")
+
+	extended := map[string]bool{}
+	for _, svc := range services {
+		ext := filepath.Join(srcDir, "nd_host_"+strings.ToLower(svc.Name)+"_ext.rs")
+		if _, err := os.Stat(ext); err == nil {
+			extended[svc.Name] = true
+		}
+	}
+	code, err := internal.GenerateRustLib(services, extended)
+	if err != nil {
+		return fmt.Errorf("generating lib.rs: %w", err)
+	}
 
 	if dryRun {
 		fmt.Printf("=== %s ===\n%s\n", libFile, code)

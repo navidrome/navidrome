@@ -23,26 +23,28 @@ import (
 	_ "golang.org/x/image/webp"
 )
 
-// imageSize picks the tighter of Jellyfin's two bounds, because Navidrome resizes on a single
-// dimension: reading only MaxWidth serves the full-size original to a client that sent MaxHeight.
-func imageSize(maxWidth, maxHeight int) int {
-	w, h := max(maxWidth, 0), max(maxHeight, 0)
-	if w == 0 || h == 0 {
-		return max(w, h)
+// imageSize reduces Jellyfin's size params to Navidrome's single bound. Width/Height/Max* are
+// bounds, so the tightest wins; Fill* must cover its box, so its larger side is the bound.
+func imageSize(p *req.Values) int {
+	fill := max(p.IntOr("fillwidth", 0), p.IntOr("fillheight", 0))
+	size := 0
+	for _, v := range []int{p.IntOr("width", 0), p.IntOr("height", 0), p.IntOr("maxwidth", 0), p.IntOr("maxheight", 0), fill} {
+		if v > 0 && (size == 0 || v < size) {
+			size = v
+		}
 	}
-	return min(w, h)
+	return size
 }
 
 func (api *Router) getItemImage(w http.ResponseWriter, r *http.Request) {
-	// Public endpoint, like real Jellyfin's image routes: clients fetch cover URLs without credentials
-	// and item ids are unguessable, so resolution runs elevated to bypass the visibility filter.
+	// Public, like Jellyfin's own image routes: clients build cover URLs without credentials, and
+	// upstream resolves them with no visibility check either (LibraryManager.ItemIsVisible, null user).
 	ctx := request.WithUser(r.Context(), model.User{IsAdmin: true})
 	itemId, ok := itemIDParam(w, r, "itemId")
 	if !ok {
 		return
 	}
-	p := req.Params(r)
-	size := imageSize(p.IntOr("maxwidth", 0), p.IntOr("maxheight", 0))
+	size := imageSize(req.Params(r))
 
 	artID := api.resolveArtworkID(ctx, itemId)
 	img, err := api.artwork.GetOrPlaceholder(ctx, artID, size, false)
@@ -58,8 +60,10 @@ func (api *Router) getItemImage(w http.ResponseWriter, r *http.Request) {
 	if imghttp.WriteImageHeaders(w, r, img, hashFromTag(r)) {
 		return
 	}
-	// Leave Content-Type unset so net/http sniffs it (covers may be PNG/WebP/JPEG).
-	_, _ = io.Copy(w, img)
+	if err := imghttp.WriteImage(w, r, img); err != nil {
+		log.Warn(ctx, "Error sending image", "id", itemId, err)
+		http.Error(w, "Error sending image", http.StatusInternalServerError)
+	}
 }
 
 // hashFromTag returns the ?tag query param when it is exactly a 16-char lowercase-hex content
@@ -70,7 +74,7 @@ func hashFromTag(r *http.Request) string {
 		return ""
 	}
 	for _, c := range tag {
-		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return ""
 		}
 	}
@@ -78,18 +82,21 @@ func hashFromTag(r *http.Request) string {
 }
 
 // resolveArtworkID maps a Jellyfin item id to a Navidrome ArtworkID, probing
-// album -> artist -> media file -> playlist.
+// album -> artist -> media file -> radio station -> playlist.
 func (api *Router) resolveArtworkID(ctx context.Context, itemId string) string {
-	if al, err := api.ds.Album(ctx).Get(itemId); err == nil {
+	if al, err := api.ds.Album().Get(ctx, itemId); err == nil {
 		return al.CoverArtID().String()
 	}
-	if ar, err := api.ds.Artist(ctx).Get(itemId); err == nil {
+	if ar, err := api.ds.Artist().Get(ctx, itemId); err == nil {
 		return ar.CoverArtID().String()
 	}
-	if mf, err := api.ds.MediaFile(ctx).Get(itemId); err == nil {
+	if mf, err := api.ds.MediaFile().Get(ctx, itemId); err == nil {
 		return mf.CoverArtID().String()
 	}
-	if pl, err := api.ds.Playlist(ctx).Get(itemId); err == nil {
+	if rd, err := api.ds.Radio().Get(ctx, itemId); err == nil {
+		return rd.CoverArtID().String()
+	}
+	if pl, err := api.ds.Playlist().Get(ctx, itemId); err == nil {
 		return pl.CoverArtID().String()
 	}
 	return (model.ArtworkID{}).String()
@@ -107,7 +114,7 @@ func (api *Router) postItemImage(w http.ResponseWriter, r *http.Request) {
 
 	// Honor the same artwork-upload gate and size cap as the native endpoint.
 	u, _ := request.UserFrom(ctx)
-	if !conf.Server.EnableArtworkUpload && !u.IsAdmin {
+	if !conf.Server().EnableArtworkUpload && !u.IsAdmin {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -149,7 +156,7 @@ func (api *Router) postItemImage(w http.ResponseWriter, r *http.Request) {
 	ext := "." + format
 
 	if err := api.playlists.SetImage(ctx, id, bytes.NewReader(imgBytes), ext); err != nil {
-		api.internalError(w, r, err)
+		api.playlistError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -169,7 +176,7 @@ func (api *Router) deleteItemImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := api.playlists.RemoveImage(ctx, id); err != nil {
-		api.internalError(w, r, err)
+		api.playlistError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

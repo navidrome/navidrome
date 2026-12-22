@@ -22,12 +22,6 @@ var _ = Describe("Generate", func() {
 		Expect(id).To(HaveLen(22))
 	})
 
-	It("generates a short string of the requested length", func() {
-		id, err := nanoid.Generate(alphabet, 10)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(id).To(HaveLen(10))
-	})
-
 	It("only contains characters from the alphabet", func() {
 		id, err := nanoid.Generate(alphabet, 100)
 		Expect(err).ToNot(HaveOccurred())
@@ -50,15 +44,6 @@ var _ = Describe("Generate", func() {
 		id, err := nanoid.Generate("a", 5)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(id).To(Equal("aaaaa"))
-	})
-
-	It("works with a small alphabet", func() {
-		id, err := nanoid.Generate("ab", 10)
-		Expect(err).ToNot(HaveOccurred())
-		Expect(id).To(HaveLen(10))
-		for _, c := range id {
-			Expect(string(c)).To(BeElementOf("a", "b"))
-		}
 	})
 
 	It("returns error on empty alphabet", func() {

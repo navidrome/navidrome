@@ -1,8 +1,7 @@
-// Package gotaglib provides an alternative metadata extractor using go-taglib,
+// Package gotaglib provides the metadata extractor, using go-taglib,
 // a pure Go (WASM-based) implementation of TagLib.
 //
-// This extractor aims for parity with the CGO-based taglib extractor. It uses
-// TagLib's PropertyMap interface for standard tags. The File handle API provides
+// It uses TagLib's PropertyMap interface for standard tags. The File handle API provides
 // efficient access to format-specific tags (ID3v2 frames, MP4 atoms, ASF attributes)
 // through a single file open operation.
 //
@@ -86,11 +85,11 @@ func (e extractor) extractMetadata(filePath string) (info *metadata.Info, err er
 	// Map properties to AudioProperties
 	ap := metadata.AudioProperties{
 		Duration:   props.Length.Round(time.Millisecond * 10),
-		BitRate:    int(props.Bitrate),
+		BitRate:    int(props.BitRate),
 		Channels:   int(props.Channels),
 		SampleRate: int(props.SampleRate),
-		BitDepth:   int(props.BitsPerSample),
-		Codec:      props.Codec,
+		BitDepth:   int(props.BitDepth),
+		Codec:      codecName(props.Format, props.InnerCodec),
 	}
 
 	// Convert normalized tags to lowercase keys (go-taglib returns UPPERCASE keys)
@@ -120,6 +119,25 @@ func (e extractor) extractMetadata(filePath string) (info *metadata.Info, err er
 		AudioProperties: ap,
 		HasPicture:      hasPicture,
 	}, nil
+}
+
+// codecByFormat names the codec of formats that carry no InnerCodec.
+var codecByFormat = map[string]string{
+	"aac":      "aac",
+	"flac":     "flac",
+	"ape":      "ape",
+	"wavpack":  "wv",
+	"tta":      "tta",
+	"shorten":  "shn",
+	"musepack": "mpc",
+}
+
+// codecName returns an empty codec when TagLib cannot name it, so the mapper falls back to the file suffix.
+func codecName(format, innerCodec string) string {
+	if innerCodec != "" {
+		return innerCodec
+	}
+	return codecByFormat[format]
 }
 
 // openFile opens the file at filePath using the extractor's filesystem.
@@ -246,7 +264,7 @@ func parseASFAttributes(rawAttrs map[string][]string, tags map[string][]string) 
 	}
 }
 
-// These are the only roles we support, based on Picard's tag map:
+// tiplMapping lists the only roles we support, based on Picard's tag map:
 // https://picard-docs.musicbrainz.org/downloads/MusicBrainz_Picard_Tag_Map.html
 var tiplMapping = map[string]string{
 	"arranger": "arranger",

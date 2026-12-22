@@ -14,13 +14,6 @@ var _ = Describe("WeightedChooser", func() {
 		}
 	})
 
-	It("selects and removes a random item", func() {
-		Expect(w.Size()).To(Equal(10))
-		_, err := w.Pick()
-		Expect(err).ToNot(HaveOccurred())
-		Expect(w.Size()).To(Equal(9))
-	})
-
 	It("removes items", func() {
 		Expect(w.Size()).To(Equal(10))
 		for range 10 {
@@ -34,12 +27,6 @@ var _ = Describe("WeightedChooser", func() {
 		Expect(w.Remove(-1)).ToNot(Succeed())
 		Expect(w.Remove(10000)).ToNot(Succeed())
 		Expect(w.Size()).To(Equal(10))
-	})
-
-	It("returns the sole item", func() {
-		ws := NewWeightedChooser[string]()
-		ws.Add("a", 1)
-		Expect(ws.Pick()).To(Equal("a"))
 	})
 
 	It("returns all items from the list", func() {

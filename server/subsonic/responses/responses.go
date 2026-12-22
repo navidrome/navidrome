@@ -1,7 +1,8 @@
 package responses
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"encoding/xml"
 	"time"
 )
@@ -63,6 +64,7 @@ type Subsonic struct {
 	PlayQueueByIndex       *PlayQueueByIndex       `xml:"playQueueByIndex,omitempty" json:"playQueueByIndex,omitempty"`
 	TranscodeDecision      *TranscodeDecision      `xml:"transcodeDecision,omitempty"       json:"transcodeDecision,omitempty"`
 	SonicMatches           *Array[SonicMatch]      `xml:"sonicMatch,omitempty"              json:"sonicMatch,omitempty"`
+	TokenInfo              *TokenInfo              `xml:"tokenInfo,omitempty"               json:"tokenInfo,omitempty"`
 }
 
 const (
@@ -596,6 +598,10 @@ type OpenSubsonicExtension struct {
 
 type OpenSubsonicExtensions []OpenSubsonicExtension
 
+type TokenInfo struct {
+	Username string `xml:"username,attr" json:"username"`
+}
+
 type ItemGenre struct {
 	Name string `xml:"name,attr" json:"name"`
 }
@@ -658,20 +664,15 @@ type Contributor struct {
 	Artist  ArtistID3Ref `xml:"artist" json:"artist"`
 }
 
-// Array is a generic type for marshalling slices to JSON. It is used to avoid marshalling empty slices as null.
+// Array is a slice that marshals to an empty JSON array, never null, when it is nil.
 type Array[T any] []T
 
-func (a Array[T]) MarshalJSON() ([]byte, error) {
-	return marshalJSONArray(a)
-}
-
-// marshalJSONArray marshals a slice of any type to JSON. If the slice is empty, it is marshalled as an
-// empty array instead of null.
-func marshalJSONArray[T any](v []T) ([]byte, error) {
-	if len(v) == 0 {
-		return json.Marshal([]T{})
+// MarshalJSONTo streams into the caller's encoder, so elements are not re-parsed as with MarshalJSON.
+func (a Array[T]) MarshalJSONTo(enc *jsontext.Encoder) error {
+	if a == nil {
+		a = Array[T]{}
 	}
-	return json.Marshal(v)
+	return json.MarshalEncode(enc, (*[]T)(&a))
 }
 
 // TranscodeDecision represents the response for getTranscodeDecision (OpenSubsonic transcoding extension)

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -23,12 +23,18 @@ import (
 
 // notMissing excludes items whose backing files are all gone ("missing" is a real column on
 // album, artist and media_file).
-var notMissing = squirrel.Eq{"missing": false}
+var notMissing = sqlb.Eq{"missing": false}
 
 // searchTerm trims, so a whitespace-only term is not a search: doSearch would read it as "match
-// everything" and materialize the library, where the unfiltered path streams.
+// everything", but capped at the search limits, where the unfiltered path streams every row.
 func searchTerm(p *req.Values) string {
 	return strings.TrimSpace(p.StringOr("searchterm", ""))
+}
+
+// joinedStrings joins repeated values of a query param with commas. Clients send lists either
+// comma-separated (Finamp) or as repeated keys (@jellyfin/sdk), and the parsers split on commas.
+func joinedStrings(p *req.Values, key string) string {
+	return strings.Join(p.Strings(key), ",")
 }
 
 // itemFilters is the parsed Filters=... list together with the standalone isFavorite/isPlayed params
@@ -39,10 +45,10 @@ type itemFilters struct {
 }
 
 // parseItemFilters reads the standalone params first and lets the Filters list win, matching real
-// Jellyfin. Tokens with no Navidrome equivalent (Likes, IsFolder, IsResumable) are dropped.
+// Jellyfin. Other tokens (Likes, IsFolder, IsResumable) are dropped.
 func parseItemFilters(p *req.Values) itemFilters {
 	f := itemFilters{favorite: p.BoolPtr("isfavorite"), played: p.BoolPtr("isplayed")}
-	for token := range strings.SplitSeq(p.StringOr("filters", ""), ",") {
+	for token := range strings.SplitSeq(joinedStrings(p, "filters"), ",") {
 		switch strings.TrimSpace(token) {
 		case "IsFavorite", "IsFavoriteOrLikes":
 			f.favorite = new(true)
@@ -57,20 +63,20 @@ func parseItemFilters(p *req.Values) itemFilters {
 
 // predicates renders the filters as annotation-column conditions. The negative cases have to match
 // NULL as well: annotations are LEFT JOINed, so an item nobody has touched has no row at all.
-func (f itemFilters) predicates() []squirrel.Sqlizer {
-	var out []squirrel.Sqlizer
+func (f itemFilters) predicates() []sqlb.Sqlizer {
+	var out []sqlb.Sqlizer
 	if f.favorite != nil {
 		if *f.favorite {
-			out = append(out, squirrel.Eq{"starred": true})
+			out = append(out, sqlb.Eq{"starred": true})
 		} else {
-			out = append(out, squirrel.Or{squirrel.Eq{"starred": nil}, squirrel.Eq{"starred": false}})
+			out = append(out, sqlb.Or{sqlb.Eq{"starred": nil}, sqlb.Eq{"starred": false}})
 		}
 	}
 	if f.played != nil {
 		if *f.played {
-			out = append(out, squirrel.Gt{"play_count": 0})
+			out = append(out, sqlb.Gt{"play_count": 0})
 		} else {
-			out = append(out, squirrel.Or{squirrel.Eq{"play_count": nil}, squirrel.Eq{"play_count": 0}})
+			out = append(out, sqlb.Or{sqlb.Eq{"play_count": nil}, sqlb.Eq{"play_count": 0}})
 		}
 	}
 	return out
@@ -92,9 +98,9 @@ func (api *Router) getItems(w http.ResponseWriter, r *http.Request) {
 // itemsResult is the outcome of a collection query: a materialized page, or a cursor opener so a
 // full-library response never builds every DTO at once. Exactly one of items/openCursor is set.
 //
-// openCursor is deferred rather than opened here: it must run after the ServerId lookup, which
-// writes to the DB on first use and would deadlock against an open reader, but before the first
-// response byte, so a failed open is still a clean error rather than a truncated 200.
+// openCursor is deferred: it must run after the ServerId lookup, which needs a pooled connection of its
+// own and could wait forever for the one the cursor holds, but before the first response byte, so a
+// failed open is still a clean error rather than a truncated 200.
 type itemsResult struct {
 	items      []dto.BaseItemDto
 	openCursor func() (iter.Seq2[dto.BaseItemDto, error], error)
@@ -159,11 +165,12 @@ func chained(results []itemsResult, total, skip int) itemsResult {
 	return streamed(open, total, skip)
 }
 
-// streamCursor builds a deferred opener that maps each row as it's yielded. It takes the cursor's
-// underlying func type, so callers wrap repo.GetCursor for the named type to infer T.
-func streamCursor[T any](openCursor func() (func(func(T, error) bool), error), toItem func(T) dto.BaseItemDto) func() (iter.Seq2[dto.BaseItemDto, error], error) {
+// streamCursor builds a deferred opener that maps each row as it's yielded.
+func streamCursor[T any](ctx context.Context, getCursor func(context.Context, ...model.QueryOptions) (iter.Seq2[T, error], error),
+	opts model.QueryOptions, toItem func(T) dto.BaseItemDto,
+) func() (iter.Seq2[dto.BaseItemDto, error], error) {
 	return func() (iter.Seq2[dto.BaseItemDto, error], error) {
-		cursor, err := openCursor()
+		cursor, err := getCursor(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -219,11 +226,40 @@ func (api *Router) writeItemsArray(w http.ResponseWriter, r *http.Request, res i
 	api.streamResult(w, r, res, streamItemsArray)
 }
 
-// streamResult stamps every item's ServerId (constant per request, so it's set here rather than in
-// each mapper). The cursor opens before the first byte, so a failed open is still a clean 500.
+// stampItem fills in what real Jellyfin puts on every item it returns, so a client that requires a
+// key never meets an item without it: ServerId, MediaType, ImageTags, and the Fields-gated lists.
+func stampItem(it dto.BaseItemDto, serverID string, fields dto.Fields) dto.BaseItemDto {
+	it.ServerId = serverID
+	if it.MediaType == "" {
+		it.MediaType = "Unknown"
+	}
+	if it.ImageTags == nil {
+		it.ImageTags = map[string]string{}
+	}
+	if fields.Has("Genres") {
+		if it.Genres == nil {
+			it.Genres = []string{}
+		}
+		if it.GenreItems == nil {
+			it.GenreItems = []dto.NameGuidPair{}
+		}
+	}
+	if fields.Has("Tags") && it.Tags == nil {
+		it.Tags = []string{}
+	}
+	return it
+}
+
+// requestFields parses the Fields param, which gates what stampItem and the mappers attach.
+func requestFields(r *http.Request) dto.Fields {
+	return dto.ParseFields(req.Params(r).Strings("fields")...)
+}
+
+// streamResult stamps every item (see stampItem). The cursor opens before the first byte, so a
+// failed open is still a clean 500.
 func (api *Router) streamResult(w http.ResponseWriter, r *http.Request, res itemsResult,
 	write func(io.Writer, iter.Seq2[dto.BaseItemDto, error]) error) {
-	sid := api.serverID(r.Context())
+	sid, fields := api.serverID(r.Context()), requestFields(r)
 	seq, err := res.seq()
 	if err != nil {
 		api.internalError(w, r, err)
@@ -235,8 +271,7 @@ func (api *Router) streamResult(w http.ResponseWriter, r *http.Request, res item
 				yield(dto.BaseItemDto{}, err)
 				return
 			}
-			it.ServerId = sid
-			if !yield(it, nil) {
+			if !yield(stampItem(it, sid, fields), nil) {
 				return
 			}
 		}
@@ -266,25 +301,34 @@ type itemsQuery struct {
 	entityParent    string
 	isLibraryParent bool
 	scopeIDs        []int
-	// artistId selects that artist's own discography; contributingOnly means albums they merely
-	// appear on (Jellyfin's "Featured On"), which must exclude that discography.
-	artistId         string
+	// artistIds selects those artists' own discography (any of them). contributingOnly means albums
+	// they merely appear on (Jellyfin's "Featured On"), which must exclude that discography.
+	artistIds        []string
 	contributingOnly bool
 	genreIds         []string
 	albumIds         []string
 	years            []int
 	studioIds        []string
+	userRoot         bool
+}
+
+// hasFilters reports the params that make a ParentId-less /Items a content query, not the user root.
+func (q itemsQuery) hasFilters() bool {
+	return q.rawTypes != "" || len(q.ids) > 0 || q.search != "" || len(q.artistIds) > 0 ||
+		len(q.genreIds) > 0 || len(q.albumIds) > 0 || len(q.studioIds) > 0 || len(q.years) > 0 ||
+		q.filters != (itemFilters{})
 }
 
 // listParams reads the itemsQuery fields that come straight from query params.
 func listParams(p *req.Values) itemsQuery {
+	offset, limit := pageParams(p)
 	return itemsQuery{
 		fields:    dto.ParseFields(p.Strings("fields")...),
 		search:    searchTerm(p),
-		sortBy:    p.StringOr("sortby", ""),
-		sortOrder: p.StringOr("sortorder", ""),
-		offset:    p.IntOr("startindex", 0),
-		limit:     p.IntOr("limit", 0),
+		sortBy:    joinedStrings(p, "sortby"),
+		sortOrder: joinedStrings(p, "sortorder"),
+		offset:    offset,
+		limit:     limit,
 		filters:   parseItemFilters(p),
 	}
 }
@@ -321,7 +365,7 @@ func (api *Router) parseItemsQuery(ctx context.Context, r *http.Request) (itemsQ
 	}
 	q := listParams(p)
 	q.ids = ids
-	q.rawTypes = p.StringOr("includeitemtypes", "")
+	q.rawTypes = knownItemKinds(joinedStrings(p, "includeitemtypes"))
 	q.parentId = parentId
 	q.genreIds = genreIds
 	q.albumIds = albumIds
@@ -329,21 +373,25 @@ func (api *Router) parseItemsQuery(ctx context.Context, r *http.Request) (itemsQ
 	q.studioIds = studioIds
 	// An artist's page filters by artist, not ParentId: Finamp sends ParentId=<libraryId> for scoping
 	// plus AlbumArtistIds/ArtistIds/contributingArtistIds for the artist.
-	albumArtistScope := firstNonEmpty(p.StringOr("albumartistids", ""), p.StringOr("artistids", ""))
-	contributingScope := p.StringOr("contributingartistids", "")
-	artistId, ok := firstDecodedID(firstNonEmpty(albumArtistScope, contributingScope))
+	albumArtistScope := joinedStrings(p, "albumartistids")
+	artistScope := joinedStrings(p, "artistids")
+	contributingScope := joinedStrings(p, "contributingartistids")
+	artistIds, ok := decodedIDList(firstNonEmpty(albumArtistScope, artistScope, contributingScope))
 	if !ok {
 		return itemsQuery{}, model.ErrNotFound
 	}
-	q.artistId = artistId
-	q.contributingOnly = albumArtistScope == "" && contributingScope != ""
+	q.artistIds = artistIds
+	q.contributingOnly = albumArtistScope == "" && artistScope == "" && contributingScope != ""
+
+	recursive := p.BoolOr("recursive", false)
+	q.userRoot = q.parentId == "" && !recursive && !q.hasFilters()
 
 	q.types = parseTypes(q.rawTypes)
 	q.scopeIDs, q.isLibraryParent = resolveLibraryScope(ctx, q.parentId)
 
 	// Recursive=false asks for direct children only, and no track is a library's direct child.
 	// Finamp's sync probes a library this way, and every track is a wrong, unbounded answer.
-	if q.isLibraryParent && !p.BoolOr("recursive", false) {
+	if q.isLibraryParent && !recursive {
 		q.types = slices.DeleteFunc(q.types, func(t string) bool { return t == "Audio" })
 	}
 
@@ -354,7 +402,7 @@ func (api *Router) parseItemsQuery(ctx context.Context, r *http.Request) (itemsQ
 		if q.parentId == dto.PlaylistsFolderID {
 			// Browsing into the synthetic playlists folder lists the user's playlists.
 			q.types = []string{"Playlist"}
-		} else if _, err := api.ds.Album(ctx).Get(q.parentId); err == nil {
+		} else if _, err := api.ds.Album().Get(ctx, q.parentId); err == nil {
 			q.types = []string{"Audio"}
 		}
 	}
@@ -380,11 +428,19 @@ func (api *Router) queryItems(ctx context.Context, r *http.Request) (itemsResult
 	case len(q.ids) > 0:
 		return materialized(api.itemsByIDs(ctx, q.ids, q.fields)), nil
 	// A ManualPlaylistsFolder query asks for the synthetic "playlists library" container, not real items.
-	case strings.Contains(q.rawTypes, "ManualPlaylistsFolder"):
+	case strings.Contains(strings.ToLower(q.rawTypes), "manualplaylistsfolder"):
 		return materialized(result([]dto.BaseItemDto{playlistsFolder()}, 1, 0)), nil
+	// Symfonium's sync reads the libraries this way; answering with albums makes it sync nothing.
+	case q.userRoot:
+		views, err := api.userViews(ctx)
+		if err != nil {
+			return itemsResult{}, err
+		}
+		sortViews(views, q.sortBy, q.sortOrder)
+		return materialized(result(paginate(views, q.offset, q.limit), len(views), q.offset)), nil
 	}
 	if repo, ok := api.playlistTracksRepo(ctx, q); ok {
-		return api.playlistTrackPage(repo, q.fields, q.offset, q.limit)
+		return api.playlistTrackPage(ctx, repo, q.fields, q.offset, q.limit)
 	}
 	if q.search != "" {
 		q.limit = clampLimit(q.limit, defaultSearchLimit, maxSearchLimit)
@@ -466,11 +522,12 @@ func (api *Router) queryTypeWindow(ctx context.Context, itemType string, window 
 // mergeTypesPaged runs each type's query concurrently, then round-robins the per-type rows so the limited page
 // is a mix rather than one type's rows followed by the next.
 func (api *Router) mergeTypesPaged(ctx context.Context, q itemsQuery, offset int) (itemsResult, error) {
-	// Each per-type query needs at most offset+limit rows (worst case: one type fills the whole window).
-	window := offset + q.limit
+	// Each type needs at most offset+limit rows; each term is capped so a huge one can't overflow the sum.
+	ceiling := maxMergeWindow
 	if q.search != "" {
-		window = min(window, maxSearchLimit)
+		ceiling = maxSearchLimit
 	}
+	window := min(min(offset, ceiling)+min(q.limit, ceiling), ceiling)
 	lists := make([][]dto.BaseItemDto, len(q.types))
 	totals := make([]int, len(q.types))
 	g, ctx := errgroup.WithContext(ctx)
@@ -497,12 +554,10 @@ func (api *Router) mergeTypesPaged(ctx context.Context, q itemsQuery, offset int
 		total += t
 	}
 	items := interleave(lists)
-	if q.search != "" {
-		// Past the window the merged order isn't the true one, so drop it rather than serve another
-		// type's rows. The total is what's pageable overall, so a client paging on it won't stop early.
-		items = items[:min(window, len(items))]
-		total = min(total, maxSearchLimit)
-	}
+	// Past the window the merged order isn't the true one, so drop it rather than serve another
+	// type's rows. The total is what's pageable overall, so a client paging on it won't stop early.
+	items = items[:min(window, len(items))]
+	total = min(total, ceiling)
 	return materialized(result(paginate(items, offset, q.limit), total, q.offset)), nil
 }
 
@@ -532,14 +587,25 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-// firstDecodedID decodes the first id from a (possibly comma-separated) Jellyfin id list, reporting
-// whether it decoded successfully (see decodeFilterParam).
-func firstDecodedID(s string) (string, bool) {
-	if s == "" {
-		return "", true
+// decodedIDList decodes every id in a comma-joined Jellyfin id list. ok is false when any entry is
+// malformed, so a later bad id can't be dropped and widen the query (see decodeFilterParam).
+func decodedIDList(s string) ([]string, bool) {
+	if strings.TrimSpace(s) == "" {
+		return nil, true
 	}
-	first, _, _ := strings.Cut(s, ",")
-	return decodeFilterParam(strings.TrimSpace(first))
+	var ids []string
+	for part := range strings.SplitSeq(s, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		id, ok := decodeFilterParam(part)
+		if !ok {
+			return nil, false
+		}
+		ids = append(ids, id)
+	}
+	return ids, true
 }
 
 // decodedQueryIDs reads an id-list param in both client spellings (see queryIDs). ok is false if
@@ -559,28 +625,61 @@ func parseYears(r *http.Request) []int {
 	return years
 }
 
-// parseTypes returns the recognized entries in IncludeItemTypes in order, defaulting to
-// {"MusicAlbum"} when none are recognized (so ParentId=<artistId> browses that artist's albums).
+// supportedTypes maps lowercased IncludeItemTypes names (Jellyfin binds them case-insensitively)
+// to the item types Navidrome serves.
+var supportedTypes = map[string]string{
+	"audio": "Audio", "musicartist": "MusicArtist", "musicalbum": "MusicAlbum", "musicgenre": "MusicGenre", "playlist": "Playlist",
+}
+
+// jellyfinItemKinds lists Jellyfin's BaseItemKind names, lowercased.
+var jellyfinItemKinds = map[string]bool{
+	"aggregatefolder": true, "audio": true, "audiobook": true, "basepluginfolder": true, "book": true,
+	"boxset": true, "channel": true, "channelfolderitem": true, "collectionfolder": true, "episode": true,
+	"folder": true, "genre": true, "manualplaylistsfolder": true, "movie": true, "livetvchannel": true,
+	"livetvprogram": true, "musicalbum": true, "musicartist": true, "musicgenre": true, "musicvideo": true,
+	"person": true, "photo": true, "photoalbum": true, "playlist": true, "playlistsfolder": true,
+	"program": true, "recording": true, "season": true, "series": true, "studio": true, "trailer": true,
+	"tvchannel": true, "tvprogram": true, "userrootfolder": true, "userview": true, "video": true, "year": true,
+}
+
+// knownItemKinds drops IncludeItemTypes entries that aren't BaseItemKind names, as Jellyfin's binder
+// does, so an all-unknown list (JellyBox sends "music") behaves like an absent one.
+func knownItemKinds(types string) string {
+	var known []string
+	for t := range strings.SplitSeq(types, ",") {
+		if t = strings.TrimSpace(t); jellyfinItemKinds[strings.ToLower(t)] {
+			known = append(known, t)
+		}
+	}
+	return strings.Join(known, ",")
+}
+
+// parseTypes returns the supported entries in IncludeItemTypes in order. Only an absent param
+// defaults to albums, so ParentId=<artistId> still browses that artist's albums.
 func parseTypes(types string) []string {
+	if strings.TrimSpace(types) == "" {
+		return []string{"MusicAlbum"}
+	}
 	var recognized []string
 	for t := range strings.SplitSeq(types, ",") {
-		t = strings.TrimSpace(t)
-		switch t {
-		case "Audio", "MusicArtist", "MusicAlbum", "MusicGenre", "Playlist":
-			recognized = append(recognized, t)
+		if name, ok := supportedTypes[strings.ToLower(strings.TrimSpace(t))]; ok {
+			recognized = append(recognized, name)
 		}
 	}
 	// Dedupe: a repeated type would duplicate items in the merge and spawn a redundant query.
-	recognized = slice.Unique(recognized)
-	if len(recognized) == 0 {
-		return []string{"MusicAlbum"}
-	}
-	return recognized
+	return slice.Unique(recognized)
 }
 
-// paginate applies StartIndex/Limit to an in-memory item list, for the multi-type merge path only
-// (single-type queries push Offset/Max down to SQL instead).
+// pageParams reads StartIndex/Limit, treating a negative StartIndex as 0 and a negative Limit as none.
+func pageParams(p *req.Values) (offset, limit int) {
+	return max(p.IntOr("startindex", 0), 0), max(p.IntOr("limit", 0), 0)
+}
+
+// paginate applies StartIndex/Limit to an in-memory item list (single-type queries push Offset/Max
+// down to SQL instead).
 func paginate(items []dto.BaseItemDto, offset, limit int) []dto.BaseItemDto {
+	// A negative offset would panic the slice below; Jellyfin treats it as 0.
+	offset = max(offset, 0)
 	if offset >= len(items) {
 		return []dto.BaseItemDto{}
 	}
@@ -589,6 +688,40 @@ func paginate(items []dto.BaseItemDto, offset, limit int) []dto.BaseItemDto {
 		items = items[:limit]
 	}
 	return items
+}
+
+// sortViews applies SortBy/SortOrder to the user-root libraries, sorted in memory since a user only
+// has a handful; without a usable key they keep the repository order.
+func sortViews(views []dto.BaseItemDto, sortBy, order string) {
+	type sortKey struct {
+		value func(dto.BaseItemDto) string
+		desc  bool
+	}
+	dirs := listParts(order)
+	var keys []sortKey
+	for i, key := range listParts(sortBy) {
+		desc := sortDirection(i, dirs) == "desc"
+		switch strings.ToLower(key) {
+		case "sortname", "name":
+			keys = append(keys, sortKey{func(v dto.BaseItemDto) string { return strings.ToLower(v.SortName) }, desc})
+		case "datecreated":
+			keys = append(keys, sortKey{func(v dto.BaseItemDto) string { return v.DateCreated }, desc})
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	slices.SortStableFunc(views, func(a, b dto.BaseItemDto) int {
+		for _, k := range keys {
+			if r := strings.Compare(k.value(a), k.value(b)); r != 0 {
+				if k.desc {
+					r = -r
+				}
+				return r
+			}
+		}
+		return 0
+	})
 }
 
 // interleave merges per-type item lists round-robin: one item from each list in turn, preserving
@@ -615,6 +748,7 @@ func interleave(lists [][]dto.BaseItemDto) []dto.BaseItemDto {
 const (
 	defaultSearchLimit = 100
 	maxSearchLimit     = 2000
+	maxMergeWindow     = 10000
 )
 
 // clampLimit bounds a client-supplied limit, 0 or less meaning it sent none, so it can't drive an
@@ -648,15 +782,17 @@ func searchPage[S ~[]E, E any](opts model.QueryOptions, search func(model.QueryO
 
 func (api *Router) listAlbums(ctx context.Context, opts model.QueryOptions, q itemsQuery) (itemsResult, error) {
 	toItem := func(al model.Album) dto.BaseItemDto { return dto.AlbumToBaseItem(al, q.fields) }
-	repo := api.ds.Album(ctx)
-	filters := squirrel.And{}
+	repo := api.ds.Album()
+	filters := sqlb.And{}
 	// For albums, ParentId (browse an artist) and AlbumArtistIds/ArtistIds both mean "this artist's
 	// albums"; contributingArtistIds means "albums they only appear on" (Featured On).
 	switch {
-	case q.contributingOnly && q.artistId != "":
-		filters = append(filters, filter.AlbumsByContributingArtistID(q.artistId).Filters)
-	case firstNonEmpty(q.artistId, q.entityParent) != "":
-		filters = append(filters, filter.AlbumsByArtistID(firstNonEmpty(q.artistId, q.entityParent)).Filters)
+	case q.contributingOnly && len(q.artistIds) > 0:
+		filters = append(filters, filter.AlbumsByContributingArtistIDs(q.artistIds...).Filters)
+	case len(q.artistIds) > 0:
+		filters = append(filters, filter.AlbumsByArtistIDs(q.artistIds...).Filters)
+	case q.entityParent != "":
+		filters = append(filters, filter.AlbumsByArtistIDs(q.entityParent).Filters)
 	default:
 		filters = append(filters, notMissing)
 	}
@@ -679,28 +815,26 @@ func (api *Router) listAlbums(ctx context.Context, opts model.QueryOptions, q it
 
 	if q.search != "" {
 		albums, total, err := searchPage(opts, func(o model.QueryOptions) (model.Albums, error) {
-			return repo.Search(q.search, o)
+			return repo.Search(ctx, q.search, o)
 		})
 		if err != nil {
 			return itemsResult{}, err
 		}
 		return materialized(result(slice.Map(albums, toItem), total, opts.Offset)), nil
 	}
-	total, _ := repo.CountAll(model.QueryOptions{Filters: opts.Filters})
-	open := streamCursor(func() (func(func(model.Album, error) bool), error) {
-		return repo.GetCursor(opts)
-	}, toItem)
+	total, _ := repo.CountAll(ctx, model.QueryOptions{Filters: opts.Filters})
+	open := streamCursor(ctx, repo.GetCursor, opts, toItem)
 	return streamed(open, int(total), opts.Offset), nil
 }
 
 func (api *Router) listSongs(ctx context.Context, opts model.QueryOptions, q itemsQuery) (itemsResult, error) {
 	toItem := func(mf model.MediaFile) dto.BaseItemDto { return dto.SongToBaseItem(mf, q.fields) }
-	repo := api.ds.MediaFile(ctx)
-	filters := squirrel.And{}
+	repo := api.ds.MediaFile()
+	filters := sqlb.And{}
 	// For songs, ArtistIds/AlbumArtistIds selects an artist's tracks; ParentId selects an album's.
 	switch {
-	case q.artistId != "":
-		filters = append(filters, filter.SongsByArtistID(q.artistId).Filters)
+	case len(q.artistIds) > 0:
+		filters = append(filters, filter.SongsByArtistIDs(q.artistIds...).Filters)
 	case q.entityParent != "":
 		filters = append(filters, filter.SongsByAlbum(q.entityParent).Filters)
 	default:
@@ -728,7 +862,7 @@ func (api *Router) listSongs(ctx context.Context, opts model.QueryOptions, q ite
 
 	if q.search != "" {
 		mfs, total, err := searchPage(opts, func(o model.QueryOptions) (model.MediaFiles, error) {
-			return repo.Search(q.search, o)
+			return repo.Search(ctx, q.search, o)
 		})
 		if err != nil {
 			return itemsResult{}, err
@@ -737,14 +871,12 @@ func (api *Router) listSongs(ctx context.Context, opts model.QueryOptions, q ite
 	}
 	// When browsing an album's tracks, default to disc+track order (like Subsonic's GetAlbum); an
 	// explicit client SortBy still wins, since applySort already set opts.Sort.
-	if q.artistId == "" && q.entityParent != "" && opts.Sort == "" {
+	if len(q.artistIds) == 0 && q.entityParent != "" && opts.Sort == "" {
 		opts.Sort = filter.SongsByAlbum(q.entityParent).Sort
 	}
 	// A full-library request (Finamp's sync, with MediaSources) is tens of thousands of fat rows.
-	total, _ := repo.CountAll(model.QueryOptions{Filters: opts.Filters})
-	open := streamCursor(func() (func(func(model.MediaFile, error) bool), error) {
-		return repo.GetCursorWithArtwork(opts)
-	}, toItem)
+	total, _ := repo.CountAll(ctx, model.QueryOptions{Filters: opts.Filters})
+	open := streamCursor(ctx, repo.GetCursorWithArtwork, opts, toItem)
 	return streamed(open, int(total), opts.Offset), nil
 }
 
@@ -752,7 +884,7 @@ func (api *Router) listSongs(ctx context.Context, opts model.QueryOptions, q ite
 // RoleArtist for performing artists (/Artists). Without the role filter both lists would be identical.
 // genreIds isn't applied to search — a name lookup, like role (see below).
 func (api *Router) listArtists(ctx context.Context, opts model.QueryOptions, q itemsQuery, role model.Role) (itemsResult, error) {
-	repo := api.ds.Artist(ctx)
+	repo := api.ds.Artist()
 	toItem := func(ar model.Artist) dto.BaseItemDto { return dto.ArtistToBaseItem(ar, q.fields) }
 
 	// Artist Search does its own library scoping: it consumes a sole Eq{"library_id": ...} filter as a
@@ -761,10 +893,10 @@ func (api *Router) listArtists(ctx context.Context, opts model.QueryOptions, q i
 	// filters differently. Role isn't applied to search for the same reason — it's a name lookup.
 	if q.search != "" {
 		if len(q.scopeIDs) > 0 {
-			opts.Filters = squirrel.Eq{"library_id": q.scopeIDs}
+			opts.Filters = sqlb.Eq{"library_id": q.scopeIDs}
 		}
 		artists, total, err := searchPage(opts, func(o model.QueryOptions) (model.Artists, error) {
-			return repo.Search(q.search, o)
+			return repo.Search(ctx, q.search, o)
 		})
 		if err != nil {
 			return itemsResult{}, err
@@ -772,7 +904,7 @@ func (api *Router) listArtists(ctx context.Context, opts model.QueryOptions, q i
 		return materialized(result(slice.Map(artists, toItem), total, opts.Offset)), nil
 	}
 
-	filters := squirrel.And{notMissing}
+	filters := sqlb.And{notMissing}
 	filters = append(filters, q.filters.predicates()...)
 	if len(q.genreIds) > 0 {
 		filters = append(filters, filter.ArtistsByGenreID(q.genreIds))
@@ -780,10 +912,8 @@ func (api *Router) listArtists(ctx context.Context, opts model.QueryOptions, q i
 	opts.Filters = filters
 	opts = filter.ArtistsByRole(opts, role)
 	opts = filter.ApplyArtistLibraryFilter(opts, q.scopeIDs)
-	total, _ := repo.CountAll(model.QueryOptions{Filters: opts.Filters})
-	open := streamCursor(func() (func(func(model.Artist, error) bool), error) {
-		return repo.GetCursor(opts)
-	}, toItem)
+	total, _ := repo.CountAll(ctx, model.QueryOptions{Filters: opts.Filters})
+	open := streamCursor(ctx, repo.GetCursor, opts, toItem)
 	return streamed(open, int(total), opts.Offset), nil
 }
 
@@ -791,7 +921,7 @@ func (api *Router) listArtists(ctx context.Context, opts model.QueryOptions, q i
 // the one listXxx that stays materialized: GenreRepository has no CountAll, so the total is the
 // length of the full list and paging is in-memory — nothing for a cursor to page over.
 func (api *Router) listGenres(ctx context.Context, opts model.QueryOptions) (itemsResult, error) {
-	genres, err := api.ds.Genre(ctx).GetAll(model.QueryOptions{Sort: opts.Sort, Order: opts.Order})
+	genres, err := api.ds.Genre().GetAll(ctx, model.QueryOptions{Sort: opts.Sort, Order: opts.Order})
 	if err != nil {
 		return itemsResult{}, err
 	}
@@ -799,25 +929,23 @@ func (api *Router) listGenres(ctx context.Context, opts model.QueryOptions) (ite
 	return materialized(result(paginate(items, opts.Offset, opts.Max), len(items), opts.Offset)), nil
 }
 
-// listPlaylists lists playlists visible to the current user. Visibility (public or owned) is
-// enforced by playlistRepository, not scopeIDs.
+// listPlaylists lists playlists visible to the current user. Visibility (public or owned, or any for an
+// admin) is enforced by playlistRepository, not scopeIDs.
 func (api *Router) listPlaylists(ctx context.Context, opts model.QueryOptions, q itemsQuery) (itemsResult, error) {
 	if preds := q.filters.predicates(); len(preds) > 0 {
-		opts.Filters = squirrel.And(preds)
+		opts.Filters = sqlb.And(preds)
 	}
-	repo := api.ds.Playlist(ctx)
-	total, err := repo.CountAll(model.QueryOptions{Filters: opts.Filters})
+	repo := api.ds.Playlist()
+	total, err := repo.CountAll(ctx, model.QueryOptions{Filters: opts.Filters})
 	if err != nil {
 		return itemsResult{}, err
 	}
-	open := streamCursor(func() (func(func(model.Playlist, error) bool), error) {
-		return repo.GetCursor(opts)
-	}, func(p model.Playlist) dto.BaseItemDto { return dto.PlaylistToBaseItem(p, q.fields) })
+	open := streamCursor(ctx, repo.GetCursor, opts, func(p model.Playlist) dto.BaseItemDto { return dto.PlaylistToBaseItem(p, q.fields) })
 	return streamed(open, int(total), opts.Offset), nil
 }
 
 // resolveItemByID resolves a decoded navidrome id to its BaseItemDto, trying library view, album,
-// artist, song, playlist and genre in turn. Albums and songs report not-found when the user lacks access
+// artist, song, radio station, playlist and genre in turn. Albums and songs report not-found when the user lacks access
 // to their library, so an id can't probe content outside the user's libraries.
 func (api *Router) resolveItemByID(ctx context.Context, id string, fields dto.Fields) (dto.BaseItemDto, bool) {
 	// The synthetic playlists folder must resolve by the id we advertised, not 404.
@@ -828,38 +956,34 @@ func (api *Router) resolveItemByID(ctx context.Context, id string, fields dto.Fi
 	// Finamp resolves a /UserViews entry (Id=library id) by fetching it as a plain item; without this
 	// the home screen and library tabs 404.
 	if libID, err := strconv.Atoi(id); err == nil && u.HasLibraryAccess(libID) {
-		for _, lib := range u.Libraries {
-			if lib.ID == libID {
-				return libraryView(lib), true
-			}
-		}
-		// Admin bypass: Libraries is empty but all access is granted, so fetch the real library.
-		if lib, err := api.ds.Library(ctx).Get(libID); err == nil {
-			return libraryView(*lib), true
+		if lib, err := api.ds.Library().Get(ctx, libID); err == nil {
+			return dto.LibraryToBaseItem(*lib), true
 		}
 	}
-	if al, err := api.ds.Album(ctx).Get(id); err == nil {
+	if al, err := api.ds.Album().Get(ctx, id); err == nil {
 		if !u.HasLibraryAccess(al.LibraryID) {
 			return dto.BaseItemDto{}, false
 		}
 		return dto.AlbumToBaseItem(*al, fields), true
 	}
-	if ar, err := api.ds.Artist(ctx).Get(id); err == nil {
-		// TODO: an artist spans multiple libraries (library_artist), so there's no single
-		// LibraryID to gate here; artist access relies on list-time scoping and persistence.
+	if ar, err := api.ds.Artist().Get(ctx, id); err == nil {
+		// Artist.Get already scopes to the user's libraries via library_artist.
 		return dto.ArtistToBaseItem(*ar, fields), true
 	}
-	if mf, err := api.ds.MediaFile(ctx).Get(id); err == nil {
+	if mf, err := api.ds.MediaFile().Get(ctx, id); err == nil {
 		if !u.HasLibraryAccess(mf.LibraryID) {
 			return dto.BaseItemDto{}, false
 		}
 		return dto.SongToBaseItem(*mf, fields), true
 	}
+	if rd, err := api.ds.Radio().Get(ctx, id); err == nil {
+		return dto.RadioToBaseItem(*rd), true
+	}
 	// api.playlists.Get enforces ownership/visibility, so a non-owned or missing id falls through.
 	if pl, err := api.playlists.Get(ctx, id); err == nil {
 		return dto.PlaylistToBaseItem(*pl, fields), true
 	}
-	if g, err := api.ds.Genre(ctx).Get(id); err == nil {
+	if g, err := api.ds.Genre().Get(ctx, id); err == nil {
 		return dto.GenreToBaseItem(*g), true
 	}
 	return dto.BaseItemDto{}, false
@@ -870,7 +994,7 @@ func (api *Router) songsByIDs(ctx context.Context, ids []string) map[string]mode
 	songs := make(map[string]model.MediaFile, len(ids))
 	// Chunked to stay under SQLITE_MAX_VARIABLE_NUMBER, like playqueue's loadTracks.
 	for chunk := range slice.CollectChunks(slices.Values(ids), 500) {
-		mfs, err := api.ds.MediaFile(ctx).GetAll(model.QueryOptions{Filters: squirrel.Eq{"media_file.id": chunk}})
+		mfs, err := api.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"media_file.id": chunk}})
 		if err != nil {
 			log.Error(ctx, "Jellyfin API: error fetching songs by id", err)
 			continue
@@ -937,12 +1061,21 @@ func (api *Router) getLatest(w http.ResponseWriter, r *http.Request) {
 	p := req.Params(r)
 	fields := dto.ParseFields(p.Strings("fields")...)
 	opts := filter.AlbumsByNewest()
-	opts.Max = p.IntOr("limit", 20)
-	opts = filter.ApplyLibraryFilter(opts, accessibleLibraryIDs(ctx))
-	repo := api.ds.Album(ctx)
-	open := streamCursor(func() (func(func(model.Album, error) bool), error) {
-		return repo.GetCursor(opts)
-	}, func(al model.Album) dto.BaseItemDto { return dto.AlbumToBaseItem(al, fields) })
+	opts.Max = clampLimit(p.IntOr("limit", 0), 20, maxSearchLimit)
+	parentID, ok := decodeFilterParam(p.StringOr("parentid", ""))
+	if !ok {
+		http.Error(w, "Not Found", http.StatusNotFound)
+		return
+	}
+	// A ParentId naming neither a library nor an artist (a stale id, an album) narrows to nothing
+	// rather than widening back to every library.
+	scopeIDs, isLibrary := resolveLibraryScope(ctx, parentID)
+	if parentID != "" && !isLibrary {
+		opts = opts.Where(filter.AlbumsByArtistIDs(parentID).Filters)
+	}
+	opts = filter.ApplyLibraryFilter(opts, scopeIDs)
+	repo := api.ds.Album()
+	open := streamCursor(ctx, repo.GetCursor, opts, func(al model.Album) dto.BaseItemDto { return dto.AlbumToBaseItem(al, fields) })
 	api.writeItemsArray(w, r, streamed(open, 0, 0))
 }
 
@@ -953,17 +1086,24 @@ func result(items []dto.BaseItemDto, total, start int) dto.QueryResult {
 	return dto.QueryResult{Items: items, TotalRecordCount: total, StartIndex: start}
 }
 
-// applySort keeps every recognized SortBy key, so secondary keys break ties as Jellyfin intends.
-// Unrecognized keys are skipped, not passed through raw where they could make an invalid ORDER BY.
+// applySort keeps every recognized SortBy key, paired with SortOrder by index as Jellyfin's GetOrderBy
+// does. Unrecognized keys are skipped, not passed through raw where they could make an invalid ORDER BY.
 func applySort(opts *model.QueryOptions, itemType, sortBy, order string) {
-	var cols []string
-	for key := range strings.SplitSeq(sortBy, ",") {
+	dirs := listParts(order)
+	var cols, colOrders []string
+	for i, key := range strings.Split(sortBy, ",") {
+		// An absent SortBy splits to one empty part; that is "no sort", not a key to count.
+		if sortBy == "" {
+			break
+		}
+		dir := sortDirection(i, dirs)
 		col, ok := sortColumn(itemType, strings.TrimSpace(key))
 		// The repo matches random by exact string equality, so it can only ever sort alone.
 		if !ok || slices.Contains(cols, col) || (col == "random" && len(cols) > 0) {
 			continue
 		}
 		cols = append(cols, col)
+		colOrders = append(colOrders, dir)
 		if col == "random" {
 			break
 		}
@@ -971,16 +1111,62 @@ func applySort(opts *model.QueryOptions, itemType, sortBy, order string) {
 	switch {
 	case len(cols) > 0:
 		opts.Sort = strings.Join(cols, ", ")
-	case sortBy != "":
+	case strings.TrimSpace(sortBy) != "":
 		log.Debug("Jellyfin API: no usable SortBy key, falling back to the default order",
 			"itemType", itemType, "sortBy", sortBy)
 	}
-	// Jellyfin allows a per-key SortOrder list, which one Order can't express; honor the first value
-	// for every key, as Jellyfin does for keys past the end of the list.
-	first, _, _ := strings.Cut(order, ",")
-	if strings.EqualFold(first, "Descending") {
-		opts.Order = "desc"
+	if !mixedDirections(colOrders) {
+		// With no kept key, a lone SortOrder still sets Order.
+		dir := sortDirection(0, dirs)
+		if len(colOrders) > 0 {
+			dir = colOrders[0]
+		}
+		if dir == "desc" {
+			opts.Order = "desc"
+		}
+		return
 	}
+	opts.SortOrders = colOrders
+}
+
+// listParts splits a comma-joined query value. An absent value is nil, not a single empty part.
+func listParts(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	for i, part := range parts {
+		parts[i] = strings.TrimSpace(part)
+	}
+	return parts
+}
+
+// sortDirection is "desc" only for Jellyfin's Descending. Keys past the end of dirs reuse the first
+// entry, which is what Jellyfin does for a SortOrder list shorter than SortBy.
+func sortDirection(i int, dirs []string) string {
+	if len(dirs) == 0 {
+		return "asc"
+	}
+	raw := dirs[0]
+	if i < len(dirs) {
+		raw = dirs[i]
+	}
+	if strings.EqualFold(raw, "Descending") {
+		return "desc"
+	}
+	return "asc"
+}
+
+func mixedDirections(orders []string) bool {
+	if len(orders) < 2 {
+		return false
+	}
+	for _, order := range orders[1:] {
+		if order != orders[0] {
+			return true
+		}
+	}
+	return false
 }
 
 // sortColumnsByType maps lowercased-SortBy -> repo-sort-key per item type (repos map logical fields

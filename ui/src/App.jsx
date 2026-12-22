@@ -43,6 +43,7 @@ import {
 import createAdminStore from './store/createAdminStore'
 import { i18nProvider, retrieveTranslation } from './i18n'
 import config, { shareInfo } from './config'
+import { restoreReturnPath } from './loginReturnPath'
 import { keyMap } from './hotkeys'
 import useChangeThemeColor from './useChangeThemeColor'
 import SharePlayer from './share/SharePlayer'
@@ -51,6 +52,7 @@ import { DndProvider } from 'react-dnd'
 import missing from './missing/index.js'
 import { useEffect } from 'react'
 
+restoreReturnPath()
 const history = createHashHistory()
 
 if (config.gaTrackingId) {
@@ -141,7 +143,7 @@ const Admin = (props) => {
         <Resource
           name="player"
           {...player}
-          options={{ subMenu: 'settings' }}
+          options={{ subMenu: 'settings', label: 'resources.player.menuName' }}
         />,
         permissions === 'admin' ? (
           <Resource

@@ -35,12 +35,12 @@
         "rawTags": "Tags originais",
         "bitDepth": "Profundidade de bits",
         "sampleRate": "Taxa de amostragem",
-        "albumGain": "Ganho do álbum",
-        "trackGain": "Ganho da faixa",
         "missing": "Ausente",
         "libraryName": "Biblioteca",
         "composer": "Compositor",
-        "disc": "Disco %{discNumber}"
+        "disc": "Disco %{discNumber}",
+        "albumGain": "Ganho do álbum",
+        "trackGain": "Ganho da faixa"
       },
       "actions": {
         "addToQueue": "Adicionar à fila",
@@ -83,7 +83,8 @@
         "mood": "Mood",
         "date": "Data de Lançamento",
         "missing": "Ausente",
-        "libraryName": "Biblioteca"
+        "libraryName": "Biblioteca",
+        "played": "Executado"
       },
       "actions": {
         "playAll": "Tocar",
@@ -93,7 +94,8 @@
         "addToPlaylist": "Adicionar à playlist",
         "download": "Baixar",
         "info": "Detalhes",
-        "share": "Compartilhar"
+        "share": "Compartilhar",
+        "refresh": "Atualizar Metadados"
       },
       "lists": {
         "all": "Todos",
@@ -161,6 +163,7 @@
       "helperTexts": {
         "name": "Alterações no seu nome só serão refletidas no próximo login",
         "libraries": "Selecione bibliotecas específicas para este usuário, ou deixe vazio para usar bibliotecas padrão",
+        "librariesEdit": "Selecione as bibliotecas que este usuário pode acessar",
         "scrobbleFilter": "Músicas que correspondem a estas regras de playlist inteligente não são enviadas ao Last.fm, ListenBrainz ou plugins de scrobble. Usa a mesma sintaxe JSON e o mesmo comportamento das playlists inteligentes. Exemplo: {\"all\":[{\"lt\":{\"rating\":4}}]}. Deixe vazio para enviar scrobbles de todas as músicas. As contagens de reprodução locais não são afetadas."
       },
       "notifications": {
@@ -181,6 +184,7 @@
     },
     "player": {
       "name": "Tocador |||| Tocadores",
+      "menuName": "Tocadores e chaves de API",
       "fields": {
         "name": "Nome",
         "transcodingId": "Conversão",
@@ -189,7 +193,29 @@
         "userName": "Usuário",
         "lastSeen": "Últ. acesso",
         "reportRealPath": "Use paths reais",
-        "scrobbleEnabled": "Enviar scrobbles para serviços externos"
+        "scrobbleEnabled": "Enviar scrobbles para serviços externos",
+        "hasApiKey": "Chave de API"
+      },
+      "actions": {
+        "generateApiKey": "Gerar chave de API",
+        "regenerateApiKey": "Gerar nova",
+        "revokeApiKey": "Revogar",
+        "copyApiKey": "Copiar"
+      },
+      "message": {
+        "apiKeyActive": "Este tocador tem uma chave de API. Use-a no seu app como chave de API, ou como senha se o app não usar autenticação por token.",
+        "apiKeyNone": "Sem chave de API. Gere uma para conectar um app a este tocador.",
+        "apiKeyNoneOther": "Sem chave de API.",
+        "apiKeyPending": "Copie esta chave agora. Ela será salva quando você clicar em Salvar e não será exibida novamente.",
+        "apiKeyRevokePending": "A chave de API será removida quando você salvar.",
+        "deleteWithKeyTitle": "Excluir tocador",
+        "deleteWithKeyContent": "Este tocador tem uma chave de API. Os apps que a usam vão parar de funcionar."
+      },
+      "notifications": {
+        "apiKeyCopied": "Chave de API copiada para o clipboard"
+      },
+      "validation": {
+        "apiKeyFormat": "Formato de chave de API inválido"
       }
     },
     "transcoding": {
@@ -199,6 +225,9 @@
         "targetFormat": "Formato",
         "defaultBitRate": "Bitrate padrão",
         "command": "Comando"
+      },
+      "choices": {
+        "noDefaultBitRate": "Nenhum"
       }
     },
     "playlist": {
@@ -213,7 +242,8 @@
         "songCount": "Músicas",
         "comment": "Comentário",
         "sync": "Auto-importar",
-        "path": "Importar de"
+        "path": "Importar de",
+        "starred": "Favorita"
       },
       "actions": {
         "selectPlaylist": "Selecione a playlist:",
@@ -300,11 +330,22 @@
         "totalDuration": "Duração",
         "defaultNewUsers": "Padrão para Novos Usuários",
         "createdAt": "Data de Criação",
-        "updatedAt": "Últ. Atualização"
+        "updatedAt": "Últ. Atualização",
+        "pidAlbum": "Agrupamento de álbuns",
+        "pidTrack": "Identificação das faixas"
       },
       "sections": {
         "basic": "Informações Básicas",
-        "statistics": "Estatísticas"
+        "statistics": "Estatísticas",
+        "pid": "IDs Persistentes"
+      },
+      "pid": {
+        "global": "Usar configuração global (%{value})",
+        "folder": "Pasta (um álbum por pasta)",
+        "custom": "Personalizado",
+        "spec": "Especificação do PID",
+        "help": "Tags e atributos que identificam um item. Consulte a sintaxe na documentação:",
+        "docs": "IDs Persistentes"
       },
       "actions": {
         "scan": "Scanear Biblioteca",
@@ -334,7 +375,9 @@
       "messages": {
         "deleteConfirm": "Tem certeza que deseja excluir esta biblioteca? Isso removerá todos os dados associados.",
         "scanInProgress": "Scan em progresso...",
-        "noLibrariesAssigned": "Nenhuma biblioteca atribuída a este usuário"
+        "noLibrariesAssigned": "Nenhuma biblioteca atribuída a este usuário",
+        "pidChangeTitle": "Alterar os IDs persistentes?",
+        "pidChangeConfirm": "Ao salvar, os álbuns desta biblioteca serão reagrupados e as faixas serão identificadas novamente. Um scan completo da biblioteca começará imediatamente. As marcações como favoritas, as classificações e as contagens de reprodução das faixas serão mantidas. Os favoritos e as classificações dos álbuns serão transferidos para os novos álbuns quando um álbum antigo corresponder a um novo."
       }
     },
     "plugin": {
@@ -360,7 +403,12 @@
         "selectedUsers": "Usuários selecionados",
         "allLibraries": "Permitir todas as bibliotecas",
         "selectedLibraries": "Bibliotecas selecionadas",
-        "allowWriteAccess": "Permitir acesso de escrita"
+        "allowWriteAccess": "Permitir acesso de escrita",
+        "linkByUsername": "Vincular usuários existentes",
+        "createUsers": "Criar novos usuários",
+        "restrictHosts": "Limitar acesso à rede",
+        "allowedHosts": "Hosts permitidos (um por linha)",
+        "sqliteMaxSize": "Limite de tamanho"
       },
       "sections": {
         "status": "Status",
@@ -368,7 +416,10 @@
         "configuration": "Configuração",
         "manifest": "Manifesto",
         "usersPermission": "Permissão de Usuários",
-        "libraryPermission": "Permissão de Bibliotecas"
+        "libraryPermission": "Permissão de Bibliotecas",
+        "authPermission": "Permissão de Login",
+        "networkPermission": "Permissão de Rede",
+        "sqlitePermission": "Permissão de Banco de Dados"
       },
       "status": {
         "enabled": "Habilitado",
@@ -406,7 +457,13 @@
         "requiredHosts": "Hosts necessários",
         "configValidationError": "Falha na validação da configuração:",
         "schemaRenderError": "Não foi possível renderizar o formulário de configuração. O schema do plugin pode estar inválido.",
-        "allowWriteAccessHelp": "Quando habilitado, o plugin pode modificar arquivos nos diretórios das bibliotecas. Por padrão, plugins têm acesso somente leitura."
+        "allowWriteAccessHelp": "Quando habilitado, o plugin pode modificar arquivos nos diretórios das bibliotecas. Por padrão, plugins têm acesso somente leitura.",
+        "linkByUsernameHelp": "No primeiro login com este plugin, usa o usuário existente com o mesmo nome de usuário. Só habilite se você confia nos nomes de usuário de todos os logins que o plugin oferece: qualquer pessoa que possa escolher seu nome de usuário lá pode assumir o controle do usuário com esse nome, inclusive administradores.",
+        "createUsersHelp": "No primeiro login com este plugin, cria um usuário se o nome de usuário ainda não estiver em uso. Novos usuários nunca são administradores. Requer 'Permitir todos os usuários'.",
+        "idHelp": "O ID do plugin, derivado do nome do arquivo. Use-o ao referenciar este plugin em opções de configuração, como Agents.",
+        "restrictHostsHelp": "Permite conexões apenas com os hosts abaixo: nomes de host, *.example.com, endereços IP ou faixas CIDR. Deixe a lista vazia para bloquear todo o acesso à rede.",
+        "sqliteRequestedSize": "Tamanho solicitado",
+        "sqliteMaxSizeHelp": "Define um tamanho diferente do solicitado pelo plugin, como 512KB ou 2GB. Deixe vazio para usar o tamanho do plugin."
       },
       "placeholders": {
         "configKey": "chave",
@@ -426,6 +483,8 @@
       "password": "Senha",
       "sign_in": "Entrar",
       "sign_in_error": "Erro na autenticação, tente novamente.",
+      "pluginLoginFailed": "Erro ao fazer login, tente novamente",
+      "pluginLoginNotAllowed": "Esta conta não tem permissão para fazer login aqui. Peça acesso ao administrador",
       "logout": "Sair",
       "insightsCollectionNote": "Navidrome coleta dados de uso anônimos para\najudar a melhorar o projeto. Clique [aqui] para\nsaber mais e para desativar se desejar"
     },
@@ -602,7 +661,11 @@
     "coverUploaded": "Capa atualizada",
     "coverRemoved": "Capa removida",
     "coverUploadError": "Erro ao enviar capa",
-    "coverRemoveError": "Erro ao remover capa"
+    "coverRemoveError": "Erro ao remover capa",
+    "metadataRefreshStarted": "Atualizando metadados em segundo plano",
+    "quickConnectApproved": "%{app} em %{device} está conectado agora",
+    "quickConnectInvalidCode": "Código inválido ou expirado",
+    "quickConnectError": "Não foi possível aprovar o código"
   },
   "menu": {
     "library": "Biblioteca",
@@ -614,6 +677,11 @@
       "options": {
         "theme": "Tema",
         "language": "Língua",
+        "dateFormat": "Formato de data",
+        "dateFormats": {
+          "language": "Igual à língua",
+          "browser": "Igual ao navegador"
+        },
         "defaultView": "Tela inicial",
         "desktop_notifications": "Notificações",
         "lastfmScrobbling": "Enviar scrobbles para Last.fm",
@@ -637,6 +705,15 @@
       "multipleLibraries": "%{selected} de %{total} Bibliotecas",
       "selectLibraries": "Selecionar Bibliotecas",
       "none": "Nenhuma"
+    },
+    "onlyFavourites": "Somente favoritas",
+    "quickConnect": {
+      "name": "Conexão Rápida",
+      "code": "Código",
+      "help": "Digite o código exibido por um aplicativo Jellyfin para conectá-lo à sua conta",
+      "confirm": "Conectar %{app} %{version} em %{device} à sua conta?",
+      "continue": "Continuar",
+      "approve": "Aprovar"
     }
   },
   "player": {

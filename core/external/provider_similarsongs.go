@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"math/rand/v2"
 
-	"github.com/Masterminds/squirrel"
 	"github.com/navidrome/navidrome/core/agents"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
@@ -19,8 +19,8 @@ import (
 
 const (
 	maxSeeds = 5
-	// Subsonic passes the client's count through unbounded, and it ends up as a SQL limit. 500 is
-	// what the widest caller (similarAlbums, limit*5) legitimately asks for.
+	// maxSimilarSongs caps the client's count, which Subsonic passes through unbounded and ends up as a SQL
+	// limit. 500 is what the widest caller (similarAlbums, limit*5) legitimately asks for.
 	maxSimilarSongs = 500
 )
 
@@ -37,7 +37,7 @@ func (e *provider) SimilarSongs(ctx context.Context, id string, count int) (mode
 		if !errors.Is(err, model.ErrNotFound) {
 			return nil, err
 		}
-		genre, err := e.ds.Genre(ctx).Get(id)
+		genre, err := e.ds.Genre().Get(ctx, id)
 		if err != nil {
 			return nil, err
 		}
@@ -127,7 +127,7 @@ func topUp(ctx context.Context, res model.MediaFiles, count int, sources ...func
 }
 
 // seedMix samples seed tracks, runs each through the agent chain's per-track similarity and merges
-// the results, falling back to the seeds themselves so the result is never empty.
+// the results, falling back to the seeds themselves when nothing matches.
 func (e *provider) seedMix(ctx context.Context, count int, sample func() (model.MediaFiles, error)) (model.MediaFiles, error) {
 	seeds, err := sample()
 	if err != nil {
@@ -177,16 +177,16 @@ func (e *provider) seedMix(ctx context.Context, count int, sample func() (model.
 func (e *provider) samplePlaylistTracks(ctx context.Context, playlistID string, n int) (model.MediaFiles, error) {
 	// Refresh: a smart playlist materializes no tracks until it is evaluated, so skipping it would
 	// mix an empty seed set. It is a no-op for regular playlists and inside the refresh delay.
-	repo := e.ds.Playlist(ctx).Tracks(playlistID, true)
+	repo := e.ds.Playlist().Tracks(ctx, playlistID, true)
 	if repo == nil {
 		return nil, model.ErrNotFound
 	}
 	// A playlist can hold the same file at several positions, so over-fetch and dedup: a repeated
 	// seed wastes an agent call and can reach the mix twice through the seed fallback.
-	tracks, err := repo.GetAll(model.QueryOptions{
+	tracks, err := repo.GetAll(ctx, model.QueryOptions{
 		Sort:    "random",
 		Max:     n * 4,
-		Filters: squirrel.Eq{"missing": false},
+		Filters: sqlb.Eq{"missing": false},
 	})
 	if err != nil {
 		return nil, err
@@ -207,25 +207,25 @@ func dedupByID(mfs model.MediaFiles) model.MediaFiles {
 }
 
 func (e *provider) sampleAlbumTracks(ctx context.Context, albumID string, n int) (model.MediaFiles, error) {
-	return e.sampleTracks(ctx, squirrel.Eq{"album_id": albumID}, n)
+	return e.sampleTracks(ctx, sqlb.Eq{"album_id": albumID}, n)
 }
 
 func (e *provider) sampleArtistTracks(ctx context.Context, artistID string, n int) (model.MediaFiles, error) {
 	// media_file.artist_id is the deprecated primary artist, so it misses an artist credited only
 	// on the album, as on compilations. Same filter the artist listings use.
-	filter := persistence.ParticipantIDFilter("media_file", artistID, model.RoleArtist, model.RoleAlbumArtist)
+	filter := persistence.SongFilters.ByArtistID(artistID, model.RoleArtist, model.RoleAlbumArtist)
 	return e.sampleTracks(ctx, filter, n)
 }
 
 func (e *provider) sampleGenreTracks(ctx context.Context, genre *model.Genre, n int) (model.MediaFiles, error) {
-	return e.sampleTracks(ctx, persistence.SongGenres.ByID(genre.ID), n)
+	return e.sampleTracks(ctx, persistence.SongFilters.ByGenreIDs(genre.ID), n)
 }
 
 // sampleTracks returns up to n random present tracks. Seeds can end up in the mix verbatim, so
 // missing files would surface as unplayable entries.
-func (e *provider) sampleTracks(ctx context.Context, filter squirrel.Sqlizer, n int) (model.MediaFiles, error) {
-	return e.ds.MediaFile(ctx).GetRandom(model.QueryOptions{
-		Filters: squirrel.And{filter, squirrel.Eq{"missing": false}},
+func (e *provider) sampleTracks(ctx context.Context, filter sqlb.Sqlizer, n int) (model.MediaFiles, error) {
+	return e.ds.MediaFile().GetRandom(ctx, model.QueryOptions{
+		Filters: sqlb.And{filter, sqlb.Eq{"missing": false}},
 		Max:     n,
 	})
 }
@@ -239,7 +239,7 @@ func (e *provider) similarSongsFallback(ctx context.Context, id string, count in
 		return nil, err
 	}
 
-	e.callGetSimilarArtists(ctx, e.ag, &artist, 15, false)
+	_ = e.callGetSimilarArtists(ctx, e.ag, &artist, 15, false)
 	if utils.IsCtxDone(ctx) {
 		log.Warn(ctx, "SimilarSongs call canceled", ctx.Err())
 		return nil, ctx.Err()

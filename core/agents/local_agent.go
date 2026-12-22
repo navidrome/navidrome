@@ -3,7 +3,7 @@ package agents
 import (
 	"context"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -24,15 +24,15 @@ func (p *localAgent) AgentName() string {
 }
 
 func (p *localAgent) GetArtistTopSongs(ctx context.Context, id, artistName, mbid string, count int) ([]Song, error) {
-	top, err := p.ds.MediaFile(ctx).GetAll(model.QueryOptions{
+	top, err := p.ds.MediaFile().GetAll(ctx, model.QueryOptions{
 		Sort:  "playCount",
 		Order: "desc",
 		Max:   count,
-		Filters: squirrel.And{
-			squirrel.Eq{"artist_id": id},
-			squirrel.Or{
-				squirrel.Eq{"starred": true},
-				squirrel.Eq{"rating": 5},
+		Filters: sqlb.And{
+			sqlb.Eq{"artist_id": id},
+			sqlb.Or{
+				sqlb.Eq{"starred": true},
+				sqlb.Eq{"rating": 5},
 			},
 		},
 	})
@@ -43,7 +43,7 @@ func (p *localAgent) GetArtistTopSongs(ctx context.Context, id, artistName, mbid
 }
 
 func (p *localAgent) GetSimilarSongsByTrack(ctx context.Context, id, name, artist, mbid string, count int) ([]Song, error) {
-	seed, err := p.ds.MediaFile(ctx).Get(id)
+	seed, err := p.ds.MediaFile().Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -53,10 +53,10 @@ func (p *localAgent) GetSimilarSongsByTrack(ctx context.Context, id, name, artis
 		return nil, nil
 	}
 	// Ask for extra so we can drop the seed itself and still fill the count.
-	candidates, err := p.ds.MediaFile(ctx).GetRandom(model.QueryOptions{
-		Filters: squirrel.And{
-			persistence.SongGenres.ByID(genreIDs),
-			squirrel.Eq{"missing": false},
+	candidates, err := p.ds.MediaFile().GetRandom(ctx, model.QueryOptions{
+		Filters: sqlb.And{
+			persistence.SongFilters.ByGenreIDs(genreIDs...),
+			sqlb.Eq{"missing": false},
 		},
 		Max: count + 1,
 	})

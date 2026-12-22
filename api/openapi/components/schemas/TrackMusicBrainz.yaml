@@ -1,0 +1,31 @@
+type: object
+description: MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.
+properties:
+  recordingId:
+    type: string
+    format: uuid
+    nullable: true
+    description: MusicBrainz recording id.
+  releaseTrackId:
+    type: string
+    format: uuid
+    nullable: true
+    description: MusicBrainz release track id.
+  albumId:
+    type: string
+    format: uuid
+    nullable: true
+    description: MusicBrainz release id.
+  releaseGroupId:
+    type: string
+    format: uuid
+    nullable: true
+    description: MusicBrainz release group id.
+  artistIds:
+    type: object
+    additionalProperties:
+      type: string
+      format: uuid
+    description: >-
+      MusicBrainz artist id of each of the track's artists, release artists and other participants that has one,
+      keyed by its `id` in `artists`, `releaseArtists` and `participants`.

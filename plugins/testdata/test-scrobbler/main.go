@@ -69,7 +69,7 @@ func (t *testScrobbler) PlaybackReport(input scrobbler.PlaybackReportRequest) er
 
 // checkConfigError checks if the plugin is configured to return an error.
 // If "error" config is set, it returns the appropriate ScrobblerError.
-// Error types: "not_authorized", "retry_later", "unrecoverable"
+// Error types: "scrobbler(not_authorized)", "scrobbler(retry_later)"; any other value is unrecoverable
 func checkConfigError() error {
 	errMsg, hasErr := pdk.GetConfig("error")
 	if !hasErr || errMsg == "" {

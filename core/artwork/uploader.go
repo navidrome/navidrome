@@ -17,7 +17,7 @@ import (
 
 // MaxImageUploadSize returns the configured max upload size in bytes, or the built-in default.
 func MaxImageUploadSize() int64 {
-	return parseSize(conf.Server.MaxImageUploadSize, consts.DefaultMaxImageUploadSize)
+	return parseSize(conf.Server().MaxImageUploadSize, consts.DefaultMaxImageUploadSize)
 }
 
 func parseSize(value, fallback string) int64 {
@@ -54,6 +54,9 @@ func NewUploader(ds model.DataStore) Uploader {
 func (s *uploader) SetImage(ctx context.Context, entityType string, entityID string, name string, oldPath string, reader io.Reader, ext string) (string, error) {
 	filename := imageFilename(entityID, name, ext)
 	absPath := model.UploadedImagePath(entityType, filename)
+	if absPath == "" {
+		return "", fmt.Errorf("invalid image file name %q", filename)
+	}
 
 	if err := os.MkdirAll(filepath.Dir(absPath), 0755); err != nil {
 		return "", fmt.Errorf("creating image directory: %w", err)

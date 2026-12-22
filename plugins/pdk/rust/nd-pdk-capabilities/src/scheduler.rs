@@ -23,7 +23,7 @@ fn is_zero_f64(value: &f64) -> bool { *value == 0.0 }
 #[serde(rename_all = "camelCase")]
 pub struct SchedulerCallbackRequest {
     /// ScheduleID is the unique identifier for this scheduled task.
-    /// This is either the ID provided when scheduling, or an auto-generated UUID if none was specified.
+    /// This is either the ID provided when scheduling, or an auto-generated ID if none was specified.
     #[serde(default)]
     pub schedule_id: String,
     /// Payload is the payload data that was provided when the task was scheduled.

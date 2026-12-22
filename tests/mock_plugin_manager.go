@@ -4,19 +4,14 @@ import (
 	"context"
 )
 
-// MockPluginManager is a mock implementation of plugins.PluginManager for testing.
-// It implements EnablePlugin, DisablePlugin, UpdatePluginConfig, ValidatePluginConfig, UpdatePluginUsers, UpdatePluginLibraries and RescanPlugins methods.
+// MockPluginManager is a mock implementation of nativeapi.PluginManager for testing.
 type MockPluginManager struct {
 	// EnablePluginFn is called when EnablePlugin is invoked. If nil, returns EnableError.
 	EnablePluginFn func(ctx context.Context, id string) error
 	// DisablePluginFn is called when DisablePlugin is invoked. If nil, returns DisableError.
 	DisablePluginFn func(ctx context.Context, id string) error
-	// UpdatePluginConfigFn is called when UpdatePluginConfig is invoked. If nil, returns ConfigError.
-	UpdatePluginConfigFn func(ctx context.Context, id, configJSON string) error
 	// ValidatePluginConfigFn is called when ValidatePluginConfig is invoked. If nil, returns ValidateError.
 	ValidatePluginConfigFn func(ctx context.Context, id, configJSON string) error
-	// UpdatePluginUsersFn is called when UpdatePluginUsers is invoked. If nil, returns UsersError.
-	UpdatePluginUsersFn func(ctx context.Context, id, usersJSON string, allUsers bool) error
 	// UpdatePluginLibrariesFn is called when UpdatePluginLibraries is invoked. If nil, returns LibrariesError.
 	UpdatePluginLibrariesFn func(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
 	// RescanPluginsFn is called when RescanPlugins is invoked. If nil, returns RescanError.
@@ -29,11 +24,11 @@ type MockPluginManager struct {
 	ValidateError  error
 	UsersError     error
 	LibrariesError error
+	HostsError     error
 	RescanError    error
 
 	// Track calls for assertions
 	EnablePluginCalls       []string
-	DisablePluginCalls      []string
 	UpdatePluginConfigCalls []struct {
 		ID         string
 		ConfigJSON string
@@ -53,6 +48,20 @@ type MockPluginManager struct {
 		AllLibraries     bool
 		AllowWriteAccess bool
 	}
+	UpdatePluginAuthCalls []struct {
+		ID             string
+		LinkByUsername bool
+		CreateUsers    bool
+	}
+	UpdatePluginHostsCalls []struct {
+		ID        string
+		HostsJSON string
+		Restrict  bool
+	}
+	UpdatePluginSQLiteMaxSizeCalls []struct {
+		ID      string
+		MaxSize int64
+	}
 	RescanPluginsCalls int
 }
 
@@ -65,7 +74,6 @@ func (m *MockPluginManager) EnablePlugin(ctx context.Context, id string) error {
 }
 
 func (m *MockPluginManager) DisablePlugin(ctx context.Context, id string) error {
-	m.DisablePluginCalls = append(m.DisablePluginCalls, id)
 	if m.DisablePluginFn != nil {
 		return m.DisablePluginFn(ctx, id)
 	}
@@ -77,9 +85,6 @@ func (m *MockPluginManager) UpdatePluginConfig(ctx context.Context, id, configJS
 		ID         string
 		ConfigJSON string
 	}{ID: id, ConfigJSON: configJSON})
-	if m.UpdatePluginConfigFn != nil {
-		return m.UpdatePluginConfigFn(ctx, id, configJSON)
-	}
 	return m.ConfigError
 }
 
@@ -100,9 +105,6 @@ func (m *MockPluginManager) UpdatePluginUsers(ctx context.Context, id, usersJSON
 		UsersJSON string
 		AllUsers  bool
 	}{ID: id, UsersJSON: usersJSON, AllUsers: allUsers})
-	if m.UpdatePluginUsersFn != nil {
-		return m.UpdatePluginUsersFn(ctx, id, usersJSON, allUsers)
-	}
 	return m.UsersError
 }
 
@@ -117,6 +119,32 @@ func (m *MockPluginManager) UpdatePluginLibraries(ctx context.Context, id, libra
 		return m.UpdatePluginLibrariesFn(ctx, id, librariesJSON, allLibraries, allowWriteAccess)
 	}
 	return m.LibrariesError
+}
+
+func (m *MockPluginManager) UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error {
+	m.UpdatePluginAuthCalls = append(m.UpdatePluginAuthCalls, struct {
+		ID             string
+		LinkByUsername bool
+		CreateUsers    bool
+	}{ID: id, LinkByUsername: linkByUsername, CreateUsers: createUsers})
+	return nil
+}
+
+func (m *MockPluginManager) UpdatePluginHosts(ctx context.Context, id, hostsJSON string, restrict bool) error {
+	m.UpdatePluginHostsCalls = append(m.UpdatePluginHostsCalls, struct {
+		ID        string
+		HostsJSON string
+		Restrict  bool
+	}{ID: id, HostsJSON: hostsJSON, Restrict: restrict})
+	return m.HostsError
+}
+
+func (m *MockPluginManager) UpdatePluginSQLiteMaxSize(ctx context.Context, id string, maxSize int64) error {
+	m.UpdatePluginSQLiteMaxSizeCalls = append(m.UpdatePluginSQLiteMaxSizeCalls, struct {
+		ID      string
+		MaxSize int64
+	}{ID: id, MaxSize: maxSize})
+	return nil
 }
 
 func (m *MockPluginManager) RescanPlugins(ctx context.Context) error {

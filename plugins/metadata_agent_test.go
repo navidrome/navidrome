@@ -1,13 +1,14 @@
-//go:build !windows
-
 package plugins
 
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/navidrome/navidrome/core/agents"
-	"github.com/navidrome/navidrome/plugins/capabilities"
+	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/model/request"
+	"github.com/navidrome/navidrome/plugins/types"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -30,6 +31,52 @@ var _ = Describe("agentErr", func() {
 			fmt.Errorf("plugin call failed: %w", errors.New("returned status 429")), false),
 		Entry("a non-zero exit is a fault",
 			errors.New("plugin call exited with code 1"), false),
+	)
+
+	DescribeTable("agentErr retry-later",
+		func(msg string, wantDelay time.Duration) {
+			err := agentErr(errors.New(msg))
+			Expect(errors.Is(err, agents.ErrRetryLater)).To(BeTrue())
+			retry, _ := errors.AsType[*agents.RetryLaterError](err)
+			d := retry.RetryIn
+			Expect(d).To(Equal(wantDelay))
+		},
+		Entry("bare token", "agent(retry_later)", time.Duration(0)),
+		Entry("with seconds", "agent(retry_later:120)", 120*time.Second),
+		Entry("capped at 1h", "agent(retry_later:999999)", time.Hour),
+		// Scaling to nanoseconds before capping wraps past 2^64, landing on ~0.29s.
+		Entry("capped before it can overflow", "agent(retry_later:18446744074)", time.Hour),
+	)
+
+	It("leaves other plugin errors untouched", func() {
+		orig := errors.New("some plugin failure")
+		Expect(agentErr(orig)).To(Equal(orig))
+	})
+
+	It("does not treat a superstring token as a throttle", func() {
+		orig := errors.New("useragent(retry_later)")
+		Expect(agentErr(orig)).To(Equal(orig))
+	})
+})
+
+var _ = Describe("MetadataAgent username", func() {
+	withUsers := &Manifest{Permissions: &Permissions{Users: &UsersPermission{}}}
+	withoutUsers := &Manifest{}
+	alice := &model.User{ID: "user-1", UserName: "alice"}
+
+	DescribeTable("only reveals users the plugin was granted",
+		func(p *plugin, user *model.User, want string) {
+			ctx := GinkgoT().Context()
+			if user != nil {
+				ctx = request.WithUser(ctx, *user)
+			}
+			Expect(newMetadataAgent(p).username(ctx)).To(Equal(want))
+		},
+		Entry("all users allowed", &plugin{manifest: withUsers, users: newUserAccess(nil, true)}, alice, "alice"),
+		Entry("user in allowed list", &plugin{manifest: withUsers, users: newUserAccess([]string{"user-1"}, false)}, alice, "alice"),
+		Entry("user not in allowed list", &plugin{manifest: withUsers, users: newUserAccess([]string{"user-2"}, false)}, alice, ""),
+		Entry("no users permission", &plugin{manifest: withoutUsers, users: newUserAccess(nil, true)}, alice, ""),
+		Entry("no user in context", &plugin{manifest: withUsers, users: newUserAccess(nil, true)}, nil, ""),
 	)
 })
 
@@ -320,7 +367,7 @@ var _ = Describe("MetadataAgent partial implementation", Ordered, func() {
 
 var _ = Describe("songRefToAgentSong multi-artist", func() {
 	It("maps ArtistRef to agents.Artist", func() {
-		ref := capabilities.SongRef{Name: "Collab", Artist: "Drake", Artists: []capabilities.ArtistRef{
+		ref := types.SongRef{Name: "Collab", Artist: "Drake", Artists: []types.ArtistRef{
 			{ID: "id-drake", Name: "Drake", MBID: "m-drake"},
 			{Name: "Future", MBID: "m-future"},
 		}}
@@ -331,17 +378,17 @@ var _ = Describe("songRefToAgentSong multi-artist", func() {
 		}))
 	})
 	It("folds the single Artist/ArtistMBID into a one-element Artists when no Artists provided", func() {
-		ref := capabilities.SongRef{Name: "Solo", Artist: "Drake", ArtistMBID: "m-drake"}
+		ref := types.SongRef{Name: "Solo", Artist: "Drake", ArtistMBID: "m-drake"}
 		got := songRefToAgentSong(ref)
 		Expect(got.Artists).To(Equal([]agents.Artist{{Name: "Drake", MBID: "m-drake"}}))
 	})
 	It("folds an MBID-only single artist (empty name) so the MBID is not dropped", func() {
-		ref := capabilities.SongRef{Name: "Solo", ArtistMBID: "m-drake"}
+		ref := types.SongRef{Name: "Solo", ArtistMBID: "m-drake"}
 		got := songRefToAgentSong(ref)
 		Expect(got.Artists).To(Equal([]agents.Artist{{MBID: "m-drake"}}))
 	})
 	It("leaves Artists nil when neither Artists nor the single Artist/ArtistMBID are provided", func() {
-		got := songRefToAgentSong(capabilities.SongRef{Name: "Anon"})
+		got := songRefToAgentSong(types.SongRef{Name: "Anon"})
 		Expect(got.Artists).To(BeNil())
 	})
 })

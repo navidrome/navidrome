@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -54,22 +56,25 @@ type wsConnection struct {
 // webSocketServiceImpl implements host.WebSocketService.
 // It provides plugins with WebSocket communication capabilities.
 type webSocketServiceImpl struct {
-	baseCtx       context.Context // bounds the read loops, which outlive the Connect() call
+	baseCtx       context.Context //nolint:containedctx // bounds the callbacks of the read loops, which outlive the Connect() call
 	pluginName    string
 	manager       *Manager
 	requiredHosts []string
+	limit         hostLimit
 
 	mu          sync.RWMutex
 	connections map[string]*wsConnection
+	closed      bool
 }
 
 // newWebSocketService creates a new WebSocketService for a plugin.
-func newWebSocketService(ctx context.Context, pluginName string, manager *Manager, permission *WebSocketPermission) *webSocketServiceImpl {
+func newWebSocketService(ctx context.Context, pluginName string, manager *Manager, permission *WebSocketPermission, limit hostLimit) *webSocketServiceImpl {
 	return &webSocketServiceImpl{
 		baseCtx:       ctx,
 		pluginName:    pluginName,
 		manager:       manager,
 		requiredHosts: permission.RequiredHosts,
+		limit:         limit,
 		connections:   make(map[string]*wsConnection),
 	}
 }
@@ -83,10 +88,12 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 
 	// Validate scheme
 	if parsedURL.Scheme != "ws" && parsedURL.Scheme != "wss" {
-		return "", fmt.Errorf("invalid URL scheme: must be ws:// or wss://")
+		return "", errors.New("invalid URL scheme: must be ws:// or wss://")
 	}
 
-	// Validate host against allowed hosts
+	if err := s.limit.check(parsedURL.Host); err != nil {
+		return "", err
+	}
 	if !s.isHostAllowed(parsedURL.Host) {
 		return "", fmt.Errorf("host %q is not allowed", parsedURL.Host)
 	}
@@ -112,6 +119,7 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 	// Establish WebSocket connection
 	dialer := websocket.Dialer{
 		HandshakeTimeout: 30 * time.Second,
+		NetDialContext:   (&net.Dialer{Control: s.dialControl, Resolver: dialResolver}).DialContext,
 	}
 
 	conn, resp, err := dialer.DialContext(ctx, urlStr, httpHeaders)
@@ -128,15 +136,25 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 	}
 
 	s.mu.Lock()
+	if s.closed {
+		// The plugin was unloaded during the handshake: nothing would ever close this connection.
+		s.mu.Unlock()
+		_ = conn.Close()
+		return "", errors.New("plugin was unloaded")
+	}
+	if _, exists := s.connections[connectionID]; exists {
+		// Another Connect took the ID during the handshake.
+		s.mu.Unlock()
+		_ = conn.Close()
+		return "", fmt.Errorf("connection ID %q already exists", connectionID)
+	}
 	s.connections[connectionID] = wsConn
 	s.mu.Unlock()
 
 	// Start read goroutine with the service's base context instead of the
 	// caller's ctx, because the readLoop must outlive the Connect() call.
-	// Connections are closed by Close() when the plugin is unloaded, which ends
-	// the readLoop; the base context is a backstop that also ends it on server
-	// shutdown (it is never cancelled in one-shot CLI runs).
-	go s.readLoop(s.baseCtx, connectionID, wsConn)
+	// Close() ends the readLoop when the plugin is unloaded; the base context only bounds the callbacks.
+	go s.readLoop(s.baseCtx, connectionID, wsConn) //nolint:contextcheck // the read loop outlives Connect
 
 	log.Debug(ctx, "WebSocket connected", "plugin", s.pluginName, "connectionID", connectionID, "url", urlStr)
 	return connectionID, nil
@@ -205,6 +223,7 @@ func (s *webSocketServiceImpl) Close() error {
 	connections := make(map[string]*wsConnection, len(s.connections))
 	maps.Copy(connections, s.connections)
 	s.connections = make(map[string]*wsConnection)
+	s.closed = true
 	s.mu.Unlock()
 
 	ctx := context.Background()
@@ -243,18 +262,11 @@ func (s *webSocketServiceImpl) getConnection(connectionID string) (*wsConnection
 }
 
 func (s *webSocketServiceImpl) isHostAllowed(host string) bool {
-	// Strip port from host if present
-	hostWithoutPort := host
-	if idx := strings.LastIndex(host, ":"); idx != -1 {
-		hostWithoutPort = host[:idx]
-	}
+	return isHostInAllowlist(s.requiredHosts, extractHostname(host))
+}
 
-	for _, pattern := range s.requiredHosts {
-		if matchHostPattern(pattern, hostWithoutPort) {
-			return true
-		}
-	}
-	return false
+func (s *webSocketServiceImpl) dialControl(_, address string, _ syscall.RawConn) error {
+	return checkPrivateDial(s.requiredHosts, address)
 }
 
 // matchHostPattern matches a host against a pattern.
@@ -278,9 +290,11 @@ func matchHostPattern(pattern, host string) bool {
 
 func (s *webSocketServiceImpl) readLoop(ctx context.Context, connectionID string, wsConn *wsConnection) {
 	defer func() {
-		// Remove connection if still present
+		// The plugin may have reused the ID for a new connection.
 		s.mu.Lock()
-		delete(s.connections, connectionID)
+		if s.connections[connectionID] == wsConn {
+			delete(s.connections, connectionID)
+		}
 		s.mu.Unlock()
 	}()
 

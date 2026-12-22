@@ -1,0 +1,14 @@
+{
+  "name": "Test Auth",
+  "author": "Navidrome Test",
+  "version": "1.0.0",
+  "description": "A test auth plugin for integration testing",
+  "permissions": {
+    "auth": {
+      "reason": "Log users in through a fake identity provider"
+    },
+    "users": {
+      "reason": "Log in the users assigned to this plugin"
+    }
+  }
+}

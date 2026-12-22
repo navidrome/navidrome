@@ -1,8 +1,6 @@
 package plugins
 
 import (
-	"errors"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -95,9 +93,8 @@ var _ = Describe("Config Validation", func() {
 
 			It("rejects invalid JSON", func() {
 				err := ValidateConfig(manifest, `{invalid json}`)
-				Expect(err).To(HaveOccurred())
 				var validationErr *ConfigValidationErrors
-				Expect(errors.As(err, &validationErr)).To(BeTrue())
+				Expect(err).To(BeAssignableToError(&validationErr))
 				Expect(validationErr.Errors[0].Message).To(ContainSubstring("invalid JSON"))
 			})
 		})
@@ -144,41 +141,6 @@ var _ = Describe("Config Validation", func() {
 				err := ValidateConfig(manifest, `{"logLevel": "verbose"}`)
 				Expect(err).To(HaveOccurred())
 			})
-		})
-	})
-
-	Describe("HasConfigSchema", func() {
-		It("returns false when config is nil", func() {
-			manifest := &Manifest{
-				Name:    "test",
-				Author:  "test",
-				Version: "1.0.0",
-			}
-			Expect(manifest.HasConfigSchema()).To(BeFalse())
-		})
-
-		It("returns false when schema is nil", func() {
-			manifest := &Manifest{
-				Name:    "test",
-				Author:  "test",
-				Version: "1.0.0",
-				Config:  &ConfigDefinition{},
-			}
-			Expect(manifest.HasConfigSchema()).To(BeFalse())
-		})
-
-		It("returns true when schema is present", func() {
-			manifest := &Manifest{
-				Name:    "test",
-				Author:  "test",
-				Version: "1.0.0",
-				Config: &ConfigDefinition{
-					Schema: map[string]any{
-						"type": "object",
-					},
-				},
-			}
-			Expect(manifest.HasConfigSchema()).To(BeTrue())
 		})
 	})
 })

@@ -21,14 +21,16 @@ import (
 
 var _ = Describe("sendResponse", func() {
 	var (
+		ctx     context.Context
 		w       *httptest.ResponseRecorder
 		r       *http.Request
 		payload *responses.Subsonic
 	)
 
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		w = httptest.NewRecorder()
-		r = httptest.NewRequest("GET", "/somepath", nil)
+		r = httptest.NewRequestWithContext(ctx, http.MethodGet, "/somepath", nil)
 		payload = &responses.Subsonic{
 			Status:  responses.StatusOK,
 			Version: "1.16.1",
@@ -153,13 +155,13 @@ var _ = Describe("sendResponse", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(wrapper.Subsonic.Status).To(Equal(responses.StatusFailed))
 			Expect(wrapper.Subsonic.Version).To(Equal(payload.Version))
-			Expect(wrapper.Subsonic.Error.Message).To(ContainSubstring("json: unsupported value: +Inf"))
+			Expect(wrapper.Subsonic.Error.Message).To(Equal("Internal Server Error"))
 		})
 	})
 
 	It("responds with HTTP 429 and Retry-After when the transcode limiter rejects", func() {
 		w = httptest.NewRecorder()
-		r = httptest.NewRequest("GET", "/rest/stream", nil)
+		r = httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/stream", nil)
 
 		sendError(w, r, fmt.Errorf("rejected: %w", stream.ErrTooManyTranscodes))
 
@@ -178,7 +180,7 @@ var _ = Describe("sendResponse", func() {
 	It("updates status pointer when an error occurs", func() {
 		pointer := int32(0)
 
-		ctx := context.WithValue(r.Context(), subsonicErrorPointer, &pointer) //nolint:govet
+		ctx := context.WithValue(r.Context(), subsonicErrorPointer, &pointer)
 		r = r.WithContext(ctx)
 
 		payload.Status = responses.StatusFailed
@@ -194,7 +196,7 @@ var _ = Describe("sendResponse", func() {
 var _ = Describe("mapToSubsonicError", func() {
 	DescribeTable("maps repository errors to the correct Subsonic error code",
 		func(err error, expectedCode int32) {
-			subErr := mapToSubsonicError(err)
+			subErr := mapToSubsonicError(GinkgoT().Context(), err)
 			Expect(subErr.code).To(Equal(expectedCode))
 		},
 		Entry("rest.ErrPermissionDenied -> not authorized (50)",
@@ -210,4 +212,9 @@ var _ = Describe("mapToSubsonicError", func() {
 		Entry("unknown error -> generic (0)",
 			errors.New("boom"), responses.ErrorGeneric),
 	)
+
+	It("does not send the text of an unknown error", func() {
+		subErr := mapToSubsonicError(GinkgoT().Context(), errors.New("open /mnt/music/song.flac: no such file or directory"))
+		Expect(subErr.Error()).ToNot(ContainSubstring("/mnt/music"))
+	})
 })

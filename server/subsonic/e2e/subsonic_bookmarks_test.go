@@ -1,8 +1,6 @@
 package e2e
 
 import (
-	"fmt"
-
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
 	. "github.com/onsi/ginkgo/v2"
@@ -19,7 +17,7 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 
 		BeforeAll(func() {
 			// Get a media file ID from the database to use for bookmarks
-			mfs, err := ds.MediaFile(ctx).GetAll(model.QueryOptions{Max: 1})
+			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(mfs).ToNot(BeEmpty())
 			trackID = mfs[0].ID
@@ -33,14 +31,11 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 			Expect(resp.Bookmarks.Bookmark).To(BeEmpty())
 		})
 
-		It("createBookmark creates a bookmark with position", func() {
+		It("createBookmark stores a bookmark that getBookmarks returns", func() {
 			resp := doReq("createBookmark", "id", trackID, "position", "12345", "comment", "test bookmark")
-
 			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
 
-		It("getBookmarks shows the created bookmark", func() {
-			resp := doReq("getBookmarks")
+			resp = doReq("getBookmarks")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.Bookmarks).ToNot(BeNil())
@@ -69,9 +64,9 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 
 		BeforeAll(func() {
 			// Get multiple media file IDs from the database
-			mfs, err := ds.MediaFile(ctx).GetAll(model.QueryOptions{Max: 3, Sort: "title"})
+			mfs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 3, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(len(mfs)).To(BeNumerically(">=", 2))
+			Expect(mfs).To(HaveLen(BeNumerically(">=", 2)))
 			for _, mf := range mfs {
 				trackIDs = append(trackIDs, mf.ID)
 			}
@@ -82,7 +77,7 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.PlayQueue).ToNot(BeNil())
-			Expect(resp.PlayQueue.Entry).To(HaveLen(0))
+			Expect(resp.PlayQueue.Entry).To(BeEmpty())
 			Expect(resp.PlayQueue.Current).To(BeEmpty())
 			Expect(resp.PlayQueue.Position).To(Equal(int64(0)))
 			Expect(resp.PlayQueue.Username).To(Equal(adminUser.UserName))
@@ -94,26 +89,23 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.PlayQueueByIndex).ToNot(BeNil())
-			Expect(resp.PlayQueueByIndex.Entry).To(HaveLen(0))
+			Expect(resp.PlayQueueByIndex.Entry).To(BeEmpty())
 			Expect(resp.PlayQueueByIndex.CurrentIndex).To(BeNil())
 			Expect(resp.PlayQueueByIndex.Position).To(Equal(int64(0)))
 			Expect(resp.PlayQueueByIndex.Username).To(Equal(adminUser.UserName))
 			Expect(resp.PlayQueueByIndex.ChangedBy).To(BeEmpty())
 		})
 
-		It("savePlayQueue stores current play queue", func() {
+		It("savePlayQueue stores a queue that getPlayQueue returns", func() {
 			resp := doReq("savePlayQueue",
 				"id", trackIDs[0],
 				"id", trackIDs[1],
 				"current", trackIDs[1],
 				"position", "5000",
 			)
-
 			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
 
-		It("getPlayQueue returns saved queue with tracks", func() {
-			resp := doReq("getPlayQueue")
+			resp = doReq("getPlayQueue")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
 			Expect(resp.PlayQueue).ToNot(BeNil())
@@ -140,7 +132,7 @@ var _ = Describe("Bookmark and PlayQueue Endpoints", Ordered, func() {
 				"id", trackIDs[0],
 				"id", trackIDs[1],
 				"id", trackIDs[2],
-				"currentIndex", fmt.Sprintf("%d", 0),
+				"currentIndex", "0",
 				"position", "9999",
 			)
 

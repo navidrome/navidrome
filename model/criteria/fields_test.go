@@ -22,21 +22,37 @@ var _ = Describe("fields", func() {
 			gomega.Expect(field.IsTag).To(gomega.BeTrue())
 		})
 
-		It("finds registered tag names", func() {
-			AddTagNames([]string{"task3_mood"})
-
-			field, ok := LookupField("task3_mood")
-
+		It("recognizes genre even when the scanner has no genre mapping", func() {
+			field, ok := LookupField("genre")
 			gomega.Expect(ok).To(gomega.BeTrue())
-			gomega.Expect(field.Name()).To(gomega.Equal("task3_mood"))
 			gomega.Expect(field.IsTag).To(gomega.BeTrue())
 		})
 
-		It("marks registered numeric tags", func() {
-			AddTagNames([]string{"task3_score"})
-			AddNumericTags([]string{"task3_score"})
+		It("finds registered tag names", func() {
+			AddTagNames([]string{"custom_mood"})
 
-			field, ok := LookupField("task3_score")
+			field, ok := LookupField("custom_mood")
+
+			gomega.Expect(ok).To(gomega.BeTrue())
+			gomega.Expect(field.Name()).To(gomega.Equal("custom_mood"))
+			gomega.Expect(field.IsTag).To(gomega.BeTrue())
+		})
+
+		It("gives each registered tag an id field without replacing an existing one", func() {
+			AddTagNames([]string{"custom_mood", "genre"})
+
+			id, ok := LookupField("custom_mood_id")
+			gomega.Expect(ok).To(gomega.BeTrue())
+			gomega.Expect(id.IsTagID).To(gomega.BeTrue())
+			genreID, _ := LookupField("genre_id")
+			gomega.Expect(genreID.IsTagID).To(gomega.BeFalse())
+		})
+
+		It("marks registered numeric tags", func() {
+			AddTagNames([]string{"custom_score"})
+			AddNumericTags([]string{"custom_score"})
+
+			field, ok := LookupField("custom_score")
 
 			gomega.Expect(ok).To(gomega.BeTrue())
 			gomega.Expect(field.IsTag).To(gomega.BeTrue())
@@ -44,13 +60,16 @@ var _ = Describe("fields", func() {
 		})
 
 		It("finds registered roles", func() {
-			AddRoles([]string{"task3_producer"})
+			AddRoles([]string{"custom_producer"})
 
-			field, ok := LookupField("task3_producer")
+			field, ok := LookupField("custom_producer")
 
 			gomega.Expect(ok).To(gomega.BeTrue())
-			gomega.Expect(field.Name()).To(gomega.Equal("task3_producer"))
+			gomega.Expect(field.Name()).To(gomega.Equal("custom_producer"))
 			gomega.Expect(field.IsRole).To(gomega.BeTrue())
+			id, ok := LookupField("custom_producer_id")
+			gomega.Expect(ok).To(gomega.BeTrue())
+			gomega.Expect(id.IsRole).To(gomega.BeFalse())
 		})
 
 		It("marks ReplayGain column fields as nullable", func() {

@@ -1,41 +1,47 @@
 package model
 
 import (
+	"context"
 	"iter"
+	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/criteria"
 )
 
 type Playlist struct {
-	Annotations `structs:"-"`
-	ItemImage   `structs:"-"`
+	Annotations `db:",readonly"`
+	ItemImage   `db:",readonly"`
 
-	ID               string         `structs:"id" json:"id"`
-	Name             string         `structs:"name" json:"name"`
-	Comment          string         `structs:"comment" json:"comment"`
-	Duration         float32        `structs:"duration" json:"duration"`
-	Size             int64          `structs:"size" json:"size"`
-	SongCount        int            `structs:"song_count" json:"songCount"`
-	OwnerName        string         `structs:"-" json:"ownerName"`
-	OwnerID          string         `structs:"owner_id" json:"ownerId"`
-	Public           bool           `structs:"public" json:"public"`
-	Tracks           PlaylistTracks `structs:"-" json:"tracks,omitempty"`
-	Path             string         `structs:"path" json:"path"`
-	Sync             bool           `structs:"sync" json:"sync"`
-	UploadedImage    string         `structs:"uploaded_image" json:"uploadedImage"`
-	ExternalImageURL string         `structs:"external_image_url" json:"externalImageUrl,omitempty"`
-	CreatedAt        time.Time      `structs:"created_at" json:"createdAt"`
-	UpdatedAt        time.Time      `structs:"updated_at" json:"updatedAt"`
-	ImportedHash     string         `structs:"imported_hash" json:"-"`
+	ID               string         `db:"id" json:"id"`
+	Name             string         `db:"name" json:"name"`
+	Comment          string         `db:"comment" json:"comment"`
+	Duration         float32        `db:"duration" json:"duration"`
+	Size             int64          `db:"size" json:"size"`
+	SongCount        int            `db:"song_count" json:"songCount"`
+	OwnerName        string         `db:",readonly" json:"ownerName"`
+	OwnerID          string         `db:"owner_id" json:"ownerId"`
+	Public           bool           `db:"public" json:"public"`
+	Tracks           PlaylistTracks `db:",readonly" json:"tracks,omitempty"`
+	Path             string         `db:"path" json:"path"`
+	Sync             bool           `db:"sync" json:"sync"`
+	UploadedImage    string         `db:"uploaded_image" json:"uploadedImage"`
+	ExternalImageURL string         `db:"external_image_url" json:"externalImageUrl,omitempty"`
+	CreatedAt        time.Time      `db:"created_at,noupdate" json:"createdAt"`
+	UpdatedAt        time.Time      `db:"updated_at" json:"updatedAt"`
+	ImportedHash     string         `db:"imported_hash" json:"-"`
 
 	// SmartPlaylist attributes
-	Rules       *criteria.Criteria `structs:"rules" json:"rules"`
-	EvaluatedAt *time.Time         `structs:"evaluated_at" json:"evaluatedAt"`
+	Rules       *criteria.Criteria `db:"rules" json:"rules"`
+	EvaluatedAt *time.Time         `db:"evaluated_at" json:"evaluatedAt"`
 }
 
 func (pls Playlist) IsSmartPlaylist() bool {
@@ -47,13 +53,18 @@ func (pls Playlist) TracksEditable() bool {
 	return !pls.IsSmartPlaylist() && !pls.Sync
 }
 
+// WritableBy reports whether the user may modify the playlist: its owner or any admin.
+func (pls Playlist) WritableBy(u User) bool {
+	return u.IsAdmin || pls.OwnerID == u.ID
+}
+
 // RefreshDelay returns the playlist's own refresh window when set, falling
 // back to the global SmartPlaylistRefreshDelay.
 func (pls Playlist) RefreshDelay() time.Duration {
 	if pls.IsSmartPlaylist() && pls.Rules.RefreshDelay > 0 {
 		return pls.Rules.RefreshDelay
 	}
-	return conf.Server.SmartPlaylistRefreshDelay
+	return conf.Server().SmartPlaylistRefreshDelay
 }
 
 func (pls Playlist) MediaFiles() MediaFiles {
@@ -68,8 +79,8 @@ func (pls *Playlist) refreshStats() {
 	pls.Duration = 0
 	pls.Size = 0
 	for _, t := range pls.Tracks {
-		pls.Duration += t.MediaFile.Duration
-		pls.Size += t.MediaFile.Size
+		pls.Duration += t.Duration
+		pls.Size += t.Size
 	}
 }
 
@@ -131,38 +142,97 @@ func (pls Playlist) CoverArtID() ArtworkID {
 
 // UploadedImagePath returns the absolute filesystem path for a manually uploaded
 // playlist cover image. Returns empty string if no image has been uploaded.
-// This does NOT cover sidecar images or external URLs — those are resolved
-// by the artwork reader's fallback chain.
+// This does NOT cover sidecar images or external URLs: the artwork resolver handles those.
 func (pls Playlist) UploadedImagePath() string {
 	return UploadedImagePath(consts.EntityPlaylist, pls.UploadedImage)
 }
 
+// NormalizedRules returns the rules with child playlist paths resolved to absolute, OS-native paths.
+func (pls Playlist) NormalizedRules() *criteria.Criteria {
+	if pls.Rules == nil || pls.Rules.Expression == nil {
+		return pls.Rules
+	}
+
+	rules := *pls.Rules
+	rules.Expression = normalizePlaylistPaths(pls.Rules.Expression, pls.Path)
+	return &rules
+}
+
+func normalizePlaylistPaths(inputRule criteria.Expression, referencingPlaylistPath string) criteria.Expression {
+	switch rule := inputRule.(type) {
+	case criteria.Any:
+		anyCriteria := make(criteria.Any, len(rule))
+		for i, rules := range rule {
+			anyCriteria[i] = normalizePlaylistPaths(rules, referencingPlaylistPath)
+		}
+		return anyCriteria
+	case criteria.All:
+		allCriteria := make(criteria.All, len(rule))
+		for i, rules := range rule {
+			allCriteria[i] = normalizePlaylistPaths(rules, referencingPlaylistPath)
+		}
+		return allCriteria
+	case criteria.InPlaylist:
+		return criteria.InPlaylist(normalizeChildPathRule(rule, referencingPlaylistPath))
+	case criteria.NotInPlaylist:
+		return criteria.NotInPlaylist(normalizeChildPathRule(rule, referencingPlaylistPath))
+	}
+
+	return inputRule
+}
+
+func normalizeChildPathRule(rule map[string]any, referencingPlaylistPath string) map[string]any {
+	path, ok := rule["path"].(string)
+	if !ok || path == "" {
+		return rule
+	}
+
+	// References use forward slashes to stay portable, while Playlist.Path is OS-native.
+	path = filepath.FromSlash(path)
+	switch {
+	case isAbsPlaylistRef(path):
+		path = filepath.Clean(path)
+	case referencingPlaylistPath != "":
+		path = filepath.Join(filepath.Dir(referencingPlaylistPath), path)
+	default:
+		log.Warn("Cannot resolve relative playlist reference: playlist has no file path", "reference", path)
+	}
+	normalized := maps.Clone(rule)
+	normalized["path"] = path
+	return normalized
+}
+
+// isAbsPlaylistRef also accepts a bare leading separator: filepath.IsAbs rejects it on Windows, but that is
+// how Unix spells absolute.
+func isAbsPlaylistRef(path string) bool {
+	return filepath.IsAbs(path) || os.IsPathSeparator(path[0])
+}
+
 type Playlists []Playlist
 
-type PlaylistCursor iter.Seq2[Playlist, error]
+type PlaylistCursor = iter.Seq2[Playlist, error]
 
 type PlaylistRepository interface {
-	ResourceRepository
+	rest.Repository[Playlist]
+	rest.Persistable[Playlist]
 	AnnotatedRepository
-	CountAll(options ...QueryOptions) (int64, error)
-	Exists(id string) (bool, error)
-	Put(pls *Playlist, cols ...string) error
-	Get(id string) (*Playlist, error)
-	GetWithTracks(id string, refreshSmartPlaylist, includeMissing bool) (*Playlist, error)
-	GetAll(options ...QueryOptions) (Playlists, error)
-	GetAllIDs(options ...QueryOptions) ([]string, error)
-	GetCursor(options ...QueryOptions) (PlaylistCursor, error)
-	FindByPath(path string) (*Playlist, error)
-	Delete(id string) error
-	Tracks(playlistId string, refreshSmartPlaylist bool) PlaylistTrackRepository
-	GetPlaylists(mediaFileId string) (Playlists, error)
+	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
+	Exists(ctx context.Context, id string) (bool, error)
+	Put(ctx context.Context, pls *Playlist, cols ...string) error
+	Get(ctx context.Context, id string) (*Playlist, error)
+	GetWithTracks(ctx context.Context, id string, refreshSmartPlaylist, includeMissing bool) (*Playlist, error)
+	GetAll(ctx context.Context, options ...QueryOptions) (Playlists, error)
+	GetCursor(ctx context.Context, options ...QueryOptions) (PlaylistCursor, error)
+	FindByPath(ctx context.Context, path string) (*Playlist, error)
+	Tracks(ctx context.Context, playlistId string, refreshSmartPlaylist bool) PlaylistTrackRepository
+	GetPlaylists(ctx context.Context, mediaFileId string) (Playlists, error)
 }
 
 type PlaylistTrack struct {
 	ID          string `json:"id"`
 	MediaFileID string `json:"mediaFileId"`
 	PlaylistID  string `json:"playlistId"`
-	MediaFile
+	MediaFile   `db:",readonly"`
 }
 
 type PlaylistTracks []PlaylistTrack
@@ -175,20 +245,21 @@ func (plt PlaylistTracks) MediaFiles() MediaFiles {
 	return mfs
 }
 
-type PlaylistTrackCursor iter.Seq2[PlaylistTrack, error]
+type PlaylistTrackCursor = iter.Seq2[PlaylistTrack, error]
 
 type PlaylistTrackRepository interface {
-	ResourceRepository
-	CountAll(options ...QueryOptions) (int64, error)
-	GetAll(options ...QueryOptions) (PlaylistTracks, error)
-	GetCursor(options ...QueryOptions) (PlaylistTrackCursor, error)
-	GetAlbumIDs(options ...QueryOptions) ([]string, error)
-	GetMediaFileIDs(options ...QueryOptions) ([]string, error)
-	Add(mediaFileIds []string) (int, error)
-	AddAlbums(albumIds []string) (int, error)
-	AddArtists(artistIds []string) (int, error)
-	AddDiscs(discs []DiscID) (int, error)
-	Delete(id ...string) error
-	DeleteAll() error
-	Reorder(pos int, newPos int) error
+	rest.Repository[PlaylistTrack]
+	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
+	GetAll(ctx context.Context, options ...QueryOptions) (PlaylistTracks, error)
+	GetCursor(ctx context.Context, options ...QueryOptions) (PlaylistTrackCursor, error)
+	GetAlbumIDs(ctx context.Context, options ...QueryOptions) ([]string, error)
+	GetMediaFileIDs(ctx context.Context, options ...QueryOptions) ([]string, error)
+	GetPositionIDs(ctx context.Context, options ...QueryOptions) ([]string, error)
+	Add(ctx context.Context, mediaFileIds []string) (int, error)
+	Insert(ctx context.Context, mediaFileIds []string, pos int) (int, error)
+	AddAlbums(ctx context.Context, albumIds []string) (int, error)
+	AddArtists(ctx context.Context, artistIds []string) (int, error)
+	AddDiscs(ctx context.Context, discs []DiscID) (int, error)
+	Delete(ctx context.Context, id ...string) error
+	Reorder(ctx context.Context, pos int, newPos int) error
 }

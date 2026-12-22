@@ -1,0 +1,6 @@
+type: string
+description: |
+  How a bucket field groups its values: `value` gives one bucket per distinct value or ref id, `letter` one per
+  first letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a
+  number or date. New granularities may be added.
+enum: [value, letter, decade, year, month, day]

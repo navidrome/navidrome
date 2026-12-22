@@ -1,0 +1,5 @@
+type: object
+description: Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
+required: [version]
+properties:
+  version: {type: integer, description: Module version. Bumped only on semantic change.}

@@ -7,13 +7,23 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/navidrome/navidrome/log"
 )
 
 type eventCtxKey string
 
-const broadcastToAllKey eventCtxKey = "broadcastToAll"
+const (
+	broadcastToAllKey eventCtxKey = "broadcastToAll"
+	adminsOnlyKey     eventCtxKey = "adminsOnly"
+)
 
-// broadcastToAll is a context key that can be used to broadcast an event to all clients
+// ToAdmins marks ctx so that the event reaches only admins' clients.
+func ToAdmins(ctx context.Context) context.Context {
+	return context.WithValue(ctx, adminsOnlyKey, true)
+}
+
+// broadcastToAll marks ctx so that the event also reaches the sender's own client and other users' clients.
 func broadcastToAll(ctx context.Context) context.Context {
 	return context.WithValue(ctx, broadcastToAllKey, true)
 }
@@ -31,7 +41,10 @@ func (e *baseEvent) Name(evt Event) string {
 }
 
 func (e *baseEvent) Data(evt Event) string {
-	data, _ := json.Marshal(evt)
+	data, err := json.Marshal(evt)
+	if err != nil {
+		log.Error("Error encoding event", "event", e.Name(evt), err)
+	}
 	return string(data)
 }
 
@@ -84,6 +97,9 @@ func (rr *RefreshResource) Data(evt Event) string {
 		return `{"*":"*"}`
 	}
 	r := evt.(*RefreshResource)
-	data, _ := json.Marshal(r.resources)
+	data, err := json.Marshal(r.resources)
+	if err != nil {
+		log.Error("Error encoding refresh event", err)
+	}
 	return string(data)
 }

@@ -2,11 +2,12 @@ import { jwtDecode } from 'jwt-decode'
 import { baseUrl } from './utils'
 import config from './config'
 
-// config sent from server may contain authentication info, for example when the user is authenticated
-// by a reverse proxy request header
-if (config.auth) {
+// config sent from server may contain authentication info: `auth` when the user is authenticated by a
+// reverse proxy request header, `session` when a plugin login just finished
+const pageAuth = config.auth || config.session
+if (pageAuth) {
   try {
-    storeAuthenticationInfo(config.auth)
+    storeAuthenticationInfo(pageAuth)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.log(e)
@@ -23,6 +24,15 @@ function storeAuthenticationInfo(authInfo) {
   localStorage.setItem('subsonic-salt', authInfo.subsonicSalt)
   localStorage.setItem('subsonic-token', authInfo.subsonicToken)
   localStorage.setItem('is-authenticated', 'true')
+}
+
+const isNetworkError = (error) => {
+  const msg = error?.message || ''
+  return (
+    msg === 'Failed to fetch' ||
+    msg === 'Load failed' ||
+    msg.includes('NetworkError')
+  )
 }
 
 const authProvider = {
@@ -51,10 +61,7 @@ const authProvider = {
         return response
       })
       .catch((error) => {
-        if (
-          error.message === 'Failed to fetch' ||
-          error.stack === 'TypeError: Failed to fetch'
-        ) {
+        if (isNetworkError(error)) {
           throw new Error('errors.network_error')
         }
 
@@ -64,7 +71,8 @@ const authProvider = {
 
   logout: () => {
     removeItems()
-    if (config.extAuthLogoutURL) {
+    // Only proxy-authenticated sessions go to the IdP; others (e.g. direct LAN access) get the login form
+    if (config.extAuthLogoutURL && config.auth) {
       window.location.href = config.extAuthLogoutURL
       return Promise.resolve(false)
     }
@@ -76,10 +84,21 @@ const authProvider = {
       ? Promise.resolve()
       : Promise.reject(),
 
-  checkError: ({ status }) => {
-    if (status === 401) {
+  checkError: (error) => {
+    if (error?.status === 401) {
       removeItems()
       return Promise.reject()
+    }
+    if (config.extAuthLogoutURL && config.auth && isNetworkError(error)) {
+      const now = Date.now()
+      const lastReload =
+        Number(sessionStorage.getItem('ext-auth-reload-ts')) || 0
+      if (now - lastReload > 30000) {
+        sessionStorage.setItem('ext-auth-reload-ts', String(now))
+        removeItems()
+        window.location.reload()
+        return new Promise(() => {})
+      }
     }
     return Promise.resolve()
   },

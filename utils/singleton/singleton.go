@@ -1,7 +1,6 @@
 package singleton
 
 import (
-	"fmt"
 	"reflect"
 	"sync"
 
@@ -62,8 +61,18 @@ func GetInstance[T any](constructor func() T) T {
 	instances[name] = newInstance
 	close(wait)           // Signal that creation is complete
 	delete(pending, name) // Clean up
-	log.Trace("Created new singleton", "type", name, "instance", fmt.Sprintf("%+v", newInstance))
+	log.Trace("Created new singleton", "type", name)
 	lock.Unlock()
 
 	return newInstance
+}
+
+// DeleteInstance drops the cached instance of type T so the next GetInstance rebuilds it.
+// Intended for tests and benchmarks that need a fresh instance regardless of run order.
+func DeleteInstance[T any]() {
+	var v T
+	name := reflect.TypeOf(v).String()
+	lock.Lock()
+	delete(instances, name)
+	lock.Unlock()
 }

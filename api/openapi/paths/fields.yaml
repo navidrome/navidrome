@@ -1,0 +1,40 @@
+fields:
+  get:
+    operationId: listFields
+    x-module: core
+    x-scope: read
+    x-stability-level: alpha
+    x-unpaged: true
+    tags: [fields]
+    summary: List the fields of an entity
+    description: |
+      The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
+      path, and `tags.<name>` once for each tag the entity can have, even when no item has it, with
+      `tags.<name>.id` when the server can filter by the ids of its values.
+      When `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.
+      For tracks and releases, `participants.<role>.name` lists each role the server supports.
+      The list is unpaged and independent of the contents of the library.
+    security: [{bearerAuth: []}]
+    parameters:
+      - name: entity
+        in: query
+        required: true
+        description: The entity whose fields to list.
+        schema:
+          type: string
+          enum: [track, release, artist]
+    responses:
+      '200':
+        description: All of the entity's fields.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/FieldList.yaml
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml

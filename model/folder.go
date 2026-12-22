@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"fmt"
 	"iter"
 	"os"
@@ -15,20 +16,21 @@ import (
 // Folder represents a folder in the library. Its path is relative to the library root.
 // ALWAYS use NewFolder to create a new instance.
 type Folder struct {
-	ID              string    `structs:"id"`
-	LibraryID       int       `structs:"library_id"`
-	LibraryPath     string    `structs:"-" json:"-" hash:"ignore"`
-	Path            string    `structs:"path"`
-	Name            string    `structs:"name"`
-	ParentID        string    `structs:"parent_id"`
-	NumAudioFiles   int       `structs:"num_audio_files"`
-	NumPlaylists    int       `structs:"num_playlists"`
-	ImageFiles      []string  `structs:"image_files"`
-	ImagesUpdatedAt time.Time `structs:"images_updated_at"`
-	Hash            string    `structs:"hash"`
-	Missing         bool      `structs:"missing"`
-	UpdateAt        time.Time `structs:"updated_at"`
-	CreatedAt       time.Time `structs:"created_at"`
+	ID              string    `db:"id"`
+	LibraryID       int       `db:"library_id"`
+	LibraryPath     string    `db:",readonly" json:"-" hash:"ignore"`
+	Path            string    `db:"path"`
+	Name            string    `db:"name"`
+	ParentID        string    `db:"parent_id"`
+	NumAudioFiles   int       `db:"num_audio_files"`
+	NumPlaylists    int       `db:"num_playlists"`
+	ImageFiles      []string  `db:"image_files"`
+	ImagesUpdatedAt time.Time `db:"images_updated_at"`
+	LyricsFiles     []string  `db:"lyrics_files"` // nil if the folder was not scanned for lyrics files yet
+	Hash            string    `db:"hash"`
+	Missing         bool      `db:"missing"`
+	UpdateAt        time.Time `db:"updated_at"`
+	CreatedAt       time.Time `db:"created_at,noupdate"`
 }
 
 func (f Folder) AbsolutePath() string {
@@ -62,18 +64,19 @@ func NewFolder(lib Library, folderPath string) *Folder {
 		parentID = FolderID(lib, dir)
 	}
 	return &Folder{
-		LibraryID:  lib.ID,
-		ID:         newID,
-		Path:       dir,
-		Name:       name,
-		ParentID:   parentID,
-		ImageFiles: []string{},
-		UpdateAt:   time.Now(),
-		CreatedAt:  time.Now(),
+		LibraryID:   lib.ID,
+		ID:          newID,
+		Path:        dir,
+		Name:        name,
+		ParentID:    parentID,
+		ImageFiles:  []string{},
+		LyricsFiles: []string{},
+		UpdateAt:    time.Now(),
+		CreatedAt:   time.Now(),
 	}
 }
 
-type FolderCursor iter.Seq2[Folder, error]
+type FolderCursor = iter.Seq2[Folder, error]
 
 type FolderUpdateInfo struct {
 	UpdatedAt       time.Time
@@ -83,19 +86,19 @@ type FolderUpdateInfo struct {
 }
 
 type FolderRepository interface {
-	Get(id string) (*Folder, error)
-	GetByPath(lib Library, path string) (*Folder, error)
-	GetAll(...QueryOptions) ([]Folder, error)
-	CountAll(...QueryOptions) (int64, error)
-	GetFolderUpdateInfo(lib Library, targetPaths ...string) (map[string]FolderUpdateInfo, error)
+	Get(ctx context.Context, id string) (*Folder, error)
+	GetByPath(ctx context.Context, lib Library, path string) (*Folder, error)
+	GetAll(ctx context.Context, options ...QueryOptions) ([]Folder, error)
+	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
+	GetFolderUpdateInfo(ctx context.Context, lib Library, targetPaths ...string) (map[string]FolderUpdateInfo, error)
 	// HasAudioOutsideFolders reports whether any folder in parent's subtree
 	// (including parent itself) contains audio files and is not one of the
 	// given folder IDs.
-	HasAudioOutsideFolders(parent Folder, excludeFolderIDs []string) (bool, error)
-	Put(*Folder) error
-	MarkMissing(missing bool, ids ...string) error
-	GetTouchedWithPlaylists() (FolderCursor, error)
+	HasAudioOutsideFolders(ctx context.Context, parent Folder, excludeFolderIDs []string) (bool, error)
+	Put(ctx context.Context, f *Folder) error
+	MarkMissing(ctx context.Context, missing bool, ids ...string) error
+	GetTouchedWithPlaylists(ctx context.Context) (FolderCursor, error)
 	// GetAllWithPlaylists returns all non-missing folders with playlists, ignoring
 	// the scan-timestamp gate used by GetTouchedWithPlaylists.
-	GetAllWithPlaylists() (FolderCursor, error)
+	GetAllWithPlaylists(ctx context.Context) (FolderCursor, error)
 }

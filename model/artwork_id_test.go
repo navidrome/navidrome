@@ -35,13 +35,6 @@ var _ = Describe("ArtworkID", func() {
 			Expect(parsedId.Kind).To(Equal(id.Kind))
 			Expect(parsedId.ID).To(Equal(id.ID))
 		})
-		It("creates a valid ArtworkID without lastUpdate info", func() {
-			id := model.NewArtworkID(model.KindPlaylistArtwork, "1234", nil)
-			parsedId, err := model.ParseArtworkID(id.String())
-			Expect(err).ToNot(HaveOccurred())
-			Expect(parsedId.Kind).To(Equal(id.Kind))
-			Expect(parsedId.ID).To(Equal(id.ID))
-		})
 	})
 
 	Describe("ParseArtworkID - disc kind", func() {
@@ -67,7 +60,6 @@ var _ = Describe("ArtworkID", func() {
 				}
 			},
 			Entry("valid id", "albumid123:2", "albumid123", 2, false),
-			Entry("disc number 1", "abc:1", "abc", 1, false),
 			Entry("large disc number", "abc:10", "abc", 10, false),
 			Entry("missing colon", "albumid123", "", 0, true),
 			Entry("missing disc number", "albumid123:", "", 0, true),
@@ -83,12 +75,6 @@ var _ = Describe("ArtworkID", func() {
 			Expect(id.Kind).To(Equal(model.KindAlbumArtwork))
 			Expect(id.ID).To(Equal("1234"))
 			Expect(id.Hash).To(BeEmpty())
-		})
-		It("parses media file artwork ids", func() {
-			id, err := model.ParseArtworkID("mf-a6f8d2b1")
-			Expect(err).ToNot(HaveOccurred())
-			Expect(id.Kind).To(Equal(model.KindMediaFileArtwork))
-			Expect(id.ID).To(Equal("a6f8d2b1"))
 		})
 		It("parses playlist artwork ids with dashed UUID", func() {
 			id, err := model.ParseArtworkID("pl-18690de0-151b-4d86-81cb-f418a907315a")

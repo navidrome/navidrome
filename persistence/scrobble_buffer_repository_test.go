@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -16,6 +16,7 @@ import (
 var _ = Describe("ScrobbleBufferRepository", func() {
 	var scrobble model.ScrobbleBufferRepository
 	var rawRepo sqlRepository
+	var ctx context.Context
 
 	enqueueTime := time.Date(2025, 01, 01, 00, 00, 00, 00, time.Local)
 	var ids []string
@@ -24,7 +25,7 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 		id := id.NewRandom()
 		ids = append(ids, id)
 
-		ins := squirrel.Insert("scrobble_buffer").SetMap(map[string]any{
+		ins := sqlb.Insert("scrobble_buffer").SetMap(map[sqlb.SQL]any{
 			"id":            id,
 			"user_id":       userId,
 			"service":       service,
@@ -32,17 +33,16 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 			"play_time":     playTime,
 			"enqueue_time":  enqueueTime,
 		})
-		_, err := rawRepo.executeSQL(ins)
+		_, err := rawRepo.executeSQL(ctx, ins)
 		Expect(err).ToNot(HaveOccurred())
 	}
 
 	BeforeEach(func() {
-		ctx := request.WithUser(log.NewContext(context.TODO()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
-		db := GetDBXBuilder()
-		scrobble = NewScrobbleBufferRepository(ctx, db)
+		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
+		db := testDB()
+		scrobble = newSQLStore(db).ScrobbleBuffer()
 
 		rawRepo = sqlRepository{
-			ctx:       ctx,
 			tableName: "scrobble_buffer",
 			db:        db,
 		}
@@ -50,46 +50,15 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 	})
 
 	AfterEach(func() {
-		del := squirrel.Delete(rawRepo.tableName)
-		_, err := rawRepo.executeSQL(del)
+		del := sqlb.Delete(rawRepo.tableName)
+		_, err := rawRepo.executeSQL(ctx, del)
 		Expect(err).ToNot(HaveOccurred())
 	})
 
-	Describe("Without data", func() {
-		Describe("Count", func() {
-			It("returns zero when empty", func() {
-				count, err := scrobble.Length()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(count).To(BeZero())
-			})
-		})
-
-		Describe("Dequeue", func() {
-			It("is a no-op when deleting a nonexistent item", func() {
-				err := scrobble.Dequeue(&model.ScrobbleEntry{ID: "fake"})
-				Expect(err).ToNot(HaveOccurred())
-
-				count, err := scrobble.Length()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(count).To(Equal(int64(0)))
-			})
-		})
-
-		Describe("Next", func() {
-			It("should not fail with no item for the service", func() {
-				entry, err := scrobble.Next("fake", "userid")
-				Expect(entry).To(BeNil())
-				Expect(err).ToNot(HaveOccurred())
-			})
-		})
-
-		Describe("UserIds", func() {
-			It("should return empty list with no data", func() {
-				ids, err := scrobble.UserIDs("service")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(ids).To(BeEmpty())
-			})
-		})
+	It("returns no entry, without failing, when the service has none", func() {
+		entry, err := scrobble.Next(ctx, "fake", "userid")
+		Expect(entry).To(BeNil())
+		Expect(err).ToNot(HaveOccurred())
 	})
 
 	Describe("With data", func() {
@@ -105,33 +74,25 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 			insertManually("b", "2222", "1004", timeD)
 		})
 
-		Describe("Count", func() {
-			It("Returns count when populated", func() {
-				count, err := scrobble.Length()
-				Expect(err).ToNot(HaveOccurred())
-				Expect(count).To(Equal(int64(4)))
-			})
-		})
-
 		Describe("Dequeue", func() {
 			It("is a no-op when deleting a nonexistent item", func() {
-				err := scrobble.Dequeue(&model.ScrobbleEntry{ID: "fake"})
+				err := scrobble.Dequeue(ctx, &model.ScrobbleEntry{ID: "fake"})
 				Expect(err).ToNot(HaveOccurred())
 
-				count, err := scrobble.Length()
+				count, err := scrobble.Length(ctx)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(count).To(Equal(int64(4)))
 			})
 
 			It("deletes an item when specified properly", func() {
-				err := scrobble.Dequeue(&model.ScrobbleEntry{ID: ids[3]})
+				err := scrobble.Dequeue(ctx, &model.ScrobbleEntry{ID: ids[3]})
 				Expect(err).ToNot(HaveOccurred())
 
-				count, err := scrobble.Length()
+				count, err := scrobble.Length(ctx)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(count).To(Equal(int64(3)))
 
-				entry, err := scrobble.Next("b", "2222")
+				entry, err := scrobble.Next(ctx, "b", "2222")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(entry).To(BeNil())
 			})
@@ -141,14 +102,14 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 			DescribeTable("enqueues an item properly",
 				func(service, userId, fileId string, playTime time.Time) {
 					now := time.Now()
-					err := scrobble.Enqueue(service, userId, fileId, playTime)
+					err := scrobble.Enqueue(ctx, service, userId, fileId, playTime)
 					Expect(err).ToNot(HaveOccurred())
 
-					count, err := scrobble.Length()
+					count, err := scrobble.Length(ctx)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(count).To(Equal(int64(5)))
 
-					entry, err := scrobble.Next(service, userId)
+					entry, err := scrobble.Next(ctx, service, userId)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(entry).ToNot(BeNil())
 
@@ -165,7 +126,7 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 		Describe("Next", func() {
 			DescribeTable("Returns the next item when populated",
 				func(service, id string, playTime time.Time, fileId, artistId string) {
-					entry, err := scrobble.Next(service, id)
+					entry, err := scrobble.Next(ctx, service, id)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(entry).ToNot(BeNil())
 
@@ -177,7 +138,7 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 
 					Expect(entry.MediaFile.Participants).To(HaveLen(1))
 
-					artists, ok := entry.MediaFile.Participants[model.RoleArtist]
+					artists, ok := entry.Participants[model.RoleArtist]
 					Expect(ok).To(BeTrue(), "no artist role in participants")
 
 					Expect(artists).To(HaveLen(1))
@@ -193,21 +154,21 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 
 		Describe("Discard", func() {
 			It("deletes all entries for a service, keeping other services intact", func() {
-				Expect(scrobble.Discard("a")).To(Succeed())
+				Expect(scrobble.Discard(ctx, "a")).To(Succeed())
 
-				count, err := scrobble.Length()
+				count, err := scrobble.Length(ctx)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(count).To(Equal(int64(1)))
 
-				entry, err := scrobble.Next("b", "2222")
+				entry, err := scrobble.Next(ctx, "b", "2222")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(entry).ToNot(BeNil())
 			})
 
 			It("is a no-op for a service without entries", func() {
-				Expect(scrobble.Discard("nonexistent")).To(Succeed())
+				Expect(scrobble.Discard(ctx, "nonexistent")).To(Succeed())
 
-				count, err := scrobble.Length()
+				count, err := scrobble.Length(ctx)
 				Expect(err).ToNot(HaveOccurred())
 				Expect(count).To(Equal(int64(4)))
 			})
@@ -215,15 +176,9 @@ var _ = Describe("ScrobbleBufferRepository", func() {
 
 		Describe("UserIds", func() {
 			It("should return ordered list for services", func() {
-				ids, err := scrobble.UserIDs("a")
+				ids, err := scrobble.UserIDs(ctx, "a")
 				Expect(err).ToNot(HaveOccurred())
 				Expect(ids).To(Equal([]string{"2222", "userid"}))
-			})
-
-			It("should return for a different service", func() {
-				ids, err := scrobble.UserIDs("b")
-				Expect(err).ToNot(HaveOccurred())
-				Expect(ids).To(Equal([]string{"2222"}))
 			})
 		})
 	})

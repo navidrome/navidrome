@@ -1,0 +1,223 @@
+type: object
+description: |
+  A track: one audio file in a library. The required properties are always sent. The optional ones are
+  extras, sent only when named in `include`. An object extra sends only the members named, as in
+  `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+  sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
+  of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
+  maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+  entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
+  field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
+  an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
+required:
+  - id
+  - title
+  - release
+  - displayArtist
+  - artists
+  - trackNumber
+  - discNumber
+  - year
+  - duration
+  - addedAt
+  - updatedAt
+properties:
+  id:
+    type: string
+    description: Track id.
+  title:
+    type: string
+    x-sortable: true
+    x-filterable: true
+    x-granularities: [value, letter]
+    description: Track title. Falls back to the file name when the file has no title tag.
+  release:
+    description: The release (album) the track belongs to. Null when the file has no album tag.
+    nullable: true
+    x-sortable: [name, year, addedAt]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    x-granularities: [value]
+    allOf:
+      - $ref: ./EntityRef.yaml
+  displayArtist:
+    type: string
+    nullable: true
+    x-sortable: true
+    x-granularities: [value, letter]
+    description: "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
+  artists:
+    type: array
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    x-granularities: [value]
+    description: Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
+    items:
+      $ref: ./EntityRef.yaml
+  displayReleaseArtist:
+    type: string
+    nullable: true
+    x-sortable: true
+    x-granularities: [value, letter]
+    description: Release artists as one display string. Null when the track has no release artist.
+  releaseArtists:
+    type: array
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    x-granularities: [value]
+    description: Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
+    items:
+      $ref: ./EntityRef.yaml
+  trackNumber:
+    type: integer
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    x-granularities: [value]
+    description: Track number within its disc. Null when the file has none.
+  discNumber:
+    type: integer
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    x-granularities: [value]
+    description: Disc number within the release. Null when the file has none.
+  discSubtitle:
+    type: string
+    nullable: true
+    x-filterable: true
+    description: Subtitle of the track's disc. Null when the file has none.
+  year:
+    type: integer
+    nullable: true
+    x-sortable: true
+    x-filterable: true
+    x-granularities: [value, decade]
+    x-aggregates: [min, max]
+    description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
+  genres:
+    type: array
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true}
+    x-granularities: [value]
+    description: |
+      Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with
+      `eq`, `ne`, `in` or `notIn` ignores case.
+    items:
+      $ref: ./EntityRef.yaml
+  duration:
+    type: number
+    format: float
+    x-sortable: true
+    x-filterable: true
+    x-aggregates: [sum, min, max]
+    description: Duration in seconds.
+  compilation:
+    type: boolean
+    x-filterable: true
+    description: Whether the track is part of a compilation.
+  missing:
+    type: boolean
+    x-filterable: true
+    description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
+  explicitStatus:
+    type: string
+    nullable: true
+    description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
+    x-filterable: [eq, ne, in, notIn]
+    x-granularities: [value]
+    enum: [explicit, clean, null]
+  addedAt:
+    type: string
+    format: date-time
+    x-sortable: true
+    x-filterable: true
+    x-granularities: [year, month, day]
+    x-aggregates: [min, max]
+    description: "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
+  updatedAt:
+    type: string
+    format: date-time
+    x-sortable: true
+    x-filterable: true
+    x-granularities: [year, month, day]
+    x-aggregates: [min, max]
+    description: When the file was last modified.
+  tags:
+    type: object
+    x-module: tags
+    x-sortable: true
+    x-filterable: true
+    x-granularities: [value]
+    description: |
+      Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
+      only the named tags, with an empty array for a tag the track does not have, for example
+      `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
+      repeated here, but `genre` is: `genres` sends the same genres with their ids.
+      For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+      `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+      `in` or `notIn` matches values ignoring case.
+    additionalProperties:
+      type: array
+      items:
+        type: string
+  participants:
+    type: object
+    description: |
+      Every artist credited on the track, keyed by `ArtistRole` (for example `artist`, `releaseartist` or `composer`).
+      New roles may appear.
+      `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
+      have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
+      artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
+      filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
+    x-sortable: [name]
+    x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
+    x-granularities: [value]
+    additionalProperties:
+      type: array
+      items:
+        $ref: ./Participant.yaml
+  replayGain:
+    description: ReplayGain values.
+    x-filterable: {trackGain: true, trackPeak: true, albumGain: true, albumPeak: true}
+    allOf:
+      - $ref: ./TrackReplayGain.yaml
+  musicBrainz:
+    description: MusicBrainz identifiers.
+    x-filterable:
+      recordingId: true
+      releaseTrackId: true
+      albumId: true
+      releaseGroupId: true
+      artistIds: [eq, ne, in, notIn]
+    allOf:
+      - $ref: ./TrackMusicBrainz.yaml
+  audio:
+    description: Properties of the audio stream.
+    x-sortable: [codec, bitRate, sampleRate, bitDepth, channels]
+    x-filterable: {codec: true, bitRate: true, sampleRate: true, bitDepth: true, channels: true}
+    x-granularities: {codec: [value], bitRate: [value], sampleRate: [value], bitDepth: [value], channels: [value]}
+    x-aggregates: {bitRate: [min, max]}
+    allOf:
+      - $ref: ./TrackAudio.yaml
+  dates:
+    description: Dates from the file's tags.
+    x-sortable: [recordingDate, originalDate, releaseDate]
+    x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
+    x-granularities: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
+    allOf:
+      - $ref: ./TrackDates.yaml
+  library:
+    description: The library holding the track.
+    x-filterable:
+      id: [eq, ne, in, notIn]
+    x-granularities: [value]
+    allOf:
+      - $ref: ./TrackLibrary.yaml
+  file:
+    description: The file holding the track.
+    x-sortable: [path, suffix, size]
+    x-filterable: {suffix: true, size: true, path: true}
+    x-granularities: {suffix: [value]}
+    x-aggregates: {size: [sum, min, max]}
+    allOf:
+      - $ref: ./TrackFile.yaml

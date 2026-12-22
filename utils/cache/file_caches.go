@@ -32,8 +32,8 @@ type ReadFunc func(ctx context.Context, item Item) (io.Reader, error)
 // FileCache is designed to cache data on the filesystem to improve performance by avoiding repeated data
 // retrieval operations.
 //
-// Errors are handled gracefully. If the cache is not initialized or an error occurs during data
-// retrieval, it will log the error and proceed without caching.
+// While the cache is initializing or disabled, Get reads straight from the source. Retrieval errors
+// go to the caller, and nothing is cached.
 type FileCache interface {
 
 	// Get retrieves data from the cache. This method checks if the data is already cached. If it is, it
@@ -221,6 +221,14 @@ type CachedStream struct {
 	Cached bool
 }
 
+// Size returns the length of a fully written cache hit, or -1 when the length is not known yet.
+func (s *CachedStream) Size() int64 {
+	if sr, ok := s.Reader.(*io.SectionReader); ok {
+		return sr.Size()
+	}
+	return -1
+}
+
 func (s *CachedStream) Close() error {
 	if s.Closer != nil {
 		return s.Closer.Close()
@@ -255,6 +263,17 @@ func (fc *fileCache) copyAndClose(ctx context.Context, key string, w io.WriteClo
 	}
 	if err == nil {
 		fc.markComplete(ctx, key)
+	} else if cw, ok := w.(interface{ CloseWithError(error) error }); ok {
+		// Cancel instead of close, so readers fail with the cause rather than
+		// draining a truncated entry to a clean EOF.
+		if cErr := cw.CloseWithError(err); cErr != nil {
+			// Join, not Append: err is now shared with readers and must not be mutated.
+			return errors.Join(err, fmt.Errorf("closing cache writer: %w", cErr))
+		}
+		return err
+	} else {
+		log.Warn(ctx, "Cache writer cannot report failures; readers will see a truncated entry as a clean EOF",
+			"cache", fc.name, "key", key, err)
 	}
 	if cErr := w.Close(); cErr != nil {
 		err = multierror.Append(err, fmt.Errorf("closing cache writer: %w", cErr))
@@ -281,13 +300,13 @@ func newFSCache(name, cacheSize, cacheFolder string, maxItems int) (fscache.Cach
 		size = consts.DefaultCacheSize
 	}
 	if size == 0 {
-		log.Warn(fmt.Sprintf("%s cache disabled", name))
+		log.Warn(name + " cache disabled")
 		return nil, nil, nil
 	}
 
 	lru := NewFileHaunter(name, maxItems, size, consts.DefaultCacheCleanUpInterval)
 	h := fscache.NewLRUHaunterStrategy(lru)
-	cacheFolder = filepath.Join(conf.Server.CacheFolder.MustPath(), cacheFolder)
+	cacheFolder = filepath.Join(conf.Server().CacheFolder.MustPath(), cacheFolder)
 
 	var fs *spreadFS
 	log.Info(fmt.Sprintf("Creating %s cache", name), "path", cacheFolder, "maxSize", humanize.Bytes(size))

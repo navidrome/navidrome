@@ -64,8 +64,7 @@ func (api *Router) audioMuseSimilarTracks(w http.ResponseWriter, r *http.Request
 	itemID := p.StringOr("item_id", "")
 	id, ok := dto.DecodeID(itemID)
 	if !ok {
-		// Every other failure here (no provider, no match) degrades to an empty list rather than an
-		// error, so a malformed id does too instead of being the one path that 404s.
+		// An unknown id and a provider error return an empty list, so a malformed id does too.
 		api.ok(w, r, tracks)
 		return
 	}

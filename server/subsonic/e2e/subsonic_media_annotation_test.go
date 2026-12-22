@@ -17,31 +17,27 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 
 		BeforeAll(func() {
 			// Look up a song from the scanned data
-			songs, err := ds.MediaFile(ctx).GetAll(model.QueryOptions{Max: 1, Sort: "title"})
+			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
 			songID = songs[0].ID
 
 			// Look up an album
-			albums, err := ds.Album(ctx).GetAll(model.QueryOptions{Max: 1, Sort: "name"})
+			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "name"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(albums).ToNot(BeEmpty())
 			albumID = albums[0].ID
 
 			// Look up an artist
-			artists, err := ds.Artist(ctx).GetAll(model.QueryOptions{Max: 1, Sort: "name"})
+			artists, err := ds.Artist().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "name"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(artists).ToNot(BeEmpty())
 			artistID = artists[0].ID
 		})
 
-		It("stars a song by id", func() {
-			resp := doReq("star", "id", songID)
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
-
 		It("starred song appears in getStarred response", func() {
+			Expect(doReq("star", "id", songID).Status).To(Equal(responses.StatusOK))
+
 			resp := doReq("getStarred")
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
@@ -97,24 +93,20 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 		var songID, albumID string
 
 		BeforeAll(func() {
-			songs, err := ds.MediaFile(ctx).GetAll(model.QueryOptions{Max: 1, Sort: "title"})
+			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
 			songID = songs[0].ID
 
-			albums, err := ds.Album(ctx).GetAll(model.QueryOptions{Max: 1, Sort: "name"})
+			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "name"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(albums).ToNot(BeEmpty())
 			albumID = albums[0].ID
 		})
 
-		It("sets rating on a song", func() {
-			resp := doReq("setRating", "id", songID, "rating", "4")
-
-			Expect(resp.Status).To(Equal(responses.StatusOK))
-		})
-
 		It("rated song has correct userRating in getSong", func() {
+			Expect(doReq("setRating", "id", songID, "rating", "4").Status).To(Equal(responses.StatusOK))
+
 			resp := doReq("getSong", "id", songID)
 
 			Expect(resp.Status).To(Equal(responses.StatusOK))
@@ -137,17 +129,28 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 			resp = doReq("setRating", "id", songID)
 			Expect(resp.Status).To(Equal(responses.StatusFailed))
 		})
+
+		It("rejects ratings outside the 0-5 range", func() {
+			for _, rating := range []string{"-1", "6"} {
+				resp := doReq("setRating", "id", songID, "rating", rating)
+
+				Expect(resp.Status).To(Equal(responses.StatusFailed))
+				Expect(resp.Error).ToNot(BeNil())
+			}
+		})
 	})
 
 	Describe("Scrobble", func() {
-		It("submits a scrobble for a song", func() {
-			songs, err := ds.MediaFile(ctx).GetAll(model.QueryOptions{Max: 1, Sort: "title"})
+		It("submitted scrobble updates the song's play count and played date", func() {
+			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
 
-			resp := doReq("scrobble", "id", songs[0].ID, "submission", "true")
+			Expect(doReq("scrobble", "id", songs[0].ID, "submission", "true").Status).To(Equal(responses.StatusOK))
 
-			Expect(resp.Status).To(Equal(responses.StatusOK))
+			resp := doReq("getSong", "id", songs[0].ID)
+			Expect(resp.Song.PlayCount).To(Equal(songs[0].PlayCount + 1))
+			Expect(resp.Song.Played).ToNot(BeNil())
 		})
 
 		It("returns error when id is missing", func() {
@@ -163,7 +166,7 @@ var _ = Describe("Media Annotation Endpoints", Ordered, func() {
 		var songID string
 
 		BeforeAll(func() {
-			songs, err := ds.MediaFile(ctx).GetAll(model.QueryOptions{Max: 1, Sort: "title"})
+			songs, err := ds.MediaFile().GetAll(ctx, model.QueryOptions{Max: 1, Sort: "title"})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(songs).ToNot(BeEmpty())
 			songID = songs[0].ID

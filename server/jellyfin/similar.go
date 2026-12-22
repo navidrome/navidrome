@@ -23,8 +23,8 @@ var similarWait = 10 * time.Second
 const (
 	defaultSimilarLimit = 20
 	maxSimilarLimit     = 100
-	// A mix is a playback queue, not a "related items" list: Finamp's Radio Mix asks for 250, so the
-	// Similar ceiling would truncate it. Real Jellyfin builds mixes from a 200-track genre query.
+	// maxInstantMixLimit is above the Similar ceiling: a mix is a playback queue, not a "related items"
+	// list, and Finamp's Radio Mix asks for 250. Real Jellyfin builds mixes from a 200-track genre query.
 	maxInstantMixLimit = 500
 )
 
@@ -40,7 +40,7 @@ func (api *Router) awaitSimilar(ctx context.Context, id string, limit int, fetch
 	u, _ := request.UserFrom(ctx)
 	key := fmt.Sprintf("%s|%s|%d", u.ID, id, limit)
 	ch := api.similarFlight.DoChan(key, func() (any, error) {
-		bgCtx, cancel := context.WithTimeout(request.WithUser(context.Background(), u), similarFetchTimeout)
+		bgCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), similarFetchTimeout)
 		defer cancel()
 		return fetch(bgCtx), nil
 	})
@@ -88,7 +88,7 @@ func (api *Router) getSimilarItems(w http.ResponseWriter, r *http.Request) {
 			return api.similarArtists(ctx, id, limit)
 		case *model.Album:
 			return api.similarAlbums(ctx, id, limit)
-		default: // *model.MediaFile
+		default: // *model.MediaFile, *model.Playlist or *model.Radio
 			return api.similarSongs(ctx, id, limit)
 		}
 	}))
@@ -111,11 +111,26 @@ func (api *Router) getSimilarAlbums(w http.ResponseWriter, r *http.Request) {
 // a track seed leads its own mix; provider errors and unknown seeds degrade to seed-only/empty
 // results, never a 404 the client would surface as an error.
 func (api *Router) getInstantMix(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	id, ok := itemIDParam(w, r, "itemId")
 	if !ok {
 		return
 	}
+	api.instantMix(w, r, id)
+}
+
+// getInstantMixByQuery serves the legacy Artists/InstantMix and MusicGenres/InstantMix forms,
+// which take the seed as ?id= instead of a path segment.
+func (api *Router) getInstantMixByQuery(w http.ResponseWriter, r *http.Request) {
+	id, ok := dto.DecodeID(req.Params(r).StringOr("id", ""))
+	if !ok {
+		http.Error(w, "Not Found", http.StatusNotFound)
+		return
+	}
+	api.instantMix(w, r, id)
+}
+
+func (api *Router) instantMix(w http.ResponseWriter, r *http.Request, id string) {
+	ctx := r.Context()
 	limit := clampLimit(req.Params(r).IntOr("limit", 0), defaultSimilarLimit, maxInstantMixLimit)
 
 	// Genre ids don't resolve via GetEntityByID, so a not-found entity is fine: it is just "not a
@@ -137,7 +152,7 @@ func (api *Router) getInstantMix(w http.ResponseWriter, r *http.Request) {
 		return api.similarSongs(ctx, id, limit)
 	})
 	if !isSong {
-		// Container seeds: the provider's similar songs already blend the seed's own tracks.
+		// Only a track seed has to lead its own mix.
 		api.ok(w, r, tail)
 		return
 	}
@@ -201,7 +216,7 @@ func (api *Router) similarAlbums(ctx context.Context, id string, limit int) dto.
 			continue
 		}
 		seen[s.AlbumID] = true
-		if al, err := api.ds.Album(ctx).Get(s.AlbumID); err == nil && u.HasLibraryAccess(al.LibraryID) {
+		if al, err := api.ds.Album().Get(ctx, s.AlbumID); err == nil && u.HasLibraryAccess(al.LibraryID) {
 			items = append(items, dto.AlbumToBaseItem(*al, nil))
 			if len(items) >= limit {
 				break

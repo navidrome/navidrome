@@ -15,11 +15,76 @@ var templatesFS embed.FS
 // hostFuncMap returns the template functions for host code generation.
 func hostFuncMap(svc Service) template.FuncMap {
 	return template.FuncMap{
-		"lower":        strings.ToLower,
-		"title":        strings.Title,
-		"exportName":   func(m Method) string { return m.FunctionName(svc.ExportPrefix()) },
-		"requestType":  func(m Method) string { return m.RequestTypeName(svc.Name) },
-		"responseType": func(m Method) string { return m.ResponseTypeName(svc.Name) },
+		"lower":           strings.ToLower,
+		"title":           strings.Title,
+		"exportName":      func(m Method) string { return m.FunctionName(svc.ExportPrefix()) },
+		"requestType":     func(m Method) string { return m.RequestTypeName(svc.Name) },
+		"responseType":    func(m Method) string { return m.ResponseTypeName(svc.Name) },
+		"lowerFirst":      lowerFirst,
+		"hasStreams":      func(m Method) bool { return m.HasStreams(svc) },
+		"hasStreamParams": func(m Method) bool { return m.HasStreamParams(svc) },
+		"isStreamParam":   func(p Param) bool { return p.IsStream(svc) },
+		"wireType":        func(goType string) string { return wireType(goType, svc) },
+		"fieldFromWire":   func(f FieldDef) string { return wireConv(f.Type, svc, "w."+f.Name, false, true) },
+		"fieldToWire":     func(f FieldDef) string { return wireConv(f.Type, svc, "v."+f.Name, true, true) },
+		"hostArg": func(p Param) string {
+			if p.IsStream(svc) {
+				return "arg" + strings.Title(p.Name)
+			}
+			return "req." + strings.Title(p.Name)
+		},
+		"hostParamExpr": func(p Param) string {
+			return wireConv(p.Type, svc, "req."+strings.Title(p.Name), false, true)
+		},
+		"hostReturnExpr": func(p Param) string { return wireConv(p.Type, svc, strings.ToLower(p.Name), true, true) },
+	}
+}
+
+// wireType is the type a parameter, result, or struct field has in the generated wire structs.
+func wireType(goType string, svc Service) string {
+	if streamKind(goType) != "" {
+		return "uint32"
+	}
+	if isStreamStruct(goType, svc) {
+		name, isPtr := strings.CutPrefix(goType, "*")
+		if isPtr {
+			return "*wire" + name
+		}
+		return "wire" + name
+	}
+	return goType
+}
+
+// wireConv converts expr to or from its wire form. Stream structs go through their generated converters, and
+// streams through the call's Conv on the host side or the stream package in the client.
+func wireConv(goType string, svc Service, expr string, toWire, host bool) string {
+	dir := "FromWire"
+	if toWire {
+		dir = "ToWire"
+	}
+	if isStreamStruct(goType, svc) {
+		name, isPtr := strings.CutPrefix(goType, "*")
+		fn := lowerFirst(name)
+		if isPtr {
+			fn += "Ptr"
+		}
+		if host {
+			expr += ", conv"
+		}
+		return fn + dir + "(" + expr + ")"
+	}
+	kind := streamKind(goType)
+	switch {
+	case kind == "":
+		return expr
+	case host && toWire:
+		return "conv." + kind + "Handle(" + expr + ")"
+	case host:
+		return "conv." + kind + "(" + expr + ")"
+	case toWire:
+		return "stream.HandleOf(" + expr + ")"
+	default:
+		return "stream." + kind + "(" + expr + ")"
 	}
 }
 
@@ -27,13 +92,23 @@ func hostFuncMap(svc Service) template.FuncMap {
 // Uses private (lowercase) type names for request/response structs.
 func clientFuncMap(svc Service) template.FuncMap {
 	return template.FuncMap{
-		"lower":          strings.ToLower,
-		"title":          strings.Title,
-		"exportName":     func(m Method) string { return m.FunctionName(svc.ExportPrefix()) },
-		"requestType":    func(m Method) string { return m.ClientRequestTypeName(svc.Name) },
-		"responseType":   func(m Method) string { return m.ClientResponseTypeName(svc.Name) },
-		"formatDoc":      formatDoc,
-		"mockReturnBody": mockReturnBody,
+		"lower":             strings.ToLower,
+		"title":             strings.Title,
+		"exportName":        func(m Method) string { return m.FunctionName(svc.ExportPrefix()) },
+		"requestType":       func(m Method) string { return m.ClientRequestTypeName(svc.Name) },
+		"responseType":      func(m Method) string { return m.ClientResponseTypeName(svc.Name) },
+		"formatDoc":         formatDoc,
+		"mockReturnBody":    mockReturnBody,
+		"mockArgsName":      mockArgsName,
+		"lowerFirst":        lowerFirst,
+		"hasStreamParams":   func(m Method) bool { return m.HasStreamParams(svc) },
+		"isStreamParam":     func(p Param) bool { return p.IsStream(svc) },
+		"wireType":          func(goType string) string { return wireType(goType, svc) },
+		"fieldFromWire":     func(f FieldDef) string { return wireConv(f.Type, svc, "w."+f.Name, false, false) },
+		"clientParamToWire": func(p Param) string { return wireConv(p.Type, svc, p.Name, true, false) },
+		"clientReturnExpr": func(p Param) string {
+			return wireConv(p.Type, svc, "response."+strings.Title(p.Name), false, false)
+		},
 	}
 }
 
@@ -43,54 +118,66 @@ func clientFuncMap(svc Service) template.FuncMap {
 func mockReturnBody(m Method) string {
 	var b strings.Builder
 	var parts []string
+	args := mockArgsName(m)
 
 	for idx, r := range m.Returns {
 		if isNilableType(r.Type) {
 			name := fmt.Sprintf("r%d", idx)
-			fmt.Fprintf(&b, "\tvar %s %s\n\tif v := args.Get(%d); v != nil {\n\t\t%s = v.(%s)\n\t}\n", name, r.Type, idx, name, r.Type)
+			fmt.Fprintf(&b, "\tvar %s %s\n\tif v := %s.Get(%d); v != nil {\n\t\t%s = v.(%s)\n\t}\n", name, r.Type, args, idx, name, r.Type)
 			parts = append(parts, name)
 		} else {
-			parts = append(parts, mockAccessor(r.Type, idx))
+			parts = append(parts, args+"."+mockAccessor(r.Type, idx))
 		}
 	}
 
 	if m.HasError {
-		parts = append(parts, fmt.Sprintf("args.Error(%d)", len(m.Returns)))
+		parts = append(parts, fmt.Sprintf("%s.Error(%d)", args, len(m.Returns)))
 	}
 
 	b.WriteString("\treturn " + strings.Join(parts, ", "))
 	return b.String()
 }
 
+// mockArgsName names the variable holding a mock call's arguments, so it does not shadow a parameter named args.
+func mockArgsName(m Method) string {
+	for _, p := range m.Params {
+		if p.Name == "args" {
+			return "mockArgs"
+		}
+	}
+	return "args"
+}
+
 // isNilableType reports whether a nil mock return value is a valid intent for the
 // type, rather than a malformed test expectation.
 func isNilableType(typ string) bool {
 	return strings.HasPrefix(typ, "*") || strings.HasPrefix(typ, "[]") ||
-		strings.HasPrefix(typ, "map[") || typ == "any" || typ == "interface{}"
+		strings.HasPrefix(typ, "map[") || typ == "any" || typ == "interface{}" ||
+		streamKind(typ) != ""
 }
 
-// mockAccessor returns the testify mock accessor call for a given type and index.
+// mockAccessor returns the testify mock accessor call, without its receiver, for a given type and index.
 func mockAccessor(typ string, idx int) string {
 	switch {
 	case typ == "string":
-		return fmt.Sprintf("args.String(%d)", idx)
+		return fmt.Sprintf("String(%d)", idx)
 	case typ == "bool":
-		return fmt.Sprintf("args.Bool(%d)", idx)
+		return fmt.Sprintf("Bool(%d)", idx)
 	case typ == "int":
-		return fmt.Sprintf("args.Int(%d)", idx)
+		return fmt.Sprintf("Int(%d)", idx)
 	case typ == "int64":
-		return fmt.Sprintf("args.Get(%d).(int64)", idx)
+		return fmt.Sprintf("Get(%d).(int64)", idx)
 	case typ == "int32":
-		return fmt.Sprintf("args.Get(%d).(int32)", idx)
+		return fmt.Sprintf("Get(%d).(int32)", idx)
 	case typ == "float64":
-		return fmt.Sprintf("args.Get(%d).(float64)", idx)
+		return fmt.Sprintf("Get(%d).(float64)", idx)
 	case typ == "float32":
-		return fmt.Sprintf("args.Get(%d).(float32)", idx)
+		return fmt.Sprintf("Get(%d).(float32)", idx)
 	case typ == "[]byte":
-		return fmt.Sprintf("args.Get(%d).([]byte)", idx)
+		return fmt.Sprintf("Get(%d).([]byte)", idx)
 	default:
 		// For slices, maps, pointers, and custom types, use Get with type assertion
-		return fmt.Sprintf("args.Get(%d).(%s)", idx, typ)
+		return fmt.Sprintf("Get(%d).(%s)", idx, typ)
 	}
 }
 
@@ -144,9 +231,8 @@ func GenerateClientGo(svc Service, pkgName string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// GenerateClientGoStub generates stub code for non-WASM platforms.
-// These stubs provide type definitions and function signatures for IDE support,
-// but panic at runtime since host functions are only available in WASM plugins.
+// GenerateClientGoStub generates testify mocks for non-WASM platforms,
+// so plugin code compiles and can be unit tested natively.
 func GenerateClientGoStub(svc Service, pkgName string) ([]byte, error) {
 	tmplContent, err := templatesFS.ReadFile("templates/client_stub.go.tmpl")
 	if err != nil {
@@ -246,8 +332,8 @@ func GenerateClientRust(svc Service) ([]byte, error) {
 // firstLine returns the first line of a multi-line string, with the first word removed.
 func firstLine(s string) string {
 	line := s
-	if idx := strings.Index(s, "\n"); idx >= 0 {
-		line = s[:idx]
+	if before, _, ok := strings.Cut(s, "\n"); ok {
+		line = before
 	}
 	// Remove the first word (service name like "ArtworkService")
 	if idx := strings.Index(line, " "); idx >= 0 {
@@ -256,8 +342,9 @@ func firstLine(s string) string {
 	return line
 }
 
-// GenerateRustLib generates the lib.rs file that exposes all service modules.
-func GenerateRustLib(services []Service) ([]byte, error) {
+// GenerateRustLib generates the lib.rs file that exposes all service modules. A service in extended also
+// exports its hand-written nd_host_<service>_ext module.
+func GenerateRustLib(services []Service, extended map[string]bool) ([]byte, error) {
 	tmplContent, err := templatesFS.ReadFile("templates/lib.rs.tmpl")
 	if err != nil {
 		return nil, fmt.Errorf("reading Rust lib template: %w", err)
@@ -273,8 +360,10 @@ func GenerateRustLib(services []Service) ([]byte, error) {
 
 	data := struct {
 		Services []Service
+		Extended map[string]bool
 	}{
 		Services: services,
+		Extended: extended,
 	}
 
 	var buf bytes.Buffer
@@ -446,8 +535,8 @@ func rustCapabilityFuncMap(cap Capability) template.FuncMap {
 		"rustTypeAlias":       rustTypeAlias,
 		"rustConstType":       rustConstType,
 		"rustConstName":       rustConstName,
-		"rustFieldName":       func(name string) string { return ToSnakeCase(name) },
-		"rustMethodName":      func(name string) string { return ToSnakeCase(name) },
+		"rustFieldName":       rustSnakeIdent,
+		"rustMethodName":      rustSnakeIdent,
 		"fieldRustType":       func(f FieldDef) string { return ToRustTypeWithShared(f.Type, knownStructs, shared) },
 		"rustOutputType":      func(goType string) string { return rustTraitType(goType, shared) },
 		"rustMethodType":      func(goType string) string { return rustMethodType(goType, cap.Name, shared) },
@@ -465,8 +554,9 @@ func rustCapabilityFuncMap(cap Capability) template.FuncMap {
 		"rustSharedNote": func(target string) string {
 			return "nd_pdk::types::" + strings.TrimPrefix(target, sharedTypesPrefix)
 		},
-		"snakeCase": ToSnakeCase,
-		"indent":    indentSpaces,
+		"snakeCase":   ToSnakeCase,
+		"rustModName": rustSnakeIdent,
+		"indent":      indentSpaces,
 	}
 }
 
@@ -501,13 +591,6 @@ func rustConstType(goType string) string {
 	}
 }
 
-// rustOutputType converts a Go type to Rust for capability method signatures.
-// It handles pointer types specially - for capability outputs, pointers become the base type
-// (not Option<T>) because Rust's Result<T, Error> already provides optional semantics.
-//
-// TODO: Pointer to primitive types (e.g., *string, *int32) are not handled correctly.
-// Currently "*string" returns "string" instead of "String". This would generate invalid
-// Rust code. No current capability uses this pattern, but it should be fixed if needed.
 // rustMethodType returns the fully-qualified Rust type for a capability method
 // input/output as referenced inside the generated export macro. The macro expands
 // in the downstream plugin crate, which depends on the umbrella nd-pdk crate and
@@ -529,7 +612,7 @@ func rustMethodType(goType, pkg string, shared map[string]string) string {
 	if t, ok := shared[goType]; ok {
 		return "$crate::types::" + strings.TrimPrefix(t, "nd_pdk_types::")
 	}
-	return "$crate::" + ToSnakeCase(pkg) + "::" + goType
+	return "$crate::" + rustSnakeIdent(pkg) + "::" + goType
 }
 
 // rustTraitType returns the Rust type for a capability trait method signature.
@@ -548,6 +631,13 @@ func rustTraitType(goType string, shared map[string]string) string {
 	return rustOutputType(goType)
 }
 
+// rustOutputType converts a Go type to Rust for capability method signatures.
+// It handles pointer types specially - for capability outputs, pointers become the base type
+// (not Option<T>) because Rust's Result<T, Error> already provides optional semantics.
+//
+// TODO: Pointer to primitive types (e.g., *string, *int32) are not handled correctly.
+// Currently "*string" returns "string" instead of "String". This would generate invalid
+// Rust code. No current capability uses this pattern, but it should be fixed if needed.
 func rustOutputType(goType string) string {
 	// Strip pointer prefix - capability outputs use Result<T, Error> for optionality
 	if strings.HasPrefix(goType, "*") {
@@ -724,7 +814,7 @@ func GenerateCapabilityRustLib(capabilities []Capability) ([]byte, error) {
 
 	// Module declarations
 	for _, cap := range capabilities {
-		moduleName := ToSnakeCase(cap.Name)
+		moduleName := rustSnakeIdent(cap.Name)
 		buf.WriteString(fmt.Sprintf("pub mod %s;\n", moduleName))
 	}
 
@@ -838,7 +928,7 @@ func pdkArgListWithReceiver(params []PDKParam, typeName string) string {
 }
 
 // pdkMethodReceiver generates the receiver declaration for a method.
-// Example: "r *HTTPRequest" or "m Memory"
+// Example: "h *HTTPRequest" or "m Memory"
 func pdkMethodReceiver(receiver, typeName string) string {
 	receiverVar := strings.ToLower(typeName[:1])
 	if strings.HasPrefix(receiver, "*") {
@@ -847,7 +937,7 @@ func pdkMethodReceiver(receiver, typeName string) string {
 	return receiverVar + " " + typeName
 }
 
-// pdkMockReturns generates the mock return accessors for a function.
+// pdkMockReturnBody generates the mock return accessors for a function.
 func pdkMockReturnBody(returns []PDKReturn) string {
 	var b strings.Builder
 	var parts []string
@@ -969,7 +1059,7 @@ func GenerateSharedTypesRust(structs []StructDef) ([]byte, error) {
 	}
 	tmpl, err := template.New("types_rs").Funcs(template.FuncMap{
 		"rustDocComment":      RustDocComment,
-		"rustFieldName":       func(n string) string { return ToSnakeCase(n) },
+		"rustFieldName":       rustSnakeIdent,
 		"fieldRustType":       func(f FieldDef) string { return f.RustType(known) },
 		"skipSerializingFunc": skipSerializingFunc,
 		"indent":              indentSpaces,

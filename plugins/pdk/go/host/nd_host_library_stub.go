@@ -52,7 +52,8 @@ func (m *mockLibraryService) GetLibrary(id int32) (*Library, error) {
 // Parameters:
 //   - id: The library's unique identifier
 //
-// Returns the library metadata, or an error if the library is not found.
+// Returns the library metadata, or an error if the library is not found
+// or the plugin has no access to it.
 func LibraryGetLibrary(id int32) (*Library, error) {
 	return LibraryMock.GetLibrary(id)
 }
@@ -68,9 +69,9 @@ func (m *mockLibraryService) GetAllLibraries() ([]Library, error) {
 }
 
 // LibraryGetAllLibraries delegates to the mock instance.
-// GetAllLibraries retrieves metadata for all configured libraries.
+// GetAllLibraries retrieves metadata for all libraries the plugin has access to.
 //
-// Returns a slice of all libraries with their metadata.
+// Returns a slice of those libraries with their metadata.
 func LibraryGetAllLibraries() ([]Library, error) {
 	return LibraryMock.GetAllLibraries()
 }

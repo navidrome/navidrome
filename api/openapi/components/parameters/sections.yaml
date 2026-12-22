@@ -1,0 +1,31 @@
+name: sections
+in: query
+description: |
+  Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+  `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
+  response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+  `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+  field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+  ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+  the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+  so same-name groups stay apart. Items with no value, such as tracks without a release, share one section with a
+  null `label`. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
+  each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
+  sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
+  direction, and without one the server puts them first, ascending. A second field, as in
+  `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
+  follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+  After a first level with a granularity, such as `year:decade`, the second level must be the same field, as in
+  `sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.
+  A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
+  granularity is a `validation` problem on field `sections`.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 2
+  items:
+    type: string
+    maxLength: 64
+example: [release]

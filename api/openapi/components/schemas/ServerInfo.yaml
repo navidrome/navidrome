@@ -1,0 +1,18 @@
+type: object
+description: Public server description. Everything an add-server screen needs before login.
+required: [product, serverVersion, specVersion, setupRequired, loginMethods]
+properties:
+  product:
+    type: string
+    description: Name of the server software, for example `Navidrome`. Not the name of this server instance.
+  serverVersion:
+    type: string
+    description: Version of the running server build.
+  specVersion:
+    type: string
+    description: Version of the OpenAPI document this server implements.
+  setupRequired:
+    type: boolean
+    description: True until the first admin user has been created.
+  loginMethods:
+    $ref: ./LoginMethods.yaml

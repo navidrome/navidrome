@@ -3,7 +3,8 @@
 // These interfaces serve as the source of truth for capability definitions.
 // The ndpgen tool generates:
 //   - Go export wrappers in plugins/pdk/go/<capability>/ for Go plugins
-//   - XTP YAML schemas for non-Go plugins (Rust, TypeScript, etc.)
+//   - Rust export wrappers in plugins/pdk/rust/nd-pdk-capabilities/ for Rust plugins
+//   - XTP YAML schemas for plugins in other languages (TypeScript, Python, etc.)
 //
 // Each capability is defined as an annotated interface:
 //
@@ -30,8 +31,8 @@
 //
 //	package metadata
 //
-//	// Agent is the marker interface
-//	type Agent interface{}
+//	// Metadata is the marker interface
+//	type Metadata interface{}
 //
 //	// Optional provider interfaces
 //	type ArtistBiographyProvider interface {
@@ -39,7 +40,7 @@
 //	}
 //
 //	// Registration function
-//	func Register(impl Agent) { ... }
+//	func Register(impl Metadata) { ... }
 //
 // For a capability with required=true:
 //
@@ -50,6 +51,7 @@
 //	    IsAuthorized(IsAuthorizedRequest) (bool, error)
 //	    NowPlaying(NowPlayingRequest) error
 //	    Scrobble(ScrobbleRequest) error
+//	    PlaybackReport(PlaybackReportRequest) error
 //	}
 //
 //	func Register(impl Scrobbler) { ... }
