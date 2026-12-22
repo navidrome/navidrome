@@ -137,6 +137,33 @@ var _ = Describe("gzipMiddleware", func() {
 		Expect(io.ReadAll(zr)).To(BeEquivalentTo(body))
 	})
 
+	It("lets the handler hijack the connection, as WebSocket upgrades do", func() {
+		srv := httptest.NewServer(gzipMiddleware(1)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				http.Error(w, "not a Hijacker", http.StatusInternalServerError)
+				return
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			defer conn.Close()
+			_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: close\r\n\r\n")
+			_ = rw.Flush()
+		})))
+		DeferCleanup(srv.Close)
+
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		resp, err := http.DefaultClient.Do(req)
+		Expect(err).ToNot(HaveOccurred())
+		defer resp.Body.Close()
+
+		Expect(resp.StatusCode).To(Equal(http.StatusSwitchingProtocols))
+	})
+
 	type streamed struct{ encoding, firstLine string }
 
 	DescribeTable("flushes each write to the client before the handler returns",

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bufio"
 	"compress/gzip"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -114,6 +116,11 @@ func (w *gzipResponseWriter) Flush() {
 		_ = w.gz.Flush()
 	}
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+// Hijack is needed by WebSocket upgraders, which assert http.Hijacker directly instead of using Unwrap.
+func (w *gzipResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return http.NewResponseController(w.ResponseWriter).Hijack()
 }
 
 func (w *gzipResponseWriter) Unwrap() http.ResponseWriter {
