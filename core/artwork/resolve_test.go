@@ -503,6 +503,23 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.localError).To(BeTrue())
 		})
 
+		It("accepts a playlist image linked to another folder of a library set with a relative path", func() {
+			tests.SkipOnWindows("symlink semantics")
+			libDir, err := filepath.EvalSymlinks(GinkgoT().TempDir()) // as the working directory reports it
+			Expect(err).ToNot(HaveOccurred())
+			GinkgoT().Chdir(filepath.Dir(libDir))
+			Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Relative", Path: filepath.Base(libDir)})).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(libDir, "art"), 0700)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(libDir, "art", "real.png"), []byte("image"), 0600)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(libDir, "lists"), 0700)).To(Succeed())
+			link := filepath.Join(libDir, "lists", "cover.jpg")
+			Expect(os.Symlink(filepath.Join(libDir, "art", "real.png"), link)).To(Succeed())
+
+			res, ok := newResolver(ds, ag, ffm, nil).resolvePlaylistFile(ctx, link)
+			Expect(ok).To(BeTrue())
+			res.reader.Close()
+		})
+
 		DescribeTable("checks where a symlinked playlist image points",
 			func(sidecar bool, target func(libDir, outsideDir string) string, served bool) {
 				tests.SkipOnWindows("symlink semantics")

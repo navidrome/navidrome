@@ -96,23 +96,32 @@ func CheckInLibrary(libPath, path string, f fs.File) (string, error) {
 		return "", ErrOutsideLibrary
 	}
 	// Lstat, so a link put back at target after it was resolved does not pass as target.
-	if targetInfo, err := os.Lstat(target); err != nil || !os.SameFile(openInfo, targetInfo) {
+	targetInfo, err := os.Lstat(target)
+	if err != nil {
+		return "", err
+	}
+	if !os.SameFile(openInfo, targetInfo) {
 		return "", ErrOutsideLibrary
 	}
+	var rootErr error
 	for _, dir := range []string{libPath, filepath.Dir(path)} {
 		if dir == "" {
 			continue
 		}
 		root, err := filepath.EvalSymlinks(dir)
-		if err != nil {
-			continue
+		if err == nil {
+			root, err = filepath.Abs(root)
 		}
-		if root, err = filepath.Abs(root); err != nil {
+		if err != nil {
+			rootErr = err
 			continue
 		}
 		if rel, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(rel) {
 			return target, nil
 		}
+	}
+	if rootErr != nil {
+		return "", rootErr
 	}
 	return "", ErrOutsideLibrary
 }

@@ -1,6 +1,7 @@
 package model_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -151,6 +152,12 @@ var _ = Describe("CheckInLibrary", func() {
 		Expect(os.Symlink(filepath.Join(outside, "secret"), filepath.Join(lib, "album", "out.jpg"))).To(Succeed())
 		_, err := check("", filepath.Join(lib, "album", "out.jpg"))
 		Expect(err).To(MatchError(model.ErrOutsideLibrary))
+	})
+
+	It("returns the error of a library root it cannot resolve, not a rejection", func() {
+		Expect(os.Symlink("../real.jpg", filepath.Join(lib, "album", "in.jpg"))).To(Succeed())
+		_, err := check(filepath.Join(outside, "unmounted"), filepath.Join(lib, "album", "in.jpg"))
+		Expect(err).To(MatchError(fs.ErrNotExist))
 	})
 
 	It("rejects an open file that is not the one the path resolves to now", func() {

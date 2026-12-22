@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -514,6 +515,12 @@ func openPlaylistImage(ctx context.Context, ds model.DataStore, path string) (*o
 	libs, err := ds.Library().GetAll(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// The playlist path is absolute, but a library path can be relative, like the default ./music.
+	for i := range libs {
+		if abs, err := filepath.Abs(libs[i].Path); err == nil {
+			libs[i].Path = abs
+		}
 	}
 	var libPath string
 	if lib, ok := model.NewLibraryMatcher(libs).FindLibrary(path); ok {
