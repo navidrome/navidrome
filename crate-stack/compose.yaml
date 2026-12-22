@@ -1,0 +1,100 @@
+name: crate
+networks:
+  default:
+    external: true
+    name: crate-local
+volumes:
+  postgres:
+  slskd:
+  inbox:
+  tags:
+  flask-plugins:
+  worker-plugins:
+
+x-muse: &muse
+  image: ghcr.io/neptunehub/audiomuse-ai@sha256:5e0a0fb254e6966799d2cac12aeb1e2a2122ab497946db4d7bfc5bc5517b5d47
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+  environment: &database
+    TZ: Asia/Bangkok
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: 5432
+    POSTGRES_DB: audiomusedb
+    POSTGRES_USER: audiomuse
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    TEMP_DIR: /app/temp_audio
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment: *database
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "audiomuse", "-d", "audiomusedb"]
+      interval: 5s
+      retries: 12
+  muse:
+    <<: *muse
+    ports: ["127.0.0.1:4834:8000"]
+    environment:
+      <<: *database
+      SERVICE_TYPE: flask
+    volumes:
+      - flask-plugins:/app/plugin/installed
+  worker:
+    <<: *muse
+    environment:
+      <<: *database
+      SERVICE_TYPE: worker
+    volumes:
+      - worker-plugins:/app/plugin/installed
+  slskd:
+    image: slskd/slskd@sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843
+    restart: unless-stopped
+    environment:
+      SLSKD_API_KEY: ${SLSKD_API_KEY:?}
+      SLSKD_PASSWORD: ${SLSKD_PASSWORD:?}
+      SLSKD_SLSK_USERNAME: ${SLSKD_SLSK_USERNAME:-}
+      SLSKD_SLSK_PASSWORD: ${SLSKD_SLSK_PASSWORD:-}
+      SLSKD_DOWNLOADS_DIR: /downloads
+    volumes:
+      - slskd:/app
+      - inbox:/downloads
+  bridge:
+    build: .
+    restart: unless-stopped
+    command: python bridge.py
+    ports: ["127.0.0.1:4833:4833"]
+    environment:
+      SLSKD_API_KEY: ${SLSKD_API_KEY:?}
+      MUSE_TOKEN: ${MUSE_TOKEN:?}
+      RESERVE_MB: ${CRATE_RESERVE_MB:-512}
+    volumes:
+      - tags:/state:ro
+  importer:
+    build: .
+    restart: unless-stopped
+    command: python importer.py
+    user: "${CRATE_UID}:${CRATE_GID}"
+    volumes:
+      - inbox:/downloads:ro
+      - tags:/state
+      - ../music/Crate:/library
+  ui:
+    profiles: [ui]
+    build:
+      context: ../ui
+      dockerfile: ../crate-stack/ui.Dockerfile
+    restart: unless-stopped
+    ports: ["127.0.0.1:4533:4533"]
+    environment:
+      CRATE_API: http://crate-api:4533
+      CRATE_BRIDGE: http://bridge:4833
+    volumes:
+      - ../ui/src:/app/src:ro
+      - ../ui/index.html:/app/index.html:ro
+      - ../ui/vite.config.js:/app/vite.config.js:ro

@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+settings="${XDG_CONFIG_HOME:-$HOME/.config}/crate"
+mkdir -p "$settings" ../music/Crate
+umask 077
+if [ ! -e "$settings/stack.env" ]; then
+  {
+    for key in POSTGRES_PASSWORD SLSKD_API_KEY SLSKD_PASSWORD MUSE_TOKEN; do
+      echo "$key=$(openssl rand -hex 32)"
+    done
+    printf 'SLSKD_SLSK_USERNAME=\nSLSKD_SLSK_PASSWORD=\n'
+  } > "$settings/stack.env"
+fi
+export CRATE_UID=$(id -u) CRATE_GID=$(id -g)
+docker network inspect crate-local >/dev/null 2>&1 || docker network create crate-local
+if ! docker inspect crate-api --format '{{json .NetworkSettings.Networks}}' | grep -q '"crate-local"'; then
+  docker network connect crate-local crate-api
+fi
+docker compose --env-file "$settings/stack.env" "$@"

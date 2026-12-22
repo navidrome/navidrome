@@ -219,6 +219,11 @@ const wrapperDataProvider = {
     }
     return dataProvider.deleteMany(r, p)
   },
+  discover: (path, args = {}) =>
+    httpClient('/crate/' + path, {
+      method: 'POST',
+      body: JSON.stringify(args),
+    }).then(({ json }) => json),
   addToPlaylist: (playlistId, data) =>
     fetchData(`${REST_URL}/playlist/${playlistId}/tracks`, {
       method: 'POST',

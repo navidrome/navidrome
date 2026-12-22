@@ -1,0 +1,11 @@
+import:
+  copy: yes
+  write: yes
+  quiet_fallback: asis
+  resume: no
+  incremental: no
+  timid: no
+threaded: no
+paths:
+  singleton: $artist/$album/$title
+  default: $artist/$album/$title

@@ -5,6 +5,7 @@ import clsx from 'clsx'
 import { useTranslate, MenuItemLink, getResources } from 'react-admin'
 import ViewListIcon from '@material-ui/icons/ViewList'
 import AlbumIcon from '@material-ui/icons/Album'
+import { FiCompass, FiHome } from 'react-icons/fi'
 import SubMenu from './SubMenu'
 import { humanize, pluralize } from 'inflection'
 import albumLists from '../album/albumLists'
@@ -116,6 +117,22 @@ const Menu = ({ dense = false }) => {
       })}
     >
       {open && <LibrarySelector />}
+      <MenuItemLink
+        to="/home"
+        activeClassName={classes.active}
+        primaryText={translate('crate.home')}
+        leftIcon={<FiHome />}
+        sidebarIsOpen={open}
+        dense={dense}
+      />
+      <MenuItemLink
+        to="/discover"
+        activeClassName={classes.active}
+        primaryText={translate('crate.discover')}
+        leftIcon={<FiCompass />}
+        sidebarIsOpen={open}
+        dense={dense}
+      />
       <SubMenu
         handleToggle={() => handleToggle('menuAlbumList')}
         isOpen={state.menuAlbumList}

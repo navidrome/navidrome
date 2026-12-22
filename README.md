@@ -11,6 +11,20 @@
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-v2.0-ff69b4.svg?style=flat-square)](CODE_OF_CONDUCT.md)
 [![Gurubase](https://img.shields.io/badge/Gurubase-Ask%20Navidrome%20Guru-006BFF?style=flat-square)](https://gurubase.io/g/navidrome)
 
+## Run this fork locally
+
+Start Crate from the repository root with Bash, Docker Compose v2, curl and OpenSSL.
+
+```sh
+./run.sh
+```
+
+Open [Crate](http://127.0.0.1:4533/), create your admin account on the first
+visit and put music in `music/`. See the [setup guide](crate-stack/README.md)
+for Soulseek, AudioMuse and service controls.
+
+## Navidrome
+
 Navidrome is an open source web-based music collection server and streamer. It gives you freedom to listen to your
 music collection from any browser or mobile device. It's like your personal Spotify!
 

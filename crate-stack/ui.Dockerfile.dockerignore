@@ -1,0 +1,6 @@
+*
+!package.json
+!package-lock.json
+!bin/
+!public/
+public/3rdparty/workbox

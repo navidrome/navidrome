@@ -3,7 +3,20 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
 const frontendPort = parseInt(process.env.PORT) || 4533
-const backendPort = frontendPort + 100
+const backend =
+  process.env.CRATE_API || 'http://localhost:' + (frontendPort + 100)
+const bridge = process.env.CRATE_BRIDGE || 'http://127.0.0.1:4833'
+
+// Read only the setup flag, since the server configuration may also contain session data.
+async function firstTime() {
+  const response = await fetch(backend + '/app/', {
+    signal: AbortSignal.timeout(4000),
+  })
+  const page = await response.text()
+  const config = page.match(/window\.__APP_CONFIG__\s*=\s*(".*")/)
+  if (!config) throw new Error('Missing Navidrome configuration')
+  return JSON.parse(JSON.parse(config[1])).firstTime === true
+}
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -13,9 +26,13 @@ export default defineConfig({
       // In development Vite serves the HTML without Go's template renderer.
       name: 'navidrome-dev-config',
       apply: 'serve',
-      transformIndexHtml(html) {
+      async transformIndexHtml(html) {
+        const setup = process.env.CRATE_API && (await firstTime())
         return html
-          .replace('{{ .AppConfig }}', "'{}'")
+          .replace(
+            '{{ .AppConfig }}',
+            setup ? '\'{"firstTime":true}\'' : "'{}'",
+          )
           .replace('{{ .ShareInfo }}', "'null'")
       },
     },
@@ -35,11 +52,13 @@ export default defineConfig({
       },
     }),
   ],
+  optimizeDeps: { include: ['workbox-window'] },
   server: {
     host: true,
     port: frontendPort,
     proxy: {
-      '^/(auth|api|rest|backgrounds)/.*': 'http://localhost:' + backendPort,
+      '/crate/': bridge,
+      '^/(auth|api|rest|backgrounds)/.*': backend,
     },
   },
   base: './',

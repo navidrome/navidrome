@@ -1,0 +1,372 @@
+.crate-discover {
+  width: min(100%, 1120px);
+  min-width: 0;
+  container-type: inline-size;
+  margin: 14px auto 70px;
+  --wash: rgba(146, 124, 207, 0.11);
+  --stroke: rgba(151, 144, 174, 0.17);
+}
+.crate-discover section {
+  margin: 32px 0;
+}
+.crate-discover h1,
+.crate-discover h2 {
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  margin: 0;
+}
+.crate-discover h1 {
+  font-size: clamp(34px, 5vw, 60px);
+}
+.crate-discover h2 {
+  font-size: clamp(21px, 2vw, 27px);
+  margin-bottom: 16px;
+}
+.crate-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 14px;
+  overflow-wrap: anywhere;
+}
+.crate-heading h2 {
+  margin: 0;
+}
+.crate-discover .MuiTab-wrapper {
+  flex-direction: row;
+  gap: 9px;
+  font-weight: 600;
+  text-transform: none;
+}
+.crate-discover .MuiTab-wrapper svg {
+  margin: 0;
+  font-size: 19px;
+}
+.crate-discover .MuiTab-root {
+  min-height: 54px;
+  min-width: auto;
+}
+.crate-form {
+  display: flex;
+  gap: 12px;
+  margin: 18px 0;
+}
+.crate-form fieldset {
+  border-radius: 18px;
+}
+.crate-form button,
+.crate-mix button {
+  min-width: 128px;
+  border-radius: 40px;
+}
+.crate-mix,
+.crate-search {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 24px;
+  background: linear-gradient(110deg, #9674f32b, #9073cb0d);
+  padding: clamp(22px, 4vw, 48px);
+}
+.crate-search h1 {
+  font-size: clamp(28px, 3.3vw, 42px);
+}
+.crate-search p,
+.crate-mix p {
+  line-height: 1.6;
+  max-width: 54ch;
+  opacity: 0.8;
+}
+.crate-search .crate-form {
+  max-width: 720px;
+  margin-bottom: 0;
+}
+.crate-search::after,
+.crate-deck::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  height: 180%;
+  aspect-ratio: 1;
+  top: -38%;
+  left: 74%;
+  border-radius: 50%;
+  background:
+    repeating-radial-gradient(
+      circle,
+      transparent 0 6px,
+      #a485f02b 7px,
+      transparent 8px
+    ),
+    conic-gradient(transparent, #9977f633, transparent, #9173ea44, transparent);
+  mask-image: radial-gradient(circle, transparent 19%, black 20%);
+}
+.crate-home .crate-mix {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  min-height: clamp(240px, 25vw, 310px);
+  margin-top: 22px;
+  background:
+    linear-gradient(108deg, #7858b236, #886ed012),
+    radial-gradient(ellipse at 80% 100%, #9255bb6b, transparent 64%);
+}
+.crate-mix > div:first-child {
+  width: 54%;
+  overflow-wrap: anywhere;
+}
+.crate-mix p {
+  margin: 15px 0 24px;
+}
+.crate-mix button {
+  height: 46px;
+}
+.crate-deck {
+  position: absolute;
+  inset: 0 0 0 52%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.crate-deck::before {
+  z-index: -3;
+  height: 158%;
+  top: -29%;
+  left: 15%;
+  background-color: #211d32;
+}
+.crate-deck .crate-cover {
+  position: absolute;
+  width: 42%;
+  border-radius: 8px;
+  box-shadow:
+    0 12px 28px #09041266,
+    0 1px 4px #09041260;
+  transform: rotate(7deg) translateX(3%);
+}
+.crate-deck .crate-cover:nth-child(2) {
+  transform: rotate(-10deg) translate(-52%, 4%);
+  z-index: -1;
+}
+.crate-deck .crate-cover:nth-child(3) {
+  transform: rotate(17deg) translate(51%, -3%);
+  z-index: -2;
+}
+.crate-cover,
+.crate-thumb {
+  aspect-ratio: 1;
+  flex: none;
+  pointer-events: none;
+  background: var(--wash);
+  border-radius: 12px;
+}
+.crate-rail {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 90px) / 6);
+  gap: 18px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding: 4px 0 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--stroke) transparent;
+}
+.crate-rail a {
+  scroll-snap-align: start;
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+}
+.crate-rail .crate-cover {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.crate-artist .crate-cover {
+  border-radius: 50%;
+}
+.crate-artist {
+  text-align: center;
+}
+.crate-rail strong,
+.crate-rail small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crate-discover small {
+  display: block;
+  opacity: 0.73;
+  margin-top: 4px;
+  font-size: 14px;
+}
+.crate-discover a:focus-visible,
+.crate-discover button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.crate-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  border-bottom: 1px solid var(--stroke);
+  overflow-wrap: anywhere;
+}
+.crate-row:hover,
+.crate-hit,
+.crate-thumb {
+  background: var(--wash);
+}
+.crate-row .crate-cover,
+.crate-thumb {
+  width: 50px;
+  border-radius: 7px;
+}
+.crate-thumb {
+  display: grid;
+  place-items: center;
+  position: relative;
+}
+.crate-thumb img {
+  position: absolute;
+  width: 100%;
+  border-radius: inherit;
+}
+.crate-hit {
+  border-radius: 16px;
+  border: 0;
+}
+.crate-hit .crate-cover {
+  width: 86px;
+}
+.crate-hit strong {
+  font-size: 1.25em;
+}
+.crate-row > :last-child,
+.crate-heading button {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.crate-discover li {
+  padding: 6px;
+}
+.crate-discover progress {
+  accent-color: #b09bed;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .crate-discover {
+    animation: nd-reveal 250ms ease-out;
+  }
+  .crate-rail .crate-cover,
+  .crate-deck .crate-cover {
+    transition: transform 0.28s ease-out;
+  }
+  .crate-rail a:hover .crate-cover {
+    transform: translateY(-4px);
+  }
+  .crate-mix:hover .crate-deck .crate-cover:first-child {
+    transform: rotate(1deg) translateY(-4%);
+  }
+  .crate-row {
+    transition: background-color 0.2s;
+  }
+}
+@container (max-width:900px) {
+  .crate-rail {
+    grid-auto-columns: calc((100% - 54px) / 4);
+  }
+}
+@container (max-width:600px) {
+  .crate-rail {
+    grid-auto-columns: 41%;
+    gap: 14px;
+  }
+  .crate-form {
+    gap: 6px;
+  }
+  .crate-form button {
+    min-width: 54px;
+    font-size: 0;
+    padding: 0;
+    border-radius: 18px;
+  }
+  .crate-form button .MuiButton-startIcon {
+    margin: 0;
+  }
+  .crate-heading,
+  .crate-row {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .crate-row {
+    padding: 10px 4px;
+  }
+  .crate-row > div:not(.crate-cover) {
+    flex: 1;
+    min-width: 100px;
+  }
+  .crate-row .crate-cover,
+  .crate-thumb {
+    width: 40px;
+  }
+  .crate-row small {
+    font-size: 12px;
+  }
+  .crate-search::after {
+    opacity: 0.3;
+  }
+  .crate-home .crate-mix {
+    min-height: 212px;
+  }
+  .crate-mix > div:first-child {
+    width: 68%;
+  }
+  .crate-mix h1 {
+    font-size: 30px;
+  }
+  .crate-mix p {
+    margin: 8px 0 16px;
+    font-size: 14px;
+  }
+  .crate-deck {
+    left: 72%;
+  }
+  .crate-deck .crate-cover {
+    width: 98%;
+  }
+  .crate-deck .crate-cover:nth-child(2) {
+    transform: rotate(-12deg) translate(-8%, -36%);
+  }
+  .crate-deck .crate-cover:nth-child(3) {
+    transform: rotate(18deg) translate(10%, 38%);
+  }
+  .crate-discover .MuiTab-root {
+    padding: 4px 7px;
+    font-size: 13px;
+  }
+  .crate-discover .MuiTab-wrapper svg {
+    display: none;
+  }
+}
+.crate-discover .crate-search-bar {
+  margin: 20px 0;
+}
+.crate-discover .crate-peer {
+  scroll-margin-top: 80px;
+  margin: 16px 0;
+}
+.crate-discover .crate-peer:empty {
+  display: none;
+}
+.crate-choices {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+.crate-choices button {
+  border-radius: 28px;
+  padding: 7px 18px;
+}
