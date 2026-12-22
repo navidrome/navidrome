@@ -6,7 +6,7 @@ describe('<QualityInfo />', () => {
   afterEach(cleanup)
 
   it('only renders suffix for lossless formats without stream details', () => {
-    const info = { suffix: 'FLAC', bitRate: 1008 }
+    const info = { suffix: 'FLAC', bitRate: 1008, sampleRate: 0 }
     render(<QualityInfo record={info} />)
     expect(screen.getByText('FLAC')).toBeInTheDocument()
   })
@@ -45,10 +45,10 @@ describe('<QualityInfo />', () => {
     render(<QualityInfo record={info} />)
     expect(screen.getByText('WAV 48/32')).toBeInTheDocument()
   })
-  it('leaves DSD showing the container alone', () => {
-    const info = { suffix: 'DSF', sampleRate: 2822400, bitDepth: 1 }
+  it('leaves 1-bit DSD streams showing the container alone', () => {
+    const info = { suffix: 'FLAC', sampleRate: 2822400, bitDepth: 1 }
     render(<QualityInfo record={info} />)
-    expect(screen.getByText('DSF')).toBeInTheDocument()
+    expect(screen.getByText('FLAC')).toBeInTheDocument()
   })
   it('leaves DSF showing the container alone when it reports 8 bits', () => {
     const info = { suffix: 'DSF', sampleRate: 2822400, bitDepth: 8 }

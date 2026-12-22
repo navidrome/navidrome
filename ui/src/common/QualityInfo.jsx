@@ -12,10 +12,8 @@ const placeholder = 'N/A'
 // Lossless streams have no meaningful bitrate to show, so their quality is
 // described by the PCM characteristics instead: `FLAC 96/24`.
 const losslessDetail = (suffix, sampleRate, bitDepth) => {
-  // DSD carries a 1-bit stream at MHz rates, where `2822.4/1` would say
-  // nothing useful. Those formats keep showing the container alone until
-  // modulation gets its own representation. DSF is matched by suffix too,
-  // because some files report 8 bits instead of 1.
+  // DSD is a 1-bit stream at MHz rates, where `2822.4/1` says nothing useful.
+  // DSF is matched by suffix because some files report 8 bits.
   if (suffix === 'DSF' || bitDepth === 1 || !(sampleRate > 0)) {
     return ''
   }
