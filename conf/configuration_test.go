@@ -68,10 +68,10 @@ var _ = Describe("Configuration", func() {
 		)
 	})
 
-	Describe("ValidateHeaderName", func() {
+	Describe("ValidateClientIPHeader", func() {
 		DescribeTable("accepts",
 			func(name string) {
-				Expect(conf.ValidateHeaderName("ClientIPHeader", name)()).To(Succeed())
+				Expect(conf.ValidateClientIPHeader(&conf.Options{ClientIPHeader: name})).To(Succeed())
 			},
 			Entry("a standard header", "X-Real-IP"),
 			Entry("a custom header", "CF-Connecting-IP"),
@@ -80,7 +80,7 @@ var _ = Describe("Configuration", func() {
 
 		DescribeTable("rejects",
 			func(name string) {
-				Expect(conf.ValidateHeaderName("ClientIPHeader", name)()).To(MatchError(ContainSubstring("invalid ClientIPHeader")))
+				Expect(conf.ValidateClientIPHeader(&conf.Options{ClientIPHeader: name})).To(MatchError(ContainSubstring("invalid ClientIPHeader")))
 			},
 			Entry("a space", "X Real IP"),
 			Entry("a colon", "X-Real-IP:"),

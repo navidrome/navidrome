@@ -12,7 +12,7 @@ var ParseLanguages = parseLanguages
 
 var ValidateURL = validateURL
 
-var ValidateHeaderName = validateHeaderName
+var ValidateClientIPHeader = (*Options).validateClientIPHeader
 
 var NormalizeSearchBackend = normalizeSearchBackend
 

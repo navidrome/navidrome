@@ -457,7 +457,7 @@ func Load(noConfigDump bool) {
 		validateByteSize("MaxImageUploadSize", s.MaxImageUploadSize),
 		validateByteSize("MaxImageSize", s.MaxImageSize),
 		validateURL("ExtAuth.LogoutURL", s.ExtAuth.LogoutURL),
-		validateHeaderName("ClientIPHeader", s.ClientIPHeader),
+		s.validateClientIPHeader,
 	)
 	if err != nil {
 		logFatal(err)
@@ -527,10 +527,6 @@ func Load(noConfigDump bool) {
 	if imgSize < uploadSize {
 		log.Warn("MaxImageSize must be at least MaxImageUploadSize, raising", "value", s.MaxImageSize, "newValue", s.MaxImageUploadSize)
 		s.MaxImageSize = s.MaxImageUploadSize
-	}
-
-	if s.ClientIPHeader != "" && s.ExtAuth.TrustedSources == "" {
-		log.Warn("ClientIPHeader has no effect without ExtAuth.TrustedSources", "header", s.ClientIPHeader)
 	}
 
 	current.Store(s)
@@ -1015,13 +1011,17 @@ func validateSchedule(schedule, field string) (string, error) {
 	return schedule, nil
 }
 
-func validateHeaderName(optionName, name string) func() error {
-	return func() error {
-		if name != "" && !httpguts.ValidHeaderFieldName(name) {
-			return fmt.Errorf("invalid %s %q: not a valid HTTP header name", optionName, name)
-		}
+func (s *Options) validateClientIPHeader() error {
+	if s.ClientIPHeader == "" {
 		return nil
 	}
+	if !httpguts.ValidHeaderFieldName(s.ClientIPHeader) {
+		return fmt.Errorf("invalid ClientIPHeader %q: not a valid HTTP header name", s.ClientIPHeader)
+	}
+	if s.ExtAuth.TrustedSources == "" {
+		log.Warn("ClientIPHeader has no effect without ExtAuth.TrustedSources", "header", s.ClientIPHeader)
+	}
+	return nil
 }
 
 // validateURL checks if the provided URL is valid and has either http or https scheme.
