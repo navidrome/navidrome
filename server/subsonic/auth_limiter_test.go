@@ -2,12 +2,15 @@ package subsonic
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -29,7 +32,7 @@ var _ = Describe("authLimiter", func() {
 		for range 2 {
 			slot, ok := acquire(l, "k")
 			Expect(ok).To(BeTrue())
-			slot.release(true)
+			slot.release(authWrongSecret)
 		}
 
 		_, ok := acquire(l, "k")
@@ -41,14 +44,14 @@ var _ = Describe("authLimiter", func() {
 		for range 50 {
 			slot, ok := acquire(l, "k")
 			Expect(ok).To(BeTrue())
-			slot.release(false)
+			slot.release(authPassed)
 		}
 	})
 
 	It("keeps keys independent", func() {
 		l := newAuthLimiter(1, time.Minute)
 		slot, _ := acquire(l, "a")
-		slot.release(true)
+		slot.release(authWrongSecret)
 		_, ok := acquire(l, "a")
 		Expect(ok).To(BeFalse())
 
@@ -64,19 +67,19 @@ var _ = Describe("authLimiter", func() {
 		waiting := make(chan bool, 1)
 		go func() {
 			slot, ok := l.acquire(ctx, "k")
-			slot.release(false)
+			slot.release(authPassed)
 			waiting <- ok
 		}()
 		Consistently(waiting, 50*time.Millisecond).ShouldNot(Receive())
 
-		held.release(false)
+		held.release(authPassed)
 		Eventually(waiting).Should(Receive(BeTrue()))
 	})
 
 	It("stops waiting when the request is canceled", func() {
 		l := newAuthLimiter(1, time.Minute)
 		held, _ := acquire(l, "k")
-		DeferCleanup(func() { held.release(false) })
+		DeferCleanup(func() { held.release(authPassed) })
 
 		canceled, cancel := context.WithCancel(ctx)
 		cancel()
@@ -97,7 +100,7 @@ var _ = Describe("authLimiter", func() {
 				}
 				checks.Add(1)
 				<-hold
-				slot.release(true)
+				slot.release(authWrongSecret)
 			})
 		}
 
@@ -110,12 +113,67 @@ var _ = Describe("authLimiter", func() {
 		Expect(ok).To(BeFalse())
 	})
 
+	Context("when many keys fail", func() {
+		fail := func(l *authLimiter, key string, outcome authOutcome) {
+			GinkgoHelper()
+			slot, ok := acquire(l, key)
+			Expect(ok).To(BeTrue())
+			slot.release(outcome)
+		}
+
+		It("stops counting unknown ids when full, still counting wrong secrets", func() {
+			l := newAuthLimiter(2, time.Minute)
+			for i := range maxUnknownKeys + 100 {
+				fail(l, fmt.Sprint("unknown", i), authUnknownID)
+			}
+			Expect(l.keys).To(HaveLen(maxUnknownKeys))
+
+			fail(l, "user", authWrongSecret)
+			fail(l, "user", authWrongSecret)
+			_, ok := acquire(l, "user")
+			Expect(ok).To(BeFalse())
+		})
+
+		It("does not let unknown ids block anyone else", func() {
+			l := newAuthLimiter(2, time.Minute)
+			for i := range maxUnknownKeys + 100 {
+				fail(l, fmt.Sprint("unknown", i), authUnknownID)
+				fail(l, fmt.Sprint("unknown", i), authUnknownID)
+			}
+
+			slot, ok := acquire(l, "user")
+			Expect(ok).To(BeTrue())
+			slot.release(authPassed)
+		})
+
+		It("never stops counting wrong secrets", func() {
+			l := newAuthLimiter(1, time.Minute)
+			for i := range maxUnknownKeys + 100 {
+				fail(l, fmt.Sprint("user", i), authWrongSecret)
+			}
+
+			fail(l, "late", authWrongSecret)
+			_, ok := acquire(l, "late")
+			Expect(ok).To(BeFalse())
+		})
+	})
+
+	DescribeTable("authOutcomeOf only counts missing ids apart from wrong secrets",
+		func(err error, want authOutcome) {
+			Expect(authOutcomeOf(err)).To(Equal(want))
+		},
+		Entry("unknown user or key", model.ErrNotFound, authUnknownID),
+		Entry("wrong password or token", model.ErrInvalidAuth, authWrongSecret),
+		Entry("server error", errors.New("db down"), authPassed),
+		Entry("success", nil, authPassed),
+	)
+
 	It("allows everything when the limit is disabled", func() {
 		l := newAuthLimiter(0, time.Minute)
 		for range 10 {
 			slot, ok := acquire(l, "k")
 			Expect(ok).To(BeTrue())
-			slot.release(true)
+			slot.release(authWrongSecret)
 		}
 	})
 })
@@ -129,7 +187,7 @@ func TestAuthLimiterWindow(t *testing.T) {
 		for _, key := range []string{"a", "b"} {
 			slot, ok := l.acquire(ctx, key)
 			g.Expect(ok).To(BeTrue())
-			slot.release(true)
+			slot.release(authWrongSecret)
 		}
 		_, ok := l.acquire(ctx, "a")
 		g.Expect(ok).To(BeFalse())
@@ -137,7 +195,26 @@ func TestAuthLimiterWindow(t *testing.T) {
 		time.Sleep(20 * time.Second)
 		slot, ok := l.acquire(ctx, "a")
 		g.Expect(ok).To(BeTrue())
-		slot.release(false)
-		g.Expect(l.keys).To(HaveLen(1), "expired keys must be dropped")
+		slot.release(authPassed)
+		g.Expect(l.keys).To(BeEmpty(), "expired keys must be dropped")
+	})
+}
+
+func TestAuthLimiterCapFreesAfterWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := NewWithT(t)
+		ctx := t.Context()
+		l := newAuthLimiter(1, 20*time.Second)
+		for i := range maxUnknownKeys {
+			slot, _ := l.acquire(ctx, fmt.Sprint("unknown", i))
+			slot.release(authUnknownID)
+		}
+
+		time.Sleep(20 * time.Second)
+		slot, ok := l.acquire(ctx, "late")
+		g.Expect(ok).To(BeTrue())
+		slot.release(authUnknownID)
+		_, ok = l.acquire(ctx, "late")
+		g.Expect(ok).To(BeFalse(), "expired failures must free room in the cap")
 	})
 }
