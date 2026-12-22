@@ -521,6 +521,9 @@ func openPlaylistImage(ctx context.Context, ds model.DataStore, path string) (*o
 		path = abs
 	}
 	for i := range libs {
+		if libs[i].Path == "" {
+			continue
+		}
 		if abs, err := filepath.Abs(libs[i].Path); err == nil {
 			libs[i].Path = abs
 		}

@@ -503,6 +503,22 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.localError).To(BeTrue())
 		})
 
+		It("does not treat a library with an empty path as the working directory", func() {
+			tests.SkipOnWindows("symlink semantics")
+			baseDir, err := filepath.EvalSymlinks(GinkgoT().TempDir())
+			Expect(err).ToNot(HaveOccurred())
+			GinkgoT().Chdir(baseDir)
+			Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Empty"})).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(baseDir, "art"), 0700)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(baseDir, "art", "real.png"), []byte("image"), 0600)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(baseDir, "lists"), 0700)).To(Succeed())
+			link := filepath.Join(baseDir, "lists", "cover.jpg")
+			Expect(os.Symlink(filepath.Join(baseDir, "art", "real.png"), link)).To(Succeed())
+
+			_, ok := newResolver(ds, ag, ffm, nil).resolvePlaylistFile(ctx, link)
+			Expect(ok).To(BeFalse())
+		})
+
 		It("accepts a playlist image linked to another folder of a library set with a relative path", func() {
 			tests.SkipOnWindows("symlink semantics")
 			libDir, err := filepath.EvalSymlinks(GinkgoT().TempDir()) // as the working directory reports it
