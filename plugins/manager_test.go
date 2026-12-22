@@ -103,6 +103,31 @@ var _ = Describe("Manager", Ordered, func() {
 		})
 	})
 
+	Describe("UpdatePluginSQLiteMaxSize", func() {
+		const id = "test-metadata-agent"
+		var repo model.PluginRepository
+
+		BeforeEach(func() {
+			newTestDataStore(testManagerPlugins...)
+			repo = testManager.ds.Plugin()
+			Expect(testManager.UpdatePluginSQLiteMaxSize(ctx, id, 1000)).To(Succeed())
+		})
+
+		It("stores the size", func() {
+			stored, err := repo.Get(adminContext(ctx), id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.SQLiteMaxSize).To(BeEquivalentTo(1000))
+		})
+
+		It("refuses a negative size and saves nothing", func() {
+			Expect(testManager.UpdatePluginSQLiteMaxSize(ctx, id, -1)).To(MatchError(model.ErrValidation))
+
+			stored, err := repo.Get(adminContext(ctx), id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.SQLiteMaxSize).To(BeEquivalentTo(1000))
+		})
+	})
+
 	Describe("GetPluginInfo", func() {
 		BeforeEach(func() {
 			// Ensure plugin is loaded for this test

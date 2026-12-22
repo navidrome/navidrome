@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/deluan/rest"
@@ -13,6 +14,7 @@ import (
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/utils/gg"
+	"github.com/navidrome/navidrome/utils/number"
 )
 
 func (api *Router) addPluginRoute(r chi.Router) {
@@ -66,6 +68,7 @@ type PluginUpdateRequest struct {
 	CreateUsers      *bool   `json:"createUsers,omitempty"`
 	RestrictHosts    *bool   `json:"restrictHosts,omitempty"`
 	AllowedHosts     *string `json:"allowedHosts,omitempty"`
+	SQLiteMaxSize    *string `json:"sqliteMaxSize,omitempty"`
 }
 
 // maxPluginUpdateBody leaves room for large plugin configs.
@@ -97,12 +100,10 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Handle the allowed hosts first, so an invalid entry saves nothing from the request
-	if req.AllowedHosts != nil || req.RestrictHosts != nil {
-		if err := updateHosts(ctx, api.pluginManager, repo, id, req, w); err != nil {
-			log.Error(ctx, "Error updating plugin allowed hosts", err)
-			return
-		}
+	// Handle the settings that can fail validation first, so an invalid value saves nothing from the request
+	if err := updateValidatedSettings(ctx, api.pluginManager, repo, id, req, w); err != nil {
+		log.Error(ctx, "Error updating plugin settings", err)
+		return
 	}
 
 	// Handle config update (if provided)
@@ -309,6 +310,33 @@ func updateAuth(ctx context.Context, pm PluginManager, repo model.PluginReposito
 	if err != nil {
 		http.Error(w, "Error updating plugin login settings: "+err.Error(), http.StatusInternalServerError)
 		return err
+	}
+	return nil
+}
+
+// updateValidatedSettings checks the SQLite max size, then updates it and the allowed hosts.
+// Returns an error if the update fails (error response already written).
+func updateValidatedSettings(ctx context.Context, pm PluginManager, repo model.PluginRepository, id string, req PluginUpdateRequest, w http.ResponseWriter) error {
+	var sqliteMaxSize int64
+	if req.SQLiteMaxSize != nil {
+		size, err := number.ParseSize(*req.SQLiteMaxSize)
+		if err != nil {
+			err = fmt.Errorf("%w: SQLite max size: %w", model.ErrValidation, err)
+			writeValidationError(ctx, w, id, err)
+			return err
+		}
+		sqliteMaxSize = size
+	}
+	if req.AllowedHosts != nil || req.RestrictHosts != nil {
+		if err := updateHosts(ctx, pm, repo, id, req, w); err != nil {
+			return err
+		}
+	}
+	if req.SQLiteMaxSize != nil {
+		if err := pm.UpdatePluginSQLiteMaxSize(ctx, id, sqliteMaxSize); err != nil {
+			http.Error(w, "Error updating plugin SQLite max size: "+err.Error(), http.StatusInternalServerError)
+			return err
+		}
 	}
 	return nil
 }

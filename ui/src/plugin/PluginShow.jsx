@@ -24,6 +24,7 @@ import { UsersPermissionCard } from './UsersPermissionCard'
 import { AuthPermissionCard } from './AuthPermissionCard'
 import { LibraryPermissionCard } from './LibraryPermissionCard'
 import { NetworkPermissionCard } from './NetworkPermissionCard'
+import { SQLitePermissionCard } from './SQLitePermissionCard'
 
 const hostsToText = (hostsJson) => {
   try {
@@ -40,6 +41,23 @@ const textToHosts = (text) =>
       .map((line) => line.trim())
       .filter(Boolean),
   )
+
+const sizeUnits = [
+  ['GiB', 2 ** 30],
+  ['GB', 1e9],
+  ['MiB', 2 ** 20],
+  ['MB', 1e6],
+  ['KiB', 2 ** 10],
+  ['KB', 1e3],
+  ['B', 1],
+]
+
+// sizeToText writes bytes in the largest unit that divides them, so the server parses the text back to the same bytes
+const sizeToText = (bytes) => {
+  if (!bytes) return ''
+  const [unit, size] = sizeUnits.find(([, size]) => bytes % size === 0)
+  return `${bytes / size}${unit}`
+}
 
 // Main show layout component
 const PluginShowLayout = () => {
@@ -78,6 +96,7 @@ const PluginShowLayout = () => {
 
   const [restrictHosts, setRestrictHosts] = useState(false)
   const [allowedHostsText, setAllowedHostsText] = useState('')
+  const [sqliteMaxSizeText, setSqliteMaxSizeText] = useState('')
 
   // Parse JSON config to object
   const jsonToObject = useCallback((jsonString) => {
@@ -168,6 +187,7 @@ const PluginShowLayout = () => {
     if (record && !isDirty) {
       setRestrictHosts(record.restrictHosts || false)
       setAllowedHostsText(hostsToText(record.allowedHosts))
+      setSqliteMaxSizeText(sizeToText(record.sqliteMaxSize))
     }
   }, [record, isDirty])
 
@@ -227,6 +247,11 @@ const PluginShowLayout = () => {
 
   const handleAllowedHostsChange = useCallback((newAllowedHosts) => {
     setAllowedHostsText(newAllowedHosts)
+    setIsDirty(true)
+  }, [])
+
+  const handleSqliteMaxSizeChange = useCallback((newSqliteMaxSize) => {
+    setSqliteMaxSizeText(newSqliteMaxSize)
     setIsDirty(true)
   }, [])
 
@@ -295,6 +320,10 @@ const PluginShowLayout = () => {
       data.allowedHosts = textToHosts(allowedHostsText)
     }
 
+    if (parsedManifest?.permissions?.sqlite) {
+      data.sqliteMaxSize = sqliteMaxSizeText.trim()
+    }
+
     updatePlugin('plugin', record.id, data, record)
   }, [
     updatePlugin,
@@ -309,6 +338,7 @@ const PluginShowLayout = () => {
     allowWriteAccess,
     restrictHosts,
     allowedHostsText,
+    sqliteMaxSizeText,
   ])
 
   // Parse manifest
@@ -416,6 +446,13 @@ const PluginShowLayout = () => {
           allowedHosts={allowedHostsText}
           onRestrictHostsChange={handleRestrictHostsChange}
           onAllowedHostsChange={handleAllowedHostsChange}
+        />
+
+        <SQLitePermissionCard
+          manifest={manifest}
+          classes={classes}
+          maxSize={sqliteMaxSizeText}
+          onMaxSizeChange={handleSqliteMaxSizeChange}
         />
 
         <Box display="flex" justifyContent="flex-end">

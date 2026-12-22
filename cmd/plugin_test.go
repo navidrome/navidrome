@@ -70,7 +70,7 @@ var _ = Describe("formatPluginList", func() {
 func parseEditFlags(ctx context.Context, args ...string) pluginEditOptions {
 	GinkgoHelper()
 	DeferCleanup(func() {
-		for _, name := range []string{"allowed-hosts", "restrict-hosts", "config", "users", "all-users"} {
+		for _, name := range []string{"allowed-hosts", "restrict-hosts", "sqlite-max-size", "config", "users", "all-users"} {
 			f := pluginEditCmd.Flags().Lookup(name)
 			Expect(f.Value.Set(f.DefValue)).To(Succeed())
 			f.Changed = false
@@ -163,6 +163,26 @@ var _ = Describe("applyPluginEdit", func() {
 		Entry("the flag alone keeps the list", []string{"--restrict-hosts"}, false, `["stored.com"]`, true),
 		Entry("the flag turned off keeps the list", []string{"--restrict-hosts=false"}, true, `["stored.com"]`, false),
 	)
+
+	DescribeTable("updates the SQLite max size",
+		func(value string, expected int64) {
+			mgr := &tests.MockPluginManager{}
+			Expect(applyPluginEdit(ctx, ds, mgr, cur, parseEditFlags(ctx, "--sqlite-max-size", value))).To(Succeed())
+			Expect(mgr.UpdatePluginSQLiteMaxSizeCalls).To(HaveLen(1))
+			Expect(mgr.UpdatePluginSQLiteMaxSizeCalls[0].MaxSize).To(Equal(expected))
+		},
+		Entry("a size with a unit", "1MB", int64(1000*1000)),
+		Entry("an empty value removes the cap", "", int64(0)),
+	)
+
+	It("updates nothing when the SQLite max size is invalid", func() {
+		mgr := &tests.MockPluginManager{}
+		err := applyPluginEdit(ctx, ds, mgr, cur, parseEditFlags(ctx, "--sqlite-max-size", "lots", "--allowed-hosts", "a.com", "--config", "{}"))
+		Expect(err).To(MatchError(ContainSubstring(`--sqlite-max-size: invalid size "lots"`)))
+		Expect(mgr.UpdatePluginSQLiteMaxSizeCalls).To(BeEmpty())
+		Expect(mgr.UpdatePluginHostsCalls).To(BeEmpty())
+		Expect(mgr.UpdatePluginConfigCalls).To(BeEmpty())
+	})
 
 	It("updates nothing else when an allowed host is invalid", func() {
 		mgr := &tests.MockPluginManager{HostsError: model.ErrValidation}
@@ -313,7 +333,7 @@ var _ = Describe("formatPluginInfo enriched text", func() {
 		fixedTime = time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
 	})
 
-	It("includes Users, Libraries, Allowed hosts, Permissions, Created, Updated in text output", func() {
+	It("includes Users, Libraries, Allowed hosts, SQLite limit, Permissions, Created, Updated in text output", func() {
 		p := &model.Plugin{
 			ID:            "myplugin",
 			Manifest:      `{"name":"My Plugin","version":"1.0.0","author":"me","permissions":{"users":{},"subsonicapi":{}}}`,
@@ -322,6 +342,7 @@ var _ = Describe("formatPluginInfo enriched text", func() {
 			Libraries:     "1,2",
 			AllowedHosts:  `["example.com"]`,
 			RestrictHosts: true,
+			SQLiteMaxSize: 1000 * 1000,
 			CreatedAt:     fixedTime,
 			UpdatedAt:     fixedTime.Add(time.Hour),
 		}
@@ -330,6 +351,7 @@ var _ = Describe("formatPluginInfo enriched text", func() {
 		Expect(out).To(ContainSubstring("alice,bob"))
 		Expect(out).To(ContainSubstring("1,2"))
 		Expect(out).To(MatchRegexp(`Limit hosts: +true`))
+		Expect(out).To(MatchRegexp(`SQLite limit: +1\.0 MB`))
 		Expect(out).To(ContainSubstring(`["example.com"]`))
 		Expect(out).To(ContainSubstring("subsonicapi"))
 		Expect(out).To(ContainSubstring("users"))

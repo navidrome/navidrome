@@ -34,6 +34,7 @@ type PluginManager interface {
 	UpdatePluginLibraries(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
 	UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error
 	UpdatePluginHosts(ctx context.Context, id, hostsJSON string, restrict bool) error
+	UpdatePluginSQLiteMaxSize(ctx context.Context, id string, maxSize int64) error
 	RescanPlugins(ctx context.Context) error
 	UnloadDisabledPlugins(ctx context.Context)
 }

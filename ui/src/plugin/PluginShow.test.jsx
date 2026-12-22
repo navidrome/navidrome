@@ -191,3 +191,55 @@ describe('<PluginShow /> allowed hosts', () => {
     expect(screen.queryByText(/messages\.requiredHosts/)).toBeNull()
   })
 })
+
+describe('<PluginShow /> SQLite size limit', () => {
+  const sizeField = 'resources.plugin.fields.sqliteMaxSize'
+
+  beforeEach(() => mocks.update.mockClear())
+
+  it('shows the requested size and saves the edited limit', async () => {
+    renderPlugin(
+      { sqliteMaxSize: 16000 },
+      { sqlite: { reason: 'Index plays', maxSize: '10MB' } },
+    )
+    expect(screen.getByText(/: Index plays$/)).toBeInTheDocument()
+    expect(screen.getByText(/messages\.sqliteRequestedSize/)).toHaveTextContent(
+      /: 10MB$/,
+    )
+    expect(screen.getByLabelText(sizeField)).toHaveValue('16KB')
+
+    await userEvent.clear(screen.getByLabelText(sizeField))
+    await userEvent.type(screen.getByLabelText(sizeField), ' 5MB ')
+    expect(await save()).toMatchObject({ sqliteMaxSize: '5MB' })
+  })
+
+  it('shows the default size and an empty limit, and saves the empty limit', async () => {
+    renderPlugin({}, { sqlite: {} })
+    expect(screen.getByText(/messages\.sqliteRequestedSize/)).toHaveTextContent(
+      /: 1MiB$/,
+    )
+    expect(screen.getByLabelText(sizeField)).toHaveValue('')
+
+    await userEvent.type(screen.getByLabelText(sizeField), '2KB')
+    await userEvent.clear(screen.getByLabelText(sizeField))
+    expect(await save()).toMatchObject({ sqliteMaxSize: '' })
+  })
+
+  it.each([
+    [1048576, '1MiB'],
+    [3000000, '3MB'],
+    [2 ** 30, '1GiB'],
+    [1500, '1500B'],
+  ])('shows a stored limit of %d bytes as %s', (bytes, text) => {
+    renderPlugin({ sqliteMaxSize: bytes }, { sqlite: {} })
+    expect(screen.getByLabelText(sizeField)).toHaveValue(text)
+  })
+
+  it('leaves it out for a plugin without the sqlite permission', async () => {
+    renderPlugin({ sqliteMaxSize: 16000 }, { users: {} })
+    expect(screen.queryByLabelText(sizeField)).toBeNull()
+
+    await userEvent.click(screen.getByLabelText(allUsersSwitch))
+    expect(await save()).not.toHaveProperty('sqliteMaxSize')
+  })
+})

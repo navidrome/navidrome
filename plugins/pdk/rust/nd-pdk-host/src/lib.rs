@@ -41,6 +41,7 @@
 //! - [`matcher`] - resolves externally-obtained songs to local library tracks,
 //! - [`scheduler`] - provides task scheduling capabilities for plugins.
 //! - [`scrobbleretriever`] - allows a plugin to retrieve scrobbles for one or more authorized users.
+//! - [`sqlite`] - gives each plugin its own private SQLite database.
 //! - [`storage`] - provides access to a plugin-specific directory with read/write permissions
 //! - [`subsonicapi`] - provides access to Navidrome's Subsonic API from plugins.
 //! - [`task`] - provides persistent task queues for plugins.
@@ -108,6 +109,16 @@ mod nd_host_scrobbleretriever;
 /// allows a plugin to retrieve scrobbles for one or more authorized users.
 pub mod scrobbleretriever {
     pub use super::nd_host_scrobbleretriever::*;
+}
+
+#[doc(hidden)]
+mod nd_host_sqlite;
+#[doc(hidden)]
+mod nd_host_sqlite_ext;
+/// gives each plugin its own private SQLite database.
+pub mod sqlite {
+    pub use super::nd_host_sqlite::*;
+    pub use super::nd_host_sqlite_ext::*;
 }
 
 #[doc(hidden)]

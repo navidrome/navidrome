@@ -4,7 +4,9 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -57,6 +59,48 @@ var _ = Describe("plugin allowed hosts", func() {
 
 		Expect(manager.EnablePlugin(ctx, "test-streams")).To(MatchError(ContainSubstring("parsing plugin allowed hosts")))
 		Expect(manager.plugins).ToNot(HaveKey("test-streams"))
+	})
+})
+
+var _ = Describe("plugin SQLite size cap", func() {
+	DescribeTable("caps the database of a loaded plugin at the stored size, not the manifest's 64KB",
+		func(storedSize int64, minRows, maxRows int) {
+			ctx := GinkgoT().Context()
+			conf.Update(func(c *conf.Options) { c.DataFolder = conf.NewDir(GinkgoT().TempDir()) })
+			manager, _ := createTestManagerWithPlugins(nil, "test-sqlite"+PackageExtension)
+
+			Expect(manager.UpdatePluginSQLiteMaxSize(ctx, "test-sqlite", storedSize)).To(Succeed())
+
+			Expect(fillTestSQLite(ctx, manager)).To(And(BeNumerically(">=", minRows), BeNumerically("<", maxRows)))
+		},
+		Entry("a stored size lower than the manifest's", int64(16*1000), 1, 16),
+		Entry("a stored size higher than the manifest's", int64(128*1000), 64, 128),
+	)
+})
+
+var _ = Describe("plugin SQLite migrations", func() {
+	It("does not load a plugin whose manifest migration fails, and stores the error", func() {
+		ctx := GinkgoT().Context()
+		tmpDir := GinkgoT().TempDir()
+		conf.Update(func(c *conf.Options) {
+			c.DataFolder = conf.NewDir(tmpDir)
+			c.CacheFolder = conf.NewDir(tmpDir)
+		})
+		pkg, err := openPackage(filepath.Join(testdataDir, "test-sqlite"+PackageExtension))
+		Expect(err).ToNot(HaveOccurred())
+		pkg.Manifest.Permissions.Sqlite.Migrations = []string{"CREATE TABLE t (x)", "INSERT INTO missing VALUES (1)"}
+		ndpPath := filepath.Join(tmpDir, "test-sqlite"+PackageExtension)
+		Expect(createTestPackage(ndpPath, pkg.Manifest, pkg.WasmBytes)).To(Succeed())
+
+		ds := newTestDataStore(model.Plugin{ID: "test-sqlite", Path: ndpPath, Enabled: true, AllUsers: true})
+		m := &Manager{plugins: make(map[string]*plugin), ds: ds, metrics: noopMetricsRecorder{}}
+		DeferCleanup(func() { _ = m.Stop(ctx) })
+		Expect(m.loadEnabledPlugins(ctx)).To(Succeed())
+
+		Expect(m.plugins).ToNot(HaveKey("test-sqlite"))
+		stored, err := ds.Plugin().Get(adminContext(ctx), "test-sqlite")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(stored.LastError).To(ContainSubstring("migration 2 failed"))
 	})
 })
 
