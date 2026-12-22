@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dustin/go-humanize"
@@ -73,7 +74,7 @@ func (s *sqliteSandbox) authorize(action int, arg1, arg2, database string) int {
 		allowed = !strings.EqualFold(arg2, "load_extension")
 	case sqlite3.SQLITE_TRANSACTION:
 		// A migration that commits would leave its changes when a later one fails
-		allowed = !s.runningMigrations
+		allowed = !s.runningMigrations.Load()
 	default:
 		allowed = !sqliteDeniedActions[action]
 	}
@@ -108,9 +109,10 @@ type sqliteSandbox struct {
 	maxSize            int64
 	walPath            string
 	manifestMigrations bool
-	// migrating and runningMigrations are set only while migrateDB runs, before the plugin can reach the database
-	migrating         bool
-	runningMigrations bool
+	// migrating and runningMigrations are set only while migrateDB runs, before the plugin can reach the database.
+	// They are atomic because database/sql rolls back a timed-out migration on another goroutine.
+	migrating         atomic.Bool
+	runningMigrations atomic.Bool
 }
 
 // canSet reports whether a read-only PRAGMA may be set: migrateDB sets the ones it manages, and a
@@ -118,9 +120,9 @@ type sqliteSandbox struct {
 func (s *sqliteSandbox) canSet(pragma string) bool {
 	switch pragma {
 	case "user_version":
-		return s.migrating || !s.manifestMigrations
+		return s.migrating.Load() || !s.manifestMigrations
 	case "foreign_keys":
-		return s.migrating
+		return s.migrating.Load()
 	}
 	return false
 }
@@ -215,9 +217,9 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 			migrations[i] = sqlb.SQL(m)
 		}
 		migrateCtx, cancel := context.WithTimeout(ctx, sqliteMigrationTimeout)
-		sandbox.migrating = true
-		err := migrateDB(migrateCtx, db, migrations, func(running bool) { sandbox.runningMigrations = running })
-		sandbox.migrating = false
+		sandbox.migrating.Store(true)
+		err := migrateDB(migrateCtx, db, migrations, sandbox.runningMigrations.Store)
+		sandbox.migrating.Store(false)
 		cancel()
 		if err != nil {
 			_ = db.Close()
