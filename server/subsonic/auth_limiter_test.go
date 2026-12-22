@@ -123,10 +123,10 @@ var _ = Describe("authLimiter", func() {
 
 		It("stops counting unknown ids when full, still counting wrong secrets", func() {
 			l := newAuthLimiter(2, time.Minute)
-			for i := range maxFailingKeys + 100 {
+			for i := range maxUnknownKeys + 100 {
 				fail(l, fmt.Sprint("unknown", i), authUnknownID)
 			}
-			Expect(l.keys).To(HaveLen(maxFailingKeys))
+			Expect(l.keys).To(HaveLen(maxUnknownKeys))
 
 			fail(l, "user", authWrongSecret)
 			fail(l, "user", authWrongSecret)
@@ -136,7 +136,7 @@ var _ = Describe("authLimiter", func() {
 
 		It("does not let unknown ids block anyone else", func() {
 			l := newAuthLimiter(2, time.Minute)
-			for i := range maxFailingKeys + 100 {
+			for i := range maxUnknownKeys + 100 {
 				fail(l, fmt.Sprint("unknown", i), authUnknownID)
 				fail(l, fmt.Sprint("unknown", i), authUnknownID)
 			}
@@ -146,15 +146,15 @@ var _ = Describe("authLimiter", func() {
 			slot.release(authPassed)
 		})
 
-		It("stops counting new wrong secrets when full, without blocking them", func() {
+		It("never stops counting wrong secrets", func() {
 			l := newAuthLimiter(1, time.Minute)
-			for i := range maxFailingKeys + 100 {
+			for i := range maxUnknownKeys + 100 {
 				fail(l, fmt.Sprint("user", i), authWrongSecret)
 			}
-			Expect(l.keys).To(HaveLen(maxFailingKeys))
 
 			fail(l, "late", authWrongSecret)
-			fail(l, "late", authWrongSecret)
+			_, ok := acquire(l, "late")
+			Expect(ok).To(BeFalse())
 		})
 	})
 
@@ -205,15 +205,15 @@ func TestAuthLimiterCapFreesAfterWindow(t *testing.T) {
 		g := NewWithT(t)
 		ctx := t.Context()
 		l := newAuthLimiter(1, 20*time.Second)
-		for i := range maxFailingKeys {
-			slot, _ := l.acquire(ctx, fmt.Sprint("user", i))
-			slot.release(authWrongSecret)
+		for i := range maxUnknownKeys {
+			slot, _ := l.acquire(ctx, fmt.Sprint("unknown", i))
+			slot.release(authUnknownID)
 		}
 
 		time.Sleep(20 * time.Second)
 		slot, ok := l.acquire(ctx, "late")
 		g.Expect(ok).To(BeTrue())
-		slot.release(authWrongSecret)
+		slot.release(authUnknownID)
 		_, ok = l.acquire(ctx, "late")
 		g.Expect(ok).To(BeFalse(), "expired failures must free room in the cap")
 	})

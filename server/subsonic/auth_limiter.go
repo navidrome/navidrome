@@ -12,9 +12,9 @@ import (
 	"github.com/navidrome/navidrome/model"
 )
 
-// maxFailingKeys caps the keys holding failures, per authOutcome. Past it new failures are not counted:
-// harmless for unknown ids, and filling it with wrong secrets takes enough IPs to bypass the limit anyway.
-const maxFailingKeys = 10_000
+// maxUnknownKeys caps the keys holding failures for unknown ids. Wrong secrets need a real user, so a
+// client can hold at most one such key per user and they are never capped.
+const maxUnknownKeys = 10_000
 
 type authOutcome int
 
@@ -42,13 +42,13 @@ type authLimiter struct {
 	seed      maphash.Seed
 	mu        sync.Mutex
 	keys      map[uint64]*authAttempts // hashed, so a long username costs no more than a short one
-	failing   [authUnknownID + 1]int
+	unknown   int
 	lastSweep time.Time
 }
 
 type authAttempts struct {
 	hash     uint64
-	kind     authOutcome
+	unknown  bool
 	failures int
 	start    time.Time
 	slots    chan struct{}
@@ -133,11 +133,15 @@ func (l *authLimiter) reserve(key string) (*authAttempts, bool) {
 func (l *authLimiter) unref(a *authAttempts, outcome authOutcome) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if outcome != authPassed && a.failures == 0 && l.failing[outcome] < maxFailingKeys {
-		a.kind = outcome
-		l.failing[outcome]++
+	if outcome == authUnknownID && a.failures == 0 {
+		if l.unknown < maxUnknownKeys {
+			l.unknown++
+			a.unknown = true
+		} else {
+			outcome = authPassed
+		}
 	}
-	if a.kind != authPassed && outcome != authPassed {
+	if outcome != authPassed {
 		a.failures++
 	}
 	a.refs--
@@ -147,10 +151,10 @@ func (l *authLimiter) unref(a *authAttempts, outcome authOutcome) {
 }
 
 func (l *authLimiter) clearFailures(a *authAttempts) {
-	if a.failures > 0 {
-		l.failing[a.kind]--
+	if a.unknown {
+		l.unknown--
 	}
-	a.failures, a.kind = 0, authPassed
+	a.failures, a.unknown = 0, false
 }
 
 func (s *authSlot) release(outcome authOutcome) {
