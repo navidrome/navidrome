@@ -515,9 +515,11 @@ var _ = Describe("resolveItem", func() {
 			link := filepath.Join(libDir, "lists", "cover.jpg")
 			Expect(os.Symlink(filepath.Join(libDir, "art", "real.png"), link)).To(Succeed())
 
-			res, ok := newResolver(ds, ag, ffm, nil).resolvePlaylistFile(ctx, link)
-			Expect(ok).To(BeTrue())
-			res.reader.Close()
+			for _, path := range []string{link, filepath.Join(filepath.Base(libDir), "lists", "cover.jpg")} {
+				res, ok := newResolver(ds, ag, ffm, nil).resolvePlaylistFile(ctx, path)
+				Expect(ok).To(BeTrue(), path)
+				res.reader.Close()
+			}
 		})
 
 		DescribeTable("checks where a symlinked playlist image points",

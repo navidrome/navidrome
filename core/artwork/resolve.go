@@ -516,7 +516,10 @@ func openPlaylistImage(ctx context.Context, ds model.DataStore, path string) (*o
 	if err != nil {
 		return nil, err
 	}
-	// The playlist path is absolute, but a library path can be relative, like the default ./music.
+	// Paths can be relative, like the default ./music, so both sides are made absolute before matching.
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
 	for i := range libs {
 		if abs, err := filepath.Abs(libs[i].Path); err == nil {
 			libs[i].Path = abs
