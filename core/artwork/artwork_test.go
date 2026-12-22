@@ -209,6 +209,11 @@ var _ = Describe("Artwork", func() {
 				Expect(os.Remove(link)).To(Succeed())
 				Expect(os.Symlink(filepath.Join(libDir, "other.jpg"), link)).To(Succeed())
 			}, true),
+			Entry("when its row has no recorded mtime", func(link, _, _ string) {
+				Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
+					ItemKind: "pl", ItemID: "plcached", Hash: "ffffffffffffffff", Source: "folder", SourcePath: link,
+				})).To(Succeed())
+			}, true),
 			Entry("when its target is gone", func(_, libDir, _ string) {
 				Expect(os.Remove(filepath.Join(libDir, "real.jpg"))).To(Succeed())
 			}, false),
