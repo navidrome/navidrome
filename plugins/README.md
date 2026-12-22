@@ -736,6 +736,8 @@ When the database reaches its size, writes fail with `database or disk is full`.
 
 The size also bounds the WAL, the file next to the database where SQLite keeps recent writes. An open `QueryRows` cursor, or a long query, stops SQLite from emptying the WAL. Writes made meanwhile fail with `database or disk is full` once the WAL reaches the size, and work again when the cursor closes or the query ends. To write while reading a large result, batch the writes, or read to the end and close the cursor first.
 
+SQLite also writes temporary files for large sorts and some queries, for example an `ORDER BY` over many rows. These files are not counted in the size and are deleted when the statement ends, so a plugin can use more disk than its size for as long as one plugin call lasts. Enable this permission only for plugins you trust.
+
 **Value limits:** a value, and a whole stored row, can hold at most 256KB, and a table or a result at most 64 columns. A statement that would build a larger value fails with `string or blob too big`, and one with more columns with `too many columns`. Keep larger data in the plugin's [storage](#storage) folder.
 
 **Sandbox:** the plugin only reaches its own database. `ATTACH`, `VACUUM`, temporary tables, views and triggers, and `load_extension` are refused. Of the PRAGMAs, only these are allowed:
