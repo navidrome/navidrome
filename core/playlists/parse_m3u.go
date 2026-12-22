@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -264,6 +265,17 @@ func resolveImageURL(value string, folder *model.Folder, matcher *model.LibraryM
 	lib, ok := matcher.FindLibrary(localPath)
 	// A playlist without a folder (API upload, or CLI import from outside all libraries) may only use the owner's libraries.
 	if !ok || (folder == nil && !owner.HasLibraryAccess(lib.ID)) {
+		return ""
+	}
+	f, target, err := model.OpenInLibrary(lib.Path, localPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		// Kept: the artwork resolver checks the file again when it serves it.
+		return localPath
+	} else if err != nil {
+		return ""
+	}
+	f.Close()
+	if !model.IsImageFile(target) {
 		return ""
 	}
 	return localPath

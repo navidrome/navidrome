@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -61,6 +62,10 @@ func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []st
 		return nil, err
 	}
 	defer f.Close()
+	if !insideLibrary(fsys, openedPath, f) {
+		log.Warn(ctx, "Ignoring lyrics file that links outside the library")
+		return nil, nil
+	}
 	// Log the name that is really on disk, so a parse error points at the right file.
 	ctx = log.NewContext(ctx, "file", openedPath)
 
@@ -110,6 +115,20 @@ func openSidecar(fsys fs.FS, relPath string) (fs.File, string, error) {
 		}
 	}
 	return f, relPath, err
+}
+
+// insideLibrary reports whether the sidecar f, opened from relPath, stays inside the library.
+func insideLibrary(fsys fs.FS, relPath string, f fs.File) bool {
+	resolver, ok := fsys.(storage.SymlinkResolverFS)
+	if !ok {
+		return true
+	}
+	root, err := resolver.ResolveSymlink(".")
+	if err != nil {
+		return false
+	}
+	_, err = model.CheckInLibrary(root, filepath.Join(root, filepath.FromSlash(relPath)), f)
+	return err == nil
 }
 
 // fromPlugin attempts to load lyrics from a plugin with the given name. Results are cached,
