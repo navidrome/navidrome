@@ -146,7 +146,8 @@ func authenticate(ds model.DataStore) func(next http.Handler) http.Handler {
 				jwt, _ := p.String("jwt")
 
 				// Blocked attempts get the same response as a wrong password, so they reveal nothing
-				slot, allowed := limiter.acquire(ctx, server.ClientIP(r), strings.ToLower(username))
+				limitKey := server.ClientIP(r) + "\x00" + strings.ToLower(username)
+				slot, allowed := limiter.acquire(ctx, limitKey)
 				if !allowed {
 					if ctx.Err() != nil {
 						return
@@ -164,7 +165,7 @@ func authenticate(ds model.DataStore) func(next http.Handler) http.Handler {
 					}
 				}
 				invalidLogin := errors.Is(err, model.ErrNotFound) || errors.Is(err, model.ErrInvalidAuth)
-				slot.release(invalidLogin)
+				slot.release(authOutcomeOf(err))
 				switch {
 				case errors.Is(err, context.Canceled):
 					log.Debug(ctx, "API: Request canceled when authenticating", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr, err)
@@ -202,7 +203,7 @@ func authenticateAPIKey(ctx context.Context, ds model.DataStore, limiter *authLi
 	}
 
 	// Per key, so a stale key on one device cannot lock out valid keys sharing the IP
-	slot, allowed := limiter.acquire(ctx, server.ClientIP(r), "apikey\x00"+key)
+	slot, allowed := limiter.acquire(ctx, "apikey\x00"+server.ClientIP(r)+"\x00"+key)
 	if !allowed {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -216,7 +217,7 @@ func authenticateAPIKey(ctx context.Context, ds model.DataStore, limiter *authLi
 	if err == nil {
 		usr, err = ds.User().Get(ctx, player.UserId)
 	}
-	slot.release(errors.Is(err, model.ErrNotFound))
+	slot.release(authOutcomeOf(err))
 	switch {
 	case errors.Is(err, context.Canceled):
 		return nil, nil, err
