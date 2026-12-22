@@ -29,6 +29,9 @@ import (
 
 const defaultMaxSQLiteSize = 1 * 1024 * 1024
 
+// sqliteMigrationTimeout bounds the manifest migrations, which run outside any plugin call and its time limit.
+var sqliteMigrationTimeout = time.Minute
+
 const (
 	sqliteMaxValueSize = 256 * 1024 // also caps a stored row
 	sqliteMaxColumns   = 64
@@ -211,9 +214,11 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 		for i, m := range perm.Migrations {
 			migrations[i] = sqlb.SQL(m)
 		}
+		migrateCtx, cancel := context.WithTimeout(ctx, sqliteMigrationTimeout)
 		sandbox.migrating = true
-		err := migrateDB(ctx, db, migrations, func(running bool) { sandbox.runningMigrations = running })
+		err := migrateDB(migrateCtx, db, migrations, func(running bool) { sandbox.runningMigrations = running })
 		sandbox.migrating = false
+		cancel()
 		if err != nil {
 			_ = db.Close()
 			return nil, fmt.Errorf("migrating plugin database: %w", err)

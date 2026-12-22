@@ -363,6 +363,16 @@ var _ = Describe("SQLiteService", func() {
 			return rows[0][0].(int64)
 		}
 
+		It("fails to open when the migrations run past their time limit", func() {
+			DeferCleanup(func(d time.Duration) { sqliteMigrationTimeout = d }, sqliteMigrationTimeout)
+			sqliteMigrationTimeout = 100 * time.Millisecond
+			endless := "SELECT count(*) FROM (WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c) SELECT x FROM c)"
+
+			done := make(chan error, 1)
+			go func() { _, err := open(endless); done <- err }()
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(MatchError(context.DeadlineExceeded)))
+		})
+
 		It("fails to open, applying nothing, when an entry ends the migration transaction", func() {
 			_, err := open(createT + "; COMMIT")
 			Expect(err).To(MatchError(ContainSubstring("not authorized")))
