@@ -21,6 +21,7 @@ type Plugin struct {
 	CreateUsers      bool      `db:"create_users" json:"createUsers,omitempty"`
 	RestrictHosts    bool      `db:"restrict_hosts" json:"restrictHosts,omitempty"`
 	AllowedHosts     string    `db:"allowed_hosts" json:"allowedHosts,omitempty"`
+	SQLiteMaxSize    int64     `db:"sqlite_max_size" json:"sqliteMaxSize,omitempty"`
 	Enabled          bool      `db:"enabled" json:"enabled"`
 	LastError        string    `db:"last_error" json:"lastError,omitempty"`
 	SHA256           string    `db:"sha256" json:"sha256"`

@@ -1,0 +1,13 @@
+{
+  "name": "Test SQLite Plugin",
+  "author": "Navidrome Test",
+  "version": "1.0.0",
+  "description": "A test plugin for SQLite integration testing",
+  "permissions": {
+    "sqlite": {
+      "reason": "For testing SQLite operations",
+      "maxSize": "64KB",
+      "migrations": ["CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT, score)"]
+    }
+  }
+}

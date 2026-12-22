@@ -409,7 +409,8 @@
         "linkByUsername": "Link existing users",
         "createUsers": "Create new users",
         "restrictHosts": "Limit network access",
-        "allowedHosts": "Allowed hosts (one per line)"
+        "allowedHosts": "Allowed hosts (one per line)",
+        "sqliteMaxSize": "Size limit"
       },
       "sections": {
         "status": "Status",
@@ -419,7 +420,8 @@
         "usersPermission": "Users Permission",
         "libraryPermission": "Library Permission",
         "authPermission": "Login Permission",
-        "networkPermission": "Network Permission"
+        "networkPermission": "Network Permission",
+        "sqlitePermission": "Database Permission"
       },
       "status": {
         "enabled": "Enabled",
@@ -461,7 +463,9 @@
         "linkByUsernameHelp": "On the first login with this plugin, use the existing user with the same username. Only enable this if you trust the usernames of every login the plugin offers: anyone who can choose their username there can take over the user with that name, admins included.",
         "createUsersHelp": "On the first login with this plugin, create a user if the username is not taken. New users are never admins. Requires 'Allow all users'.",
         "requiredHosts": "Required hosts",
-        "restrictHostsHelp": "Only allow connections to the hosts below: host names, *.example.com, IP addresses or CIDR ranges. Leave the list empty to block all network access."
+        "restrictHostsHelp": "Only allow connections to the hosts below: host names, *.example.com, IP addresses or CIDR ranges. Leave the list empty to block all network access.",
+        "sqliteRequestedSize": "Requested size",
+        "sqliteMaxSizeHelp": "Set a different size than the plugin asks for, like 512KB or 2GB. Leave empty to use the plugin's size."
       },
       "placeholders": {
         "configKey": "key",

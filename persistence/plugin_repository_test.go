@@ -111,6 +111,7 @@ var _ = Describe("PluginRepository", func() {
 					CreateUsers:      true,
 					RestrictHosts:    true,
 					AllowedHosts:     `["example.com"]`,
+					SQLiteMaxSize:    1 << 20,
 					Enabled:          true,
 					LastError:        "boom",
 					SHA256:           "full-hash",

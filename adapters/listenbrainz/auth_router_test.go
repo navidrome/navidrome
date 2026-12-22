@@ -89,6 +89,19 @@ var _ = Describe("ListenBrainz Auth Router", func() {
 			Expect(parsed["user"]).To(Equal("ListenBrainzUser"))
 			Expect(sk.KeyValue).To(Equal("tok-1"))
 		})
+
+		It("rejects a body over the size limit with 413 without reading all of it", func() {
+			httpClient.Res = http.Response{
+				Body:       io.NopCloser(bytes.NewBufferString(`{"code": 200, "message": "Token valid.", "user_name": "ListenBrainzUser", "valid": true}`)),
+				StatusCode: http.StatusOK,
+			}
+			body := strings.NewReader(`{"token":"` + strings.Repeat("x", 8<<20) + `"}`)
+			req = httptest.NewRequestWithContext(ctx, http.MethodPut, "/listenbrainz/link", body)
+			r.link(resp, req)
+			Expect(body.Len()).To(BeNumerically(">", 0))
+			Expect(resp.Code).To(Equal(http.StatusRequestEntityTooLarge))
+			Expect(sk.KeyValue).To(BeEmpty())
+		})
 	})
 
 	Describe("unlink", func() {

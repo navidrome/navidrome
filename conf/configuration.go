@@ -5,6 +5,7 @@ import (
 	"encoding"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/url"
 	"os"
@@ -28,6 +29,7 @@ import (
 	"github.com/navidrome/navidrome/utils/run"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/spf13/viper"
+	"golang.org/x/net/http/httpguts"
 )
 
 type Options struct {
@@ -116,6 +118,7 @@ type Options struct {
 	AuthWindowLength                time.Duration
 	PasswordEncryptionKey           string
 	ExtAuth                         extAuthOptions
+	ClientIPHeader                  string
 	Plugins                         pluginsOptions
 	HTTPHeaders                     httpHeaderOptions   `json:",omitzero"`
 	Prometheus                      prometheusOptions   `json:",omitzero"`
@@ -355,14 +358,7 @@ func durationNonNegativeOrDefault(val *time.Duration, original time.Duration) {
 func Load(noConfigDump bool) {
 	parseIniFileConfiguration()
 	remapEnvVarKeysFromConfig()
-
-	// Map deprecated options to their new names for backwards compatibility
-	for _, o := range deprecatedOptions {
-		if o.replacement != "" {
-			mapDeprecatedOption(o.name, o.replacement)
-		}
-	}
-	mapRecentlyAddedByModTime()
+	mapDeprecatedOptions()
 
 	s := clone(current.Load())
 	err := viper.Unmarshal(s, viper.DecodeHook(
@@ -381,45 +377,9 @@ func Load(noConfigDump bool) {
 		logFatal(err)
 	}
 
-	if s.CacheFolder.String() == "" {
-		s.CacheFolder = NewDir(filepath.Join(s.DataFolder.String(), "cache"))
-	}
-
-	if s.Plugins.Enabled {
-		if s.Plugins.Folder.String() == "" {
-			s.Plugins.Folder = NewDirWithPerm(filepath.Join(s.DataFolder.String(), "plugins"), 0700)
-		} else {
-			s.Plugins.Folder = NewDirWithPerm(s.Plugins.Folder.String(), 0700)
-		}
-	}
-
 	s.ConfigFile = viper.GetViper().ConfigFileUsed()
-	if s.DbPath == "" {
-		s.DbPath = filepath.Join(s.DataFolder.String(), consts.DefaultDbPath)
-	}
-
-	out := os.Stderr
-	if s.LogFile != "" {
-		if mkErr := os.MkdirAll(filepath.Dir(s.LogFile), os.ModePerm); mkErr != nil {
-			logFatal("Error creating log file directory: " + mkErr.Error())
-		}
-		out, err = os.OpenFile(s.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
-		if err != nil {
-			logFatal(fmt.Sprintf("Error opening log file %s: %s", s.LogFile, err.Error()))
-		}
-		log.SetOutput(out)
-	} else if os.Getenv("ND_SYSTEMD_PRIORITY_LOGGING") != "" && os.Getenv("JOURNAL_STREAM") != "" {
-		// When running under systemd, prepend syslog priority prefixes so
-		// journald assigns the correct severity to each log line.
-		// Note that we have an additional environment variable, as JOURNAL_STREAM
-		// can be present in a systemd environment even if not running as a systemd service
-		log.EnableJournalFormat()
-	}
-
-	log.SetLevelString(s.LogLevel)
-	log.SetLogLevels(s.DevLogLevels)
-	log.SetLogSourceLine(s.DevLogSourceLine)
-	log.SetRedacting(s.EnableLogRedacting)
+	s.setDefaultPaths()
+	logOutput := s.setupLogging()
 
 	durationNonNegativeOrDefault(&s.SessionTimeout, consts.DefaultSessionTimeout)
 	durationNonNegativeOrDefault(&s.SmartPlaylistRefreshDelay, consts.DefaultSmartRefresh)
@@ -455,41 +415,18 @@ func Load(noConfigDump bool) {
 		validateByteSize("MaxImageUploadSize", s.MaxImageUploadSize),
 		validateByteSize("MaxImageSize", s.MaxImageSize),
 		validateURL("ExtAuth.LogoutURL", s.ExtAuth.LogoutURL),
+		s.validateClientIPHeader,
 	)
 	if err != nil {
 		logFatal(err)
 	}
 
 	s.Search.Backend = normalizeSearchBackend(s.Search.Backend)
+	s.splitBaseURL()
 
-	if s.BaseURL != "" {
-		u, err := url.Parse(s.BaseURL)
-		if err != nil {
-			logFatal("Invalid BaseURL:", err)
-		}
-		s.BasePath = u.Path
-		u.Path = ""
-		u.RawQuery = ""
-		s.BaseHost = u.Host
-		s.BaseScheme = u.Scheme
-	}
-
-	// Log configuration source
-	if s.ConfigFile != "" {
-		log.Info("Loaded configuration", "file", s.ConfigFile)
-	} else if hasNDEnvVars() {
-		log.Info("No configuration file found. Loaded configuration only from environment variables")
-	} else {
-		log.Warn("No configuration file found. Using default values. To specify a config file, use the --configfile flag or set the ND_CONFIGFILE environment variable.")
-	}
-
-	// Print current configuration if log level is Debug
+	s.logConfigSource()
 	if log.IsGreaterOrEqualTo(log.LevelDebug) && !noConfigDump {
-		prettyConf := pretty.Sprintf("Configuration: %# v", s)
-		if s.EnableLogRedacting {
-			prettyConf = log.Redact(prettyConf)
-		}
-		_, _ = fmt.Fprintln(out, prettyConf)
+		s.dump(logOutput)
 	}
 
 	if !s.EnableExternalServices {
@@ -506,7 +443,95 @@ func Load(noConfigDump bool) {
 	// Parse Deezer.Language into Languages slice (comma-separated, with fallback to DefaultInfoLanguage)
 	s.Deezer.Languages = parseLanguages(s.Deezer.Language)
 
-	// Validate other options
+	s.fixInvalidValues()
+
+	current.Store(s)
+
+	// Call init hooks
+	for _, hook := range hooks {
+		hook()
+	}
+}
+
+func (s *Options) setDefaultPaths() {
+	if s.CacheFolder.String() == "" {
+		s.CacheFolder = NewDir(filepath.Join(s.DataFolder.String(), "cache"))
+	}
+
+	if s.Plugins.Enabled {
+		if s.Plugins.Folder.String() == "" {
+			s.Plugins.Folder = NewDirWithPerm(filepath.Join(s.DataFolder.String(), "plugins"), 0700)
+		} else {
+			s.Plugins.Folder = NewDirWithPerm(s.Plugins.Folder.String(), 0700)
+		}
+	}
+
+	if s.DbPath == "" {
+		s.DbPath = filepath.Join(s.DataFolder.String(), consts.DefaultDbPath)
+	}
+}
+
+// setupLogging applies the logging options and returns where the log is written.
+func (s *Options) setupLogging() io.Writer {
+	out := os.Stderr
+	if s.LogFile != "" {
+		if mkErr := os.MkdirAll(filepath.Dir(s.LogFile), os.ModePerm); mkErr != nil {
+			logFatal("Error creating log file directory: " + mkErr.Error())
+		}
+		var err error
+		out, err = os.OpenFile(s.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		if err != nil {
+			logFatal(fmt.Sprintf("Error opening log file %s: %s", s.LogFile, err.Error()))
+		}
+		log.SetOutput(out)
+	} else if os.Getenv("ND_SYSTEMD_PRIORITY_LOGGING") != "" && os.Getenv("JOURNAL_STREAM") != "" {
+		// When running under systemd, prepend syslog priority prefixes so
+		// journald assigns the correct severity to each log line.
+		// Note that we have an additional environment variable, as JOURNAL_STREAM
+		// can be present in a systemd environment even if not running as a systemd service
+		log.EnableJournalFormat()
+	}
+
+	log.SetLevelString(s.LogLevel)
+	log.SetLogLevels(s.DevLogLevels)
+	log.SetLogSourceLine(s.DevLogSourceLine)
+	log.SetRedacting(s.EnableLogRedacting)
+	return out
+}
+
+func (s *Options) splitBaseURL() {
+	if s.BaseURL == "" {
+		return
+	}
+	u, err := url.Parse(s.BaseURL)
+	if err != nil {
+		logFatal("Invalid BaseURL:", err)
+	}
+	s.BasePath = u.Path
+	s.BaseHost = u.Host
+	s.BaseScheme = u.Scheme
+}
+
+func (s *Options) logConfigSource() {
+	if s.ConfigFile != "" {
+		log.Info("Loaded configuration", "file", s.ConfigFile)
+	} else if hasNDEnvVars() {
+		log.Info("No configuration file found. Loaded configuration only from environment variables")
+	} else {
+		log.Warn("No configuration file found. Using default values. To specify a config file, use the --configfile flag or set the ND_CONFIGFILE environment variable.")
+	}
+}
+
+func (s *Options) dump(w io.Writer) {
+	prettyConf := pretty.Sprintf("Configuration: %# v", s)
+	if s.EnableLogRedacting {
+		prettyConf = log.Redact(prettyConf)
+	}
+	_, _ = fmt.Fprintln(w, prettyConf)
+}
+
+// fixInvalidValues replaces invalid values that should not stop the startup.
+func (s *Options) fixInvalidValues() {
 	if s.UICoverArtSize < 200 || s.UICoverArtSize > 1200 {
 		newValue := max(200, min(1200, s.UICoverArtSize))
 		log.Warn("UICoverArtSize must be between 200 and 1200, clamping", "value", s.UICoverArtSize, "newValue", newValue)
@@ -524,13 +549,6 @@ func Load(noConfigDump bool) {
 	if imgSize < uploadSize {
 		log.Warn("MaxImageSize must be at least MaxImageUploadSize, raising", "value", s.MaxImageSize, "newValue", s.MaxImageUploadSize)
 		s.MaxImageSize = s.MaxImageUploadSize
-	}
-
-	current.Store(s)
-
-	// Call init hooks
-	for _, hook := range hooks {
-		hook()
 	}
 }
 
@@ -617,6 +635,15 @@ func remapEnvVarKeysFromConfig() {
 			)
 		}
 	}
+}
+
+func mapDeprecatedOptions() {
+	for _, o := range deprecatedOptions {
+		if o.replacement != "" {
+			mapDeprecatedOption(o.name, o.replacement)
+		}
+	}
+	mapRecentlyAddedByModTime()
 }
 
 // mapDeprecatedOption is used to provide backwards compatibility for deprecated options. It should be called after
@@ -1008,6 +1035,19 @@ func validateSchedule(schedule, field string) (string, error) {
 	return schedule, nil
 }
 
+func (s *Options) validateClientIPHeader() error {
+	if s.ClientIPHeader == "" {
+		return nil
+	}
+	if !httpguts.ValidHeaderFieldName(s.ClientIPHeader) {
+		return fmt.Errorf("invalid ClientIPHeader %q: not a valid HTTP header name", s.ClientIPHeader)
+	}
+	if s.ExtAuth.TrustedSources == "" {
+		log.Warn("ClientIPHeader has no effect without ExtAuth.TrustedSources", "header", s.ClientIPHeader)
+	}
+	return nil
+}
+
 // validateURL checks if the provided URL is valid and has either http or https scheme.
 // It returns a function that can be used as a hook to validate URLs in the config.
 func validateURL(optionName, optionURL string) func() error {
@@ -1155,6 +1195,7 @@ func setViperDefaults() {
 	viper.SetDefault("extauth.userheader", "Remote-User")
 	viper.SetDefault("extauth.trustedsources", "")
 	viper.SetDefault("extauth.logouturl", "")
+	viper.SetDefault("clientipheader", "")
 	viper.SetDefault("prometheus.enabled", false)
 	viper.SetDefault("prometheus.metricspath", consts.PrometheusDefaultPath)
 	viper.SetDefault("prometheus.password", "")
