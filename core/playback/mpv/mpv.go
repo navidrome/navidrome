@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -19,7 +20,7 @@ func start(ctx context.Context, args []string) (Executor, error) {
 	if len(args) == 0 {
 		return Executor{}, errors.New("no command arguments provided")
 	}
-	log.Debug("Executing mpv command", "cmd", args)
+	slog.Debug("Executing mpv command", "cmd", args)
 	j := Executor{args: args}
 	j.PipeReader, j.out = io.Pipe()
 	err := j.start(ctx)
@@ -47,7 +48,7 @@ type Executor struct {
 func (j *Executor) start(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, j.args[0], j.args[1:]...) // #nosec
 	cmd.Stdout = j.out
-	if log.IsGreaterOrEqualTo(log.LevelTrace) {
+	if slog.Default().Enabled(ctx, log.LevelTrace) {
 		cmd.Stderr = os.Stderr
 	} else {
 		cmd.Stderr = io.Discard
@@ -77,7 +78,7 @@ func createMPVCommand(deviceName string, filename string, socketName string) []s
 	// Parse the template structure using shell parsing to handle quoted arguments
 	templateArgs, err := shellquote.Split(conf.Server().MPVCmdTemplate)
 	if err != nil {
-		log.Error("Failed to parse MPV command template", "template", conf.Server().MPVCmdTemplate, err)
+		slog.Error("Failed to parse MPV command template", "template", conf.Server().MPVCmdTemplate, "error", err)
 		return nil
 	}
 
@@ -139,7 +140,7 @@ func mpvCommand() (string, error) {
 			}
 		}
 		if mpvErr == nil {
-			log.Info("Found mpv", "path", mpvPath)
+			slog.Info("Found mpv", "path", mpvPath)
 			return
 		}
 	})

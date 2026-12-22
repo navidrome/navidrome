@@ -17,7 +17,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -34,7 +33,7 @@ var _ = Describe("MediaStreamer", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = log.NewContext(GinkgoT().Context())
+		ctx = GinkgoT().Context()
 		cacheDir, _ := os.MkdirTemp("", "file_caches")
 		conf.Update(func(c *conf.Options) {
 			c.CacheFolder = conf.NewDir(cacheDir)

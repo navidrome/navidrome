@@ -2,11 +2,11 @@ package plugins
 
 import (
 	"context"
+	"log/slog"
 	"runtime"
 	"time"
 
 	"github.com/jellydator/ttlcache/v3"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/plugins/host"
 )
 
@@ -67,7 +67,7 @@ func (s *cacheServiceImpl) GetString(ctx context.Context, key string) (string, b
 
 	value, ok := item.Value().(string)
 	if !ok {
-		log.Debug(ctx, "Cache type mismatch", "plugin", s.pluginName, "key", key, "expected", "string")
+		slog.DebugContext(ctx, "Cache type mismatch", "plugin", s.pluginName, "key", key, "expected", "string")
 		return "", false, nil
 	}
 	return value, true, nil
@@ -88,7 +88,7 @@ func (s *cacheServiceImpl) GetInt(ctx context.Context, key string) (int64, bool,
 
 	value, ok := item.Value().(int64)
 	if !ok {
-		log.Debug(ctx, "Cache type mismatch", "plugin", s.pluginName, "key", key, "expected", "int64")
+		slog.DebugContext(ctx, "Cache type mismatch", "plugin", s.pluginName, "key", key, "expected", "int64")
 		return 0, false, nil
 	}
 	return value, true, nil
@@ -109,7 +109,7 @@ func (s *cacheServiceImpl) GetFloat(ctx context.Context, key string) (float64, b
 
 	value, ok := item.Value().(float64)
 	if !ok {
-		log.Debug(ctx, "Cache type mismatch", "plugin", s.pluginName, "key", key, "expected", "float64")
+		slog.DebugContext(ctx, "Cache type mismatch", "plugin", s.pluginName, "key", key, "expected", "float64")
 		return 0, false, nil
 	}
 	return value, true, nil
@@ -130,7 +130,7 @@ func (s *cacheServiceImpl) GetBytes(ctx context.Context, key string) ([]byte, bo
 
 	value, ok := item.Value().([]byte)
 	if !ok {
-		log.Debug(ctx, "Cache type mismatch", "plugin", s.pluginName, "key", key, "expected", "[]byte")
+		slog.DebugContext(ctx, "Cache type mismatch", "plugin", s.pluginName, "key", key, "expected", "[]byte")
 		return nil, false, nil
 	}
 	return value, true, nil
@@ -153,7 +153,7 @@ func (s *cacheServiceImpl) Remove(ctx context.Context, key string) error {
 func (s *cacheServiceImpl) Close() error {
 	s.cache.Stop()
 	s.cache.DeleteAll()
-	log.Debug("Closed plugin cache", "plugin", s.pluginName)
+	slog.Debug("Closed plugin cache", "plugin", s.pluginName)
 	return nil
 }
 

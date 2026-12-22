@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/navidrome/navidrome/conf"
@@ -20,7 +21,7 @@ func (api *Router) GetPlaylists(r *http.Request) (*responses.Subsonic, error) {
 	ctx := r.Context()
 	allPls, err := api.playlists.GetAll(ctx, model.QueryOptions{Sort: "name"})
 	if err != nil {
-		log.Error(r, err)
+		slog.ErrorContext(r.Context(), err.Error())
 		return nil, err
 	}
 	response := newResponse()
@@ -43,11 +44,11 @@ func (api *Router) GetPlaylist(r *http.Request) (*responses.Subsonic, error) {
 func (api *Router) getPlaylist(ctx context.Context, id string) (*responses.Subsonic, error) {
 	pls, err := api.playlists.GetWithTracks(ctx, id)
 	if errors.Is(err, model.ErrNotFound) {
-		log.Error(ctx, err.Error(), "id", id)
+		slog.ErrorContext(ctx, err.Error(), "id", id)
 		return nil, newError(responses.ErrorDataNotFound, "playlist not found")
 	}
 	if err != nil {
-		log.Error(ctx, err)
+		slog.ErrorContext(ctx, err.Error())
 		return nil, err
 	}
 
@@ -73,7 +74,7 @@ func (api *Router) CreatePlaylist(r *http.Request) (*responses.Subsonic, error) 
 	}
 	id, err := api.playlists.Create(ctx, playlistId, name, songIds)
 	if err != nil {
-		log.Error(r, err)
+		slog.ErrorContext(r.Context(), err.Error())
 		return nil, err
 	}
 	return api.getPlaylist(ctx, id)
@@ -90,7 +91,7 @@ func (api *Router) DeletePlaylist(r *http.Request) (*responses.Subsonic, error) 
 		return nil, newError(responses.ErrorAuthorizationFail)
 	}
 	if err != nil {
-		log.Error(r, err)
+		slog.ErrorContext(r.Context(), err.Error())
 		return nil, err
 	}
 	return newResponse(), nil
@@ -114,19 +115,19 @@ func (api *Router) UpdatePlaylist(r *http.Request) (*responses.Subsonic, error) 
 	comment := p.StringPtr("comment")
 	public := p.BoolPtr("public")
 
-	log.Debug(r, "Updating playlist", "id", playlistId)
+	slog.DebugContext(r.Context(), "Updating playlist", "id", playlistId)
 	if plsName != nil {
-		log.Trace(r, fmt.Sprintf("-- New Name: '%s'", *plsName))
+		log.TraceContext(r.Context(), fmt.Sprintf("-- New Name: '%s'", *plsName))
 	}
-	log.Trace(r, fmt.Sprintf("-- Adding: '%v'", songsToAdd))
-	log.Trace(r, fmt.Sprintf("-- Removing: '%v'", songIndexesToRemove))
+	log.TraceContext(r.Context(), fmt.Sprintf("-- Adding: '%v'", songsToAdd))
+	log.TraceContext(r.Context(), fmt.Sprintf("-- Removing: '%v'", songIndexesToRemove))
 
 	err = api.playlists.Update(r.Context(), playlistId, plsName, comment, public, songsToAdd, songIndexesToRemove)
 	if errors.Is(err, model.ErrNotAuthorized) {
 		return nil, newError(responses.ErrorAuthorizationFail)
 	}
 	if err != nil {
-		log.Error(r, "Error updating playlist", "id", playlistId, err)
+		slog.ErrorContext(r.Context(), "Error updating playlist", "id", playlistId, "error", err)
 		return nil, err
 	}
 	return newResponse(), nil

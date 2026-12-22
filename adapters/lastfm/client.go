@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -170,7 +171,7 @@ func (c *client) updateNowPlaying(ctx context.Context, sessionKey string, info S
 		return err
 	}
 	if resp.NowPlaying.IgnoredMessage.Code != "0" {
-		log.Warn(ctx, "LastFM: NowPlaying was ignored", "code", resp.NowPlaying.IgnoredMessage.Code,
+		slog.WarnContext(ctx, "LastFM: NowPlaying was ignored", "code", resp.NowPlaying.IgnoredMessage.Code,
 			"text", resp.NowPlaying.IgnoredMessage.Text)
 	}
 	return nil
@@ -190,7 +191,7 @@ func (c *client) scrobble(ctx context.Context, sessionKey string, info ScrobbleI
 	if info.duration >= 30 {
 		params.Add("duration", strconv.Itoa(info.duration))
 	} else {
-		log.Debug(ctx, "LastFM: scrobble duration is less than 30 seconds, duration will not be transmitted", "duration", info.duration)
+		slog.DebugContext(ctx, "LastFM: scrobble duration is less than 30 seconds, duration will not be transmitted", "duration", info.duration)
 	}
 
 	params.Add("albumArtist", info.albumArtist)
@@ -200,11 +201,11 @@ func (c *client) scrobble(ctx context.Context, sessionKey string, info ScrobbleI
 		return err
 	}
 	if resp.Scrobbles.Scrobble.IgnoredMessage.Code != "0" {
-		log.Warn(ctx, "LastFM: scrobble was ignored", "code", resp.Scrobbles.Scrobble.IgnoredMessage.Code,
+		slog.WarnContext(ctx, "LastFM: scrobble was ignored", "code", resp.Scrobbles.Scrobble.IgnoredMessage.Code,
 			"text", resp.Scrobbles.Scrobble.IgnoredMessage.Text, "info", info)
 	}
 	if resp.Scrobbles.Attr.Accepted != 1 {
-		log.Warn(ctx, "LastFM: scrobble was not accepted", "code", resp.Scrobbles.Scrobble.IgnoredMessage.Code,
+		slog.WarnContext(ctx, "LastFM: scrobble was not accepted", "code", resp.Scrobbles.Scrobble.IgnoredMessage.Code,
 			"text", resp.Scrobbles.Scrobble.IgnoredMessage.Text, "info", info)
 	}
 	return nil
@@ -228,7 +229,7 @@ func (c *client) makeRequest(ctx context.Context, method string, params url.Valu
 		req.URL.RawQuery = params.Encode()
 	}
 
-	log.Trace(ctx, fmt.Sprintf("Sending Last.fm %s request", req.Method), "url", req.URL)
+	log.TraceContext(ctx, fmt.Sprintf("Sending Last.fm %s request", req.Method), "url", req.URL)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, err

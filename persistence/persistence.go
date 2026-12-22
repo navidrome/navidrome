@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -198,9 +199,9 @@ func (s *SQLStore) WithTx(block func(tx model.DataStore) error, scope ...string)
 		newDb := newSQLStore(tx)
 		err := block(newDb)
 		if !inTx {
-			log.Trace("Nested Transaction finished", "scope", msg, "elapsed", time.Since(start), err)
+			log.Trace("Nested Transaction finished", "scope", msg, "elapsed", time.Since(start), "error", err)
 		} else {
-			log.Trace("Transaction finished", "scope", msg, "elapsed", time.Since(start), err)
+			log.Trace("Transaction finished", "scope", msg, "elapsed", time.Since(start), "error", err)
 		}
 		return err
 	})
@@ -240,7 +241,7 @@ func (s *SQLStore) WithTxRetry(ctx context.Context, block func(ctx context.Conte
 		if attempt == txMaxRetries || !db.IsBusy(err) {
 			return err
 		}
-		log.Warn(ctx, "Database busy, retrying transaction", "scope", scopeLabel(scope), "attempt", attempt+1, err)
+		slog.WarnContext(ctx, "Database busy, retrying transaction", "scope", scopeLabel(scope), "attempt", attempt+1, "error", err)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -254,7 +255,7 @@ func (s *SQLStore) GC(ctx context.Context, libraryIDs ...int) error {
 		return func() error {
 			start := time.Now()
 			err := f()
-			log.Debug(ctx, "GC: "+msg, "elapsed", time.Since(start), err)
+			slog.DebugContext(ctx, "GC: "+msg, "elapsed", time.Since(start), "error", err)
 			return err
 		}
 	}
@@ -262,7 +263,7 @@ func (s *SQLStore) GC(ctx context.Context, libraryIDs ...int) error {
 	// If libraryIDs are provided, scope operations to those libraries where possible
 	scoped := len(libraryIDs) > 0
 	if scoped {
-		log.Debug(ctx, "GC: Running selective garbage collection", "libraryIDs", libraryIDs)
+		slog.DebugContext(ctx, "GC: Running selective garbage collection", "libraryIDs", libraryIDs)
 	}
 
 	err := run.Sequentially(

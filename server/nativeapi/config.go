@@ -4,12 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 )
 
 // sensitiveFieldsPartialMask contains configuration field names that should be redacted
@@ -99,7 +99,7 @@ func getConfig(w http.ResponseWriter, r *http.Request) {
 	// Marshal the actual configuration struct to preserve original field names
 	configBytes, err := json.Marshal(conf.Server())
 	if err != nil {
-		log.Error(ctx, "Error marshaling config", err)
+		slog.ErrorContext(ctx, "Error marshaling config", "error", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -108,7 +108,7 @@ func getConfig(w http.ResponseWriter, r *http.Request) {
 	var configMap map[string]any
 	err = json.Unmarshal(configBytes, &configMap)
 	if err != nil {
-		log.Error(ctx, "Error unmarshaling config to map", err)
+		slog.ErrorContext(ctx, "Error unmarshaling config to map", "error", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -124,6 +124,6 @@ func getConfig(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		log.Error(ctx, "Error encoding config response", err)
+		slog.ErrorContext(ctx, "Error encoding config response", "error", err)
 	}
 }

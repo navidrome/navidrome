@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"strconv"
@@ -20,7 +21,6 @@ import (
 	"github.com/navidrome/navidrome/core/metrics"
 	playlistsvc "github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/core/quickconnect"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
@@ -238,7 +238,7 @@ func writeDeleteManyResponse(w http.ResponseWriter, r *http.Request, ids []strin
 		}{Ids: ids}
 	}
 	if err := rest.RespondWithJSON(w, http.StatusOK, payload); err != nil {
-		log.Error(r.Context(), "Error writing response", "ids", ids, err)
+		slog.ErrorContext(r.Context(), "Error writing response", "ids", ids, "error", err)
 	}
 }
 
@@ -246,7 +246,7 @@ func (api *Router) addInspectRoute(r chi.Router) {
 	if conf.Server().Inspect.Enabled {
 		r.Group(func(r chi.Router) {
 			if conf.Server().Inspect.MaxRequests > 0 {
-				log.Debug("Throttling inspect", "maxRequests", conf.Server().Inspect.MaxRequests,
+				slog.Debug("Throttling inspect", "maxRequests", conf.Server().Inspect.MaxRequests,
 					"backlogLimit", conf.Server().Inspect.BacklogLimit, "backlogTimeout",
 					conf.Server().Inspect.BacklogTimeout)
 				r.Use(middleware.ThrottleBacklog(conf.Server().Inspect.MaxRequests, conf.Server().Inspect.BacklogLimit, time.Duration(conf.Server().Inspect.BacklogTimeout)))

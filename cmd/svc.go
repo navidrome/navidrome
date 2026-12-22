@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -58,20 +59,20 @@ func (p *svcControl) Start(service.Service) error {
 		// service.Run() only returns when it gets a stop request, so exit here to let the
 		// service manager see the failure and restart the service
 		if err != nil {
-			log.Fatal("Fatal error in Navidrome. Aborting", err)
+			log.Fatal("Fatal error in Navidrome. Aborting", "error", err)
 		}
 	}()
 	return nil
 }
 
 func (p *svcControl) Stop(service.Service) error {
-	log.Info("Stopping service")
+	slog.Info("Stopping service")
 	p.cancel()
 	select {
 	case <-p.done:
-		log.Info("Service stopped gracefully")
+		slog.Info("Service stopped gracefully")
 	case <-time.After(10 * time.Second):
-		log.Error("Service did not stop in time. Killing it.")
+		slog.Error("Service did not stop in time. Killing it.")
 	}
 	return nil
 }
@@ -109,7 +110,7 @@ var svcInstance = sync.OnceValue(func() service.Service {
 	prg := &svcControl{}
 	svc, err := service.New(prg, svcConfig)
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(err.Error())
 	}
 	return svc
 })
@@ -125,7 +126,7 @@ func executablePath() string {
 
 	ex, err := os.Executable()
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal(err.Error())
 	}
 	return filepath.Dir(ex)
 }
@@ -146,14 +147,14 @@ func buildInstallCmd() *cobra.Command {
 			var absPath string
 			absPath, err = filepath.Abs(cfgFile)
 			if err != nil {
-				log.Fatal(err)
+				log.Fatal(err.Error())
 			}
 			conf.Update(func(c *conf.Options) { c.ConfigFile = absPath })
 			println("  config file:       " + absPath)
 		}
 		err = svcInstance().Install()
 		if err != nil {
-			log.Fatal(err)
+			log.Fatal(err.Error())
 		}
 		println("Service installed. Use 'navidrome svc start' to start it.")
 	}
@@ -176,7 +177,7 @@ func buildUninstallCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			err := svcInstance().Uninstall()
 			if err != nil {
-				log.Fatal(err)
+				log.Fatal(err.Error())
 			}
 			println("Service uninstalled. Music and data folders are still intact.")
 		},
@@ -190,7 +191,7 @@ func buildStartCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			err := svcInstance().Start()
 			if err != nil {
-				log.Fatal(err)
+				log.Fatal(err.Error())
 			}
 			println("Service started. Use 'navidrome svc status' to check its status.")
 		},
@@ -204,7 +205,7 @@ func buildStopCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			err := svcInstance().Stop()
 			if err != nil {
-				log.Fatal(err)
+				log.Fatal(err.Error())
 			}
 			println("Service stopped. Use 'navidrome svc status' to check its status.")
 		},
@@ -218,7 +219,7 @@ func buildStatusCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			status, err := svcInstance().Status()
 			if err != nil {
-				log.Fatal(err)
+				log.Fatal(err.Error())
 			}
 			fmt.Printf("Navidrome is %s.\n", svcStatusLabels[status])
 		},
@@ -232,7 +233,7 @@ func buildExecuteCmd() *cobra.Command {
 		Run: func(cmd *cobra.Command, args []string) {
 			err := svcInstance().Run()
 			if err != nil {
-				log.Fatal(err)
+				log.Fatal(err.Error())
 			}
 		},
 	}

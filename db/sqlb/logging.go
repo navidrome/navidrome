@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -51,19 +52,20 @@ func logSQL(ctx context.Context, query SQL, args []any, err error, rows int64, s
 		err, rows = nil, 0
 	}
 	quiet := err == nil || errors.Is(err, context.Canceled)
-	if quiet && !log.IsGreaterOrEqualTo(log.LevelTrace) {
+	if quiet && !slog.Default().Enabled(ctx, log.LevelTrace) {
 		return
 	}
-	fields := []any{ctx, "SQL: `" + string(query) + "`", "args", args, "rowsAffected", rows, "elapsedTime", time.Since(start)}
+	msg := "SQL: `" + string(query) + "`"
+	fields := []any{"args", args, "rowsAffected", rows, "elapsedTime", time.Since(start), "error", err}
 	if quiet {
-		log.Trace(append(fields, err)...)
+		log.TraceContext(ctx, msg, fields...)
 		return
 	}
 	extra, transient := classify(err)
 	fields = append(fields, extra...)
 	if transient && willRetry(ctx) {
-		log.Warn(append(fields, err)...)
+		slog.WarnContext(ctx, msg, fields...)
 		return
 	}
-	log.Error(append(fields, err)...)
+	slog.ErrorContext(ctx, msg, fields...)
 }

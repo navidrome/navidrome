@@ -7,11 +7,11 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils"
 	xdraw "golang.org/x/image/draw"
@@ -29,7 +29,7 @@ func findPlaylistSidecarPath(ctx context.Context, plsPath string) string {
 
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		log.Warn(ctx, "Artwork: Could not read directory for playlist sidecar", "dir", dir, err)
+		slog.WarnContext(ctx, "Artwork: Could not read directory for playlist sidecar", "dir", dir, "error", err)
 		return ""
 	}
 	for _, entry := range entries {

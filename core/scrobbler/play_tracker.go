@@ -3,6 +3,7 @@ package scrobbler
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -143,7 +144,7 @@ func newPlayTracker(ds model.DataStore, broker events.Broker, pluginManager Plug
 	}
 	enableNowPlaying := conf.Server().EnableNowPlaying
 	m.OnExpiration(func(_ string, info PlaybackSession) {
-		log.Debug("PlaybackSession expired", "clientId", info.PlayerId, "mediaId", info.MediaFile.ID, "state",
+		slog.Debug("PlaybackSession expired", "clientId", info.PlayerId, "mediaId", info.MediaFile.ID, "state",
 			info.State, "username", info.Username, "userId", info.UserId)
 		if enableNowPlaying {
 			broker.SendBroadcastMessage(context.Background(), &events.NowPlayingCount{Count: m.Len()})
@@ -161,14 +162,14 @@ func newPlayTracker(ds model.DataStore, broker events.Broker, pluginManager Plug
 	for name, constructor := range constructors {
 		s := constructor(ds)
 		if s == nil {
-			log.Debug("Scrobbler not available. Disabled or missing configuration?", "name", name)
+			slog.Debug("Scrobbler not available. Disabled or missing configuration?", "name", name)
 			continue
 		}
 		enabled = append(enabled, name)
 		s = newBufferedScrobbler(ds, s, name)
 		p.builtinScrobblers[name] = s
 	}
-	log.Debug("List of builtin scrobblers enabled", "names", enabled)
+	slog.Debug("List of builtin scrobblers enabled", "names", enabled)
 	go p.nowPlayingWorker()
 	go p.playbackReportWorker()
 	return p
@@ -238,7 +239,7 @@ func (p *playTracker) refreshPluginScrobblers() {
 		if _, exists := current[name]; !exists {
 			// If the scrobbler implements stoppableScrobbler, call Stop() before removing it
 			if stoppable, ok := scrobbler.(stoppableScrobbler); ok {
-				log.Debug("Stopping scrobbler", "name", name)
+				slog.Debug("Stopping scrobbler", "name", name)
 				stoppable.Stop()
 			}
 			delete(p.pluginScrobblers, name)
@@ -296,7 +297,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		// Clients may send starting/playing unordered; a late "starting" must not downgrade
 		// a playing session, or position estimation freezes until the next report.
 		if p.hasPlayingSession(key, params.MediaId) {
-			log.Trace(ctx, "Ignoring out-of-order starting report for playing session", "clientId", clientId, "mediaId", params.MediaId)
+			log.TraceContext(ctx, "Ignoring out-of-order starting report for playing session", "clientId", clientId, "mediaId", params.MediaId)
 			return nil
 		}
 		mf, err := p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
@@ -321,13 +322,13 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		// re-check: a concurrent "playing" report may have created the session during the load above
 		if p.hasPlayingSession(key, params.MediaId) {
 			p.sessionsMu.Unlock()
-			log.Trace(ctx, "Ignoring out-of-order starting report for playing session", "clientId", clientId, "mediaId", params.MediaId)
+			log.TraceContext(ctx, "Ignoring out-of-order starting report for playing session", "clientId", clientId, "mediaId", params.MediaId)
 			return nil
 		}
 		err = p.playMap.AddWithTTL(key, info, remainingTTL(mf.Duration, params.PositionMs, params.PlaybackRate))
 		p.sessionsMu.Unlock()
 		if err != nil {
-			log.Warn(ctx, "Error adding PlaybackSession to cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, err)
+			slog.WarnContext(ctx, "Error adding PlaybackSession to cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, "error", err)
 		}
 		p.enqueuePlaybackReport(ctx, info, filtered)
 
@@ -357,12 +358,12 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		if params.State == StatePlaying {
 			ttl = remainingTTL(info.MediaFile.Duration, params.PositionMs, params.PlaybackRate)
 		}
-		log.Trace(ctx, "Updating PlaybackSession in cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, "positionMs", params.PositionMs, "playbackRate", params.PlaybackRate, "ttl", ttl)
+		log.TraceContext(ctx, "Updating PlaybackSession in cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, "positionMs", params.PositionMs, "playbackRate", params.PlaybackRate, "ttl", ttl)
 		p.sessionsMu.Lock()
 		err := p.playMap.AddWithTTL(key, info, ttl)
 		p.sessionsMu.Unlock()
 		if err != nil {
-			log.Warn(ctx, "Error updating PlaybackSession in cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, err)
+			slog.WarnContext(ctx, "Error updating PlaybackSession in cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, "error", err)
 		}
 		p.enqueuePlaybackReport(ctx, info, filtered)
 
@@ -374,7 +375,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 			if err != nil {
 				// If the track is not found, do not treat it as a fatal error.
 				// Log it and move on so that the session can still be closed
-				log.Warn(ctx, "Cannot find track for scrobbling", "id", params.MediaId, "user", user.UserName, err)
+				slog.WarnContext(ctx, "Cannot find track for scrobbling", "id", params.MediaId, "user", user.UserName, "error", err)
 			} else {
 				loadedMF = mf
 				filtered = p.isFilteredOut(ctx, mf)
@@ -386,7 +387,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 					// scrobbling is disabled
 					err = p.incPlay(ctx, mf, now)
 					if err != nil {
-						log.Warn(ctx, "Error updating play counts", "id", mf.ID, "track", mf.Title, "user", user.UserName, err)
+						slog.WarnContext(ctx, "Error updating play counts", "id", mf.ID, "track", mf.Title, "user", user.UserName, "error", err)
 					}
 					if player.ScrobbleEnabled {
 						p.dispatchScrobble(ctx, mf, now, filtered)
@@ -400,7 +401,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		// playback reporters, or presence-style plugins would clear the active track.
 		if getErr == nil && info.MediaFile.ID != params.MediaId {
 			p.sessionsMu.Unlock()
-			log.Trace(ctx, "Ignoring out-of-order stopped report for different track", "clientId", clientId, "stoppedMediaId", params.MediaId, "currentMediaId", info.MediaFile.ID)
+			log.TraceContext(ctx, "Ignoring out-of-order stopped report for different track", "clientId", clientId, "stoppedMediaId", params.MediaId, "currentMediaId", info.MediaFile.ID)
 			return nil
 		}
 		p.playMap.Remove(key)
@@ -449,7 +450,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 	if player.ScrobbleEnabled &&
 		(params.State == StateStarting || params.State == StatePlaying) {
 		if filtered {
-			log.Debug(ctx, "Ignoring external NowPlaying update for filtered track", "mediaId", params.MediaId)
+			slog.DebugContext(ctx, "Ignoring external NowPlaying update for filtered track", "mediaId", params.MediaId)
 		} else if info, err := p.playMap.Get(key); err == nil {
 			p.enqueueNowPlaying(ctx, key, user.ID, &info.MediaFile, int(params.PositionMs/1000))
 		}
@@ -484,7 +485,7 @@ func (p *playTracker) Submit(ctx context.Context, submissions []Submission) erro
 	username, _ := request.UsernameFrom(ctx)
 	player, _ := request.PlayerFrom(ctx)
 	if !player.ScrobbleEnabled {
-		log.Debug(ctx, "External scrobbling disabled for this player", "player", player.Name, "ip", player.IP, "user", username)
+		slog.DebugContext(ctx, "External scrobbling disabled for this player", "player", player.Name, "ip", player.IP, "user", username)
 	}
 	event := &events.RefreshResource{}
 	success := 0
@@ -492,17 +493,17 @@ func (p *playTracker) Submit(ctx context.Context, submissions []Submission) erro
 	for _, s := range submissions {
 		mf, err := p.ds.MediaFile().GetWithParticipants(ctx, s.TrackID)
 		if err != nil {
-			log.Error(ctx, "Cannot find track for scrobbling", "id", s.TrackID, "user", username, err)
+			slog.ErrorContext(ctx, "Cannot find track for scrobbling", "id", s.TrackID, "user", username, "error", err)
 			continue
 		}
 		filtered := p.isFilteredOut(ctx, mf)
 		err = p.incPlay(ctx, mf, s.Timestamp)
 		if err != nil {
-			log.Error(ctx, "Error updating play counts", "id", mf.ID, "track", mf.Title, "user", username, err)
+			slog.ErrorContext(ctx, "Error updating play counts", "id", mf.ID, "track", mf.Title, "user", username, "error", err)
 		} else {
 			success++
 			event.With("song", mf.ID).With("album", mf.AlbumID).With("artist", mf.AlbumArtistID)
-			log.Info(ctx, "Scrobbled", "title", mf.Title, "artist", mf.Artist, "user", username, "timestamp", s.Timestamp)
+			slog.InfoContext(ctx, "Scrobbled", "title", mf.Title, "artist", mf.Artist, "user", username, "timestamp", s.Timestamp)
 			if player.ScrobbleEnabled {
 				p.dispatchScrobble(ctx, mf, s.Timestamp, filtered)
 			}
@@ -548,12 +549,12 @@ func (p *playTracker) isFilteredOut(ctx context.Context, t *model.MediaFile) boo
 	}
 	var c criteria.Criteria
 	if err := json.Unmarshal([]byte(u.ScrobbleFilter), &c); err != nil {
-		log.Warn(ctx, "Invalid scrobble filter, ignoring", "user", u.UserName, err)
+		slog.WarnContext(ctx, "Invalid scrobble filter, ignoring", "user", u.UserName, "error", err)
 		return false
 	}
 	match, err := p.ds.MediaFile().MatchesCriteria(ctx, t.ID, c)
 	if err != nil {
-		log.Warn(ctx, "Error evaluating scrobble filter, ignoring", "user", u.UserName, "track", t.Title, err)
+		slog.WarnContext(ctx, "Error evaluating scrobble filter, ignoring", "user", u.UserName, "track", t.Title, "error", err)
 		return false
 	}
 	return match
@@ -561,11 +562,11 @@ func (p *playTracker) isFilteredOut(ctx context.Context, t *model.MediaFile) boo
 
 func (p *playTracker) dispatchScrobble(ctx context.Context, t *model.MediaFile, playTime time.Time, filtered bool) {
 	if t.Artist == consts.UnknownArtist {
-		log.Debug(ctx, "Ignoring external Scrobble for track with unknown artist", "track", t.Title, "artist", t.Artist)
+		slog.DebugContext(ctx, "Ignoring external Scrobble for track with unknown artist", "track", t.Title, "artist", t.Artist)
 		return
 	}
 	if filtered {
-		log.Debug(ctx, "Ignoring external Scrobble for filtered track", "track", t.Title, "artist", t.Artist)
+		slog.DebugContext(ctx, "Ignoring external Scrobble for filtered track", "track", t.Title, "artist", t.Artist)
 		return
 	}
 
@@ -576,10 +577,10 @@ func (p *playTracker) dispatchScrobble(ctx context.Context, t *model.MediaFile, 
 		if !s.IsAuthorized(ctx, u.ID) {
 			continue
 		}
-		log.Debug(ctx, "Buffering Scrobble", "scrobbler", name, "track", t.Title, "artist", t.Artist)
+		slog.DebugContext(ctx, "Buffering Scrobble", "scrobbler", name, "track", t.Title, "artist", t.Artist)
 		err := s.Scrobble(ctx, u.ID, scrobble)
 		if err != nil {
-			log.Error(ctx, "Error sending Scrobble", "scrobbler", name, "track", t.Title, "artist", t.Artist, err)
+			slog.ErrorContext(ctx, "Error sending Scrobble", "scrobbler", name, "track", t.Title, "artist", t.Artist, "error", err)
 			continue
 		}
 	}

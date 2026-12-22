@@ -2,10 +2,10 @@ package core
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 
 	"github.com/navidrome/navidrome/core/storage"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/metadata"
 )
@@ -36,7 +36,7 @@ func Inspect(ctx context.Context, filePath string, lib model.Library, folderId s
 
 	tag, ok := tags[file]
 	if !ok {
-		log.Error(ctx, "Could not get tags for path", "path", filePath)
+		slog.ErrorContext(ctx, "Could not get tags for path", "path", filePath)
 		return nil, model.ErrNotFound
 	}
 

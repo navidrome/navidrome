@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -93,13 +94,13 @@ func NewFileCache(name, cacheSize, cacheFolder string, maxItems int, getReader R
 		fc.cache = cache
 		fc.fs = sfs
 		fc.disabled = cache == nil || err != nil
-		log.Info("Finished initializing cache", "cache", fc.name, "maxSize", fc.cacheSize, "elapsedTime", time.Since(start))
+		slog.Info("Finished initializing cache", "cache", fc.name, "maxSize", fc.cacheSize, "elapsedTime", time.Since(start))
 		fc.ready.Store(true)
 		if err != nil {
-			log.Error(fmt.Sprintf("Cache %s will be DISABLED due to previous errors", "name"), fc.name, err)
+			slog.Error(fmt.Sprintf("Cache %s will be DISABLED due to previous errors", fc.name), "error", err)
 		}
 		if fc.disabled {
-			log.Debug("Cache DISABLED", "cache", fc.name, "size", fc.cacheSize)
+			slog.Debug("Cache DISABLED", "cache", fc.name, "size", fc.cacheSize)
 		}
 	}()
 
@@ -135,7 +136,7 @@ func (fc *fileCache) Disabled(_ context.Context) bool {
 
 func (fc *fileCache) invalidate(ctx context.Context, key string) error {
 	if !fc.Available(ctx) {
-		log.Debug(ctx, "Cache not initialized yet. Cannot invalidate key", "cache", fc.name, "key", key)
+		slog.DebugContext(ctx, "Cache not initialized yet. Cannot invalidate key", "cache", fc.name, "key", key)
 		return nil
 	}
 	if !fc.cache.Exists(key) {
@@ -143,14 +144,14 @@ func (fc *fileCache) invalidate(ctx context.Context, key string) error {
 	}
 	err := fc.cache.Remove(key)
 	if err != nil {
-		log.Warn(ctx, "Error removing key from cache", "cache", fc.name, "key", key, err)
+		slog.WarnContext(ctx, "Error removing key from cache", "cache", fc.name, "key", key, "error", err)
 	}
 	return err
 }
 
 func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 	if !fc.Available(ctx) {
-		log.Debug(ctx, "Cache not initialized yet. Reading data directly from reader", "cache", fc.name)
+		slog.DebugContext(ctx, "Cache not initialized yet. Reading data directly from reader", "cache", fc.name)
 		reader, err := fc.getReader(ctx, arg)
 		if err != nil {
 			return nil, err
@@ -163,7 +164,7 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		// The entry outlived its data file. Drop it and retry, or every future Get
 		// for this key fails for the rest of the process's life.
-		log.Debug(ctx, "Cache entry lost its data file. Re-fetching", "cache", fc.name, "key", key)
+		slog.DebugContext(ctx, "Cache entry lost its data file. Re-fetching", "cache", fc.name, "key", key)
 		_ = fc.invalidate(ctx, key)
 		r, w, err = fc.cache.Get(key)
 	}
@@ -174,7 +175,7 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 	cached := w == nil
 
 	if !cached {
-		log.Trace(ctx, "Cache MISS", "cache", fc.name, "key", key)
+		log.TraceContext(ctx, "Cache MISS", "cache", fc.name, "key", key)
 		reader, err := fc.getReader(ctx, arg)
 		if err != nil {
 			_ = r.Close()
@@ -184,10 +185,10 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 		}
 		go func() {
 			if err := fc.copyAndClose(ctx, key, w, reader); err != nil {
-				log.Debug(ctx, "Error storing file in cache", "cache", fc.name, "key", key, err)
+				slog.DebugContext(ctx, "Error storing file in cache", "cache", fc.name, "key", key, "error", err)
 				_ = fc.invalidate(ctx, key)
 			} else {
-				log.Trace(ctx, "File successfully stored in cache", "cache", fc.name, "key", key)
+				log.TraceContext(ctx, "File successfully stored in cache", "cache", fc.name, "key", key)
 			}
 		}()
 	}
@@ -196,7 +197,7 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 	if cached {
 		size := getFinalCachedSize(r)
 		if size >= 0 {
-			log.Trace(ctx, "Cache HIT", "cache", fc.name, "key", key, "size", size)
+			log.TraceContext(ctx, "Cache HIT", "cache", fc.name, "key", key, "size", size)
 			sr := io.NewSectionReader(r, 0, size)
 			return &CachedStream{
 				Reader: sr,
@@ -205,7 +206,7 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 				Cached: true,
 			}, nil
 		} else {
-			log.Trace(ctx, "Cache HIT", "cache", fc.name, "key", key)
+			log.TraceContext(ctx, "Cache HIT", "cache", fc.name, "key", key)
 		}
 	}
 
@@ -272,8 +273,8 @@ func (fc *fileCache) copyAndClose(ctx context.Context, key string, w io.WriteClo
 		}
 		return err
 	} else {
-		log.Warn(ctx, "Cache writer cannot report failures; readers will see a truncated entry as a clean EOF",
-			"cache", fc.name, "key", key, err)
+		slog.WarnContext(ctx, "Cache writer cannot report failures; readers will see a truncated entry as a clean EOF",
+			"cache", fc.name, "key", key, "error", err)
 	}
 	if cErr := w.Close(); cErr != nil {
 		err = multierror.Append(err, fmt.Errorf("closing cache writer: %w", cErr))
@@ -288,19 +289,19 @@ func (fc *fileCache) markComplete(ctx context.Context, key string) {
 		return
 	}
 	if err := fc.fs.MarkComplete(key); err != nil {
-		log.Warn(ctx, "Error writing cache completion marker", "cache", fc.name, "key", key, err)
+		slog.WarnContext(ctx, "Error writing cache completion marker", "cache", fc.name, "key", key, "error", err)
 	}
 }
 
 func newFSCache(name, cacheSize, cacheFolder string, maxItems int) (fscache.Cache, *spreadFS, error) {
 	size, err := humanize.ParseBytes(cacheSize)
 	if err != nil {
-		log.Error("Invalid cache size. Using default size", "cache", name, "size", cacheSize,
+		slog.Error("Invalid cache size. Using default size", "cache", name, "size", cacheSize,
 			"defaultSize", humanize.Bytes(consts.DefaultCacheSize))
 		size = consts.DefaultCacheSize
 	}
 	if size == 0 {
-		log.Warn(name + " cache disabled")
+		slog.Warn(name + " cache disabled")
 		return nil, nil, nil
 	}
 
@@ -309,16 +310,16 @@ func newFSCache(name, cacheSize, cacheFolder string, maxItems int) (fscache.Cach
 	cacheFolder = filepath.Join(conf.Server().CacheFolder.MustPath(), cacheFolder)
 
 	var fs *spreadFS
-	log.Info(fmt.Sprintf("Creating %s cache", name), "path", cacheFolder, "maxSize", humanize.Bytes(size))
+	slog.Info(fmt.Sprintf("Creating %s cache", name), "path", cacheFolder, "maxSize", humanize.Bytes(size))
 	fs, err = NewSpreadFS(cacheFolder, 0755)
 	if err != nil {
-		log.Error(fmt.Sprintf("Error initializing %s cache FS", name), err)
+		slog.Error(fmt.Sprintf("Error initializing %s cache FS", name), "error", err)
 		return nil, nil, err
 	}
 
 	ck, err := fscache.NewCacheWithHaunter(fs, h)
 	if err != nil {
-		log.Error(fmt.Sprintf("Error initializing %s cache", name), err)
+		slog.Error(fmt.Sprintf("Error initializing %s cache", name), "error", err)
 		return nil, nil, err
 	}
 	ck.SetKeyMapper(fs.KeyMapper)

@@ -54,6 +54,11 @@ linters:
           deny:
             - pkg: github.com/Masterminds/squirrel
               desc: "Build SQL with github.com/navidrome/navidrome/db/sqlb, which types SQL text."
+        slog-only:
+          list-mode: lax
+          deny:
+            - pkg: github.com/sirupsen/logrus
+              desc: "Log with log/slog."
         sql-leaf:
           list-mode: lax
           files:
@@ -201,6 +206,7 @@ linters:
       # third-party enums: listing every value only adds noise; our own enums must be listed in full
       ignore-types:
         - ^reflect\.Kind$
+        - ^log/slog\.(Kind|Level)$
         - ^go\.senan\.xyz/taglib\.FileFormat$
     forbidigo:
       forbid:
@@ -252,10 +258,17 @@ linters:
       - path: _test\.go
         linters:
           - containedctx
-      # log calls take ctx as their first `any` argument, which contextcheck cannot follow
+      # code that has no ctx still logs
+      - linters:
+          - ctxvariant
+        text: "use (log/slog|github\\.com/navidrome/navidrome/log)\\.\\w+Context "
       - linters:
           - contextcheck
-        text: "log->parseArgs` should pass the context parameter"
+        text: "(\\b(Trace|Fatal|stopWatcher)|(extismLogger|handleWatcherEvent)\\$1)` should pass the context parameter"
+      # the plain text output quotes line breaks, so a value cannot forge an entry
+      - linters:
+          - gosec
+        text: "G706"
       # tests build SQL from their own fixtures, and migrations are frozen once released
       - path: (_test\.go|^db/migrations/)
         linters:

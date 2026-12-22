@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"log/slog"
 	"reflect"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	id2 "github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -142,7 +142,7 @@ func (r sqlRepository) sortMapping(sort string) SQL {
 		if term, ok := r.sortTerm(part); ok {
 			mapped = append(mapped, term)
 		} else {
-			log.Warn("Ignoring invalid sort field", "sort", part, "table", r.tableName)
+			slog.Warn("Ignoring invalid sort field", "sort", part, "table", r.tableName)
 		}
 	}
 	return Join(mapped, ", ")

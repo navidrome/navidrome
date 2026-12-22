@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
@@ -47,7 +48,7 @@ func (s *deciderService) MakeDecision(ctx context.Context, mf *model.MediaFile, 
 	var probe *ffmpeg.AudioProbeResult
 	if !opts.SkipProbe {
 		if !s.ff.IsProbeAvailable() {
-			log.Debug(ctx, "ffprobe not available, using tag metadata for transcode decision", "mediaID", mf.ID)
+			slog.DebugContext(ctx, "ffprobe not available, using tag metadata for transcode decision", "mediaID", mf.ID)
 		} else {
 			var err error
 			probe, err = s.ensureProbed(ctx, mf)
@@ -61,13 +62,13 @@ func (s *deciderService) MakeDecision(ctx context.Context, mf *model.MediaFile, 
 	decision.SourceStream = buildSourceStream(mf, probe)
 	src := &decision.SourceStream
 
-	log.Trace(ctx, "Making transcode decision", "mediaID", mf.ID, "container", src.Container,
+	log.TraceContext(ctx, "Making transcode decision", "mediaID", mf.ID, "container", src.Container,
 		"codec", src.Codec, "bitrate", src.Bitrate, "channels", src.Channels,
 		"sampleRate", src.SampleRate, "lossless", src.IsLossless, "client", clientInfo.Name)
 
 	// Check global bitrate constraint first.
 	if clientInfo.MaxAudioBitrate > 0 && src.Bitrate > clientInfo.MaxAudioBitrate {
-		log.Trace(ctx, "Global bitrate constraint exceeded, skipping direct play",
+		log.TraceContext(ctx, "Global bitrate constraint exceeded, skipping direct play",
 			"sourceBitrate", src.Bitrate, "maxAudioBitrate", clientInfo.MaxAudioBitrate)
 		decision.TranscodeReasons = append(decision.TranscodeReasons, "audio bitrate not supported")
 		// Skip direct play profiles entirely — global constraint fails
@@ -86,7 +87,7 @@ func (s *deciderService) MakeDecision(ctx context.Context, mf *model.MediaFile, 
 
 	// If direct play is possible, we're done
 	if decision.CanDirectPlay {
-		log.Debug(ctx, "Transcode decision: direct play", "mediaID", mf.ID, "container", src.Container, "codec", src.Codec)
+		slog.DebugContext(ctx, "Transcode decision: direct play", "mediaID", mf.ID, "container", src.Container, "codec", src.Codec)
 		return decision, nil
 	}
 
@@ -105,7 +106,7 @@ func (s *deciderService) MakeDecision(ctx context.Context, mf *model.MediaFile, 
 	}
 
 	if decision.CanTranscode {
-		log.Debug(ctx, "Transcode decision: transcode", "mediaID", mf.ID,
+		slog.DebugContext(ctx, "Transcode decision: transcode", "mediaID", mf.ID,
 			"targetFormat", decision.TargetFormat, "targetBitrate", decision.TargetBitrate,
 			"targetChannels", decision.TargetChannels, "reasons", decision.TranscodeReasons)
 	}
@@ -113,7 +114,7 @@ func (s *deciderService) MakeDecision(ctx context.Context, mf *model.MediaFile, 
 	// If neither direct play nor transcode is possible
 	if !decision.CanDirectPlay && !decision.CanTranscode {
 		decision.ErrorReason = "no compatible playback profile found"
-		log.Warn(ctx, "Transcode decision: no compatible profile", "mediaID", mf.ID,
+		slog.WarnContext(ctx, "Transcode decision: no compatible profile", "mediaID", mf.ID,
 			"container", src.Container, "codec", src.Codec, "reasons", decision.TranscodeReasons)
 	}
 
@@ -160,7 +161,7 @@ func applyServerOverride(ctx context.Context, original *ClientInfo, trc *model.T
 		maxBitRate = player.MaxBitRate
 	}
 
-	log.Debug(ctx, "Applying server-side transcoding override",
+	slog.DebugContext(ctx, "Applying server-side transcoding override",
 		"targetFormat", trc.TargetFormat, "maxBitRate", maxBitRate,
 		"client", original.Name)
 
@@ -240,7 +241,7 @@ func (s *deciderService) checkDirectPlayProfile(src *Details, profile *DirectPla
 func (s *deciderService) computeTranscodedStream(ctx context.Context, src *Details, profile *Profile, clientInfo *ClientInfo) (*Details, string) {
 	// Check protocol (only http for now)
 	if profile.Protocol != "" && !strings.EqualFold(profile.Protocol, ProtocolHTTP) {
-		log.Trace(ctx, "Skipping transcoding profile: unsupported protocol", "protocol", profile.Protocol)
+		log.TraceContext(ctx, "Skipping transcoding profile: unsupported protocol", "protocol", profile.Protocol)
 		return nil, ""
 	}
 
@@ -251,7 +252,7 @@ func (s *deciderService) computeTranscodedStream(ctx context.Context, src *Detai
 
 	// Verify we have a transcoding command available (DB custom or built-in default)
 	if LookupTranscodeCommand(ctx, s.ds, targetFormat) == "" {
-		log.Trace(ctx, "Skipping transcoding profile: no transcoding command available", "targetFormat", targetFormat)
+		log.TraceContext(ctx, "Skipping transcoding profile: no transcoding command available", "targetFormat", targetFormat)
 		return nil, ""
 	}
 
@@ -261,7 +262,7 @@ func (s *deciderService) computeTranscodedStream(ctx context.Context, src *Detai
 	// Lossless output from a lossy source is far larger than the source, so no bitrate cap can be honored
 	lossyToLosslessAllowed := clientInfo.AllowLossyToLossless && clientInfo.MaxAudioBitrate == 0
 	if lossyToLossless && !lossyToLosslessAllowed {
-		log.Trace(ctx, "Skipping transcoding profile: lossy to lossless not allowed", "sourceCodec", src.Codec,
+		log.TraceContext(ctx, "Skipping transcoding profile: lossy to lossless not allowed", "sourceCodec", src.Codec,
 			"targetFormat", targetFormat, "maxAudioBitrate", clientInfo.MaxAudioBitrate)
 		return nil, ""
 	}
@@ -377,7 +378,7 @@ func (s *deciderService) computeBitrate(ctx context.Context, src *Details, targe
 			}
 		} else {
 			if clientInfo.MaxAudioBitrate > 0 && src.Bitrate > clientInfo.MaxAudioBitrate {
-				log.Trace(ctx, "Skipping transcoding profile: lossless target exceeds bitrate limit",
+				log.TraceContext(ctx, "Skipping transcoding profile: lossless target exceeds bitrate limit",
 					"targetFormat", targetFormat, "sourceBitrate", src.Bitrate, "maxAudioBitrate", clientInfo.MaxAudioBitrate)
 				return false
 			}
@@ -401,12 +402,12 @@ func (s *deciderService) applyCodecLimitations(ctx context.Context, sourceBitrat
 		for _, lim := range codecProfile.Limitations {
 			result := applyLimitation(sourceBitrate, &lim, ts)
 			if strings.EqualFold(lim.Name, LimitationAudioBitrate) && targetIsLossless && result == adjustAdjusted {
-				log.Trace(ctx, "Skipping transcoding profile: cannot adjust bitrate for lossless target",
+				log.TraceContext(ctx, "Skipping transcoding profile: cannot adjust bitrate for lossless target",
 					"targetFormat", targetFormat, "codec", targetCodec, "limitation", lim.Name)
 				return false
 			}
 			if result == adjustCannotFit {
-				log.Trace(ctx, "Skipping transcoding profile: codec limitation cannot be satisfied",
+				log.TraceContext(ctx, "Skipping transcoding profile: codec limitation cannot be satisfied",
 					"targetFormat", targetFormat, "codec", targetCodec, "limitation", lim.Name,
 					"comparison", lim.Comparison, "values", lim.Values)
 				return false
@@ -419,7 +420,7 @@ func (s *deciderService) applyCodecLimitations(ctx context.Context, sourceBitrat
 		for _, lim := range codecProfile.Limitations {
 			check := *ts
 			if applyLimitation(sourceBitrate, &lim, &check) != adjustNone {
-				log.Trace(ctx, "Skipping transcoding profile: codec limitations conflict",
+				log.TraceContext(ctx, "Skipping transcoding profile: codec limitations conflict",
 					"targetFormat", targetFormat, "codec", targetCodec, "limitation", lim.Name,
 					"comparison", lim.Comparison, "values", lim.Values)
 				return false
@@ -452,11 +453,11 @@ func (s *deciderService) ensureProbed(ctx context.Context, mf *model.MediaFile) 
 	mf.ProbeData = string(data)
 
 	if err := s.ds.MediaFile().UpdateProbeData(ctx, mf.ID, mf.ProbeData); err != nil {
-		log.Error(ctx, "Failed to persist probe data", "mediaID", mf.ID, err)
+		slog.ErrorContext(ctx, "Failed to persist probe data", "mediaID", mf.ID, "error", err)
 		// Don't fail the decision — we have the data in memory
 	}
 
-	log.Debug(ctx, "Probed media file", "mediaID", mf.ID, "codec", result.Codec,
+	slog.DebugContext(ctx, "Probed media file", "mediaID", mf.ID, "codec", result.Codec,
 		"profile", result.Profile, "bitRate", result.BitRate,
 		"sampleRate", result.SampleRate, "bitDepth", result.BitDepth, "channels", result.Channels)
 	return result, nil

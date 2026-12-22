@@ -6,12 +6,12 @@ import (
 	"bytes"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/navidrome/navidrome/core/artwork"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/cache"
 	"github.com/navidrome/navidrome/utils/req"
 )
@@ -96,7 +96,7 @@ func WriteImage(w http.ResponseWriter, r *http.Request, img *artwork.Image) erro
 		withdrawCaching(w)
 		return err
 	}
-	log.Warn(r, "Aborting truncated image response", "written", n, err)
+	slog.WarnContext(r.Context(), "Aborting truncated image response", "written", n, "error", err)
 	// The 200 is already sent, and a cut-off chunked body ends cleanly: only dropping the connection says "truncated".
 	panic(http.ErrAbortHandler)
 }

@@ -3,12 +3,12 @@ package public
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/auth"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/imghttp"
@@ -27,14 +27,14 @@ func (pub *Router) handleImages(w http.ResponseWriter, r *http.Request) {
 	p := req.Params(r)
 	id, _ := p.String(":id")
 	if id == "" {
-		log.Warn(r, "No id provided")
+		slog.WarnContext(r.Context(), "No id provided")
 		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
 
 	artId, err := decodeArtworkID(id)
 	if err != nil {
-		log.Error(r, "Error decoding artwork id", "id", id, err)
+		slog.ErrorContext(r.Context(), "Error decoding artwork id", "id", id, "error", err)
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
@@ -49,15 +49,15 @@ func (pub *Router) handleImages(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, context.Canceled):
 		return
 	case errors.Is(err, model.ErrNotFound):
-		log.Warn(r, "Couldn't find coverArt", "id", id, err)
+		slog.WarnContext(r.Context(), "Couldn't find coverArt", "id", id, "error", err)
 		http.Error(w, "Artwork not found", http.StatusNotFound)
 		return
 	case errors.Is(err, artwork.ErrUnavailable):
-		log.Debug(r, "Item does not have artwork", "id", id, err)
+		slog.DebugContext(r.Context(), "Item does not have artwork", "id", id, "error", err)
 		http.Error(w, "Artwork not found", http.StatusNotFound)
 		return
 	case err != nil:
-		log.Error(r, "Error retrieving coverArt", "id", id, err)
+		slog.ErrorContext(r.Context(), "Error retrieving coverArt", "id", id, "error", err)
 		http.Error(w, "Error retrieving coverArt", http.StatusInternalServerError)
 		return
 	}
@@ -67,7 +67,7 @@ func (pub *Router) handleImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := imghttp.WriteImage(w, r, img); err != nil {
-		log.Warn(ctx, "Error sending image", err)
+		slog.WarnContext(ctx, "Error sending image", "error", err)
 		http.Error(w, "Error sending image", http.StatusInternalServerError)
 	}
 }

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"sync"
 
 	"github.com/navidrome/navidrome/core/playback/mpv"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -80,25 +80,25 @@ func (pd *playbackDevice) String() string {
 }
 
 func (pd *playbackDevice) Get(ctx context.Context) (model.MediaFiles, DeviceStatus, error) {
-	log.Debug(ctx, "Processing Get action", "device", pd)
+	slog.DebugContext(ctx, "Processing Get action", "device", pd)
 	return pd.PlaybackQueue.Get(), pd.getStatus(), nil
 }
 
 func (pd *playbackDevice) Status(ctx context.Context) (DeviceStatus, error) {
-	log.Debug(ctx, fmt.Sprintf("processing Status action on: %s, queue: %s", pd, pd.PlaybackQueue))
+	slog.DebugContext(ctx, fmt.Sprintf("processing Status action on: %s, queue: %s", pd, pd.PlaybackQueue))
 	return pd.getStatus(), nil
 }
 
 // Set replaces the queue and stops playback. The Subsonic `set` action should keep the current track playing.
 func (pd *playbackDevice) Set(ctx context.Context, ids []string) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing Set action", "ids", ids, "device", pd)
+	slog.DebugContext(ctx, "Processing Set action", "ids", ids, "device", pd)
 
 	items, err := pd.loadMediaFiles(ctx, ids)
 	if err != nil {
 		return DeviceStatus{}, err
 	}
 	if _, err = pd.Clear(ctx); err != nil {
-		log.Error(ctx, "error setting tracks", ids)
+		slog.ErrorContext(ctx, "error setting tracks", "ids", ids, "error", err)
 		return pd.getStatus(), err
 	}
 	pd.PlaybackQueue.Add(items)
@@ -106,10 +106,10 @@ func (pd *playbackDevice) Set(ctx context.Context, ids []string) (DeviceStatus, 
 }
 
 func (pd *playbackDevice) Start(ctx context.Context) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing Start action", "device", pd)
+	slog.DebugContext(ctx, "Processing Start action", "device", pd)
 
 	pd.startTrackSwitcher.Do(func() {
-		log.Info(ctx, "Starting trackSwitcher goroutine")
+		slog.InfoContext(ctx, "Starting trackSwitcher goroutine")
 		// Start one trackSwitcher goroutine with each device
 		go func() {
 			pd.trackSwitcherGoroutine()
@@ -118,7 +118,7 @@ func (pd *playbackDevice) Start(ctx context.Context) (DeviceStatus, error) {
 
 	if pd.ActiveTrack != nil {
 		if pd.isPlaying() {
-			log.Debug("trying to start an already playing track")
+			slog.Debug("trying to start an already playing track")
 		} else {
 			pd.ActiveTrack.Unpause()
 		}
@@ -136,7 +136,7 @@ func (pd *playbackDevice) Start(ctx context.Context) (DeviceStatus, error) {
 }
 
 func (pd *playbackDevice) Stop(ctx context.Context) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing Stop action", "device", pd)
+	slog.DebugContext(ctx, "Processing Stop action", "device", pd)
 	if pd.ActiveTrack != nil {
 		pd.ActiveTrack.Pause()
 	}
@@ -144,7 +144,7 @@ func (pd *playbackDevice) Stop(ctx context.Context) (DeviceStatus, error) {
 }
 
 func (pd *playbackDevice) Skip(ctx context.Context, index int, offset int) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing Skip action", "index", index, "offset", offset, "device", pd)
+	slog.DebugContext(ctx, "Processing Skip action", "index", index, "offset", offset, "device", pd)
 
 	wasPlaying := pd.isPlaying()
 
@@ -166,14 +166,14 @@ func (pd *playbackDevice) Skip(ctx context.Context, index int, offset int) (Devi
 
 	err := pd.ActiveTrack.SetPosition(offset)
 	if err != nil {
-		log.Error(ctx, "error setting position", err)
+		slog.ErrorContext(ctx, "error setting position", "error", err)
 		return pd.getStatus(), err
 	}
 
 	if wasPlaying {
 		_, err = pd.Start(ctx)
 		if err != nil {
-			log.Error(ctx, "error starting new track after skipping")
+			slog.ErrorContext(ctx, "error starting new track after skipping")
 			return pd.getStatus(), err
 		}
 	}
@@ -182,7 +182,7 @@ func (pd *playbackDevice) Skip(ctx context.Context, index int, offset int) (Devi
 }
 
 func (pd *playbackDevice) Add(ctx context.Context, ids []string) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing Add action", "ids", ids, "device", pd)
+	slog.DebugContext(ctx, "Processing Add action", "ids", ids, "device", pd)
 	items, err := pd.loadMediaFiles(ctx, ids)
 	if err != nil {
 		return DeviceStatus{}, err
@@ -200,7 +200,7 @@ func (pd *playbackDevice) loadMediaFiles(ctx context.Context, ids []string) (mod
 		if err != nil {
 			return nil, err
 		}
-		log.Debug(ctx, "Found mediafile: "+mf.Path)
+		slog.DebugContext(ctx, "Found mediafile: "+mf.Path)
 		// The queue is shared by all jukebox users, so drop the loading user's own play data.
 		mf.Annotations = model.Annotations{AverageRating: mf.AverageRating}
 		mf.Bookmarkable = model.Bookmarkable{}
@@ -210,7 +210,7 @@ func (pd *playbackDevice) loadMediaFiles(ctx context.Context, ids []string) (mod
 }
 
 func (pd *playbackDevice) Clear(ctx context.Context) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing Clear action", "device", pd)
+	slog.DebugContext(ctx, "Processing Clear action", "device", pd)
 	if pd.ActiveTrack != nil {
 		pd.ActiveTrack.Pause()
 		pd.ActiveTrack.Close()
@@ -221,12 +221,12 @@ func (pd *playbackDevice) Clear(ctx context.Context) (DeviceStatus, error) {
 }
 
 func (pd *playbackDevice) Remove(ctx context.Context, index int) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing Remove action", "index", index, "device", pd)
+	slog.DebugContext(ctx, "Processing Remove action", "index", index, "device", pd)
 	// pausing if attempting to remove running track
 	if pd.isPlaying() && pd.PlaybackQueue.Index == index {
 		_, err := pd.Stop(ctx)
 		if err != nil {
-			log.Error(ctx, "error stopping running track")
+			slog.ErrorContext(ctx, "error stopping running track")
 			return pd.getStatus(), err
 		}
 	}
@@ -234,13 +234,13 @@ func (pd *playbackDevice) Remove(ctx context.Context, index int) (DeviceStatus, 
 	if index > -1 && index < pd.PlaybackQueue.Size() {
 		pd.PlaybackQueue.Remove(index)
 	} else {
-		log.Error(ctx, "Index to remove out of range: "+strconv.Itoa(index))
+		slog.ErrorContext(ctx, "Index to remove out of range: "+strconv.Itoa(index))
 	}
 	return pd.getStatus(), nil
 }
 
 func (pd *playbackDevice) Shuffle(ctx context.Context) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing Shuffle action", "device", pd)
+	slog.DebugContext(ctx, "Processing Shuffle action", "device", pd)
 	if pd.PlaybackQueue.Size() > 1 {
 		pd.PlaybackQueue.Shuffle()
 	}
@@ -249,7 +249,7 @@ func (pd *playbackDevice) Shuffle(ctx context.Context) (DeviceStatus, error) {
 
 // SetGain is used to control the playback volume. A float value between 0.0 and 1.0.
 func (pd *playbackDevice) SetGain(ctx context.Context, gain float32) (DeviceStatus, error) {
-	log.Debug(ctx, "Processing SetGain action", "newGain", gain, "device", pd)
+	slog.DebugContext(ctx, "Processing SetGain action", "newGain", gain, "device", pd)
 
 	if pd.ActiveTrack != nil {
 		pd.ActiveTrack.SetVolume(gain)
@@ -264,11 +264,11 @@ func (pd *playbackDevice) isPlaying() bool {
 }
 
 func (pd *playbackDevice) trackSwitcherGoroutine() {
-	log.Debug("Started trackSwitcher goroutine", "device", pd)
+	slog.Debug("Started trackSwitcher goroutine", "device", pd)
 	for {
 		select {
 		case <-pd.PlaybackDone:
-			log.Debug("Track switching detected")
+			slog.Debug("Track switching detected")
 			if pd.ActiveTrack != nil {
 				pd.ActiveTrack.Close()
 				pd.ActiveTrack = nil
@@ -276,19 +276,19 @@ func (pd *playbackDevice) trackSwitcherGoroutine() {
 
 			if !pd.PlaybackQueue.IsAtLastElement() {
 				pd.PlaybackQueue.IncreaseIndex()
-				log.Debug("Switching to next song", "queue", pd.PlaybackQueue.String())
+				slog.Debug("Switching to next song", "queue", pd.PlaybackQueue.String())
 				err := pd.switchActiveTrackByIndex(pd.PlaybackQueue.Index)
 				if err != nil {
-					log.Error("Error switching track", err)
+					slog.Error("Error switching track", "error", err)
 				}
 				if pd.ActiveTrack != nil {
 					pd.ActiveTrack.Unpause()
 				}
 			} else {
-				log.Debug("There is no song left in the playlist. Finish.")
+				slog.Debug("There is no song left in the playlist. Finish.")
 			}
 		case <-pd.serviceCtx.Done():
-			log.Debug("Stopping trackSwitcher goroutine", "device", pd.Name)
+			slog.Debug("Stopping trackSwitcher goroutine", "device", pd.Name)
 			return
 		}
 	}

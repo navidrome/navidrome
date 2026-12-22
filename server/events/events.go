@@ -3,12 +3,11 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"reflect"
 	"strings"
 	"time"
 	"unicode"
-
-	"github.com/navidrome/navidrome/log"
 )
 
 type eventCtxKey string
@@ -43,7 +42,7 @@ func (e *baseEvent) Name(evt Event) string {
 func (e *baseEvent) Data(evt Event) string {
 	data, err := json.Marshal(evt)
 	if err != nil {
-		log.Error("Error encoding event", "event", e.Name(evt), err)
+		slog.Error("Error encoding event", "event", e.Name(evt), "error", err)
 	}
 	return string(data)
 }
@@ -99,7 +98,7 @@ func (rr *RefreshResource) Data(evt Event) string {
 	r := evt.(*RefreshResource)
 	data, err := json.Marshal(r.resources)
 	if err != nil {
-		log.Error("Error encoding refresh event", err)
+		slog.Error("Error encoding refresh event", "error", err)
 	}
 	return string(data)
 }

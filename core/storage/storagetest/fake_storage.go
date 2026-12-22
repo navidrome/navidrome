@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"net/url"
 	"path"
@@ -238,7 +239,7 @@ func (ffs *FakeFS) ReadTags(paths ...string) (map[string]metadata.Info, error) {
 	for _, file := range paths {
 		p, err := ffs.parseFile(file)
 		if err != nil {
-			log.Warn("Error reading metadata from file", "file", file, "err", err)
+			slog.Warn("Error reading metadata from file", "file", file, "err", err)
 			errs = append(errs, err)
 		} else {
 			result[file] = *p

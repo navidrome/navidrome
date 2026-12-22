@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path"
 	"strconv"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/req"
 	"github.com/zeebo/xxh3"
 )
@@ -42,13 +42,13 @@ func withBasePath(body []byte, key string, quotedInBundle bool) []byte {
 	}
 	old := []byte(key + oldURL)
 	if bytes.Count(body, old) != 1 {
-		log.Error("API v1: server URL not found in the bundled spec, serving it without the base path", "key", key)
+		slog.Error("API v1: server URL not found in the bundled spec, serving it without the base path", "key", key)
 		return body
 	}
 	// A JSON string is also a valid YAML double-quoted scalar, so one encoding escapes both formats.
 	newURL, err := json.Marshal(serverURL)
 	if err != nil {
-		log.Error("API v1: could not encode the server URL, serving the spec without the base path", err)
+		slog.Error("API v1: could not encode the server URL, serving the spec without the base path", "error", err)
 		return body
 	}
 	return bytes.Replace(body, old, append([]byte(key), newURL...), 1)

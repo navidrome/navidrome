@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -74,7 +75,7 @@ func (r *libraryRepository) GetPath(ctx context.Context, id int) (string, error)
 	defer libLock.Unlock()
 	libs, err := r.GetAll(ctx)
 	if err != nil {
-		log.Error(ctx, "Error loading libraries from DB", err)
+		slog.ErrorContext(ctx, "Error loading libraries from DB", "error", err)
 		return "", err
 	}
 	for _, l := range libs {
@@ -227,7 +228,7 @@ func (r *libraryRepository) moveArtworkSources(ctx context.Context, oldPath, new
 		Set("source_path", Expr("? || substr(source_path, length(?) + 1)", newPrefix, oldPrefix)).
 		Where(And{Expr("substr(source_path, 1, length(?)) = ?", oldPrefix, oldPrefix), NotEq{"source": "upload"}})
 	if _, err := r.executeSQL(ctx, sq); err != nil {
-		log.Warn(ctx, "Could not move artwork sources to the new library path", "oldPath", oldPath, "newPath", newPath, err)
+		slog.WarnContext(ctx, "Could not move artwork sources to the new library path", "oldPath", oldPath, "newPath", newPath, "error", err)
 	}
 }
 
@@ -370,7 +371,7 @@ func (r *libraryRepository) Delete(ctx context.Context, id int) error {
 
 	// Clean up orphaned plugin references for the deleted library
 	if err := cleanupPluginLibraryReferences(ctx, r.db, id); err != nil {
-		log.Error(ctx, "Failed to cleanup plugin library references", "libraryID", id, err)
+		slog.ErrorContext(ctx, "Failed to cleanup plugin library references", "libraryID", id, "error", err)
 	}
 	return nil
 }
@@ -397,7 +398,7 @@ func (r *libraryRepository) Count(ctx context.Context, options ...rest.QueryOpti
 func (r *libraryRepository) Read(ctx context.Context, id string) (*model.Library, error) {
 	idInt, err := strconv.Atoi(id)
 	if err != nil {
-		log.Trace(ctx, "invalid library id: %s", id, err)
+		log.TraceContext(ctx, "Invalid library id", "id", id, "error", err)
 		return nil, rest.ErrNotFound
 	}
 	return r.Get(ctx, idInt)

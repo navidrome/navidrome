@@ -3,6 +3,7 @@ package public
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"path"
 
@@ -10,7 +11,6 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/core/publicurl"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/ui"
@@ -65,16 +65,16 @@ func (pub *Router) handleM3U(w http.ResponseWriter, r *http.Request) {
 func checkShareError(ctx context.Context, w http.ResponseWriter, err error, id string) {
 	switch {
 	case errors.Is(err, model.ErrExpired):
-		log.Error(ctx, "Share expired", "id", id, err)
+		slog.ErrorContext(ctx, "Share expired", "id", id, "error", err)
 		http.Error(w, "Share not available anymore", http.StatusGone)
 	case errors.Is(err, model.ErrNotFound):
-		log.Error(ctx, "Share not found", "id", id, err)
+		slog.ErrorContext(ctx, "Share not found", "id", id, "error", err)
 		http.Error(w, "Share not found", http.StatusNotFound)
 	case errors.Is(err, model.ErrNotAuthorized):
-		log.Error(ctx, "Share is not downloadable", "id", id, err)
+		slog.ErrorContext(ctx, "Share is not downloadable", "id", id, "error", err)
 		http.Error(w, "This share is not downloadable", http.StatusForbidden)
 	case err != nil:
-		log.Error(ctx, "Error retrieving share", "id", id, err)
+		slog.ErrorContext(ctx, "Error retrieving share", "id", id, "error", err)
 		http.Error(w, "Error retrieving share", http.StatusInternalServerError)
 	}
 }

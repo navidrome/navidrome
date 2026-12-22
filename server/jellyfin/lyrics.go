@@ -2,10 +2,10 @@ package jellyfin
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
 )
@@ -21,7 +21,7 @@ func (api *Router) playbackLyrics(ctx context.Context, mf *model.MediaFile) mode
 		defer close(resCh)
 		defer func() {
 			if r := recover(); r != nil {
-				log.Error(ctx, "Panic recovered in playback lyrics lookup", "id", mf.ID, "err", r)
+				slog.ErrorContext(ctx, "Panic recovered in playback lyrics lookup", "id", mf.ID, "err", r)
 			}
 		}()
 		resCh <- api.lyricsFor(ctx, mf)
@@ -40,7 +40,7 @@ func (api *Router) playbackLyrics(ctx context.Context, mf *model.MediaFile) mode
 func (api *Router) lyricsFor(ctx context.Context, mf *model.MediaFile) model.LyricList {
 	list, err := api.lyrics.GetLyrics(ctx, mf)
 	if err != nil {
-		log.Error(ctx, "Error getting lyrics", "id", mf.ID, "title", mf.Title, err)
+		slog.ErrorContext(ctx, "Error getting lyrics", "id", mf.ID, "title", mf.Title, "error", err)
 		return nil
 	}
 	return list

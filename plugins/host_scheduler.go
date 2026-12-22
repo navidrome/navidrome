@@ -3,11 +3,11 @@ package plugins
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"sync"
 	"time"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/plugins/capabilities"
 	"github.com/navidrome/navidrome/plugins/host"
@@ -88,7 +88,7 @@ func (s *schedulerServiceImpl) ScheduleOneTime(ctx context.Context, delaySeconds
 		timer:       timer,
 	}
 
-	log.Debug(ctx, "Scheduled one-time task", "plugin", s.pluginName, "scheduleID", scheduleID, "delaySeconds", delaySeconds)
+	slog.DebugContext(ctx, "Scheduled one-time task", "plugin", s.pluginName, "scheduleID", scheduleID, "delaySeconds", delaySeconds)
 	return scheduleID, nil
 }
 
@@ -121,7 +121,7 @@ func (s *schedulerServiceImpl) ScheduleRecurring(ctx context.Context, cronExpres
 		entryID:     entryID,
 	}
 
-	log.Debug(ctx, "Scheduled recurring task", "plugin", s.pluginName, "scheduleID", scheduleID, "cron", cronExpression)
+	slog.DebugContext(ctx, "Scheduled recurring task", "plugin", s.pluginName, "scheduleID", scheduleID, "cron", cronExpression)
 	return scheduleID, nil
 }
 
@@ -140,7 +140,7 @@ func (s *schedulerServiceImpl) CancelSchedule(ctx context.Context, scheduleID st
 	} else {
 		s.scheduler.Remove(entry.entryID)
 	}
-	log.Debug(ctx, "Cancelled schedule", "plugin", s.pluginName, "scheduleID", scheduleID)
+	slog.DebugContext(ctx, "Cancelled schedule", "plugin", s.pluginName, "scheduleID", scheduleID)
 	return nil
 }
 
@@ -158,20 +158,20 @@ func (s *schedulerServiceImpl) Close() error {
 		} else {
 			s.scheduler.Remove(entry.entryID)
 		}
-		log.Debug("Cancelled schedule on plugin unload", "plugin", s.pluginName, "scheduleID", scheduleID)
+		slog.Debug("Cancelled schedule on plugin unload", "plugin", s.pluginName, "scheduleID", scheduleID)
 	}
 	return nil
 }
 
 // invokeCallback calls the plugin's nd_scheduler_callback function.
 func (s *schedulerServiceImpl) invokeCallback(ctx context.Context, scheduleID string) {
-	log.Debug(ctx, "Scheduler callback invoked", "plugin", s.pluginName, "scheduleID", scheduleID)
+	slog.DebugContext(ctx, "Scheduler callback invoked", "plugin", s.pluginName, "scheduleID", scheduleID)
 
 	s.mu.Lock()
 	entry, exists := s.schedules[scheduleID]
 	if !exists {
 		s.mu.Unlock()
-		log.Warn(ctx, "Schedule entry not found during callback", "plugin", s.pluginName, "scheduleID", scheduleID)
+		slog.WarnContext(ctx, "Schedule entry not found during callback", "plugin", s.pluginName, "scheduleID", scheduleID)
 		return
 	}
 	payload := entry.payload
@@ -184,7 +184,7 @@ func (s *schedulerServiceImpl) invokeCallback(ctx context.Context, scheduleID st
 	s.manager.mu.RUnlock()
 
 	if !ok {
-		log.Warn(ctx, "Plugin not loaded when scheduler callback fired", "plugin", s.pluginName, "scheduleID", scheduleID)
+		slog.WarnContext(ctx, "Plugin not loaded when scheduler callback fired", "plugin", s.pluginName, "scheduleID", scheduleID)
 		return
 	}
 
@@ -198,11 +198,11 @@ func (s *schedulerServiceImpl) invokeCallback(ctx context.Context, scheduleID st
 	start := time.Now()
 	err := callPluginFunctionNoOutput(ctx, instance, FuncSchedulerCallback, input)
 	if err != nil {
-		log.Error(ctx, "Scheduler callback failed", "plugin", s.pluginName, "scheduleID", scheduleID, "duration", time.Since(start), err)
+		slog.ErrorContext(ctx, "Scheduler callback failed", "plugin", s.pluginName, "scheduleID", scheduleID, "duration", time.Since(start), "error", err)
 		return
 	}
 
-	log.Debug(ctx, "Scheduler callback completed", "plugin", s.pluginName, "scheduleID", scheduleID, "duration", time.Since(start))
+	slog.DebugContext(ctx, "Scheduler callback completed", "plugin", s.pluginName, "scheduleID", scheduleID, "duration", time.Since(start))
 }
 
 // Verify interface implementation

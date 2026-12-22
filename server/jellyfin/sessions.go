@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/navidrome/navidrome/core/scrobbler"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
 )
@@ -79,7 +79,7 @@ func (api *Router) reportPlaybackStart(w http.ResponseWriter, r *http.Request) {
 		ClientName:   clientName,
 	})
 	if err != nil {
-		log.Warn(ctx, "Jellyfin API: report playback start failed", "id", body.ItemId, err)
+		slog.WarnContext(ctx, "Jellyfin API: report playback start failed", "id", body.ItemId, "error", err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -107,7 +107,7 @@ func (api *Router) reportPlaybackProgress(w http.ResponseWriter, r *http.Request
 		ClientName:   clientName,
 	})
 	if err != nil {
-		log.Warn(ctx, "Jellyfin API: report playback progress failed", "id", body.ItemId, err)
+		slog.WarnContext(ctx, "Jellyfin API: report playback progress failed", "id", body.ItemId, "error", err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -134,7 +134,7 @@ func (api *Router) reportPlaybackStopped(w http.ResponseWriter, r *http.Request)
 		ClientName: clientName,
 	})
 	if err != nil {
-		log.Warn(ctx, "Jellyfin API: report playback stopped failed", "id", body.ItemId, err)
+		slog.WarnContext(ctx, "Jellyfin API: report playback stopped failed", "id", body.ItemId, "error", err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

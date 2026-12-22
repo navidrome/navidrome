@@ -3,6 +3,7 @@ package publicurl
 import (
 	"cmp"
 	"context"
+	"log/slog"
 	"net/url"
 	"path"
 	"strconv"
@@ -11,7 +12,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gg"
@@ -69,7 +69,7 @@ func PublicURL(ctx context.Context, u string, params url.Values) string {
 func AbsoluteURL(ctx context.Context, u string, params url.Values) string {
 	buildUrl, err := url.Parse(u)
 	if err != nil {
-		log.Error(ctx, "Failed to parse URL path", "url", u, err)
+		slog.ErrorContext(ctx, "Failed to parse URL path", "url", u, "error", err)
 		return ""
 	}
 	if strings.HasPrefix(u, "/") {
@@ -81,7 +81,7 @@ func AbsoluteURL(ctx context.Context, u string, params url.Values) string {
 			buildUrl.Scheme = scheme
 			buildUrl.Host = host
 		} else {
-			log.Debug(ctx, "Building a public URL with no public address available; set ShareURL to make it reachable", "url", u)
+			slog.DebugContext(ctx, "Building a public URL with no public address available; set ShareURL to make it reachable", "url", u)
 			buildUrl.Scheme = gg.If(conf.Server().TLSEnabled(), "https", "http")
 			buildUrl.Host = "localhost:" + strconv.Itoa(conf.Server().Port)
 		}

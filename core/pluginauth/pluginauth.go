@@ -5,13 +5,13 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"regexp"
 	"slices"
 	"time"
 
 	"github.com/jellydator/ttlcache/v3"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -93,7 +93,7 @@ func (s *Service) Buttons(ctx context.Context) []Button {
 		}
 		logins, err := s.logins(ctx, name, provider)
 		if err != nil {
-			log.Warn(ctx, "Could not get plugin logins", "plugin", name, err)
+			slog.WarnContext(ctx, "Could not get plugin logins", "plugin", name, "error", err)
 			continue
 		}
 		for _, l := range logins {
@@ -113,7 +113,7 @@ func (s *Service) logins(ctx context.Context, name string, provider Provider) ([
 	}
 	return slices.DeleteFunc(logins, func(l Login) bool {
 		if !loginIDRe.MatchString(l.ID) {
-			log.Warn(ctx, "Ignoring plugin login with an invalid id", "plugin", name, "login", l.ID)
+			slog.WarnContext(ctx, "Ignoring plugin login with an invalid id", "plugin", name, "login", l.ID)
 			return true
 		}
 		return false

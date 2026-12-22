@@ -3,9 +3,9 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"strings"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/pressly/goose/v3"
 )
 
@@ -90,7 +90,7 @@ func Up20200516140647UpdatePlaylistTracks(ctx context.Context, tx *sql.Tx, id st
 	for i, trackId := range trackList {
 		_, err := stmt.ExecContext(ctx, id, trackId, i+1)
 		if err != nil {
-			log.Error("Error adding track to playlist", "playlistId", id, "trackId", trackId, err)
+			slog.Error("Error adding track to playlist", "playlistId", id, "trackId", trackId, "error", err)
 		}
 	}
 	return nil

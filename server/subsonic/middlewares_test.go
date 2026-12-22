@@ -19,7 +19,6 @@ import (
 	"github.com/navidrome/navidrome/core"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -31,7 +30,7 @@ import (
 func newGetRequest(queryParams ...string) *http.Request {
 	r := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "/ping?"+strings.Join(queryParams, "&"), nil)
 	ctx := r.Context()
-	return r.WithContext(log.NewContext(ctx))
+	return r.WithContext(ctx)
 }
 
 func newPostRequest(queryParam string, formFields ...string) *http.Request {
@@ -40,7 +39,7 @@ func newPostRequest(queryParam string, formFields ...string) *http.Request {
 	Expect(err).ToNot(HaveOccurred())
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded; param=value")
 	ctx := r.Context()
-	return r.WithContext(log.NewContext(ctx))
+	return r.WithContext(ctx)
 }
 
 var _ = Describe("Middlewares", func() {

@@ -5,13 +5,13 @@ import (
 	"errors"
 	"io"
 	"iter"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/filter"
@@ -278,7 +278,7 @@ func (api *Router) streamResult(w http.ResponseWriter, r *http.Request, res item
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if err := write(w, stamped); err != nil {
-		log.Error(r.Context(), "Jellyfin API: error streaming response", err)
+		slog.ErrorContext(r.Context(), "Jellyfin API: error streaming response", "error", err)
 	}
 }
 
@@ -996,7 +996,7 @@ func (api *Router) songsByIDs(ctx context.Context, ids []string) map[string]mode
 	for chunk := range slice.CollectChunks(slices.Values(ids), 500) {
 		mfs, err := api.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"media_file.id": chunk}})
 		if err != nil {
-			log.Error(ctx, "Jellyfin API: error fetching songs by id", err)
+			slog.ErrorContext(ctx, "Jellyfin API: error fetching songs by id", "error", err)
 			continue
 		}
 		for _, mf := range mfs {
@@ -1112,7 +1112,7 @@ func applySort(opts *model.QueryOptions, itemType, sortBy, order string) {
 	case len(cols) > 0:
 		opts.Sort = strings.Join(cols, ", ")
 	case strings.TrimSpace(sortBy) != "":
-		log.Debug("Jellyfin API: no usable SortBy key, falling back to the default order",
+		slog.Debug("Jellyfin API: no usable SortBy key, falling back to the default order",
 			"itemType", itemType, "sortBy", sortBy)
 	}
 	if !mixedDirections(colOrders) {

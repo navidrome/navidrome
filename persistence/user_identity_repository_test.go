@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
@@ -17,7 +16,7 @@ var _ = Describe("UserIdentityRepository", func() {
 	var repo model.UserIdentityRepository
 
 	BeforeEach(func() {
-		ctx = log.NewContext(GinkgoT().Context())
+		ctx = GinkgoT().Context()
 		repo = newSQLStore(testDB()).UserIdentity()
 		DeferCleanup(func() {
 			_, _ = sqlb.Expr("delete from user_identity").Exec(ctx, testDB())

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
@@ -199,7 +198,7 @@ var _ = Describe("FTS5 Integration Search", func() {
 	)
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+		ctx = request.WithUser(GinkgoT().Context(), adminUser)
 		conn := testDB()
 		mr = newSQLStore(conn).MediaFile()
 		alr = newSQLStore(conn).Album()

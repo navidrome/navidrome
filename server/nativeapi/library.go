@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/core"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server"
 )
@@ -49,14 +49,14 @@ func getUserLibraries(service core.Library) http.HandlerFunc {
 				http.Error(w, "User not found", http.StatusNotFound)
 				return
 			}
-			log.Error(r.Context(), "Error getting user libraries", "userID", userID, err)
+			slog.ErrorContext(r.Context(), "Error getting user libraries", "userID", userID, "error", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(libraries); err != nil {
-			log.Error(r.Context(), "Error encoding user libraries response", err)
+			slog.ErrorContext(r.Context(), "Error encoding user libraries response", "error", err)
 		}
 	}
 }
@@ -73,7 +73,7 @@ func setUserLibraries(service core.Library) http.HandlerFunc {
 		}
 
 		if err := service.SetUserLibraries(r.Context(), userID, request.LibraryIDs); err != nil {
-			log.Error(r.Context(), "Error setting user libraries", "userID", userID, err)
+			slog.ErrorContext(r.Context(), "Error setting user libraries", "userID", userID, "error", err)
 			if errors.Is(err, model.ErrNotFound) {
 				http.Error(w, "User not found", http.StatusNotFound)
 				return
@@ -89,14 +89,14 @@ func setUserLibraries(service core.Library) http.HandlerFunc {
 		// Return updated user libraries
 		libraries, err := service.GetUserLibraries(r.Context(), userID)
 		if err != nil {
-			log.Error(r.Context(), "Error getting updated user libraries", "userID", userID, err)
+			slog.ErrorContext(r.Context(), "Error getting updated user libraries", "userID", userID, "error", err)
 			http.Error(w, "Internal server error", http.StatusInternalServerError)
 			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(libraries); err != nil {
-			log.Error(r.Context(), "Error encoding user libraries response", err)
+			slog.ErrorContext(r.Context(), "Error encoding user libraries response", "error", err)
 		}
 	}
 }

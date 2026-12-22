@@ -2,12 +2,12 @@ package persistence
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -105,7 +105,7 @@ func (r *radioRepository) Put(ctx context.Context, radio *model.Radio, colsToUpd
 	item := model.ArtworkQueueItem{ItemKind: model.KindRadioArtwork.Prefix(), ItemID: radio.ID, ImageType: model.ImageTypePrimary,
 		Priority: model.ArtworkPriorityBump}
 	if err := r.artworkQueue.Enqueue(ctx, item); err != nil {
-		log.Warn(ctx, "could not enqueue radio artwork", "id", radio.ID, err)
+		slog.WarnContext(ctx, "could not enqueue radio artwork", "id", radio.ID, "error", err)
 	}
 	return nil
 }

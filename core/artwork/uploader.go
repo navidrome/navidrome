@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 
 	"github.com/dustin/go-humanize"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils"
 )
@@ -64,7 +64,7 @@ func (s *uploader) SetImage(ctx context.Context, entityType string, entityID str
 
 	if oldPath != "" {
 		if err := os.Remove(oldPath); err != nil && !os.IsNotExist(err) {
-			log.Warn(ctx, "Artwork: Failed to remove old image", "path", oldPath, err)
+			slog.WarnContext(ctx, "Artwork: Failed to remove old image", "path", oldPath, "error", err)
 		}
 	}
 
@@ -86,7 +86,7 @@ func (s *uploader) EnqueueArtwork(ctx context.Context, entityType, id string) {
 		return
 	}
 	if err := Refresh(ctx, s.ds, kind, id); err != nil {
-		log.Warn(ctx, "Artwork: Could not refresh artwork after upload", "kind", kind, "id", id, err)
+		slog.WarnContext(ctx, "Artwork: Could not refresh artwork after upload", "kind", kind, "id", id, "error", err)
 	}
 }
 

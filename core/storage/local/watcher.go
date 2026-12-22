@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -21,7 +22,7 @@ func (s *localStorage) Start(ctx context.Context) (<-chan string, error) {
 	input := make(chan notify.EventInfo, 500)
 	// notify mangles absolute symlink targets on Windows (D:\x becomes /D:\x), so give it the resolved path
 	libPath := filepath.Join(s.resolvedPath, "...")
-	log.Debug(ctx, "Starting watcher", "lib", libPath)
+	slog.DebugContext(ctx, "Starting watcher", "lib", libPath)
 	if err := notify.Watch(libPath, input, WatchEvents); err != nil {
 		s.watching.Store(false)
 		return nil, fmt.Errorf("starting watcher on %s: %w", libPath, err)
@@ -36,12 +37,12 @@ func (s *localStorage) Start(ctx context.Context) (<-chan string, error) {
 		for {
 			select {
 			case event := <-input:
-				log.Trace(ctx, "Detected change", "event", event, "lib", s.u.Path)
+				log.TraceContext(ctx, "Detected change", "event", event, "lib", s.u.Path)
 				name := event.Path()
 				name = strings.Replace(name, s.resolvedPath, s.u.Path, 1)
 				output <- name
 			case <-ctx.Done():
-				log.Debug(ctx, "Stopping watcher", "path", s.u.Path)
+				slog.DebugContext(ctx, "Stopping watcher", "path", s.u.Path)
 				s.watching.Store(false)
 				return
 			}

@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"slices"
 	"sync"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/str"
 )
 
@@ -97,7 +97,7 @@ func encodeSteps(steps []TraceStep, sourcePath string) string {
 	}
 	b, err := json.Marshal(out)
 	if err != nil {
-		log.Error("Artwork: Could not encode resolution trace", err)
+		slog.Error("Artwork: Could not encode resolution trace", "error", err)
 	}
 	return string(b)
 }

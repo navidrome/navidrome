@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -17,7 +18,6 @@ import (
 	"github.com/navidrome/navidrome/core/scrobbler"
 	"github.com/navidrome/navidrome/core/sonic"
 	"github.com/navidrome/navidrome/core/stream"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/server/events"
@@ -241,14 +241,14 @@ func (api *Router) ok(w http.ResponseWriter, r *http.Request, payload any) {
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		log.Error(r.Context(), "Jellyfin API: error encoding response", err)
+		slog.ErrorContext(r.Context(), "Jellyfin API: error encoding response", "error", err)
 	}
 }
 
 // notFound handles unmatched routes and unsupported methods, logging them so unimplemented
 // endpoints surface instead of returning chi's default plain-text 404/405.
 func (api *Router) notFound(w http.ResponseWriter, r *http.Request) {
-	log.Debug(r.Context(), "Jellyfin API: unhandled route", "method", r.Method, "path", r.URL.Path)
+	slog.DebugContext(r.Context(), "Jellyfin API: unhandled route", "method", r.Method, "path", r.URL.Path)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
 	_, _ = w.Write([]byte(`{}`))
@@ -257,6 +257,6 @@ func (api *Router) notFound(w http.ResponseWriter, r *http.Request) {
 // internalError logs the real error and writes a generic 500, so internal detail (ffmpeg output,
 // file paths) never reaches the client.
 func (api *Router) internalError(w http.ResponseWriter, r *http.Request, err error) {
-	log.Error(r.Context(), "Jellyfin API: internal error", "method", r.Method, "path", r.URL.Path, err)
+	slog.ErrorContext(r.Context(), "Jellyfin API: internal error", "method", r.Method, "path", r.URL.Path, "error", err)
 	http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 }

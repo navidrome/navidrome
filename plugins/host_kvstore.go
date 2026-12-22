@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,7 +77,7 @@ func newKVStoreService(ctx context.Context, pluginName string, perm *KVStorePerm
 		return nil, fmt.Errorf("migrating kvstore schema: %w", err)
 	}
 
-	log.Debug("Initialized plugin kvstore", "plugin", pluginName, "path", dbPath, "maxSize", humanize.Bytes(uint64(maxSize)))
+	slog.Debug("Initialized plugin kvstore", "plugin", pluginName, "path", dbPath, "maxSize", humanize.Bytes(uint64(maxSize)))
 
 	cleanupCtx, cancel := context.WithCancel(ctx)
 	svc := &kvstoreServiceImpl{
@@ -176,7 +177,7 @@ func (s *kvstoreServiceImpl) setValue(ctx context.Context, key string, value []b
 		return fmt.Errorf("storing value: %w", err)
 	}
 
-	log.Trace(ctx, "KVStore.Set", "plugin", s.pluginName, "key", key, "size", newValueSize, "ttlSeconds", ttlSeconds)
+	log.TraceContext(ctx, "KVStore.Set", "plugin", s.pluginName, "key", key, "size", newValueSize, "ttlSeconds", ttlSeconds)
 	return nil
 }
 
@@ -204,7 +205,7 @@ func (s *kvstoreServiceImpl) Get(ctx context.Context, key string) ([]byte, bool,
 		return nil, false, fmt.Errorf("reading value: %w", err)
 	}
 
-	log.Trace(ctx, "KVStore.Get", "plugin", s.pluginName, "key", key, "found", true)
+	log.TraceContext(ctx, "KVStore.Get", "plugin", s.pluginName, "key", key, "found", true)
 	return value, true, nil
 }
 
@@ -215,7 +216,7 @@ func (s *kvstoreServiceImpl) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("deleting value: %w", err)
 	}
 
-	log.Trace(ctx, "KVStore.Delete", "plugin", s.pluginName, "key", key)
+	log.TraceContext(ctx, "KVStore.Delete", "plugin", s.pluginName, "key", key)
 	return nil
 }
 
@@ -261,7 +262,7 @@ func (s *kvstoreServiceImpl) List(ctx context.Context, prefix string) ([]string,
 		return nil, fmt.Errorf("iterating keys: %w", err)
 	}
 
-	log.Trace(ctx, "KVStore.List", "plugin", s.pluginName, "prefix", prefix, "count", len(keys))
+	log.TraceContext(ctx, "KVStore.List", "plugin", s.pluginName, "prefix", prefix, "count", len(keys))
 	return keys, nil
 }
 
@@ -271,7 +272,7 @@ func (s *kvstoreServiceImpl) GetStorageUsed(ctx context.Context) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
-	log.Trace(ctx, "KVStore.GetStorageUsed", "plugin", s.pluginName, "bytes", used)
+	log.TraceContext(ctx, "KVStore.GetStorageUsed", "plugin", s.pluginName, "bytes", used)
 	return used, nil
 }
 
@@ -293,7 +294,7 @@ func (s *kvstoreServiceImpl) DeleteByPrefix(ctx context.Context, prefix string) 
 		return 0, fmt.Errorf("getting deleted count: %w", err)
 	}
 
-	log.Trace(ctx, "KVStore.DeleteByPrefix", "plugin", s.pluginName, "prefix", prefix, "deletedCount", count)
+	log.TraceContext(ctx, "KVStore.DeleteByPrefix", "plugin", s.pluginName, "prefix", prefix, "deletedCount", count)
 	return count, nil
 }
 
@@ -331,7 +332,7 @@ func (s *kvstoreServiceImpl) GetMany(ctx context.Context, keys []string) (map[st
 		rows.Close()
 	}
 
-	log.Trace(ctx, "KVStore.GetMany", "plugin", s.pluginName, "requested", len(keys), "found", len(result))
+	log.TraceContext(ctx, "KVStore.GetMany", "plugin", s.pluginName, "requested", len(keys), "found", len(result))
 	return result, nil
 }
 
@@ -355,17 +356,17 @@ func (s *kvstoreServiceImpl) cleanupLoop(ctx context.Context) {
 func (s *kvstoreServiceImpl) cleanupExpired(ctx context.Context) {
 	result, err := s.db.ExecContext(ctx, `DELETE FROM kvstore WHERE expires_at IS NOT NULL AND expires_at < datetime('now')`)
 	if err != nil {
-		log.Error(ctx, "KVStore cleanup: failed to delete expired keys", "plugin", s.pluginName, err)
+		slog.ErrorContext(ctx, "KVStore cleanup: failed to delete expired keys", "plugin", s.pluginName, "error", err)
 		return
 	}
 	if count, err := result.RowsAffected(); err == nil && count > 0 {
-		log.Debug("KVStore cleanup completed", "plugin", s.pluginName, "deletedKeys", count)
+		slog.Debug("KVStore cleanup completed", "plugin", s.pluginName, "deletedKeys", count)
 	}
 }
 
 // Close stops the cleanup goroutine and closes the SQLite database connection.
 func (s *kvstoreServiceImpl) Close() error {
-	log.Debug("Closing plugin kvstore", "plugin", s.pluginName)
+	slog.Debug("Closing plugin kvstore", "plugin", s.pluginName)
 	s.cancel()
 	s.wg.Wait()
 	return s.db.Close()

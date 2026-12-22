@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"os"
 	"slices"
@@ -16,7 +17,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils"
@@ -430,7 +430,7 @@ func (r *artistRepository) purgeEmpty(ctx context.Context) error {
 		return fmt.Errorf("purging empty artists: %w", err)
 	}
 	if c > 0 {
-		log.Debug(ctx, "Purged empty artists", "totalDeleted", c)
+		slog.DebugContext(ctx, "Purged empty artists", "totalDeleted", c)
 	}
 
 	if len(imageFiles) == 0 {
@@ -438,14 +438,14 @@ func (r *artistRepository) purgeEmpty(ctx context.Context) error {
 	}
 
 	// Best-effort cleanup of uploaded image files
-	log.Debug(ctx, "Cleaning up artist images", "totalImages", len(imageFiles))
+	slog.DebugContext(ctx, "Cleaning up artist images", "totalImages", len(imageFiles))
 	for _, filename := range imageFiles {
 		path := model.UploadedImagePath(consts.EntityArtist, filename)
 		if path == "" {
 			continue
 		}
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			log.Warn(ctx, "Failed to remove artist image during GC", "path", path, err)
+			slog.WarnContext(ctx, "Failed to remove artist image during GC", "path", path, "error", err)
 		}
 	}
 	return nil
@@ -579,21 +579,21 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 	cleanupSQL := Delete("library_artist").Where(Expr("stats = '{}'"))
 	cleanupRows, err := r.executeSQL(ctx, cleanupSQL)
 	if err != nil {
-		log.Warn(ctx, "Failed to cleanup empty library_artist entries", err)
+		slog.WarnContext(ctx, "Failed to cleanup empty library_artist entries", "error", err)
 	} else {
 		if cleanupRows > 0 {
-			log.Debug(ctx, "Cleaned up empty library_artist entries", "rowsDeleted", cleanupRows)
+			slog.DebugContext(ctx, "Cleaned up empty library_artist entries", "rowsDeleted", cleanupRows)
 		}
 		// Reconcile orphans whenever the cleanup removed rows, and on a full refresh so a full scan
 		// also heals any left by older versions.
 		if cleanupRows > 0 || allArtists {
 			if err := r.markOrphansMissing(ctx); err != nil {
-				log.Warn(ctx, "Failed to mark orphaned artists missing after library_artist cleanup", err)
+				slog.WarnContext(ctx, "Failed to mark orphaned artists missing after library_artist cleanup", "error", err)
 			}
 		}
 	}
 
-	log.Debug(ctx, "RefreshStats: Successfully updated stats.", "totalDBRowsAffected", totalRowsAffected)
+	slog.DebugContext(ctx, "RefreshStats: Successfully updated stats.", "totalDBRowsAffected", totalRowsAffected)
 	return totalRowsAffected, nil
 }
 

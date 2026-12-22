@@ -3,13 +3,13 @@ package subsonic
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/stream"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
@@ -41,8 +41,8 @@ func (api *Router) Stream(w http.ResponseWriter, r *http.Request) (*responses.Su
 
 	// Make sure the stream will be closed at the end, to avoid leakage
 	defer func() {
-		if err := stream.Close(); err != nil && log.IsGreaterOrEqualTo(log.LevelDebug) {
-			log.Error("Error closing stream", "id", id, "file", stream.Name(), err)
+		if err := stream.Close(); err != nil && slog.Default().Enabled(ctx, slog.LevelDebug) {
+			slog.Error("Error closing stream", "id", id, "file", stream.Name(), "error", err)
 		}
 	}()
 
@@ -63,7 +63,7 @@ func (api *Router) Download(w http.ResponseWriter, r *http.Request) (*responses.
 	}
 
 	if !conf.Server().EnableDownloads {
-		log.Warn(ctx, "Downloads are disabled", "user", username, "id", id)
+		slog.WarnContext(ctx, "Downloads are disabled", "user", username, "id", id)
 		return nil, newError(responses.ErrorAuthorizationFail, "downloads are disabled")
 	}
 
@@ -111,8 +111,8 @@ func (api *Router) Download(w http.ResponseWriter, r *http.Request) (*responses.
 
 		// Make sure the stream will be closed at the end, to avoid leakage
 		defer func() {
-			if err := stream.Close(); err != nil && log.IsGreaterOrEqualTo(log.LevelDebug) {
-				log.Error("Error closing stream", "id", id, "file", stream.Name(), err)
+			if err := stream.Close(); err != nil && slog.Default().Enabled(ctx, slog.LevelDebug) {
+				slog.Error("Error closing stream", "id", id, "file", stream.Name(), "error", err)
 			}
 		}()
 
@@ -146,7 +146,7 @@ func (api *Router) Download(w http.ResponseWriter, r *http.Request) (*responses.
 // signal operators can act on.
 func handleArchiveErr(ctx context.Context, id string, err error) error {
 	if errors.Is(err, stream.ErrTooManyTranscodes) {
-		log.Warn(ctx, "Archive download finalized early: transcode cap reached", "id", id, err)
+		slog.WarnContext(ctx, "Archive download finalized early: transcode cap reached", "id", id, "error", err)
 		return nil
 	}
 	return err

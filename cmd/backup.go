@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"log/slog"
 	"path/filepath"
 	"time"
 
@@ -83,11 +84,11 @@ func runBackup(ctx context.Context) {
 	start := time.Now()
 	path, err := db.Backup(ctx)
 	if err != nil {
-		log.Fatal("Error backing up database", "backupPath", conf.Server().Backup.Path, err)
+		log.Fatal("Error backing up database", "backupPath", conf.Server().Backup.Path, "error", err)
 	}
 
 	elapsed := time.Since(start)
-	log.Info("Backup complete", "elapsed", elapsed, "path", path)
+	slog.Info("Backup complete", "elapsed", elapsed, "path", path)
 }
 
 func runPrune(ctx context.Context) {
@@ -101,7 +102,7 @@ func runPrune(ctx context.Context) {
 	})
 
 	if conf.Server().Backup.Count == 0 && !force && !confirmYES("Warning: pruning ALL backups") {
-		log.Warn("Prune cancelled")
+		slog.Warn("Prune cancelled")
 		return
 	}
 
@@ -110,12 +111,12 @@ func runPrune(ctx context.Context) {
 	start := time.Now()
 	count, err := db.Prune(ctx)
 	if err != nil {
-		log.Fatal("Error pruning database", "backupPath", conf.Server().Backup.Path, err)
+		log.Fatal("Error pruning database", "backupPath", conf.Server().Backup.Path, "error", err)
 	}
 
 	elapsed := time.Since(start)
 
-	log.Info("Prune complete", "elapsed", elapsed, "successfully pruned", count)
+	slog.Info("Prune complete", "elapsed", elapsed, "pruned", count)
 }
 
 func runRestore(ctx context.Context) {
@@ -127,23 +128,23 @@ func runRestore(ctx context.Context) {
 	if !filepath.IsAbs(restorePath) {
 		backupPath, err := conf.Server().Backup.Path.Path()
 		if err != nil {
-			log.Fatal("Backup directory not available", "backupPath", conf.Server().Backup.Path, err)
+			log.Fatal("Backup directory not available", "backupPath", conf.Server().Backup.Path, "error", err)
 			return
 		}
 		restorePath = filepath.Join(backupPath, restorePath)
 	}
 
 	if !force && !confirmYES("Warning: restoring the Navidrome database should only be done offline, especially if your backup is very old.") {
-		log.Warn("Restore cancelled")
+		slog.Warn("Restore cancelled")
 		return
 	}
 
 	start := time.Now()
 	err := db.Restore(ctx, restorePath, integrityCheck)
 	if err != nil {
-		log.Fatal("Error restoring database", "backupFile", restorePath, err)
+		log.Fatal("Error restoring database", "backupFile", restorePath, "error", err)
 	}
 
 	elapsed := time.Since(start)
-	log.Info("Restore complete", "elapsed", elapsed)
+	slog.Info("Restore complete", "elapsed", elapsed)
 }

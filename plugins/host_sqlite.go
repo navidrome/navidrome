@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -227,7 +228,7 @@ func newSQLiteService(ctx context.Context, pluginName string, perm *SQLitePermis
 		}
 	}
 
-	log.Debug("Initialized plugin SQLite database", "plugin", pluginName, "path", dbPath, "maxSize", humanize.Bytes(uint64(maxSize)))
+	slog.Debug("Initialized plugin SQLite database", "plugin", pluginName, "path", dbPath, "maxSize", humanize.Bytes(uint64(maxSize)))
 	return &sqliteServiceImpl{pluginName: pluginName, db: db, walPath: sandbox.walPath, maxSize: maxSize,
 		cursors: make(chan struct{}, sqliteMaxCursors)}, nil
 }
@@ -350,7 +351,7 @@ func (s *sqliteServiceImpl) Exec(ctx context.Context, query string, args []any) 
 	if err != nil {
 		return 0, 0, err
 	}
-	log.Trace(ctx, "SQLite.Exec", "plugin", s.pluginName, "rowsAffected", affected)
+	log.TraceContext(ctx, "SQLite.Exec", "plugin", s.pluginName, "rowsAffected", affected)
 	return affected, lastID, nil
 }
 
@@ -373,7 +374,7 @@ func (s *sqliteServiceImpl) Query(ctx context.Context, query string, args []any)
 	if err != nil {
 		return nil, nil, err
 	}
-	log.Trace(ctx, "SQLite.Query", "plugin", s.pluginName, "rows", len(result))
+	log.TraceContext(ctx, "SQLite.Query", "plugin", s.pluginName, "rows", len(result))
 	return columns, result, nil
 }
 
@@ -430,7 +431,7 @@ func (s *sqliteServiceImpl) QueryRows(ctx context.Context, query string, args []
 		return nil, nil, err
 	}
 	c.release = func() { <-s.cursors }
-	log.Trace(ctx, "SQLite.QueryRows", "plugin", s.pluginName, "columns", len(c.columns))
+	log.TraceContext(ctx, "SQLite.QueryRows", "plugin", s.pluginName, "columns", len(c.columns))
 	return c.columns, c, nil
 }
 
@@ -570,7 +571,7 @@ func (c *sqliteCursor) Close() error {
 }
 
 func (s *sqliteServiceImpl) Close() error {
-	log.Debug("Closing plugin SQLite database", "plugin", s.pluginName)
+	slog.Debug("Closing plugin SQLite database", "plugin", s.pluginName)
 	return s.db.Close()
 }
 

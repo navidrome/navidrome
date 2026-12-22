@@ -3,19 +3,19 @@ package core
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/log/logtest"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus"
 )
 
 var _ = Describe("Maintenance", func() {
@@ -251,8 +251,7 @@ var _ = Describe("Maintenance", func() {
 
 		Context("when media file loading fails", func() {
 			It("logs warning but continues when tracking affected albums fails", func() {
-				hook, cleanup := tests.LogHook()
-				defer cleanup()
+				entries := logtest.Capture(slog.LevelWarn)
 
 				persistencetest.PutAlbums(ctx, ds, model.Album{ID: "album1", Name: "Album 1"})
 				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "mf1", AlbumID: "album1", Missing: true})
@@ -264,8 +263,8 @@ var _ = Describe("Maintenance", func() {
 				service.(*maintenanceService).wait()
 				Expect(fileExists("mf1")).To(BeFalse())
 
-				Expect(hook.AllEntries()).To(ContainElement(SatisfyAll(
-					HaveField("Level", logrus.WarnLevel),
+				Expect(entries.All()).To(ContainElement(SatisfyAll(
+					HaveField("Level", slog.LevelWarn),
 					HaveField("Message", "Error tracking affected albums for refresh"),
 				)))
 			})

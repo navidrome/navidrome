@@ -114,7 +114,7 @@ var (
 			_, ctx := getAdminContext(cmd.Context())
 			mgr := GetPluginManager(ctx)
 			if err := enablePlugin(ctx, mgr, args[0]); err != nil {
-				log.Fatal(ctx, "Failed to enable plugin", "id", args[0], err)
+				log.FatalContext(ctx, "Failed to enable plugin", "id", args[0], "error", err)
 			}
 		},
 	}
@@ -128,7 +128,7 @@ var (
 			_, ctx := getAdminContext(cmd.Context())
 			mgr := GetPluginManager(ctx)
 			if err := disablePlugin(ctx, mgr, args[0]); err != nil {
-				log.Fatal(ctx, "Failed to disable plugin", "id", args[0], err)
+				log.FatalContext(ctx, "Failed to disable plugin", "id", args[0], "error", err)
 			}
 		},
 	}
@@ -254,15 +254,15 @@ func runPluginInfo(ctx context.Context, arg string) {
 	if isPackagePath(arg) {
 		m, err := plugins.ReadManifest(arg)
 		if err != nil {
-			log.Fatal(ctx, "Failed to read package", "path", arg, err)
+			log.FatalContext(ctx, "Failed to read package", "path", arg, "error", err)
 		}
 		sha, err := plugins.ComputeFileSHA256(arg)
 		if err != nil {
-			log.Fatal(ctx, "Failed to hash package", "path", arg, err)
+			log.FatalContext(ctx, "Failed to hash package", "path", arg, "error", err)
 		}
 		out, err := formatManifestInfo(m, sha, pluginInfoFormat)
 		if err != nil {
-			log.Fatal(ctx, "Failed to format output", err)
+			log.FatalContext(ctx, "Failed to format output", "error", err)
 		}
 		fmt.Print(out)
 		return
@@ -271,11 +271,11 @@ func runPluginInfo(ctx context.Context, arg string) {
 	ds, ctx := getAdminContext(ctx)
 	p, err := ds.Plugin().Get(ctx, arg)
 	if err != nil {
-		log.Fatal(ctx, "Plugin not found", "id", arg, err)
+		log.FatalContext(ctx, "Plugin not found", "id", arg, "error", err)
 	}
 	out, err := formatPluginInfo(p, pluginInfoFormat)
 	if err != nil {
-		log.Fatal(ctx, "Failed to format output", err)
+		log.FatalContext(ctx, "Failed to format output", "error", err)
 	}
 	fmt.Print(out)
 }
@@ -283,7 +283,7 @@ func runPluginInfo(ctx context.Context, arg string) {
 func runPluginValidate(ctx context.Context, arg string) {
 	if isPackagePath(arg) {
 		if _, err := plugins.ReadManifest(arg); err != nil {
-			log.Fatal(ctx, "Validation failed", "path", arg, err)
+			log.FatalContext(ctx, "Validation failed", "path", arg, "error", err)
 		}
 		fmt.Printf("%s: OK\n", arg)
 		return
@@ -292,15 +292,15 @@ func runPluginValidate(ctx context.Context, arg string) {
 	ds, ctx := getAdminContext(ctx)
 	p, err := ds.Plugin().Get(ctx, arg)
 	if err != nil {
-		log.Fatal(ctx, "Plugin not found", "id", arg, err)
+		log.FatalContext(ctx, "Plugin not found", "id", arg, "error", err)
 	}
 	if _, err := plugins.ParseManifest([]byte(p.Manifest)); err != nil {
-		log.Fatal(ctx, "Validation failed", "id", arg, err)
+		log.FatalContext(ctx, "Validation failed", "id", arg, "error", err)
 	}
 	if p.Config != "" {
 		mgr := GetPluginManager(ctx)
 		if err := mgr.ValidatePluginConfig(ctx, arg, p.Config); err != nil {
-			log.Fatal(ctx, "Config validation failed", "id", arg, err)
+			log.FatalContext(ctx, "Config validation failed", "id", arg, "error", err)
 		}
 	}
 	fmt.Printf("%s: OK\n", arg)
@@ -357,11 +357,11 @@ func runPluginList(ctx context.Context) {
 	ds, ctx := getAdminContext(ctx)
 	list, err := ds.Plugin().GetAll(ctx)
 	if err != nil {
-		log.Fatal(ctx, "Failed to list plugins", err)
+		log.FatalContext(ctx, "Failed to list plugins", "error", err)
 	}
 	out, err := formatPluginList(list, pluginListFormat)
 	if err != nil {
-		log.Fatal(ctx, "Failed to format output", err)
+		log.FatalContext(ctx, "Failed to format output", "error", err)
 	}
 	fmt.Print(out)
 }
@@ -370,7 +370,7 @@ func runPluginList(ctx context.Context) {
 // inspection deliberately skips this so it works without a configured server.
 func requirePluginsEnabled(ctx context.Context) {
 	if !conf.Server().Plugins.Enabled {
-		log.Fatal(ctx, "Plugin system is disabled (set Plugins.Enabled to use this command)")
+		log.FatalContext(ctx, "Plugin system is disabled (set Plugins.Enabled to use this command)")
 	}
 }
 
@@ -405,12 +405,12 @@ var pluginEditCmd = &cobra.Command{
 		ds, ctx := getAdminContext(cmd.Context())
 		cur, err := ds.Plugin().Get(ctx, args[0])
 		if err != nil {
-			log.Fatal(ctx, "Plugin not found", "id", args[0], err)
+			log.FatalContext(ctx, "Plugin not found", "id", args[0], "error", err)
 		}
 		mgr := GetPluginManager(ctx)
 		opts := buildEditOptionsFromFlags(ctx, cmd)
 		if err := applyPluginEdit(ctx, ds, mgr, cur, opts); err != nil {
-			log.Fatal(ctx, "Failed to edit plugin", "id", args[0], err)
+			log.FatalContext(ctx, "Failed to edit plugin", "id", args[0], "error", err)
 		}
 	},
 }
@@ -474,7 +474,7 @@ func readConfigFile(ctx context.Context, path string) string {
 		data, err = os.ReadFile(path)
 	}
 	if err != nil {
-		log.Fatal(ctx, "Failed to read config file", "path", path, err)
+		log.FatalContext(ctx, "Failed to read config file", "path", path, "error", err)
 	}
 	return string(data)
 }
@@ -657,7 +657,7 @@ var pluginRescanCmd = &cobra.Command{
 		_, ctx := getAdminContext(cmd.Context())
 		mgr := GetPluginManager(ctx)
 		if err := rescanPlugins(ctx, mgr); err != nil {
-			log.Fatal(ctx, "Failed to rescan plugins", err)
+			log.FatalContext(ctx, "Failed to rescan plugins", "error", err)
 		}
 	},
 }

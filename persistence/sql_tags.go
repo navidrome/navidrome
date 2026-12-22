@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -106,7 +106,7 @@ func tagIDFilter(name string) filterFunc {
 	path, err := JSONPath(strings.TrimSuffix(name, "_id"))
 	return func(_ SQL, idValue any) Sqlizer {
 		if err != nil {
-			log.Warn("Invalid tag filter", "tag", name, "value", idValue)
+			slog.Warn("Invalid tag filter", "tag", name, "value", idValue)
 			return Eq{"1": "0"}
 		}
 		return Exists(

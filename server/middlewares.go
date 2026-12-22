@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -42,28 +43,26 @@ func requestLogger(next http.Handler) http.Handler {
 
 		message := fmt.Sprintf("HTTP: %s %s://%s%s", r.Method, scheme, r.Host, r.RequestURI)
 		logArgs := []any{
-			r.Context(),
-			message,
 			"remoteAddr", r.RemoteAddr,
 			"elapsedTime", time.Since(start),
 			"httpStatus", ww.Status(),
 			"responseSize", ww.BytesWritten(),
 		}
-		if log.IsGreaterOrEqualTo(log.LevelTrace) {
+		if slog.Default().Enabled(r.Context(), log.LevelTrace) {
 			if headers, err := json.Marshal(r.Header); err == nil {
 				logArgs = append(logArgs, "header", string(headers))
 			}
-		} else if log.IsGreaterOrEqualTo(log.LevelDebug) {
+		} else if slog.Default().Enabled(r.Context(), slog.LevelDebug) {
 			logArgs = append(logArgs, "userAgent", r.UserAgent())
 		}
 
 		switch {
 		case status >= 500:
-			log.Error(logArgs...)
+			slog.ErrorContext(r.Context(), message, logArgs...)
 		case status >= 400:
-			log.Warn(logArgs...)
+			slog.WarnContext(r.Context(), message, logArgs...)
 		default:
-			log.Debug(logArgs...)
+			slog.DebugContext(r.Context(), message, logArgs...)
 		}
 	})
 }
@@ -184,7 +183,7 @@ func realIPMiddleware(next http.Handler) http.Handler {
 			fromProxy.ServeHTTP(w, r)
 			return
 		}
-		log.Trace(r.Context(), "Ignoring forwarding headers from untrusted peer", "peer", r.RemoteAddr)
+		log.TraceContext(r.Context(), "Ignoring forwarding headers from untrusted peer", "peer", r.RemoteAddr)
 		fromPeer.ServeHTTP(w, r)
 	})
 	return reqToCtx(request.ReverseProxyIp, func(r *http.Request) any { return r.RemoteAddr })(dispatch)
@@ -343,7 +342,7 @@ func ServerAddress(r *http.Request) (scheme, host string) {
 	// If the request host has changed due to the X-Forwarded-Host header, log a trace
 	// message with the original and new host values, as well as the scheme and URL.
 	if host != origHost {
-		log.Trace(r.Context(), "Request host has changed", "origHost", origHost, "host", host, "scheme", scheme, "url", r.URL)
+		log.TraceContext(r.Context(), "Request host has changed", "origHost", origHost, "host", host, "scheme", scheme, "url", r.URL)
 	}
 
 	// Return the scheme and host of the server handling the request.
@@ -397,10 +396,10 @@ func UpdateLastAccessMiddleware(ds model.DataStore) func(next http.Handler) http
 
 					err := ds.User().UpdateLastAccessAt(ctx, usr.ID)
 					if err != nil {
-						log.Warn(ctx, "Could not update user's lastAccessAt", "username", usr.UserName,
-							"elapsed", time.Since(start), err)
+						slog.WarnContext(ctx, "Could not update user's lastAccessAt", "username", usr.UserName,
+							"elapsed", time.Since(start), "error", err)
 					} else {
-						log.Trace(ctx, "Update user's lastAccessAt", "username", usr.UserName,
+						log.TraceContext(ctx, "Update user's lastAccessAt", "username", usr.UserName,
 							"elapsed", time.Since(start))
 					}
 				})

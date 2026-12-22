@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -50,7 +50,7 @@ func (p *phasePlaylists) producer() ppl.Producer[*model.Folder] {
 
 func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 	if !conf.Server().AutoImportPlaylists {
-		log.Info(p.ctx, "Playlists will not be imported, AutoImportPlaylists is set to false")
+		slog.InfoContext(p.ctx, "Playlists will not be imported, AutoImportPlaylists is set to false")
 		return nil
 	}
 
@@ -69,7 +69,7 @@ func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 
 	if p.scanState.purgeMissing() {
 		if err := p.purgeMissingPlaylists(); err != nil {
-			log.Error(p.ctx, "Scanner: Error purging missing playlists", err)
+			slog.ErrorContext(p.ctx, "Scanner: Error purging missing playlists", "error", err)
 			return err
 		}
 	}
@@ -91,7 +91,7 @@ func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 	}
 
 	count := 0
-	log.Debug(p.ctx, "Scanner: Checking playlists that may need refresh", "pendingImport", p.pendingImport)
+	slog.DebugContext(p.ctx, "Scanner: Checking playlists that may need refresh", "pendingImport", p.pendingImport)
 	for folder, err := range cursor {
 		if err != nil {
 			return fmt.Errorf("loading folder with playlists: %w", err)
@@ -100,9 +100,9 @@ func (p *phasePlaylists) produce(put func(entry *model.Folder)) error {
 		put(&folder)
 	}
 	if count == 0 {
-		log.Debug(p.ctx, "Scanner: No playlists need refreshing")
+		slog.DebugContext(p.ctx, "Scanner: No playlists need refreshing")
 	} else {
-		log.Debug(p.ctx, "Scanner: Found folders with playlists that may need refreshing", "count", count)
+		slog.DebugContext(p.ctx, "Scanner: Found folders with playlists that may need refreshing", "count", count)
 	}
 
 	return nil
@@ -118,7 +118,7 @@ func (p *phasePlaylists) deferImport() error {
 	if err != nil {
 		return fmt.Errorf("recording pending playlist import: %w", err)
 	}
-	log.Warn(p.ctx, "Playlists will not be imported, as there are no admin users yet. "+
+	slog.WarnContext(p.ctx, "Playlists will not be imported, as there are no admin users yet. "+
 		"They will be imported automatically once an admin user is created.")
 	return nil
 }
@@ -183,10 +183,10 @@ func (p *phasePlaylists) purgeMissingPlaylists() error {
 		return nil
 	}
 	for _, pls := range gone {
-		log.Info(p.ctx, "Scanner: Removed playlist whose file is gone", "name", pls.Name, "path", pls.Path)
+		slog.InfoContext(p.ctx, "Scanner: Removed playlist whose file is gone", "name", pls.Name, "path", pls.Path)
 		if path := pls.UploadedImagePath(); path != "" {
 			if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-				log.Warn(p.ctx, "Scanner: Could not remove playlist image", "path", path, err)
+				slog.WarnContext(p.ctx, "Scanner: Could not remove playlist image", "path", path, "error", err)
 			}
 		}
 	}
@@ -208,7 +208,7 @@ func (p *phasePlaylists) stages() []ppl.Stage[*model.Folder] {
 func (p *phasePlaylists) processPlaylistsInFolder(folder *model.Folder) (*model.Folder, error) {
 	files, err := os.ReadDir(folder.AbsolutePath())
 	if err != nil {
-		log.Error(p.ctx, "Scanner: Error reading files", "folder", folder, err)
+		slog.ErrorContext(p.ctx, "Scanner: Error reading files", "folder", folder, "error", err)
 		p.scanState.sendWarning(err.Error())
 		return folder, nil
 	}
@@ -226,14 +226,14 @@ func (p *phasePlaylists) processPlaylistsInFolder(folder *model.Folder) (*model.
 			continue
 		}
 		if pls.IsSmartPlaylist() {
-			log.Debug("Scanner: Imported smart playlist", "name", pls.Name, "lastUpdated", pls.UpdatedAt, "path", pls.Path, "elapsed", time.Since(started))
+			slog.Debug("Scanner: Imported smart playlist", "name", pls.Name, "lastUpdated", pls.UpdatedAt, "path", pls.Path, "elapsed", time.Since(started))
 		} else {
-			log.Debug("Scanner: Imported playlist", "name", pls.Name, "lastUpdated", pls.UpdatedAt, "path", pls.Path, "numTracks", len(pls.Tracks), "elapsed", time.Since(started))
+			slog.Debug("Scanner: Imported playlist", "name", pls.Name, "lastUpdated", pls.UpdatedAt, "path", pls.Path, "numTracks", len(pls.Tracks), "elapsed", time.Since(started))
 		}
 		item := model.ArtworkQueueItem{ItemKind: model.KindPlaylistArtwork.Prefix(), ItemID: pls.ID, ImageType: model.ImageTypePrimary,
 			Priority: model.ArtworkPriorityScan}
 		if err := p.ds.ArtworkQueue().Enqueue(p.ctx, item); err != nil {
-			log.Warn(p.ctx, "Scanner: could not enqueue playlist artwork", "id", pls.ID, err)
+			slog.WarnContext(p.ctx, "Scanner: could not enqueue playlist artwork", "id", pls.ID, "error", err)
 		}
 		p.refreshed.Add(1)
 	}
@@ -242,18 +242,18 @@ func (p *phasePlaylists) processPlaylistsInFolder(folder *model.Folder) (*model.
 
 func (p *phasePlaylists) finalize(err error) error {
 	refreshed := p.refreshed.Load()
-	logF := log.Info
+	level := slog.LevelInfo
 	if refreshed == 0 {
-		logF = log.Debug
+		level = slog.LevelDebug
 	} else {
 		p.scanState.changesDetected.Store(true)
 	}
 	if p.pendingImport && err == nil {
 		if derr := p.ds.Property().Delete(p.ctx, consts.PlaylistsImportPendingFlagKey); derr != nil {
-			log.Warn(p.ctx, "Scanner: Could not clear pending playlist-import flag", derr)
+			slog.WarnContext(p.ctx, "Scanner: Could not clear pending playlist-import flag", "error", derr)
 		}
 	}
-	logF(p.ctx, "Scanner: Finished refreshing playlists", "refreshed", refreshed, err)
+	slog.Log(p.ctx, level, "Scanner: Finished refreshing playlists", "refreshed", refreshed, "error", err)
 	return err
 }
 

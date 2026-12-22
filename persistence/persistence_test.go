@@ -4,17 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/log/logtest"
 	"github.com/navidrome/navidrome/model"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus"
-	"github.com/sirupsen/logrus/hooks/test"
 )
 
 var _ = Describe("SQLStore", func() {
@@ -66,30 +65,22 @@ var _ = Describe("SQLStore", func() {
 
 	Describe("WithTxRetry", func() {
 		busy := sqlite3.Error{Code: sqlite3.ErrBusy}
-		var hook *test.Hook
+		var entries *logtest.Entries
 		BeforeEach(func() {
 			DeferCleanup(func(d time.Duration) { txRetryDelay = d }, txRetryDelay)
 			txRetryDelay = 0
-			var l *logrus.Logger
-			l, hook = test.NewNullLogger()
-			prevLogger := log.SetDefaultLogger(l)
-			prevLevel := log.CurrentLevel()
-			log.SetLevel(log.LevelWarn)
-			DeferCleanup(func() {
-				log.SetDefaultLogger(prevLogger)
-				log.SetLevel(prevLevel)
-			})
+			entries = logtest.Capture(slog.LevelWarn)
 		})
 
 		// busyLogLevel runs a statement that fails as busy and returns the level it was logged at,
 		// which shows whether ctx marks an attempt that will be retried.
-		busyLogLevel := func(ctx context.Context) logrus.Level {
+		busyLogLevel := func(ctx context.Context) slog.Level {
 			_, _ = sqlb.Expr("SELECT 1").Exec(ctx, busyRunner{busy})
-			return hook.LastEntry().Level
+			return entries.Last().Level
 		}
 
 		It("reruns a busy transaction from a clean rollback", func() {
-			var attempts []logrus.Level
+			var attempts []slog.Level
 			err := ds.WithTxRetry(ctx, func(ctx context.Context, tx model.DataStore) error {
 				attempts = append(attempts, busyLogLevel(ctx))
 				Expect(tx.Property().Put(ctx, "retry-key", "attempt")).To(Succeed())
@@ -99,18 +90,18 @@ var _ = Describe("SQLStore", func() {
 				return nil
 			})
 			Expect(err).ToNot(HaveOccurred())
-			Expect(attempts).To(Equal([]logrus.Level{logrus.WarnLevel, logrus.WarnLevel, logrus.WarnLevel}))
+			Expect(attempts).To(Equal([]slog.Level{slog.LevelWarn, slog.LevelWarn, slog.LevelWarn}))
 			Expect(ds.Property().Get(ctx, "retry-key")).To(Equal("attempt"))
 		})
 
 		It("gives up after the last retry, which is not marked as retried", func() {
-			var attempts []logrus.Level
+			var attempts []slog.Level
 			err := ds.WithTxRetry(ctx, func(ctx context.Context, _ model.DataStore) error {
 				attempts = append(attempts, busyLogLevel(ctx))
 				return busy
 			})
 			Expect(db.IsBusy(err)).To(BeTrue())
-			Expect(attempts).To(Equal([]logrus.Level{logrus.WarnLevel, logrus.WarnLevel, logrus.WarnLevel, logrus.ErrorLevel}))
+			Expect(attempts).To(Equal([]slog.Level{slog.LevelWarn, slog.LevelWarn, slog.LevelWarn, slog.LevelError}))
 		})
 
 		It("does not rerun on other errors", func() {

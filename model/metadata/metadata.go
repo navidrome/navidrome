@@ -3,6 +3,7 @@ package metadata
 import (
 	"cmp"
 	"io/fs"
+	"log/slog"
 	"math"
 	"path"
 	"regexp"
@@ -179,7 +180,7 @@ func parseDate(filePath string, tagName model.TagName, tagValue string) string {
 	// first get just the year
 	match := dateRegex.FindStringSubmatch(tagValue)
 	if len(match) == 0 {
-		log.Debug("Error parsing date", "file", filePath, "tag", tagName, "date", tagValue)
+		slog.Debug("Error parsing date", "file", filePath, "tag", tagName, "date", tagValue)
 		return ""
 	}
 
@@ -198,7 +199,7 @@ func parseDate(filePath string, tagName model.TagName, tagValue string) string {
 			return tagValue
 		}
 	}
-	log.Debug("Error parsing month and day from date", "file", filePath, "tag", tagName, "date", tagValue)
+	slog.Debug("Error parsing month and day from date", "file", filePath, "tag", tagName, "date", tagValue)
 	return match[1]
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 
@@ -60,15 +61,15 @@ func (p *phaseMissingTracks) produce(put func(tracks *missingTracks)) error {
 	count := 0
 	var putIfMatched = func(mt missingTracks) {
 		if mt.pid != "" && len(mt.missing) > 0 {
-			log.Trace(p.ctx, "Scanner: Found missing tracks", "pid", mt.pid, "missing", "title", mt.missing[0].Title,
-				len(mt.missing), "matched", len(mt.matched), "lib", mt.lib.Name,
+			log.TraceContext(p.ctx, "Scanner: Found missing tracks", "pid", mt.pid, "title", mt.missing[0].Title,
+				"missing", len(mt.missing), "matched", len(mt.matched), "lib", mt.lib.Name,
 			)
 			count++
 			put(&mt)
 		}
 	}
 	for _, lib := range p.state.libraries {
-		log.Debug(p.ctx, "Scanner: Checking missing tracks", "libraryId", lib.ID, "libraryName", lib.Name)
+		slog.DebugContext(p.ctx, "Scanner: Checking missing tracks", "libraryId", lib.ID, "libraryName", lib.Name)
 		cursor, err := p.ds.MediaFile().GetMissingAndMatching(p.ctx, lib.ID)
 		if err != nil {
 			return fmt.Errorf("loading missing tracks for library %s: %w", lib.Name, err)
@@ -94,9 +95,9 @@ func (p *phaseMissingTracks) produce(put func(tracks *missingTracks)) error {
 		}
 		putIfMatched(mt)
 		if count == 0 {
-			log.Debug(p.ctx, "Scanner: No potential moves found", "libraryId", lib.ID, "libraryName", lib.Name)
+			slog.DebugContext(p.ctx, "Scanner: No potential moves found", "libraryId", lib.ID, "libraryName", lib.Name)
 		} else {
-			log.Debug(p.ctx, "Scanner: Found potential moves", "libraryId", lib.ID, "count", count)
+			slog.DebugContext(p.ctx, "Scanner: Found potential moves", "libraryId", lib.ID, "count", count)
 		}
 	}
 
@@ -137,10 +138,10 @@ func (p *phaseMissingTracks) processMissingTracks(in *missingTracks) (*missingTr
 
 		// Use the exact match if found
 		if exactMatch.ID != "" {
-			log.Debug(p.ctx, "Scanner: Found missing track in a new place", "missing", ms.Path, "movedTo", exactMatch.Path, "lib", in.lib.Name)
+			slog.DebugContext(p.ctx, "Scanner: Found missing track in a new place", "missing", ms.Path, "movedTo", exactMatch.Path, "lib", in.lib.Name)
 			err := p.moveMatched(exactMatch, ms)
 			if err != nil {
-				log.Error(p.ctx, "Scanner: Error moving matched track", "missing", ms.Path, "movedTo", exactMatch.Path, "lib", in.lib.Name, err)
+				slog.ErrorContext(p.ctx, "Scanner: Error moving matched track", "missing", ms.Path, "movedTo", exactMatch.Path, "lib", in.lib.Name, "error", err)
 				return nil, err
 			}
 			usedMatched[exactMatch.ID] = true
@@ -152,10 +153,10 @@ func (p *phaseMissingTracks) processMissingTracks(in *missingTracks) (*missingTr
 		// If there is only one missing and one matched track, consider them equivalent (same PID)
 		if len(in.missing) == 1 && len(in.matched) == 1 && !usedMatched[in.matched[0].ID] {
 			singleMatch := in.matched[0]
-			log.Debug(p.ctx, "Scanner: Found track with same persistent ID in a new place", "missing", ms.Path, "movedTo", singleMatch.Path, "lib", in.lib.Name)
+			slog.DebugContext(p.ctx, "Scanner: Found track with same persistent ID in a new place", "missing", ms.Path, "movedTo", singleMatch.Path, "lib", in.lib.Name)
 			err := p.moveMatched(singleMatch, ms)
 			if err != nil {
-				log.Error(p.ctx, "Scanner: Error updating matched track", "missing", ms.Path, "movedTo", singleMatch.Path, "lib", in.lib.Name, err)
+				slog.ErrorContext(p.ctx, "Scanner: Error updating matched track", "missing", ms.Path, "movedTo", singleMatch.Path, "lib", in.lib.Name, "error", err)
 				return nil, err
 			}
 			usedMatched[singleMatch.ID] = true
@@ -166,10 +167,10 @@ func (p *phaseMissingTracks) processMissingTracks(in *missingTracks) (*missingTr
 
 		// Use the equivalent match if no other better match was found
 		if equivalentMatch.ID != "" {
-			log.Debug(p.ctx, "Scanner: Found missing track with same base path", "missing", ms.Path, "movedTo", equivalentMatch.Path, "lib", in.lib.Name)
+			slog.DebugContext(p.ctx, "Scanner: Found missing track with same base path", "missing", ms.Path, "movedTo", equivalentMatch.Path, "lib", in.lib.Name)
 			err := p.moveMatched(equivalentMatch, ms)
 			if err != nil {
-				log.Error(p.ctx, "Scanner: Error updating matched track", "missing", ms.Path, "movedTo", equivalentMatch.Path, "lib", in.lib.Name, err)
+				slog.ErrorContext(p.ctx, "Scanner: Error updating matched track", "missing", ms.Path, "movedTo", equivalentMatch.Path, "lib", in.lib.Name, "error", err)
 				return nil, err
 			}
 			usedMatched[equivalentMatch.ID] = true
@@ -199,24 +200,24 @@ func (p *phaseMissingTracks) processCrossLibraryMoves(in *missingTracks) (*missi
 	// Skip cross-library move detection when only one library is configured
 	// since there are no other libraries to search in.
 	if p.state.totalLibraryCount == 1 {
-		log.Debug(p.ctx, "Scanner: Skipping cross-library move detection (single library)")
+		slog.DebugContext(p.ctx, "Scanner: Skipping cross-library move detection (single library)")
 		return in, nil
 	}
 
-	log.Debug(p.ctx, "Scanner: Processing cross-library moves", "pid", in.pid, "missing", len(in.missing), "lib", in.lib.Name)
+	slog.DebugContext(p.ctx, "Scanner: Processing cross-library moves", "pid", in.pid, "missing", len(in.missing), "lib", in.lib.Name)
 
 	for _, missing := range in.missing {
 		found, err := p.findCrossLibraryMatch(missing)
 		if err != nil {
-			log.Error(p.ctx, "Scanner: Error searching for cross-library matches", "missing", missing.Path, "lib", in.lib.Name, err)
+			slog.ErrorContext(p.ctx, "Scanner: Error searching for cross-library matches", "missing", missing.Path, "lib", in.lib.Name, "error", err)
 			continue
 		}
 
 		if found.ID != "" {
-			log.Debug(p.ctx, "Scanner: Found cross-library moved track", "missing", missing.Path, "movedTo", found.Path, "fromLib", in.lib.Name, "toLib", found.LibraryName)
+			slog.DebugContext(p.ctx, "Scanner: Found cross-library moved track", "missing", missing.Path, "movedTo", found.Path, "fromLib", in.lib.Name, "toLib", found.LibraryName)
 			err := p.moveMatched(found, missing)
 			if err != nil {
-				log.Error(p.ctx, "Scanner: Error moving cross-library track", "missing", missing.Path, "movedTo", found.Path, err)
+				slog.ErrorContext(p.ctx, "Scanner: Error moving cross-library track", "missing", missing.Path, "movedTo", found.Path, "error", err)
 				continue
 			}
 			p.totalMatched.Add(1)
@@ -232,7 +233,7 @@ func (p *phaseMissingTracks) findCrossLibraryMatch(missing model.MediaFile) (mod
 	if missing.MbzReleaseTrackID != "" {
 		matches, err := p.ds.MediaFile().FindRecentFilesByMBZTrackID(p.ctx, missing, missing.CreatedAt)
 		if err != nil {
-			log.Error(p.ctx, "Scanner: Error searching for recent files by MBZ Track ID", "mbzTrackID", missing.MbzReleaseTrackID, err)
+			slog.ErrorContext(p.ctx, "Scanner: Error searching for recent files by MBZ Track ID", "mbzTrackID", missing.MbzReleaseTrackID, "error", err)
 		} else {
 			// Apply the same matching logic as within-library matching
 			for _, match := range matches {
@@ -251,7 +252,7 @@ func (p *phaseMissingTracks) findCrossLibraryMatch(missing model.MediaFile) (mod
 	// Second tier: Search by intrinsic properties (title, size, suffix, etc.)
 	matches, err := p.ds.MediaFile().FindRecentFilesByProperties(p.ctx, missing, missing.CreatedAt)
 	if err != nil {
-		log.Error(p.ctx, "Scanner: Error searching for recent files by properties", "missing", missing.Path, err)
+		slog.ErrorContext(p.ctx, "Scanner: Error searching for recent files by properties", "missing", missing.Path, "error", err)
 		return model.MediaFile{}, err
 	}
 
@@ -282,7 +283,7 @@ func (p *phaseMissingTracks) moveMatched(target, missing model.MediaFile) error 
 		p.processedAlbumAnnotations[newAlbumID] = true
 		p.annotationMutex.Unlock()
 		if !reassignAlbum {
-			log.Trace(p.ctx, "Scanner: Skipping album annotation reassignment", "from", oldAlbumID, "to", newAlbumID)
+			log.TraceContext(p.ctx, "Scanner: Skipping album annotation reassignment", "from", oldAlbumID, "to", newAlbumID)
 		}
 	}
 
@@ -310,16 +311,16 @@ func (p *phaseMissingTracks) moveMatched(target, missing model.MediaFile) error 
 
 		if reassignAlbum {
 			// Reassign direct album annotations (starred, rating)
-			log.Debug(ctx, "Scanner: Reassigning album annotations", "from", oldAlbumID, "to", newAlbumID)
+			slog.DebugContext(ctx, "Scanner: Reassigning album annotations", "from", oldAlbumID, "to", newAlbumID)
 			if err := tx.Album().ReassignAnnotation(ctx, oldAlbumID, newAlbumID); err != nil {
-				log.Warn(ctx, "Scanner: Could not reassign album annotations", "from", oldAlbumID, "to", newAlbumID, err)
+				slog.WarnContext(ctx, "Scanner: Could not reassign album annotations", "from", oldAlbumID, "to", newAlbumID, "error", err)
 			}
 
 			// Keep the recently-added timestamps from the previous instance of the album, so moved albums
 			// don't appear in "Recently Added"
 			if err := tx.Album().CopyAttributes(ctx, oldAlbumID, newAlbumID, "created_at", "birth_time"); err != nil {
 				if !errors.Is(err, model.ErrNotFound) {
-					log.Warn(ctx, "Scanner: Could not copy album created_at", "from", oldAlbumID, "to", newAlbumID, err)
+					slog.WarnContext(ctx, "Scanner: Could not copy album created_at", "from", oldAlbumID, "to", newAlbumID, "error", err)
 				}
 			}
 			// Note: RefreshPlayCounts will be called in later phases, so we don't need to call it here
@@ -341,7 +342,7 @@ func (p *phaseMissingTracks) moveMatched(target, missing model.MediaFile) error 
 func (p *phaseMissingTracks) finalize(err error) error {
 	matched := p.totalMatched.Load()
 	if matched > 0 {
-		log.Info(p.ctx, "Scanner: Found moved files", "total", matched, err)
+		slog.InfoContext(p.ctx, "Scanner: Found moved files", "total", matched, "error", err)
 	}
 	if err != nil {
 		return err
@@ -350,7 +351,7 @@ func (p *phaseMissingTracks) finalize(err error) error {
 	// Check if we should purge missing items
 	if p.state.purgeMissing() {
 		if err = p.purgeMissing(); err != nil {
-			log.Error(p.ctx, "Scanner: Error purging missing items", err)
+			slog.ErrorContext(p.ctx, "Scanner: Error purging missing items", "error", err)
 		}
 	}
 
@@ -369,11 +370,11 @@ func (p *phaseMissingTracks) purgeMissing() error {
 	}
 
 	if deletedCount > 0 {
-		log.Info(p.ctx, "Scanner: Purged missing items from the database", "mediaFiles", deletedCount)
+		slog.InfoContext(p.ctx, "Scanner: Purged missing items from the database", "mediaFiles", deletedCount)
 		// Set changesDetected to true so that garbage collection will run at the end of the scan process
 		p.state.changesDetected.Store(true)
 	} else {
-		log.Debug(p.ctx, "Scanner: No missing items to purge")
+		slog.DebugContext(p.ctx, "Scanner: No missing items to purge")
 	}
 
 	return nil

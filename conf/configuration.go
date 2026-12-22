@@ -2,10 +2,12 @@ package conf
 
 import (
 	"cmp"
+	"context"
 	"encoding"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net/url"
 	"os"
@@ -350,7 +352,7 @@ func LoadFromFile(confFile string) {
 
 func durationNonNegativeOrDefault(val *time.Duration, original time.Duration) {
 	if val.Nanoseconds() < 0 {
-		log.Warn("Duration is a negative value. Using default value", "value", *val, "default", original)
+		slog.Warn("Duration is a negative value. Using default value", "value", *val, "default", original)
 		*val = original
 	}
 }
@@ -425,7 +427,7 @@ func Load(noConfigDump bool) {
 	s.splitBaseURL()
 
 	s.logConfigSource()
-	if log.IsGreaterOrEqualTo(log.LevelDebug) && !noConfigDump {
+	if slog.Default().Enabled(context.Background(), slog.LevelDebug) && !noConfigDump {
 		s.dump(logOutput)
 	}
 
@@ -492,7 +494,7 @@ func (s *Options) setupLogging() io.Writer {
 		log.EnableJournalFormat()
 	}
 
-	log.SetLevelString(s.LogLevel)
+	log.SetLevel(log.ParseLogLevel(s.LogLevel))
 	log.SetLogLevels(s.DevLogLevels)
 	log.SetLogSourceLine(s.DevLogSourceLine)
 	log.SetRedacting(s.EnableLogRedacting)
@@ -514,11 +516,11 @@ func (s *Options) splitBaseURL() {
 
 func (s *Options) logConfigSource() {
 	if s.ConfigFile != "" {
-		log.Info("Loaded configuration", "file", s.ConfigFile)
+		slog.Info("Loaded configuration", "file", s.ConfigFile)
 	} else if hasNDEnvVars() {
-		log.Info("No configuration file found. Loaded configuration only from environment variables")
+		slog.Info("No configuration file found. Loaded configuration only from environment variables")
 	} else {
-		log.Warn("No configuration file found. Using default values. To specify a config file, use the --configfile flag or set the ND_CONFIGFILE environment variable.")
+		slog.Warn("No configuration file found. Using default values. To specify a config file, use the --configfile flag or set the ND_CONFIGFILE environment variable.")
 	}
 }
 
@@ -534,12 +536,12 @@ func (s *Options) dump(w io.Writer) {
 func (s *Options) fixInvalidValues() {
 	if s.UICoverArtSize < 200 || s.UICoverArtSize > 1200 {
 		newValue := max(200, min(1200, s.UICoverArtSize))
-		log.Warn("UICoverArtSize must be between 200 and 1200, clamping", "value", s.UICoverArtSize, "newValue", newValue)
+		slog.Warn("UICoverArtSize must be between 200 and 1200, clamping", "value", s.UICoverArtSize, "newValue", newValue)
 		s.UICoverArtSize = newValue
 	}
 
 	if s.Scanner.Extractor != consts.DefaultScannerExtractor {
-		log.Warn("Invalid Scanner.Extractor, using default", "value", s.Scanner.Extractor, "default", consts.DefaultScannerExtractor)
+		slog.Warn("Invalid Scanner.Extractor, using default", "value", s.Scanner.Extractor, "default", consts.DefaultScannerExtractor)
 		s.Scanner.Extractor = consts.DefaultScannerExtractor
 	}
 
@@ -547,7 +549,7 @@ func (s *Options) fixInvalidValues() {
 	imgSize, _ := humanize.ParseBytes(s.MaxImageSize)
 	uploadSize, _ := humanize.ParseBytes(s.MaxImageUploadSize)
 	if imgSize < uploadSize {
-		log.Warn("MaxImageSize must be at least MaxImageUploadSize, raising", "value", s.MaxImageSize, "newValue", s.MaxImageUploadSize)
+		slog.Warn("MaxImageSize must be at least MaxImageUploadSize, raising", "value", s.MaxImageSize, "newValue", s.MaxImageUploadSize)
 		s.MaxImageSize = s.MaxImageUploadSize
 	}
 }
@@ -575,9 +577,9 @@ func logDeprecatedOptions(oldName, newName string) {
 	newEnvVar := envVarName(newName)
 	logWarning := func(oldName, newName string) {
 		if newName != "" {
-			log.Warn(fmt.Sprintf("Option '%s' is deprecated and will be ignored in a future release. Please use the new '%s'", oldName, newName))
+			slog.Warn(fmt.Sprintf("Option '%s' is deprecated and will be ignored in a future release. Please use the new '%s'", oldName, newName))
 		} else {
-			log.Warn(fmt.Sprintf("Option '%s' is deprecated and will be ignored in a future release", oldName))
+			slog.Warn(fmt.Sprintf("Option '%s' is deprecated and will be ignored in a future release", oldName))
 		}
 	}
 	if os.Getenv(envVar) != "" {
@@ -594,7 +596,7 @@ func logRemovedOptions(options ...string) {
 	for _, option := range options {
 		envVar := envVarName(option)
 		logWarning := func(option string) {
-			log.Warn(fmt.Sprintf("Option '%s' is not available anymore and will be ignored. Please remove it from your config", option))
+			slog.Warn(fmt.Sprintf("Option '%s' is not available anymore and will be ignored. Please remove it from your config", option))
 		}
 		if viper.InConfig(option) {
 			logWarning(option)
@@ -688,7 +690,7 @@ func logUnknownOptions() {
 		if matches := suggestOptions(key); len(matches) > 0 {
 			msg += fmt.Sprintf(". Did you mean '%s'?", strings.Join(matches, "' or '"))
 		}
-		log.Warn(msg)
+		slog.Warn(msg)
 	}
 }
 
@@ -844,7 +846,7 @@ func parseIniFileConfiguration() {
 }
 
 func (s *Options) disableExternalServices() {
-	log.Info("All external integrations are DISABLED!")
+	slog.Info("All external integrations are DISABLED!")
 	s.EnableInsightsCollector = false
 	s.EnableM3UExternalAlbumArt = false
 	s.LastFM.Enabled = false
@@ -1043,7 +1045,7 @@ func (s *Options) validateClientIPHeader() error {
 		return fmt.Errorf("invalid ClientIPHeader %q: not a valid HTTP header name", s.ClientIPHeader)
 	}
 	if s.ExtAuth.TrustedSources == "" {
-		log.Warn("ClientIPHeader has no effect without ExtAuth.TrustedSources", "header", s.ClientIPHeader)
+		slog.Warn("ClientIPHeader has no effect without ExtAuth.TrustedSources", "header", s.ClientIPHeader)
 	}
 	return nil
 }
@@ -1075,7 +1077,7 @@ func normalizeSearchBackend(value string) string {
 	case "fts", "legacy":
 		return v
 	default:
-		log.Error("Invalid Search.Backend value, falling back to 'fts'", "value", value)
+		slog.Error("Invalid Search.Backend value, falling back to 'fts'", "value", value)
 		return "fts"
 	}
 }

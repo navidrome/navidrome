@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"path"
 	"path/filepath"
@@ -16,7 +17,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/playlists"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -133,11 +133,11 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 			return len(state.targets[lib.ID]) > 0
 		})
 
-		log.Info(ctx, "Scanner: Starting selective scan", "fullScan", state.fullScan, "numLibraries", len(state.libraries), "numTargets", len(targets))
+		slog.InfoContext(ctx, "Scanner: Starting selective scan", "fullScan", state.fullScan, "numLibraries", len(state.libraries), "numTargets", len(targets))
 	} else {
 		// Full library scan
 		state.libraries = allLibs
-		log.Info(ctx, "Scanner: Starting scan", "fullScan", state.fullScan, "numLibraries", len(state.libraries))
+		slog.InfoContext(ctx, "Scanner: Starting scan", "fullScan", state.fullScan, "numLibraries", len(state.libraries))
 	}
 
 	// Store scan type and start time
@@ -159,7 +159,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 				continue
 			}
 			if lib.FullScanInProgress {
-				log.Info(ctx, "Scanner: Interrupted full scan detected", "lib", lib.Name)
+				slog.InfoContext(ctx, "Scanner: Interrupted full scan detected", "lib", lib.Name)
 				state.fullScan = true
 				if state.isSelectiveScan() {
 					_ = s.ds.Property().Put(ctx, consts.LastScanTypeKey, "full-selective")
@@ -174,7 +174,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 	// Prepare libraries for scanning (initialize LastScanStartedAt if needed)
 	err = s.prepareLibrariesForScan(ctx, &state)
 	if err != nil {
-		log.Error(ctx, "Scanner: Error preparing libraries for scan", err)
+		slog.ErrorContext(ctx, "Scanner: Error preparing libraries for scan", "error", err)
 		state.sendError(err)
 		return
 	}
@@ -210,7 +210,7 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 		s.runUpdateLibraries(ctx, &state),
 	)
 	if err != nil {
-		log.Error(ctx, "Scanner: Finished with error", "duration", time.Since(startTime), err)
+		slog.ErrorContext(ctx, "Scanner: Finished with error", "duration", time.Since(startTime), "error", err)
 		_ = s.ds.Property().Put(ctx, consts.LastScanErrorKey, err.Error())
 		state.sendError(err)
 		return
@@ -230,9 +230,9 @@ func (s *scannerImpl) scanFolders(ctx context.Context, fullScan bool, targets []
 	}
 
 	if state.isSelectiveScan() {
-		log.Info(ctx, "Scanner: Finished scanning selected folders", "duration", time.Since(startTime), "numTargets", len(targets))
+		slog.InfoContext(ctx, "Scanner: Finished scanning selected folders", "duration", time.Since(startTime), "numTargets", len(targets))
 	} else {
-		log.Info(ctx, "Scanner: Finished scanning all libraries", "duration", time.Since(startTime))
+		slog.InfoContext(ctx, "Scanner: Finished scanning all libraries", "duration", time.Since(startTime))
 	}
 }
 
@@ -255,7 +255,7 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 				return tx.Library().ScanBegin(ctx, lib.ID, state.fullScan || pidRescan)
 			}, "scanner: begin library scan")
 			if err != nil {
-				log.Error(ctx, "Scanner: Error marking scan start", "lib", lib.Name, err)
+				slog.ErrorContext(ctx, "Scanner: Error marking scan start", "lib", lib.Name, "error", err)
 				state.sendWarning(err.Error())
 				state.markFailed(lib.ID)
 				continue
@@ -264,7 +264,7 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 			// Reload library to get updated state (timestamps, etc.)
 			reloadedLib, err := s.ds.Library().Get(ctx, lib.ID)
 			if err != nil {
-				log.Error(ctx, "Scanner: Error reloading library", "lib", lib.Name, err)
+				slog.ErrorContext(ctx, "Scanner: Error reloading library", "lib", lib.Name, "error", err)
 				state.sendWarning(err.Error())
 				state.markFailed(lib.ID)
 				continue
@@ -272,7 +272,7 @@ func (s *scannerImpl) prepareLibrariesForScan(ctx context.Context, state *scanSt
 			lib = *reloadedLib
 		} else {
 			state.partial = true
-			log.Debug(ctx, "Scanner: Resuming previous scan", "lib", lib.Name,
+			slog.DebugContext(ctx, "Scanner: Resuming previous scan", "lib", lib.Name,
 				"lastScanStartedAt", lib.LastScanStartedAt, "fullScan", lib.FullScanInProgress)
 		}
 
@@ -299,15 +299,15 @@ func (s *scannerImpl) runGC(ctx context.Context, state *scanState) func() error 
 				var libraryIDs []int
 				if state.isSelectiveScan() {
 					libraryIDs = slices.Collect(maps.Keys(state.targets))
-					log.Debug(ctx, "Scanner: Running selective GC", "libraryIDs", libraryIDs)
+					slog.DebugContext(ctx, "Scanner: Running selective GC", "libraryIDs", libraryIDs)
 				}
 
 				if err := tx.GC(ctx, libraryIDs...); err != nil {
 					return fmt.Errorf("running GC: %w", err)
 				}
-				log.Debug(ctx, "Scanner: GC completed", "elapsed", time.Since(start))
+				slog.DebugContext(ctx, "Scanner: GC completed", "elapsed", time.Since(start))
 			} else {
-				log.Debug(ctx, "Scanner: No changes detected, skipping GC")
+				slog.DebugContext(ctx, "Scanner: No changes detected, skipping GC")
 			}
 			return nil
 		}, "scanner: GC")
@@ -318,7 +318,7 @@ func (s *scannerImpl) runGC(ctx context.Context, state *scanState) func() error 
 func (s *scannerImpl) runEnqueueMissingArtwork(ctx context.Context, state *scanState) func() error {
 	return func() error {
 		if !state.changesDetected.Load() {
-			log.Debug(ctx, "Scanner: No changes detected, skipping artwork enqueue")
+			slog.DebugContext(ctx, "Scanner: No changes detected, skipping artwork enqueue")
 			return nil
 		}
 		start := time.Now()
@@ -331,12 +331,12 @@ func (s *scannerImpl) runEnqueueMissingArtwork(ctx context.Context, state *scanS
 				return err
 			}, "scanner: enqueue missing artwork")
 			if err != nil {
-				log.Error(ctx, "Scanner: Error enqueueing missing artwork", "kind", kind, err)
+				slog.ErrorContext(ctx, "Scanner: Error enqueueing missing artwork", "kind", kind, "error", err)
 				return fmt.Errorf("enqueueing missing artwork: %w", err)
 			}
 			total += n
 		}
-		log.Debug(ctx, "Scanner: Enqueued missing artwork", "items", total, "elapsed", time.Since(start))
+		slog.DebugContext(ctx, "Scanner: Enqueued missing artwork", "items", total, "elapsed", time.Since(start))
 		return nil
 	}
 }
@@ -344,26 +344,26 @@ func (s *scannerImpl) runEnqueueMissingArtwork(ctx context.Context, state *scanS
 func (s *scannerImpl) runRefreshStats(ctx context.Context, state *scanState) func() error {
 	return func() error {
 		if !state.changesDetected.Load() {
-			log.Debug(ctx, "Scanner: No changes detected, skipping refreshing stats")
+			slog.DebugContext(ctx, "Scanner: No changes detected, skipping refreshing stats")
 			return nil
 		}
 		start := time.Now()
 		stats, err := s.ds.Artist().RefreshStats(ctx, state.fullScan)
 		if err != nil {
-			log.Error(ctx, "Scanner: Error refreshing artists stats", err)
+			slog.ErrorContext(ctx, "Scanner: Error refreshing artists stats", "error", err)
 			return fmt.Errorf("refreshing artists stats: %w", err)
 		}
-		log.Debug(ctx, "Scanner: Refreshed artist stats", "stats", stats, "elapsed", time.Since(start))
+		slog.DebugContext(ctx, "Scanner: Refreshed artist stats", "stats", stats, "elapsed", time.Since(start))
 
 		start = time.Now()
 		err = s.ds.WithTxRetry(ctx, func(ctx context.Context, tx model.DataStore) error {
 			return tx.Tag().UpdateCounts(ctx)
 		}, "scanner: update tag counts")
 		if err != nil {
-			log.Error(ctx, "Scanner: Error updating tag counts", err)
+			slog.ErrorContext(ctx, "Scanner: Error updating tag counts", "error", err)
 			return fmt.Errorf("updating tag counts: %w", err)
 		}
-		log.Debug(ctx, "Scanner: Updated tag counts", "elapsed", time.Since(start))
+		slog.DebugContext(ctx, "Scanner: Updated tag counts", "elapsed", time.Since(start))
 		return nil
 	}
 }
@@ -384,15 +384,15 @@ func (s *scannerImpl) runUpdateLibraries(ctx context.Context, state *scanState) 
 					}
 				}
 				if state.changesDetected.Load() {
-					log.Debug(ctx, "Scanner: Refreshing library stats", "lib", lib.Name)
+					slog.DebugContext(ctx, "Scanner: Refreshing library stats", "lib", lib.Name)
 					if err := tx.Library().RefreshStats(ctx, lib.ID); err != nil {
 						return fmt.Errorf("refreshing library stats for %s: %w", lib.Name, err)
 					}
 				} else {
-					log.Debug(ctx, "Scanner: No changes detected, skipping library stats refresh", "lib", lib.Name)
+					slog.DebugContext(ctx, "Scanner: No changes detected, skipping library stats refresh", "lib", lib.Name)
 				}
 			}
-			log.Debug(ctx, "Scanner: Updated libraries after scan", "elapsed", time.Since(start), "numLibraries", len(state.libraries))
+			slog.DebugContext(ctx, "Scanner: Updated libraries after scan", "elapsed", time.Since(start), "numLibraries", len(state.libraries))
 			return nil
 		}, "scanner: update libraries")
 	}
@@ -407,7 +407,7 @@ type phase[T any] interface {
 
 func runPhase[T any](ctx context.Context, phaseNum int, phase phase[T]) func() error {
 	return func() error {
-		log.Debug(ctx, fmt.Sprintf("Scanner: Starting phase %d: %s", phaseNum, phase.description()))
+		slog.DebugContext(ctx, fmt.Sprintf("Scanner: Starting phase %d: %s", phaseNum, phase.description()))
 		start := time.Now()
 
 		producer := phase.producer()
@@ -418,10 +418,10 @@ func runPhase[T any](ctx context.Context, phaseNum int, phase phase[T]) func() e
 		stages = append([]ppl.Stage[T]{ppl.NewStage(countStageFn, ppl.Name("count tasks"))}, stages...)
 
 		var err error
-		if log.IsGreaterOrEqualTo(log.LevelDebug) {
+		if slog.Default().Enabled(ctx, slog.LevelDebug) {
 			var m *ppl.Metrics
 			m, err = ppl.Measure(producer, stages...)
-			log.Info(ctx, "Scanner: "+m.String(), err)
+			slog.InfoContext(ctx, "Scanner: "+m.String(), "error", err)
 		} else {
 			err = ppl.Do(producer, stages...)
 		}
@@ -429,9 +429,9 @@ func runPhase[T any](ctx context.Context, phaseNum int, phase phase[T]) func() e
 		err = phase.finalize(err)
 
 		if err != nil {
-			log.Error(ctx, fmt.Sprintf("Scanner: Error processing libraries in phase %d", phaseNum), "elapsed", time.Since(start), err)
+			slog.ErrorContext(ctx, fmt.Sprintf("Scanner: Error processing libraries in phase %d", phaseNum), "elapsed", time.Since(start), "error", err)
 		} else {
-			log.Debug(ctx, fmt.Sprintf("Scanner: Finished phase %d", phaseNum), "elapsed", time.Since(start), "totalTasks", counter.Load())
+			slog.DebugContext(ctx, fmt.Sprintf("Scanner: Finished phase %d", phaseNum), "elapsed", time.Since(start), "totalTasks", counter.Load())
 		}
 
 		return err

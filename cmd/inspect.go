@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -69,16 +70,16 @@ func runInspector(ctx context.Context, args []string) {
 	var out []core.InspectOutput
 	for _, filePath := range args {
 		if !model.IsAudioFile(filePath) {
-			log.Warn("Not an audio file", "file", filePath)
+			slog.Warn("Not an audio file", "file", filePath)
 			continue
 		}
 		lib, ok := libraryForFile(matcher, filePath)
 		if !ok && len(libs) > 0 {
-			log.Warn("File is not in any library, using the global PID config", "file", filePath)
+			slog.Warn("File is not in any library, using the global PID config", "file", filePath)
 		}
 		output, err := core.Inspect(ctx, filePath, lib, "")
 		if err != nil {
-			log.Warn("Unable to process file", "file", filePath, "error", err)
+			slog.Warn("Unable to process file", "file", filePath, "error", err)
 			continue
 		}
 
@@ -91,13 +92,13 @@ func runInspector(ctx context.Context, args []string) {
 // loadLibraries reads the libraries, so each file gets its library's PID config. It never creates a DB.
 func loadLibraries(ctx context.Context) model.Libraries {
 	if dbFile, ok := existingDBFile(); !ok {
-		log.Warn(ctx, "No database found, using the global PID config", "path", dbFile)
+		slog.WarnContext(ctx, "No database found, using the global PID config", "path", dbFile)
 		return nil
 	}
 	defer db.Init(ctx)()
 	libs, err := persistence.New(db.Db()).Library().GetAll(ctx)
 	if err != nil {
-		log.Warn(ctx, "Could not load libraries, using the global PID config", err)
+		slog.WarnContext(ctx, "Could not load libraries, using the global PID config", "error", err)
 		return nil
 	}
 	for i := range libs {

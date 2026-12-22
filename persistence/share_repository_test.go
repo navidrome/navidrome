@@ -6,7 +6,6 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
@@ -19,7 +18,7 @@ var _ = Describe("ShareRepository", func() {
 	var adminUser = model.User{ID: "admin", UserName: "admin", IsAdmin: true}
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+		ctx = request.WithUser(GinkgoT().Context(), adminUser)
 		repo = newSQLStore(testDB()).Share()
 
 		// Insert the admin user into the database (required for foreign key constraint)
@@ -70,7 +69,7 @@ var _ = Describe("ShareRepository", func() {
 		var plsID string
 
 		BeforeEach(func() {
-			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+			adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 
 			ds := newSQLStore(testDB())
 
@@ -90,7 +89,7 @@ var _ = Describe("ShareRepository", func() {
 
 			// Owner-owned playlist containing tracks from both libraries
 			plsID = "share-scope-pls"
-			ownerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), owner)
+			ownerCtx := request.WithUser(GinkgoT().Context(), owner)
 			pr := ds.Playlist()
 			pls := &model.Playlist{ID: plsID, Name: "Scope Test", OwnerID: owner.ID}
 			pls.AddMediaFiles(model.MediaFiles{{ID: "share-ok"}, {ID: "share-other"}})
@@ -113,7 +112,7 @@ var _ = Describe("ShareRepository", func() {
 		})
 
 		AfterEach(func() {
-			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+			adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 			b := testDB()
 			ds := newSQLStore(b)
 			_, _ = sqlb.Expr(`DELETE FROM share WHERE id = 'share-scope'`).Exec(ctx, b)
@@ -144,7 +143,7 @@ var _ = Describe("ShareRepository", func() {
 			// see it, so Tracks() returns nil. The share must render with no tracks
 			// instead of panicking.
 			privatePlsID := "private-pls"
-			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+			adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 			pr := newSQLStore(testDB()).Playlist()
 			privatePls := &model.Playlist{ID: privatePlsID, Name: "Private", OwnerID: adminUser.ID, Public: false}
 			privatePls.AddMediaFiles(model.MediaFiles{{ID: "share-ok"}})
@@ -180,7 +179,7 @@ var _ = Describe("ShareRepository", func() {
 		const secondaryID = "share-aa-secondary"
 
 		BeforeEach(func() {
-			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+			adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 			b := testDB()
 			ds := newSQLStore(b)
 
@@ -235,7 +234,7 @@ var _ = Describe("ShareRepository", func() {
 		})
 
 		AfterEach(func() {
-			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+			adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 			b := testDB()
 			ds := newSQLStore(b)
 			_, _ = sqlb.Expr(`DELETE FROM share WHERE id IN ('art-share', 'art-album-share', 'art-mf-share')`).Exec(ctx, b)
@@ -271,7 +270,7 @@ var _ = Describe("ShareRepository", func() {
 
 		It("excludes albums and their tracks outside the owner's libraries from an album share", func() {
 			// Public share rendering has no user in the context.
-			share, err := newSQLStore(testDB()).Share().Get(log.NewContext(GinkgoT().Context()), "art-album-share")
+			share, err := newSQLStore(testDB()).Share().Get(GinkgoT().Context(), "art-album-share")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(share.Albums).To(ContainElement(HaveField("ID", "art-album-ok")))
 			Expect(share.Albums).ToNot(ContainElement(HaveField("ID", "art-album-other")))
@@ -280,7 +279,7 @@ var _ = Describe("ShareRepository", func() {
 		})
 
 		It("excludes tracks outside the owner's libraries from a media file share", func() {
-			share, err := newSQLStore(testDB()).Share().Get(log.NewContext(GinkgoT().Context()), "art-mf-share")
+			share, err := newSQLStore(testDB()).Share().Get(GinkgoT().Context(), "art-mf-share")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(share.Tracks).To(ContainElement(HaveField("ID", "art-ok")))
 			Expect(share.Tracks).ToNot(ContainElement(HaveField("ID", "art-other")))
@@ -310,13 +309,13 @@ var _ = Describe("ShareRepository", func() {
 		Describe("Delete", func() {
 			It("denies a non-admin user from deleting another user's share", func() {
 				insertShare("other-share-del", ownerUser.ID)
-				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), otherUser)
+				ctx := request.WithUser(GinkgoT().Context(), otherUser)
 				repo := newSQLStore(testDB()).Share()
 				err := repo.Delete(ctx, "other-share-del")
 				Expect(err).To(Equal(rest.ErrPermissionDenied))
 
 				// The share was not deleted: the owner can still read it.
-				ownerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)
+				ownerCtx := request.WithUser(GinkgoT().Context(), ownerUser)
 				ownerRepo := newSQLStore(testDB()).Share()
 				_, err = ownerRepo.Read(ownerCtx, "other-share-del")
 				Expect(err).ToNot(HaveOccurred())
@@ -325,7 +324,7 @@ var _ = Describe("ShareRepository", func() {
 			DescribeTable("allows the owner, an admin or a headless process to delete a share",
 				func(shareID string, user *model.User) {
 					insertShare(shareID, ownerUser.ID)
-					ctx := log.NewContext(GinkgoT().Context())
+					ctx := GinkgoT().Context()
 					if user != nil {
 						ctx = request.WithUser(ctx, *user)
 					}
@@ -343,7 +342,7 @@ var _ = Describe("ShareRepository", func() {
 				Expect(ur.Put(ctx, &ownerUser)).To(Succeed())
 				Expect(ur.Put(ctx, &otherUser)).To(Succeed())
 
-				attackerCtx := request.WithUser(log.NewContext(GinkgoT().Context()), ownerUser)
+				attackerCtx := request.WithUser(GinkgoT().Context(), ownerUser)
 				attackerRepo := newSQLStore(testDB()).Share()
 
 				id, err := attackerRepo.Save(attackerCtx, &model.Share{
@@ -383,7 +382,7 @@ var _ = Describe("ShareRepository", func() {
 
 			It("denies a non-admin user from updating another user's share", func() {
 				insertShare("other-share-upd", ownerUser.ID)
-				ctx := request.WithUser(log.NewContext(GinkgoT().Context()), otherUser)
+				ctx := request.WithUser(GinkgoT().Context(), otherUser)
 				repo := newSQLStore(testDB()).Share()
 				err := repo.Update(ctx, "other-share-upd", model.Share{Description: "Hacked"}, "description")
 				Expect(err).To(Equal(rest.ErrPermissionDenied))
@@ -392,7 +391,7 @@ var _ = Describe("ShareRepository", func() {
 			DescribeTable("allows the owner, an admin or a headless process to update a share",
 				func(shareID string, user *model.User) {
 					insertShare(shareID, ownerUser.ID)
-					ctx := log.NewContext(GinkgoT().Context())
+					ctx := GinkgoT().Context()
 					if user != nil {
 						ctx = request.WithUser(ctx, *user)
 					}
@@ -525,7 +524,7 @@ var _ = Describe("ShareRepository", func() {
 
 			Context("admin user", func() {
 				It("GetAll returns all shares", func() {
-					adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+					adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 					adminRepo := newSQLStore(testDB()).Share()
 					shares, err := adminRepo.GetAll(adminCtx)
 					Expect(err).ToNot(HaveOccurred())
@@ -537,7 +536,7 @@ var _ = Describe("ShareRepository", func() {
 				})
 
 				It("CountAll counts all shares", func() {
-					adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+					adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 					adminRepo := newSQLStore(testDB()).Share()
 					count, err := adminRepo.CountAll(adminCtx)
 					Expect(err).ToNot(HaveOccurred())

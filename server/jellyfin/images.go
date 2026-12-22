@@ -10,12 +10,12 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/dustin/go-humanize"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/artwork"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/imghttp"
@@ -52,7 +52,7 @@ func (api *Router) getItemImage(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, context.Canceled):
 		return
 	case err != nil:
-		log.Warn(ctx, "Error retrieving artwork", "id", itemId, err)
+		slog.WarnContext(ctx, "Error retrieving artwork", "id", itemId, "error", err)
 		http.Error(w, "Not Found", http.StatusNotFound)
 		return
 	}
@@ -61,7 +61,7 @@ func (api *Router) getItemImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := imghttp.WriteImage(w, r, img); err != nil {
-		log.Warn(ctx, "Error sending image", "id", itemId, err)
+		slog.WarnContext(ctx, "Error sending image", "id", itemId, "error", err)
 		http.Error(w, "Error sending image", http.StatusInternalServerError)
 	}
 }
@@ -123,8 +123,8 @@ func (api *Router) postItemImage(w http.ResponseWriter, r *http.Request) {
 	limit := artwork.MaxImageUploadSize()
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit*4/3+4))
 	if err != nil {
-		log.Warn(ctx, "Jellyfin API: cover upload rejected: body exceeds MaxImageUploadSize",
-			"playlistId", id, "limit", humanize.Bytes(uint64(limit)), err)
+		slog.WarnContext(ctx, "Jellyfin API: cover upload rejected: body exceeds MaxImageUploadSize",
+			"playlistId", id, "limit", humanize.Bytes(uint64(limit)), "error", err)
 		http.Error(w, "file too large", http.StatusBadRequest)
 		return
 	}
@@ -136,12 +136,12 @@ func (api *Router) postItemImage(w http.ResponseWriter, r *http.Request) {
 
 	imgBytes, err := decodeImageBody(body)
 	if err != nil {
-		log.Warn(ctx, "Jellyfin API: cover upload rejected: body is neither an image nor base64", "playlistId", id, err)
+		slog.WarnContext(ctx, "Jellyfin API: cover upload rejected: body is neither an image nor base64", "playlistId", id, "error", err)
 		http.Error(w, "Bad Request", http.StatusBadRequest)
 		return
 	}
 	if int64(len(imgBytes)) > limit {
-		log.Warn(ctx, "Jellyfin API: cover upload rejected: image exceeds MaxImageUploadSize",
+		slog.WarnContext(ctx, "Jellyfin API: cover upload rejected: image exceeds MaxImageUploadSize",
 			"playlistId", id, "size", humanize.Bytes(uint64(len(imgBytes))), "limit", humanize.Bytes(uint64(limit)))
 		http.Error(w, "file too large", http.StatusBadRequest)
 		return
@@ -149,7 +149,7 @@ func (api *Router) postItemImage(w http.ResponseWriter, r *http.Request) {
 	// Validate by decoding and derive the extension from the real format — clients lie in Content-Type.
 	_, format, err := image.DecodeConfig(bytes.NewReader(imgBytes))
 	if err != nil {
-		log.Warn(ctx, "Jellyfin API: cover upload rejected: not a valid image", "playlistId", id, err)
+		slog.WarnContext(ctx, "Jellyfin API: cover upload rejected: not a valid image", "playlistId", id, "error", err)
 		http.Error(w, "invalid image file", http.StatusBadRequest)
 		return
 	}

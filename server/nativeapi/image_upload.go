@@ -9,13 +9,13 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/artwork"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	_ "golang.org/x/image/webp"
@@ -39,33 +39,33 @@ func handleImageUpload(saveFn func(ctx context.Context, reader io.Reader, ext st
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxImageSize)
 		if err := r.ParseMultipartForm(min(maxImageSize, 10<<20)); err != nil {
-			log.Error(ctx, "Error parsing multipart form", err)
+			slog.ErrorContext(ctx, "Error parsing multipart form", "error", err)
 			http.Error(w, "file too large or invalid form", http.StatusBadRequest)
 			return
 		}
 		defer func() {
 			if r.MultipartForm != nil {
 				if err := r.MultipartForm.RemoveAll(); err != nil {
-					log.Warn(ctx, "Error removing multipart temp files", err)
+					slog.WarnContext(ctx, "Error removing multipart temp files", "error", err)
 				}
 			}
 		}()
 		file, header, err := r.FormFile("image")
 		if err != nil {
-			log.Error(ctx, "Error reading uploaded file", err)
+			slog.ErrorContext(ctx, "Error reading uploaded file", "error", err)
 			http.Error(w, "missing image file", http.StatusBadRequest)
 			return
 		}
 		defer file.Close()
 		_, format, err := image.DecodeConfig(file)
 		if err != nil {
-			log.Error(ctx, "Uploaded file is not a valid image", err)
+			slog.ErrorContext(ctx, "Uploaded file is not a valid image", "error", err)
 			http.Error(w, "invalid image file", http.StatusBadRequest)
 			return
 		}
 		if seeker, ok := file.(io.Seeker); ok {
 			if _, err := seeker.Seek(0, io.SeekStart); err != nil {
-				log.Error(ctx, "Error seeking file", err)
+				slog.ErrorContext(ctx, "Error seeking file", "error", err)
 				http.Error(w, "error reading image", http.StatusInternalServerError)
 				return
 			}
@@ -75,7 +75,7 @@ func handleImageUpload(saveFn func(ctx context.Context, reader io.Reader, ext st
 			ext = strings.ToLower(filepath.Ext(header.Filename))
 		}
 		if ext == "" || ext == "." {
-			log.Error(ctx, "Could not determine image type", "filename", header.Filename)
+			slog.ErrorContext(ctx, "Could not determine image type", "filename", header.Filename)
 			http.Error(w, "could not determine image type", http.StatusBadRequest)
 			return
 		}
@@ -88,7 +88,7 @@ func handleImageUpload(saveFn func(ctx context.Context, reader io.Reader, ext st
 				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
-			log.Error(ctx, "Error saving image", err)
+			slog.ErrorContext(ctx, "Error saving image", "error", err)
 			http.Error(w, "error saving image", http.StatusInternalServerError)
 			return
 		}
@@ -111,7 +111,7 @@ func handleImageDelete(deleteFn func(ctx context.Context) error) http.HandlerFun
 				http.Error(w, "not found", http.StatusNotFound)
 				return
 			}
-			log.Error(ctx, "Error removing image", err)
+			slog.ErrorContext(ctx, "Error removing image", "error", err)
 			http.Error(w, "error removing image", http.StatusInternalServerError)
 			return
 		}

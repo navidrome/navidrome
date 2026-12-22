@@ -3,13 +3,13 @@ package core
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gg"
@@ -50,7 +50,7 @@ func (s *shareService) Load(ctx context.Context, id string) (*model.Share, error
 
 	err = repo.Update(ctx, id, *share, "last_visited_at", "visit_count")
 	if err != nil {
-		log.Warn(ctx, "Could not increment visit count for share", "share", share.ID)
+		slog.WarnContext(ctx, "Could not increment visit count for share", "share", share.ID)
 	}
 	return share, nil
 }
@@ -127,7 +127,7 @@ func (r *shareRepositoryWrapper) resourceType(ctx context.Context, resourceIDs s
 			return "", err
 		}
 		if !slices.Contains(shareableKinds, kind) {
-			log.Error(ctx, "Invalid Resource ID", "id", id)
+			slog.ErrorContext(ctx, "Invalid Resource ID", "id", id)
 			return "", model.ErrNotFound
 		}
 		if resourceType != "" && kind.String() != resourceType {
@@ -152,7 +152,7 @@ func (r *shareRepositoryWrapper) contentsLabelFromArtist(ctx context.Context, sh
 	idList := strings.SplitN(ids, ",", 2)
 	a, err := r.ds.Artist().Get(ctx, idList[0])
 	if err != nil {
-		log.Error(ctx, "Error retrieving artist name for share", "share", shareID, err)
+		slog.ErrorContext(ctx, "Error retrieving artist name for share", "share", shareID, "error", err)
 		return ""
 	}
 	return a.Name
@@ -162,7 +162,7 @@ func (r *shareRepositoryWrapper) contentsLabelFromAlbums(ctx context.Context, sh
 	idList := strings.Split(ids, ",")
 	all, err := r.ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.id": idList}})
 	if err != nil {
-		log.Error(ctx, "Error retrieving album names for share", "share", shareID, err)
+		slog.ErrorContext(ctx, "Error retrieving album names for share", "share", shareID, "error", err)
 		return ""
 	}
 	names := slice.Map(all, func(a model.Album) string { return a.Name })
@@ -171,7 +171,7 @@ func (r *shareRepositoryWrapper) contentsLabelFromAlbums(ctx context.Context, sh
 func (r *shareRepositoryWrapper) contentsLabelFromPlaylist(ctx context.Context, shareID string, id string) string {
 	pls, err := r.ds.Playlist().Get(ctx, id)
 	if err != nil {
-		log.Error(ctx, "Error retrieving album names for share", "share", shareID, err)
+		slog.ErrorContext(ctx, "Error retrieving album names for share", "share", shareID, "error", err)
 		return ""
 	}
 	return pls.Name
@@ -184,7 +184,7 @@ func (r *shareRepositoryWrapper) contentsLabelFromMediaFiles(ctx context.Context
 		sqlb.Eq{"missing": false},
 	}})
 	if err != nil {
-		log.Error(ctx, "Error retrieving media files for share", "share", shareID, err)
+		slog.ErrorContext(ctx, "Error retrieving media files for share", "share", shareID, "error", err)
 		return ""
 	}
 

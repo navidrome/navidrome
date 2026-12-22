@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/navidrome/navidrome/core"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/req"
 )
@@ -44,13 +44,13 @@ func inspect(ds model.DataStore) http.HandlerFunc {
 
 		output, err := doInspect(ctx, ds, id)
 		if errors.Is(err, model.ErrNotFound) {
-			log.Warn(ctx, "could not find file", "id", id)
+			slog.WarnContext(ctx, "could not find file", "id", id)
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
 
 		if err != nil {
-			log.Error(ctx, "Error reading tags", "id", id, err)
+			slog.ErrorContext(ctx, "Error reading tags", "id", id, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -58,7 +58,7 @@ func inspect(ds model.DataStore) http.HandlerFunc {
 		output.MappedTags = nil
 		response, err := json.Marshal(output)
 		if err != nil {
-			log.Error(ctx, "Error marshalling json", err)
+			slog.ErrorContext(ctx, "Error marshalling json", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -66,7 +66,7 @@ func inspect(ds model.DataStore) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 
 		if _, err := w.Write(response); err != nil {
-			log.Error(ctx, "Error sending response to client", err)
+			slog.ErrorContext(ctx, "Error sending response to client", "error", err)
 		}
 	}
 }

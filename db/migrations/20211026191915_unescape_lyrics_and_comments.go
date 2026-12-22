@@ -3,8 +3,8 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/str"
 	"github.com/pressly/goose/v3"
 )
@@ -37,7 +37,7 @@ func upUnescapeLyricsAndComments(ctx context.Context, tx *sql.Tx) error {
 		newLyrics := str.SanitizeText(lyrics.String)
 		_, err = stmt.ExecContext(ctx, newComment, newLyrics, id)
 		if err != nil {
-			log.Error("Error unescaping media_file's lyrics and comments", "title", title, "id", id, err)
+			slog.Error("Error unescaping media_file's lyrics and comments", "title", title, "id", id, "error", err)
 		}
 	}
 	return rows.Err()

@@ -13,7 +13,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -27,7 +26,7 @@ var _ = Describe("UserRepository", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = log.NewContext(GinkgoT().Context())
+		ctx = GinkgoT().Context()
 		repo = newSQLStore(testDB()).User()
 	})
 
@@ -280,7 +279,7 @@ var _ = Describe("UserRepository", func() {
 
 	Describe("Delete", func() {
 		It("returns not found for a missing user", func() {
-			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+			adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 			adminRepo := newSQLStore(testDB()).User().(*userRepository)
 			Expect(adminRepo.Delete(adminCtx, "does-not-exist")).To(MatchError(model.ErrNotFound))
 		})

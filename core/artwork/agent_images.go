@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/url"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/agents"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/str"
 )
@@ -90,7 +90,7 @@ func fetchArtistImage(ctx context.Context, ag *agents.Agents, gate gateFunc, ar 
 		}
 		if isTransientExternal(err) {
 			extErr = longerRetry(extErr, err)
-			log.Debug(ctx, "Artwork: External artist-image lookup failed", "agent", a.Name, "artist", ar.Name, err)
+			slog.DebugContext(ctx, "Artwork: External artist-image lookup failed", "agent", a.Name, "artist", ar.Name, "error", err)
 		}
 	}
 	return nil, "", extErr
@@ -124,7 +124,7 @@ func fetchAlbumImage(ctx context.Context, ag *agents.Agents, gate gateFunc, al m
 		}
 		if isTransientExternal(err) {
 			extErr = longerRetry(extErr, err)
-			log.Debug(ctx, "Artwork: External album-image lookup failed", "agent", a.Name, "album", al.Name, err)
+			slog.DebugContext(ctx, "Artwork: External album-image lookup failed", "agent", a.Name, "album", al.Name, "error", err)
 		}
 	}
 	return nil, "", extErr

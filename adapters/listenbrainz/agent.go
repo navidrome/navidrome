@@ -3,12 +3,12 @@ package listenbrainz
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/scrobbler"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/cache"
 	"github.com/navidrome/navidrome/utils/httpclient"
@@ -80,7 +80,7 @@ func (l *listenBrainzAgent) NowPlaying(ctx context.Context, userId string, track
 	li := l.formatListen(track)
 	err = l.client.updateNowPlaying(ctx, sk, li)
 	if err != nil {
-		log.Debug(ctx, "ListenBrainz updateNowPlaying returned error", "track", track.Title, err)
+		slog.DebugContext(ctx, "ListenBrainz updateNowPlaying returned error", "track", track.Title, "error", err)
 		return errors.Join(err, scrobbler.ErrUnrecoverable)
 	}
 	return nil
@@ -102,7 +102,7 @@ func (l *listenBrainzAgent) Scrobble(ctx context.Context, userId string, s scrob
 	var lbErr *listenBrainzError
 	isListenBrainzError := errors.As(err, &lbErr)
 	if !isListenBrainzError {
-		log.Warn(ctx, "ListenBrainz Scrobble returned HTTP error", "track", s.Title, err)
+		slog.WarnContext(ctx, "ListenBrainz Scrobble returned HTTP error", "track", s.Title, "error", err)
 		return errors.Join(err, scrobbler.ErrRetryLater)
 	}
 	if lbErr.Code == 500 || lbErr.Code == 503 {

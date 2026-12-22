@@ -3,12 +3,12 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/pressly/goose/v3"
 )
 
@@ -39,7 +39,7 @@ func upChangePathListSeparator(ctx context.Context, tx *sql.Tx) error {
 		paths := upChangePathListSeparatorDirs(filePaths)
 		_, err = stmt.ExecContext(ctx, paths, id)
 		if err != nil {
-			log.Error("Error updating album's paths", "paths", paths, "id", id, err)
+			slog.Error("Error updating album's paths", "paths", paths, "id", id, "error", err)
 		}
 	}
 	return rows.Err()

@@ -1,9 +1,8 @@
 package criteria
 
 import (
+	"log/slog"
 	"strings"
-
-	"github.com/navidrome/navidrome/log"
 )
 
 type SortField struct {
@@ -24,7 +23,7 @@ func (c Criteria) OrderByFieldsWith(lookup func(string) (FieldInfo, bool)) []Sor
 
 	order := strings.ToLower(strings.TrimSpace(c.Order))
 	if order != "" && order != "asc" && order != "desc" {
-		log.Error("Invalid value in 'order' field. Valid values: 'asc', 'desc'", "order", c.Order)
+		slog.Error("Invalid value in 'order' field. Valid values: 'asc', 'desc'", "order", c.Order)
 		order = ""
 	}
 
@@ -42,7 +41,7 @@ func (c Criteria) OrderByFieldsWith(lookup func(string) (FieldInfo, bool)) []Sor
 		}
 		info, ok := lookup(part)
 		if !ok {
-			log.Error("Invalid field in 'sort' field", "sort", part)
+			slog.Error("Invalid field in 'sort' field", "sort", part)
 			continue
 		}
 		if order == "desc" {
@@ -51,7 +50,7 @@ func (c Criteria) OrderByFieldsWith(lookup func(string) (FieldInfo, bool)) []Sor
 		fields = append(fields, SortField{Field: info.Name(), Desc: desc})
 	}
 	if len(fields) == 0 {
-		log.Warn("No valid sort fields found in 'sort', falling back to 'title'", "sort", sortValue)
+		slog.Warn("No valid sort fields found in 'sort', falling back to 'title'", "sort", sortValue)
 		return []SortField{{Field: "title", Desc: false}}
 	}
 	return fields

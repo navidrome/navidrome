@@ -3,6 +3,7 @@ package apiv1
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -405,7 +406,7 @@ components:`, 1)
 func captureLogs() *bytes.Buffer {
 	buf := &bytes.Buffer{}
 	log.SetOutput(buf)
-	log.SetLevel(log.LevelDebug)
+	log.SetLevel(slog.LevelDebug)
 	DeferCleanup(func() {
 		log.SetOutput(os.Stderr)
 		log.SetLevel(log.LevelFatal)

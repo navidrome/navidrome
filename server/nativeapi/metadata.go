@@ -3,13 +3,13 @@ package nativeapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/external"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -33,12 +33,12 @@ func (api *Router) refreshMetadata() http.HandlerFunc {
 				http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 				return
 			}
-			log.Error(ctx, "Error looking up item to refresh", "kind", kind, "id", id, err)
+			slog.ErrorContext(ctx, "Error looking up item to refresh", "kind", kind, "id", id, "error", err)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
 		if err := artwork.Refresh(ctx, api.ds, kind, id); err != nil {
-			log.Error(ctx, "Error refreshing artwork", "kind", kind, "id", id, err)
+			slog.ErrorContext(ctx, "Error refreshing artwork", "kind", kind, "id", id, "error", err)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}
@@ -47,7 +47,7 @@ func (api *Router) refreshMetadata() http.HandlerFunc {
 			bg := context.WithoutCancel(ctx)
 			go func() {
 				if err := api.provider.RefreshInfo(bg, kind, id); err != nil {
-					log.Error(bg, "Error refreshing external info", "kind", kind, "id", id, err)
+					slog.ErrorContext(bg, "Error refreshing external info", "kind", kind, "id", id, "error", err)
 				}
 			}()
 		}

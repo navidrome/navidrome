@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"path"
 	"path/filepath"
@@ -41,21 +42,21 @@ func walkDirTree(ctx context.Context, job *scanJob, targetFolders ...string) (<-
 			// skip it so it remains in job.lastUpdates and gets handled in following steps
 			_, err := fs.Stat(job.fs, folderPath)
 			if err != nil {
-				log.Warn(ctx, "Scanner: Target folder does not exist.", "path", folderPath, err)
+				slog.WarnContext(ctx, "Scanner: Target folder does not exist.", "path", folderPath, "error", err)
 				continue
 			}
 
 			// A full walk never descends into symlinked folders when following is disabled, so a
 			// target reached through one (e.g. a watcher event for a new link) is skipped too.
 			if !conf.Server().Scanner.FollowSymlinks && isSymlinkedPath(job.fs, folderPath) {
-				log.Debug(ctx, "Scanner: Skipping symlinked target folder, following is disabled", "path", folderPath)
+				slog.DebugContext(ctx, "Scanner: Skipping symlinked target folder, following is disabled", "path", folderPath)
 				continue
 			}
 
 			// walkFolder pushes the target folder's own patterns, so only its parents are pushed here
 			checker := newIgnoreChecker(job.fs)
 			if checker.PushParents(ctx, folderPath) {
-				log.Debug(ctx, "Scanner: Skipping target folder ignored by its parents", "path", folderPath)
+				slog.DebugContext(ctx, "Scanner: Skipping target folder ignored by its parents", "path", folderPath)
 				continue
 			}
 
@@ -65,11 +66,11 @@ func walkDirTree(ctx context.Context, job *scanJob, targetFolders ...string) (<-
 				return
 			}
 			if err != nil {
-				log.Error(ctx, "Scanner: Error walking target folder", "path", folderPath, err)
+				slog.ErrorContext(ctx, "Scanner: Error walking target folder", "path", folderPath, "error", err)
 				continue
 			}
 		}
-		log.Debug(ctx, "Scanner: Finished reading target folders", "lib", job.lib.Name, "path", job.lib.Path, "numFolders", job.numFolders.Load())
+		slog.DebugContext(ctx, "Scanner: Finished reading target folders", "lib", job.lib.Name, "path", job.lib.Path, "numFolders", job.numFolders.Load())
 	}()
 	return results, nil
 }
@@ -81,7 +82,7 @@ func walkFolder(ctx context.Context, job *scanJob, currentFolder string, checker
 
 	folder, children, err := loadDir(ctx, job, currentFolder, checker)
 	if err != nil {
-		log.Warn(ctx, "Scanner: Error loading dir. Skipping", "path", currentFolder, err)
+		slog.WarnContext(ctx, "Scanner: Error loading dir. Skipping", "path", currentFolder, "error", err)
 		return nil
 	}
 	for _, c := range children {
@@ -92,7 +93,7 @@ func walkFolder(ctx context.Context, job *scanJob, currentFolder string, checker
 	}
 
 	dir := path.Clean(currentFolder)
-	log.Trace(ctx, "Scanner: Found directory", " path", dir, "audioFiles", maps.Keys(folder.audioFiles),
+	log.TraceContext(ctx, "Scanner: Found directory", "path", dir, "audioFiles", maps.Keys(folder.audioFiles),
 		"images", maps.Keys(folder.imageFiles), "playlists", len(folder.playlistFiles), "imagesUpdatedAt", folder.imagesUpdatedAt,
 		"updTime", folder.updTime, "modTime", folder.modTime, "numChildren", len(children))
 	folder.path = dir
@@ -111,7 +112,7 @@ func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreC
 	// This is important to avoid removing the folder from lastUpdates if it doesn't exist
 	dirInfo, err := fs.Stat(job.fs, dirPath)
 	if err != nil {
-		log.Warn(ctx, "Scanner: Error stating dir", "path", dirPath, err)
+		slog.WarnContext(ctx, "Scanner: Error stating dir", "path", dirPath, "error", err)
 		return nil, nil, err
 	}
 
@@ -121,13 +122,13 @@ func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreC
 
 	dir, err := job.fs.Open(dirPath)
 	if err != nil {
-		log.Warn(ctx, "Scanner: Error in Opening directory", "path", dirPath, err)
+		slog.WarnContext(ctx, "Scanner: Error in Opening directory", "path", dirPath, "error", err)
 		return folder, children, err
 	}
 	defer dir.Close()
 	dirFile, ok := dir.(fs.ReadDirFile)
 	if !ok {
-		log.Error(ctx, "Not a directory", "path", dirPath)
+		slog.ErrorContext(ctx, "Not a directory", "path", dirPath)
 		return folder, children, err
 	}
 
@@ -136,7 +137,7 @@ func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreC
 	for _, entry := range entries {
 		entryPath := path.Join(dirPath, entry.Name())
 		if checker.ShouldIgnore(ctx, entryPath) {
-			log.Trace(ctx, "Scanner: Ignoring entry", "path", entryPath)
+			log.TraceContext(ctx, "Scanner: Ignoring entry", "path", entryPath)
 			continue
 		}
 		if ctx.Err() != nil {
@@ -145,7 +146,7 @@ func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreC
 		isDir, err := isDirOrSymlinkToDir(job.fs, dirPath, entry)
 		// Skip invalid symlinks
 		if err != nil {
-			log.Warn(ctx, "Scanner: Invalid symlink", "dir", entryPath, err)
+			slog.WarnContext(ctx, "Scanner: Invalid symlink", "dir", entryPath, "error", err)
 			continue
 		}
 		if isIgnoredEntry(entry.Name(), isDir) {
@@ -157,7 +158,7 @@ func loadDir(ctx context.Context, job *scanJob, dirPath string, checker *IgnoreC
 		} else {
 			fileInfo, err := entry.Info()
 			if err != nil {
-				log.Warn(ctx, "Scanner: Error getting fileInfo", "name", entry.Name(), err)
+				slog.WarnContext(ctx, "Scanner: Error getting fileInfo", "name", entry.Name(), "error", err)
 				return folder, children, err
 			}
 			if fileInfo.ModTime().After(folder.modTime) {
@@ -199,9 +200,9 @@ func fullReadDir(ctx context.Context, dir fs.ReadDirFile) []fs.DirEntry {
 		if err == nil {
 			break
 		}
-		log.Warn(ctx, "Skipping DirEntry", err)
+		slog.WarnContext(ctx, "Skipping DirEntry", "error", err)
 		if prevErrStr == err.Error() {
-			log.Error(ctx, "Scanner: Duplicate DirEntry failure, bailing", err)
+			slog.ErrorContext(ctx, "Scanner: Duplicate DirEntry failure, bailing", "error", err)
 			break
 		}
 		prevErrStr = err.Error()
@@ -259,7 +260,7 @@ func resolveEntryName(ctx context.Context, fsys fs.FS, dirPath string, entry fs.
 	}
 	linkPath := path.Join(dirPath, entry.Name())
 	if !conf.Server().Scanner.FollowSymlinks {
-		log.Trace(ctx, "Scanner: Skipping symlink, following is disabled", "path", linkPath)
+		log.TraceContext(ctx, "Scanner: Skipping symlink, following is disabled", "path", linkPath)
 		return "", false
 	}
 	// OS-backed filesystems can resolve the whole chain, even when it leaves the FS root
@@ -269,11 +270,11 @@ func resolveEntryName(ctx context.Context, fsys fs.FS, dirPath string, entry fs.
 	if resolver, ok := fsys.(storage.SymlinkResolverFS); ok {
 		target, err := resolver.ResolveSymlink(linkPath)
 		if err != nil {
-			log.Trace(ctx, "Scanner: Skipping symlink, cannot resolve target", "path", linkPath, err)
+			log.TraceContext(ctx, "Scanner: Skipping symlink, cannot resolve target", "path", linkPath, "error", err)
 			return "", false
 		}
 		resolved := filepath.Base(target)
-		log.Trace(ctx, "Scanner: Resolved symlink", "path", linkPath, "target", target, "name", resolved)
+		log.TraceContext(ctx, "Scanner: Resolved symlink", "path", linkPath, "target", target, "name", resolved)
 		return resolved, true
 	}
 	cur := linkPath
@@ -281,11 +282,11 @@ func resolveEntryName(ctx context.Context, fsys fs.FS, dirPath string, entry fs.
 		target, err := fs.ReadLink(fsys, cur)
 		if err != nil {
 			if hop == 0 {
-				log.Trace(ctx, "Scanner: Skipping symlink, cannot resolve target", "path", linkPath, err)
+				log.TraceContext(ctx, "Scanner: Skipping symlink, cannot resolve target", "path", linkPath, "error", err)
 				return "", false
 			}
 			resolved := path.Base(cur)
-			log.Trace(ctx, "Scanner: Resolved symlink", "path", linkPath, "target", cur, "name", resolved)
+			log.TraceContext(ctx, "Scanner: Resolved symlink", "path", linkPath, "target", cur, "name", resolved)
 			return resolved, true
 		}
 		if path.IsAbs(target) {
@@ -296,7 +297,7 @@ func resolveEntryName(ctx context.Context, fsys fs.FS, dirPath string, entry fs.
 			cur = path.Join(path.Dir(cur), target)
 		}
 	}
-	log.Trace(ctx, "Scanner: Skipping symlink, too many hops (possible loop)", "path", linkPath)
+	log.TraceContext(ctx, "Scanner: Skipping symlink, too many hops (possible loop)", "path", linkPath)
 	return "", false
 }
 
@@ -304,12 +305,12 @@ func resolveEntryName(ctx context.Context, fsys fs.FS, dirPath string, entry fs.
 func isDirReadable(ctx context.Context, fsys fs.FS, dirPath string) bool {
 	dir, err := fsys.Open(dirPath)
 	if err != nil {
-		log.Warn("Scanner: Skipping unreadable directory", "path", dirPath, err)
+		slog.Warn("Scanner: Skipping unreadable directory", "path", dirPath, "error", err)
 		return false
 	}
 	err = dir.Close()
 	if err != nil {
-		log.Warn(ctx, "Scanner: Error closing directory", "path", dirPath, err)
+		slog.WarnContext(ctx, "Scanner: Error closing directory", "path", dirPath, "error", err)
 	}
 	return true
 }

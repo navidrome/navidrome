@@ -53,7 +53,7 @@ func (c *HTTPClient) Do(req *http.Request) (*http.Response, error) {
 		_ = resp.Write(&b)
 		return b.String(), c.ttl, nil
 	})
-	log.Trace(ctx, "CachedHTTPClient.Do", "url", req.URL, "cached", cached, "elapsed", time.Since(start), err)
+	log.TraceContext(ctx, "CachedHTTPClient.Do", "url", req.URL, "cached", cached, "elapsed", time.Since(start), "error", err)
 	if err != nil {
 		return nil, err
 	}

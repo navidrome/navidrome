@@ -2,10 +2,10 @@ package stream
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 )
@@ -82,7 +82,7 @@ func (s *deciderService) ResolveRequest(ctx context.Context, mf *model.MediaFile
 	// TODO: validate DefaultDownsamplingFormat at startup to warn about unsupported values
 	fallbackFormat := conf.Server().DefaultDownsamplingFormat
 	if reqFormat != "" && fallbackFormat != "" && !strings.EqualFold(reqFormat, fallbackFormat) {
-		log.Warn(ctx, "Requested format not available, falling back to default downsampling format",
+		slog.WarnContext(ctx, "Requested format not available, falling back to default downsampling format",
 			"requestedFormat", reqFormat, "fallbackFormat", fallbackFormat, "id", mf.ID)
 		return s.ResolveRequest(ctx, mf, fallbackFormat, reqBitRate, offset)
 	}
@@ -111,13 +111,13 @@ func (s *deciderService) resolve(ctx context.Context, mf *model.MediaFile, clien
 		modified := *clientInfo
 		if modified.CapBitrate(player.MaxBitRate) {
 			clientInfo = &modified
-			log.Debug(ctx, "Applied player MaxBitRate cap", "playerMaxBitRate", player.MaxBitRate, "client", clientInfo.Name)
+			slog.DebugContext(ctx, "Applied player MaxBitRate cap", "playerMaxBitRate", player.MaxBitRate, "client", clientInfo.Name)
 		}
 	}
 
 	decision, err := s.MakeDecision(ctx, mf, clientInfo, TranscodeOptions{SkipProbe: true})
 	if err != nil {
-		log.Error(ctx, "Error making transcode decision, falling back to raw", "id", mf.ID, err)
+		slog.ErrorContext(ctx, "Error making transcode decision, falling back to raw", "id", mf.ID, "error", err)
 		req.Format = "raw"
 		return req, true
 	}

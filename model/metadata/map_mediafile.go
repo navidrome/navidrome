@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"math"
 	"slices"
@@ -171,7 +172,7 @@ func (md Metadata) mapLyrics(ctx context.Context) string {
 
 		lyrics, err := model.ParseLyrics(ctx, "", lang, []byte(text))
 		if err != nil {
-			log.Warn(ctx, "Unexpected failure occurred when parsing lyrics", err)
+			slog.WarnContext(ctx, "Unexpected failure occurred when parsing lyrics", "error", err)
 			continue
 		}
 		for _, lyric := range lyrics {
@@ -183,7 +184,7 @@ func (md Metadata) mapLyrics(ctx context.Context) string {
 
 	res, err := json.Marshal(lyricList)
 	if err != nil {
-		log.Warn(ctx, "Unexpected error occurred when serializing lyrics", err)
+		slog.WarnContext(ctx, "Unexpected error occurred when serializing lyrics", "error", err)
 		return ""
 	}
 	return string(res)

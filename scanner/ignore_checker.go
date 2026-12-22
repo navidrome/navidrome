@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"io/fs"
+	"log/slog"
 	"path"
 	"strings"
 
@@ -116,7 +117,7 @@ func (ic *IgnoreChecker) ShouldIgnore(ctx context.Context, relPath string) bool 
 
 	matches := ic.matcher.MatchesPath(relPath)
 	if matches {
-		log.Trace(ctx, "Scanner: Ignoring entry matching ignore rules", "path", relPath)
+		log.TraceContext(ctx, "Scanner: Ignoring entry matching ignore rules", "path", relPath)
 	}
 	return matches
 }
@@ -127,7 +128,7 @@ func (ic *IgnoreChecker) ShouldIgnore(ctx context.Context, relPath string) bool 
 func (ic *IgnoreChecker) loadPatternsFromFolder(ctx context.Context, folder string) []string {
 	if conf.Server().Scanner.RespectNoMedia {
 		if _, err := fs.Stat(ic.fsys, path.Join(folder, consts.NoMediaFile)); err == nil {
-			log.Trace(ctx, "Scanner: .nomedia file found, ignoring everything", "path", folder)
+			log.TraceContext(ctx, "Scanner: .nomedia file found, ignoring everything", "path", folder)
 			return []string{ignoreAllPattern}
 		}
 	}
@@ -144,7 +145,7 @@ func (ic *IgnoreChecker) loadPatternsFromFolder(ctx context.Context, folder stri
 	// Read and parse the .ndignore file
 	ignoreFile, err := ic.fsys.Open(ignoreFilePath)
 	if err != nil {
-		log.Warn(ctx, "Scanner: Error opening .ndignore file", "path", ignoreFilePath, err)
+		slog.WarnContext(ctx, "Scanner: Error opening .ndignore file", "path", ignoreFilePath, "error", err)
 		return patterns
 	}
 	defer ignoreFile.Close()
@@ -159,13 +160,13 @@ func (ic *IgnoreChecker) loadPatternsFromFolder(ctx context.Context, folder stri
 	}
 
 	if err := lineScanner.Err(); err != nil {
-		log.Warn(ctx, "Scanner: Error reading .ndignore file", "path", ignoreFilePath, err)
+		slog.WarnContext(ctx, "Scanner: Error reading .ndignore file", "path", ignoreFilePath, "error", err)
 		return patterns
 	}
 
 	// If the .ndignore file is empty, ignore everything
 	if len(patterns) == 0 {
-		log.Trace(ctx, "Scanner: .ndignore file is empty, ignoring everything", "path", folder)
+		log.TraceContext(ctx, "Scanner: .ndignore file is empty, ignoring everything", "path", folder)
 		patterns = []string{ignoreAllPattern}
 	}
 

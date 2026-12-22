@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"math/rand/v2"
 	"runtime/debug"
@@ -116,7 +117,7 @@ func (w *Worker) runPool(ctx context.Context, p *drainPool) {
 	for {
 		n, err := w.drain(ctx, p.concurrency, p.kinds...)
 		if err != nil && ctx.Err() == nil {
-			log.Warn(ctx, "Artwork: Worker drain failed", "pool", p.name, err)
+			slog.WarnContext(ctx, "Artwork: Worker drain failed", "pool", p.name, "error", err)
 		}
 		if ctx.Err() != nil {
 			return
@@ -204,7 +205,7 @@ func (w *Worker) drain(ctx context.Context, concurrency int, kinds ...string) (i
 	}
 	wg.Wait()
 	w.broadcastRefresh(ctx, refresh)
-	log.Debug(ctx, "Artwork: Drained a batch", "kinds", kinds, "items", len(items),
+	slog.DebugContext(ctx, "Artwork: Drained a batch", "kinds", kinds, "items", len(items),
 		"refreshed", len(refresh), "concurrency", concurrency, "elapsed", time.Since(drainStart))
 	return len(items), nil
 }
@@ -254,7 +255,7 @@ func (w *Worker) process(ctx context.Context, item model.ArtworkQueueItem) (outc
 		// A scan that re-enqueued this row mid-flight reset its retry_at, so the row survives
 		// here and the next drain re-resolves it.
 		if err := queue.DeleteIfUnchanged(ctx, item.ItemKind, item.ItemID, item.ImageType, item.RetryAt); err != nil {
-			log.Warn(ctx, "Artwork: Could not delete processed queue item", "kind", item.ItemKind, "id", item.ItemID, err)
+			slog.WarnContext(ctx, "Artwork: Could not delete processed queue item", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 		}
 	case outcomeFoundStale, outcomeFailed:
 		retryAt := time.Now().Add(retryDelay(item.Attempts, retryIn))
@@ -263,9 +264,9 @@ func (w *Worker) process(ctx context.Context, item model.ArtworkQueueItem) (outc
 			// A mid-flight re-enqueue reset retry_at; stale backoff must not stomp its
 			// fresh, immediate eligibility.
 			if err := queue.MarkFailedIfUnchanged(ctx, item.ItemKind, item.ItemID, item.ImageType, item.RetryAt, retryAt, encoded); err != nil {
-				log.Warn(ctx, "Artwork: Could not reschedule failed queue item", "kind", item.ItemKind, "id", item.ItemID, err)
+				slog.WarnContext(ctx, "Artwork: Could not reschedule failed queue item", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 			}
-			log.Debug(ctx, "Artwork: Rescheduled item", "kind", item.ItemKind, "id", item.ItemID,
+			slog.DebugContext(ctx, "Artwork: Rescheduled item", "kind", item.ItemKind, "id", item.ItemID,
 				"outcome", out, "attempts", item.Attempts+1, "retryIn", time.Until(retryAt),
 				"budgetLeft", time.Until(item.EnqueuedAt.Add(giveUpAfter)))
 			break
@@ -279,10 +280,10 @@ func (w *Worker) process(ctx context.Context, item model.ArtworkQueueItem) (outc
 		// The queue row is about to go, taking the only record of the failure with it. This write is
 		// unconditional (not CAS-guarded) — safe only because the drain resolves each item serially.
 		w.recordGiveUp(ctx, item, encoded)
-		log.Info(ctx, "Artwork: Retry budget exhausted, giving up", "kind", item.ItemKind, "id", item.ItemID,
+		slog.InfoContext(ctx, "Artwork: Retry budget exhausted, giving up", "kind", item.ItemKind, "id", item.ItemID,
 			"outcome", out, "attempts", item.Attempts+1, "budget", giveUpAfter, "settled", settled)
 		if err := queue.DeleteIfUnchanged(ctx, item.ItemKind, item.ItemID, item.ImageType, item.RetryAt); err != nil {
-			log.Warn(ctx, "Artwork: Could not remove exhausted queue item", "kind", item.ItemKind, "id", item.ItemID, err)
+			slog.WarnContext(ctx, "Artwork: Could not remove exhausted queue item", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 		}
 	}
 	return out, got
@@ -293,7 +294,7 @@ func (w *Worker) process(ctx context.Context, item model.ArtworkQueueItem) (outc
 func (w *Worker) safeAcquire(ctx context.Context, item model.ArtworkQueueItem) (out outcome, got *acquired, retryIn time.Duration) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Error(ctx, "Artwork: Panic while processing item", "kind", item.ItemKind, "id", item.ItemID,
+			slog.ErrorContext(ctx, "Artwork: Panic while processing item", "kind", item.ItemKind, "id", item.ItemID,
 				"imageType", item.ImageType, "attempts", item.Attempts, "panic", r, "stack", string(debug.Stack()))
 			traceStage(ctx, "panic", fmt.Errorf("%v", r))
 			out, got, retryIn = outcomeFailed, nil, 0
@@ -310,7 +311,7 @@ func (w *Worker) recordGiveUp(ctx context.Context, item model.ArtworkQueueItem, 
 		return
 	}
 	if err := w.proc.ds.Artwork().PutLastFailure(ctx, kind, item.ItemID, item.ImageType, trace); err != nil {
-		log.Warn(ctx, "Artwork: Could not record the last failure", "kind", item.ItemKind, "id", item.ItemID, err)
+		slog.WarnContext(ctx, "Artwork: Could not record the last failure", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 	}
 }
 
@@ -341,12 +342,12 @@ func (w *Worker) precache(ctx context.Context, got *acquired) {
 	}
 	stream, err := w.cache.Get(ctx, item)
 	if err != nil {
-		log.Debug(ctx, "Artwork: Precache failed", "kind", got.ia.ItemKind, "id", got.ia.ItemID, err)
+		slog.DebugContext(ctx, "Artwork: Precache failed", "kind", got.ia.ItemKind, "id", got.ia.ItemID, "error", err)
 		return
 	}
 	_, _ = io.Copy(io.Discard, stream)
 	_ = stream.Close()
-	log.Trace(ctx, "Artwork: Precached UI size", "kind", got.ia.ItemKind, "id", got.ia.ItemID,
+	log.TraceContext(ctx, "Artwork: Precached UI size", "kind", got.ia.ItemKind, "id", got.ia.ItemID,
 		"size", conf.Server().UICoverArtSize, "elapsed", time.Since(precacheStart))
 }
 

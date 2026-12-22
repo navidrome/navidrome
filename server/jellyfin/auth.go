@@ -2,11 +2,11 @@ package jellyfin
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/auth"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
 )
@@ -27,7 +27,7 @@ func (api *Router) authenticateByName(w http.ResponseWriter, r *http.Request) {
 	// Navidrome stores recoverable passwords; this mirrors Subsonic's validateCredentials plaintext path.
 	usr, err := api.ds.User().FindByUsernameWithPassword(ctx, body.Username)
 	if body.Pw == "" || err != nil || usr == nil || usr.Password != body.Pw {
-		log.Warn(ctx, "Jellyfin API: invalid login", "username", body.Username, "remoteAddr", r.RemoteAddr)
+		slog.WarnContext(ctx, "Jellyfin API: invalid login", "username", body.Username, "remoteAddr", r.RemoteAddr)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -39,7 +39,7 @@ func (api *Router) signIn(w http.ResponseWriter, r *http.Request, usr *model.Use
 	// Best-effort, like the web UI's validateLogin: without it, Jellyfin-only users show a
 	// never/stale "Last Login" in the admin UI.
 	if err := api.ds.User().UpdateLastLoginAt(ctx, usr.ID); err != nil {
-		log.Error(ctx, "Jellyfin API: could not update last login date", "username", usr.UserName, err)
+		slog.ErrorContext(ctx, "Jellyfin API: could not update last login date", "username", usr.UserName, "error", err)
 	}
 
 	token, err := auth.CreateAPIToken(usr, auth.AudienceJellyfin)

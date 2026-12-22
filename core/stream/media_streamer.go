@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"os"
@@ -68,7 +69,7 @@ func (ms *mediaStreamer) NewStream(ctx context.Context, mf *model.MediaFile, req
 	var bitRate int
 	var cached bool
 	defer func() {
-		log.Info(ctx, "Streaming file", "title", mf.Title, "artist", mf.Artist, "format", format, "cached", cached,
+		slog.InfoContext(ctx, "Streaming file", "title", mf.Title, "artist", mf.Artist, "format", format, "cached", cached,
 			"bitRate", bitRate, "sampleRate", req.SampleRate, "bitDepth", req.BitDepth, "channels", req.Channels,
 			"user", userName(ctx), "transcoding", format != "raw",
 			"originalFormat", mf.Suffix, "originalBitRate", mf.BitRate)
@@ -84,7 +85,7 @@ func (ms *mediaStreamer) NewStream(ctx context.Context, mf *model.MediaFile, req
 	filePath := mf.AbsolutePath()
 
 	if format == "raw" {
-		log.Debug(ctx, "Streaming RAW file", "id", mf.ID, "path", filePath,
+		slog.DebugContext(ctx, "Streaming RAW file", "id", mf.ID, "path", filePath,
 			"requestBitrate", req.BitRate, "requestFormat", req.Format, "requestOffset", req.Offset,
 			"originalBitrate", mf.BitRate, "originalFormat", mf.Suffix,
 			"selectedBitrate", bitRate, "selectedFormat", format)
@@ -115,7 +116,7 @@ func (ms *mediaStreamer) NewStream(ctx context.Context, mf *model.MediaFile, req
 		// producer; treating them as cache failures here would both
 		// double-log and mask actual cache problems.
 		if !errors.Is(err, ErrTooManyTranscodes) {
-			log.Error(ctx, "Error accessing transcoding cache", "id", mf.ID, err)
+			slog.ErrorContext(ctx, "Error accessing transcoding cache", "id", mf.ID, "error", err)
 		}
 		return nil, err
 	}
@@ -124,7 +125,7 @@ func (ms *mediaStreamer) NewStream(ctx context.Context, mf *model.MediaFile, req
 	s.ReadCloser = r
 	s.Seeker = r.Seeker
 
-	log.Debug(ctx, "Streaming TRANSCODED file", "id", mf.ID, "path", filePath,
+	slog.DebugContext(ctx, "Streaming TRANSCODED file", "id", mf.ID, "path", filePath,
 		"requestBitrate", req.BitRate, "requestFormat", req.Format, "requestOffset", req.Offset,
 		"originalBitrate", mf.BitRate, "originalFormat", mf.Suffix,
 		"selectedBitrate", bitRate, "selectedFormat", format, "cached", cached, "seekable", s.Seekable())
@@ -182,7 +183,7 @@ func (s *Stream) Serve(ctx context.Context, w http.ResponseWriter, r *http.Reque
 			limit = length
 		}
 		if length > 0 {
-			log.Trace(ctx, "Estimated content-length", "contentLength", length)
+			log.TraceContext(ctx, "Estimated content-length", "contentLength", length)
 			w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
 		}
 	}
@@ -200,7 +201,7 @@ func (s *Stream) Serve(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	id := s.mf.ID
 	c, err := io.Copy(w, src)
 	if err != nil {
-		log.Error(ctx, "Error sending transcoded file", "id", id, err)
+		slog.ErrorContext(ctx, "Error sending transcoded file", "id", id, "error", err)
 		if c == 0 {
 			w.Header().Del("Content-Length")
 			return 0, fmt.Errorf("sending transcoded file: %w", err)
@@ -211,7 +212,7 @@ func (s *Stream) Serve(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	if c == 0 {
 		// Nothing is sent yet, so drop the estimate instead of padding a body that holds no audio.
 		w.Header().Del("Content-Length")
-		log.Error(ctx, "Transcoding returned empty output, ffmpeg may have failed. "+
+		slog.ErrorContext(ctx, "Transcoding returned empty output, ffmpeg may have failed. "+
 			"Check that ffmpeg supports the requested codec. Enable Trace logging for ffmpeg stderr details",
 			"id", id, "format", s.ContentType())
 		return 0, nil
@@ -220,7 +221,7 @@ func (s *Stream) Serve(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	case c < limit:
 		padding, err := io.CopyN(w, zeroReader{}, limit-c)
 		if err != nil {
-			log.Debug(ctx, "Error padding transcoded file to the estimated length", "id", id, err)
+			slog.DebugContext(ctx, "Error padding transcoded file to the estimated length", "id", id, "error", err)
 		}
 		c += padding
 	case limit > 0:
@@ -229,11 +230,11 @@ func (s *Stream) Serve(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		// connection open: a hang-up cancels the request, and cutBytes is then a lower bound.
 		_ = http.NewResponseController(w).Flush()
 		if cut, _ := io.Copy(io.Discard, s); cut > 0 {
-			log.Warn(ctx, "Transcoded output is longer than the estimated length, the end of the file was cut",
+			slog.WarnContext(ctx, "Transcoded output is longer than the estimated length, the end of the file was cut",
 				"id", id, "estimatedLength", limit, "cutBytes", cut)
 		}
 	}
-	log.Trace(ctx, "Success sending transcoded file", "id", id, "size", c)
+	log.TraceContext(ctx, "Success sending transcoded file", "id", id, "size", c)
 	return c, nil
 }
 
@@ -274,13 +275,13 @@ func NewTranscodingCache() TranscodingCache {
 			job := arg.(*streamJob)
 			command := LookupTranscodeCommand(ctx, job.ms.ds, job.format)
 			if command == "" {
-				log.Error(ctx, "No transcoding command available", "format", job.format)
+				slog.ErrorContext(ctx, "No transcoding command available", "format", job.format)
 				return nil, os.ErrInvalid
 			}
 
 			release, err := job.ms.limiter.Acquire(ctx, limiterKey(ctx))
 			if err != nil {
-				log.Warn(ctx, "Refusing transcode: concurrent transcode limit reached",
+				slog.WarnContext(ctx, "Refusing transcode: concurrent transcode limit reached",
 					"id", job.mf.ID, "user", userName(ctx),
 					"maxConcurrent", conf.Server().Transcoding.MaxConcurrent,
 					"maxPerUser", conf.Server().Transcoding.MaxConcurrentPerUser)
@@ -319,7 +320,7 @@ func NewTranscodingCache() TranscodingCache {
 			})
 			if err != nil {
 				release()
-				log.Error(ctx, "Error starting transcoder", "id", job.mf.ID, err)
+				slog.ErrorContext(ctx, "Error starting transcoder", "id", job.mf.ID, "error", err)
 				return nil, os.ErrInvalid
 			}
 			// Closing the reader releases the slot. The cache closes it when its copy ends;

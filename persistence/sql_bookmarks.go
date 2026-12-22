@@ -5,10 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 )
@@ -52,7 +52,7 @@ func (r bookmarks) bmkUpsert(ctx context.Context, itemID, comment string, positi
 	upd := Update(bookmarkTable).Where(r.bmkID(ctx, itemID)).SetMap(values)
 	c, err := r.executeSQL(ctx, upd)
 	if err == nil {
-		log.Debug(ctx, "Updated bookmark", "id", itemID, "user", user.UserName, "position", position, "comment", comment)
+		slog.DebugContext(ctx, "Updated bookmark", "id", itemID, "user", user.UserName, "position", position, "comment", comment)
 	}
 	if c == 0 || errors.Is(err, sql.ErrNoRows) {
 		values["user_id"] = user.ID
@@ -65,7 +65,7 @@ func (r bookmarks) bmkUpsert(ctx context.Context, itemID, comment string, positi
 		if err != nil {
 			return err
 		}
-		log.Debug(ctx, "Added bookmark", "id", itemID, "user", user.UserName, "position", position, "comment", comment)
+		slog.DebugContext(ctx, "Added bookmark", "id", itemID, "user", user.UserName, "position", position, "comment", comment)
 	}
 
 	return err
@@ -75,7 +75,7 @@ func (r bookmarks) AddBookmark(ctx context.Context, id, comment string, position
 	user, _ := request.UserFrom(ctx)
 	err := r.bmkUpsert(ctx, id, comment, position)
 	if err != nil {
-		log.Error(ctx, "Error adding bookmark", "id", id, "user", user.UserName, "position", position, "comment", comment)
+		slog.ErrorContext(ctx, "Error adding bookmark", "id", id, "user", user.UserName, "position", position, "comment", comment)
 	}
 	return err
 }
@@ -85,7 +85,7 @@ func (r bookmarks) DeleteBookmark(ctx context.Context, id string) error {
 	del := Delete(bookmarkTable).Where(r.bmkID(ctx, id))
 	_, err := r.executeSQL(ctx, del)
 	if err != nil {
-		log.Error(ctx, "Error removing bookmark", "id", id, "user", user.UserName)
+		slog.ErrorContext(ctx, "Error removing bookmark", "id", id, "user", user.UserName)
 	}
 	return err
 }
@@ -111,7 +111,7 @@ func (r bookmarks) GetBookmarks(ctx context.Context) (model.Bookmarks, error) {
 	sq = r.applyLibraryFilter(ctx, sq)
 	mfs, err := r.queryModels[dbMediaFile](ctx, sq) // TODO Decouple from media_file
 	if err != nil {
-		log.Error(ctx, "Error getting mediafiles with bookmarks", "user", user.UserName, err)
+		slog.ErrorContext(ctx, "Error getting mediafiles with bookmarks", "user", user.UserName, "error", err)
 		return nil, err
 	}
 
@@ -125,14 +125,14 @@ func (r bookmarks) GetBookmarks(ctx context.Context) (model.Bookmarks, error) {
 	sq = Select("*").From(bookmarkTable).Where(r.bmkID(ctx, ids...))
 	bmks, err := r.queryAll[[]bookmark](ctx, sq)
 	if err != nil {
-		log.Error(ctx, "Error getting bookmarks", "user", user.UserName, "ids", ids, err)
+		slog.ErrorContext(ctx, "Error getting bookmarks", "user", user.UserName, "ids", ids, "error", err)
 		return nil, err
 	}
 
 	resp := make(model.Bookmarks, len(bmks))
 	for i, bmk := range bmks {
 		if itemIdx, ok := mfMap[bmk.ItemID]; !ok {
-			log.Debug(ctx, "Invalid bookmark", "id", bmk.ItemID, "user", user.UserName)
+			slog.DebugContext(ctx, "Invalid bookmark", "id", bmk.ItemID, "user", user.UserName)
 			continue
 		} else {
 			resp[i] = model.Bookmark{
@@ -162,7 +162,7 @@ func (r bookmarks) cleanBookmarks(ctx context.Context) error {
 		return fmt.Errorf("error cleaning up %s bookmarks: %w", r.tableName, err)
 	}
 	if c > 0 {
-		log.Debug(ctx, "Clean-up bookmarks", "totalDeleted", c, "itemType", r.tableName)
+		slog.DebugContext(ctx, "Clean-up bookmarks", "totalDeleted", c, "itemType", r.tableName)
 	}
 	return nil
 }

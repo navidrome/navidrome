@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -27,7 +28,7 @@ func (r *playlistRepository) refreshSmartPlaylist(ctx context.Context, pls *mode
 // recursing forever.
 func (r *playlistRepository) refreshSmartPlaylistTree(ctx context.Context, pls *model.Playlist, visited map[string]struct{}) bool {
 	if _, seen := visited[pls.ID]; seen {
-		log.Trace(ctx, "Skipping already visited smart playlist", "playlist", pls.Name, "id", pls.ID)
+		log.TraceContext(ctx, "Skipping already visited smart playlist", "playlist", pls.Name, "id", pls.ID)
 		return false
 	}
 	visited[pls.ID] = struct{}{}
@@ -37,12 +38,12 @@ func (r *playlistRepository) refreshSmartPlaylistTree(ctx context.Context, pls *
 		return false
 	}
 
-	log.Debug(ctx, "Refreshing smart playlist", "playlist", pls.Name, "id", pls.ID)
+	slog.DebugContext(ctx, "Refreshing smart playlist", "playlist", pls.Name, "id", pls.ID)
 	start := time.Now()
 
 	del := Delete("playlist_tracks").Where(Eq{"playlist_id": pls.ID})
 	if _, err := r.executeSQL(ctx, del); err != nil {
-		log.Error(ctx, "Error deleting old smart playlist tracks", "playlist", pls.Name, "id", pls.ID, err)
+		slog.ErrorContext(ctx, "Error deleting old smart playlist tracks", "playlist", pls.Name, "id", pls.ID, "error", err)
 		return false
 	}
 
@@ -58,18 +59,18 @@ func (r *playlistRepository) refreshSmartPlaylistTree(ctx context.Context, pls *
 
 	sq, err := r.buildSmartPlaylistQuery(ctx, pls, rulesSQL, usr.ID)
 	if err != nil {
-		log.Error(ctx, "Error building smart playlist criteria", "playlist", pls.Name, "id", pls.ID, err)
+		slog.ErrorContext(ctx, "Error building smart playlist criteria", "playlist", pls.Name, "id", pls.ID, "error", err)
 		return false
 	}
 
 	insSql := Insert("playlist_tracks").Columns("id", "playlist_id", "media_file_id").Select(sq)
 	if _, err = r.executeSQL(ctx, insSql); err != nil {
-		log.Error(ctx, "Error refreshing smart playlist tracks", "playlist", pls.Name, "id", pls.ID, err)
+		slog.ErrorContext(ctx, "Error refreshing smart playlist tracks", "playlist", pls.Name, "id", pls.ID, "error", err)
 		return false
 	}
 
 	if err = r.refreshCounters(ctx, pls); err != nil {
-		log.Error(ctx, "Error updating smart playlist stats", "playlist", pls.Name, "id", pls.ID, err)
+		slog.ErrorContext(ctx, "Error updating smart playlist stats", "playlist", pls.Name, "id", pls.ID, "error", err)
 		return false
 	}
 
@@ -77,12 +78,12 @@ func (r *playlistRepository) refreshSmartPlaylistTree(ctx context.Context, pls *
 	now := pls.UpdatedAt
 	updSql := Update(r.tableName).Set("evaluated_at", now).Where(Eq{"id": pls.ID})
 	if _, err = r.executeSQL(ctx, updSql); err != nil {
-		log.Error(ctx, "Error updating smart playlist", "playlist", pls.Name, "id", pls.ID, err)
+		slog.ErrorContext(ctx, "Error updating smart playlist", "playlist", pls.Name, "id", pls.ID, "error", err)
 		return false
 	}
 	pls.EvaluatedAt = &now
 
-	log.Debug(ctx, "Refreshed playlist", "playlist", pls.Name, "id", pls.ID, "numTracks", pls.SongCount, "elapsed", time.Since(start))
+	slog.DebugContext(ctx, "Refreshed playlist", "playlist", pls.Name, "id", pls.ID, "numTracks", pls.SongCount, "elapsed", time.Since(start))
 	return true
 }
 
@@ -96,7 +97,7 @@ func (r *playlistRepository) shouldRefreshSmartPlaylist(ctx context.Context, pls
 		return false
 	}
 	if pls.OwnerID != usr.ID {
-		log.Trace(ctx, "Not refreshing smart playlist from other user", "playlist", pls.Name, "id", pls.ID)
+		log.TraceContext(ctx, "Not refreshing smart playlist from other user", "playlist", pls.Name, "id", pls.ID)
 		return false
 	}
 	return true
@@ -122,7 +123,7 @@ func (r *playlistRepository) refreshChildPlaylists(ctx context.Context, pls *mod
 
 	childPlaylists, err := r.GetAll(ctx, model.QueryOptions{Filters: conditions})
 	if err != nil {
-		log.Error(ctx, "Error loading child playlists for smart playlist refresh", "playlist", pls.Name, "id", pls.ID, "childIds", childPlaylistIds, "childPaths", childPlaylistPaths, err)
+		slog.ErrorContext(ctx, "Error loading child playlists for smart playlist refresh", "playlist", pls.Name, "id", pls.ID, "childIds", childPlaylistIds, "childPaths", childPlaylistPaths, "error", err)
 		return false
 	}
 
@@ -136,13 +137,13 @@ func (r *playlistRepository) refreshChildPlaylists(ctx context.Context, pls *mod
 	}
 	for _, id := range childPlaylistIds {
 		if _, ok := found[id]; !ok {
-			log.Warn(ctx, "Referenced playlist is not accessible to smart playlist owner", "playlist", pls.Name, "id", pls.ID, "childId", id, "ownerId", pls.OwnerID)
+			slog.WarnContext(ctx, "Referenced playlist is not accessible to smart playlist owner", "playlist", pls.Name, "id", pls.ID, "childId", id, "ownerId", pls.OwnerID)
 		}
 	}
 
 	for _, path := range childPlaylistPaths {
 		if _, ok := found[norm.NFC.String(path)]; !ok {
-			log.Warn(ctx, "Referenced playlist is not accessible to smart playlist owner", "playlist", pls.Name, "id", pls.ID, "path", path, "ownerId", pls.OwnerID)
+			slog.WarnContext(ctx, "Referenced playlist is not accessible to smart playlist owner", "playlist", pls.Name, "id", pls.ID, "path", path, "ownerId", pls.OwnerID)
 		}
 	}
 	return true
@@ -159,19 +160,19 @@ func (r *playlistRepository) resolvePercentageLimit(ctx context.Context, pls *mo
 
 	cond, err := rulesSQL.where()
 	if err != nil {
-		log.Error(ctx, "Error building smart playlist criteria", "playlist", pls.Name, "id", pls.ID, err)
+		slog.ErrorContext(ctx, "Error building smart playlist criteria", "playlist", pls.Name, "id", pls.ID, "error", err)
 		return err
 	}
 	countSq = rulesSQL.applyFilterJoins(countSq.Where(cond), rulesSQL.expressionJoins(), userID)
 
 	matching, err := r.queryValue[int64](ctx, countSq)
 	if err != nil {
-		log.Error(ctx, "Error counting matching tracks for percentage limit", "playlist", pls.Name, "id", pls.ID, err)
+		slog.ErrorContext(ctx, "Error counting matching tracks for percentage limit", "playlist", pls.Name, "id", pls.ID, "error", err)
 		return err
 	}
 
 	rulesSQL.ResolveLimit(matching)
-	log.Debug(ctx, "Resolved percentage limit", "playlist", pls.Name, "percent", rulesSQL.LimitPercent, "totalMatching", matching, "resolvedLimit", rulesSQL.Limit)
+	slog.DebugContext(ctx, "Resolved percentage limit", "playlist", pls.Name, "percent", rulesSQL.LimitPercent, "totalMatching", matching, "resolvedLimit", rulesSQL.Limit)
 	return nil
 }
 

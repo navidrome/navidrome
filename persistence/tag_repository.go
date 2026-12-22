@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 )
@@ -68,7 +68,7 @@ DO UPDATE SET {table}_count = excluded.{table}_count;
 		start := time.Now()
 		query := Expr(ReplaceAll(template, "{table}", table))
 		c, err := r.executeSQL(ctx, query)
-		log.Debug(ctx, "Updated library tag counts", "table", table, "elapsed", time.Since(start), "updated", c)
+		slog.DebugContext(ctx, "Updated library tag counts", "table", table, "elapsed", time.Since(start), "updated", c)
 		if err != nil {
 			return fmt.Errorf("updating %s library tag counts: %w", table, err)
 		}
@@ -95,7 +95,7 @@ func (r *tagRepository) SyncBrowsableTags(ctx context.Context) error {
 	}
 
 	start := time.Now()
-	log.Info(ctx, "Updating browsable tags", "added", added, "removed", removed)
+	slog.InfoContext(ctx, "Updating browsable tags", "added", added, "removed", removed)
 	// One transaction per tag keeps each write lock short, so a scan running at the same time waits less.
 	var errs []error
 	var indexed int64
@@ -124,7 +124,7 @@ func (r *tagRepository) SyncBrowsableTags(ctx context.Context) error {
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	log.Info(ctx, "Updated browsable tags", "valuesAdded", indexed, "elapsed", time.Since(start))
+	slog.InfoContext(ctx, "Updated browsable tags", "valuesAdded", indexed, "elapsed", time.Since(start))
 	return nil
 }
 
@@ -213,7 +213,7 @@ func (r *tagRepository) purgeUnused(ctx context.Context) error {
 		return fmt.Errorf("error purging %s unused tags: %w", r.tableName, err)
 	}
 	if c > 0 {
-		log.Debug(ctx, "Purged unused tags", "totalDeleted", c, "table", r.tableName)
+		slog.DebugContext(ctx, "Purged unused tags", "totalDeleted", c, "table", r.tableName)
 	}
 	return err
 }

@@ -2,6 +2,7 @@ package lyrics
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,12 +12,11 @@ import (
 	"github.com/navidrome/navidrome/core/storage"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/log/logtest"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus"
-	"github.com/sirupsen/logrus/hooks/test"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -26,20 +26,6 @@ var _ = Describe("sources", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 	})
-
-	// captureLogs sends log entries at the given level to the returned hook, until the spec ends.
-	captureLogs := func(level log.Level) *test.Hook {
-		l, hook := test.NewNullLogger()
-		prevLevel := log.CurrentLevel()
-		// Swap the logger before raising the level, so low-level entries reach the hook.
-		prevLogger := log.SetDefaultLogger(l)
-		log.SetLevel(level)
-		DeferCleanup(func() {
-			log.SetDefaultLogger(prevLogger)
-			log.SetLevel(prevLevel)
-		})
-		return hook
-	}
 
 	Describe("fromEmbedded", func() {
 		It("should return nothing for a media file with no lyrics", func() {
@@ -142,16 +128,16 @@ var _ = Describe("sources", func() {
 			})
 
 			It("ignores a file over the cap and logs a warning", func() {
-				hook := captureLogs(log.LevelWarn)
+				entries := logtest.Capture(slog.LevelWarn)
 
 				lyrics, err := lyricsOfSize(3)
 
 				Expect(err).ToNot(HaveOccurred())
 				Expect(lyrics).To(BeNil())
-				entry := hook.LastEntry()
+				entry := entries.Last()
 				Expect(entry).ToNot(BeNil())
-				Expect(entry.Level).To(Equal(logrus.WarnLevel))
-				Expect(entry.Data).To(HaveKeyWithValue("file", "song.lrc"))
+				Expect(entry.Level).To(Equal(slog.LevelWarn))
+				Expect(entry.Attrs).To(HaveKeyWithValue("file", "song.lrc"))
 			})
 		})
 
@@ -372,16 +358,16 @@ var _ = Describe("sources", func() {
 		)
 
 		It("logs the sidecar path that is really on disk", func() {
-			hook := captureLogs(log.LevelTrace)
+			entries := logtest.Capture(log.LevelTrace)
 
 			_, err := lyricsFor("", norm.NFC, norm.NFD)
 
 			Expect(err).ToNot(HaveOccurred())
-			entry := hook.LastEntry()
+			entry := entries.Last()
 			Expect(entry).ToNot(BeNil())
-			Expect(entry.Level).To(Equal(logrus.TraceLevel))
+			Expect(entry.Level).To(Equal(log.LevelTrace))
 			Expect(entry.Message).To(Equal("retrieved lyrics from external file"))
-			Expect(entry.Data).To(HaveKeyWithValue("file", norm.NFD.String(base)+".lrc"))
+			Expect(entry.Attrs).To(HaveKeyWithValue("file", norm.NFD.String(base)+".lrc"))
 		})
 	})
 })

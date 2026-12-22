@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -62,7 +62,7 @@ func (s *playlists) parseM3U(ctx context.Context, pls *model.Playlist, folder *m
 		}
 		resolvedPaths, err := resolver.resolvePaths(ctx, folder, filteredLines)
 		if err != nil {
-			log.Warn(ctx, "Error resolving paths in playlist", "playlist", pls.Name, err)
+			slog.WarnContext(ctx, "Error resolving paths in playlist", "playlist", pls.Name, "error", err)
 			continue
 		}
 
@@ -104,7 +104,7 @@ func (s *playlists) parseM3U(ctx context.Context, pls *model.Playlist, folder *m
 
 		found, err := mediaFileRepository.FindByPaths(ctx, lookupCandidates)
 		if err != nil {
-			log.Warn(ctx, "Error reading files from DB", "playlist", pls.Name, err)
+			slog.WarnContext(ctx, "Error reading files from DB", "playlist", pls.Name, "error", err)
 			continue
 		}
 
@@ -127,7 +127,7 @@ func (s *playlists) parseM3U(ctx context.Context, pls *model.Playlist, folder *m
 			} else {
 				// Prefer logging a composed representation when possible to avoid confusing output
 				// with decomposed combining marks.
-				log.Warn(ctx, "Path in playlist not found", "playlist", pls.Name, "path", norm.NFC.String(path))
+				slog.WarnContext(ctx, "Path in playlist not found", "playlist", pls.Name, "path", norm.NFC.String(path))
 			}
 		}
 	}
@@ -221,14 +221,14 @@ func (r *pathResolver) resolvePaths(ctx context.Context, folder *model.Folder, l
 		resolution := r.resolvePath(line, folder)
 
 		if !resolution.valid {
-			log.Warn(ctx, "Path in playlist not found in any library", "path", line, "line", idx)
+			slog.WarnContext(ctx, "Path in playlist not found in any library", "path", line, "line", idx)
 			continue
 		}
 
 		qualifiedPath, err := resolution.ToQualifiedString()
 		if err != nil {
-			log.Debug(ctx, "Error getting library-qualified path", "path", line,
-				"libPath", resolution.libraryPath, "filePath", resolution.absolutePath, err)
+			slog.DebugContext(ctx, "Error getting library-qualified path", "path", line,
+				"libPath", resolution.libraryPath, "filePath", resolution.absolutePath, "error", err)
 			continue
 		}
 

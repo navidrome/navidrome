@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"slices"
 	"strconv"
@@ -136,7 +137,7 @@ func runStatus(ctx context.Context) {
 
 	rep, err := collectStatus(ctx, ds)
 	if err != nil {
-		log.Fatal(ctx, err)
+		log.FatalContext(ctx, err.Error())
 	}
 	fmt.Print(formatStatus(rep))
 }
@@ -315,7 +316,7 @@ func parseArtworkPriority(s string) (int, error) {
 func runReprocess(ctx context.Context) {
 	kinds, err := selectedKinds(artworkKinds, artworkSources, artworkAll)
 	if err != nil {
-		log.Fatal(ctx, err)
+		log.FatalContext(ctx, err.Error())
 	}
 
 	defer db.Init(ctx)()
@@ -332,7 +333,7 @@ func runReprocess(ctx context.Context) {
 
 	if err := reprocessArtwork(ctx, ds, kinds, repositorySources(artworkSources), imageAgents,
 		artworkDryRun, confirmUnlessYes(artworkYes, os.Stdin, "re-resolve"), os.Stdout); err != nil {
-		log.Fatal(ctx, err)
+		log.FatalContext(ctx, err.Error())
 	}
 }
 
@@ -402,7 +403,7 @@ func externalLookupLine(n int64) string {
 func loadPluginAgents(ctx context.Context, runInit bool) (mgr *plugins.Manager, stop func()) {
 	mgr = getPluginManager()
 	if err := mgr.LoadPlugins(ctx, configuredAgents(), runInit); err != nil {
-		log.Warn(ctx, "Could not load plugins; plugin-provided agents will be missing", err)
+		slog.WarnContext(ctx, "Could not load plugins; plugin-provided agents will be missing", "error", err)
 	}
 	return mgr, func() { _ = mgr.Stop(ctx) }
 }
@@ -540,7 +541,7 @@ func reprocessArtwork(ctx context.Context, ds model.DataStore, kinds []model.Kin
 func runCancel(ctx context.Context) {
 	kinds, priorities, err := cancelSelection(artworkKinds, artworkPriorities, artworkAll)
 	if err != nil {
-		log.Fatal(ctx, err)
+		log.FatalContext(ctx, err.Error())
 	}
 
 	defer db.Init(ctx)()
@@ -548,7 +549,7 @@ func runCancel(ctx context.Context) {
 
 	if err := cancelArtwork(ctx, ds, kinds, priorities, artworkDryRun,
 		confirmUnlessYes(artworkYes, os.Stdin, "cancel"), os.Stdout); err != nil {
-		log.Fatal(ctx, err)
+		log.FatalContext(ctx, err.Error())
 	}
 }
 
@@ -646,14 +647,14 @@ func runRefresh(ctx context.Context, args []string) {
 
 	targets, failures, err := resolveArtworkTargets(ctx, ds, args, artwork.RefreshableKinds)
 	if err != nil {
-		log.Fatal(ctx, err)
+		log.FatalContext(ctx, err.Error())
 	}
 	for _, f := range failures {
-		log.Error(ctx, "Skipping unresolved item", f)
+		slog.ErrorContext(ctx, "Skipping unresolved item", "error", f)
 	}
 	failed := refreshItems(ctx, ds, targets, os.Stdout) + len(failures)
 	if failed > 0 {
-		log.Fatal(ctx, "Failed to refresh artwork", "failed", failed, "total", len(targets)+len(failures))
+		log.FatalContext(ctx, "Failed to refresh artwork", "failed", failed, "total", len(targets)+len(failures))
 	}
 }
 
@@ -664,12 +665,12 @@ func refreshItems(ctx context.Context, ds model.DataStore, targets []model.Artwo
 		kind, id := t.Kind, t.ID
 		// artwork.Refresh would happily queue an id that does not exist, orphaning a queue row.
 		if _, err := artwork.ItemName(ctx, ds, kind, id); err != nil {
-			log.Error(ctx, "Item not found", "kind", kind, "id", id, err)
+			slog.ErrorContext(ctx, "Item not found", "kind", kind, "id", id, "error", err)
 			failed++
 			continue
 		}
 		if err := artwork.Refresh(ctx, ds, kind, id); err != nil {
-			log.Error(ctx, "Error refreshing artwork", "kind", kind, "id", id, err)
+			slog.ErrorContext(ctx, "Error refreshing artwork", "kind", kind, "id", id, "error", err)
 			failed++
 			continue
 		}
@@ -968,29 +969,29 @@ func runExplain(ctx context.Context, args []string) {
 
 	targets, failures, err := resolveArtworkTargets(ctx, ds, args, explainKinds)
 	if err != nil {
-		log.Fatal(ctx, err)
+		log.FatalContext(ctx, err.Error())
 	}
 	if len(failures) > 0 {
-		log.Fatal(ctx, failures[0])
+		log.FatalContext(ctx, failures[0].Error())
 	}
 	if len(targets) != 1 {
-		log.Fatal(ctx, "explain takes a single item; pass one id or a <kind> <id> pair")
+		log.FatalContext(ctx, "explain takes a single item; pass one id or a <kind> <id> pair")
 	}
 	kind, id := targets[0].Kind, targets[0].ID
 
 	name, err := artwork.ItemName(ctx, ds, kind, id)
 	if err != nil {
-		log.Fatal(ctx, "Item not found", "kind", kind, "id", id, err)
+		log.FatalContext(ctx, "Item not found", "kind", kind, "id", id, "error", err)
 	}
 	rep := explainReport{kind: kind, id: id, name: name}
 	if artwork.KeepsState(kind) {
 		rep.stored, err = ds.Artwork().GetItemArtwork(ctx, kind, id, model.ImageTypePrimary)
 		if err != nil && !errors.Is(err, model.ErrNotFound) {
-			log.Fatal(ctx, "Failed to read artwork state", "kind", kind, "id", id, err)
+			log.FatalContext(ctx, "Failed to read artwork state", "kind", kind, "id", id, "error", err)
 		}
 		rep.queued, err = ds.ArtworkQueue().Get(ctx, kind, id, model.ImageTypePrimary)
 		if err != nil && !errors.Is(err, model.ErrNotFound) {
-			log.Fatal(ctx, "Failed to read the artwork queue", "kind", kind, "id", id, err)
+			log.FatalContext(ctx, "Failed to read the artwork queue", "kind", kind, "id", id, "error", err)
 		}
 	}
 
@@ -1017,6 +1018,6 @@ func runExplain(ctx context.Context, args []string) {
 	fmt.Print(formatExplain(rep))
 	// The steps taken before a failed walk are the diagnosis, so report them before exiting.
 	if rep.resolveErr != nil {
-		log.Fatal(ctx, "Failed to resolve artwork", "kind", kind, "id", id, rep.resolveErr)
+		log.FatalContext(ctx, "Failed to resolve artwork", "kind", kind, "id", id, "error", rep.resolveErr)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/deluan/rest"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
@@ -16,7 +15,7 @@ var _ = Describe("TranscodingRepository", func() {
 	var ctx, adminCtx context.Context
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), regularUser)
+		ctx = request.WithUser(GinkgoT().Context(), regularUser)
 		adminCtx = request.WithUser(ctx, adminUser)
 		repo = newSQLStore(testDB()).Transcoding()
 	})

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -103,7 +104,7 @@ func (b *broker) prepareMessage(ctx context.Context, event Event) message {
 // If the writer is a http.Flusher, it flushes the data immediately instead of buffering it.
 func writeEvent(ctx context.Context, w io.Writer, event message, timeout time.Duration) error {
 	if err := setWriteTimeout(w, timeout); err != nil {
-		log.Debug(ctx, "Error setting write timeout", err)
+		slog.DebugContext(ctx, "Error setting write timeout", "error", err)
 	}
 
 	_, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", event.id, event.event, event.data)
@@ -138,7 +139,7 @@ func (b *broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Make sure that the writer supports flushing.
 	_, ok := w.(http.Flusher)
 	if !ok {
-		log.Error(r, "Streaming unsupported! Events cannot be sent to this client", "address", r.RemoteAddr,
+		slog.ErrorContext(r.Context(), "Streaming unsupported! Events cannot be sent to this client", "address", r.RemoteAddr,
 			"userAgent", r.UserAgent(), "user", user.UserName)
 		http.Error(w, "Streaming unsupported!", http.StatusInternalServerError)
 		return
@@ -153,17 +154,17 @@ func (b *broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Each connection registers its own message channel with the Broker's connections registry
 	c := b.subscribe(r)
 	defer b.unsubscribe(c)
-	log.Debug(ctx, "Started new EventStream connection", "client", c.String())
+	slog.DebugContext(ctx, "Started new EventStream connection", "client", c.String())
 
 	for event := range pl.ReadOrDone(ctx, c.msgC) {
-		log.Trace(ctx, "Sending event to client", "event", event, "client", c.String())
+		log.TraceContext(ctx, "Sending event to client", "event", event, "client", c.String())
 		err := writeEvent(ctx, w, event, writeTimeOut)
 		if err != nil {
-			log.Debug(ctx, "Error sending event to client. Closing connection", "event", event, "client", c.String(), err)
+			slog.DebugContext(ctx, "Error sending event to client. Closing connection", "event", event, "client", c.String(), "error", err)
 			return
 		}
 	}
-	log.Trace(ctx, "Client EventStream connection closed", "client", c.String())
+	log.TraceContext(ctx, "Client EventStream connection closed", "client", c.String())
 }
 
 func (b *broker) subscribe(r *http.Request) client {
@@ -178,7 +179,7 @@ func (b *broker) subscribe(r *http.Request) client {
 		userAgent:      r.UserAgent(),
 		clientUniqueId: clientUniqueId,
 	}
-	if log.IsGreaterOrEqualTo(log.LevelTrace) {
+	if slog.Default().Enabled(ctx, log.LevelTrace) {
 		c.displayString = fmt.Sprintf("%s (%s - %s - %s - %s)", c.id, c.username, c.address, c.clientUniqueId, c.userAgent)
 	} else {
 		c.displayString = fmt.Sprintf("%s (%s - %s - %s)", c.id, c.username, c.address, c.clientUniqueId)
@@ -233,7 +234,7 @@ func (b *broker) listen() {
 			// A new client has connected.
 			// Register their message channel
 			clients[c] = struct{}{}
-			log.Debug("Client added to EventStream broker", "numActiveClients", len(clients), "newClient", c.String())
+			slog.Debug("Client added to EventStream broker", "numActiveClients", len(clients), "newClient", c.String())
 
 			// Send a serverStart event to new client
 			msg := b.prepareMessage(context.Background(),
@@ -245,7 +246,7 @@ func (b *broker) listen() {
 			// stop sending them messages.
 			close(c.msgC)
 			delete(clients, c)
-			log.Debug("Removed client from EventStream broker", "numActiveClients", len(clients), "client", c.String())
+			slog.Debug("Removed client from EventStream broker", "numActiveClients", len(clients), "client", c.String())
 
 		case msg := <-b.publish:
 			msg.id = getNextEventId()
@@ -278,7 +279,7 @@ func sendOrDrop(client client, msg message) {
 	select {
 	case client.msgC <- msg:
 	default:
-		if log.IsGreaterOrEqualTo(log.LevelTrace) {
+		if slog.Default().Enabled(context.Background(), log.LevelTrace) {
 			log.Trace("Event dropped because client's channel is full", "event", msg, "client", client.String())
 		}
 	}

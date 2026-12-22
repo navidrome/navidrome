@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"path"
 	"path/filepath"
 	"slices"
@@ -25,11 +26,11 @@ var maxLyricsFileSize int64 = 1 << 20
 
 func fromEmbedded(ctx context.Context, mf *model.MediaFile) (model.LyricList, error) {
 	if mf.Lyrics != "" {
-		log.Trace(ctx, "embedded lyrics found in file", "title", mf.Title)
+		log.TraceContext(ctx, "embedded lyrics found in file", "title", mf.Title)
 		return mf.StructuredLyrics()
 	}
 
-	log.Trace(ctx, "no embedded lyrics for file", "path", mf.Title)
+	log.TraceContext(ctx, "no embedded lyrics for file", "path", mf.Title)
 
 	return nil, nil
 }
@@ -56,14 +57,14 @@ func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []st
 
 	f, openedPath, err := openSidecar(fsys, sidecarRelPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		log.Trace(ctx, "no lyrics found at path")
+		log.TraceContext(ctx, "no lyrics found at path")
 		return nil, nil
 	} else if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	if !insideLibrary(fsys, openedPath, f) {
-		log.Warn(ctx, "Ignoring lyrics file that links outside the library")
+		slog.WarnContext(ctx, "Ignoring lyrics file that links outside the library")
 		return nil, nil
 	}
 	// Log the name that is really on disk, so a parse error points at the right file.
@@ -74,22 +75,22 @@ func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []st
 		return nil, err
 	}
 	if int64(len(contents)) > maxLyricsFileSize {
-		log.Warn(ctx, "Ignoring lyrics file larger than the size cap", "maxSize", maxLyricsFileSize)
+		slog.WarnContext(ctx, "Ignoring lyrics file larger than the size cap", "maxSize", maxLyricsFileSize)
 		return nil, nil
 	}
 
 	list, err := model.ParseLyrics(ctx, suffix, "xxx", contents)
 	if err != nil {
-		log.Error(ctx, "error parsing external lyric file", err)
+		slog.ErrorContext(ctx, "error parsing external lyric file", "error", err)
 		return nil, err
 	}
 
 	if len(list) == 0 {
-		log.Trace(ctx, "empty lyrics from external file")
+		log.TraceContext(ctx, "empty lyrics from external file")
 		return nil, nil
 	}
 
-	log.Trace(ctx, "retrieved lyrics from external file")
+	log.TraceContext(ctx, "retrieved lyrics from external file")
 	return list, nil
 }
 
@@ -135,13 +136,13 @@ func insideLibrary(fsys fs.FS, relPath string, f fs.File) bool {
 // misses included: clients ask for every track in a queue, and plugin lookups are slow.
 func (l *lyricsService) fromPlugin(ctx context.Context, mf *model.MediaFile, pluginName string) (model.LyricList, error) {
 	if l.pluginLoader == nil {
-		log.Debug(ctx, "Invalid lyric source", "source", pluginName)
+		slog.DebugContext(ctx, "Invalid lyric source", "source", pluginName)
 		return nil, nil
 	}
 
 	provider, ok := l.pluginLoader.LoadLyricsProvider(pluginName)
 	if !ok {
-		log.Warn(ctx, "Lyrics plugin not found", "plugin", pluginName)
+		slog.WarnContext(ctx, "Lyrics plugin not found", "plugin", pluginName)
 		return nil, nil
 	}
 
@@ -153,11 +154,11 @@ func (l *lyricsService) fromPlugin(ctx context.Context, mf *model.MediaFile, plu
 		lyricsList, err := provider.GetLyrics(loadCtx, mf)
 		if err != nil {
 			// Cached as a miss: some plugins report "no lyrics" as an error.
-			log.Error(ctx, "Error getting lyrics from plugin", "plugin", pluginName, err)
+			slog.ErrorContext(ctx, "Error getting lyrics from plugin", "plugin", pluginName, "error", err)
 			return nil, 0, nil
 		}
 		if len(lyricsList) > 0 {
-			log.Trace(ctx, "Retrieved lyrics from plugin", "plugin", pluginName, "count", len(lyricsList))
+			log.TraceContext(ctx, "Retrieved lyrics from plugin", "plugin", pluginName, "count", len(lyricsList))
 		}
 		return lyricsList, 0, nil
 	})

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,7 +47,7 @@ func (s *playlists) ImportFile(ctx context.Context, absolutePath string, sync bo
 		return pls, nil
 	}
 
-	log.Debug(ctx, "Playlist file is outside all libraries, using path-based import", "path", absPath)
+	slog.DebugContext(ctx, "Playlist file is outside all libraries, using path-based import", "path", absPath)
 	pls, err := s.newSyncedPlaylist(dir, filename)
 	if err != nil {
 		return nil, fmt.Errorf("reading playlist file: %w", err)
@@ -99,13 +100,13 @@ func (s *playlists) ImportFromFolder(ctx context.Context, folder *model.Folder, 
 func (s *playlists) importFromFolder(ctx context.Context, folder *model.Folder, filename string, forceSync bool) (*model.Playlist, error) {
 	pls, err := s.parsePlaylist(ctx, filename, folder)
 	if err != nil {
-		log.Error(ctx, "Error parsing playlist", "path", filepath.Join(folder.AbsolutePath(), filename), err)
+		slog.ErrorContext(ctx, "Error parsing playlist", "path", filepath.Join(folder.AbsolutePath(), filename), "error", err)
 		return nil, err
 	}
-	log.Debug(ctx, "Found playlist", "name", pls.Name, "lastUpdated", pls.UpdatedAt, "path", pls.Path, "numTracks", len(pls.Tracks))
+	slog.DebugContext(ctx, "Found playlist", "name", pls.Name, "lastUpdated", pls.UpdatedAt, "path", pls.Path, "numTracks", len(pls.Tracks))
 	err = s.updatePlaylist(ctx, pls, forceSync)
 	if err != nil {
-		log.Error(ctx, "Error updating playlist", "path", filepath.Join(folder.AbsolutePath(), filename), err)
+		slog.ErrorContext(ctx, "Error updating playlist", "path", filepath.Join(folder.AbsolutePath(), filename), "error", err)
 	}
 	return pls, err
 }
@@ -153,12 +154,12 @@ func (s *playlists) ImportM3U(ctx context.Context, reader io.Reader) (*model.Pla
 		err = body.err
 	}
 	if err != nil {
-		log.Error(ctx, "Error parsing playlist", err)
+		slog.ErrorContext(ctx, "Error parsing playlist", "error", err)
 		return nil, err
 	}
 	err = s.ds.Playlist().Put(ctx, pls)
 	if err != nil {
-		log.Error(ctx, "Error saving playlist", err)
+		slog.ErrorContext(ctx, "Error saving playlist", "error", err)
 		return nil, err
 	}
 	return pls, nil
@@ -222,18 +223,18 @@ func (s *playlists) updatePlaylist(ctx context.Context, newPls *model.Playlist, 
 	}
 	alreadyImportedAndNotSynced := err == nil && !pls.Sync && !forceSync
 	if alreadyImportedAndNotSynced {
-		log.Debug(ctx, "Playlist already imported and not synced", "playlist", pls.Name, "path", pls.Path)
+		slog.DebugContext(ctx, "Playlist already imported and not synced", "playlist", pls.Name, "path", pls.Path)
 		return nil
 	}
 
 	if err == nil {
 		// Only smart playlists skip on an unchanged file; M3U must re-run so newly-added tracks resolve.
 		if !forceSync && newPls.IsSmartPlaylist() && newPls.ImportedHash != "" && newPls.ImportedHash == pls.ImportedHash {
-			log.Trace(ctx, "Playlist file unchanged since last import, skipping", "playlist", pls.Name, "path", pls.Path)
+			log.TraceContext(ctx, "Playlist file unchanged since last import, skipping", "playlist", pls.Name, "path", pls.Path)
 			*newPls = *pls // callers must see the stored record, so e.g. ImportFile can still flip Sync
 			return nil
 		}
-		log.Info(ctx, "Updating synced playlist", "playlist", pls.Name, "path", newPls.Path)
+		slog.InfoContext(ctx, "Updating synced playlist", "playlist", pls.Name, "path", newPls.Path)
 		newPls.ID = pls.ID
 		newPls.Name = pls.Name
 		newPls.Comment = pls.Comment
@@ -248,7 +249,7 @@ func (s *playlists) updatePlaylist(ctx context.Context, newPls *model.Playlist, 
 			newPls.Size = pls.Size
 		}
 	} else {
-		log.Info(ctx, "Adding synced playlist", "playlist", newPls.Name, "path", newPls.Path, "owner", owner.UserName)
+		slog.InfoContext(ctx, "Adding synced playlist", "playlist", newPls.Name, "path", newPls.Path, "owner", owner.UserName)
 		newPls.OwnerID = owner.ID
 		// For NSP files, Public may already be set from the file; for M3U, use server default
 		if !newPls.IsSmartPlaylist() {

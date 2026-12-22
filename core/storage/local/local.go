@@ -3,6 +3,7 @@ package local
 import (
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ func newLocalStorage(u url.URL) storage.Storage {
 	newExtractor, ok := extractors[conf.Server().Scanner.Extractor]
 	if !ok || newExtractor == nil {
 		if conf.Server().Scanner.Extractor != consts.DefaultScannerExtractor {
-			log.Warn("Extractor not found, using default", "extractor", conf.Server().Scanner.Extractor, "default", consts.DefaultScannerExtractor)
+			slog.Warn("Extractor not found, using default", "extractor", conf.Server().Scanner.Extractor, "default", consts.DefaultScannerExtractor)
 		}
 		newExtractor = extractors[consts.DefaultScannerExtractor]
 		if newExtractor == nil {
@@ -44,7 +45,7 @@ func newLocalStorage(u url.URL) storage.Storage {
 	}
 	resolvedPath, err := filepath.EvalSymlinks(u.Path)
 	if err != nil {
-		log.Warn("Error resolving path", "path", u.Path, "err", err)
+		slog.Warn("Error resolving path", "path", u.Path, "err", err)
 		resolvedPath = u.Path
 	}
 	return &localStorage{u: u, extractor: newExtractor(os.DirFS(u.Path), u.Path), resolvedPath: resolvedPath}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -365,7 +366,7 @@ func (r *userRepository) Delete(ctx context.Context, ids ...string) error {
 			return err
 		}
 		if err := cleanupPluginUserReferences(ctx, r.db, id); err != nil {
-			log.Error(ctx, "Failed to cleanup plugin user references", "userID", id, err)
+			slog.ErrorContext(ctx, "Failed to cleanup plugin user references", "userID", id, "error", err)
 		}
 	}
 	return nil
@@ -391,7 +392,7 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 	// If passwords are already encrypted
 	if err == nil {
 		if savedKeySum != keySum {
-			log.Error("Password Encryption Key changed! Users won't be able to login!")
+			slog.Error("Password Encryption Key changed! Users won't be able to login!")
 			return errors.New("passwordEncryptionKey changed")
 		}
 		encKey = key
@@ -403,10 +404,10 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 	sql := r.newSelect(ctx).Columns("id", "user_name", "password")
 	users, err := r.queryAll[model.Users](ctx, sql)
 	if err != nil {
-		log.Error("Could not encrypt all passwords", err)
+		slog.Error("Could not encrypt all passwords", "error", err)
 		return err
 	}
-	log.Warn("New PasswordEncryptionKey set. Encrypting all passwords", "numUsers", len(users))
+	slog.Warn("New PasswordEncryptionKey set. Encrypting all passwords", "numUsers", len(users))
 	if err = r.decryptAllPasswords(ctx, users); err != nil {
 		return err
 	}
@@ -419,16 +420,16 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 			userCtx := log.WithSecrets(ctx, u.NewPassword)
 			_, err = r.executeSQL(userCtx, upd)
 			if err != nil {
-				log.Error("Password NOT encrypted! This may cause problems!", "user", u.UserName, "id", u.ID, err)
+				slog.Error("Password NOT encrypted! This may cause problems!", "user", u.UserName, "id", u.ID, "error", err)
 			} else {
-				log.Warn("Password encrypted successfully", "user", u.UserName, "id", u.ID)
+				slog.Warn("Password encrypted successfully", "user", u.UserName, "id", u.ID)
 			}
 		}
 	}
 
 	err = r.property.Put(ctx, consts.PasswordsEncryptedKey, keySum)
 	if err != nil {
-		log.Error("Could not flag passwords as encrypted. It will cause login errors", err)
+		slog.Error("Could not flag passwords as encrypted. It will cause login errors", "error", err)
 		return err
 	}
 	return nil
@@ -438,7 +439,7 @@ func (r *userRepository) initPasswordEncryptionKey(ctx context.Context) error {
 func (r *userRepository) encryptPassword(ctx context.Context, u *model.User) error {
 	encPassword, err := utils.Encrypt(ctx, encKey, u.NewPassword)
 	if err != nil {
-		log.Error(ctx, "Error encrypting user's password", "user", u.UserName, err)
+		slog.ErrorContext(ctx, "Error encrypting user's password", "user", u.UserName, "error", err)
 		return err
 	}
 	u.NewPassword = encPassword
@@ -449,7 +450,7 @@ func (r *userRepository) encryptPassword(ctx context.Context, u *model.User) err
 func (r *userRepository) decryptPassword(ctx context.Context, u *model.User) error {
 	plaintext, err := utils.Decrypt(ctx, encKey, u.Password)
 	if err != nil {
-		log.Error(ctx, "Error decrypting user's password", "user", u.UserName, err)
+		slog.ErrorContext(ctx, "Error decrypting user's password", "user", u.UserName, "error", err)
 		return err
 	}
 	u.Password = plaintext

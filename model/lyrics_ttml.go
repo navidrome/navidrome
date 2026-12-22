@@ -5,6 +5,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"regexp"
 	"slices"
@@ -13,7 +14,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/str"
 )
@@ -647,7 +647,7 @@ func (p *ttmlParser) buildMetadataLyrics(kind string, langOrder []string, entrie
 
 			ref, ok := p.mainLineRefsByKey[entry.key]
 			if !ok {
-				log.Warn("Skipping TTML metadata line without matching key", "kind", kind, "lang", lang, "key", entry.key)
+				slog.Warn("Skipping TTML metadata line without matching key", "kind", kind, "lang", lang, "key", entry.key)
 				continue
 			}
 
@@ -1095,7 +1095,7 @@ func parseTTMLTimeExpression(expr string, params ttmlTimingParams) (int64, ttmlT
 	if strings.Contains(lower, "wallclock(") ||
 		strings.Contains(lower, ".begin") ||
 		strings.Contains(lower, ".end") {
-		log.Warn("Unsupported TTML time expression", "value", expr)
+		slog.Warn("Unsupported TTML time expression", "value", expr)
 		return 0, ttmlTimeOffset, false
 	}
 
@@ -1148,7 +1148,7 @@ func parseTTMLTimeExpression(expr string, params ttmlTimingParams) (int64, ttmlT
 		}
 		return framesMs, ttmlTimeAbsolute, true
 	default:
-		log.Warn("Unsupported TTML time expression", "value", expr)
+		slog.Warn("Unsupported TTML time expression", "value", expr)
 		return 0, ttmlTimeOffset, false
 	}
 }

@@ -95,7 +95,7 @@ func (c *client) getJWT(ctx context.Context) (string, error) {
 	}
 
 	c.jwt.set(result.JWT, ttl)
-	log.Trace(ctx, "Fetched new Deezer JWT token", "expiresAt", expiresAt, "ttl", ttl)
+	log.TraceContext(ctx, "Fetched new Deezer JWT token", "expiresAt", expiresAt, "ttl", ttl)
 
 	return result.JWT, nil
 }

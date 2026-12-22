@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -75,7 +76,7 @@ func (m *Manager) addPluginToDB(ctx context.Context, repo model.PluginRepository
 	if err := repo.Put(ctx, newPlugin); err != nil {
 		return fmt.Errorf("adding plugin to DB: %w", err)
 	}
-	log.Info(ctx, "Discovered new plugin", "plugin", name)
+	slog.InfoContext(ctx, "Discovered new plugin", "plugin", name)
 	m.sendPluginRefreshEvent(ctx, events.Any)
 	return nil
 }
@@ -90,7 +91,7 @@ func (m *Manager) updatePluginInDB(ctx context.Context, repo model.PluginReposit
 	wasEnabled := dbPlugin.Enabled
 	if wasEnabled {
 		if err := m.unloadPlugin(ctx, dbPlugin.ID); err != nil {
-			log.Debug(ctx, "Plugin not loaded during change", "plugin", dbPlugin.ID, err)
+			slog.DebugContext(ctx, "Plugin not loaded during change", "plugin", dbPlugin.ID, "error", err)
 		}
 	}
 	dbPlugin.Path = path
@@ -102,7 +103,7 @@ func (m *Manager) updatePluginInDB(ctx context.Context, repo model.PluginReposit
 	if err := repo.Put(ctx, dbPlugin); err != nil {
 		return fmt.Errorf("updating plugin in DB: %w", err)
 	}
-	log.Info(ctx, "Plugin file changed", "plugin", dbPlugin.ID, "wasEnabled", wasEnabled)
+	slog.InfoContext(ctx, "Plugin file changed", "plugin", dbPlugin.ID, "wasEnabled", wasEnabled)
 	m.sendPluginRefreshEvent(ctx, dbPlugin.ID)
 	return nil
 }
@@ -113,7 +114,7 @@ func (m *Manager) removePluginFromDB(ctx context.Context, repo model.PluginRepos
 	pluginID := dbPlugin.ID
 	if dbPlugin.Enabled {
 		if err := m.unloadPlugin(ctx, pluginID); err != nil {
-			log.Debug(ctx, "Plugin not loaded during removal", "plugin", pluginID, err)
+			slog.DebugContext(ctx, "Plugin not loaded during removal", "plugin", pluginID, "error", err)
 		}
 	}
 	if err := repo.Delete(ctx, pluginID); err != nil {
@@ -125,11 +126,11 @@ func (m *Manager) removePluginFromDB(ctx context.Context, repo model.PluginRepos
 	// service name, so removing a plugin file named e.g. "lastfm.ndp" must not
 	// wipe the builtin Last.fm retry queue.
 	if scrobbler.IsBuiltinScrobbler(pluginID) {
-		log.Debug(ctx, "Keeping buffered scrobbles: name is owned by a builtin scrobbler", "plugin", pluginID)
+		slog.DebugContext(ctx, "Keeping buffered scrobbles: name is owned by a builtin scrobbler", "plugin", pluginID)
 	} else if err := m.ds.ScrobbleBuffer().Discard(ctx, pluginID); err != nil {
-		log.Error(ctx, "Error discarding buffered scrobbles for removed plugin", "plugin", pluginID, err)
+		slog.ErrorContext(ctx, "Error discarding buffered scrobbles for removed plugin", "plugin", pluginID, "error", err)
 	}
-	log.Info(ctx, "Plugin removed", "plugin", pluginID)
+	slog.InfoContext(ctx, "Plugin removed", "plugin", pluginID)
 	m.sendPluginRefreshEvent(ctx, events.Any)
 	return nil
 }
@@ -150,7 +151,7 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		if os.IsNotExist(err) {
-			log.Debug(ctx, "Plugins folder does not exist", "folder", folder)
+			slog.DebugContext(ctx, "Plugins folder does not exist", "folder", folder)
 			return nil
 		}
 		return fmt.Errorf("reading plugins folder: %w", err)
@@ -160,17 +161,17 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 	filesOnDisk := make(map[string]string) // name -> path
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), PackageExtension) {
-			log.Trace(ctx, "Skipping non-plugin entry", "name", entry.Name(), "isDir", entry.IsDir())
+			log.TraceContext(ctx, "Skipping non-plugin entry", "name", entry.Name(), "isDir", entry.IsDir())
 			continue
 		}
 		name, ok := pluginIDFromPath(entry.Name())
 		if !ok {
-			log.Warn(ctx, "Skipping plugin with unusable name", "name", entry.Name())
+			slog.WarnContext(ctx, "Skipping plugin with unusable name", "name", entry.Name())
 			continue
 		}
 		filesOnDisk[name] = filepath.Join(folder, entry.Name())
 	}
-	log.Debug(ctx, "Plugin sync: scanned folder", "folder", folder, "entriesTotal", len(entries), "pluginsFound", len(filesOnDisk))
+	slog.DebugContext(ctx, "Plugin sync: scanned folder", "folder", folder, "entriesTotal", len(entries), "pluginsFound", len(filesOnDisk))
 
 	// Get all plugins from DB
 	repo := m.ds.Plugin()
@@ -182,7 +183,7 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 	for i := range dbPlugins {
 		pluginsInDB[dbPlugins[i].ID] = &dbPlugins[i]
 	}
-	log.Debug(ctx, "Plugin sync: current DB state", "pluginsInDB", len(pluginsInDB))
+	slog.DebugContext(ctx, "Plugin sync: current DB state", "pluginsInDB", len(pluginsInDB))
 
 	now := time.Now()
 
@@ -193,7 +194,7 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 		// Compute SHA256 first (lightweight operation) to check if plugin changed
 		sha256Hash, err := ComputeFileSHA256(path)
 		if err != nil {
-			log.Error(ctx, "Failed to compute SHA256 for plugin", "plugin", name, "path", path, err)
+			slog.ErrorContext(ctx, "Failed to compute SHA256 for plugin", "plugin", name, "path", path, "error", err)
 			continue
 		}
 
@@ -204,7 +205,7 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 				dbPlugin.Path = path
 				dbPlugin.UpdatedAt = now
 				if err := repo.Put(adminCtx, dbPlugin); err != nil {
-					log.Error(ctx, "Failed to update plugin path in DB", "plugin", name, err)
+					slog.ErrorContext(ctx, "Failed to update plugin path in DB", "plugin", name, "error", err)
 				}
 			}
 			delete(pluginsInDB, name)
@@ -214,7 +215,7 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 		// Plugin is new or changed - need full manifest extraction
 		metadata, err := m.extractManifest(path)
 		if err != nil {
-			log.Error(ctx, "Failed to extract manifest from plugin", "plugin", name, "path", path, err)
+			slog.ErrorContext(ctx, "Failed to extract manifest from plugin", "plugin", name, "path", path, "error", err)
 			// Store error in DB if plugin exists
 			if exists {
 				dbPlugin.LastError = err.Error()
@@ -222,12 +223,12 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 				if dbPlugin.Enabled {
 					// Unload broken plugin
 					if unloadErr := m.unloadPlugin(ctx, name); unloadErr != nil {
-						log.Debug(ctx, "Plugin not loaded", "plugin", name)
+						slog.DebugContext(ctx, "Plugin not loaded", "plugin", name)
 					}
 					dbPlugin.Enabled = false
 				}
 				if putErr := repo.Put(adminCtx, dbPlugin); putErr != nil {
-					log.Error(ctx, "Failed to update plugin in DB", "plugin", name, err)
+					slog.ErrorContext(ctx, "Failed to update plugin in DB", "plugin", name, "error", err)
 				}
 			}
 			delete(pluginsInDB, name)
@@ -237,12 +238,12 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 		if !exists {
 			// New plugin - add to DB as disabled
 			if err := m.addPluginToDB(adminCtx, repo, name, path, metadata); err != nil {
-				log.Error(ctx, "Failed to add plugin to DB", "plugin", name, err)
+				slog.ErrorContext(ctx, "Failed to add plugin to DB", "plugin", name, "error", err)
 			}
 		} else {
 			// Plugin changed - update DB
 			if err := m.updatePluginInDB(adminCtx, repo, dbPlugin, path, metadata); err != nil {
-				log.Error(ctx, "Failed to update plugin in DB", "plugin", name, err)
+				slog.ErrorContext(ctx, "Failed to update plugin in DB", "plugin", name, "error", err)
 			}
 		}
 		// Mark as processed
@@ -252,7 +253,7 @@ func (m *Manager) syncPlugins(ctx context.Context, folder string) error {
 	// Remove plugins no longer on disk
 	for _, dbPlugin := range pluginsInDB {
 		if err := m.removePluginFromDB(adminCtx, repo, dbPlugin); err != nil {
-			log.Error(ctx, "Failed to delete plugin from DB", "plugin", dbPlugin.ID, err)
+			slog.ErrorContext(ctx, "Failed to delete plugin from DB", "plugin", dbPlugin.ID, "error", err)
 		}
 	}
 

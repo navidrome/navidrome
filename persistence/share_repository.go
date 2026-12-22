@@ -3,12 +3,12 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 )
@@ -120,7 +120,7 @@ func (r *shareRepository) loadMedia(ctx context.Context, share *model.Share) err
 		share.Tracks = sortByIdPosition(tracks, ids)
 		return err
 	}
-	log.Warn(ctx, "Unsupported Share ResourceType", "share", share.ID, "resourceType", share.ResourceType)
+	slog.WarnContext(ctx, "Unsupported Share ResourceType", "share", share.ID, "resourceType", share.ResourceType)
 	return nil
 }
 

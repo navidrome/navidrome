@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/cache"
 	"github.com/navidrome/navidrome/utils/httpclient"
 	"github.com/navidrome/navidrome/utils/random"
@@ -93,7 +93,7 @@ func (h *Handler) serveImage(ctx context.Context, item cache.Item) (io.Reader, e
 		_ = resp.Body.Close()
 		return nil, fmt.Errorf("unexpected status code getting background image from hosting service: %d", resp.StatusCode)
 	}
-	log.Debug(ctx, "Got background image from hosting service", "image", image, "elapsed", time.Since(start))
+	slog.DebugContext(ctx, "Got background image from hosting service", "image", image, "elapsed", time.Since(start))
 
 	return resp.Body, nil
 }
@@ -116,7 +116,7 @@ func (h *Handler) getImageList(ctx context.Context) ([]string, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, imageListURL, nil)
 	resp, err := h.httpClient.Do(req)
 	if err != nil {
-		log.Warn(ctx, "Could not get background images from image service", err)
+		slog.WarnContext(ctx, "Could not get background images from image service", "error", err)
 		return nil, err
 	}
 	defer resp.Body.Close()
@@ -125,10 +125,10 @@ func (h *Handler) getImageList(ctx context.Context) ([]string, error) {
 	dec := yaml.NewDecoder(resp.Body)
 	err = dec.Decode(&list)
 	if err != nil {
-		log.Warn(ctx, "Could not decode background images from image service", err)
+		slog.WarnContext(ctx, "Could not decode background images from image service", "error", err)
 		return nil, err
 	}
-	log.Debug(ctx, "Loaded background images from image service", "total", len(list), "elapsed", time.Since(start))
+	slog.DebugContext(ctx, "Loaded background images from image service", "total", len(list), "elapsed", time.Since(start))
 	return list, nil
 }
 

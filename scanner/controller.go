@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -15,7 +16,6 @@ import (
 	"github.com/navidrome/navidrome/core/metrics"
 	"github.com/navidrome/navidrome/core/playlists"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/events"
@@ -218,7 +218,7 @@ func (s *controller) ScanFolders(requestCtx context.Context, fullScan bool, targ
 	effectiveFullScan := EffectiveFullScan(ctx, s.ds, fullScan, targets)
 	if effectiveFullScan || s.includesUnscannedLibrary(ctx, targets) {
 		if err := db.MarkOptimizePending(ctx); err != nil {
-			log.Error(ctx, "Scanner: Error marking DB analysis pending", err)
+			slog.ErrorContext(ctx, "Scanner: Error marking DB analysis pending", "error", err)
 		}
 	}
 
@@ -234,7 +234,7 @@ func (s *controller) ScanFolders(requestCtx context.Context, fullScan bool, targ
 	// Wait for the scan to finish, sending progress events to all connected clients
 	scanWarnings, scanError := s.trackProgress(ctx, progress)
 	for _, w := range scanWarnings {
-		log.Warn(ctx, "Scan warning: "+w)
+		slog.WarnContext(ctx, "Scan warning: "+w)
 	}
 	// Store scan error in database so it can be displayed in the UI
 	if scanError != nil {
@@ -246,12 +246,12 @@ func (s *controller) ScanFolders(requestCtx context.Context, fullScan bool, targ
 	// process restarts.
 	if effectiveFullScan && scanError == nil {
 		if err := db.Optimize(ctx); err != nil {
-			log.Error(ctx, "Scanner: Error analyzing DB", err)
+			slog.ErrorContext(ctx, "Scanner: Error analyzing DB", "error", err)
 		}
 	}
 	// If changes were detected, send a refresh event to all clients
 	if s.changesDetected {
-		log.Debug(ctx, "Library changes imported. Sending refresh event")
+		slog.DebugContext(ctx, "Library changes imported. Sending refresh event")
 		s.broker.SendBroadcastMessage(ctx, &events.RefreshResource{})
 	}
 	// Send the final scan status event, with totals
@@ -282,7 +282,7 @@ var (
 
 func lockScan(ctx context.Context) (func(), error) {
 	if !running.CompareAndSwap(false, true) {
-		log.Debug(ctx, "Scanner already running, ignoring request")
+		slog.DebugContext(ctx, "Scanner already running, ignoring request")
 		return func() {}, ErrAlreadyScanning
 	}
 	scanMaintenanceMux.Lock()

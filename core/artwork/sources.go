@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -35,7 +36,7 @@ func fromExternalFile(ctx context.Context, libFS fs.FS, files []string, pattern 
 			_, name := filepath.Split(file)
 			match, err := filepath.Match(pattern, strings.ToLower(name))
 			if err != nil {
-				log.Warn(ctx, "Artwork: Error matching cover art file to pattern", "pattern", pattern, "file", file)
+				slog.WarnContext(ctx, "Artwork: Error matching cover art file to pattern", "pattern", pattern, "file", file)
 				continue
 			}
 			if !match || !model.IsImageFile(name) {
@@ -43,7 +44,7 @@ func fromExternalFile(ctx context.Context, libFS fs.FS, files []string, pattern 
 			}
 			f, err := libFS.Open(file)
 			if err != nil {
-				log.Warn(ctx, "Artwork: Could not open cover art file", "file", file, err)
+				slog.WarnContext(ctx, "Artwork: Could not open cover art file", "file", file, "error", err)
 				openErr = fmt.Errorf("%w: %s: %w", errSourceUnreadable, file, err)
 				continue
 			}
@@ -107,12 +108,12 @@ func findBestImageIndex(ctx context.Context, images []taglib.ImageDesc, path str
 	for _, regex := range picTypeRegexes {
 		for i, img := range images {
 			if regex.MatchString(img.Type) {
-				log.Trace(ctx, "Artwork: Found embedded image", "type", img.Type, "path", path)
+				log.TraceContext(ctx, "Artwork: Found embedded image", "type", img.Type, "path", path)
 				return i
 			}
 		}
 	}
-	log.Trace(ctx, "Artwork: Could not find a front image. Getting the first one", "type", images[0].Type, "path", path)
+	log.TraceContext(ctx, "Artwork: Could not find a front image. Getting the first one", "type", images[0].Type, "path", path)
 	return 0
 }
 
@@ -160,7 +161,7 @@ func fromURL(ctx context.Context, imageUrl *url.URL) (io.ReadCloser, string, err
 	resp, err := remoteImageClient.Do(req)
 	if errors.Is(err, netguard.ErrPrivateAddress) {
 		// Retrying cannot change where the URL points: settle absent instead of tripping the breaker.
-		log.Warn(ctx, "Artwork: Refused to fetch image from a private or loopback address", "url", imageUrl, err)
+		slog.WarnContext(ctx, "Artwork: Refused to fetch image from a private or loopback address", "url", imageUrl, "error", err)
 		return nil, "", model.ErrNotFound
 	}
 	if err != nil {

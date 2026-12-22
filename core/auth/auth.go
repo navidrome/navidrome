@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -39,7 +40,7 @@ const (
 // Missing or undecryptable secrets are regenerated and stored.
 func Init(ctx context.Context, ds model.DataStore) {
 	once.Do(func() {
-		log.Info(ctx, "Setting Session Timeout", "value", conf.Server().SessionTimeout)
+		slog.InfoContext(ctx, "Setting Session Timeout", "value", conf.Server().SessionTimeout)
 
 		TokenAuth = jwtauth.New("HS256", []byte(loadOrCreateSecret(ctx, ds, consts.JWTSecretKey)), nil)
 		PublicTokenAuth = jwtauth.New("HS256", []byte(loadOrCreateSecret(ctx, ds, consts.JWTPublicSecretKey)), nil)
@@ -49,11 +50,11 @@ func Init(ctx context.Context, ds model.DataStore) {
 func loadOrCreateSecret(ctx context.Context, ds model.DataStore, key string) string {
 	secret, err := ds.Property().Get(ctx, key)
 	if err != nil || secret == "" {
-		log.Info(ctx, "Creating new JWT secret", "key", key)
+		slog.InfoContext(ctx, "Creating new JWT secret", "key", key)
 		return createNewSecret(ctx, ds, key)
 	}
 	if secret, err = utils.Decrypt(ctx, EncryptionKey(), secret); err != nil {
-		log.Error(ctx, "Could not decrypt JWT secret, creating a new one", "key", key, err)
+		slog.ErrorContext(ctx, "Could not decrypt JWT secret, creating a new one", "key", key, "error", err)
 		return createNewSecret(ctx, ds, key)
 	}
 	return secret
@@ -157,9 +158,9 @@ func WithAdminUser(ctx context.Context, ds model.DataStore) context.Context {
 	if err != nil {
 		c, err := ds.User().CountAll(ctx)
 		if c == 0 && err == nil {
-			log.Debug(ctx, "No admin user yet!", err)
+			slog.DebugContext(ctx, "No admin user yet!", "error", err)
 		} else {
-			log.Error(ctx, "No admin user found!", err)
+			slog.ErrorContext(ctx, "No admin user found!", "error", err)
 		}
 		u = &model.User{IsAdmin: true, UserName: "admin"}
 	}
@@ -172,12 +173,12 @@ func createNewSecret(ctx context.Context, ds model.DataStore, key string) string
 	secret := id.NewRandom()
 	encSecret, err := utils.Encrypt(ctx, EncryptionKey(), secret)
 	if err != nil {
-		log.Error(ctx, "Could not encrypt JWT secret", err)
+		slog.ErrorContext(ctx, "Could not encrypt JWT secret", "error", err)
 		return secret
 	}
 	ctx = log.WithSecrets(ctx, encSecret)
 	if err := ds.Property().Put(ctx, key, encSecret); err != nil {
-		log.Error(ctx, "Could not save JWT secret in DB", err)
+		slog.ErrorContext(ctx, "Could not save JWT secret in DB", "error", err)
 	}
 	return secret
 }

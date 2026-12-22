@@ -3,6 +3,7 @@ package subsonic
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"strings"
@@ -55,9 +56,9 @@ func callSearch[T any](ctx context.Context, s searchFunc[T], q string, options m
 		start := time.Now()
 		*result, err = s(ctx, q, options)
 		if err != nil {
-			log.Error(ctx, "Error searching "+typ, "query", q, "elapsed", time.Since(start), err)
+			slog.ErrorContext(ctx, "Error searching "+typ, "query", q, "elapsed", time.Since(start), "error", err)
 		} else {
-			log.Trace(ctx, "Search for "+typ+" completed", "query", q, "elapsed", time.Since(start))
+			log.TraceContext(ctx, "Search for "+typ+" completed", "query", q, "elapsed", time.Since(start))
 		}
 		return nil
 	}
@@ -85,10 +86,10 @@ func (api *Router) searchAll(ctx context.Context, sp *searchParams, musicFolderI
 	g.Go(callSearch(ctx, api.ds.Artist().Search, q, artistOpts, &artists))
 	err := g.Wait()
 	if err == nil {
-		log.Debug(ctx, fmt.Sprintf("Search resulted in %d songs, %d albums and %d artists",
+		slog.DebugContext(ctx, fmt.Sprintf("Search resulted in %d songs, %d albums and %d artists",
 			len(mediaFiles), len(albums), len(artists)), "query", sp.query, "elapsedTime", time.Since(start))
 	} else {
-		log.Warn(ctx, "Search was interrupted", "query", sp.query, "elapsedTime", time.Since(start), err)
+		slog.WarnContext(ctx, "Search was interrupted", "query", sp.query, "elapsedTime", time.Since(start), "error", err)
 	}
 	return mediaFiles, albums, artists
 }

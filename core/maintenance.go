@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -110,26 +111,26 @@ func (s *maintenanceService) RemapMissingFile(ctx context.Context, missingID, ta
 		return nil
 	})
 	if err != nil {
-		log.Error(ctx, "Error remapping missing file", "missing", missing.Path, "target", target.Path, err)
+		slog.ErrorContext(ctx, "Error remapping missing file", "missing", missing.Path, "target", target.Path, "error", err)
 		return err
 	}
 
 	if err := s.ds.GC(ctx); err != nil {
-		log.Error(ctx, "Error running GC after remapping missing file", err)
+		slog.ErrorContext(ctx, "Error running GC after remapping missing file", "error", err)
 		return err
 	}
 
 	// Stats are refreshed synchronously, unlike deleteMissing, so the CLI sees them before it exits.
 	// album/artist play count aggregates are not recalculated here; they are refreshed by the next scan.
 	if _, err := s.ds.Artist().RefreshStats(ctx, true); err != nil {
-		log.Error(ctx, "Error refreshing artist stats after remapping missing file", err)
+		slog.ErrorContext(ctx, "Error refreshing artist stats after remapping missing file", "error", err)
 	}
 	affectedAlbumIDs := []string{newAlbumID}
 	if oldAlbumID != newAlbumID {
 		affectedAlbumIDs = append(affectedAlbumIDs, oldAlbumID)
 	}
 	if err := s.refreshAlbums(ctx, affectedAlbumIDs); err != nil {
-		log.Error(ctx, "Error refreshing album stats after remapping missing file", err)
+		slog.ErrorContext(ctx, "Error refreshing album stats after remapping missing file", "error", err)
 	}
 	return nil
 }
@@ -139,7 +140,7 @@ func (s *maintenanceService) deleteMissing(ctx context.Context, ids []string) er
 	// Track affected album IDs before deletion for refresh
 	affectedAlbumIDs, err := s.getAffectedAlbumIDs(ctx, ids)
 	if err != nil {
-		log.Warn(ctx, "Error tracking affected albums for refresh", err)
+		slog.WarnContext(ctx, "Error tracking affected albums for refresh", "error", err)
 		// Don't fail the operation, just log the warning
 	}
 
@@ -152,13 +153,13 @@ func (s *maintenanceService) deleteMissing(ctx context.Context, ids []string) er
 		return tx.MediaFile().DeleteMissing(ctx, ids)
 	})
 	if err != nil {
-		log.Error(ctx, "Error deleting missing tracks from DB", "ids", ids, err)
+		slog.ErrorContext(ctx, "Error deleting missing tracks from DB", "ids", ids, "error", err)
 		return err
 	}
 
 	// Run garbage collection to clean up orphaned records
 	if err := s.ds.GC(ctx); err != nil {
-		log.Error(ctx, "Error running GC after deleting missing tracks", err)
+		slog.ErrorContext(ctx, "Error running GC after deleting missing tracks", "error", err)
 		return err
 	}
 
@@ -176,7 +177,7 @@ func (s *maintenanceService) refreshAlbums(ctx context.Context, albumIDs []strin
 		return nil
 	}
 
-	log.Debug(ctx, "Refreshing albums", "count", len(albumIDs))
+	slog.DebugContext(ctx, "Refreshing albums", "count", len(albumIDs))
 
 	// Process in chunks to avoid query size limits
 	const chunkSize = 100
@@ -186,7 +187,7 @@ func (s *maintenanceService) refreshAlbums(ctx context.Context, albumIDs []strin
 		}
 	}
 
-	log.Debug(ctx, "Successfully refreshed albums", "count", len(albumIDs))
+	slog.DebugContext(ctx, "Successfully refreshed albums", "count", len(albumIDs))
 	return nil
 }
 
@@ -230,7 +231,7 @@ func (s *maintenanceService) refreshAlbumChunk(ctx context.Context, albumIDs []s
 		mfs, hasTracks := filesByAlbum[albumID]
 		if !hasTracks {
 			// Album has no tracks anymore, skip (will be cleaned up by GC)
-			log.Debug(ctx, "Skipping album with no tracks", "albumID", albumID)
+			slog.DebugContext(ctx, "Skipping album with no tracks", "albumID", albumID)
 			continue
 		}
 
@@ -242,11 +243,11 @@ func (s *maintenanceService) refreshAlbumChunk(ctx context.Context, albumIDs []s
 			newAlbum.UpdatedAt = time.Now()
 
 			if err := albumRepo.Put(ctx, &newAlbum); err != nil {
-				log.Error(ctx, "Error updating album during refresh", "albumID", albumID, err)
+				slog.ErrorContext(ctx, "Error updating album during refresh", "albumID", albumID, "error", err)
 				// Continue with other albums instead of failing entirely
 				continue
 			}
-			log.Trace(ctx, "Refreshed album", "albumID", albumID, "name", newAlbum.Name)
+			log.TraceContext(ctx, "Refreshed album", "albumID", albumID, "name", newAlbum.Name)
 		}
 	}
 
@@ -292,17 +293,17 @@ func (s *maintenanceService) refreshStatsAsync(ctx context.Context, affectedAlbu
 	s.wg.Go(func() {
 		bgCtx := request.AddValues(context.Background(), ctx)
 		if _, err := s.ds.Artist().RefreshStats(bgCtx, true); err != nil {
-			log.Error(bgCtx, "Error refreshing artist stats after deleting missing files", err)
+			slog.ErrorContext(bgCtx, "Error refreshing artist stats after deleting missing files", "error", err)
 		} else {
-			log.Debug(bgCtx, "Successfully refreshed artist stats after deleting missing files")
+			slog.DebugContext(bgCtx, "Successfully refreshed artist stats after deleting missing files")
 		}
 
 		// Refresh album stats in background if we have affected albums
 		if len(affectedAlbumIDs) > 0 {
 			if err := s.refreshAlbums(bgCtx, affectedAlbumIDs); err != nil {
-				log.Error(bgCtx, "Error refreshing album stats after deleting missing files", err)
+				slog.ErrorContext(bgCtx, "Error refreshing album stats after deleting missing files", "error", err)
 			} else {
-				log.Debug(bgCtx, "Successfully refreshed album stats after deleting missing files", "count", len(affectedAlbumIDs))
+				slog.DebugContext(bgCtx, "Successfully refreshed album stats after deleting missing files", "count", len(affectedAlbumIDs))
 			}
 		}
 	})

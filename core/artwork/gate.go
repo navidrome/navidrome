@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -52,7 +53,7 @@ func (w *Worker) gate(name string, f func() (io.ReadCloser, string, error)) (io.
 	g := w.gateFor(name)
 	allowed, gen := g.breaker.allow()
 	if !allowed {
-		log.Debug(w.runCtx, "Artwork: Skipping agent, circuit breaker open", "agent", name)
+		slog.DebugContext(w.runCtx, "Artwork: Skipping agent, circuit breaker open", "agent", name)
 		return nil, "", errBreakerOpen
 	}
 	// Timed separately so a throttled agent isn't mistaken for a slow provider.
@@ -63,8 +64,8 @@ func (w *Worker) gate(name string, f func() (io.ReadCloser, string, error)) (io.
 	callStart := time.Now()
 	r, path, err := f()
 	g.breaker.record(name, gen, err)
-	log.Trace(w.runCtx, "Artwork: External agent call", "agent", name, "hit", r != nil,
-		"limiterWait", callStart.Sub(waitStart), "elapsed", time.Since(callStart), err)
+	log.TraceContext(w.runCtx, "Artwork: External agent call", "agent", name, "hit", r != nil,
+		"limiterWait", callStart.Sub(waitStart), "elapsed", time.Since(callStart), "error", err)
 	return r, path, err
 }
 
@@ -133,7 +134,7 @@ func (b *breaker) record(name string, gen int, err error) {
 		b.openedAt = time.Now()
 		b.probeAfter = retry.RetryIn
 		b.generation++
-		log.Warn("Artwork: Circuit breaker opened for agent, provider asked to back off", "agent", name,
+		slog.Warn("Artwork: Circuit breaker opened for agent, provider asked to back off", "agent", name,
 			"probeAfter", retry.RetryIn)
 		return
 	}
@@ -144,8 +145,8 @@ func (b *breaker) record(name string, gen int, err error) {
 			b.openedAt = time.Now()
 			b.probeAfter = 0
 			b.generation++
-			log.Warn("Artwork: Circuit breaker opened for agent", "agent", name,
-				"consecutiveFailures", b.failures, "probeAfter", breakerProbeAfter, err)
+			slog.Warn("Artwork: Circuit breaker opened for agent", "agent", name,
+				"consecutiveFailures", b.failures, "probeAfter", breakerProbeAfter, "error", err)
 		}
 		return
 	}
@@ -165,7 +166,7 @@ func (b *breaker) record(name string, gen int, err error) {
 	if b.recoveries < breakerRecoveries {
 		return
 	}
-	log.Info("Artwork: Circuit breaker closed for agent", "agent", name,
+	slog.Info("Artwork: Circuit breaker closed for agent", "agent", name,
 		"consecutiveAnswers", b.recoveries)
 	b.failures, b.recoveries = 0, 0
 }

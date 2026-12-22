@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/utils"
@@ -84,7 +84,7 @@ func (e *provider) SimilarSongs(ctx context.Context, id string, count int) (mode
 			return e.samplePlaylistTracks(ctx, v.ID, maxSeeds)
 		})
 	default:
-		log.Warn(ctx, "Unknown entity type", "id", id, "type", fmt.Sprintf("%T", entity))
+		slog.WarnContext(ctx, "Unknown entity type", "id", id, "type", fmt.Sprintf("%T", entity))
 		return nil, model.ErrNotFound
 	}
 }
@@ -114,7 +114,7 @@ func topUp(ctx context.Context, res model.MediaFiles, count int, sources ...func
 		}
 		extra, err := more()
 		if err != nil {
-			log.Debug(ctx, "Could not top up a short mix", "have", len(res), "want", count, err)
+			slog.DebugContext(ctx, "Could not top up a short mix", "have", len(res), "want", count, "error", err)
 			lastErr = err
 			continue
 		}
@@ -241,21 +241,21 @@ func (e *provider) similarSongsFallback(ctx context.Context, id string, count in
 
 	_ = e.callGetSimilarArtists(ctx, e.ag, &artist, 15, false)
 	if utils.IsCtxDone(ctx) {
-		log.Warn(ctx, "SimilarSongs call canceled", ctx.Err())
+		slog.WarnContext(ctx, "SimilarSongs call canceled", "error", ctx.Err())
 		return nil, ctx.Err()
 	}
 
 	weightedSongs := random.NewWeightedChooser[model.MediaFile]()
 	addArtist := func(a model.Artist, weightedSongs *random.WeightedChooser[model.MediaFile], count, artistWeight int) error {
 		if utils.IsCtxDone(ctx) {
-			log.Warn(ctx, "SimilarSongs call canceled", ctx.Err())
+			slog.WarnContext(ctx, "SimilarSongs call canceled", "error", ctx.Err())
 			return ctx.Err()
 		}
 
 		topCount := max(count, 20)
 		topSongs, err := e.getMatchingTopSongs(ctx, e.ag, &auxArtist{Artist: a}, topCount)
 		if err != nil {
-			log.Warn(ctx, "Error getting artist's top songs", "artist", a.Name, err)
+			slog.WarnContext(ctx, "Error getting artist's top songs", "artist", a.Name, "error", err)
 			return nil
 		}
 
@@ -285,7 +285,7 @@ func (e *provider) similarSongsFallback(ctx context.Context, id string, count in
 	for len(similarSongs) < count && weightedSongs.Size() > 0 {
 		s, err := weightedSongs.Pick()
 		if err != nil {
-			log.Warn(ctx, "Error getting weighted song", err)
+			slog.WarnContext(ctx, "Error getting weighted song", "error", err)
 			continue
 		}
 		if _, dup := picked[s.ID]; dup {

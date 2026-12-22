@@ -7,6 +7,7 @@ import (
 	"image"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path"
@@ -17,7 +18,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/ffmpeg"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 )
@@ -539,7 +539,7 @@ func openPlaylistImage(ctx context.Context, ds model.DataStore, path string) (*o
 	}
 	if err != nil {
 		if errors.Is(err, model.ErrOutsideLibrary) {
-			log.Warn(ctx, "Artwork: Ignoring playlist image that links outside the library", "path", path)
+			slog.WarnContext(ctx, "Artwork: Ignoring playlist image that links outside the library", "path", path)
 		}
 		return nil, err
 	}

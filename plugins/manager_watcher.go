@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +42,7 @@ func (m *Manager) startWatcher() error {
 		return err
 	}
 
-	log.Info(m.lifecycleCtx(), "Started plugin file watcher", "folder", folder)
+	slog.InfoContext(m.lifecycleCtx(), "Started plugin file watcher", "folder", folder)
 
 	go m.watcherLoop()
 
@@ -65,7 +66,7 @@ func (m *Manager) stopWatcher() {
 	m.debounceTimers = nil
 	m.debounceMu.Unlock()
 
-	log.Debug(m.lifecycleCtx(), "Stopped plugin file watcher")
+	slog.DebugContext(m.lifecycleCtx(), "Stopped plugin file watcher")
 }
 
 // watcherLoop processes file watcher events
@@ -96,11 +97,11 @@ func (m *Manager) handleWatcherEvent(event notify.EventInfo) {
 
 	pluginName, ok := pluginIDFromPath(path)
 	if !ok {
-		log.Warn(m.lifecycleCtx(), "Ignoring plugin file with unusable name", "path", path)
+		slog.WarnContext(m.lifecycleCtx(), "Ignoring plugin file with unusable name", "path", path)
 		return
 	}
 
-	log.Trace(m.lifecycleCtx(), "Plugin file event", "plugin", pluginName, "event", event.Event(), "path", path)
+	log.TraceContext(m.lifecycleCtx(), "Plugin file event", "plugin", pluginName, "event", event.Event(), "path", path)
 
 	// Debounce: cancel any pending timer for this plugin and start a new one
 	m.debounceMu.Lock()
@@ -164,7 +165,7 @@ func (m *Manager) processPluginEvent(ctx context.Context, pluginName string) {
 	ndpPath := filepath.Join(folder, pluginName+PackageExtension)
 
 	action := determinePluginAction(ndpPath)
-	log.Debug(ctx, "Plugin event action", "plugin", pluginName, "action", action, "path", ndpPath)
+	slog.DebugContext(ctx, "Plugin event action", "plugin", pluginName, "action", action, "path", ndpPath)
 
 	ctx = adminContext(ctx)
 	repo := m.ds.Plugin()
@@ -174,7 +175,7 @@ func (m *Manager) processPluginEvent(ctx context.Context, pluginName string) {
 		// File changed - check SHA256 first, then extract manifest if needed
 		sha256Hash, err := ComputeFileSHA256(ndpPath)
 		if err != nil {
-			log.Error(ctx, "Failed to compute SHA256 for changed plugin", "plugin", pluginName, err)
+			slog.ErrorContext(ctx, "Failed to compute SHA256 for changed plugin", "plugin", pluginName, "error", err)
 			return
 		}
 
@@ -183,11 +184,11 @@ func (m *Manager) processPluginEvent(ctx context.Context, pluginName string) {
 			// Plugin not in DB yet, need full manifest extraction to add it
 			metadata, extractErr := m.extractManifest(ndpPath)
 			if extractErr != nil {
-				log.Error(ctx, "Failed to extract manifest from new plugin", "plugin", pluginName, extractErr)
+				slog.ErrorContext(ctx, "Failed to extract manifest from new plugin", "plugin", pluginName, "error", extractErr)
 				return
 			}
 			if addErr := m.addPluginToDB(ctx, repo, pluginName, ndpPath, metadata); addErr != nil {
-				log.Error(ctx, "Failed to add plugin to DB", "plugin", pluginName, addErr)
+				slog.ErrorContext(ctx, "Failed to add plugin to DB", "plugin", pluginName, "error", addErr)
 			}
 			return
 		}
@@ -200,7 +201,7 @@ func (m *Manager) processPluginEvent(ctx context.Context, pluginName string) {
 		// Plugin changed - now extract full manifest
 		metadata, err := m.extractManifest(ndpPath)
 		if err != nil {
-			log.Error(ctx, "Failed to extract manifest from changed plugin", "plugin", pluginName, err)
+			slog.ErrorContext(ctx, "Failed to extract manifest from changed plugin", "plugin", pluginName, "error", err)
 			// Update error in DB
 			dbPlugin.LastError = err.Error()
 			dbPlugin.UpdatedAt = time.Now()
@@ -213,19 +214,19 @@ func (m *Manager) processPluginEvent(ctx context.Context, pluginName string) {
 		}
 
 		if err := m.updatePluginInDB(ctx, repo, dbPlugin, ndpPath, metadata); err != nil {
-			log.Error(ctx, "Failed to update plugin in DB", "plugin", pluginName, err)
+			slog.ErrorContext(ctx, "Failed to update plugin in DB", "plugin", pluginName, "error", err)
 		}
 
 	case actionRemove:
 		// File removed - unload if enabled, delete from DB
 		dbPlugin, err := repo.Get(ctx, pluginName)
 		if err != nil {
-			log.Debug(ctx, "Removed plugin not in DB", "plugin", pluginName)
+			slog.DebugContext(ctx, "Removed plugin not in DB", "plugin", pluginName)
 			return
 		}
 
 		if err := m.removePluginFromDB(ctx, repo, dbPlugin); err != nil {
-			log.Error(ctx, "Failed to delete plugin from DB", "plugin", pluginName, err)
+			slog.ErrorContext(ctx, "Failed to delete plugin from DB", "plugin", pluginName, "error", err)
 		}
 	case actionNone:
 	}

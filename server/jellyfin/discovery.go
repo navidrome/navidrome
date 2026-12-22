@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"strconv"
 	"strings"
@@ -10,7 +11,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/publicurl"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/gg"
@@ -46,16 +46,16 @@ func (d *Discovery) serverID(ctx context.Context) string {
 // Serve runs until ctx is done. A failed bind is only logged: discovery is best-effort.
 func (d *Discovery) Serve(ctx context.Context) {
 	if !hasAdvertisableAddress() {
-		log.Warn(ctx, "Jellyfin API: auto-discovery is off, a unix socket server needs a BaseURL with a host to advertise")
+		slog.WarnContext(ctx, "Jellyfin API: auto-discovery is off, a unix socket server needs a BaseURL with a host to advertise")
 		return
 	}
 	// udp4 only: a dual-stack bind can share the port with another server and never get a packet.
 	conn, err := (&net.ListenConfig{}).ListenPacket(ctx, "udp4", net.JoinHostPort("0.0.0.0", strconv.Itoa(discoveryPort)))
 	if err != nil {
-		log.Warn(ctx, "Jellyfin API: auto-discovery is off, the UDP port is unavailable. Is another Jellyfin server running?", "port", discoveryPort, err)
+		slog.WarnContext(ctx, "Jellyfin API: auto-discovery is off, the UDP port is unavailable. Is another Jellyfin server running?", "port", discoveryPort, "error", err)
 		return
 	}
-	log.Info(ctx, "Jellyfin API: listening for auto-discovery broadcasts", "port", discoveryPort)
+	slog.InfoContext(ctx, "Jellyfin API: listening for auto-discovery broadcasts", "port", discoveryPort)
 	d.ServeOn(ctx, conn)
 }
 
@@ -69,7 +69,7 @@ func (d *Discovery) ServeOn(ctx context.Context, conn net.PacketConn) {
 		n, remote, err := conn.ReadFrom(buf)
 		if err != nil {
 			if ctx.Err() == nil {
-				log.Error(ctx, "Jellyfin API: auto-discovery listener stopped", err)
+				slog.ErrorContext(ctx, "Jellyfin API: auto-discovery listener stopped", "error", err)
 			}
 			return
 		}
@@ -79,12 +79,12 @@ func (d *Discovery) ServeOn(ctx context.Context, conn net.PacketConn) {
 		info := discoveryInfo{Address: discoveryAddress(ctx, remote), Id: d.serverID(ctx), Name: serverName()}
 		res, err := json.Marshal(info)
 		if err != nil {
-			log.Error(ctx, "Jellyfin API: could not encode auto-discovery response", err)
+			slog.ErrorContext(ctx, "Jellyfin API: could not encode auto-discovery response", "error", err)
 			continue
 		}
-		log.Debug(ctx, "Jellyfin API: answering auto-discovery request", "from", remote.String(), "address", info.Address)
+		slog.DebugContext(ctx, "Jellyfin API: answering auto-discovery request", "from", remote.String(), "address", info.Address)
 		if _, err := conn.WriteTo(res, remote); err != nil {
-			log.Debug(ctx, "Jellyfin API: could not answer auto-discovery request", "to", remote.String(), err)
+			slog.DebugContext(ctx, "Jellyfin API: could not answer auto-discovery request", "to", remote.String(), "error", err)
 		}
 	}
 }

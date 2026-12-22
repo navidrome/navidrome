@@ -15,13 +15,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"runtime/debug"
 	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/storage/local"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/metadata"
 	"go.senan.xyz/taglib"
 )
@@ -65,7 +65,7 @@ func (e extractor) extractMetadata(filePath string) (info *metadata.Info, err er
 	debug.SetPanicOnFault(true)
 	defer func() {
 		if r := recover(); r != nil {
-			log.Error("gotaglib: WASM runtime panic reading file. Skipping", "filePath", filePath, "panic", r)
+			slog.Error("gotaglib: WASM runtime panic reading file. Skipping", "filePath", filePath, "panic", r)
 			debug.PrintStack()
 			err = fmt.Errorf("WASM runtime panic: %v", r)
 		}
@@ -73,7 +73,7 @@ func (e extractor) extractMetadata(filePath string) (info *metadata.Info, err er
 
 	f, close, err := e.openFile(filePath)
 	if err != nil {
-		log.Warn("gotaglib: Error reading metadata from file. Skipping", "filePath", filePath, err)
+		slog.Warn("gotaglib: Error reading metadata from file. Skipping", "filePath", filePath, "error", err)
 		return nil, err
 	}
 	defer close()
@@ -314,6 +314,6 @@ func init() {
 		return &extractor{fsys}
 	})
 	conf.AddHook(func() {
-		log.Debug("go-taglib version", "version", extractor{}.Version())
+		slog.Debug("go-taglib version", "version", extractor{}.Version())
 	})
 }

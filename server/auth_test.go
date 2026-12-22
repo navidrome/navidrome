@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,7 +18,7 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/log/logtest"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -25,8 +26,6 @@ import (
 	"github.com/navidrome/navidrome/persistence/persistencetest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus"
-	"github.com/sirupsen/logrus/hooks/test"
 )
 
 var _ = Describe("Auth", func() {
@@ -277,27 +276,19 @@ var _ = Describe("Auth", func() {
 	})
 
 	Describe("UsernameFromExtAuthHeader", func() {
-		var hook *test.Hook
+		var entries *logtest.Entries
 		var r *http.Request
 
 		BeforeEach(func() {
 			conf.Update(func(c *conf.Options) { c.ExtAuth.TrustedSources = "192.168.0.0/16" })
-			prevLevel := log.CurrentLevel()
-			l, h := test.NewNullLogger()
-			hook = h
-			prevLogger := log.SetDefaultLogger(l)
-			log.SetLevel(log.LevelWarn)
-			DeferCleanup(func() {
-				log.SetDefaultLogger(prevLogger)
-				log.SetLevel(prevLevel)
-			})
+			entries = logtest.Capture(slog.LevelWarn)
 			r = httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
 		})
 
-		warnings := func() []*logrus.Entry {
-			var ws []*logrus.Entry
-			for _, e := range hook.AllEntries() {
-				if e.Level == logrus.WarnLevel {
+		warnings := func() []logtest.Entry {
+			var ws []logtest.Entry
+			for _, e := range entries.All() {
+				if e.Level == slog.LevelWarn {
 					ws = append(ws, e)
 				}
 			}

@@ -2,6 +2,7 @@ package lyrics
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/utils/cache"
@@ -120,7 +120,7 @@ func (l *lyricsService) getLyricsForCandidates(ctx context.Context, mediaFiles [
 
 			lyricsList, err := l.getLyricsFromSource(ctx, mf, pattern, folders)
 			if err != nil {
-				log.Error(ctx, "error getting lyrics", "source", pattern, err)
+				slog.ErrorContext(ctx, "error getting lyrics", "source", pattern, "error", err)
 				continue
 			}
 
@@ -149,7 +149,7 @@ func (l *lyricsService) lyricsFilesOf(ctx context.Context, mf *model.MediaFile, 
 	files, ok := folders[mf.FolderID]
 	if !ok {
 		if folder, err := l.ds.Folder().Get(ctx, mf.FolderID); err != nil {
-			log.Warn(ctx, "Error loading folder of media file. Looking for lyrics files in the filesystem", "path", mf.Path, err)
+			slog.WarnContext(ctx, "Error loading folder of media file. Looking for lyrics files in the filesystem", "path", mf.Path, "error", err)
 		} else {
 			files = folder.LyricsFiles
 		}

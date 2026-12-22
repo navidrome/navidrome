@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -62,9 +63,9 @@ func (s *deezerAgent) GetArtistImages(ctx context.Context, _, name, _ string) ([
 	}
 	if err != nil {
 		if errors.Is(err, agents.ErrNotFound) {
-			log.Debug(ctx, "Artist image not found in deezer", "artist", name)
+			slog.DebugContext(ctx, "Artist image not found in deezer", "artist", name)
 		} else {
-			log.Error(ctx, "Error calling deezer", "artist", name, err)
+			slog.ErrorContext(ctx, "Error calling deezer", "artist", name, "error", err)
 		}
 		return nil, err
 	}
@@ -79,9 +80,9 @@ func (s *deezerAgent) GetAlbumImages(ctx context.Context, name, artist, _ string
 	}
 	if err != nil {
 		if errors.Is(err, agents.ErrNotFound) {
-			log.Debug(ctx, "Album image not found in deezer", "album", name, "artist", artist)
+			slog.DebugContext(ctx, "Album image not found in deezer", "album", name, "artist", artist)
 		} else {
-			log.Error(ctx, "Error calling deezer", "album", name, "artist", artist, err)
+			slog.ErrorContext(ctx, "Error calling deezer", "album", name, "artist", artist, "error", err)
 		}
 		return nil, err
 	}
@@ -99,7 +100,7 @@ func (s *deezerAgent) searchAlbum(ctx context.Context, name, artist string) (*Al
 		return strings.EqualFold(str.Clear(a.Title), str.Clear(name)) && strings.EqualFold(str.Clear(a.Artist.Name), str.Clear(artist))
 	})
 	if i < 0 {
-		log.Trace(ctx, "No album matched the searched title and artist", "album", name, "artist", artist, "found", len(albums))
+		log.TraceContext(ctx, "No album matched the searched title and artist", "album", name, "artist", artist, "found", len(albums))
 		return nil, agents.ErrNotFound
 	}
 	return &albums[i], nil
@@ -141,9 +142,9 @@ func (s *deezerAgent) searchArtist(ctx context.Context, name string) (*Artist, e
 		return nil, err
 	}
 
-	log.Trace(ctx, "Artists found", "count", len(artists), "searched_name", name)
+	log.TraceContext(ctx, "Artists found", "count", len(artists), "searched_name", name)
 	for i := range artists {
-		log.Trace(ctx, fmt.Sprintf("Artists found #%d", i), "name", artists[i].Name, "id", artists[i].ID, "link", artists[i].Link)
+		log.TraceContext(ctx, fmt.Sprintf("Artists found #%d", i), "name", artists[i].Name, "id", artists[i].ID, "link", artists[i].Link)
 		if i > 2 {
 			break
 		}
@@ -170,10 +171,10 @@ func (s *deezerAgent) searchArtist(ctx context.Context, name string) (*Artist, e
 	})
 	best := artists[0]
 	if !strings.EqualFold(best.Name, name) {
-		log.Trace(ctx, "No artist matched the searched name", "searched_name", name, "found_name", artists[0].Name)
+		log.TraceContext(ctx, "No artist matched the searched name", "searched_name", name, "found_name", artists[0].Name)
 		return nil, agents.ErrNotFound
 	}
-	log.Trace(ctx, "Found artist", "name", best.Name, "id", best.ID, "link", best.Link, "nb_fan", best.NbFan)
+	log.TraceContext(ctx, "Found artist", "name", best.Name, "id", best.ID, "link", best.Link, "nb_fan", best.NbFan)
 	return new(best), nil
 }
 
@@ -231,7 +232,7 @@ func (s *deezerAgent) GetArtistBiography(ctx context.Context, _, name, _ string)
 		if err == nil && bio != "" {
 			return bio, nil
 		}
-		log.Debug(ctx, "Deezer/artist.bio returned empty/error, trying next language", "artist", name, "lang", lang, err)
+		slog.DebugContext(ctx, "Deezer/artist.bio returned empty/error, trying next language", "artist", name, "lang", lang, "error", err)
 	}
 	return "", agents.ErrNotFound
 }

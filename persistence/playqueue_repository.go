@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 )
@@ -39,7 +39,7 @@ func (r *playQueueRepository) Store(ctx context.Context, q *model.PlayQueue, col
 	// Always find existing playqueue for this user
 	existingQueue, err := r.Retrieve(ctx, q.UserID)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
-		log.Error(ctx, "Error retrieving existing playqueue", "user", u.UserName, err)
+		slog.ErrorContext(ctx, "Error retrieving existing playqueue", "user", u.UserName, "error", err)
 		return err
 	}
 
@@ -52,7 +52,7 @@ func (r *playQueueRepository) Store(ctx context.Context, q *model.PlayQueue, col
 	if len(colNames) == 0 {
 		err := r.clearPlayQueue(ctx, q.UserID)
 		if err != nil {
-			log.Error(ctx, "Error deleting previous playqueue", "user", u.UserName, err)
+			slog.ErrorContext(ctx, "Error deleting previous playqueue", "user", u.UserName, "error", err)
 			return err
 		}
 		if len(q.Items) == 0 {
@@ -67,7 +67,7 @@ func (r *playQueueRepository) Store(ctx context.Context, q *model.PlayQueue, col
 	pq.UpdatedAt = time.Now()
 	_, err = r.put(ctx, pq.ID, &pq, colNames...)
 	if err != nil {
-		log.Error(ctx, "Error saving playqueue", "user", u.UserName, err)
+		slog.ErrorContext(ctx, "Error saving playqueue", "user", u.UserName, "error", err)
 		return err
 	}
 	return nil
@@ -170,7 +170,7 @@ func (r *playQueueRepository) loadTracks(ctx context.Context, tracks model.Media
 		tracks, err := r.mediaFile.GetAll(ctx, model.QueryOptions{Filters: idsFilter})
 		if err != nil {
 			u := loggedUser(ctx)
-			log.Error(ctx, "Could not load playqueue/bookmark's tracks", "user", u.UserName, err)
+			slog.ErrorContext(ctx, "Could not load playqueue/bookmark's tracks", "user", u.UserName, "error", err)
 			loadErr = err
 		}
 		for _, t := range tracks {

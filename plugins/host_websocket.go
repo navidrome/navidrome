@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -14,7 +15,6 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/plugins/capabilities"
 	"github.com/navidrome/navidrome/plugins/host"
@@ -156,7 +156,7 @@ func (s *webSocketServiceImpl) Connect(ctx context.Context, urlStr string, heade
 	// Close() ends the readLoop when the plugin is unloaded; the base context only bounds the callbacks.
 	go s.readLoop(s.baseCtx, connectionID, wsConn) //nolint:contextcheck // the read loop outlives Connect
 
-	log.Debug(ctx, "WebSocket connected", "plugin", s.pluginName, "connectionID", connectionID, "url", urlStr)
+	slog.DebugContext(ctx, "WebSocket connected", "plugin", s.pluginName, "connectionID", connectionID, "url", urlStr)
 	return connectionID, nil
 }
 
@@ -212,7 +212,7 @@ func (s *webSocketServiceImpl) CloseConnection(ctx context.Context, connectionID
 	// Invoke close callback
 	s.invokeOnClose(ctx, connectionID, code, reason)
 
-	log.Debug(ctx, "WebSocket connection closed", "plugin", s.pluginName, "connectionID", connectionID, "code", code)
+	slog.DebugContext(ctx, "WebSocket connection closed", "plugin", s.pluginName, "connectionID", connectionID, "code", code)
 	return nil
 }
 
@@ -235,16 +235,16 @@ func (s *webSocketServiceImpl) Close() error {
 		closeMsg := websocket.FormatCloseMessage(websocket.CloseGoingAway, "plugin unloaded")
 		err := wsConn.conn.WriteControl(websocket.CloseMessage, closeMsg, time.Now().Add(2*time.Second))
 		if err != nil {
-			log.Warn("Failed to send WebSocket close message on plugin unload", "plugin", s.pluginName, "connectionID", connID, "error", err)
+			slog.Warn("Failed to send WebSocket close message on plugin unload", "plugin", s.pluginName, "connectionID", connID, "error", err)
 		}
 		err = wsConn.conn.Close()
 		if err != nil {
-			log.Warn("Failed to close WebSocket connection on plugin unload", "plugin", s.pluginName, "connectionID", connID, "error", err)
+			slog.Warn("Failed to close WebSocket connection on plugin unload", "plugin", s.pluginName, "connectionID", connID, "error", err)
 		}
 		close(wsConn.done)
 
 		s.invokeOnClose(ctx, connID, websocket.CloseGoingAway, "plugin unloaded")
-		log.Debug("WebSocket connection closed on plugin unload", "plugin", s.pluginName, "connectionID", connID)
+		slog.Debug("WebSocket connection closed on plugin unload", "plugin", s.pluginName, "connectionID", connID)
 	}
 
 	return nil
@@ -355,7 +355,7 @@ func invokeWebSocketCallback[I any](ctx context.Context, s *webSocketServiceImpl
 	err := callPluginFunctionNoOutput(callbackCtx, instance, funcName, input)
 	if err != nil {
 		if !errors.Is(errFunctionNotFound, err) {
-			log.Error(ctx, "WebSocket "+callbackName+" callback failed", "plugin", s.pluginName, "connectionID", connectionID, "duration", time.Since(start), err)
+			slog.ErrorContext(ctx, "WebSocket "+callbackName+" callback failed", "plugin", s.pluginName, "connectionID", connectionID, "duration", time.Since(start), "error", err)
 		}
 	}
 }
@@ -395,7 +395,7 @@ func (s *webSocketServiceImpl) getPluginInstance() *plugin {
 	s.manager.mu.RUnlock()
 
 	if !ok {
-		log.Warn("Plugin not loaded for WebSocket callback", "plugin", s.pluginName)
+		slog.Warn("Plugin not loaded for WebSocket callback", "plugin", s.pluginName)
 		return nil
 	}
 

@@ -45,6 +45,22 @@ func StringerValue(s fmt.Stringer) string {
 	return s.String()
 }
 
+// formatAny returns the log text of a value that slog has no kind for.
+func formatAny(v any) string {
+	switch v := v.(type) {
+	case fmt.Stringer:
+		return StringerValue(v)
+	case []byte:
+		return string(v)
+	case iter.Seq[string]:
+		return formatSeq(v)
+	case []string:
+		return formatSlice(v)
+	default:
+		return fmt.Sprintf("%+v", v)
+	}
+}
+
 func formatSeq[T any](v iter.Seq[T]) string {
 	return formatSlice(slices.Collect(v))
 }

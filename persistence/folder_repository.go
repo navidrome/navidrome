@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"maps"
 	"path"
 	"slices"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -258,7 +258,7 @@ func (r folderRepository) Put(ctx context.Context, f *model.Folder) error {
 }
 
 func (r folderRepository) MarkMissing(ctx context.Context, missing bool, ids ...string) error {
-	log.Debug(ctx, "Marking folders as missing", "ids", ids, "missing", missing)
+	slog.DebugContext(ctx, "Marking folders as missing", "ids", ids, "missing", missing)
 	for chunk := range slices.Chunk(ids, 200) {
 		sq := Update(r.tableName).
 			Set("missing", missing).
@@ -306,7 +306,7 @@ func (r folderRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) err
 		return fmt.Errorf("purging empty folders: %w", err)
 	}
 	if c > 0 {
-		log.Debug(ctx, "Purging empty folders", "totalDeleted", c)
+		slog.DebugContext(ctx, "Purging empty folders", "totalDeleted", c)
 	}
 	return nil
 }

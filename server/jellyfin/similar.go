@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
@@ -173,7 +173,7 @@ func (api *Router) instantMix(w http.ResponseWriter, r *http.Request, id string)
 func (api *Router) similarArtists(ctx context.Context, id string, limit int) dto.QueryResult {
 	artist, err := api.provider.UpdateArtistInfo(ctx, id, limit, false)
 	if err != nil {
-		log.Debug(ctx, "Jellyfin API: no similar artists", "id", id, err)
+		slog.DebugContext(ctx, "Jellyfin API: no similar artists", "id", id, "error", err)
 		return result(nil, 0, 0)
 	}
 	present := slice.Filter(artist.SimilarArtists, func(a model.Artist) bool { return a.ID != "" })
@@ -184,7 +184,7 @@ func (api *Router) similarArtists(ctx context.Context, id string, limit int) dto
 func (api *Router) similarSongs(ctx context.Context, id string, limit int) dto.QueryResult {
 	songs, err := api.provider.SimilarSongs(ctx, id, limit)
 	if err != nil {
-		log.Debug(ctx, "Jellyfin API: no similar songs", "id", id, err)
+		slog.DebugContext(ctx, "Jellyfin API: no similar songs", "id", id, "error", err)
 		return result(nil, 0, 0)
 	}
 	// Filter to the caller's libraries; the provider can return songs from any library.
@@ -204,7 +204,7 @@ func (api *Router) similarSongs(ctx context.Context, id string, limit int) dto.Q
 func (api *Router) similarAlbums(ctx context.Context, id string, limit int) dto.QueryResult {
 	songs, err := api.provider.SimilarSongs(ctx, id, limit*5)
 	if err != nil {
-		log.Debug(ctx, "Jellyfin API: no similar albums", "id", id, err)
+		slog.DebugContext(ctx, "Jellyfin API: no similar albums", "id", id, "error", err)
 		return result(nil, 0, 0)
 	}
 	u, _ := request.UserFrom(ctx)

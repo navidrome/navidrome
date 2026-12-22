@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 
 	"github.com/navidrome/navidrome/core/playlists"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
@@ -36,7 +36,7 @@ func validateCurrentIndex(w http.ResponseWriter, current int, itemsLength int) b
 func retrieveQueue(ctx context.Context, w http.ResponseWriter, userID string, retrieve func(context.Context, string) (*model.PlayQueue, error), ignore ...error) (*model.PlayQueue, bool) {
 	existing, err := retrieve(ctx, userID)
 	if err != nil && !errors.Is(err, model.ErrNotFound) && !slices.ContainsFunc(ignore, func(e error) bool { return errors.Is(err, e) }) {
-		log.Error(ctx, "Error retrieving queue", err)
+		slog.ErrorContext(ctx, "Error retrieving queue", "error", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return nil, false
 	}
@@ -67,7 +67,7 @@ func fallbackCurrent(ctx context.Context, w http.ResponseWriter, ds model.DataSt
 	if stored.Current >= 0 && stored.Current < len(stored.Items) {
 		visible, err := ds.MediaFile().Exists(ctx, stored.Items[stored.Current].ID)
 		if err != nil {
-			log.Error(ctx, "Error checking current queue track", err)
+			slog.ErrorContext(ctx, "Error checking current queue track", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return 0, false, false
 		}
@@ -117,7 +117,7 @@ func getQueue(ds model.DataStore) http.HandlerFunc {
 		repo := ds.PlayQueue()
 		pq, err := repo.RetrieveWithMediaFiles(ctx, user.ID)
 		if err != nil && !errors.Is(err, model.ErrNotFound) && !errors.Is(err, model.ErrIncompleteQueue) {
-			log.Error(ctx, "Error retrieving queue", err)
+			slog.ErrorContext(ctx, "Error retrieving queue", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -131,7 +131,7 @@ func getQueue(ds model.DataStore) http.HandlerFunc {
 		}
 		resp, err := json.Marshal(pq)
 		if err != nil {
-			log.Error(ctx, "Error marshalling queue", err)
+			slog.ErrorContext(ctx, "Error marshalling queue", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -162,7 +162,7 @@ func saveQueue(ds model.DataStore) http.HandlerFunc {
 			Items:     items,
 		}
 		if err := ds.PlayQueue().Store(ctx, pq); err != nil {
-			log.Error(ctx, "Error saving queue", err)
+			slog.ErrorContext(ctx, "Error saving queue", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -275,7 +275,7 @@ func updateQueue(ds model.DataStore) http.HandlerFunc {
 
 		// Perform partial update of the specified columns only
 		if err := repo.Store(ctx, pq, cols...); err != nil {
-			log.Error(ctx, "Error updating queue", err)
+			slog.ErrorContext(ctx, "Error updating queue", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -288,7 +288,7 @@ func clearQueue(ds model.DataStore) http.HandlerFunc {
 		ctx := r.Context()
 		user, _ := request.UserFrom(ctx)
 		if err := ds.PlayQueue().Clear(ctx, user.ID); err != nil {
-			log.Error(ctx, "Error clearing queue", err)
+			slog.ErrorContext(ctx, "Error clearing queue", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

@@ -3,6 +3,7 @@ package plugins
 import (
 	"context"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 
 	"github.com/navidrome/navidrome/log"
@@ -137,13 +138,13 @@ func buildMounts(ctx context.Context, libraries model.Libraries, access libraryA
 		if access.contains(lib.ID) {
 			m := mount{hostPath: lib.Path, guestPath: toPluginMountPoint(int32(lib.ID)), readOnly: !allowWriteAccess}
 			mounts = append(mounts, m)
-			log.Trace(ctx, "Added library to plugin mounts", "libraryID", lib.ID, "mountPoint", m.guestPath, "readOnly", m.readOnly, "hostPath", m.hostPath)
+			log.TraceContext(ctx, "Added library to plugin mounts", "libraryID", lib.ID, "mountPoint", m.guestPath, "readOnly", m.readOnly, "hostPath", m.hostPath)
 		}
 	}
 	if allowWriteAccess {
-		log.Info(ctx, "Granting read-write filesystem access to libraries", "libraryCount", len(mounts), "allLibraries", access.allLibraries)
+		slog.InfoContext(ctx, "Granting read-write filesystem access to libraries", "libraryCount", len(mounts), "allLibraries", access.allLibraries)
 	} else {
-		log.Debug(ctx, "Granting read-only filesystem access to libraries", "libraryCount", len(mounts), "allLibraries", access.allLibraries)
+		slog.DebugContext(ctx, "Granting read-only filesystem access to libraries", "libraryCount", len(mounts), "allLibraries", access.allLibraries)
 	}
 	return mounts
 }

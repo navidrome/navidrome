@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/navidrome/navidrome/core/apiauth"
 	"github.com/navidrome/navidrome/core/auth"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -59,11 +59,11 @@ func validationFailed(fields ...ValidationError) error {
 func writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	status, code := classifyError(err)
 	if status == http.StatusInternalServerError {
-		log.Error(r.Context(), "API v1: unexpected error", "path", r.URL.Path, err)
+		slog.ErrorContext(r.Context(), "API v1: unexpected error", "path", r.URL.Path, "error", err)
 		writeProblemStatus(w, r, status, code, "")
 		return
 	}
-	log.Debug(r.Context(), "API v1: request failed", "path", r.URL.Path, "status", status, "code", code, err)
+	slog.DebugContext(r.Context(), "API v1: request failed", "path", r.URL.Path, "status", status, "code", code, "error", err)
 	if se, ok := errors.AsType[*scopeError](err); ok {
 		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer error="insufficient_scope", scope=%q`, se.scope))
 	}
@@ -126,7 +126,7 @@ func writeProblemStatus(w http.ResponseWriter, r *http.Request, status int, code
 	w.Header().Set("Content-Type", problemContentType)
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(p); err != nil {
-		log.Warn(r.Context(), "API v1: could not write problem response", err)
+		slog.WarnContext(r.Context(), "API v1: could not write problem response", "error", err)
 	}
 }
 

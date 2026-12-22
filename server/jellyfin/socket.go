@@ -1,11 +1,11 @@
 package jellyfin
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/navidrome/navidrome/log"
 )
 
 // socketKeepAliveInterval (seconds) is sent in the initial ForceKeepAlive, for the client to time its
@@ -32,14 +32,14 @@ var socketUpgrader = websocket.Upgrader{
 func (api *Router) handleSocket(w http.ResponseWriter, r *http.Request) {
 	conn, err := socketUpgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Warn(r.Context(), "Jellyfin API: WebSocket upgrade failed", err)
+		slog.WarnContext(r.Context(), "Jellyfin API: WebSocket upgrade failed", "error", err)
 		return
 	}
 	defer conn.Close()
 	conn.SetReadLimit(socketMaxMessageSize)
 
 	if err := conn.WriteJSON(map[string]any{"MessageType": "ForceKeepAlive", "Data": socketKeepAliveInterval}); err != nil {
-		log.Warn(r.Context(), "Jellyfin API: WebSocket failed to send ForceKeepAlive", err)
+		slog.WarnContext(r.Context(), "Jellyfin API: WebSocket failed to send ForceKeepAlive", "error", err)
 		return
 	}
 
