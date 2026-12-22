@@ -162,36 +162,57 @@ var _ = Describe("Artwork", func() {
 			Expect(readAll(img)).To(Equal(coverBytes))
 		})
 
-		It("stops serving a cached playlist image once its link points outside the library", func() {
-			tests.SkipOnWindows("symlink semantics")
-			dir, outsideDir := GinkgoT().TempDir(), GinkgoT().TempDir()
-			real := filepath.Join(dir, "real.jpg")
-			Expect(os.WriteFile(real, coverBytes, 0600)).To(Succeed())
-			link := filepath.Join(dir, "cover.jpg")
-			Expect(os.Symlink(real, link)).To(Succeed())
-			putPlaylist(ctx, ds, model.Playlist{ID: "plcached", Name: "Playlist", ExternalImageURL: link})
-			Expect(artRepo.PutImage(ctx, &model.Artwork{Hash: "ffffffffffffffff", Mime: "image/jpeg"})).To(Succeed())
-			Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
-				ItemKind: "pl", ItemID: "plcached", Hash: "ffffffffffffffff",
-				Source: "folder", SourcePath: link, RefMtime: fileMtime(link),
-			})).To(Succeed())
+		DescribeTable("does not serve a cached resize of a playlist image once its link changes",
+			func(change func(link, libDir, outsideDir string), resolvesAgain bool) {
+				tests.SkipOnWindows("symlink semantics")
+				libDir, outsideDir := GinkgoT().TempDir(), GinkgoT().TempDir()
+				Expect(os.WriteFile(filepath.Join(libDir, "real.jpg"), coverBytes, 0600)).To(Succeed())
+				Expect(os.WriteFile(filepath.Join(outsideDir, "secret.jpg"), coverBytes, 0600)).To(Succeed())
+				past := time.Now().Add(-time.Hour)
+				Expect(os.Chtimes(filepath.Join(libDir, "real.jpg"), past, past)).To(Succeed())
+				link := filepath.Join(libDir, "cover.jpg")
+				Expect(os.Symlink(filepath.Join(libDir, "real.jpg"), link)).To(Succeed())
+				putPlaylist(ctx, ds, model.Playlist{ID: "plcached", Name: "Playlist", ExternalImageURL: link})
+				Expect(artRepo.PutImage(ctx, &model.Artwork{Hash: "ffffffffffffffff", Mime: "image/jpeg"})).To(Succeed())
+				Expect(artRepo.PutItemArtwork(ctx, &model.ItemArtwork{
+					ItemKind: "pl", ItemID: "plcached", Hash: "ffffffffffffffff",
+					Source: "folder", SourcePath: link, RefMtime: fileMtime(link),
+				})).To(Succeed())
 
-			// Removing the target proves the resized entry is served from the cache alone.
-			_, err := svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), 100, false)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(os.Remove(real)).To(Succeed())
-			Eventually(func() error {
 				_, err := svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), 100, false)
-				return err
-			}).Should(Succeed())
+				Expect(err).ToNot(HaveOccurred())
+				Eventually(func(g Gomega) {
+					s, err := imgCache.Get(ctx, &resizedItem{hash: "ffffffffffffffff", size: 100, ffmpeg: ffm,
+						open: func() (io.ReadCloser, error) { return nil, os.ErrNotExist }})
+					g.Expect(err).ToNot(HaveOccurred())
+					g.Expect(s.Cached).To(BeTrue())
+					_ = s.Close()
+				}).Should(Succeed())
 
-			Expect(os.WriteFile(filepath.Join(outsideDir, "secret.jpg"), coverBytes, 0600)).To(Succeed())
-			Expect(os.Remove(link)).To(Succeed())
-			Expect(os.Symlink(filepath.Join(outsideDir, "secret.jpg"), link)).To(Succeed())
-			_, err = svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), 100, false)
-			Expect(err).To(MatchError(ErrUnavailable))
-			Expect(queuedPriority("pl", "plcached")).To(Equal(model.ArtworkPriorityBump))
-		})
+				change(link, libDir, outsideDir)
+				img, err := svc.Get(asAdmin(ctx), tests.MustParseArtworkID("pl-plcached"), 100, false)
+				if resolvesAgain {
+					Expect(err).ToNot(HaveOccurred())
+					Expect(img.Hash).ToNot(Equal("ffffffffffffffff"), "served from the cached resize")
+					_ = img.Close()
+				} else {
+					Expect(err).To(MatchError(ErrUnavailable))
+				}
+				Expect(queuedPriority("pl", "plcached")).To(Equal(model.ArtworkPriorityBump))
+			},
+			Entry("when it points outside the library", func(link, _, outsideDir string) {
+				Expect(os.Remove(link)).To(Succeed())
+				Expect(os.Symlink(filepath.Join(outsideDir, "secret.jpg"), link)).To(Succeed())
+			}, false),
+			Entry("when it points to another image in the library", func(link, libDir, _ string) {
+				Expect(os.WriteFile(filepath.Join(libDir, "other.jpg"), coverBytes, 0600)).To(Succeed())
+				Expect(os.Remove(link)).To(Succeed())
+				Expect(os.Symlink(filepath.Join(libDir, "other.jpg"), link)).To(Succeed())
+			}, true),
+			Entry("when its target is gone", func(_, libDir, _ string) {
+				Expect(os.Remove(filepath.Join(libDir, "real.jpg"))).To(Succeed())
+			}, false),
+		)
 
 		It("reads a cached playlist image only through a handle checked to stay inside the library", func() {
 			tests.SkipOnWindows("symlink semantics")

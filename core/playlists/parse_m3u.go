@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -268,16 +267,15 @@ func resolveImageURL(value string, folder *model.Folder, matcher *model.LibraryM
 	if !ok || (folder == nil && !owner.HasLibraryAccess(lib.ID)) {
 		return ""
 	}
-	f, err := os.Open(localPath)
+	f, target, err := model.OpenInLibrary(lib.Path, localPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		// Kept: the artwork resolver checks the file again when it serves it.
 		return localPath
 	} else if err != nil {
 		return ""
 	}
-	defer f.Close()
-	target, err := model.CheckInLibrary(lib.Path, localPath, f)
-	if err != nil || !model.IsImageFile(target) {
+	f.Close()
+	if !model.IsImageFile(target) {
 		return ""
 	}
 	return localPath

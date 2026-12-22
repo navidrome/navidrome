@@ -511,21 +511,24 @@ func openPlaylistImage(ctx context.Context, ds model.DataStore, path string) (*o
 	if path == "" || !model.IsImageFile(path) {
 		return nil, fs.ErrNotExist
 	}
-	f, err := os.Open(path)
+	libs, err := ds.Library().GetAll(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var libPath string
-	if libs, err := ds.Library().GetAll(ctx); err == nil {
-		if lib, ok := model.NewLibraryMatcher(libs).FindLibrary(path); ok {
-			libPath = lib.Path
-		}
+	if lib, ok := model.NewLibraryMatcher(libs).FindLibrary(path); ok {
+		libPath = lib.Path
 	}
-	target, err := model.CheckInLibrary(libPath, path, f)
-	if err != nil || !model.IsImageFile(target) {
+	f, target, err := model.OpenInLibrary(libPath, path)
+	if err == nil && !model.IsImageFile(target) {
 		f.Close()
-		log.Warn(ctx, "Artwork: Ignoring playlist image that links outside the library", "path", path, err)
-		return nil, model.ErrOutsideLibrary
+		err = model.ErrOutsideLibrary
+	}
+	if err != nil {
+		if errors.Is(err, model.ErrOutsideLibrary) {
+			log.Warn(ctx, "Artwork: Ignoring playlist image that links outside the library", "path", path)
+		}
+		return nil, err
 	}
 	return f, nil
 }

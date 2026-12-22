@@ -486,6 +486,23 @@ var _ = Describe("resolveItem", func() {
 			Expect(res.refMtime).To(BeNumerically(">", 0))
 		})
 
+		It("keeps the previous state when the libraries cannot be read to check a playlist image", func() {
+			tests.SkipOnWindows("symlink semantics")
+			libDir := GinkgoT().TempDir()
+			Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Plain", Path: libDir})).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(libDir, "art"), 0700)).To(Succeed())
+			Expect(os.WriteFile(filepath.Join(libDir, "art", "real.png"), []byte("image"), 0600)).To(Succeed())
+			Expect(os.MkdirAll(filepath.Join(libDir, "lists"), 0700)).To(Succeed())
+			link := filepath.Join(libDir, "lists", "cover.jpg")
+			Expect(os.Symlink(filepath.Join(libDir, "art", "real.png"), link)).To(Succeed())
+
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			res, ok := newResolver(ds, ag, ffm, nil).resolvePlaylistFile(cancelled, link)
+			Expect(ok).To(BeFalse())
+			Expect(res.localError).To(BeTrue())
+		})
+
 		DescribeTable("checks where a symlinked playlist image points",
 			func(sidecar bool, target func(libDir, outsideDir string) string, served bool) {
 				tests.SkipOnWindows("symlink semantics")

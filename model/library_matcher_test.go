@@ -146,6 +146,13 @@ var _ = Describe("CheckInLibrary", func() {
 		Expect(check(filepath.Base(lib), filepath.Join(lib, "album", "in.jpg"))).To(Equal(filepath.Join(lib, "real.jpg")))
 	})
 
+	It("does not treat the working directory as the library when no library matches", func() {
+		GinkgoT().Chdir(outside)
+		Expect(os.Symlink(filepath.Join(outside, "secret"), filepath.Join(lib, "album", "out.jpg"))).To(Succeed())
+		_, err := check("", filepath.Join(lib, "album", "out.jpg"))
+		Expect(err).To(MatchError(model.ErrOutsideLibrary))
+	})
+
 	It("rejects an open file that is not the one the path resolves to now", func() {
 		_, err := model.CheckInLibrary(lib, filepath.Join(lib, "real.jpg"), open(filepath.Join(outside, "secret")))
 		Expect(err).To(MatchError(model.ErrOutsideLibrary))

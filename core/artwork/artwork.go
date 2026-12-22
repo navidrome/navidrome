@@ -181,14 +181,19 @@ func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *mode
 		log.Warn(ctx, "Artwork: Stored source is not an image file, re-resolving", "artID", artID, "path", ia.SourcePath)
 		return s.dangling(ctx, artID)
 	}
-	// A playlist's image can be any path its M3U names, so its link is checked again before each serve.
+	// A playlist's image can be any path its M3U names, so even a resize-cache hit must still match a checked file.
 	if artID.Kind == model.KindPlaylistArtwork && ia.Source == "folder" {
 		f, err := openPlaylistImage(ctx, s.ds, ia.SourcePath)
-		if errors.Is(err, model.ErrOutsideLibrary) {
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		if err != nil {
 			return s.dangling(ctx, artID)
 		}
-		if f != nil {
-			f.Close()
+		stale := ia.RefMtime != 0 && openedMtime(f) != ia.RefMtime
+		f.Close()
+		if stale {
+			return s.dangling(ctx, artID)
 		}
 	}
 	art, err := s.ds.Artwork().GetImage(ctx, ia.Hash)
