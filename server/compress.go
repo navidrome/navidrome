@@ -71,22 +71,29 @@ func (w *gzipResponseWriter) WriteHeader(code int) {
 		return
 	}
 	w.wroteHeader = true
+	w.startGzip(code)
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *gzipResponseWriter) startGzip(code int) {
 	h := w.Header()
 	contentType, _, _ := strings.Cut(h.Get("Content-Type"), ";")
-	if h.Get("Content-Encoding") == "" && compressibleTypes[strings.TrimSpace(contentType)] {
-		h.Add("Vary", "Accept-Encoding")
-		if code != http.StatusNoContent && code != http.StatusNotModified {
-			select {
-			case w.slots <- struct{}{}:
-				w.gz = w.pool.Get().(*gzip.Writer)
-				w.gz.Reset(w.ResponseWriter)
-				h.Set("Content-Encoding", "gzip")
-				h.Del("Content-Length")
-			default:
-			}
-		}
+	if h.Get("Content-Encoding") != "" || !compressibleTypes[strings.TrimSpace(contentType)] {
+		return
 	}
-	w.ResponseWriter.WriteHeader(code)
+	h.Add("Vary", "Accept-Encoding")
+	if code == http.StatusNoContent || code == http.StatusNotModified {
+		return
+	}
+	select {
+	case w.slots <- struct{}{}:
+	default:
+		return
+	}
+	w.gz = w.pool.Get().(*gzip.Writer)
+	w.gz.Reset(w.ResponseWriter)
+	h.Set("Content-Encoding", "gzip")
+	h.Del("Content-Length")
 }
 
 func (w *gzipResponseWriter) Write(b []byte) (int, error) {
