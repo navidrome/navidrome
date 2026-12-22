@@ -162,6 +162,6 @@ var _ = Describe("CheckInLibrary", func() {
 
 	It("rejects an open file that is not the one the path resolves to now", func() {
 		_, err := model.CheckInLibrary(lib, filepath.Join(lib, "real.jpg"), open(filepath.Join(outside, "secret")))
-		Expect(err).To(MatchError(model.ErrOutsideLibrary))
+		Expect(err).To(MatchError(model.ErrFileChanged))
 	})
 })

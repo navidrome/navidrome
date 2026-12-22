@@ -63,6 +63,9 @@ func LibraryRelativePath(libPath, path string) string {
 // ErrOutsideLibrary is also returned for a file that is not a regular file, such as a named pipe.
 var ErrOutsideLibrary = errors.New("file resolves outside the library")
 
+// ErrFileChanged means the path was replaced after the file was opened, so a later attempt may succeed.
+var ErrFileChanged = errors.New("file changed while it was checked")
+
 // OpenInLibrary opens path, without blocking on a named pipe, and returns it only if CheckInLibrary accepts it.
 func OpenInLibrary(libPath, path string) (*os.File, string, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
@@ -101,7 +104,7 @@ func CheckInLibrary(libPath, path string, f fs.File) (string, error) {
 		return "", err
 	}
 	if !os.SameFile(openInfo, targetInfo) {
-		return "", ErrOutsideLibrary
+		return "", ErrFileChanged
 	}
 	var rootErr error
 	for _, dir := range []string{libPath, filepath.Dir(path)} {
