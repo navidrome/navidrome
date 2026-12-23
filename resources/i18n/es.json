@@ -163,7 +163,8 @@
       "helperTexts": {
         "name": "Los cambios a tu nombre se verán en el próximo inicio de sesión",
         "libraries": "Selecciona bibliotecas específicas para este usuario o déjalo vacío para usar las bibliotecas por defecto",
-        "scrobbleFilter": "Las canciones que coincidan con estas reglas de listas de reproducción inteligentes no se enviarán a Last.fm, ListenBrainz ni a los plugins de scrobbling. Se utiliza la misma sintaxis JSON y el mismo comportamiento que en las listas de reproducción inteligentes. Ejemplo: {\"all\":[{\"lt\":{\"rating\":4}}]}. Déjalo vacío para registrar todas las escuchas. Los recuentos de reproducciones locales no se ven afectados."
+        "scrobbleFilter": "Las canciones que coincidan con estas reglas de listas de reproducción inteligentes no se enviarán a Last.fm, ListenBrainz ni a los plugins de scrobbling. Se utiliza la misma sintaxis JSON y el mismo comportamiento que en las listas de reproducción inteligentes. Ejemplo: {\"all\":[{\"lt\":{\"rating\":4}}]}. Déjalo vacío para registrar todas las escuchas. Los recuentos de reproducciones locales no se ven afectados.",
+        "librariesEdit": "Selecciona las bibliotecas a las que puede acceder este usuario"
       },
       "notifications": {
         "created": "Usuario creado",
@@ -402,7 +403,12 @@
         "selectedUsers": "Usuarios seleccionados",
         "allLibraries": "Permitir todas las bibliotecas",
         "selectedLibraries": "Bibliotecas seleccionadas",
-        "allowWriteAccess": "Permitir acceso de escritura"
+        "allowWriteAccess": "Permitir acceso de escritura",
+        "linkByUsername": "Vincular usuarios existentes",
+        "createUsers": "Crear usuarios nuevos",
+        "restrictHosts": "Limitar el acceso a la red",
+        "allowedHosts": "Hosts permitidos (uno por línea)",
+        "sqliteMaxSize": "Límite de tamaño"
       },
       "sections": {
         "status": "Estado",
@@ -410,7 +416,10 @@
         "configuration": "Configuración",
         "manifest": "Manifiesto",
         "usersPermission": "Permiso del usuario",
-        "libraryPermission": "Permiso de la biblioteca"
+        "libraryPermission": "Permiso de la biblioteca",
+        "authPermission": "Permiso de inicio de sesión",
+        "networkPermission": "Permiso de red",
+        "sqlitePermission": "Permiso de base de datos"
       },
       "status": {
         "enabled": "Activado",
@@ -449,7 +458,12 @@
         "configValidationError": "La validación de la configuración falló:",
         "schemaRenderError": "No se pudo renderizar el formulario de configuración. Es posible que el esquema del complemento no sea válido.",
         "allowWriteAccessHelp": "Cuando está activado, el plugin puede modificar archivos en los directorios de la biblioteca. Por defecto, los plugins tienen acceso de solo lectura.",
-        "idHelp": "El ID del plugin se obtiene del nombre de su archivo. Utilízalo al hacer referencia al plugin en opciones de configuración, como Agents."
+        "idHelp": "El ID del plugin se obtiene del nombre de su archivo. Utilízalo al hacer referencia al plugin en opciones de configuración, como Agents.",
+        "linkByUsernameHelp": "Al iniciar sesión por primera vez con este plugin, se usará la cuenta existente que tenga el mismo nombre de usuario. Activa esta opción solo si confías en los nombres de usuario de todos los métodos de inicio de sesión que ofrece el plugin. Quien pueda elegir allí su nombre de usuario puede hacerse con la cuenta del mismo nombre, incluso si es de administrador.",
+        "createUsersHelp": "Al iniciar sesión por primera vez con este plugin, se creará una cuenta si el nombre de usuario está disponible. Las cuentas nuevas nunca tienen permisos de administrador. Requiere activar «Permitir a todos los usuarios».",
+        "restrictHostsHelp": "Permite conexiones únicamente a los destinos indicados a continuación. Puedes introducir nombres de host, comodines como *.example.com, direcciones IP o rangos CIDR. Deja la lista vacía para bloquear todo el acceso a la red.",
+        "sqliteRequestedSize": "Tamaño solicitado",
+        "sqliteMaxSizeHelp": "Indica un tamaño distinto del solicitado por el plugin, por ejemplo, 512KB o 2GB. Deja el campo vacío para usar el tamaño que solicita el plugin."
       },
       "placeholders": {
         "configKey": "clave",
@@ -470,7 +484,9 @@
       "sign_in": "Acceder",
       "sign_in_error": "La autenticación falló, por favor, vuelva a intentarlo",
       "logout": "Cerrar sesión",
-      "insightsCollectionNote": "Navidrome recopila datos de uso anónimos para\nayudar a mejorar el proyecto. Haz clic [aquí] para \nobtener más información y optar por no\nparticipar si lo deseas"
+      "insightsCollectionNote": "Navidrome recopila datos de uso anónimos para\nayudar a mejorar el proyecto. Haz clic [aquí] para \nobtener más información y optar por no\nparticipar si lo deseas",
+      "pluginLoginFailed": "No se ha podido iniciar sesión. Inténtalo de nuevo.",
+      "pluginLoginNotAllowed": "Esta cuenta no tiene permiso para iniciar sesión aquí. Solicita acceso al administrador."
     },
     "validation": {
       "invalidChars": "Por favor use solo letras y números",
