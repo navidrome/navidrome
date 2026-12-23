@@ -105,7 +105,7 @@ func (r sqlRepository) sectionPage(ctx context.Context, sq SelectBuilder, q grou
 	if !ok {
 		return criteria.Positions{}, false, nil
 	}
-	source.base = source.base.Where(Eq{col.expr: keys})
+	source.base, source.matchesAll = source.base.Where(Eq{col.expr: keys}), false
 	rows, err := r.queryGroups(ctx, source, criteria.Grouping{Field: field})
 	if err != nil {
 		return criteria.Positions{}, false, err

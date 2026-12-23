@@ -107,8 +107,10 @@ var _ = Describe("API facet values", func() {
 
 	It("orders generated decade labels before paging descending facets", func() {
 		persistencetest.PutMediaFiles(ctx, realDS,
-			model.MediaFile{ID: "a", Year: 1987}, model.MediaFile{ID: "b", Year: 2001}, model.MediaFile{ID: "c", Year: 1992})
-		page := get("tracks/facets/year?granularity=decade&sort=-label&limit=2")
+			model.MediaFile{ID: "a", Year: 1987}, model.MediaFile{ID: "b", Year: 2001}, model.MediaFile{ID: "c", Year: 1992},
+			model.MediaFile{ID: "d", Year: 999})
+		page := get("tracks/facets/year?granularity=decade&sort=-label&limit=2&total=true")
+		Expect(page.Total).To(HaveValue(Equal(3)))
 		Expect(page.Items).To(HaveExactElements(HaveField("Label", HaveValue(Equal("2000s"))), HaveField("Label", HaveValue(Equal("1990s")))))
 	})
 
