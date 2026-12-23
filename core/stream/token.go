@@ -73,13 +73,12 @@ func paramsFromToken(token jwt.Token) (*params, error) {
 		p.DirectPlay = dp
 	}
 
-	ua := getIntClaim(token, "ua")
-	if ua != 0 {
-		p.SourceUpdatedAt = time.Unix(int64(ua), 0)
-	}
-	if p.SourceUpdatedAt.IsZero() {
+	// Don't use getIntClaim here: 0 is a valid timestamp (the Unix epoch), not a missing one.
+	var ua float64
+	if err := token.Get("ua", &ua); err != nil {
 		return nil, fmt.Errorf("%w: missing source timestamp", ErrTokenInvalid)
 	}
+	p.SourceUpdatedAt = time.Unix(int64(ua), 0)
 
 	var f string
 	if err := token.Get("f", &f); err == nil {
