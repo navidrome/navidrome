@@ -33,7 +33,7 @@ jobs:
               return core.error(`No matching pull request found`);
             }
 
-            const {data: {artifacts}} = await github.rest.actions.listWorkflowRunArtifacts({owner, repo, run_id});
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {owner, repo, run_id, per_page: 100});
             const downloadable = artifacts.filter((art) => !art.name.startsWith('octocov-'));
             if (!downloadable.length) {
               return core.error(`No artifacts found`);
