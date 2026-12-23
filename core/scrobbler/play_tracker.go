@@ -146,7 +146,7 @@ func newPlayTracker(ds model.DataStore, broker events.Broker, pluginManager Plug
 		log.Debug("PlaybackSession expired", "clientId", info.PlayerId, "mediaId", info.MediaFile.ID, "state",
 			info.State, "username", info.Username, "userId", info.UserId)
 		if enableNowPlaying {
-			broker.SendBroadcastMessage(context.Background(), &events.NowPlayingCount{Count: m.Len()})
+			broker.SendBroadcastMessage(events.ToAdmins(context.Background()), &events.NowPlayingCount{Count: m.Len()})
 		}
 		ctx := request.WithUser(context.Background(), model.User{ID: info.UserId, UserName: info.Username})
 		if info.State != StateStopped {
@@ -436,7 +436,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 	}
 
 	if conf.Server().EnableNowPlaying {
-		p.broker.SendBroadcastMessage(ctx, &events.NowPlayingCount{Count: p.playMap.Len()})
+		p.broker.SendBroadcastMessage(events.ToAdmins(ctx), &events.NowPlayingCount{Count: p.playMap.Len()})
 	}
 
 	// NowPlaying gating, by design distinct from scrobble submission:
