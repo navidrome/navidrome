@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,7 +157,7 @@ func (e *ffmpeg) ProbeAudioStream(ctx context.Context, filePath string) (*AudioP
 			NotFound: errors.Is(err, fs.ErrNotExist), err: err}
 	}
 	args := createFFmpegCommand(probeAudioStreamCmd, filePath, 0, 0)
-	log.Trace(ctx, "Executing ffprobe command", "args", args)
+	log.TraceContext(ctx, "Executing ffprobe command", "args", args)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...) // #nosec
 	output, err := cmd.Output()
 	if err != nil {
@@ -336,7 +337,7 @@ func (e *ffmpeg) Version(ctx context.Context) string {
 }
 
 func (e *ffmpeg) start(ctx context.Context, args []string, input ...io.Reader) (io.ReadCloser, error) {
-	log.Trace(ctx, "Executing ffmpeg command", "cmd", args)
+	log.TraceContext(ctx, "Executing ffmpeg command", "cmd", args)
 	j := &ffCmd{args: args}
 	if len(input) > 0 {
 		j.input = input[0]
@@ -367,7 +368,7 @@ func (j *ffCmd) start(ctx context.Context) error {
 	}
 	j.stderr = &bytes.Buffer{}
 	stderrWriter := &limitedWriter{buf: j.stderr, limit: 4096}
-	if log.IsGreaterOrEqualTo(log.LevelTrace) {
+	if slog.Default().Enabled(ctx, log.LevelTrace) {
 		cmd.Stderr = io.MultiWriter(os.Stderr, stderrWriter)
 	} else {
 		cmd.Stderr = stderrWriter
@@ -586,7 +587,7 @@ func ffmpegCmd() (string, error) {
 			}
 		}
 		if ffmpegErr == nil {
-			log.Info("Found ffmpeg", "path", ffmpegPath)
+			slog.Info("Found ffmpeg", "path", ffmpegPath)
 			return
 		}
 	})
@@ -623,7 +624,7 @@ func (p *encoderProbe) has(ctx context.Context, cmdPath, encoder string) bool {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, cmdPath, "-hide_banner", "-encoders").Output() // #nosec
 	if err != nil {
-		log.Warn(ctx, "Could not probe ffmpeg encoders; will retry on next animated cover", err)
+		slog.WarnContext(ctx, "Could not probe ffmpeg encoders; will retry on next animated cover", "error", err)
 		return false
 	}
 
@@ -633,7 +634,7 @@ func (p *encoderProbe) has(ctx context.Context, cmdPath, encoder string) bool {
 	}
 
 	p.state = encoderProbeUnavailable
-	log.Warn(ctx, "ffmpeg has no libwebp_anim encoder; animated covers will be served as static images",
+	slog.WarnContext(ctx, "ffmpeg has no libwebp_anim encoder; animated covers will be served as static images",
 		"path", cmdPath, "hint", "install ffmpeg built with libwebp (e.g. `brew install ffmpeg@7`)")
 	return false
 }

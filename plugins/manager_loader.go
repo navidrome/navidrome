@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -243,12 +244,12 @@ func (m *Manager) loadEnabledPlugins(ctx context.Context) error {
 		plugin := p // Capture for goroutine
 		g.Go(func() error {
 			start := time.Now()
-			log.Debug(ctx, "Loading enabled plugin", "plugin", plugin.ID, "path", plugin.Path)
+			slog.DebugContext(ctx, "Loading enabled plugin", "plugin", plugin.ID, "path", plugin.Path)
 
 			// Panic recovery
 			defer func() {
 				if r := recover(); r != nil {
-					log.Error(ctx, "Panic while loading plugin", "plugin", plugin.ID, "panic", r)
+					slog.ErrorContext(ctx, "Panic while loading plugin", "plugin", plugin.ID, "panic", r)
 				}
 			}()
 
@@ -259,10 +260,10 @@ func (m *Manager) loadEnabledPlugins(ctx context.Context) error {
 					plugin.Enabled = false
 					plugin.UpdatedAt = time.Now()
 					if putErr := repo.Put(adminCtx, &plugin); putErr != nil {
-						log.Error(ctx, "Failed to update plugin error in DB", "plugin", plugin.ID, putErr)
+						slog.ErrorContext(ctx, "Failed to update plugin error in DB", "plugin", plugin.ID, "error", putErr)
 					}
 				}
-				log.Error(ctx, "Failed to load plugin", "plugin", plugin.ID, err)
+				slog.ErrorContext(ctx, "Failed to load plugin", "plugin", plugin.ID, "error", err)
 				return nil
 			}
 
@@ -271,7 +272,7 @@ func (m *Manager) loadEnabledPlugins(ctx context.Context) error {
 				plugin.LastError = ""
 				plugin.UpdatedAt = time.Now()
 				if putErr := repo.Put(adminCtx, &plugin); putErr != nil {
-					log.Error(ctx, "Failed to clear plugin error in DB", "plugin", plugin.ID, putErr)
+					slog.ErrorContext(ctx, "Failed to clear plugin error in DB", "plugin", plugin.ID, "error", putErr)
 				}
 			}
 
@@ -279,7 +280,7 @@ func (m *Manager) loadEnabledPlugins(ctx context.Context) error {
 			loadedPlugin := m.plugins[plugin.ID]
 			m.mu.RUnlock()
 			if loadedPlugin != nil {
-				log.Info(ctx, "Loaded plugin", "plugin", plugin.ID, "manifest", loadedPlugin.manifest.Name,
+				slog.InfoContext(ctx, "Loaded plugin", "plugin", plugin.ID, "manifest", loadedPlugin.manifest.Name,
 					"capabilities", loadedPlugin.capabilities, "duration", time.Since(start))
 			}
 			return nil
@@ -363,7 +364,7 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 
 		if pkg.Manifest.HasStoragePermission() {
 			pluginStore := getHostStoragePath(p.ID)
-			log.Info(ctx, "Granting read-write filesystem access to plugin storage", "path", pluginStore, "id", p.ID)
+			slog.InfoContext(ctx, "Granting read-write filesystem access to plugin storage", "path", pluginStore, "id", p.ID)
 
 			mounts = append(mounts, mount{
 				hostPath:  pluginStore,

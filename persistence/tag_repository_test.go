@@ -8,7 +8,6 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -22,7 +21,7 @@ var _ = Describe("TagRepository", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "johndoe", IsAdmin: true})
 		tagRepo := newSQLStore(testDB()).Tag()
 		repo = tagRepo
 		restRepo = tagRepo

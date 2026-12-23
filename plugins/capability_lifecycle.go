@@ -2,8 +2,7 @@ package plugins
 
 import (
 	"context"
-
-	"github.com/navidrome/navidrome/log"
+	"log/slog"
 )
 
 // CapabilityLifecycle indicates the plugin has lifecycle callback functions.
@@ -26,13 +25,13 @@ func callPluginInit(ctx context.Context, instance *plugin) {
 		return
 	}
 
-	log.Debug(ctx, "Calling plugin init function", "plugin", instance.name)
+	slog.DebugContext(ctx, "Calling plugin init function", "plugin", instance.name)
 
 	err := callPluginFunctionNoInput(ctx, instance, FuncOnInit)
 	if err != nil {
-		log.Error(ctx, "Plugin init function failed", "plugin", instance.name, err)
+		slog.ErrorContext(ctx, "Plugin init function failed", "plugin", instance.name, "error", err)
 		return
 	}
 
-	log.Debug(ctx, "Plugin init function completed", "plugin", instance.name)
+	slog.DebugContext(ctx, "Plugin init function completed", "plugin", instance.name)
 }

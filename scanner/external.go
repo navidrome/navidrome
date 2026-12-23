@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -57,10 +57,10 @@ func (s *scannerExternal) scan(ctx context.Context, fullScan bool, targets []mod
 			return
 		}
 		defer cleanup()
-		log.Debug(ctx, "Spawning external scanner process with target file", "fullScan", fullScan, "path", exe, "numTargets", len(targets))
+		slog.DebugContext(ctx, "Spawning external scanner process with target file", "fullScan", fullScan, "path", exe, "numTargets", len(targets))
 		args = append(args, targetArgs...)
 	} else {
-		log.Debug(ctx, "Spawning external scanner process", "fullScan", fullScan, "path", exe)
+		slog.DebugContext(ctx, "Spawning external scanner process", "fullScan", fullScan, "path", exe)
 	}
 
 	// Add full scan flag if needed

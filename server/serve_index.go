@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
@@ -108,12 +109,12 @@ func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, logins *pl
 		}
 		appConfigJson, err := json.Marshal(appConfig)
 		if err != nil {
-			log.Error(r, "Error converting config to JSON", "config", appConfig, err)
+			slog.ErrorContext(r.Context(), "Error converting config to JSON", "config", appConfig, "error", err)
 		} else {
-			log.Trace(r, "Injecting config in index.html", "config", string(appConfigJson))
+			log.TraceContext(r.Context(), "Injecting config in index.html", "config", string(appConfigJson))
 		}
 
-		log.Debug("UI configuration", "appConfig", appConfig)
+		slog.Debug("UI configuration", "appConfig", appConfig)
 		version := consts.Version
 		if version != "dev" {
 			version = "v" + version
@@ -128,7 +129,7 @@ func serveIndex(ds model.DataStore, fs fs.FS, shareInfo *model.Share, logins *pl
 		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 		err = t.Execute(w, data)
 		if err != nil {
-			log.Error(r, "Could not execute `index.html` template", err)
+			slog.ErrorContext(r.Context(), "Could not execute `index.html` template", "error", err)
 		}
 	}
 }
@@ -137,17 +138,17 @@ func getIndexTemplate(r *http.Request, fs fs.FS) (*template.Template, error) {
 	t := template.New("initial state")
 	indexHtml, err := fs.Open("index.html")
 	if err != nil {
-		log.Error(r, "Could not find `index.html` template", err)
+		slog.ErrorContext(r.Context(), "Could not find `index.html` template", "error", err)
 		return nil, err
 	}
 	indexStr, err := io.ReadAll(indexHtml)
 	if err != nil {
-		log.Error(r, "Could not read from `index.html`", err)
+		slog.ErrorContext(r.Context(), "Could not read from `index.html`", "error", err)
 		return nil, err
 	}
 	t, err = t.Parse(string(indexStr))
 	if err != nil {
-		log.Error(r, "Error parsing `index.html`", err)
+		slog.ErrorContext(r.Context(), "Error parsing `index.html`", "error", err)
 		return nil, err
 	}
 	return t, nil
@@ -192,9 +193,9 @@ func addShareData(r *http.Request, data map[string]any, shareInfo *model.Share) 
 
 	shareInfoJson, err := json.Marshal(sd)
 	if err != nil {
-		log.Error(ctx, "Error converting shareInfo to JSON", "config", shareInfo, err)
+		slog.ErrorContext(ctx, "Error converting shareInfo to JSON", "config", shareInfo, "error", err)
 	} else {
-		log.Trace(ctx, "Injecting shareInfo in index.html", "config", string(shareInfoJson))
+		log.TraceContext(ctx, "Injecting shareInfo in index.html", "config", string(shareInfoJson))
 	}
 
 	if shareInfo.Description != "" {

@@ -25,14 +25,14 @@ func initMimeTypes() {
 
 	f, err := resources.FS().Open("mime_types.yaml")
 	if err != nil {
-		log.Fatal("Fatal error opening mime_types.yaml", err)
+		log.Fatal("Fatal error opening mime_types.yaml", "error", err)
 	}
 	defer f.Close()
 
 	var mimeConf mimeConf
 	err = yaml.NewDecoder(f).Decode(&mimeConf)
 	if err != nil {
-		log.Fatal("Fatal error parsing mime_types.yaml", err)
+		log.Fatal("Fatal error parsing mime_types.yaml", "error", err)
 	}
 	for ext, typ := range mimeConf.Types {
 		_ = mime.AddExtensionType(ext, typ)

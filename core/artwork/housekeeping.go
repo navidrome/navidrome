@@ -3,13 +3,13 @@ package artwork
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 	"github.com/zeebo/xxh3"
@@ -80,7 +80,7 @@ func ReconcileConfigFingerprint(ctx context.Context, ds model.DataStore) error {
 		// An unset fingerprint counts as current; the alternative warns every upgrading install once.
 		return MarkConfigApplied(ctx, ds)
 	default:
-		log.Warn(ctx, "Artwork: Config changed since the last full reprocess. Stored artwork keeps "+
+		slog.WarnContext(ctx, "Artwork: Config changed since the last full reprocess. Stored artwork keeps "+
 			"the old resolution; run 'navidrome artwork reprocess --all' to apply the change",
 			"stored", stored, "current", current, "inputs", FingerprintInputs())
 	}

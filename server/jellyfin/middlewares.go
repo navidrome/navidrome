@@ -1,6 +1,7 @@
 package jellyfin
 
 import (
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -10,7 +11,6 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 )
@@ -163,11 +163,11 @@ func (api *Router) userFromToken(r *http.Request) (model.User, bool) {
 	}
 	usr, err := api.ds.User().FindByUsername(r.Context(), claims.Subject)
 	if err != nil {
-		log.Warn(r.Context(), "Jellyfin API: token subject not found", "user", claims.Subject, err)
+		slog.WarnContext(r.Context(), "Jellyfin API: token subject not found", "user", claims.Subject, "error", err)
 		return model.User{}, false
 	}
 	if err := auth.CheckClaims(claims, *usr, auth.AudienceJellyfin); err != nil {
-		log.Warn(r.Context(), "Jellyfin API: rejected token", "user", claims.Subject, err)
+		slog.WarnContext(r.Context(), "Jellyfin API: rejected token", "user", claims.Subject, "error", err)
 		return model.User{}, false
 	}
 	return *usr, true
@@ -208,7 +208,7 @@ func (api *Router) withPlayer(next http.Handler) http.Handler {
 		if err != nil {
 			// Fail open, like Subsonic's getPlayer: proceed without a player; reporting handlers
 			// degrade gracefully.
-			log.Warn(ctx, "Jellyfin API: could not register player", "client", a.Client, "device", a.Device, err)
+			slog.WarnContext(ctx, "Jellyfin API: could not register player", "client", a.Client, "device", a.Device, "error", err)
 			next.ServeHTTP(w, r)
 			return
 		}

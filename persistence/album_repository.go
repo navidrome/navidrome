@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/str"
@@ -385,7 +385,7 @@ func (r *albumRepository) Touch(ctx context.Context, ids ...string) error {
 		if err != nil {
 			return fmt.Errorf("error touching albums: %w", err)
 		}
-		log.Debug(ctx, "Touching albums", "ids", ids, "updated", c)
+		slog.DebugContext(ctx, "Touching albums", "ids", ids, "updated", c)
 	}
 	return nil
 }
@@ -448,7 +448,7 @@ func (r *albumRepository) purgeEmpty(ctx context.Context, libraryIDs ...int) err
 		return fmt.Errorf("purging empty albums: %w", err)
 	}
 	if c > 0 {
-		log.Debug(ctx, "Purged empty albums", "totalDeleted", c)
+		slog.DebugContext(ctx, "Purged empty albums", "totalDeleted", c)
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -20,7 +21,6 @@ import (
 	"github.com/go-chi/httprate"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/apiauth"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
 )
@@ -182,7 +182,7 @@ func (g *gate) handler(next http.Handler) http.Handler {
 		}
 		op, ok := g.ops[opKey{method, pattern}]
 		if !ok {
-			log.Error(r.Context(), "API v1: routed pattern missing from the spec", "method", method, "pattern", pattern)
+			slog.ErrorContext(r.Context(), "API v1: routed pattern missing from the spec", "method", method, "pattern", pattern)
 			writeProblemStatus(w, r, http.StatusInternalServerError, ProblemCodeInternal, "")
 			return
 		}
@@ -271,7 +271,7 @@ func (g *gate) validate(w http.ResponseWriter, r *http.Request, op *gateOp, rctx
 	} else if fields = trailingJSON(body, op.route.Operation); len(fields) == 0 {
 		return true
 	}
-	log.Debug(r.Context(), "API v1: request failed validation", "operation", op.id(), "errors", fields)
+	slog.DebugContext(r.Context(), "API v1: request failed validation", "operation", op.id(), "errors", fields)
 	writeProblemStatus(w, r, http.StatusBadRequest, ProblemCodeValidation, "the request does not match the API schema", fields...)
 	return false
 }

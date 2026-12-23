@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"log/slog"
 
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils"
 	"github.com/pressly/goose/v3"
 )
@@ -40,12 +40,12 @@ func upEncodeAllPasswords(ctx context.Context, tx *sql.Tx) error {
 
 		password, err = utils.Encrypt(ctx, encKey, password)
 		if err != nil {
-			log.Error("Error encrypting user's password", "id", id, "username", username, err)
+			slog.Error("Error encrypting user's password", "id", id, "username", username, "error", err)
 		}
 
 		_, err = stmt.ExecContext(ctx, password, id)
 		if err != nil {
-			log.Error("Error saving user's encrypted password", "id", id, "username", username, err)
+			slog.Error("Error saving user's encrypted password", "id", id, "username", username, "error", err)
 		}
 	}
 	return rows.Err()

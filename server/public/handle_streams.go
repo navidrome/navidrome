@@ -2,6 +2,7 @@ package public
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -9,7 +10,6 @@ import (
 
 	"github.com/navidrome/navidrome/core/auth"
 	streampkg "github.com/navidrome/navidrome/core/stream"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/gg"
 	"github.com/navidrome/navidrome/utils/req"
@@ -21,7 +21,7 @@ func (pub *Router) handleStream(w http.ResponseWriter, r *http.Request) {
 	tokenId, _ := p.String(":id")
 	info, err := decodeStreamInfo(tokenId)
 	if err != nil {
-		log.Error(ctx, "Error parsing shared stream info", err)
+		slog.ErrorContext(ctx, "Error parsing shared stream info", "error", err)
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
@@ -37,7 +37,7 @@ func (pub *Router) handleStream(w http.ResponseWriter, r *http.Request) {
 	}
 	shareOwner, err := pub.ds.User().Get(ctx, share.UserID)
 	if err != nil {
-		log.Error(ctx, "Error retrieving share owner for shared stream", "share", info.shareID, "owner", share.UserID, err)
+		slog.ErrorContext(ctx, "Error retrieving share owner for shared stream", "share", info.shareID, "owner", share.UserID, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -47,7 +47,7 @@ func (pub *Router) handleStream(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, model.ErrNotFound) {
 			http.Error(w, "not found", http.StatusNotFound)
 		} else {
-			log.Error(ctx, "Error retrieving media file for shared stream", "id", info.id, err)
+			slog.ErrorContext(ctx, "Error retrieving media file for shared stream", "id", info.id, "error", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 		}
 		return
@@ -68,15 +68,15 @@ func (pub *Router) handleStream(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "too many concurrent transcodes, please retry shortly", http.StatusTooManyRequests)
 			return
 		}
-		log.Error(ctx, "Error starting shared stream", err)
+		slog.ErrorContext(ctx, "Error starting shared stream", "error", err)
 		http.Error(w, "invalid request", http.StatusInternalServerError)
 		return
 	}
 
 	// Make sure the stream will be closed at the end, to avoid leakage
 	defer func() {
-		if err := stream.Close(); err != nil && log.IsGreaterOrEqualTo(log.LevelDebug) {
-			log.Error("Error closing shared stream", "id", info.id, "file", stream.Name(), err)
+		if err := stream.Close(); err != nil && slog.Default().Enabled(ctx, slog.LevelDebug) {
+			slog.Error("Error closing shared stream", "id", info.id, "file", stream.Name(), "error", err)
 		}
 	}()
 

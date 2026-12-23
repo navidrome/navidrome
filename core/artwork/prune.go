@@ -2,9 +2,9 @@ package artwork
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -13,7 +13,7 @@ const pruneMinAge = time.Hour
 
 func prune(ctx context.Context, ds model.DataStore, store *ImageStore) error {
 	start := time.Now()
-	defer func() { log.Debug(ctx, "Artwork: Prune finished", "elapsed", time.Since(start)) }()
+	defer func() { slog.DebugContext(ctx, "Artwork: Prune finished", "elapsed", time.Since(start)) }()
 	repo := ds.Artwork()
 
 	purged, err := repo.PurgeDanglingItems(ctx)
@@ -21,7 +21,7 @@ func prune(ctx context.Context, ds model.DataStore, store *ImageStore) error {
 		return err
 	}
 	if purged > 0 {
-		log.Info(ctx, "Artwork: Purged dangling item state", "count", purged)
+		slog.InfoContext(ctx, "Artwork: Purged dangling item state", "count", purged)
 	}
 
 	// Queue rows for deleted entities would otherwise retry until giveUpAfter (Get -> not found -> failed).
@@ -30,7 +30,7 @@ func prune(ctx context.Context, ds model.DataStore, store *ImageStore) error {
 		return err
 	}
 	if queuePurged > 0 {
-		log.Info(ctx, "Artwork: Purged dangling queue rows", "count", queuePurged)
+		slog.InfoContext(ctx, "Artwork: Purged dangling queue rows", "count", queuePurged)
 	}
 
 	// Files younger than the grace window may belong to acquisitions whose rows aren't committed yet.
@@ -40,7 +40,7 @@ func prune(ctx context.Context, ds model.DataStore, store *ImageStore) error {
 		return err
 	}
 	if orphans > 0 {
-		log.Info(ctx, "Artwork: Removed orphan image rows", "count", orphans)
+		slog.InfoContext(ctx, "Artwork: Removed orphan image rows", "count", orphans)
 	}
 
 	// Read after the delete, so the sweep below reclaims the files of the rows just removed.
@@ -57,7 +57,7 @@ func prune(ctx context.Context, ds model.DataStore, store *ImageStore) error {
 		return err
 	}
 	if removed > 0 {
-		log.Info(ctx, "Artwork: Swept stray files", "count", removed)
+		slog.InfoContext(ctx, "Artwork: Swept stray files", "count", removed)
 	}
 	return nil
 }

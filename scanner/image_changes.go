@@ -2,10 +2,10 @@ package scanner
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -48,17 +48,17 @@ func (c *imageChangeCollector) enqueue(ctx context.Context) {
 		lib := libsMap[libID]
 		items, err := c.queueItems(ctx, lib, folders)
 		if err != nil {
-			log.Warn(ctx, "Scanner: could not map image changes to artwork items", "lib", lib.Name, err)
+			slog.WarnContext(ctx, "Scanner: could not map image changes to artwork items", "lib", lib.Name, "error", err)
 			continue
 		}
 		if len(items) == 0 {
 			continue
 		}
 		if err := c.ds.ArtworkQueue().Enqueue(ctx, items...); err != nil {
-			log.Warn(ctx, "Scanner: could not enqueue artwork for image changes", "lib", lib.Name, err)
+			slog.WarnContext(ctx, "Scanner: could not enqueue artwork for image changes", "lib", lib.Name, "error", err)
 			continue
 		}
-		log.Debug(ctx, "Scanner: Enqueued artwork resolution for image changes", "lib", lib.Name,
+		slog.DebugContext(ctx, "Scanner: Enqueued artwork resolution for image changes", "lib", lib.Name,
 			"changedFolders", len(folders), "items", len(items))
 	}
 }
@@ -92,7 +92,7 @@ func (c *imageChangeCollector) queueItems(ctx context.Context, lib model.Library
 	// A failure here must not discard the album items already collected.
 	artistIDs, err := c.ds.Album().GetSoleAlbumArtistIDsInSubtrees(ctx, lib, artistFolderPaths...)
 	if err != nil {
-		log.Warn(ctx, "Scanner: could not map image changes to artists", "lib", lib.Name, err)
+		slog.WarnContext(ctx, "Scanner: could not map image changes to artists", "lib", lib.Name, "error", err)
 		return items, nil
 	}
 	for _, id := range artistIDs {

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -22,7 +21,7 @@ var _ = Describe("FolderRepository", func() {
 	var testLib, otherLib model.Library
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid"})
 		conn = testDB()
 		repo = newSQLStore(conn).Folder()
 

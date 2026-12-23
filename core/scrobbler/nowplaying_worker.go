@@ -2,10 +2,10 @@ package scrobbler
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -60,7 +60,7 @@ func (p *playTracker) nowPlayingWorker() {
 
 func (p *playTracker) dispatchNowPlaying(ctx context.Context, userId string, t *model.MediaFile, position int) {
 	if t.Artist == consts.UnknownArtist {
-		log.Debug(ctx, "Ignoring external NowPlaying update for track with unknown artist", "track", t.Title, "artist", t.Artist)
+		slog.DebugContext(ctx, "Ignoring external NowPlaying update for track with unknown artist", "track", t.Title, "artist", t.Artist)
 		return
 	}
 	allScrobblers := p.getActiveScrobblers() //nolint:contextcheck // may start buffered scrobbler workers, which must outlive this request
@@ -68,10 +68,10 @@ func (p *playTracker) dispatchNowPlaying(ctx context.Context, userId string, t *
 		if !s.IsAuthorized(ctx, userId) {
 			continue
 		}
-		log.Debug(ctx, "Sending NowPlaying update", "scrobbler", name, "track", t.Title, "artist", t.Artist, "position", position)
+		slog.DebugContext(ctx, "Sending NowPlaying update", "scrobbler", name, "track", t.Title, "artist", t.Artist, "position", position)
 		err := s.NowPlaying(ctx, userId, t, position)
 		if err != nil {
-			log.Warn(ctx, "Error sending PlaybackSession", "scrobbler", name, "track", t.Title, "artist", t.Artist, err)
+			slog.WarnContext(ctx, "Error sending PlaybackSession", "scrobbler", name, "track", t.Title, "artist", t.Artist, "error", err)
 			continue
 		}
 	}

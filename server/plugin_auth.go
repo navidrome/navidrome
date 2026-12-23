@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path"
@@ -12,7 +13,6 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/pluginauth"
 	"github.com/navidrome/navidrome/core/publicurl"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -68,7 +68,7 @@ func pluginLogin(logins *pluginauth.Service) http.HandlerFunc {
 			return
 		}
 		if err != nil {
-			log.Error(ctx, "Could not start plugin login", "plugin", pluginName, "login", loginID, err)
+			slog.ErrorContext(ctx, "Could not start plugin login", "plugin", pluginName, "login", loginID, "error", err)
 			sendLoginHandoff(w, r, logins.NewHandoff("", err))
 			return
 		}
@@ -93,11 +93,11 @@ func pluginLoginCallback(logins *pluginauth.Service) http.HandlerFunc {
 			user, err = logins.Finish(ctx, cookie.Value, pluginName, loginID, query)
 		}
 		if err != nil {
-			log.Warn(ctx, "Plugin login failed", "plugin", pluginName, "login", loginID, err)
+			slog.WarnContext(ctx, "Plugin login failed", "plugin", pluginName, "login", loginID, "error", err)
 			sendLoginHandoff(w, r, logins.NewHandoff("", err))
 			return
 		}
-		log.Info(ctx, "User logged in through plugin", "plugin", pluginName, "login", loginID, "username", user.UserName)
+		slog.InfoContext(ctx, "User logged in through plugin", "plugin", pluginName, "login", loginID, "username", user.UserName)
 		sendLoginHandoff(w, r, logins.NewHandoff(user.ID, nil))
 	}
 }
@@ -131,16 +131,16 @@ func loginFromHandoff(ds model.DataStore, logins *pluginauth.Service, w http.Res
 		err = model.ErrNotFound // the username went to another user between the two reads
 	}
 	if err != nil {
-		log.Error(ctx, "Could not load user of plugin login", "userID", h.UserID, err)
+		slog.ErrorContext(ctx, "Could not load user of plugin login", "userID", h.UserID, "error", err)
 		return nil, pluginauth.ErrorKeyFailed
 	}
 	payload, err := sessionPayload(user)
 	if err != nil {
-		log.Error(ctx, "Could not create token for plugin login", "user", user.UserName, err)
+		slog.ErrorContext(ctx, "Could not create token for plugin login", "user", user.UserName, "error", err)
 		return nil, pluginauth.ErrorKeyFailed
 	}
 	if err := ds.User().UpdateLastLoginAt(ctx, user.ID); err != nil {
-		log.Error(ctx, "Could not update LastLoginAt", "user", user.UserName, err)
+		slog.ErrorContext(ctx, "Could not update LastLoginAt", "user", user.UserName, "error", err)
 	}
 	return payload, ""
 }

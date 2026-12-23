@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 
 	"github.com/mattn/go-sqlite3"
@@ -12,11 +13,10 @@ import (
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/log/logtest"
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus"
-	"github.com/sirupsen/logrus/hooks/test"
 )
 
 func TestDB(t *testing.T) {
@@ -87,35 +87,27 @@ func (f failingRunner) QueryContext(context.Context, string, ...any) (*sql.Rows,
 }
 
 var _ = Describe("SQLite error classification", func() {
-	var hook *test.Hook
+	var entries *logtest.Entries
 	BeforeEach(func() {
 		db.Db()
-		var l *logrus.Logger
-		l, hook = test.NewNullLogger()
-		prevLogger := log.SetDefaultLogger(l)
-		prevLevel := log.CurrentLevel()
-		log.SetLevel(log.LevelTrace)
-		DeferCleanup(func() {
-			log.SetDefaultLogger(prevLogger)
-			log.SetLevel(prevLevel)
-		})
+		entries = logtest.Capture(log.LevelTrace)
 	})
 
-	run := func(ctx context.Context, err error) *logrus.Entry {
+	run := func(ctx context.Context, err error) *logtest.Entry {
 		_, _ = sqlb.Expr("SELECT 1").Exec(ctx, failingRunner{err: err})
-		return hook.LastEntry()
+		return entries.Last()
 	}
 
 	It("logs a busy error as a warning, with its codes, when the caller will retry", func() {
 		entry := run(sqlb.WithRetry(GinkgoT().Context()), sqlite3.Error{Code: sqlite3.ErrBusy, ExtendedCode: sqlite3.ErrBusySnapshot})
-		Expect(entry.Level).To(Equal(logrus.WarnLevel))
-		Expect(entry.Data).To(HaveKeyWithValue("sqliteCode", int(sqlite3.ErrBusy)))
-		Expect(entry.Data).To(HaveKeyWithValue("sqliteExtended", int(sqlite3.ErrBusySnapshot)))
+		Expect(entry.Level).To(Equal(slog.LevelWarn))
+		Expect(entry.Attrs).To(HaveKeyWithValue("sqliteCode", int64(sqlite3.ErrBusy)))
+		Expect(entry.Attrs).To(HaveKeyWithValue("sqliteExtended", int64(sqlite3.ErrBusySnapshot)))
 	})
 
 	It("logs other SQLite errors as errors", func() {
 		entry := run(sqlb.WithRetry(GinkgoT().Context()), sqlite3.Error{Code: sqlite3.ErrConstraint})
-		Expect(entry.Level).To(Equal(logrus.ErrorLevel))
-		Expect(entry.Data).To(HaveKeyWithValue("sqliteCode", int(sqlite3.ErrConstraint)))
+		Expect(entry.Level).To(Equal(slog.LevelError))
+		Expect(entry.Attrs).To(HaveKeyWithValue("sqliteCode", int64(sqlite3.ErrConstraint)))
 	})
 })

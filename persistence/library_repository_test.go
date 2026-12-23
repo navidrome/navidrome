@@ -10,7 +10,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -24,7 +23,7 @@ var _ = Describe("LibraryRepository", func() {
 	var conn *sql.DB
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid"})
 		conn = testDB()
 		repo = newSQLStore(conn).Library()
 	})
@@ -490,7 +489,7 @@ var _ = Describe("LibraryRepository", func() {
 		}
 
 		BeforeEach(func() {
-			adminCtx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+			adminCtx = request.WithUser(GinkgoT().Context(), adminUser)
 			adminRepo = newSQLStore(conn).Library()
 			artistRepo = newSQLStore(conn).Artist()
 		})

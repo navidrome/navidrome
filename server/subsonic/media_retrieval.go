@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/resources"
@@ -38,7 +38,7 @@ func (api *Router) GetAvatar(w http.ResponseWriter, r *http.Request) (*responses
 		return nil, newError(responses.ErrorAuthorizationFail)
 	}
 	if loggedUser.Email == "" {
-		log.Warn(ctx, "User needs an email for gravatar to work", "username", username)
+		slog.WarnContext(ctx, "User needs an email for gravatar to work", "username", username)
 		return api.getPlaceHolderAvatar(w, r)
 	}
 	http.Redirect(w, r, gravatar.Url(loggedUser.Email, 0), http.StatusFound)
@@ -48,7 +48,7 @@ func (api *Router) GetAvatar(w http.ResponseWriter, r *http.Request) (*responses
 func (api *Router) getPlaceHolderAvatar(w http.ResponseWriter, r *http.Request) (*responses.Subsonic, error) {
 	f, err := resources.FS().Open(consts.PlaceholderAvatar)
 	if err != nil {
-		log.Error(r, "Image not found", err)
+		slog.ErrorContext(r.Context(), "Image not found", "error", err)
 		return nil, newError(responses.ErrorDataNotFound, "Avatar image not found")
 	}
 	defer f.Close()
@@ -76,10 +76,10 @@ func (api *Router) GetCoverArt(w http.ResponseWriter, r *http.Request) (*respons
 	case errors.Is(err, context.Canceled):
 		return nil, nil
 	case errors.Is(err, model.ErrNotFound):
-		log.Warn(r, "Couldn't find coverArt", "id", id, err)
+		slog.WarnContext(r.Context(), "Couldn't find coverArt", "id", id, "error", err)
 		return nil, newError(responses.ErrorDataNotFound, "Artwork not found")
 	case err != nil:
-		log.Error(r, "Error retrieving coverArt", "id", id, err)
+		slog.ErrorContext(r.Context(), "Error retrieving coverArt", "id", id, "error", err)
 		return nil, err
 	}
 
@@ -91,7 +91,7 @@ func (api *Router) GetCoverArt(w http.ResponseWriter, r *http.Request) (*respons
 	}
 	err = imghttp.WriteImage(w, r, img)
 	if err != nil {
-		log.Warn(ctx, "Error sending image", err)
+		slog.WarnContext(ctx, "Error sending image", "error", err)
 	}
 
 	return nil, err

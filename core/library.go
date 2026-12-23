@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -14,7 +15,6 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/core/storage"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/metadata"
 	"github.com/navidrome/navidrome/model/request"
@@ -122,7 +122,7 @@ func (s *libraryService) ValidateLibraryAccess(ctx context.Context, userID strin
 	// Check if user has explicit access to this library
 	libraries, err := s.ds.User().GetUserLibraries(ctx, userID)
 	if err != nil {
-		log.Error(ctx, "Error checking library access", "userID", userID, "libraryID", libraryID, err)
+		slog.ErrorContext(ctx, "Error checking library access", "userID", userID, "libraryID", libraryID, "error", err)
 		return fmt.Errorf("error checking library access: %w", err)
 	}
 
@@ -166,7 +166,7 @@ func (r *libraryRepositoryWrapper) Save(ctx context.Context, lib *model.Library)
 	// Start watcher and trigger scan after successful library creation
 	if r.watcher != nil {
 		if err := r.watcher.Watch(ctx, lib); err != nil {
-			log.Warn(ctx, "Failed to start watcher for new library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, err)
+			slog.WarnContext(ctx, "Failed to start watcher for new library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, "error", err)
 		}
 	}
 
@@ -178,7 +178,7 @@ func (r *libraryRepositoryWrapper) Save(ctx context.Context, lib *model.Library)
 	if r.broker != nil {
 		event := &events.RefreshResource{}
 		r.broker.SendBroadcastMessage(ctx, event.With("library", strconv.Itoa(lib.ID)))
-		log.Debug(ctx, "Library created - sent refresh event", "libraryID", lib.ID, "name", lib.Name)
+		slog.DebugContext(ctx, "Library created - sent refresh event", "libraryID", lib.ID, "name", lib.Name)
 	}
 
 	return strconv.Itoa(lib.ID), nil
@@ -213,7 +213,7 @@ func (r *libraryRepositoryWrapper) Update(ctx context.Context, id string, entity
 
 	if pathChanged && r.watcher != nil {
 		if err := r.watcher.Watch(ctx, lib); err != nil {
-			log.Warn(ctx, "Failed to restart watcher for updated library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, err)
+			slog.WarnContext(ctx, "Failed to restart watcher for updated library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, "error", err)
 		}
 	}
 
@@ -225,7 +225,7 @@ func (r *libraryRepositoryWrapper) Update(ctx context.Context, id string, entity
 	if r.broker != nil {
 		event := &events.RefreshResource{}
 		r.broker.SendBroadcastMessage(ctx, event.With("library", id))
-		log.Debug(ctx, "Library updated - sent refresh event", "libraryID", libID, "name", lib.Name)
+		slog.DebugContext(ctx, "Library updated - sent refresh event", "libraryID", libID, "name", lib.Name)
 	}
 
 	return nil
@@ -266,7 +266,7 @@ func (r *libraryRepositoryWrapper) deleteOne(ctx context.Context, id string) err
 	// Stop watcher and trigger scan after successful library deletion to clean up orphaned data
 	if r.watcher != nil {
 		if err := r.watcher.StopWatching(ctx, libID); err != nil {
-			log.Warn(ctx, "Failed to stop watcher for deleted library", "libraryID", libID, "name", lib.Name, "path", lib.Path, err)
+			slog.WarnContext(ctx, "Failed to stop watcher for deleted library", "libraryID", libID, "name", lib.Name, "path", lib.Path, "error", err)
 		}
 	}
 
@@ -278,7 +278,7 @@ func (r *libraryRepositoryWrapper) deleteOne(ctx context.Context, id string) err
 	if r.broker != nil {
 		event := &events.RefreshResource{}
 		r.broker.SendBroadcastMessage(ctx, event.With("library", id))
-		log.Debug(ctx, "Library deleted - sent refresh event", "libraryID", libID, "name", lib.Name)
+		slog.DebugContext(ctx, "Library deleted - sent refresh event", "libraryID", libID, "name", lib.Name)
 	}
 
 	// After successful deletion, check if any plugins were auto-disabled
@@ -366,14 +366,14 @@ func (r *libraryRepositoryWrapper) validateLibraryPath(ctx context.Context, libr
 
 	fsys, err := fileStore.FS()
 	if err != nil {
-		log.Warn(ctx, "Error validating library.path", "path", library.Path, err)
+		slog.WarnContext(ctx, "Error validating library.path", "path", library.Path, "error", err)
 		return errors.New(classifyLibraryPathError(err))
 	}
 
 	// Check if root directory exists
 	info, err := fs.Stat(fsys, ".")
 	if err != nil {
-		log.Warn(ctx, "Error stating library.path", "path", library.Path, err)
+		slog.WarnContext(ctx, "Error stating library.path", "path", library.Path, "error", err)
 		return errors.New(classifyLibraryPathError(err))
 	}
 
@@ -435,14 +435,14 @@ func (r *libraryRepositoryWrapper) triggerScan(ctx context.Context, lib *model.L
 		time.Sleep(scanWaitInterval)
 	}
 
-	log.Info(ctx, fmt.Sprintf("Triggering scan for %s library", action), "libraryID", lib.ID, "name", lib.Name, "path", lib.Path)
+	slog.InfoContext(ctx, fmt.Sprintf("Triggering scan for %s library", action), "libraryID", lib.ID, "name", lib.Name, "path", lib.Path)
 	start := time.Now()
 	warnings, err := r.scanner.ScanAll(ctx, false) // Quick scan: the scanner rescans libraries with a changed PID config in full
 	if errors.Is(err, model.ErrAlreadyScanning) {
-		log.Debug(ctx, "Scan already running, it covers this change", "libraryID", lib.ID, "name", lib.Name)
+		slog.DebugContext(ctx, "Scan already running, it covers this change", "libraryID", lib.ID, "name", lib.Name)
 	} else if err != nil {
-		log.Error(ctx, fmt.Sprintf("Error scanning %s library", action), "libraryID", lib.ID, "name", lib.Name, err)
+		slog.ErrorContext(ctx, fmt.Sprintf("Error scanning %s library", action), "libraryID", lib.ID, "name", lib.Name, "error", err)
 	} else {
-		log.Info(ctx, fmt.Sprintf("Scan completed for %s library", action), "libraryID", lib.ID, "name", lib.Name, "warnings", len(warnings), "elapsed", time.Since(start))
+		slog.InfoContext(ctx, fmt.Sprintf("Scan completed for %s library", action), "libraryID", lib.ID, "name", lib.Name, "warnings", len(warnings), "elapsed", time.Since(start))
 	}
 }

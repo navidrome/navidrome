@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"path"
 	"slices"
@@ -39,7 +40,7 @@ func createPhaseFolders(ctx context.Context, state *scanState, ds model.DataStor
 
 		job, err := newScanJob(ctx, ds, lib, state.fullScan, targetFolders)
 		if err != nil {
-			log.Error(ctx, "Scanner: Error creating scan context", "lib", lib.Name, err)
+			slog.ErrorContext(ctx, "Scanner: Error creating scan context", "lib", lib.Name, "error", err)
 			state.sendError(err)
 			state.markFailed(lib.ID)
 			continue
@@ -72,12 +73,12 @@ func newScanJob(ctx context.Context, ds model.DataStore, lib model.Library, full
 
 	fileStore, err := storage.For(lib.Path)
 	if err != nil {
-		log.Error(ctx, "Error getting storage for library", "library", lib.Name, "path", lib.Path, err)
+		slog.ErrorContext(ctx, "Error getting storage for library", "library", lib.Name, "path", lib.Path, "error", err)
 		return nil, fmt.Errorf("getting storage for library: %w", err)
 	}
 	fsys, err := fileStore.FS()
 	if err != nil {
-		log.Error(ctx, "Error getting fs for library", "library", lib.Name, "path", lib.Path, err)
+		slog.ErrorContext(ctx, "Error getting fs for library", "library", lib.Name, "path", lib.Path, "error", err)
 		return nil, fmt.Errorf("getting fs for library: %w", err)
 	}
 
@@ -87,7 +88,7 @@ func newScanJob(ctx context.Context, ds model.DataStore, lib model.Library, full
 		if len(targetFolders) > 0 {
 			msg = "Scanner: PID config changed, rescanning target folders in full"
 		}
-		log.Info(ctx, msg, "lib", lib.Name, "targetFolders", targetFolders,
+		slog.InfoContext(ctx, msg, "lib", lib.Name, "targetFolders", targetFolders,
 			"album", pid.Album, "track", pid.Track, "scannedAlbum", lib.ScannedPIDAlbum, "scannedTrack", lib.ScannedPIDTrack)
 		fullScan = true
 	}
@@ -168,7 +169,7 @@ func (p *phaseFolders) producer() ppl.Producer[*folderEntry] {
 
 			outputChan, err := walkDirTree(p.walkCtx, job, job.targetFolders...)
 			if err != nil {
-				log.Warn(p.ctx, "Scanner: Error scanning library", "lib", job.lib.Name, err)
+				slog.WarnContext(p.ctx, "Scanner: Error scanning library", "lib", job.lib.Name, "error", err)
 			}
 			for folder := range pl.ReadOrDone(p.walkCtx, outputChan) {
 				job.numFolders.Add(1)
@@ -180,8 +181,8 @@ func (p *phaseFolders) producer() ppl.Producer[*folderEntry] {
 				})
 
 				// Log folder info
-				log.Trace(p.ctx, "Scanner: Checking folder state", " folder", folder.path, "_updTime", folder.updTime,
-					"_modTime", folder.modTime, "_lastScanStartedAt", folder.job.lib.LastScanStartedAt,
+				log.TraceContext(p.ctx, "Scanner: Checking folder state", "folder", folder.path, "updTime", folder.updTime,
+					"modTime", folder.modTime, "lastScanStartedAt", folder.job.lib.LastScanStartedAt,
 					"numAudioFiles", len(folder.audioFiles), "numImageFiles", len(folder.imageFiles),
 					"numPlaylists", len(folder.playlistFiles), "numSubfolders", folder.numSubFolders)
 
@@ -191,21 +192,21 @@ func (p *phaseFolders) producer() ppl.Producer[*folderEntry] {
 						// Ancestor folders need a row even with no files of their own: artwork
 						// resolution climbs them, and an image added later needs a state to diff.
 						if folder.isEmpty() && folder.isNew() {
-							log.Trace(p.ctx, "Scanner: Skipping new empty folder", "folder", folder.path, "lib", job.lib.Name)
+							log.TraceContext(p.ctx, "Scanner: Skipping new empty folder", "folder", folder.path, "lib", job.lib.Name)
 							continue
 						}
-						log.Debug(p.ctx, "Scanner: Detected changes in folder", "folder", folder.path, "lastUpdate", folder.modTime, "lib", job.lib.Name)
+						slog.DebugContext(p.ctx, "Scanner: Detected changes in folder", "folder", folder.path, "lastUpdate", folder.modTime, "lib", job.lib.Name)
 					}
 					totalChanged++
 					folder.elapsed.Stop()
 					put(folder)
 				} else {
-					log.Trace(p.ctx, "Scanner: Skipping up-to-date folder", "folder", folder.path, "lastUpdate", folder.modTime, "lib", job.lib.Name)
+					log.TraceContext(p.ctx, "Scanner: Skipping up-to-date folder", "folder", folder.path, "lastUpdate", folder.modTime, "lib", job.lib.Name)
 				}
 			}
 			total += job.numFolders.Load()
 		}
-		log.Debug(p.ctx, "Scanner: Finished loading all folders", "numFolders", total, "numChanged", totalChanged)
+		slog.DebugContext(p.ctx, "Scanner: Finished loading all folders", "numFolders", total, "numChanged", totalChanged)
 		return nil
 	}, ppl.Name("traverse filesystem"))
 }
@@ -235,13 +236,13 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 		Filters: sqlb.And{sqlb.Eq{"folder_id": entry.id}},
 	})
 	if err != nil {
-		log.Error(p.ctx, "Scanner: Error loading mediafiles from DB", "folder", entry.path, err)
+		slog.ErrorContext(p.ctx, "Scanner: Error loading mediafiles from DB", "folder", entry.path, "error", err)
 		return entry, err
 	}
 	dbTracks := make(map[string]*model.MediaFile)
 	for mf, err := range cursor {
 		if err != nil {
-			log.Error(p.ctx, "Scanner: Error loading mediafiles from DB", "folder", entry.path, err)
+			slog.ErrorContext(p.ctx, "Scanner: Error loading mediafiles from DB", "folder", entry.path, "error", err)
 			return entry, err
 		}
 		dbTracks[mf.Path] = &mf
@@ -258,7 +259,7 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 		} else {
 			info, err := af.Info()
 			if err != nil {
-				log.Warn(p.ctx, "Scanner: Error getting file info", "folder", entry.path, "file", af.Name(), err)
+				slog.WarnContext(p.ctx, "Scanner: Error getting file info", "folder", entry.path, "file", af.Name(), "error", err)
 				p.state.sendWarning(fmt.Sprintf("Error getting file info for %s/%s: %v", entry.path, af.Name(), err))
 				return entry, nil
 			}
@@ -276,7 +277,7 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 	if len(filesToImport) > 0 {
 		err = p.loadTagsFromFiles(entry, filesToImport)
 		if err != nil {
-			log.Warn(p.ctx, "Scanner: Error loading tags from files. Skipping", "folder", entry.path, err)
+			slog.WarnContext(p.ctx, "Scanner: Error loading tags from files. Skipping", "folder", entry.path, "error", err)
 			p.state.sendWarning(fmt.Sprintf("Error loading tags from files in %s: %v", entry.path, err))
 			return entry, nil
 		}
@@ -298,7 +299,7 @@ func (p *phaseFolders) loadTagsFromFiles(entry *folderEntry, toImport map[string
 	for chunk := range slice.CollectChunks(maps.Keys(toImport), filesBatchSize) {
 		allInfo, err := entry.job.fs.ReadTags(chunk...)
 		if err != nil {
-			log.Warn(p.ctx, "Scanner: Error extracting metadata from files. Skipping", "folder", entry.path, err)
+			slog.WarnContext(p.ctx, "Scanner: Error extracting metadata from files. Skipping", "folder", entry.path, "error", err)
 			return err
 		}
 		for filePath, info := range allInfo {
@@ -357,7 +358,7 @@ func (p *phaseFolders) persistChanges(entry *folderEntry) (*folderEntry, error) 
 		return p.persistFolder(ctx, tx, entry)
 	}, "scanner: persist changes")
 	if err != nil {
-		log.Error(ctx, "Scanner: Error persisting changes to DB", err)
+		slog.ErrorContext(ctx, "Scanner: Error persisting changes to DB", "error", err)
 		p.stopWalk(err)
 		return entry, err
 	}
@@ -472,7 +473,7 @@ func (p *phaseFolders) persistFolder(ctx context.Context, tx model.DataStore, en
 			enqueue = queue.EnqueueIfMissing
 		}
 		if err := enqueue(ctx, queueItems...); err != nil {
-			log.Warn(ctx, "Scanner: could not enqueue artwork resolution", err)
+			slog.WarnContext(ctx, "Scanner: could not enqueue artwork resolution", "error", err)
 		}
 	}
 	return nil
@@ -482,17 +483,17 @@ func (p *phaseFolders) persistFolder(ctx context.Context, tx model.DataStore, en
 // transaction, so an in-flight worker's stale result cannot delete its queue row.
 func invalidateTrackArtwork(ctx context.Context, tx model.DataStore, trackIDs ...string) {
 	if err := tx.Artwork().DeleteForItems(ctx, model.KindMediaFileArtwork, trackIDs); err != nil {
-		log.Warn(ctx, "Scanner: could not invalidate media_file artwork", err)
+		slog.WarnContext(ctx, "Scanner: could not invalidate media_file artwork", "error", err)
 	}
 	if err := tx.ArtworkQueue().RestartIfQueued(ctx, model.KindMediaFileArtwork, trackIDs...); err != nil {
-		log.Warn(ctx, "Scanner: could not restart queued media_file artwork", err)
+		slog.WarnContext(ctx, "Scanner: could not restart queued media_file artwork", "error", err)
 	}
 }
 
 // persistAlbum persists the given album to the database, and reassigns annotations from the previous album ID
 func (p *phaseFolders) persistAlbum(repo model.AlbumRepository, a *model.Album, idMap map[string]string) error {
 	prevID := idMap[a.ID]
-	log.Trace(p.ctx, "Persisting album", "album", a.Name, "albumArtist", a.AlbumArtist, "id", a.ID, "prevID", cmp.Or(prevID, "nil"))
+	log.TraceContext(p.ctx, "Persisting album", "album", a.Name, "albumArtist", a.AlbumArtist, "id", a.ID, "prevID", cmp.Or(prevID, "nil"))
 	if err := repo.Put(p.ctx, a); err != nil {
 		return fmt.Errorf("persisting album %s: %w", a.ID, err)
 	}
@@ -501,9 +502,9 @@ func (p *phaseFolders) persistAlbum(repo model.AlbumRepository, a *model.Album, 
 	}
 
 	// Reassign annotation from previous album to new album
-	log.Trace(p.ctx, "Reassigning album annotations", "from", prevID, "to", a.ID, "album", a.Name)
+	log.TraceContext(p.ctx, "Reassigning album annotations", "from", prevID, "to", a.ID, "album", a.Name)
 	if err := repo.ReassignAnnotation(p.ctx, prevID, a.ID); err != nil {
-		log.Warn(p.ctx, "Scanner: Could not reassign annotations", "from", prevID, "to", a.ID, "album", a.Name, err)
+		slog.WarnContext(p.ctx, "Scanner: Could not reassign annotations", "from", prevID, "to", a.ID, "album", a.Name, "error", err)
 		p.state.sendWarning(fmt.Sprintf("Could not reassign annotations from %s to %s ('%s'): %v", prevID, a.ID, a.Name, err))
 	}
 
@@ -511,7 +512,7 @@ func (p *phaseFolders) persistAlbum(repo model.AlbumRepository, a *model.Album, 
 	if err := repo.CopyAttributes(p.ctx, prevID, a.ID, "created_at", "birth_time"); err != nil {
 		// Silently ignore when the previous album is not found
 		if !errors.Is(err, model.ErrNotFound) {
-			log.Warn(p.ctx, "Scanner: Could not copy fields", "from", prevID, "to", a.ID, "album", a.Name, err)
+			slog.WarnContext(p.ctx, "Scanner: Could not copy fields", "from", prevID, "to", a.ID, "album", a.Name, "error", err)
 			p.state.sendWarning(fmt.Sprintf("Could not copy fields from %s to %s ('%s'): %v", prevID, a.ID, a.Name, err))
 		}
 	}
@@ -521,14 +522,14 @@ func (p *phaseFolders) persistAlbum(repo model.AlbumRepository, a *model.Album, 
 }
 
 func (p *phaseFolders) logFolder(entry *folderEntry) (*folderEntry, error) {
-	logCall := log.Info
+	level := slog.LevelInfo
 	if entry.isEmpty() {
-		logCall = log.Trace
+		level = log.LevelTrace
 	}
-	logCall(p.ctx, "Scanner: Completed processing folder",
+	slog.Log(p.ctx, level, "Scanner: Completed processing folder",
 		"audioCount", len(entry.audioFiles), "imageCount", len(entry.imageFiles), "plsCount", len(entry.playlistFiles),
 		"elapsed", entry.elapsed.Elapsed(), "tracksMissing", len(entry.newlyMissingTracks()),
-		"tracksImported", len(entry.tracks), "library", entry.job.lib.Name, consts.Zwsp+"folder", entry.path)
+		"tracksImported", len(entry.tracks), "library", entry.job.lib.Name, "folder", entry.path)
 	return entry, nil
 }
 

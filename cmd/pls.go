@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -105,13 +106,13 @@ func fetchPlaylists(ctx context.Context, ds model.DataStore, sort string) model.
 	if userID != "" {
 		user, err := getUser(ctx, userID, ds)
 		if err != nil {
-			log.Fatal(ctx, "Error retrieving user", "username or id", userID)
+			log.FatalContext(ctx, "Error retrieving user", "user", userID)
 		}
 		options.Filters = sqlb.Eq{"owner_id": user.ID}
 	}
 	pls, err := ds.Playlist().GetAll(ctx, options)
 	if err != nil {
-		log.Fatal(ctx, "Failed to retrieve playlists", err)
+		log.FatalContext(ctx, "Failed to retrieve playlists", "error", err)
 	}
 	return pls
 }
@@ -119,17 +120,17 @@ func fetchPlaylists(ctx context.Context, ds model.DataStore, sort string) model.
 func findPlaylist(ctx context.Context, ds model.DataStore, nameOrID string) *model.Playlist {
 	playlist, err := ds.Playlist().GetWithTracks(ctx, nameOrID, true, false)
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
-		log.Fatal("Error retrieving playlist", "name", nameOrID, err)
+		log.Fatal("Error retrieving playlist", "name", nameOrID, "error", err)
 	}
 	if errors.Is(err, model.ErrNotFound) {
 		playlists, err := ds.Playlist().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"playlist.name": nameOrID}})
 		if err != nil {
-			log.Fatal("Error retrieving playlist", "name", nameOrID, err)
+			log.Fatal("Error retrieving playlist", "name", nameOrID, "error", err)
 		}
 		if len(playlists) > 0 {
 			playlist, err = ds.Playlist().GetWithTracks(ctx, playlists[0].ID, true, false)
 			if err != nil {
-				log.Fatal("Error retrieving playlist", "name", nameOrID, err)
+				log.Fatal("Error retrieving playlist", "name", nameOrID, "error", err)
 			}
 		}
 	}
@@ -151,7 +152,7 @@ func writePlaylist(m3u string, out io.Writer, file string) {
 		return
 	}
 	if err := os.WriteFile(file, []byte(m3u), 0600); err != nil {
-		log.Fatal("Error writing to the output file", "file", file, err)
+		log.Fatal("Error writing to the output file", "file", file, "error", err)
 	}
 }
 
@@ -179,7 +180,7 @@ func runExport(ctx context.Context) {
 		path := filepath.Join(outputFile, filename)
 		err := os.WriteFile(path, []byte(pls.ToM3U8()), 0600)
 		if err != nil {
-			log.Fatal("Error writing playlist", "file", path, err)
+			log.Fatal("Error writing playlist", "file", path, "error", err)
 		}
 		fmt.Printf("Exported \"%s\" to %s\n", pls.Name, path)
 		return
@@ -196,7 +197,7 @@ func runExport(ctx context.Context) {
 	for _, pls := range allPls {
 		plsWithTracks, err := ds.Playlist().GetWithTracks(ctx, pls.ID, true, false)
 		if err != nil {
-			log.Error("Error loading playlist tracks", "playlist", pls.Name, err)
+			slog.Error("Error loading playlist tracks", "playlist", pls.Name, "error", err)
 			continue
 		}
 
@@ -213,7 +214,7 @@ func runExport(ctx context.Context) {
 		path := filepath.Join(outputFile, filename)
 		err = os.WriteFile(path, []byte(plsWithTracks.ToM3U8()), 0600)
 		if err != nil {
-			log.Error("Error writing playlist", "file", path, err)
+			slog.Error("Error writing playlist", "file", path, "error", err)
 			continue
 		}
 		fmt.Printf("Exported \"%s\" to %s\n", pls.Name, path)
@@ -249,7 +250,7 @@ func runList(ctx context.Context) {
 
 		j, err := json.Marshal(display)
 		if err != nil {
-			log.Fatal(ctx, "Failed to encode playlists", err)
+			log.FatalContext(ctx, "Failed to encode playlists", "error", err)
 		}
 		fmt.Printf("%s\n", j)
 	}
@@ -261,7 +262,7 @@ func runImport(ctx context.Context, files []string) {
 	if userID != "" {
 		user, err := getUser(ctx, userID, ds)
 		if err != nil {
-			log.Fatal(ctx, "Error retrieving user", "username or id", userID)
+			log.FatalContext(ctx, "Error retrieving user", "user", userID)
 		}
 		ctx = request.WithUser(ctx, *user)
 	}
@@ -271,7 +272,7 @@ func runImport(ctx context.Context, files []string) {
 	for _, file := range files {
 		absPath, err := filepath.Abs(file)
 		if err != nil {
-			log.Error("Error resolving path", "file", file, err)
+			slog.Error("Error resolving path", "file", file, "error", err)
 			fmt.Fprintf(os.Stderr, "Error: could not resolve path %s: %v\n", file, err)
 			continue
 		}
@@ -280,7 +281,7 @@ func runImport(ctx context.Context, files []string) {
 
 		imported, err := pls.ImportFile(ctx, absPath, syncFlag)
 		if err != nil {
-			log.Error("Error importing playlist", "file", absPath, err)
+			slog.Error("Error importing playlist", "file", absPath, "error", err)
 			fmt.Fprintf(os.Stderr, "Error importing %s: %v\n", file, err)
 			continue
 		}

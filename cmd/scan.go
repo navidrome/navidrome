@@ -6,6 +6,7 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -49,10 +50,10 @@ func trackScanInteractively(ctx context.Context, progress <-chan *scanner.Progre
 	var scanErrors []error
 	for status := range pl.ReadOrDone(ctx, progress) {
 		if status.Warning != "" {
-			log.Warn(ctx, "Scan warning", "error", status.Warning)
+			slog.WarnContext(ctx, "Scan warning", "error", status.Warning)
 		}
 		if status.Error != "" {
-			log.Error(ctx, "Scan error", "error", status.Error)
+			slog.ErrorContext(ctx, "Scan error", "error", status.Error)
 			scanErrors = append(scanErrors, errors.New(status.Error))
 		}
 		if status.ChangesDetected {
@@ -61,9 +62,9 @@ func trackScanInteractively(ctx context.Context, progress <-chan *scanner.Progre
 	}
 
 	if fullScan {
-		log.Info("Finished full rescan")
+		slog.Info("Finished full rescan")
 	} else {
-		log.Info("Finished rescan")
+		slog.Info("Finished rescan")
 	}
 	return changesDetected, errors.Join(scanErrors...)
 }
@@ -73,7 +74,7 @@ func trackScanAsSubprocess(ctx context.Context, progress <-chan *scanner.Progres
 	for status := range pl.ReadOrDone(ctx, progress) {
 		err := encoder.Encode(status)
 		if err != nil {
-			log.Error(ctx, "Failed to encode status", err)
+			slog.ErrorContext(ctx, "Failed to encode status", "error", err)
 		}
 	}
 }
@@ -91,15 +92,15 @@ func runScanner(ctx context.Context) {
 	if targetFile != "" {
 		scanTargets, err = readTargetsFromFile(targetFile)
 		if err != nil {
-			log.Fatal(ctx, "Failed to read targets from file", err)
+			log.FatalContext(ctx, "Failed to read targets from file", "error", err)
 		}
-		log.Info(ctx, "Scanning specific folders from file", "numTargets", len(scanTargets))
+		slog.InfoContext(ctx, "Scanning specific folders from file", "numTargets", len(scanTargets))
 	} else if len(targets) > 0 {
 		scanTargets, err = model.ParseTargets(targets)
 		if err != nil {
-			log.Fatal(ctx, "Failed to parse targets", err)
+			log.FatalContext(ctx, "Failed to parse targets", "error", err)
 		}
-		log.Info(ctx, "Scanning specific folders", "numTargets", len(scanTargets))
+		slog.InfoContext(ctx, "Scanning specific folders", "numTargets", len(scanTargets))
 	}
 
 	effectiveFullScan := fullScan
@@ -107,14 +108,14 @@ func runScanner(ctx context.Context) {
 		effectiveFullScan = scanner.EffectiveFullScan(ctx, ds, fullScan, scanTargets)
 		if effectiveFullScan {
 			if err := db.MarkOptimizePending(ctx); err != nil {
-				log.Error(ctx, "Error marking DB analysis pending", err)
+				slog.ErrorContext(ctx, "Error marking DB analysis pending", "error", err)
 			}
 		}
 	}
 
 	progress, err := scanner.CallScan(ctx, ds, pls, fullScan, scanTargets)
 	if err != nil {
-		log.Fatal(ctx, "Failed to scan", err)
+		log.FatalContext(ctx, "Failed to scan", "error", err)
 	}
 
 	// Wait for the scanner to finish
@@ -129,12 +130,12 @@ func runScanner(ctx context.Context) {
 func runPostScanAnalysis(ctx context.Context, changesDetected, effectiveFullScan bool, scanErr error) {
 	if changesDetected {
 		if err := db.MarkOptimizePending(ctx); err != nil {
-			log.Error(ctx, "Error marking DB analysis pending", err)
+			slog.ErrorContext(ctx, "Error marking DB analysis pending", "error", err)
 		}
 	}
 	if effectiveFullScan && scanErr == nil {
 		if err := db.Optimize(ctx); err != nil {
-			log.Error(ctx, "Error analyzing DB", err)
+			slog.ErrorContext(ctx, "Error analyzing DB", "error", err)
 		}
 	}
 }

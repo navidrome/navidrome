@@ -3,6 +3,7 @@ package listenbrainz
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/deluan/rest"
@@ -11,7 +12,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/agents"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
@@ -89,7 +89,7 @@ func (s *Router) link(w http.ResponseWriter, r *http.Request) {
 	u, _ := request.UserFrom(r.Context())
 	resp, err := s.client.validateToken(r.Context(), payload.Token)
 	if err != nil {
-		log.Error(r.Context(), "Could not validate ListenBrainz token", "userId", u.ID, "requestId", middleware.GetReqID(r.Context()), err)
+		slog.ErrorContext(r.Context(), "Could not validate ListenBrainz token", "userId", u.ID, "requestId", middleware.GetReqID(r.Context()), "error", err)
 		_ = rest.RespondWithError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -100,7 +100,7 @@ func (s *Router) link(w http.ResponseWriter, r *http.Request) {
 
 	err = s.sessionKeys.Put(r.Context(), u.ID, payload.Token)
 	if err != nil {
-		log.Error("Could not save ListenBrainz token", "userId", u.ID, "requestId", middleware.GetReqID(r.Context()), err)
+		slog.Error("Could not save ListenBrainz token", "userId", u.ID, "requestId", middleware.GetReqID(r.Context()), "error", err)
 		_ = rest.RespondWithError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

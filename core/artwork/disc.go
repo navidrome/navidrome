@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -169,7 +170,7 @@ func (d *discArtworkReader) selectImage(ctx context.Context, ffmpeg ffmpeg.FFmpe
 		}
 		start := time.Now()
 		res, ok := c.resolve()
-		log.Trace(ctx, "Artwork: Tried a disc artwork candidate", "albumID", d.album.ID,
+		log.TraceContext(ctx, "Artwork: Tried a disc artwork candidate", "albumID", d.album.ID,
 			"disc", d.discNumber, "pattern", c.pattern, "hit", ok, "path", res.sourcePath,
 			"elapsed", time.Since(start))
 		if res, ok = chain.try(c.pattern, res, ok); ok {
@@ -190,7 +191,7 @@ func (d *discArtworkReader) fromDiscSubtitle(ctx context.Context, subtitle strin
 			}
 			f, err := d.lib.FS.Open(file)
 			if err != nil {
-				log.Warn(ctx, "Artwork: Could not open disc art file", "file", file, err)
+				slog.WarnContext(ctx, "Artwork: Could not open disc art file", "file", file, "error", err)
 				continue
 			}
 			return f, file, nil
@@ -240,7 +241,7 @@ func (d *discArtworkReader) fromExternalFile(ctx context.Context, pattern string
 			name := strings.ToLower(path.Base(file))
 			match, err := filepath.Match(pattern, name)
 			if err != nil {
-				log.Warn(ctx, "Artwork: Error matching disc art file to pattern", "pattern", pattern, "file", file)
+				slog.WarnContext(ctx, "Artwork: Error matching disc art file to pattern", "pattern", pattern, "file", file)
 				continue
 			}
 			if !match {
@@ -254,7 +255,7 @@ func (d *discArtworkReader) fromExternalFile(ctx context.Context, pattern string
 					}
 					f, err := d.lib.FS.Open(file)
 					if err != nil {
-						log.Warn(ctx, "Artwork: Could not open disc art file", "file", file, err)
+						slog.WarnContext(ctx, "Artwork: Could not open disc art file", "file", file, "error", err)
 						continue
 					}
 					return f, file, nil
@@ -270,7 +271,7 @@ func (d *discArtworkReader) fromExternalFile(ctx context.Context, pattern string
 		for _, file := range fallbacks {
 			f, err := d.lib.FS.Open(file)
 			if err != nil {
-				log.Warn(ctx, "Artwork: Could not open disc art file", "file", file, err)
+				slog.WarnContext(ctx, "Artwork: Could not open disc art file", "file", file, "error", err)
 				continue
 			}
 			return f, file, nil

@@ -5,7 +5,6 @@ import (
 	"strconv"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -22,7 +21,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = log.NewContext(GinkgoT().Context())
+		ctx = GinkgoT().Context()
 		ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 		repo = newSQLStore(testDB()).Playlist().Tracks(ctx, plsBest.ID, true)
 	})
@@ -358,7 +357,7 @@ var _ = Describe("PlaylistTrackRepository", func() {
 
 		BeforeEach(func() {
 			adminCtx, otherLib, restrictedUser = restrictedFixture("pls")
-			userCtx = request.WithUser(log.NewContext(GinkgoT().Context()), restrictedUser)
+			userCtx = request.WithUser(GinkgoT().Context(), restrictedUser)
 			db := testDB()
 
 			adminMr := newSQLStore(db).MediaFile()

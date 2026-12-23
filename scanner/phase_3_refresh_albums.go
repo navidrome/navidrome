@@ -3,6 +3,7 @@ package scanner
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -50,7 +51,7 @@ func (p *phaseRefreshAlbums) produce(put func(album *model.Album)) error {
 		if err != nil {
 			return fmt.Errorf("loading touched albums: %w", err)
 		}
-		log.Debug(p.ctx, "Scanner: Checking albums that may need refresh", "libraryId", lib.ID, "libraryName", lib.Name)
+		slog.DebugContext(p.ctx, "Scanner: Checking albums that may need refresh", "libraryId", lib.ID, "libraryName", lib.Name)
 		for album, err := range cursor {
 			if err != nil {
 				return fmt.Errorf("loading touched albums: %w", err)
@@ -60,9 +61,9 @@ func (p *phaseRefreshAlbums) produce(put func(album *model.Album)) error {
 		}
 	}
 	if count == 0 {
-		log.Debug(p.ctx, "Scanner: No albums needing refresh")
+		slog.DebugContext(p.ctx, "Scanner: No albums needing refresh")
 	} else {
-		log.Debug(p.ctx, "Scanner: Found albums that may need refreshing", "count", count)
+		slog.DebugContext(p.ctx, "Scanner: Found albums that may need refreshing", "count", count)
 	}
 	return nil
 }
@@ -77,11 +78,11 @@ func (p *phaseRefreshAlbums) stages() []ppl.Stage[*model.Album] {
 func (p *phaseRefreshAlbums) filterUnmodified(album *model.Album) (*model.Album, error) {
 	mfs, err := p.ds.MediaFile().GetAll(p.ctx, model.QueryOptions{Filters: sqlb.Eq{"album_id": album.ID}})
 	if err != nil {
-		log.Error(p.ctx, "Error loading media files for album", "album_id", album.ID, err)
+		slog.ErrorContext(p.ctx, "Error loading media files for album", "album_id", album.ID, "error", err)
 		return nil, err
 	}
 	if len(mfs) == 0 {
-		log.Debug(p.ctx, "Scanner: album has no media files. Skipping", "album_id", album.ID,
+		slog.DebugContext(p.ctx, "Scanner: album has no media files. Skipping", "album_id", album.ID,
 			"name", album.Name, "songCount", album.SongCount, "updatedAt", album.UpdatedAt)
 		p.skipped.Add(1)
 		return nil, nil
@@ -105,7 +106,7 @@ func (p *phaseRefreshAlbums) refreshAlbum(album *model.Album) (*model.Album, err
 	err := p.ds.WithTxRetry(p.ctx, func(ctx context.Context, tx model.DataStore) error {
 		return tx.Album().Put(ctx, album)
 	}, "scanner: refresh album")
-	log.Debug(p.ctx, "Scanner: refreshing album", "album_id", album.ID, "name", album.Name, "songCount", album.SongCount, "elapsed", time.Since(start), err)
+	slog.DebugContext(p.ctx, "Scanner: refreshing album", "album_id", album.ID, "name", album.Name, "songCount", album.SongCount, "elapsed", time.Since(start), "error", err)
 	if err != nil {
 		return nil, fmt.Errorf("refreshing album %s: %w", album.ID, err)
 	}
@@ -118,15 +119,15 @@ func (p *phaseRefreshAlbums) finalize(err error) error {
 	if err != nil {
 		return err
 	}
-	logF := log.Info
+	level := slog.LevelInfo
 	refreshed := p.refreshed.Load()
 	skipped := p.skipped.Load()
 	if refreshed == 0 {
-		logF = log.Debug
+		level = slog.LevelDebug
 	}
-	logF(p.ctx, "Scanner: Finished refreshing albums", "refreshed", refreshed, "skipped", skipped, err)
+	slog.Log(p.ctx, level, "Scanner: Finished refreshing albums", "refreshed", refreshed, "skipped", skipped)
 	if !p.state.changesDetected.Load() {
-		log.Debug(p.ctx, "Scanner: No changes detected, skipping refreshing annotations")
+		slog.DebugContext(p.ctx, "Scanner: No changes detected, skipping refreshing annotations")
 		return nil
 	}
 	// Refresh album annotations
@@ -140,7 +141,7 @@ func (p *phaseRefreshAlbums) finalize(err error) error {
 	if err != nil {
 		return fmt.Errorf("refreshing album annotations: %w", err)
 	}
-	log.Debug(p.ctx, "Scanner: Refreshed album annotations", "albums", cnt, "elapsed", time.Since(start))
+	slog.DebugContext(p.ctx, "Scanner: Refreshed album annotations", "albums", cnt, "elapsed", time.Since(start))
 
 	// Refresh artist annotations
 	start = time.Now()
@@ -152,7 +153,7 @@ func (p *phaseRefreshAlbums) finalize(err error) error {
 	if err != nil {
 		return fmt.Errorf("refreshing artist annotations: %w", err)
 	}
-	log.Debug(p.ctx, "Scanner: Refreshed artist annotations", "artists", cnt, "elapsed", time.Since(start))
+	slog.DebugContext(p.ctx, "Scanner: Refreshed artist annotations", "artists", cnt, "elapsed", time.Since(start))
 	p.state.changesDetected.Store(true)
 	return nil
 }

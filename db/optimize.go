@@ -5,13 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 )
 
 var analyzeMux sync.Mutex
@@ -25,7 +25,7 @@ func Optimize(ctx context.Context) error {
 	if err := optimizeAt(ctx, Db(), start); err != nil {
 		return err
 	}
-	log.Info(ctx, "DB analysis complete", "elapsed", time.Since(start))
+	slog.InfoContext(ctx, "DB analysis complete", "elapsed", time.Since(start))
 	return nil
 }
 
@@ -39,7 +39,7 @@ func OptimizeIfNeeded(ctx context.Context) (bool, error) {
 	if err != nil || !ran {
 		return ran, err
 	}
-	log.Info(ctx, "DB analysis complete", "elapsed", time.Since(start))
+	slog.InfoContext(ctx, "DB analysis complete", "elapsed", time.Since(start))
 	return true, nil
 }
 
@@ -134,7 +134,7 @@ func optimizeAt(ctx context.Context, db *sql.DB, now time.Time) error {
 	if err := markOptimizePending(ctx, db); err != nil {
 		return recordAnalyzeError(ctx, db, now, fmt.Errorf("marking ANALYZE pending: %w", err))
 	}
-	log.Debug(ctx, "Refreshing query planner statistics")
+	slog.DebugContext(ctx, "Refreshing query planner statistics")
 	if err := analyzeInSteps(ctx, db); err != nil {
 		return recordAnalyzeError(ctx, db, now, fmt.Errorf("running ANALYZE: %w", err))
 	}

@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 )
@@ -44,12 +44,12 @@ func (r sqlRepository) parseRestFilters(ctx context.Context, options rest.QueryO
 			continue
 		}
 		if err != nil {
-			log.Warn(ctx, "Ignoring invalid filter", "filter", f, "table", r.tableName)
+			slog.WarnContext(ctx, "Ignoring invalid filter", "filter", f, "table", r.tableName)
 			continue
 		}
 		// Ignore invalid filters (not based on a field or filter function)
 		if !r.isField(f) {
-			log.Warn(ctx, "Ignoring filter not whitelisted", "filter", f, "table", r.tableName)
+			slog.WarnContext(ctx, "Ignoring filter not whitelisted", "filter", f, "table", r.tableName)
 			continue
 		}
 		// Joined tables can have the same column. Annotations are the only fields not in the model's table.
@@ -91,7 +91,7 @@ func (r sqlRepository) sanitizeSort(ctx context.Context, sort, order string) (st
 		// Validate only: buildSortOrder resolves the mapping later, and mapping here as well would
 		// feed sortMapping its own output.
 		if _, _, known := r.lookupSortMapping(sort); !known && !r.isField(sort) {
-			log.Warn(ctx, "Ignoring sort not whitelisted", "sort", sort, "table", r.tableName)
+			slog.WarnContext(ctx, "Ignoring sort not whitelisted", "sort", sort, "table", r.tableName)
 			sort = ""
 		}
 	}
@@ -183,6 +183,6 @@ func idFilter(tableName SQL) filterFunc {
 }
 
 func invalidFilter(field SQL, value any) Sqlizer {
-	log.Warn("Invalid filter", "fieldName", field, "value", value)
+	slog.Warn("Invalid filter", "fieldName", field, "value", value)
 	return Eq{"1": "0"}
 }

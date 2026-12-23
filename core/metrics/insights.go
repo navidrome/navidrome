@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"math"
 	"net/http"
 	"os"
@@ -56,11 +57,11 @@ func GetInstance(ds model.DataStore, ff ffmpeg.FFmpeg) Insights {
 	return singleton.GetInstance(func() *insightsCollector {
 		id, err := ds.Property().Get(context.TODO(), consts.InsightsIDKey)
 		if err != nil {
-			log.Trace("Could not get Insights ID from DB. Creating one", err)
+			log.Trace("Could not get Insights ID from DB. Creating one", "error", err)
 			id = uuid.NewString()
 			err = ds.Property().Put(context.TODO(), consts.InsightsIDKey, id)
 			if err != nil {
-				log.Trace("Could not save Insights ID to DB", err)
+				log.Trace("Could not save Insights ID to DB", "error", err)
 			}
 		}
 		insightsID = id
@@ -75,7 +76,7 @@ func (c *insightsCollector) Run(ctx context.Context) {
 		insightsCtx := auth.WithAdminUser(ctx, c.ds)
 		u, _ := request.UserFrom(insightsCtx)
 		if !u.IsAdmin {
-			log.Trace(insightsCtx, "No admin user available, skipping insights collection")
+			log.TraceContext(insightsCtx, "No admin user available, skipping insights collection")
 		} else {
 			c.sendInsights(insightsCtx)
 		}
@@ -96,11 +97,11 @@ func (c *insightsCollector) LastRun(context.Context) (timestamp time.Time, succe
 func (c *insightsCollector) sendInsights(ctx context.Context) {
 	count, err := c.ds.User().CountAll(ctx, model.QueryOptions{})
 	if err != nil {
-		log.Trace(ctx, "Could not check user count", err)
+		log.TraceContext(ctx, "Could not check user count", "error", err)
 		return
 	}
 	if count == 0 {
-		log.Trace(ctx, "No users found, skipping Insights data collection")
+		log.TraceContext(ctx, "No users found, skipping Insights data collection")
 		return
 	}
 	hc := httpclient.New(consts.DefaultHttpClientTimeOut)
@@ -111,16 +112,16 @@ func (c *insightsCollector) sendInsights(ctx context.Context) {
 	body := bytes.NewReader(data)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, consts.InsightsEndpoint, body)
 	if err != nil {
-		log.Trace(ctx, "Could not create Insights request", err)
+		log.TraceContext(ctx, "Could not create Insights request", "error", err)
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := hc.Do(req)
 	if err != nil {
-		log.Trace(ctx, "Could not send Insights data", err)
+		log.TraceContext(ctx, "Could not send Insights data", "error", err)
 		return
 	}
-	log.Info(ctx, "Sent Insights data (for details see http://navidrome.org/docs/getting-started/insights", "data",
+	slog.InfoContext(ctx, "Sent Insights data (for details see http://navidrome.org/docs/getting-started/insights", "data",
 		string(data), "server", consts.InsightsEndpoint, "status", resp.Status)
 	c.lastRun.Store(time.Now().UnixMilli())
 	c.lastStatus.Store(resp.StatusCode < 300)
@@ -321,31 +322,31 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 	var err error
 	data.Library.Tracks, err = c.ds.MediaFile().CountAll(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error reading tracks count", err)
+		log.TraceContext(ctx, "Error reading tracks count", "error", err)
 	}
 	data.Library.Albums, err = c.ds.Album().CountAll(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error reading albums count", err)
+		log.TraceContext(ctx, "Error reading albums count", "error", err)
 	}
 	data.Library.Artists, err = c.ds.Artist().CountAll(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error reading artists count", err)
+		log.TraceContext(ctx, "Error reading artists count", "error", err)
 	}
 	data.Library.Playlists, err = c.ds.Playlist().CountAll(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error reading playlists count", err)
+		log.TraceContext(ctx, "Error reading playlists count", "error", err)
 	}
 	data.Library.Shares, err = c.ds.Share().CountAll(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error reading shares count", err)
+		log.TraceContext(ctx, "Error reading shares count", "error", err)
 	}
 	data.Library.Radios, err = c.ds.Radio().CountAll(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error reading radios count", err)
+		log.TraceContext(ctx, "Error reading radios count", "error", err)
 	}
 	libs, err := c.ds.Library().GetAll(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error reading libraries", err)
+		log.TraceContext(ctx, "Error reading libraries", "error", err)
 	}
 	data.Library.Libraries = int64(len(libs))
 	for _, lib := range libs {
@@ -361,17 +362,17 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 		Filters: sqlb.Gt{"last_access_at": time.Now().Add(-7 * 24 * time.Hour)},
 	})
 	if err != nil {
-		log.Trace(ctx, "Error reading active users count", err)
+		log.TraceContext(ctx, "Error reading active users count", "error", err)
 	}
 	data.Library.FileSuffixes, err = c.ds.MediaFile().CountBySuffix(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error reading file suffixes count", err)
+		log.TraceContext(ctx, "Error reading file suffixes count", "error", err)
 	}
 
 	// Check for smart playlists
 	data.Config.HasSmartPlaylists, err = c.hasSmartPlaylists(ctx)
 	if err != nil {
-		log.Trace(ctx, "Error checking for smart playlists", err)
+		log.TraceContext(ctx, "Error checking for smart playlists", "error", err)
 	}
 
 	// Collect plugins if permitted and enabled
@@ -385,7 +386,7 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 			Filters: sqlb.Gt{"last_seen": time.Now().Add(-7 * 24 * time.Hour)},
 		})
 		if err != nil {
-			log.Trace(ctx, "Error reading active players count", err)
+			log.TraceContext(ctx, "Error reading active players count", "error", err)
 		}
 	}
 
@@ -400,7 +401,7 @@ func (c *insightsCollector) collect(ctx context.Context) []byte {
 	// Marshal to JSON
 	resp, err := json.Marshal(data)
 	if err != nil {
-		log.Trace(ctx, "Could not marshal Insights data", err)
+		log.TraceContext(ctx, "Could not marshal Insights data", "error", err)
 		return nil
 	}
 	return resp

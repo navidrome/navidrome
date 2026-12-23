@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils"
 )
 
@@ -159,10 +159,10 @@ func (c *Criteria) UnmarshalJSON(data []byte) error {
 
 	// Clamp LimitPercent to [0, 100]
 	if aux.LimitPercent < 0 {
-		log.Warn("limitPercent value out of range, clamping to 0", "value", aux.LimitPercent)
+		slog.Warn("limitPercent value out of range, clamping to 0", "value", aux.LimitPercent)
 		aux.LimitPercent = 0
 	} else if aux.LimitPercent > 100 {
-		log.Warn("limitPercent value out of range, clamping to 100", "value", aux.LimitPercent)
+		slog.Warn("limitPercent value out of range, clamping to 100", "value", aux.LimitPercent)
 		aux.LimitPercent = 100
 	}
 	c.LimitPercent = aux.LimitPercent

@@ -3,6 +3,7 @@ package matcher
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"math"
 	"slices"
@@ -10,7 +11,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/str"
 )
@@ -77,7 +77,7 @@ func (m *Matcher) resolveMatches(ctx context.Context, songs []agents.Song) (map[
 		if len(result) == 0 {
 			return nil, fmt.Errorf("failed to match tracks by title: %w", err)
 		}
-		log.Warn(ctx, "Title matching failed; returning matches from exact phases only", err)
+		slog.WarnContext(ctx, "Title matching failed; returning matches from exact phases only", "error", err)
 	}
 	return result, nil
 }

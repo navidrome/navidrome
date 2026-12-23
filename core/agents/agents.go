@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -127,7 +128,7 @@ func (a *Agents) getEnabledAgentNames() []enabledAgent {
 		} else if isPlugin {
 			validAgents = append(validAgents, enabledAgent{name: name, isPlugin: true})
 		} else {
-			log.Debug("Unknown agent ignored", "name", name, "available", availableAgentNames(availablePlugins))
+			slog.Debug("Unknown agent ignored", "name", name, "available", availableAgentNames(availablePlugins))
 		}
 	}
 	return validAgents
@@ -157,7 +158,7 @@ func (a *Agents) getAgent(ea enabledAgent) Interface {
 			if agent != nil {
 				return agent
 			}
-			log.Debug("Built-in agent not available. Disabled or missing configuration?", "name", ea.name)
+			slog.Debug("Built-in agent not available. Disabled or missing configuration?", "name", ea.name)
 		}
 	}
 
@@ -287,10 +288,10 @@ func (a *Agents) GetSimilarArtists(ctx context.Context, id, name, mbid string, l
 		similar, err := retriever.GetSimilarArtists(ctx, id, name, mbid, overLimit)
 		attempts.record(enabledAgent.name, err)
 		if len(similar) > 0 && err == nil {
-			if log.IsGreaterOrEqualTo(log.LevelTrace) {
-				log.Debug(ctx, "Got Similar Artists", "agent", ag.AgentName(), "artist", name, "similar", similar, "elapsed", time.Since(start))
+			if slog.Default().Enabled(ctx, log.LevelTrace) {
+				slog.DebugContext(ctx, "Got Similar Artists", "agent", ag.AgentName(), "artist", name, "similar", similar, "elapsed", time.Since(start))
 			} else {
-				log.Debug(ctx, "Got Similar Artists", "agent", ag.AgentName(), "artist", name, "similarReceived", len(similar), "elapsed", time.Since(start))
+				slog.DebugContext(ctx, "Got Similar Artists", "agent", ag.AgentName(), "artist", name, "similarReceived", len(similar), "elapsed", time.Since(start))
 			}
 			return similar, err
 		}
@@ -463,12 +464,12 @@ func callAgent[T any](ctx context.Context, agents *Agents, methodName string, fn
 		result, err := fn(ag)
 		attempts.record(enabledAgent.name, err)
 		if err != nil {
-			log.Trace(ctx, "Agent method call error", "method", methodName, "agent", ag.AgentName(), "error", err)
+			log.TraceContext(ctx, "Agent method call error", "method", methodName, "agent", ag.AgentName(), "error", err)
 			continue
 		}
 
 		if found(result) {
-			log.Debug(ctx, "Got result", "method", methodName, "agent", ag.AgentName(), "elapsed", time.Since(start))
+			slog.DebugContext(ctx, "Got result", "method", methodName, "agent", ag.AgentName(), "elapsed", time.Since(start))
 			return result, nil
 		}
 	}

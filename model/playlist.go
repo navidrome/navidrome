@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"iter"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/criteria"
 )
 
@@ -195,7 +195,7 @@ func normalizeChildPathRule(rule map[string]any, referencingPlaylistPath string)
 	case referencingPlaylistPath != "":
 		path = filepath.Join(filepath.Dir(referencingPlaylistPath), path)
 	default:
-		log.Warn("Cannot resolve relative playlist reference: playlist has no file path", "reference", path)
+		slog.Warn("Cannot resolve relative playlist reference: playlist has no file path", "reference", path)
 	}
 	normalized := maps.Clone(rule)
 	normalized["path"] = path

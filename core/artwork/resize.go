@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -24,9 +25,9 @@ func init() {
 		// gen2brain/webp picks native vs WASM in its own init(), with no way to switch at
 		// runtime: 32-bit builds need the "nodynamic" tag (see release/build-tags.sh) to force WASM.
 		if err := webp.Dynamic(); err != nil {
-			log.Debug("Artwork: Using WASM WebP encoder/decoder", "reason", err)
+			slog.Debug("Artwork: Using WASM WebP encoder/decoder", "reason", err)
 		} else {
-			log.Debug("Artwork: Using native libwebp for WebP encoding/decoding")
+			slog.Debug("Artwork: Using native libwebp for WebP encoding/decoding")
 		}
 	})
 }
@@ -42,7 +43,7 @@ var bufPool = sync.Pool{
 func resizeImageData(ctx context.Context, ffm ffmpeg.FFmpeg, data []byte, size int, square bool) (io.Reader, int, error) {
 	start := time.Now()
 	defer func() {
-		log.Trace(ctx, "Artwork: Resized image", "bytes", len(data), "size", size, "square", square,
+		log.TraceContext(ctx, "Artwork: Resized image", "bytes", len(data), "size", size, "square", square,
 			"elapsed", time.Since(start))
 	}()
 	if isAnimatedGIF(data) {
@@ -52,7 +53,7 @@ func resizeImageData(ctx context.Context, ffm ffmpeg.FFmpeg, data []byte, size i
 			if err == nil {
 				return r, 0, nil
 			}
-			log.Warn(ctx, "Artwork: Could not convert animated GIF, falling back to static", err)
+			slog.WarnContext(ctx, "Artwork: Could not convert animated GIF, falling back to static", "error", err)
 		}
 	} else if isAnimatedWebP(data) || isAnimatedPNG(data) {
 		// The static resize would keep only the first frame.

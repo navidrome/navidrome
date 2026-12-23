@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/log"
@@ -41,7 +42,7 @@ func runSearchRebuild(ctx context.Context) {
 	requireExistingDB()
 
 	if !searchRebuildForce && !confirmYES("This will rebuild the search index. Make sure Navidrome is not running.") {
-		log.Warn("Rebuild cancelled")
+		slog.Warn("Rebuild cancelled")
 		return
 	}
 
@@ -49,7 +50,7 @@ func runSearchRebuild(ctx context.Context) {
 	err := db.RebuildFTS(ctx, db.Db())
 	db.Close(ctx)
 	if err != nil {
-		log.Fatal("Error rebuilding the search index", err)
+		log.Fatal("Error rebuilding the search index", "error", err)
 	}
 	fmt.Println("Search index rebuilt successfully.")
 }

@@ -3,10 +3,10 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"strings"
 
 	"github.com/deluan/sanitize"
-	"github.com/navidrome/navidrome/log"
 	"github.com/pressly/goose/v3"
 )
 
@@ -51,7 +51,7 @@ func upAddOrderTitleToMediaFile_populateOrderTitle(ctx context.Context, tx *sql.
 		orderTitle := strings.TrimSpace(sanitize.Accents(title))
 		_, err = stmt.ExecContext(ctx, orderTitle, id)
 		if err != nil {
-			log.Error("Error setting media_file's order_title", "title", title, "id", id, err)
+			slog.Error("Error setting media_file's order_title", "title", title, "id", id, "error", err)
 		}
 	}
 	return rows.Err()

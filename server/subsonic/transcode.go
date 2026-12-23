@@ -4,13 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
 
 	"github.com/navidrome/navidrome/core/ffmpeg"
 	"github.com/navidrome/navidrome/core/stream"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
@@ -295,7 +295,7 @@ func (api *Router) GetTranscodeDecision(w http.ResponseWriter, r *http.Request) 
 			if hasPlayer && player.Client != "" {
 				clientName = player.Client
 			}
-			log.Debug(ctx, "Player forced format not supported by client; falling back to negotiation",
+			slog.DebugContext(ctx, "Player forced format not supported by client; falling back to negotiation",
 				"forcedFormat", trc.TargetFormat, "client", clientName)
 		}
 	}
@@ -305,7 +305,7 @@ func (api *Router) GetTranscodeDecision(w http.ResponseWriter, r *http.Request) 
 		maxBitRate = player.MaxBitRate
 	}
 	if clientInfo.CapBitrate(maxBitRate) {
-		log.Debug(ctx, "Applied bitrate ceiling to transcode decision",
+		slog.DebugContext(ctx, "Applied bitrate ceiling to transcode decision",
 			"maxBitRate", maxBitRate, "client", clientInfo.Name)
 	}
 
@@ -315,14 +315,14 @@ func (api *Router) GetTranscodeDecision(w http.ResponseWriter, r *http.Request) 
 		if errors.Is(err, model.ErrNotFound) {
 			return nil, newError(responses.ErrorDataNotFound, "media file not found: %s", mediaID)
 		}
-		log.Error(ctx, "Error retrieving media file", "mediaID", mediaID, err)
+		slog.ErrorContext(ctx, "Error retrieving media file", "mediaID", mediaID, "error", err)
 		return nil, newError(responses.ErrorGeneric, "error retrieving media file")
 	}
 
 	// Make the decision
 	decision, err := api.transcodeDecision.MakeDecision(ctx, mf, clientInfo, stream.TranscodeOptions{})
 	if err != nil {
-		log.Error(ctx, "Failed to make transcode decision", "mediaID", mediaID, err)
+		slog.ErrorContext(ctx, "Failed to make transcode decision", "mediaID", mediaID, "error", err)
 		code, reason := transcodeFailure(err)
 		return nil, newError(code, "failed to make transcode decision: %s", reason)
 	}
@@ -332,7 +332,7 @@ func (api *Router) GetTranscodeDecision(w http.ResponseWriter, r *http.Request) 
 	if decision.CanDirectPlay || decision.CanTranscode {
 		transcodeParams, err = api.transcodeDecision.CreateTranscodeParams(decision)
 		if err != nil {
-			log.Error(ctx, "Failed to create transcode token", "mediaID", mediaID, err)
+			slog.ErrorContext(ctx, "Failed to create transcode token", "mediaID", mediaID, "error", err)
 			return nil, newError(responses.ErrorGeneric, "failed to create transcode token")
 		}
 	}
@@ -404,7 +404,7 @@ func (api *Router) GetTranscodeStream(w http.ResponseWriter, r *http.Request) (*
 		if errors.Is(err, model.ErrNotFound) {
 			http.Error(w, "Not Found", http.StatusNotFound)
 		} else {
-			log.Error(ctx, "Error retrieving media file", "mediaID", mediaID, err)
+			slog.ErrorContext(ctx, "Error retrieving media file", "mediaID", mediaID, "error", err)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		}
 		return nil, nil
@@ -415,10 +415,10 @@ func (api *Router) GetTranscodeStream(w http.ResponseWriter, r *http.Request) (*
 	if err != nil {
 		switch {
 		case errors.Is(err, stream.ErrTokenInvalid), errors.Is(err, stream.ErrTokenStale):
-			log.Warn(ctx, "Invalid or stale transcode token", "mediaID", mediaID, err)
+			slog.WarnContext(ctx, "Invalid or stale transcode token", "mediaID", mediaID, "error", err)
 			http.Error(w, "Gone", http.StatusGone)
 		default:
-			log.Error(ctx, "Error validating transcode params", err)
+			slog.ErrorContext(ctx, "Error validating transcode params", "error", err)
 			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		}
 		return nil, nil
@@ -427,15 +427,15 @@ func (api *Router) GetTranscodeStream(w http.ResponseWriter, r *http.Request) (*
 	// Create stream
 	stream, err := api.streamer.NewStream(ctx, mf, streamReq)
 	if err != nil {
-		log.Error(ctx, "Error creating stream", "mediaID", mediaID, err)
+		slog.ErrorContext(ctx, "Error creating stream", "mediaID", mediaID, "error", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return nil, nil
 	}
 
 	// Make sure the stream will be closed at the end
 	defer func() {
-		if err := stream.Close(); err != nil && log.IsGreaterOrEqualTo(log.LevelDebug) {
-			log.Error("Error closing stream", "id", mediaID, "file", stream.Name(), err)
+		if err := stream.Close(); err != nil && slog.Default().Enabled(ctx, slog.LevelDebug) {
+			slog.Error("Error closing stream", "id", mediaID, "file", stream.Name(), "error", err)
 		}
 	}()
 

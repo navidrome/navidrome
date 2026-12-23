@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -15,7 +16,6 @@ import (
 	"github.com/mattn/go-sqlite3"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 )
 
 const (
@@ -138,7 +138,7 @@ func checkRestoreSource(ctx context.Context, backupDb *sql.DB, path string, inte
 
 func Backup(ctx context.Context) (string, error) {
 	destPath := backupPath(time.Now())
-	log.Debug(ctx, "Creating backup", "path", destPath)
+	slog.DebugContext(ctx, "Creating backup", "path", destPath)
 	backupDb, err := openBackupFile(destPath)
 	if err != nil {
 		return "", err
@@ -153,7 +153,7 @@ func Backup(ctx context.Context) (string, error) {
 }
 
 func Restore(ctx context.Context, path string, integrityCheck bool) error {
-	log.Debug(ctx, "Restoring backup", "path", path)
+	slog.DebugContext(ctx, "Restoring backup", "path", path)
 
 	// The driver splits the DSN at '?', so such a path would open a different file.
 	if strings.ContainsRune(path, '?') {
@@ -213,7 +213,7 @@ func Prune(ctx context.Context) (int, error) {
 	var errs []error
 
 	for _, timeToPrune := range backupTimes[conf.Server().Backup.Count:] {
-		log.Debug(ctx, "Pruning backup", "time", timeToPrune)
+		slog.DebugContext(ctx, "Pruning backup", "backupTime", timeToPrune)
 		path := backupPath(timeToPrune)
 		err = os.Remove(path)
 		if err != nil {
@@ -225,7 +225,7 @@ func Prune(ctx context.Context) (int, error) {
 
 	if len(errs) > 0 {
 		err = errors.Join(errs...)
-		log.Error(ctx, "Failed to delete one or more files", "errors", err)
+		slog.ErrorContext(ctx, "Failed to delete one or more files", "errors", err)
 	}
 
 	return pruneCount, err

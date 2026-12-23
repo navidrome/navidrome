@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/utils"
@@ -64,7 +64,7 @@ func getPIDAttr(mf model.MediaFile, md Metadata, attr string, prependLibId bool,
 	switch attr {
 	case "albumid":
 		if spec == albumSpec {
-			log.Error("Recursive PID definition detected, ignoring `albumid`", "spec", spec)
+			slog.Error("Recursive PID definition detected, ignoring `albumid`", "spec", spec)
 			return ""
 		}
 		return computePID(mf, md, albumSpec, albumSpec, prependLibId, hash)

@@ -5,13 +5,13 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing/fstest"
 	"unicode/utf8"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/run"
 	"github.com/pressly/goose/v3"
@@ -176,7 +176,7 @@ join library on media_file.library_id = library.id`, string(os.PathSeparator)))
 		err = fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				// Don't abort the walk, just log the error
-				log.Error("error walking folder to DB", "path", path, err)
+				slog.Error("error walking folder to DB", "path", path, "error", err)
 				return nil
 			}
 			// Skip entries that are not directories
@@ -188,7 +188,7 @@ join library on media_file.library_id = library.id`, string(os.PathSeparator)))
 			f := model.NewFolder(lib, path)
 			_, err = stmt.ExecContext(ctx, f.ID, lib.ID, f.Path, f.Name, f.ParentID)
 			if err != nil {
-				log.Error("error writing folder to DB", "path", path, err)
+				slog.Error("error writing folder to DB", "path", path, "error", err)
 			}
 			return err
 		})

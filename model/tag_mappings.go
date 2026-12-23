@@ -2,6 +2,7 @@ package model
 
 import (
 	"cmp"
+	"log/slog"
 	"maps"
 	"regexp"
 	"slices"
@@ -12,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/resources"
 	"gopkg.in/yaml.v3"
@@ -125,7 +125,7 @@ func compileExceptionsRegex(exceptions []string) *regexp.Regexp {
 	}
 	rx, err := regexp.Compile("(?i)(" + strings.Join(escaped, "|") + ")")
 	if err != nil {
-		log.Warn("Error compiling split exceptions regexp", "exceptions", exceptions, err)
+		slog.Warn("Error compiling split exceptions regexp", "exceptions", exceptions, "error", err)
 		return nil
 	}
 	return rx
@@ -250,7 +250,7 @@ var parseMappings = sync.OnceValues(func() (map[TagName]TagConf, mappingsConf) {
 	// Merge main and additional mappings, log an error if a tag is found in both
 	for k, v := range _mappings.Main {
 		if _, ok := _mappings.Additional[k]; ok {
-			log.Error("Tag found in both main and additional mappings", "tag", k)
+			slog.Error("Tag found in both main and additional mappings", "tag", k)
 		}
 		normalized[k] = v
 	}
@@ -265,7 +265,7 @@ func collectTags(tagMappings, normalized map[TagName]TagConf) {
 		}
 		if v.Split != nil {
 			if v.Type != "" && v.Type != TagTypeString {
-				log.Error("Tag splitting only available for string types", "tag", k, "split", v.Split,
+				slog.Error("Tag splitting only available for string types", "tag", k, "split", v.Split,
 					"type", string(v.Type))
 				v.Split = nil
 			} else {
@@ -289,7 +289,7 @@ func compileSplitRegex(tagName TagName, split []string) *regexp.Regexp {
 	// If no valid separators remain, return nil, which means that values are not split.
 	if len(escaped) == 0 {
 		if len(split) > 0 {
-			log.Warn("No valid separators found in split list", "split", split, "tag", tagName)
+			slog.Warn("No valid separators found in split list", "split", split, "tag", tagName)
 		}
 		return nil
 	}
@@ -298,7 +298,7 @@ func compileSplitRegex(tagName TagName, split []string) *regexp.Regexp {
 	pattern := "(?i)(" + strings.Join(escaped, "|") + ")"
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		log.Warn("Error compiling regexp for split list", "pattern", pattern, "tag", tagName, "split", split, err)
+		slog.Warn("Error compiling regexp for split list", "pattern", pattern, "tag", tagName, "split", split, "error", err)
 		return nil
 	}
 	return re
@@ -327,15 +327,15 @@ func numericTagNames() []string {
 func (m *mappingsConf) load() {
 	mappingsFile, err := resources.FS().Open("mappings.yaml")
 	if err != nil {
-		log.Error("Error opening mappings.yaml", err)
+		slog.Error("Error opening mappings.yaml", "error", err)
 	}
 	decoder := yaml.NewDecoder(mappingsFile)
 	err = decoder.Decode(m)
 	if err != nil {
-		log.Error("Error decoding mappings.yaml", err)
+		slog.Error("Error decoding mappings.yaml", "error", err)
 	}
 	if len(m.Main) == 0 {
-		log.Error("No tag mappings found in mappings.yaml, check the format")
+		slog.Error("No tag mappings found in mappings.yaml, check the format")
 	}
 
 	// Use Scanner.GenreSeparators if specified and Tags.genre has no aliases
@@ -344,7 +344,7 @@ func (m *mappingsConf) load() {
 		genreConf.Split = strings.Split(conf.Server().Scanner.GenreSeparators, "")
 		genreConf.SplitRx = compileSplitRegex("genre", genreConf.Split)
 		m.Main[TagName("genre")] = genreConf
-		log.Debug("Loading deprecated list of genre separators", "separators", genreConf.Split)
+		slog.Debug("Loading deprecated list of genre separators", "separators", genreConf.Split)
 	}
 
 	// Overwrite the default mappings with the ones from the config

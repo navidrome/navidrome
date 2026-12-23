@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path"
@@ -18,7 +19,6 @@ import (
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -65,7 +65,7 @@ func (a *archiver) ZipArtist(ctx context.Context, id string, format string, bitr
 func (a *archiver) zipAlbums(ctx context.Context, id string, format string, bitrate int, out io.Writer, filters sqlb.Sqlizer, rootArt model.ArtworkID) error {
 	mfs, err := a.ds.MediaFile().GetAll(ctx, model.QueryOptions{Filters: filters, Sort: "album"})
 	if err != nil {
-		log.Error(ctx, "Error loading mediafiles from artist", "id", id, err)
+		slog.ErrorContext(ctx, "Error loading mediafiles from artist", "id", id, "error", err)
 		return err
 	}
 
@@ -76,7 +76,7 @@ func (a *archiver) zipAlbums(ctx context.Context, id string, format string, bitr
 		discs := slice.Group(album, func(mf model.MediaFile) int { return mf.DiscNumber })
 		isMultiDisc := len(discs) > 1
 		folder := folders[album[0].AlbumID]
-		log.Debug(ctx, "Zipping album", "name", album[0].Album, "artist", album[0].AlbumArtist, "folder", folder,
+		slog.DebugContext(ctx, "Zipping album", "name", album[0].Album, "artist", album[0].AlbumArtist, "folder", folder,
 			"format", format, "bitrate", bitrate, "isMultiDisc", isMultiDisc, "numTracks", len(album))
 		for _, mf := range album {
 			req := a.resolveRequest(ctx, &mf, format, bitrate)
@@ -97,7 +97,7 @@ func (a *archiver) zipAlbums(ctx context.Context, id string, format string, bitr
 	a.addCoverArtToZip(ctx, z, rootArt, "")
 	err = z.Close()
 	if err != nil {
-		log.Error(ctx, "Error closing zip file", "id", id, err)
+		slog.ErrorContext(ctx, "Error closing zip file", "id", id, "error", err)
 	}
 	return err
 }
@@ -183,7 +183,7 @@ func (a *archiver) ZipShare(ctx context.Context, s *model.Share, out io.Writer) 
 	if !s.Downloadable {
 		return model.ErrNotAuthorized
 	}
-	log.Debug(ctx, "Zipping share", "name", s.ID, "format", s.Format, "bitrate", s.MaxBitRate, "numTracks", len(s.Tracks))
+	slog.DebugContext(ctx, "Zipping share", "name", s.ID, "format", s.Format, "bitrate", s.MaxBitRate, "numTracks", len(s.Tracks))
 	// The share is the authorization (as in the public image handler): an anonymous lookup would
 	// hide a private playlist. Only the cover read is elevated.
 	coverCtx := request.WithUser(ctx, model.User{IsAdmin: true})
@@ -193,11 +193,11 @@ func (a *archiver) ZipShare(ctx context.Context, s *model.Share, out io.Writer) 
 func (a *archiver) ZipPlaylist(ctx context.Context, id string, format string, bitrate int, out io.Writer) error {
 	pls, err := a.ds.Playlist().GetWithTracks(ctx, id, true, false)
 	if err != nil {
-		log.Error(ctx, "Error loading mediafiles from playlist", "id", id, err)
+		slog.ErrorContext(ctx, "Error loading mediafiles from playlist", "id", id, "error", err)
 		return err
 	}
 	mfs := pls.MediaFiles()
-	log.Debug(ctx, "Zipping playlist", "name", pls.Name, "format", format, "bitrate", bitrate, "numTracks", len(mfs))
+	slog.DebugContext(ctx, "Zipping playlist", "name", pls.Name, "format", format, "bitrate", bitrate, "numTracks", len(mfs))
 	return a.zipMediaFiles(ctx, id, pls.Name, format, bitrate, out, mfs, ctx, pls.CoverArtID(), true)
 }
 
@@ -227,20 +227,20 @@ func (a *archiver) zipMediaFiles(ctx context.Context, id, name string, format st
 			Method:   zip.Store,
 		})
 		if err != nil {
-			log.Error(ctx, "Error creating playlist zip entry", err)
+			slog.ErrorContext(ctx, "Error creating playlist zip entry", "error", err)
 			return err
 		}
 
 		_, err = w.Write([]byte(zippedMfs.ToM3U8(plsName, false)))
 		if err != nil {
-			log.Error(ctx, "Error writing m3u in zip", err)
+			slog.ErrorContext(ctx, "Error writing m3u in zip", "error", err)
 			return err
 		}
 	}
 
 	err := z.Close()
 	if err != nil {
-		log.Error(ctx, "Error closing zip file", "id", id, err)
+		slog.ErrorContext(ctx, "Error closing zip file", "id", id, "error", err)
 	}
 	return err
 }
@@ -274,12 +274,12 @@ func (a *archiver) addFileToZip(ctx context.Context, z *zip.Writer, mf model.Med
 		r, err = os.Open(path)
 	}
 	if err != nil {
-		log.Error(ctx, "Error opening file for zipping", "file", path, "format", req.Format, err)
+		slog.ErrorContext(ctx, "Error opening file for zipping", "file", path, "format", req.Format, "error", err)
 		return err
 	}
 	defer func() {
-		if err := r.Close(); err != nil && log.IsGreaterOrEqualTo(log.LevelDebug) {
-			log.Error(ctx, "Error closing stream", "id", mf.ID, "file", path, err)
+		if err := r.Close(); err != nil && slog.Default().Enabled(ctx, slog.LevelDebug) {
+			slog.ErrorContext(ctx, "Error closing stream", "id", mf.ID, "file", path, "error", err)
 		}
 	}()
 
@@ -289,13 +289,13 @@ func (a *archiver) addFileToZip(ctx context.Context, z *zip.Writer, mf model.Med
 		Method:   zip.Store,
 	})
 	if err != nil {
-		log.Error(ctx, "Error creating zip entry", "file", path, err)
+		slog.ErrorContext(ctx, "Error creating zip entry", "file", path, "error", err)
 		return err
 	}
 
 	_, err = io.Copy(w, r)
 	if err != nil {
-		log.Error(ctx, "Error zipping file", "file", path, err)
+		slog.ErrorContext(ctx, "Error zipping file", "file", path, "error", err)
 		return err
 	}
 
@@ -310,16 +310,16 @@ func (a *archiver) addCoverArtToZip(ctx context.Context, z *zip.Writer, artID mo
 	// Buffered so a failed read leaves no empty entry.
 	data, err := a.readCoverArt(ctx, artID)
 	if errors.Is(err, artwork.ErrUnavailable) || errors.Is(err, model.ErrNotFound) {
-		log.Debug(ctx, "No cover art to add to zip", "artID", artID)
+		slog.DebugContext(ctx, "No cover art to add to zip", "artID", artID)
 		return
 	}
 	if err != nil {
-		log.Warn(ctx, "Error reading cover art for zipping", "artID", artID, err)
+		slog.WarnContext(ctx, "Error reading cover art for zipping", "artID", artID, "error", err)
 		return
 	}
 	ext := coverArtExtension(data)
 	if ext == "" {
-		log.Warn(ctx, "Unknown cover art image type, not adding it to zip", "artID", artID)
+		slog.WarnContext(ctx, "Unknown cover art image type, not adding it to zip", "artID", artID)
 		return
 	}
 	w, err := z.CreateHeader(&zip.FileHeader{
@@ -328,11 +328,11 @@ func (a *archiver) addCoverArtToZip(ctx context.Context, z *zip.Writer, artID mo
 		Method:   zip.Store,
 	})
 	if err != nil {
-		log.Warn(ctx, "Error creating cover art zip entry", "artID", artID, err)
+		slog.WarnContext(ctx, "Error creating cover art zip entry", "artID", artID, "error", err)
 		return
 	}
 	if _, err = w.Write(data); err != nil {
-		log.Warn(ctx, "Error zipping cover art", "artID", artID, err)
+		slog.WarnContext(ctx, "Error zipping cover art", "artID", artID, "error", err)
 	}
 }
 

@@ -2,13 +2,13 @@ package model
 
 import (
 	"cmp"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils/str"
 )
 
@@ -92,7 +92,7 @@ func parseLRC(language, text string) (*Lyrics, error) {
 					{
 						off, err := strconv.ParseInt(strings.TrimSpace(idTag[2]), 10, 64)
 						if err != nil {
-							log.Warn("Error parsing offset", "offset", idTag[2], "error", err)
+							slog.Warn("Error parsing offset", "offset", idTag[2], "error", err)
 						} else {
 							offset = &off
 						}

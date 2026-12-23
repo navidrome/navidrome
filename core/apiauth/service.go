@@ -5,12 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/gg"
 )
@@ -73,7 +73,7 @@ func (s *Service) Login(ctx context.Context, username, password string, meta Cli
 		return nil, err
 	}
 	if err := s.ds.User().UpdateLastLoginAt(ctx, res.User.ID); err != nil {
-		log.Warn(ctx, "API v1: could not update last login", "user", res.User.UserName, err)
+		slog.WarnContext(ctx, "API v1: could not update last login", "user", res.User.UserName, "error", err)
 	}
 	return issued, nil
 }
@@ -143,7 +143,7 @@ func (s *Service) Authenticate(ctx context.Context, secret, ip string) (*Princip
 // dropIdle deletes every grant still idle at idleSince, of any user, sparing one renewed meanwhile.
 func (s *Service) dropIdle(ctx context.Context, id string, idleSince time.Time) {
 	if _, err := s.ds.Grant().DeleteIdle(ctx, idleSince); err != nil {
-		log.Warn(ctx, "API v1: could not delete idle grants", "grant", id, err)
+		slog.WarnContext(ctx, "API v1: could not delete idle grants", "grant", id, "error", err)
 	}
 }
 
@@ -168,7 +168,7 @@ func (s *Service) settleEpoch(ctx context.Context, grantID string) (*model.Grant
 	}
 	if g.UserEpoch != u.TokenEpoch {
 		if err := s.ds.Grant().DeleteStaleEpochs(ctx, u.ID, u.TokenEpoch); err != nil {
-			log.Warn(ctx, "API v1: could not delete the user's grants from older epochs", "user", u.ID, "grant", grantID, err)
+			slog.WarnContext(ctx, "API v1: could not delete the user's grants from older epochs", "user", u.ID, "grant", grantID, "error", err)
 		}
 		return nil, nil, model.ErrInvalidAuth
 	}
@@ -182,7 +182,7 @@ func (s *Service) touch(ctx context.Context, g *model.Grant, ip string) {
 		return
 	}
 	if err := s.ds.Grant().Touch(ctx, g.ID, ip, now, now.Add(-touchInterval)); err != nil {
-		log.Warn(ctx, "API v1: could not record grant use", "grant", g.ID, err)
+		slog.WarnContext(ctx, "API v1: could not record grant use", "grant", g.ID, "error", err)
 	}
 }
 

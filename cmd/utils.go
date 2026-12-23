@@ -50,7 +50,7 @@ func getAdminContext(ctx context.Context) (model.DataStore, context.Context) {
 	ctx = auth.WithAdminUser(ctx, ds)
 	u, _ := request.UserFrom(ctx)
 	if !u.IsAdmin {
-		log.Fatal(ctx, "There must be at least one admin user to run this command.")
+		log.FatalContext(ctx, "There must be at least one admin user to run this command.")
 	}
 	return ds, ctx
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -41,7 +42,7 @@ func New(ds model.DataStore, broker events.Broker, insights metrics.Insights, lo
 	s := &Server{ds: ds, broker: broker, insights: insights, logins: logins}
 	ctx := context.TODO()
 	if err := initialSetup(ctx, ds); err != nil {
-		log.Fatal("Error running initial setup", err)
+		log.Fatal("Error running initial setup", "error", err)
 	}
 	auth.Init(ctx, s.ds)
 	s.initRoutes()
@@ -58,7 +59,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) MountRouter(description, urlPath string, subRouter http.Handler) {
 	urlPath = path.Join(conf.Server().BasePath, urlPath)
-	log.Info(fmt.Sprintf("Mounting %s routes", description), "path", urlPath)
+	slog.Info(fmt.Sprintf("Mounting %s routes", description), "path", urlPath)
 	s.router.Group(func(r chi.Router) {
 		r.Mount(urlPath, subRouter)
 	})
@@ -108,7 +109,7 @@ func (s *Server) Run(ctx context.Context, addr string, port int, tlsCert string,
 		var err error
 		if tlsEnabled {
 			// Start the HTTPS server
-			log.Info("Starting server with TLS (HTTPS) enabled", "tlsCert", tlsCert, "tlsKey", tlsKey)
+			slog.Info("Starting server with TLS (HTTPS) enabled", "tlsCert", tlsCert, "tlsKey", tlsKey)
 			err = server.ServeTLS(listener, tlsCert, tlsKey)
 		} else {
 			// Start the HTTP server
@@ -125,10 +126,10 @@ func (s *Server) Run(ctx context.Context, addr string, port int, tlsCert string,
 	// Wait a short time to make sure the server has started successfully
 	select {
 	case err := <-errC:
-		log.Error(ctx, "Could not start server. Aborting", err)
+		slog.ErrorContext(ctx, "Could not start server. Aborting", "error", err)
 		return fmt.Errorf("starting server: %w", err)
 	case <-time.After(50 * time.Millisecond):
-		log.Info(ctx, "----> Navidrome server is ready!", "address", addr, "startupTime", startupTime, "tlsEnabled", tlsEnabled)
+		slog.InfoContext(ctx, "----> Navidrome server is ready!", "address", addr, "startupTime", startupTime, "tlsEnabled", tlsEnabled)
 	}
 
 	// Wait for a signal to terminate
@@ -140,12 +141,12 @@ func (s *Server) Run(ctx context.Context, addr string, port int, tlsCert string,
 	}
 
 	// Try to stop the HTTP server gracefully
-	log.Info(ctx, "Stopping HTTP server")
+	slog.InfoContext(ctx, "Stopping HTTP server")
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	server.SetKeepAlivesEnabled(false)
 	if err := server.Shutdown(ctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		log.Error(ctx, "Unexpected error in http.Shutdown()", err)
+		slog.ErrorContext(ctx, "Unexpected error in http.Shutdown()", "error", err)
 	}
 	return nil
 }
@@ -216,11 +217,11 @@ func (s *Server) mountAuthenticationRoutes() chi.Router {
 		r.Use(LimitLoginBody)
 		r.Group(func(r chi.Router) {
 			if conf.Server().AuthRequestLimit > 0 {
-				log.Info("Login rate limit set", "requestLimit", conf.Server().AuthRequestLimit,
+				slog.Info("Login rate limit set", "requestLimit", conf.Server().AuthRequestLimit,
 					"windowLength", conf.Server().AuthWindowLength)
 				r.Use(ClientIPRateLimiter(conf.Server().AuthRequestLimit, conf.Server().AuthWindowLength))
 			} else {
-				log.Warn("Login rate limit is disabled! Consider enabling it to be protected against brute-force attacks")
+				slog.Warn("Login rate limit is disabled! Consider enabling it to be protected against brute-force attacks")
 			}
 			r.Post("/login", login(s.ds))
 			if s.logins != nil {

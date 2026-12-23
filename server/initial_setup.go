@@ -3,13 +3,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/ffmpeg"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -24,7 +24,7 @@ func initialSetup(ctx context.Context, ds model.DataStore) error {
 		return nil
 	}
 	return ds.WithTxRetry(ctx, func(ctx context.Context, tx model.DataStore) error {
-		log.Info("Running initial setup")
+		slog.Info("Running initial setup")
 		if conf.Server().DevAutoCreateAdminPassword != "" {
 			if err := createInitialAdminUser(ctx, tx, conf.Server().DevAutoCreateAdminPassword); err != nil {
 				return err
@@ -43,7 +43,7 @@ func createInitialAdminUser(ctx context.Context, ds model.DataStore, initialPass
 	}
 	if c == 0 {
 		newID := id.NewRandom()
-		log.Warn("Creating initial admin user. This should only be used for development purposes!!",
+		slog.Warn("Creating initial admin user. This should only be used for development purposes!!",
 			"user", consts.DevInitialUserName, "password", initialPassword, "id", newID)
 		initialUser := model.User{
 			ID:          newID,
@@ -64,26 +64,26 @@ func checkFFmpegInstallation() {
 	f := ffmpeg.New()
 	_, err := f.CmdPath()
 	if err != nil {
-		log.Warn("Unable to find ffmpeg. Transcoding will fail if used", err)
+		slog.Warn("Unable to find ffmpeg. Transcoding will fail if used", "error", err)
 		return
 	}
 	if !f.IsProbeAvailable() {
-		log.Warn("Unable to find ffprobe. Transcoding decisions will be limited")
+		slog.Warn("Unable to find ffprobe. Transcoding decisions will be limited")
 	}
 }
 
 func checkExternalCredentials() {
 	if conf.Server().EnableExternalServices {
 		if !conf.Server().LastFM.Enabled {
-			log.Info("Last.fm integration is DISABLED")
+			slog.Info("Last.fm integration is DISABLED")
 		} else {
-			log.Debug("Last.fm integration is ENABLED")
+			slog.Debug("Last.fm integration is ENABLED")
 		}
 
 		if !conf.Server().ListenBrainz.Enabled {
-			log.Info("ListenBrainz integration is DISABLED")
+			slog.Info("ListenBrainz integration is DISABLED")
 		} else {
-			log.Debug("ListenBrainz integration is ENABLED", "ListenBrainz.BaseURL", conf.Server().ListenBrainz.BaseURL)
+			slog.Debug("ListenBrainz integration is ENABLED", "ListenBrainz.BaseURL", conf.Server().ListenBrainz.BaseURL)
 		}
 	}
 }

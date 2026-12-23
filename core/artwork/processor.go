@@ -11,6 +11,7 @@ import (
 	"image/draw"
 	_ "image/gif" // the only artwork format with no other importer in this package
 	"io"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -87,14 +88,14 @@ func (p *processor) acquire(ctx context.Context, item model.ArtworkQueueItem) (o
 	repo := p.ds.Artwork()
 	start := time.Now()
 	defer func() {
-		log.Debug(ctx, "Artwork: Acquisition finished", "kind", item.ItemKind, "id", item.ItemID,
+		slog.DebugContext(ctx, "Artwork: Acquisition finished", "kind", item.ItemKind, "id", item.ItemID,
 			"outcome", out, "elapsed", time.Since(start))
 	}()
 
 	res, err := p.resolver.resolve(ctx, item)
 	if err != nil {
 		traceStage(ctx, "resolve", err)
-		log.Warn(ctx, "Artwork: Could not resolve item", "kind", item.ItemKind, "id", item.ItemID, err)
+		slog.WarnContext(ctx, "Artwork: Could not resolve item", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 		return outcomeFailed, nil, 0
 	}
 	if retry, ok := errors.AsType[*agents.RetryLaterError](res.extErr); ok {
@@ -111,7 +112,7 @@ func (p *processor) acquire(ctx context.Context, item model.ArtworkQueueItem) (o
 				}
 				t.add(TraceStep{Candidate: cmp.Or(res.source, "source"), Outcome: outcome})
 			}
-			log.Debug(ctx, "Artwork: No image, but a source faulted; keeping previous state",
+			slog.DebugContext(ctx, "Artwork: No image, but a source faulted; keeping previous state",
 				"kind", item.ItemKind, "id", item.ItemID, "extErr", res.extErr, "localError", res.localError)
 			return outcomeFailed, nil, retryIn
 		}
@@ -123,26 +124,26 @@ func (p *processor) acquire(ctx context.Context, item model.ArtworkQueueItem) (o
 	data, err := readCapped(res.reader)
 	if err != nil {
 		traceStage(ctx, "read", err)
-		log.Warn(ctx, "Artwork: Failed to read resolved image", "kind", item.ItemKind, "id", item.ItemID, "source", res.source, err)
+		slog.WarnContext(ctx, "Artwork: Failed to read resolved image", "kind", item.ItemKind, "id", item.ItemID, "source", res.source, "error", err)
 		return outcomeFailed, nil, retryIn
 	}
-	log.Debug(ctx, "Artwork: Read resolved image", "kind", item.ItemKind, "id", item.ItemID,
+	slog.DebugContext(ctx, "Artwork: Read resolved image", "kind", item.ItemKind, "id", item.ItemID,
 		"source", res.source, "bytes", len(data), "elapsed", time.Since(readStart))
 
 	hashStart := time.Now()
 	hash, err := hashImage(bytes.NewReader(data))
 	if err != nil {
 		traceStage(ctx, "hash", err)
-		log.Warn(ctx, "Artwork: Failed to hash image", "kind", item.ItemKind, "id", item.ItemID, err)
+		slog.WarnContext(ctx, "Artwork: Failed to hash image", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 		return outcomeFailed, nil, retryIn
 	}
-	log.Trace(ctx, "Artwork: Hashed image", "kind", item.ItemKind, "id", item.ItemID,
+	log.TraceContext(ctx, "Artwork: Hashed image", "kind", item.ItemKind, "id", item.ItemID,
 		"hash", hash, "bytes", len(data), "elapsed", time.Since(hashStart))
 
 	art, err := repo.GetImage(ctx, hash)
 	switch {
 	case err == nil && art.Width > 0:
-		log.Debug(ctx, "Artwork: Reusing a known image, skipping decode", "kind", item.ItemKind,
+		slog.DebugContext(ctx, "Artwork: Reusing a known image, skipping decode", "kind", item.ItemKind,
 			"id", item.ItemID, "hash", hash)
 	// A row with no dimensions was stored when no decoder matched; retry in case one exists now.
 	case err == nil, errors.Is(err, model.ErrNotFound):
@@ -151,20 +152,20 @@ func (p *processor) acquire(ctx context.Context, item model.ArtworkQueueItem) (o
 		// Extension-matched local bytes we cannot decode are most likely a codec we lack; an
 		// external body carries no such guarantee, and empty bytes are no image at all.
 		if errors.Is(err, image.ErrFormat) && len(data) > 0 && isLocalSource(res.source) {
-			log.Debug(ctx, "Artwork: No decoder for this image format, storing it without placeholders",
+			slog.DebugContext(ctx, "Artwork: No decoder for this image format, storing it without placeholders",
 				"kind", item.ItemKind, "id", item.ItemID, "source", res.source, "bytes", len(data))
 			art, err = undecodedArtwork(hash), nil
 		}
 		if err != nil {
 			traceStage(ctx, "decode", err)
-			log.Warn(ctx, "Artwork: Failed to decode resolved image", "kind", item.ItemKind, "id", item.ItemID, err)
+			slog.WarnContext(ctx, "Artwork: Failed to decode resolved image", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 			return outcomeFailed, nil, retryIn
 		}
-		log.Debug(ctx, "Artwork: Decoded new image", "kind", item.ItemKind, "id", item.ItemID, "hash", hash,
+		slog.DebugContext(ctx, "Artwork: Decoded new image", "kind", item.ItemKind, "id", item.ItemID, "hash", hash,
 			"width", art.Width, "height", art.Height, "mime", art.Mime, "elapsed", time.Since(decodeStart))
 	default:
 		traceStage(ctx, "lookup", err)
-		log.Warn(ctx, "Artwork: Failed to look up image hash", "kind", item.ItemKind, "id", item.ItemID, err)
+		slog.WarnContext(ctx, "Artwork: Failed to look up image hash", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 		return outcomeFailed, nil, retryIn
 	}
 	art.SizeBytes = int64(len(data))
@@ -172,12 +173,12 @@ func (p *processor) acquire(ctx context.Context, item model.ArtworkQueueItem) (o
 	ia, err := p.persist(ctx, repo, item, art, res, data)
 	if err != nil {
 		traceStage(ctx, "store", err)
-		log.Warn(ctx, "Artwork: Failed to persist resolved image", "kind", item.ItemKind, "id", item.ItemID, err)
+		slog.WarnContext(ctx, "Artwork: Failed to persist resolved image", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 		return outcomeFailed, nil, retryIn
 	}
 	got = &acquired{ia: ia, mime: art.Mime, data: data}
 	if res.extErr != nil {
-		log.Debug(ctx, "Artwork: Serving a lower-priority source after an external failure",
+		slog.DebugContext(ctx, "Artwork: Serving a lower-priority source after an external failure",
 			"kind", item.ItemKind, "id", item.ItemID, "source", res.source)
 		return outcomeFoundStale, got, retryIn
 	}
@@ -228,10 +229,10 @@ func writeAbsent(ctx context.Context, repo model.ArtworkRepository, item model.A
 		Trace:       traceFrom(ctx).encode(""),
 	})
 	if err != nil {
-		log.Warn(ctx, "Artwork: Failed to persist absent state", "kind", item.ItemKind, "id", item.ItemID, err)
+		slog.WarnContext(ctx, "Artwork: Failed to persist absent state", "kind", item.ItemKind, "id", item.ItemID, "error", err)
 		return outcomeFailed
 	}
-	log.Debug(ctx, "Artwork: Settled absent, every source answered definitively",
+	slog.DebugContext(ctx, "Artwork: Settled absent, every source answered definitively",
 		"kind", item.ItemKind, "id", item.ItemID)
 	return outcomeAbsent
 }
@@ -282,13 +283,13 @@ func decodeArtwork(ctx context.Context, hash string, data []byte) (*model.Artwor
 	thumb := makeThumbnail(img, thumbnailSize)
 	bh, err := blurhash.Encode(thumb)
 	if err != nil {
-		log.Warn(ctx, "Artwork: Blurhash encoding failed", "hash", hash, err)
+		slog.WarnContext(ctx, "Artwork: Blurhash encoding failed", "hash", hash, "error", err)
 		bh = ""
 	}
 
 	var th string
 	if raw, err := thumbhash.Encode(thumb); err != nil {
-		log.Warn(ctx, "Artwork: Thumbhash encoding failed", "hash", hash, err)
+		slog.WarnContext(ctx, "Artwork: Thumbhash encoding failed", "hash", hash, "error", err)
 	} else {
 		th = base64.StdEncoding.EncodeToString(raw)
 	}

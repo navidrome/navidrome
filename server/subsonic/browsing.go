@@ -3,13 +3,13 @@ package subsonic
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/publicurl"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/filter"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
@@ -35,7 +35,7 @@ func (api *Router) getArtist(r *http.Request, libIds []int, ifModifiedSince time
 
 	lastScanStr, err := api.ds.Property().DefaultGet(ctx, consts.LastScanStartTimeKey, "")
 	if err != nil {
-		log.Error(ctx, "Error retrieving last scan start time", err)
+		slog.ErrorContext(ctx, "Error retrieving last scan start time", "error", err)
 		return nil, 0, err
 	}
 	lastScan := time.Now()
@@ -47,7 +47,7 @@ func (api *Router) getArtist(r *http.Request, libIds []int, ifModifiedSince time
 	if lastScan.After(ifModifiedSince) {
 		indexes, err = api.ds.Artist().GetIndex(ctx, false, libIds, model.RoleAlbumArtist)
 		if err != nil {
-			log.Error(ctx, "Error retrieving Indexes", err)
+			slog.ErrorContext(ctx, "Error retrieving Indexes", "error", err)
 			return nil, 0, err
 		}
 		if len(indexes) == 0 {
@@ -138,11 +138,11 @@ func (api *Router) GetMusicDirectory(r *http.Request) (*responses.Subsonic, erro
 
 	entity, err := model.GetEntityByID(ctx, api.ds, id)
 	if errors.Is(err, model.ErrNotFound) {
-		log.Error(r, "Requested ID not found ", "id", id)
+		slog.ErrorContext(r.Context(), "Requested ID not found ", "id", id)
 		return nil, newError(responses.ErrorDataNotFound, "Directory not found")
 	}
 	if err != nil {
-		log.Error(err)
+		slog.Error(err.Error())
 		return nil, err
 	}
 
@@ -154,12 +154,12 @@ func (api *Router) GetMusicDirectory(r *http.Request) (*responses.Subsonic, erro
 	case *model.Album:
 		dir, err = api.buildAlbumDirectory(ctx, v)
 	default:
-		log.Error(r, "Requested ID of invalid type", "id", id, "entity", v)
+		slog.ErrorContext(r.Context(), "Requested ID of invalid type", "id", id, "entity", v)
 		return nil, newError(responses.ErrorDataNotFound, "Directory not found")
 	}
 
 	if err != nil {
-		log.Error(err)
+		slog.Error(err.Error())
 		return nil, err
 	}
 
@@ -175,18 +175,18 @@ func (api *Router) GetArtist(r *http.Request) (*responses.Subsonic, error) {
 
 	artist, err := api.ds.Artist().Get(ctx, id)
 	if errors.Is(err, model.ErrNotFound) {
-		log.Error(ctx, "Requested ArtistID not found ", "id", id)
+		slog.ErrorContext(ctx, "Requested ArtistID not found ", "id", id)
 		return nil, newError(responses.ErrorDataNotFound, "Artist not found")
 	}
 	if err != nil {
-		log.Error(ctx, "Error retrieving artist", "id", id, err)
+		slog.ErrorContext(ctx, "Error retrieving artist", "id", id, "error", err)
 		return nil, err
 	}
 
 	response := newResponse()
 	response.ArtistWithAlbumsID3, err = api.buildArtist(r, artist)
 	if err != nil {
-		log.Error(ctx, "Error retrieving albums by artist", "id", artist.ID, "name", artist.Name, err)
+		slog.ErrorContext(ctx, "Error retrieving albums by artist", "id", artist.ID, "name", artist.Name, "error", err)
 	}
 	return response, err
 }
@@ -199,17 +199,17 @@ func (api *Router) GetAlbum(r *http.Request) (*responses.Subsonic, error) {
 
 	album, err := api.ds.Album().Get(ctx, id)
 	if errors.Is(err, model.ErrNotFound) {
-		log.Error(ctx, "Requested AlbumID not found ", "id", id)
+		slog.ErrorContext(ctx, "Requested AlbumID not found ", "id", id)
 		return nil, newError(responses.ErrorDataNotFound, "Album not found")
 	}
 	if err != nil {
-		log.Error(ctx, "Error retrieving album", "id", id, err)
+		slog.ErrorContext(ctx, "Error retrieving album", "id", id, "error", err)
 		return nil, err
 	}
 
 	mfs, err := api.ds.MediaFile().GetAll(ctx, filter.SongsByAlbum(id))
 	if err != nil {
-		log.Error(ctx, "Error retrieving tracks from album", "id", id, "name", album.Name, err)
+		slog.ErrorContext(ctx, "Error retrieving tracks from album", "id", id, "name", album.Name, "error", err)
 		return nil, err
 	}
 
@@ -255,11 +255,11 @@ func (api *Router) GetSong(r *http.Request) (*responses.Subsonic, error) {
 
 	mf, err := api.ds.MediaFile().Get(ctx, id)
 	if errors.Is(err, model.ErrNotFound) {
-		log.Error(r, "Requested MediaFileID not found ", "id", id)
+		slog.ErrorContext(r.Context(), "Requested MediaFileID not found ", "id", id)
 		return nil, newError(responses.ErrorDataNotFound, "Song not found")
 	}
 	if err != nil {
-		log.Error(r, "Error retrieving MediaFile", "id", id, err)
+		slog.ErrorContext(r.Context(), "Error retrieving MediaFile", "id", id, "error", err)
 		return nil, err
 	}
 
@@ -272,7 +272,7 @@ func (api *Router) GetGenres(r *http.Request) (*responses.Subsonic, error) {
 	ctx := r.Context()
 	genres, err := api.ds.Genre().GetAll(ctx, model.QueryOptions{Sort: "song_count, album_count, name desc", Order: "desc"})
 	if err != nil {
-		log.Error(r, err)
+		slog.ErrorContext(r.Context(), err.Error())
 		return nil, err
 	}
 	for i, g := range genres {

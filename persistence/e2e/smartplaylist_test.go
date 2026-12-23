@@ -1,10 +1,11 @@
 package e2e
 
 import (
-	"github.com/navidrome/navidrome/tests"
+	"log/slog"
+
+	"github.com/navidrome/navidrome/log/logtest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus"
 )
 
 var _ = Describe("Smart Playlists", func() {
@@ -346,18 +347,17 @@ var _ = Describe("Smart Playlists", func() {
 		})
 
 		It("warns when a referenced playlist is inaccessible to the smart playlist owner", func() {
-			hook, cleanup := tests.LogHook()
-			defer cleanup()
+			entries := logtest.Capture(slog.LevelWarn)
 
 			refID := createPrivatePlaylist(adminUser, "Come Together")
 			results := evaluateRuleAs(regularUser, `{"all":[{"notInPlaylist":{"id":"`+refID+`"}}]}`)
 			Expect(results).To(ConsistOf("Come Together", "Something", "Stairway To Heaven", "Black Dog",
 				"So What", "Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"))
 
-			Expect(hook.LastEntry()).ToNot(BeNil())
-			Expect(hook.LastEntry().Level).To(Equal(logrus.WarnLevel))
-			Expect(hook.LastEntry().Message).To(Equal("Referenced playlist is not accessible to smart playlist owner"))
-			Expect(hook.LastEntry().Data).To(HaveKeyWithValue("childId", refID))
+			Expect(entries.Last()).ToNot(BeNil())
+			Expect(entries.Last().Level).To(Equal(slog.LevelWarn))
+			Expect(entries.Last().Message).To(Equal("Referenced playlist is not accessible to smart playlist owner"))
+			Expect(entries.Last().Attrs).To(HaveKeyWithValue("childId", refID))
 		})
 	})
 

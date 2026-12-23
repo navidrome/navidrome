@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	extism "github.com/extism/go-sdk"
@@ -78,7 +79,7 @@ func callPluginFunctionScoped[I any, O any](parentCtx context.Context, plugin *p
 	defer p.Close(ctx)
 
 	if !p.FunctionExists(funcName) {
-		log.Trace(ctx, "Plugin function not found", "plugin", plugin.name, "function", funcName)
+		log.TraceContext(ctx, "Plugin function not found", "plugin", plugin.name, "function", funcName)
 		return result, fmt.Errorf("%w: %s", errFunctionNotFound, funcName)
 	}
 
@@ -93,22 +94,22 @@ func callPluginFunctionScoped[I any, O any](parentCtx context.Context, plugin *p
 	// Checked even on success: a stop closes the call's streams, and the plugin can return cleanly with
 	// cut-off data before wazero sees the stop. Only the caller's cancellation is not the plugin's fault.
 	if parentCtx.Err() != nil {
-		log.Debug(ctx, "Plugin call cancelled", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed)
+		slog.DebugContext(ctx, "Plugin call cancelled", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed)
 		return result, parentCtx.Err()
 	}
 	if ctx.Err() != nil {
 		plugin.metrics.RecordPluginRequest(ctx, plugin.name, funcName, false, elapsed.Milliseconds())
-		log.Trace(ctx, "Plugin call timed out", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed, "navidromeDuration", startCall.Sub(start))
+		log.TraceContext(ctx, "Plugin call timed out", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed, "navidromeDuration", startCall.Sub(start))
 		return result, ctx.Err()
 	}
 	if err != nil {
 		plugin.metrics.RecordPluginRequest(ctx, plugin.name, funcName, false, elapsed.Milliseconds())
-		log.Trace(ctx, "Plugin call failed", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed, "navidromeDuration", startCall.Sub(start), err)
+		log.TraceContext(ctx, "Plugin call failed", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed, "navidromeDuration", startCall.Sub(start), "error", err)
 		return result, fmt.Errorf("plugin call failed: %w", err)
 	}
 	if exit != 0 {
 		if exit == notImplementedCode {
-			log.Trace(ctx, "Plugin function not implemented", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed, "navidromeDuration", startCall.Sub(start))
+			log.TraceContext(ctx, "Plugin function not implemented", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed, "navidromeDuration", startCall.Sub(start))
 			// TODO Should we record metrics for not implemented calls?
 			//plugin.metrics.RecordPluginRequest(ctx, plugin.name, funcName, true, elapsed.Milliseconds())
 			return result, fmt.Errorf("%w: %s", errNotImplemented, funcName)
@@ -120,7 +121,7 @@ func callPluginFunctionScoped[I any, O any](parentCtx context.Context, plugin *p
 	if len(output) > 0 {
 		err = json.Unmarshal(output, &result)
 		if err != nil {
-			log.Trace(ctx, "Plugin call failed", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed, "navidromeDuration", startCall.Sub(start), err)
+			log.TraceContext(ctx, "Plugin call failed", "plugin", plugin.name, "function", funcName, "pluginDuration", elapsed, "navidromeDuration", startCall.Sub(start), "error", err)
 		}
 	}
 	if err == nil && onOutput != nil {
@@ -130,7 +131,7 @@ func callPluginFunctionScoped[I any, O any](parentCtx context.Context, plugin *p
 	// Record metrics for successful calls (or JSON unmarshal failures)
 	plugin.metrics.RecordPluginRequest(ctx, plugin.name, funcName, err == nil, elapsed.Milliseconds())
 
-	log.Trace(ctx, "Plugin call succeeded", "plugin", plugin.name, "function", funcName, "pluginDuration", time.Since(startCall), "navidromeDuration", startCall.Sub(start))
+	log.TraceContext(ctx, "Plugin call succeeded", "plugin", plugin.name, "function", funcName, "pluginDuration", time.Since(startCall), "navidromeDuration", startCall.Sub(start))
 	return result, err
 }
 
@@ -140,22 +141,22 @@ func extismLogger(pluginName string) func(level extism.LogLevel, msg string) {
 		if level == extism.LogLevelOff {
 			return
 		}
-		log.Log(log.ParseLogLevel(level.String()), msg, "plugin", pluginName)
+		slog.Log(context.Background(), log.ParseLogLevel(level.String()), msg, "plugin", pluginName)
 	}
 }
 
 // toExtismLogLevel converts a Navidrome log level to an extism LogLevel
-func toExtismLogLevel(level log.Level) extism.LogLevel {
+func toExtismLogLevel(level slog.Level) extism.LogLevel {
 	switch level {
 	case log.LevelTrace:
 		return extism.LogLevelTrace
-	case log.LevelDebug:
+	case slog.LevelDebug:
 		return extism.LogLevelDebug
-	case log.LevelInfo:
+	case slog.LevelInfo:
 		return extism.LogLevelInfo
-	case log.LevelWarn:
+	case slog.LevelWarn:
 		return extism.LogLevelWarn
-	case log.LevelError, log.LevelFatal:
+	case slog.LevelError, log.LevelFatal:
 		return extism.LogLevelError
 	default:
 		return extism.LogLevelInfo

@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 )
@@ -36,7 +36,7 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 		existing, err := tx.User().FindByUsername(ctx, identity.Username)
 		switch {
 		case err == nil && provider.LinksByUsername() && provider.AllowsUser(existing.ID):
-			log.Info(ctx, "Linking plugin login to existing user", "plugin", pluginName, "login", loginID, "username", existing.UserName)
+			slog.InfoContext(ctx, "Linking plugin login to existing user", "plugin", pluginName, "login", loginID, "username", existing.UserName)
 			user = existing
 		case errors.Is(err, model.ErrNotFound) && provider.CreatesUsers() && conf.Server().AutoCreateUsers:
 			// The first user must be the admin of the first-time setup, which refuses to run once any user exists
@@ -58,7 +58,7 @@ func (s *Service) resolveUser(ctx context.Context, provider Provider, pluginName
 			if err := tx.User().Put(ctx, user); err != nil {
 				return err
 			}
-			log.Info(ctx, "Created user from plugin login", "plugin", pluginName, "login", loginID, "username", user.UserName)
+			slog.InfoContext(ctx, "Created user from plugin login", "plugin", pluginName, "login", loginID, "username", user.UserName)
 		case err == nil || errors.Is(err, model.ErrNotFound):
 			return ErrNotAllowed
 		default:

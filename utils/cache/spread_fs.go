@@ -4,6 +4,7 @@ import (
 	"crypto/sha1"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"github.com/djherbis/atime"
 	"github.com/djherbis/fscache"
 	"github.com/djherbis/stream"
-	"github.com/navidrome/navidrome/log"
 )
 
 const completeMarkerSuffix = ".complete"
@@ -57,17 +57,17 @@ func (sfs *spreadFS) Reload(f func(key string, name string)) error {
 			switch {
 			case migrating:
 				if mErr := sfs.MarkComplete(absoluteFilePath); mErr != nil {
-					log.Warn("Error migrating cache file", "file", absoluteFilePath, mErr)
+					slog.Warn("Error migrating cache file", "file", absoluteFilePath, "error", mErr)
 				}
 			case os.IsNotExist(statErr):
 				// No completion marker: this is a partial left by a crash. Discard it.
-				log.Debug("Removing incomplete cache file", "file", absoluteFilePath)
+				slog.Debug("Removing incomplete cache file", "file", absoluteFilePath)
 				_ = os.Remove(absoluteFilePath)
 				return
 			default:
 				// Marker may exist but is unreadable (transient I/O, permissions):
 				// skip adoption without destroying a possibly-valid entry.
-				log.Warn("Error reading cache completion marker", "file", absoluteFilePath, statErr)
+				slog.Warn("Error reading cache completion marker", "file", absoluteFilePath, "error", statErr)
 				return
 			}
 		}
@@ -78,12 +78,12 @@ func (sfs *spreadFS) Reload(f func(key string, name string)) error {
 		return err
 	}
 
-	log.Debug("Loaded cache", "dir", sfs.root, "numItems", count)
+	slog.Debug("Loaded cache", "dir", sfs.root, "numItems", count)
 	// Only record the migration as done after a clean walk, so a partial walk
 	// doesn't leave valid-but-unmarked files to be discarded on the next run.
 	if migrating {
 		if wErr := os.WriteFile(sentinel, nil, 0600); wErr != nil {
-			log.Warn("Error writing cache migration sentinel", "file", sentinel, wErr)
+			slog.Warn("Error writing cache migration sentinel", "file", sentinel, "error", wErr)
 		}
 	}
 	return nil
@@ -94,7 +94,7 @@ func (sfs *spreadFS) Reload(f func(key string, name string)) error {
 func (sfs *spreadFS) walkDataFiles(visit func(absoluteFilePath string)) error {
 	return filepath.WalkDir(sfs.root, func(absoluteFilePath string, _ fs.DirEntry, err error) error {
 		if err != nil {
-			log.Error("Error loading cache", "dir", sfs.root, err)
+			slog.Error("Error loading cache", "dir", sfs.root, "error", err)
 			return nil
 		}
 		path, err := filepath.Rel(sfs.root, absoluteFilePath)
@@ -154,7 +154,7 @@ func (sfs *spreadFS) MarkComplete(key string) error {
 
 func (sfs *spreadFS) Remove(name string) error {
 	if err := os.Remove(sfs.markerPath(name)); err != nil && !os.IsNotExist(err) {
-		log.Warn("Error removing cache completion marker", "file", name, err)
+		slog.Warn("Error removing cache completion marker", "file", name, "error", err)
 	}
 	return os.Remove(name)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -119,7 +120,7 @@ func newTaskQueueService(ctx context.Context, pluginName string, manager *Manage
 
 	s.wg.Go(s.cleanupLoop)
 
-	log.Debug("Initialized plugin taskqueue", "plugin", pluginName, "path", dbPath, "maxConcurrency", maxConcurrency)
+	slog.Debug("Initialized plugin taskqueue", "plugin", pluginName, "path", dbPath, "maxConcurrency", maxConcurrency)
 	return s, nil
 }
 
@@ -165,12 +166,12 @@ func (s *taskQueueServiceImpl) applyConfigDefaults(ctx context.Context, name str
 	}
 
 	if config.RetentionMs < minRetentionMs {
-		log.Warn(ctx, "TaskQueue retention clamped to minimum", "plugin", s.pluginName, "queue", name,
+		slog.WarnContext(ctx, "TaskQueue retention clamped to minimum", "plugin", s.pluginName, "queue", name,
 			"requested", config.RetentionMs, "min", minRetentionMs)
 		config.RetentionMs = minRetentionMs
 	}
 	if config.RetentionMs > maxRetentionMs {
-		log.Warn(ctx, "TaskQueue retention clamped to maximum", "plugin", s.pluginName, "queue", name,
+		slog.WarnContext(ctx, "TaskQueue retention clamped to maximum", "plugin", s.pluginName, "queue", name,
 			"requested", config.RetentionMs, "max", maxRetentionMs)
 		config.RetentionMs = maxRetentionMs
 	}
@@ -186,12 +187,12 @@ func (s *taskQueueServiceImpl) clampConcurrency(ctx context.Context, name string
 	}
 	available := s.maxConcurrency - allocated
 	if available <= 0 {
-		log.Warn(ctx, "TaskQueue concurrency budget exhausted", "plugin", s.pluginName, "queue", name,
+		slog.WarnContext(ctx, "TaskQueue concurrency budget exhausted", "plugin", s.pluginName, "queue", name,
 			"allocated", allocated, "maxConcurrency", s.maxConcurrency)
 		return fmt.Errorf("concurrency budget exhausted (%d/%d allocated)", allocated, s.maxConcurrency)
 	}
 	if config.Concurrency > available {
-		log.Warn(ctx, "TaskQueue concurrency clamped", "plugin", s.pluginName, "queue", name,
+		slog.WarnContext(ctx, "TaskQueue concurrency clamped", "plugin", s.pluginName, "queue", name,
 			"requested", config.Concurrency, "available", available, "maxConcurrency", s.maxConcurrency)
 		config.Concurrency = available
 	}
@@ -258,7 +259,7 @@ func (s *taskQueueServiceImpl) CreateQueue(ctx context.Context, name string, con
 		s.wg.Go(func() { s.worker(name, qs) })
 	}
 
-	log.Debug(ctx, "Created task queue", "plugin", s.pluginName, "queue", name,
+	slog.DebugContext(ctx, "Created task queue", "plugin", s.pluginName, "queue", name,
 		"concurrency", config.Concurrency, "maxRetries", config.MaxRetries,
 		"backoffMs", config.BackoffMs, "delayMs", config.DelayMs, "retentionMs", config.RetentionMs)
 	return nil
@@ -288,7 +289,7 @@ func (s *taskQueueServiceImpl) Enqueue(ctx context.Context, queueName string, pa
 	}
 
 	qs.notifyWorkers()
-	log.Trace(ctx, "Enqueued task", "plugin", s.pluginName, "queue", queueName, "taskID", taskID)
+	log.TraceContext(ctx, "Enqueued task", "plugin", s.pluginName, "queue", queueName, "taskID", taskID)
 	return taskID, nil
 }
 
@@ -334,7 +335,7 @@ func (s *taskQueueServiceImpl) Cancel(ctx context.Context, taskID string) error 
 		return fmt.Errorf("task %q cannot be cancelled (status: %s)", taskID, status)
 	}
 
-	log.Trace(ctx, "Cancelled task", "plugin", s.pluginName, "taskID", taskID)
+	log.TraceContext(ctx, "Cancelled task", "plugin", s.pluginName, "taskID", taskID)
 	return nil
 }
 
@@ -363,7 +364,7 @@ func (s *taskQueueServiceImpl) ClearQueue(ctx context.Context, queueName string)
 	}
 
 	if cleared > 0 {
-		log.Debug(ctx, "Cleared pending tasks from queue", "plugin", s.pluginName, "queue", queueName, "cleared", cleared)
+		slog.DebugContext(ctx, "Cleared pending tasks from queue", "plugin", s.pluginName, "queue", queueName, "cleared", cleared)
 	}
 	return cleared, nil
 }
@@ -414,7 +415,7 @@ func (s *taskQueueServiceImpl) processTask(queueName string, qs *queueState) boo
 		return false
 	}
 	if err != nil {
-		log.Error(s.ctx, "Failed to dequeue task", "plugin", s.pluginName, "queue", queueName, err)
+		slog.ErrorContext(s.ctx, "Failed to dequeue task", "plugin", s.pluginName, "queue", queueName, "error", err)
 		return false
 	}
 
@@ -429,7 +430,7 @@ func (s *taskQueueServiceImpl) processTask(queueName string, qs *queueState) boo
 	}
 
 	// Invoke callback
-	log.Debug(s.ctx, "Executing task", "plugin", s.pluginName, "queue", queueName, "taskID", taskID, "attempt", attempt)
+	slog.DebugContext(s.ctx, "Executing task", "plugin", s.pluginName, "queue", queueName, "taskID", taskID, "attempt", attempt)
 	message, callbackErr := s.invokeCallbackFn(s.ctx, queueName, taskID, payload, attempt)
 
 	// If context was cancelled (shutdown), revert task to pending for recovery
@@ -449,13 +450,13 @@ func (s *taskQueueServiceImpl) processTask(queueName string, qs *queueState) boo
 func (s *taskQueueServiceImpl) completeTask(queueName, taskID, message string) {
 	now := time.Now().UnixMilli()
 	if _, err := s.db.ExecContext(s.ctx, `UPDATE tasks SET status = ?, message = ?, updated_at = ? WHERE id = ?`, taskStatusCompleted, message, now, taskID); err != nil {
-		log.Error(s.ctx, "Failed to mark task as completed", "plugin", s.pluginName, "taskID", taskID, err)
+		slog.ErrorContext(s.ctx, "Failed to mark task as completed", "plugin", s.pluginName, "taskID", taskID, "error", err)
 	}
-	log.Debug(s.ctx, "Task completed", "plugin", s.pluginName, "queue", queueName, "taskID", taskID)
+	slog.DebugContext(s.ctx, "Task completed", "plugin", s.pluginName, "queue", queueName, "taskID", taskID)
 }
 
 func (s *taskQueueServiceImpl) handleTaskFailure(queueName, taskID string, attempt, maxRetries int32, qs *queueState, callbackErr error, message string) {
-	log.Warn(s.ctx, "Task execution failed", "plugin", s.pluginName, "queue", queueName,
+	slog.WarnContext(s.ctx, "Task execution failed", "plugin", s.pluginName, "queue", queueName,
 		"taskID", taskID, "attempt", attempt, "maxRetries", maxRetries, "err", callbackErr)
 
 	// Use error message as fallback if no message was provided
@@ -466,9 +467,9 @@ func (s *taskQueueServiceImpl) handleTaskFailure(queueName, taskID string, attem
 	now := time.Now().UnixMilli()
 	if attempt > maxRetries {
 		if _, err := s.db.ExecContext(s.ctx, `UPDATE tasks SET status = ?, message = ?, updated_at = ? WHERE id = ?`, taskStatusFailed, message, now, taskID); err != nil {
-			log.Error(s.ctx, "Failed to mark task as failed", "plugin", s.pluginName, "taskID", taskID, err)
+			slog.ErrorContext(s.ctx, "Failed to mark task as failed", "plugin", s.pluginName, "taskID", taskID, "error", err)
 		}
-		log.Warn(s.ctx, "Task failed after all retries", "plugin", s.pluginName, "queue", queueName, "taskID", taskID)
+		slog.WarnContext(s.ctx, "Task failed after all retries", "plugin", s.pluginName, "queue", queueName, "taskID", taskID)
 		return
 	}
 
@@ -481,7 +482,7 @@ func (s *taskQueueServiceImpl) handleTaskFailure(queueName, taskID string, attem
 	if _, err := s.db.ExecContext(s.ctx, `
 		UPDATE tasks SET status = ?, next_run_at = ?, updated_at = ? WHERE id = ?
 	`, taskStatusPending, nextRunAt, now, taskID); err != nil {
-		log.Error(s.ctx, "Failed to reschedule task for retry", "plugin", s.pluginName, "taskID", taskID, err)
+		slog.ErrorContext(s.ctx, "Failed to reschedule task for retry", "plugin", s.pluginName, "taskID", taskID, "error", err)
 	}
 
 	// Wake worker after backoff expires
@@ -497,7 +498,7 @@ func (s *taskQueueServiceImpl) revertTaskToPending(ctx context.Context, taskID s
 	// Runs once ctx is cancelled (shutdown), so the update must not inherit the cancellation.
 	_, err := s.db.ExecContext(context.WithoutCancel(ctx), `UPDATE tasks SET status = ?, attempt = MAX(attempt - 1, 0), updated_at = ? WHERE id = ? AND status = ?`, taskStatusPending, now, taskID, taskStatusRunning)
 	if err != nil {
-		log.Error(ctx, "Failed to revert task to pending", "plugin", s.pluginName, "taskID", taskID, err)
+		slog.ErrorContext(ctx, "Failed to revert task to pending", "plugin", s.pluginName, "taskID", taskID, "error", err)
 	}
 }
 
@@ -571,11 +572,11 @@ func (s *taskQueueServiceImpl) runCleanup() {
 			DELETE FROM tasks WHERE queue_name = ? AND status IN (?, ?, ?) AND updated_at + ? < ?
 		`, name, taskStatusCompleted, taskStatusFailed, taskStatusCancelled, qs.config.RetentionMs, now)
 		if err != nil {
-			log.Error(s.ctx, "Failed to cleanup tasks", "plugin", s.pluginName, "queue", name, err)
+			slog.ErrorContext(s.ctx, "Failed to cleanup tasks", "plugin", s.pluginName, "queue", name, "error", err)
 			continue
 		}
 		if deleted, _ := result.RowsAffected(); deleted > 0 {
-			log.Debug(s.ctx, "Cleaned up terminal tasks", "plugin", s.pluginName, "queue", name, "deleted", deleted)
+			slog.DebugContext(s.ctx, "Cleaned up terminal tasks", "plugin", s.pluginName, "queue", name, "deleted", deleted)
 		}
 	}
 }
@@ -595,16 +596,16 @@ func (s *taskQueueServiceImpl) Close() error {
 	select {
 	case <-done:
 	case <-time.After(shutdownTimeout):
-		log.Warn("TaskQueue shutdown timed out", "plugin", s.pluginName)
+		slog.Warn("TaskQueue shutdown timed out", "plugin", s.pluginName)
 	}
 
 	// Mark running tasks as pending for recovery on next startup
 	if s.db != nil {
 		now := time.Now().UnixMilli()
 		if _, err := s.db.ExecContext(context.WithoutCancel(s.ctx), `UPDATE tasks SET status = ?, updated_at = ? WHERE status = ?`, taskStatusPending, now, taskStatusRunning); err != nil {
-			log.Error("Failed to reset running tasks on shutdown", "plugin", s.pluginName, err)
+			slog.Error("Failed to reset running tasks on shutdown", "plugin", s.pluginName, "error", err)
 		}
-		log.Debug("Closing plugin taskqueue", "plugin", s.pluginName)
+		slog.Debug("Closing plugin taskqueue", "plugin", s.pluginName)
 		return s.db.Close()
 	}
 	return nil

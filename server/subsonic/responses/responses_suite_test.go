@@ -2,6 +2,7 @@ package responses
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,7 @@ import (
 )
 
 func TestSubsonicApiResponses(t *testing.T) {
-	log.SetLevel(log.LevelError)
+	log.SetLevel(slog.LevelError)
 	gomega.RegisterFailHandler(ginkgo.Fail)
 	ginkgo.RunSpecs(t, "Subsonic API Responses Suite")
 }

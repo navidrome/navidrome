@@ -2,12 +2,12 @@ package subsonic
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/navidrome/navidrome/core/scrobbler"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/filter"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
@@ -58,7 +58,7 @@ func (api *Router) getAlbumList(r *http.Request) (model.Albums, int64, error) {
 		}
 		opts = filter.AlbumsByYear(fromYear, toYear)
 	default:
-		log.Error(r, "albumList type not implemented", "type", typ)
+		slog.ErrorContext(r.Context(), "albumList type not implemented", "type", typ)
 		return nil, 0, newError(responses.ErrorGeneric, "type '%s' not implemented", typ)
 	}
 
@@ -73,13 +73,13 @@ func (api *Router) getAlbumList(r *http.Request) (model.Albums, int64, error) {
 	opts.Max = min(p.IntOr("size", 10), 500)
 	albums, err := api.getAlbums(r.Context(), opts)
 	if err != nil {
-		log.Error(r, "Error retrieving albums", err)
+		slog.ErrorContext(r.Context(), "Error retrieving albums", "error", err)
 		return nil, 0, newError(responses.ErrorGeneric, "internal error")
 	}
 
 	count, err := api.ds.Album().CountAll(r.Context(), opts)
 	if err != nil {
-		log.Error(r, "Error counting albums", err)
+		slog.ErrorContext(r.Context(), "Error counting albums", "error", err)
 		return nil, 0, newError(responses.ErrorGeneric, "internal error")
 	}
 
@@ -146,7 +146,7 @@ func (api *Router) getStarredItems(r *http.Request) (model.Artists, model.Albums
 			var err error
 			artists, err = api.ds.Artist().GetAll(ctx, artistOpts)
 			if err != nil {
-				log.Error(r, "Error retrieving starred artists", err)
+				slog.ErrorContext(ctx, "Error retrieving starred artists", "error", err)
 			}
 			return err
 		},
@@ -156,7 +156,7 @@ func (api *Router) getStarredItems(r *http.Request) (model.Artists, model.Albums
 			var err error
 			albums, err = api.ds.Album().GetAll(ctx, albumOpts)
 			if err != nil {
-				log.Error(r, "Error retrieving starred albums", err)
+				slog.ErrorContext(ctx, "Error retrieving starred albums", "error", err)
 			}
 			return err
 		},
@@ -166,7 +166,7 @@ func (api *Router) getStarredItems(r *http.Request) (model.Artists, model.Albums
 			var err error
 			mediaFiles, err = api.ds.MediaFile().GetAll(ctx, mediaFileOpts)
 			if err != nil {
-				log.Error(r, "Error retrieving starred mediaFiles", err)
+				slog.ErrorContext(ctx, "Error retrieving starred mediaFiles", "error", err)
 			}
 			return err
 		},
@@ -212,7 +212,7 @@ func (api *Router) GetNowPlaying(r *http.Request) (*responses.Subsonic, error) {
 	ctx := r.Context()
 	npInfo, err := api.scrobbler.GetNowPlaying(ctx)
 	if err != nil {
-		log.Error(r, "Error retrieving now playing list", err)
+		slog.ErrorContext(r.Context(), "Error retrieving now playing list", "error", err)
 		return nil, err
 	}
 
@@ -255,7 +255,7 @@ func (api *Router) GetRandomSongs(r *http.Request) (*responses.Subsonic, error) 
 	if size > 0 {
 		songs, err = api.ds.MediaFile().GetRandom(r.Context(), opts)
 		if err != nil {
-			log.Error(r, "Error retrieving random songs", err)
+			slog.ErrorContext(r.Context(), "Error retrieving random songs", "error", err)
 			return nil, err
 		}
 	}
@@ -283,7 +283,7 @@ func (api *Router) GetSongsByGenre(r *http.Request) (*responses.Subsonic, error)
 	ctx := r.Context()
 	songs, err := api.getSongs(ctx, offset, count, opts)
 	if err != nil {
-		log.Error(r, "Error retrieving random songs", err)
+		slog.ErrorContext(r.Context(), "Error retrieving random songs", "error", err)
 		return nil, err
 	}
 

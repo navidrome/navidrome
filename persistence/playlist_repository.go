@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/slice"
 )
@@ -187,7 +187,7 @@ func (r *playlistRepository) GetWithTracks(ctx context.Context, id string, refre
 		Where(Eq{"missing": false}).
 		OrderBy("playlist_tracks.id"), id)
 	if err != nil {
-		log.Error(ctx, "Error loading playlist tracks ", "playlist", pls.Name, "id", pls.ID, err)
+		slog.ErrorContext(ctx, "Error loading playlist tracks ", "playlist", pls.Name, "id", pls.ID, "error", err)
 		return nil, err
 	}
 	pls.SetTracks(tracks)
@@ -371,7 +371,7 @@ func (r *playlistRepository) enqueueCoverRebuild(ctx context.Context, id string)
 	item := model.ArtworkQueueItem{ItemKind: model.KindPlaylistArtwork.Prefix(), ItemID: id,
 		ImageType: model.ImageTypePrimary, Priority: model.ArtworkPriorityScan}
 	if err := r.artworkQueue.Enqueue(ctx, item); err != nil {
-		log.Warn(ctx, "could not enqueue playlist artwork after content change", "id", id, err)
+		slog.WarnContext(ctx, "could not enqueue playlist artwork after content change", "id", id, "error", err)
 	}
 }
 
@@ -461,7 +461,7 @@ func (r *playlistRepository) removeOrphans(ctx context.Context) error {
 	}
 
 	for _, pl := range pls {
-		log.Debug(ctx, "Cleaning-up orphan tracks from playlist", "id", pl.Id, "name", pl.Name)
+		slog.DebugContext(ctx, "Cleaning-up orphan tracks from playlist", "id", pl.Id, "name", pl.Name)
 		del := Delete("playlist_tracks").Where(And{
 			Expr("media_file_id not in (select id from media_file)"),
 			Eq{"playlist_id": pl.Id},
@@ -470,7 +470,7 @@ func (r *playlistRepository) removeOrphans(ctx context.Context) error {
 		if n == 0 || err != nil {
 			return fmt.Errorf("deleting orphan tracks from playlist %s: %w", pl.Name, err)
 		}
-		log.Debug(ctx, "Deleted tracks, now reordering", "id", pl.Id, "name", pl.Name, "deleted", n)
+		slog.DebugContext(ctx, "Deleted tracks, now reordering", "id", pl.Id, "name", pl.Name, "deleted", n)
 
 		// Renumber the playlist if any track was removed
 		if err := r.renumber(ctx, pl.Id); err != nil {

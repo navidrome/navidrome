@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -66,7 +67,7 @@ func (l *LyricsPlugin) GetLyrics(ctx context.Context, mf *model.MediaFile) (mode
 		}
 		parsed, err := model.ParseLyrics(ctx, "", lang, []byte(lt.Text))
 		if err != nil {
-			log.Warn(ctx, "Error parsing plugin lyrics", err)
+			slog.WarnContext(ctx, "Error parsing plugin lyrics", "error", err)
 			continue
 		}
 		for _, lyric := range parsed {

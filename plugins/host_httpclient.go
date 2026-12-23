@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -68,11 +69,11 @@ func newHTTPService(pluginName string, permission *HTTPPermission, limit hostLim
 			return http.ErrUseLastResponse
 		}
 		if len(via) >= httpClientMaxRedirects {
-			log.Warn(req.Context(), "HTTP redirect limit exceeded", "plugin", svc.pluginName, "url", req.URL.String(), "redirectCount", len(via))
+			slog.WarnContext(req.Context(), "HTTP redirect limit exceeded", "plugin", svc.pluginName, "url", req.URL.String(), "redirectCount", len(via))
 			return http.ErrUseLastResponse
 		}
 		if err := svc.validateHost(req.Context(), req.URL.Host); err != nil {
-			log.Warn(req.Context(), "HTTP redirect blocked", "plugin", svc.pluginName, "url", req.URL.String(), "err", err)
+			slog.WarnContext(req.Context(), "HTTP redirect blocked", "plugin", svc.pluginName, "url", req.URL.String(), "err", err)
 			return err
 		}
 		return nil
@@ -115,7 +116,7 @@ func (s *httpServiceImpl) Send(ctx context.Context, request host.HTTPRequest) (*
 	}
 	defer resp.Body.Close()
 
-	log.Trace(ctx, "HTTP request", "plugin", s.pluginName, "method", httpReq.Method, "url", request.URL, "status", resp.StatusCode)
+	log.TraceContext(ctx, "HTTP request", "plugin", s.pluginName, "method", httpReq.Method, "url", request.URL, "status", resp.StatusCode)
 
 	// Read response body (with size limit to prevent memory exhaustion)
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, httpClientMaxResponseBodyLen))
@@ -171,7 +172,7 @@ func (s *httpServiceImpl) Execute(ctx context.Context, request host.HTTPStreamRe
 		cancel()
 		return nil, err
 	}
-	log.Trace(ctx, "HTTP stream request", "plugin", s.pluginName, "method", httpReq.Method, "url", request.URL, "status", resp.StatusCode)
+	log.TraceContext(ctx, "HTTP stream request", "plugin", s.pluginName, "method", httpReq.Method, "url", request.URL, "status", resp.StatusCode)
 	return &host.HTTPStreamResponse{
 		StatusCode: int32(resp.StatusCode),
 		Headers:    resp.Header,
@@ -309,7 +310,7 @@ func (s *httpServiceImpl) validateHost(ctx context.Context, hostStr string) erro
 
 	// No explicit allowlist: block private/loopback IPs
 	if isPrivateOrLoopback(hostname) {
-		log.Warn(ctx, "HTTP request to private/loopback address blocked", "plugin", s.pluginName, "host", hostStr)
+		slog.WarnContext(ctx, "HTTP request to private/loopback address blocked", "plugin", s.pluginName, "host", hostStr)
 		return fmt.Errorf("host %q is not allowed: private/loopback addresses require explicit requiredHosts in manifest", hostStr)
 	}
 	return nil

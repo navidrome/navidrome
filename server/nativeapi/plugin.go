@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/deluan/rest"
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/utils/gg"
@@ -36,7 +36,7 @@ func (api *Router) rescanPlugins(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	if err := api.pluginManager.RescanPlugins(ctx); err != nil {
-		log.Error(ctx, "Error rescanning plugins", err)
+		slog.ErrorContext(ctx, "Error rescanning plugins", "error", err)
 		http.Error(w, "Error rescanning plugins: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -89,7 +89,7 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Plugin not found", http.StatusNotFound)
 			return
 		}
-		log.Error(ctx, "Error getting plugin", "id", id, err)
+		slog.ErrorContext(ctx, "Error getting plugin", "id", id, "error", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -102,14 +102,14 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 
 	// Handle the settings that can fail validation first, so an invalid value saves nothing from the request
 	if err := updateValidatedSettings(ctx, api.pluginManager, repo, id, req, w); err != nil {
-		log.Error(ctx, "Error updating plugin settings", err)
+		slog.ErrorContext(ctx, "Error updating plugin settings", "error", err)
 		return
 	}
 
 	// Handle config update (if provided)
 	if req.Config != nil {
 		if err := validateAndUpdateConfig(ctx, api.pluginManager, id, *req.Config, w); err != nil {
-			log.Error(ctx, "Error updating plugin config", err)
+			slog.ErrorContext(ctx, "Error updating plugin config", "error", err)
 			return
 		}
 	}
@@ -117,7 +117,7 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	// Handle users permission update (if provided)
 	if req.Users != nil || req.AllUsers != nil {
 		if err := validateAndUpdateUsers(ctx, api.pluginManager, repo, id, req, w); err != nil {
-			log.Error(ctx, "Error updating plugin users", err)
+			slog.ErrorContext(ctx, "Error updating plugin users", "error", err)
 			return
 		}
 	}
@@ -125,7 +125,7 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	// Handle libraries permission update (if provided)
 	if req.Libraries != nil || req.AllLibraries != nil || req.AllowWriteAccess != nil {
 		if err := validateAndUpdateLibraries(ctx, api.pluginManager, repo, id, req, w); err != nil {
-			log.Error(ctx, "Error updating plugin libraries", err)
+			slog.ErrorContext(ctx, "Error updating plugin libraries", "error", err)
 			return
 		}
 	}
@@ -133,7 +133,7 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	// Handle login settings update (if provided)
 	if req.LinkByUsername != nil || req.CreateUsers != nil {
 		if err := updateAuth(ctx, api.pluginManager, repo, id, req, w); err != nil {
-			log.Error(ctx, "Error updating plugin login settings", err)
+			slog.ErrorContext(ctx, "Error updating plugin login settings", "error", err)
 			return
 		}
 	}
@@ -142,11 +142,11 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled != nil {
 		if *req.Enabled {
 			if enableErr := api.pluginManager.EnablePlugin(ctx, id); enableErr != nil {
-				log.Error(ctx, "Error enabling plugin", "id", id, enableErr)
+				slog.ErrorContext(ctx, "Error enabling plugin", "id", id, "error", enableErr)
 				// Refresh plugin from DB to get the error
 				plugin, err := repo.Get(ctx, id)
 				if err != nil {
-					log.Error(ctx, "Error getting updated plugin after enable failure", "id", id, err)
+					slog.ErrorContext(ctx, "Error getting updated plugin after enable failure", "id", id, "error", err)
 					http.Error(w, "Internal server error", http.StatusInternalServerError)
 					return
 				}
@@ -162,13 +162,13 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnprocessableEntity)
 				if err := json.NewEncoder(w).Encode(errorResponse); err != nil {
-					log.Error(ctx, "Error encoding enable plugin error response", "id", id, err)
+					slog.ErrorContext(ctx, "Error encoding enable plugin error response", "id", id, "error", err)
 				}
 				return
 			}
 		} else {
 			if err := api.pluginManager.DisablePlugin(ctx, id); err != nil {
-				log.Error(ctx, "Error disabling plugin", "id", id, err)
+				slog.ErrorContext(ctx, "Error disabling plugin", "id", id, "error", err)
 				http.Error(w, "Error disabling plugin: "+err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -178,14 +178,14 @@ func (api *Router) updatePlugin(w http.ResponseWriter, r *http.Request) {
 	// Refresh and return updated plugin
 	plugin, err := repo.Get(ctx, id)
 	if err != nil {
-		log.Error(ctx, "Error getting updated plugin", "id", id, err)
+		slog.ErrorContext(ctx, "Error getting updated plugin", "id", id, "error", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(plugin); err != nil {
-		log.Error(ctx, "Error encoding plugin response", err)
+		slog.ErrorContext(ctx, "Error encoding plugin response", "error", err)
 	}
 }
 
@@ -200,7 +200,7 @@ func writeValidationError(ctx context.Context, w http.ResponseWriter, id string,
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusBadRequest)
 	if encErr := json.NewEncoder(w).Encode(map[string]any{"message": err.Error()}); encErr != nil {
-		log.Error(ctx, "Error encoding plugin validation response", "id", id, encErr)
+		slog.ErrorContext(ctx, "Error encoding plugin validation response", "id", id, "error", encErr)
 	}
 }
 
@@ -215,13 +215,13 @@ func validateAndUpdateConfig(ctx context.Context, pm PluginManager, id, configJS
 
 	// Validate against plugin's config schema
 	if err := pm.ValidatePluginConfig(ctx, id, configJSON); err != nil {
-		log.Warn(ctx, "Config validation failed", "id", id, err)
+		slog.WarnContext(ctx, "Config validation failed", "id", id, "error", err)
 		writeValidationError(ctx, w, id, err)
 		return err
 	}
 
 	if err := pm.UpdatePluginConfig(ctx, id, configJSON); err != nil {
-		log.Error(ctx, "Error updating plugin config", "id", id, err)
+		slog.ErrorContext(ctx, "Error updating plugin config", "id", id, "error", err)
 		http.Error(w, "Error updating plugin configuration: "+err.Error(), http.StatusInternalServerError)
 		return err
 	}
@@ -234,7 +234,7 @@ func validateAndUpdateUsers(ctx context.Context, pm PluginManager, repo model.Pl
 	// Get current values if not provided in request
 	plugin, err := repo.Get(ctx, id)
 	if err != nil {
-		log.Error(ctx, "Error getting plugin for users update", "id", id, err)
+		slog.ErrorContext(ctx, "Error getting plugin for users update", "id", id, "error", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return err
 	}
@@ -254,7 +254,7 @@ func validateAndUpdateUsers(ctx context.Context, pm PluginManager, repo model.Pl
 	}
 
 	if err := pm.UpdatePluginUsers(ctx, id, usersJSON, allUsers); err != nil {
-		log.Error(ctx, "Error updating plugin users", "id", id, err)
+		slog.ErrorContext(ctx, "Error updating plugin users", "id", id, "error", err)
 		http.Error(w, "Error updating plugin users: "+err.Error(), http.StatusInternalServerError)
 		return err
 	}
@@ -267,7 +267,7 @@ func validateAndUpdateLibraries(ctx context.Context, pm PluginManager, repo mode
 	// Get current values if not provided in request
 	plugin, err := repo.Get(ctx, id)
 	if err != nil {
-		log.Error(ctx, "Error getting plugin for libraries update", "id", id, err)
+		slog.ErrorContext(ctx, "Error getting plugin for libraries update", "id", id, "error", err)
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return err
 	}
@@ -291,7 +291,7 @@ func validateAndUpdateLibraries(ctx context.Context, pm PluginManager, repo mode
 	}
 
 	if err := pm.UpdatePluginLibraries(ctx, id, librariesJSON, allLibraries, allowWriteAccess); err != nil {
-		log.Error(ctx, "Error updating plugin libraries", "id", id, err)
+		slog.ErrorContext(ctx, "Error updating plugin libraries", "id", id, "error", err)
 		http.Error(w, "Error updating plugin libraries: "+err.Error(), http.StatusInternalServerError)
 		return err
 	}

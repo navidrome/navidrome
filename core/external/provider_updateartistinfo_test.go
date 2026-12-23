@@ -3,6 +3,7 @@ package external_test
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
@@ -20,7 +21,7 @@ import (
 )
 
 func init() {
-	log.SetLevel(log.LevelDebug)
+	log.SetLevel(slog.LevelDebug)
 }
 
 var _ = Describe("Provider - UpdateArtistInfo", func() {

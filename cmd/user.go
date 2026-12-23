@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -126,14 +127,14 @@ func promptPassword() string {
 		password, err := term.ReadPassword(int(syscall.Stdin)) //nolint:unconvert
 
 		if err != nil {
-			log.Fatal("Error getting password", err)
+			log.Fatal("Error getting password", "error", err)
 		}
 
 		fmt.Print("\nConfirm new password (press enter with no password to cancel): ")
 		confirmation, err := term.ReadPassword(int(syscall.Stdin)) //nolint:unconvert
 
 		if err != nil {
-			log.Fatal("Error getting password confirmation", err)
+			log.Fatal("Error getting password confirmation", "error", err)
 		}
 
 		// clear the line.
@@ -223,10 +224,10 @@ func runCreateUser(ctx context.Context) {
 	})
 
 	if err != nil {
-		log.Fatal(ctx, err)
+		log.FatalContext(ctx, err.Error())
 	}
 
-	log.Info(ctx, "Successfully created user", "id", user.ID, "username", user.UserName)
+	slog.InfoContext(ctx, "Successfully created user", "id", user.ID, "username", user.UserName)
 }
 
 func runDeleteUser(ctx context.Context) {
@@ -254,10 +255,10 @@ func runDeleteUser(ctx context.Context) {
 	})
 
 	if err != nil {
-		log.Fatal(ctx, "Failed to delete user", err)
+		log.FatalContext(ctx, "Failed to delete user", "error", err)
 	}
 
-	log.Info(ctx, "Deleted user", "username", user.UserName)
+	slog.InfoContext(ctx, "Deleted user", "username", user.UserName)
 }
 
 func runUserEdit(ctx context.Context) {
@@ -358,13 +359,13 @@ func runUserEdit(ctx context.Context) {
 	})
 
 	if err != nil {
-		log.Fatal(ctx, "Failed to update user", err)
+		log.FatalContext(ctx, "Failed to update user", "error", err)
 	}
 
 	if len(changes) == 0 {
-		log.Info(ctx, "No changes for user", "user", user.UserName)
+		slog.InfoContext(ctx, "No changes for user", "user", user.UserName)
 	} else {
-		log.Info(ctx, "Updated user", "user", user.UserName, "changes", strings.Join(changes, ", "))
+		slog.InfoContext(ctx, "Updated user", "user", user.UserName, "changes", strings.Join(changes, ", "))
 	}
 }
 
@@ -395,7 +396,7 @@ func runUserList(ctx context.Context) {
 
 	userList, err := ds.User().ReadAll(ctx)
 	if err != nil {
-		log.Fatal(ctx, "Failed to retrieve users", err)
+		log.FatalContext(ctx, "Failed to retrieve users", "error", err)
 	}
 
 	if outputFormat == "csv" {
@@ -471,7 +472,7 @@ func runUserList(ctx context.Context) {
 
 		j, err := json.Marshal(users)
 		if err != nil {
-			log.Fatal(ctx, "Failed to encode users", err)
+			log.FatalContext(ctx, "Failed to encode users", "error", err)
 		}
 		fmt.Printf("%s\n", j)
 	}

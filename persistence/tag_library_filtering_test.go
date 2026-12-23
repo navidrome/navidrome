@@ -6,7 +6,6 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -73,7 +72,7 @@ var _ = Describe("Tag Library Filtering", func() {
 		}
 
 		// Create test tags
-		adminCtx := request.WithUser(log.NewContext(ctx), adminUser)
+		adminCtx := request.WithUser(ctx, adminUser)
 		tagRepo := newSQLStore(testDB()).Tag()
 
 		createTag := func(libraryID int, name, value string) {
@@ -108,7 +107,7 @@ var _ = Describe("Tag Library Filtering", func() {
 		readAllTags := func(user *model.User, filters ...rest.QueryOptions) model.TagList {
 			userCtx := ctx
 			if user != nil {
-				userCtx = request.WithUser(log.NewContext(ctx), *user)
+				userCtx = request.WithUser(ctx, *user)
 			}
 
 			repo := newSQLStore(testDB()).Tag()
@@ -127,7 +126,7 @@ var _ = Describe("Tag Library Filtering", func() {
 		countTags := func(user *model.User) int64 {
 			userCtx := ctx
 			if user != nil {
-				userCtx = request.WithUser(log.NewContext(ctx), *user)
+				userCtx = request.WithUser(ctx, *user)
 			}
 
 			repo := newSQLStore(testDB()).Tag()

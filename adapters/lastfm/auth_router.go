@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -14,7 +15,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/agents"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
@@ -78,7 +78,7 @@ func (s *Router) getLinkStatus(w http.ResponseWriter, r *http.Request) {
 	resp["status"] = key != ""
 	linkToken, err := createLinkToken(u.ID)
 	if err != nil {
-		log.Error(r.Context(), "Could not create LastFM link token", "userId", u.ID, err)
+		slog.ErrorContext(r.Context(), "Could not create LastFM link token", "userId", u.ID, "error", err)
 		_ = rest.RespondWithError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -110,7 +110,7 @@ func (s *Router) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	uid, err := verifyLinkToken(linkToken)
 	if err != nil {
-		log.Warn(r.Context(), "Rejected LastFM callback with invalid link token", "requestId", middleware.GetReqID(r.Context()), err)
+		slog.WarnContext(r.Context(), "Rejected LastFM callback with invalid link token", "requestId", middleware.GetReqID(r.Context()), "error", err)
 		_ = rest.RespondWithError(w, http.StatusBadRequest, "invalid link token")
 		return
 	}
@@ -132,13 +132,13 @@ func (s *Router) callback(w http.ResponseWriter, r *http.Request) {
 func (s *Router) fetchSessionKey(ctx context.Context, uid, token string) error {
 	sessionKey, err := s.client.getSession(ctx, token)
 	if err != nil {
-		log.Error(ctx, "Could not fetch LastFM session key", "userId", uid,
-			"requestId", middleware.GetReqID(ctx), err)
+		slog.ErrorContext(ctx, "Could not fetch LastFM session key", "userId", uid,
+			"requestId", middleware.GetReqID(ctx), "error", err)
 		return err
 	}
 	err = s.sessionKeys.Put(ctx, uid, sessionKey)
 	if err != nil {
-		log.Error("Could not save LastFM session key", "userId", uid, "requestId", middleware.GetReqID(ctx), err)
+		slog.Error("Could not save LastFM session key", "userId", uid, "requestId", middleware.GetReqID(ctx), "error", err)
 	}
 	return err
 }

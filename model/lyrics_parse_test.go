@@ -1,13 +1,13 @@
 package model
 
 import (
+	"log/slog"
 	"strings"
 
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/log/logtest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus"
-	"github.com/sirupsen/logrus/hooks/test"
 )
 
 var _ = Describe("ParseLyrics", func() {
@@ -51,21 +51,10 @@ var _ = Describe("ParseLyrics", func() {
 	})
 
 	Describe("logging on parser probe failures", func() {
-		var hook *test.Hook
+		var entries *logtest.Entries
 
 		BeforeEach(func() {
-			prevLevel := log.CurrentLevel()
-			l, h := test.NewNullLogger()
-			hook = h
-			// Swap the logger before raising the level: SetLevel also forces the
-			// current default logger to logrus.TraceLevel, and the null logger would
-			// otherwise stay at Info and drop Trace entries before the hook sees them.
-			prevLogger := log.SetDefaultLogger(l)
-			log.SetLevel(log.LevelTrace)
-			DeferCleanup(func() {
-				log.SetDefaultLogger(prevLogger)
-				log.SetLevel(prevLevel)
-			})
+			entries = logtest.Capture(log.LevelTrace)
 		})
 
 		// This is the source of the full-scan log spam: embedded lyrics are parsed
@@ -79,12 +68,11 @@ var _ = Describe("ParseLyrics", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(list).To(HaveLen(1))
 			Expect(list[0].Line[0].Value).To(Equal("Just a plain"))
-			entries := hook.AllEntries()
-			Expect(entries).ToNot(BeEmpty(), "probe misses should be observable at trace")
-			for _, e := range entries {
-				Expect(e.Level).To(Equal(logrus.TraceLevel),
+			Expect(entries.All()).ToNot(BeEmpty(), "probe misses should be observable at trace")
+			for _, e := range entries.All() {
+				Expect(e.Level).To(Equal(log.LevelTrace),
 					"sniff-mode probe misses must not be logged above Trace")
-				Expect(e.Data).To(HaveKeyWithValue("file", "/music/song.mp3"))
+				Expect(e.Attrs).To(HaveKeyWithValue("file", "/music/song.mp3"))
 			}
 		})
 
@@ -96,10 +84,10 @@ var _ = Describe("ParseLyrics", func() {
 
 			Expect(err).ToNot(HaveOccurred())
 			Expect(list).To(HaveLen(1)) // still falls back to plain text
-			entry := hook.LastEntry()
+			entry := entries.Last()
 			Expect(entry).ToNot(BeNil())
-			Expect(entry.Level).To(Equal(logrus.WarnLevel))
-			Expect(entry.Data).To(HaveKeyWithValue("file", "/music/song.yaml"))
+			Expect(entry.Level).To(Equal(slog.LevelWarn))
+			Expect(entry.Attrs).To(HaveKeyWithValue("file", "/music/song.yaml"))
 		})
 	})
 })

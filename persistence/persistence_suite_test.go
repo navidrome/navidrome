@@ -178,7 +178,7 @@ func p(path string) string {
 // restrictedFixture creates a second library plus a non-admin user granted library 1 only, so
 // specs can assert that a query filters by library. Cleans itself up after the spec.
 func restrictedFixture(name string) (context.Context, model.Library, model.User) {
-	adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+	adminCtx := request.WithUser(GinkgoT().Context(), adminUser)
 	ds := newSQLStore(testDB())
 
 	lib := model.Library{Name: name + " Library", Path: "/" + name}
@@ -208,7 +208,7 @@ func quoteUserCtx(ctx context.Context) context.Context {
 
 var _ = BeforeSuite(func() {
 	ds := newSQLStore(testDB())
-	ctx := log.NewContext(GinkgoT().Context())
+	ctx := GinkgoT().Context()
 	ctx = request.WithUser(ctx, adminUser)
 
 	ur := ds.User()

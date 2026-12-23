@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"runtime"
@@ -110,12 +111,12 @@ func (m *Manager) SetSubsonicRouter(router SubsonicRouter) {
 // 2. Load only enabled plugins from DB
 func (m *Manager) Start(ctx context.Context) error {
 	if !conf.Server().Plugins.Enabled {
-		log.Debug(ctx, "Plugin system is disabled")
+		slog.DebugContext(ctx, "Plugin system is disabled")
 		return nil
 	}
 
 	if m.subsonicRouter == nil {
-		log.Fatal(ctx, "Plugin manager requires the SubsonicAPI router to be configured")
+		log.FatalContext(ctx, "Plugin manager requires the SubsonicAPI router to be configured")
 	}
 
 	cacheDir := filepath.Join(conf.Server().CacheFolder.MustPath(), "plugins")
@@ -126,36 +127,36 @@ func (m *Manager) Start(ctx context.Context) error {
 	}
 
 	if conf.Server().Plugins.Folder.String() == "" {
-		log.Debug(ctx, "No plugins folder configured")
+		slog.DebugContext(ctx, "No plugins folder configured")
 		return nil
 	}
 
 	folder := conf.Server().Plugins.Folder.MustPath()
 
-	log.Info(ctx, "Starting plugin manager", "folder", folder)
+	slog.InfoContext(ctx, "Starting plugin manager", "folder", folder)
 
 	// Clear previous error states so plugins can be retried on restart
 	adminCtx := adminContext(ctx)
 	if err := m.ds.Plugin().ClearErrors(adminCtx); err != nil {
-		log.Error(ctx, "Error clearing plugin errors", err)
+		slog.ErrorContext(ctx, "Error clearing plugin errors", "error", err)
 	}
 
 	// Sync plugins folder with DB
 	if err := m.syncPlugins(ctx, folder); err != nil {
-		log.Error(ctx, "Error syncing plugins with DB", err)
+		slog.ErrorContext(ctx, "Error syncing plugins with DB", "error", err)
 		// Continue - we can still try to load plugins
 	}
 
 	// Load enabled plugins from DB
 	if err := m.loadEnabledPlugins(ctx); err != nil {
-		log.Error(ctx, "Error loading enabled plugins", err)
+		slog.ErrorContext(ctx, "Error loading enabled plugins", "error", err)
 		return fmt.Errorf("loading enabled plugins: %w", err)
 	}
 
 	// Start file watcher if auto-reload is enabled
 	if conf.Server().Plugins.AutoReload {
 		if err := m.startWatcher(); err != nil {
-			log.Error(ctx, "Failed to start plugin file watcher", err)
+			slog.ErrorContext(ctx, "Failed to start plugin file watcher", "error", err)
 			// Non-fatal - plugins are still loaded, just no auto-reload
 		}
 	}
@@ -176,7 +177,7 @@ func (m *Manager) initRuntime(ctx context.Context, cacheDir string) error {
 	var err error
 	m.cache, err = wazero.NewCompilationCacheWithDir(cacheDir)
 	if err != nil {
-		log.Error(ctx, "Failed to create wazero compilation cache", err)
+		slog.ErrorContext(ctx, "Failed to create wazero compilation cache", "error", err)
 		return fmt.Errorf("creating wazero compilation cache: %w", err)
 	}
 	return nil
@@ -241,11 +242,11 @@ func (m *Manager) Stop(ctx context.Context) error {
 	for name, plugin := range m.plugins {
 		err := plugin.Close()
 		if err != nil {
-			log.Error(ctx, "Error during plugin cleanup", "plugin", name, err)
+			slog.ErrorContext(ctx, "Error during plugin cleanup", "plugin", name, "error", err)
 		}
 		if plugin.compiled != nil {
 			if err := plugin.compiled.Close(ctx); err != nil {
-				log.Error(ctx, "Error closing plugin", "plugin", name, err)
+				slog.ErrorContext(ctx, "Error closing plugin", "plugin", name, "error", err)
 			}
 		}
 	}
@@ -254,7 +255,7 @@ func (m *Manager) Stop(ctx context.Context) error {
 	// Close compilation cache
 	if m.cache != nil {
 		if err := m.cache.Close(ctx); err != nil {
-			log.Error(ctx, "Error closing wazero cache", err)
+			slog.ErrorContext(ctx, "Error closing wazero cache", "error", err)
 		}
 		m.cache = nil
 	}
@@ -375,7 +376,7 @@ func (m *Manager) EnablePlugin(ctx context.Context, id string) error {
 		return fmt.Errorf("updating plugin in DB: %w", err)
 	}
 
-	log.Info(ctx, "Enabled plugin", "plugin", id)
+	slog.InfoContext(ctx, "Enabled plugin", "plugin", id)
 	m.sendPluginRefreshEvent(ctx, id)
 	return nil
 }
@@ -401,7 +402,7 @@ func (m *Manager) DisablePlugin(ctx context.Context, id string) error {
 
 	// Unload the plugin
 	if err := m.unloadPlugin(ctx, id); err != nil {
-		log.Debug(ctx, "Plugin was not loaded", "plugin", id)
+		slog.DebugContext(ctx, "Plugin was not loaded", "plugin", id)
 	}
 
 	// Update DB
@@ -411,7 +412,7 @@ func (m *Manager) DisablePlugin(ctx context.Context, id string) error {
 		return fmt.Errorf("updating plugin in DB: %w", err)
 	}
 
-	log.Info(ctx, "Disabled plugin", "plugin", id)
+	slog.InfoContext(ctx, "Disabled plugin", "plugin", id)
 	m.sendPluginRefreshEvent(ctx, id)
 	return nil
 }
@@ -512,7 +513,7 @@ func (m *Manager) RescanPlugins(ctx context.Context) error {
 	if folder == "" {
 		return errors.New("plugins folder not configured")
 	}
-	log.Info(ctx, "Manual plugin rescan requested", "folder", folder)
+	slog.InfoContext(ctx, "Manual plugin rescan requested", "folder", folder)
 	return m.syncPlugins(ctx, folder)
 }
 
@@ -559,13 +560,13 @@ func (m *Manager) updatePluginSettings(ctx context.Context, id string, updateFn 
 	if shouldDisable {
 		// Disable the plugin since permission is no longer satisfied
 		if err := m.unloadPlugin(ctx, id); err != nil {
-			log.Debug(ctx, "Plugin was not loaded", "plugin", id)
+			slog.DebugContext(ctx, "Plugin was not loaded", "plugin", id)
 		}
 		plugin.Enabled = false
 		if err := repo.Put(adminCtx, plugin); err != nil {
 			return fmt.Errorf("updating plugin in DB: %w", err)
 		}
-		log.Info(ctx, "Disabled plugin due to "+disableReason, "plugin", id)
+		slog.InfoContext(ctx, "Disabled plugin due to "+disableReason, "plugin", id)
 		m.sendPluginRefreshEvent(ctx, id)
 		return nil
 	}
@@ -577,7 +578,7 @@ func (m *Manager) updatePluginSettings(ctx context.Context, id string, updateFn 
 	// Reload if enabled
 	if wasEnabled {
 		if err := m.unloadPlugin(ctx, id); err != nil {
-			log.Debug(ctx, "Plugin was not loaded", "plugin", id)
+			slog.DebugContext(ctx, "Plugin was not loaded", "plugin", id)
 		}
 		if err := m.loadPluginWithConfig(plugin); err != nil {
 			plugin.LastError = err.Error()
@@ -587,7 +588,7 @@ func (m *Manager) updatePluginSettings(ctx context.Context, id string, updateFn 
 		}
 	}
 
-	log.Info(ctx, "Updated plugin settings", "plugin", id)
+	slog.InfoContext(ctx, "Updated plugin settings", "plugin", id)
 	m.sendPluginRefreshEvent(ctx, id)
 	return nil
 }
@@ -607,7 +608,7 @@ func (m *Manager) unloadPlugin(ctx context.Context, name string) error {
 	// Run cleanup functions
 	err := plugin.Close()
 	if err != nil {
-		log.Error(ctx, "Error during plugin cleanup", "plugin", name, err)
+		slog.ErrorContext(ctx, "Error during plugin cleanup", "plugin", name, "error", err)
 	}
 
 	// Close runs outside the lock. It does not wait for in-flight calls.
@@ -615,12 +616,12 @@ func (m *Manager) unloadPlugin(ctx context.Context, name string) error {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err := plugin.compiled.Close(closeCtx); err != nil {
-			log.Error(ctx, "Error closing plugin during unload", "plugin", name, err)
+			slog.ErrorContext(ctx, "Error closing plugin during unload", "plugin", name, "error", err)
 		}
 	}
 
 	runtime.GC()
-	log.Info(ctx, "Unloaded plugin", "plugin", name)
+	slog.InfoContext(ctx, "Unloaded plugin", "plugin", name)
 	return nil
 }
 
@@ -641,7 +642,7 @@ func (m *Manager) UnloadDisabledPlugins(ctx context.Context) {
 		Filters: sqlb.Eq{"enabled": false},
 	})
 	if err != nil {
-		log.Error(ctx, "Failed to get disabled plugins", err)
+		slog.ErrorContext(ctx, "Failed to get disabled plugins", "error", err)
 		return
 	}
 
@@ -654,10 +655,10 @@ func (m *Manager) UnloadDisabledPlugins(ctx context.Context) {
 
 		if loaded {
 			if err := m.unloadPlugin(ctx, p.ID); err != nil {
-				log.Warn(ctx, "Failed to unload disabled plugin", "plugin", p.ID, err)
+				slog.WarnContext(ctx, "Failed to unload disabled plugin", "plugin", p.ID, "error", err)
 			} else {
 				unloaded = append(unloaded, p.ID)
-				log.Info(ctx, "Unloaded disabled plugin", "plugin", p.ID)
+				slog.InfoContext(ctx, "Unloaded disabled plugin", "plugin", p.ID)
 			}
 		}
 	}

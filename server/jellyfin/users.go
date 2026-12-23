@@ -2,11 +2,11 @@ package jellyfin
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
 )
@@ -65,7 +65,7 @@ func (api *Router) getPublicUsers(w http.ResponseWriter, r *http.Request) {
 		seen[key] = true
 		usr, err := api.ds.User().FindByUsername(ctx, name)
 		if err != nil {
-			log.Warn(ctx, "Jellyfin API: configured public user not found", "username", name, err)
+			slog.WarnContext(ctx, "Jellyfin API: configured public user not found", "username", name, "error", err)
 			continue
 		}
 		users = append(users, dto.UserDto{

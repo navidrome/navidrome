@@ -3,6 +3,7 @@ package apiv1
 import (
 	"cmp"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"runtime/debug"
@@ -47,23 +48,23 @@ func (rt *Router) routes() http.Handler {
 	r := chi.NewRouter()
 	doc, err := openapi3.NewLoader().LoadFromData(api.SpecJSON())
 	if err != nil {
-		log.Fatal("API v1: cannot load the embedded OpenAPI spec", err)
+		log.Fatal("API v1: cannot load the embedded OpenAPI spec", "error", err)
 	}
 	g, err := newGate(doc, r, rt.auth, gateRulesV1)
 	if err != nil {
-		log.Fatal("API v1: the embedded OpenAPI spec breaks the security rules", err)
+		log.Fatal("API v1: the embedded OpenAPI spec breaks the security rules", "error", err)
 	}
 	if err = checkOperators(doc); err != nil {
-		log.Fatal("API v1: the FilterOperator enum in the embedded OpenAPI spec does not match the code", err)
+		log.Fatal("API v1: the FilterOperator enum in the embedded OpenAPI spec does not match the code", "error", err)
 	}
 	if rt.tracks, err = newEntityFields(doc, trackConfig, rt.ds.MediaFile()); err != nil {
-		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", err)
+		log.Fatal("API v1: the Track schema in the embedded OpenAPI spec does not match the code", "error", err)
 	}
 	if rt.releases, err = newEntityFields(doc, releaseConfig, rt.ds.Album()); err != nil {
-		log.Fatal("API v1: the Release schema in the embedded OpenAPI spec does not match the code", err)
+		log.Fatal("API v1: the Release schema in the embedded OpenAPI spec does not match the code", "error", err)
 	}
 	if rt.artists, err = newEntityFields(doc, artistConfig, rt.ds.Artist()); err != nil {
-		log.Fatal("API v1: the Artist schema in the embedded OpenAPI spec does not match the code", err)
+		log.Fatal("API v1: the Artist schema in the embedded OpenAPI spec does not match the code", "error", err)
 	}
 	tags := slices.Collect(maps.Keys(model.TagMappings()))
 	rt.fields = map[ListFieldsParamsEntity][]Field{
@@ -95,14 +96,14 @@ func (rt *Router) routes() http.Handler {
 	})
 	HandlerWithOptions(strict, ChiServerOptions{BaseRouter: r, ErrorHandlerFunc: bindingErrorHandler})
 	if err := g.checkRoutes(); err != nil {
-		log.Fatal("API v1: routes and the embedded OpenAPI spec disagree", err)
+		log.Fatal("API v1: routes and the embedded OpenAPI spec disagree", "error", err)
 	}
 	return r
 }
 
 func problemRecoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		defer func() {
+		defer func() { //nolint:contextcheck // r carries the ctx
 			rec := recover()
 			if rec == nil {
 				return
@@ -110,7 +111,7 @@ func problemRecoverer(next http.Handler) http.Handler {
 			if err, ok := rec.(error); ok && errors.Is(err, http.ErrAbortHandler) {
 				panic(rec) //nolint:forbidigo
 			}
-			log.Error(r.Context(), "API v1: panic in handler", "panic", rec, "stack", string(debug.Stack()))
+			slog.ErrorContext(r.Context(), "API v1: panic in handler", "panic", rec, "stack", string(debug.Stack()))
 			writeProblemStatus(w, r, http.StatusInternalServerError, ProblemCodeInternal, "")
 		}()
 		next.ServeHTTP(w, r)

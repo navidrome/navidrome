@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path"
@@ -63,14 +64,14 @@ func fromArtistFolder(ctx context.Context, libFS fs.FS, libPath, artistFolder, p
 // findImageInFolder returns the first image matching pattern; absFolder is only used for
 // the returned display path and log messages.
 func findImageInFolder(ctx context.Context, libFS fs.FS, relFolder, absFolder, pattern string) (io.ReadCloser, string, error) {
-	log.Trace(ctx, "Artwork: Looking for artist image", "pattern", pattern, "folder", absFolder)
+	log.TraceContext(ctx, "Artwork: Looking for artist image", "pattern", pattern, "folder", absFolder)
 	globPattern := pattern
 	if relFolder != "." {
 		globPattern = path.Join(escapeGlobLiteral(relFolder), pattern)
 	}
 	matches, err := fs.Glob(libFS, globPattern)
 	if err != nil {
-		log.Warn(ctx, "Artwork: Error matching artist image pattern", "pattern", pattern, "folder", absFolder, err)
+		slog.WarnContext(ctx, "Artwork: Error matching artist image pattern", "pattern", pattern, "folder", absFolder, "error", err)
 		return nil, "", err
 	}
 
@@ -83,7 +84,7 @@ func findImageInFolder(ctx context.Context, libFS fs.FS, relFolder, absFolder, p
 	for _, p := range imagePaths {
 		f, err := libFS.Open(p)
 		if err != nil {
-			log.Warn(ctx, "Artwork: Could not open cover art file", "file", p, err)
+			slog.WarnContext(ctx, "Artwork: Could not open cover art file", "file", p, "error", err)
 			openErr = fmt.Errorf("%w: %s: %w", errSourceUnreadable, p, err)
 			continue
 		}
@@ -171,7 +172,7 @@ func loadArtistLibraries(ctx context.Context, ds model.DataStore, albums model.A
 	for _, libID := range slices.Sorted(maps.Keys(byLib)) {
 		lib, err := loadLibraryView(ctx, ds, libID)
 		if err != nil {
-			log.Warn(ctx, "Artwork: Could not open library for artist image lookup", "libID", libID, err)
+			slog.WarnContext(ctx, "Artwork: Could not open library for artist image lookup", "libID", libID, "error", err)
 			viewErr = err
 			continue
 		}
@@ -209,13 +210,13 @@ func loadArtistFolder(ctx context.Context, ds model.DataStore, libID int, paths 
 	libPath = filepath.Join(libPath)
 	folderID := model.FolderID(model.Library{ID: libID, Path: libPath}, folderPath)
 
-	log.Trace(ctx, "Artwork: Calculating artist folder details", "folderPath", folderPath, "folderID", folderID,
+	log.TraceContext(ctx, "Artwork: Calculating artist folder details", "folderPath", folderPath, "folderID", folderID,
 		"libPath", libPath, "libID", libID, "albumPaths", paths)
 
 	folders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"folder.id": folderID, "missing": false}})
 	if err != nil || len(folders) == 0 {
-		log.Warn(ctx, "Artwork: Could not find folder for artist", "folderPath", folderPath, "id", folderID,
-			"libPath", libPath, "libID", libID, err)
+		slog.WarnContext(ctx, "Artwork: Could not find folder for artist", "folderPath", folderPath, "id", folderID,
+			"libPath", libPath, "libID", libID, "error", err)
 		return "", time.Time{}, err
 	}
 	return folderPath, folders[0].ImagesUpdatedAt, nil

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/deluan/rest"
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/core/playlists"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/utils/req"
@@ -79,7 +79,7 @@ func createPlaylistFromM3U(pls playlists.Playlists) http.HandlerFunc {
 		ctx := r.Context()
 		pl, err := pls.ImportM3U(ctx, http.MaxBytesReader(w, r.Body, maxM3UUploadSize()))
 		if err != nil {
-			log.Error(r.Context(), "Error parsing playlist", err)
+			slog.ErrorContext(r.Context(), "Error parsing playlist", "error", err)
 			// TODO: consider returning StatusBadRequest for playlists that are malformed
 			writePlaylistError(w, err, http.StatusInternalServerError)
 			return
@@ -87,7 +87,7 @@ func createPlaylistFromM3U(pls playlists.Playlists) http.HandlerFunc {
 		w.WriteHeader(http.StatusCreated)
 		_, err = w.Write([]byte(pl.ToM3U8()))
 		if err != nil {
-			log.Error(ctx, "Error sending m3u contents", err)
+			slog.ErrorContext(ctx, "Error sending m3u contents", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -100,23 +100,23 @@ func handleExportPlaylist(pls playlists.Playlists) http.HandlerFunc {
 		plsId := chi.URLParam(r, "playlistId")
 		playlist, err := pls.GetWithTracks(ctx, plsId)
 		if errors.Is(err, model.ErrNotFound) {
-			log.Warn(ctx, "Playlist not found", "playlistId", plsId)
+			slog.WarnContext(ctx, "Playlist not found", "playlistId", plsId)
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
 		if err != nil {
-			log.Error(ctx, "Error retrieving the playlist", "playlistId", plsId, err)
+			slog.ErrorContext(ctx, "Error retrieving the playlist", "playlistId", plsId, "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 
-		log.Debug(ctx, "Exporting playlist as M3U", "playlistId", plsId, "name", playlist.Name)
+		slog.DebugContext(ctx, "Exporting playlist as M3U", "playlistId", plsId, "name", playlist.Name)
 		w.Header().Set("Content-Type", "audio/x-mpegurl")
 		w.Header().Set("Content-Disposition", str.ContentDispositionAttachment(playlist.Name+".m3u"))
 
 		_, err = w.Write([]byte(playlist.ToM3U8()))
 		if err != nil {
-			log.Error(ctx, "Error sending playlist", "name", playlist.Name)
+			slog.ErrorContext(ctx, "Error sending playlist", "name", playlist.Name)
 			return
 		}
 	}
@@ -129,12 +129,12 @@ func deleteFromPlaylist(pls playlists.Playlists) http.HandlerFunc {
 		ids := p.Strings("id")
 		err := pls.RemoveTracks(r.Context(), playlistId, ids)
 		if len(ids) == 1 && errors.Is(err, model.ErrNotFound) {
-			log.Warn(r.Context(), "Track not found in playlist", "playlistId", playlistId, "id", ids[0])
+			slog.WarnContext(r.Context(), "Track not found in playlist", "playlistId", playlistId, "id", ids[0])
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
 		if err != nil {
-			log.Error(r.Context(), "Error deleting tracks from playlist", "playlistId", playlistId, "ids", ids, err)
+			slog.ErrorContext(r.Context(), "Error deleting tracks from playlist", "playlistId", playlistId, "ids", ids, "error", err)
 			writePlaylistError(w, err, http.StatusInternalServerError)
 			return
 		}

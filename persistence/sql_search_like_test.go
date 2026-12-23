@@ -5,7 +5,6 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
@@ -83,7 +82,7 @@ var _ = Describe("Legacy Integration Search", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+		ctx = request.WithUser(GinkgoT().Context(), adminUser)
 		conf.Update(func(c *conf.Options) { c.Search.Backend = "legacy" })
 
 		conn := testDB()

@@ -3,9 +3,9 @@
 package mpv
 
 import (
+	"log/slog"
 	"os"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/utils"
 )
 
@@ -14,9 +14,9 @@ func socketName(prefix, suffix string) string {
 }
 
 func removeSocket(socketName string) {
-	log.Debug("Removing socketfile", "socketfile", socketName)
+	slog.Debug("Removing socketfile", "socketfile", socketName)
 	err := os.Remove(socketName)
 	if err != nil {
-		log.Error("Error cleaning up socketfile", "socketfile", socketName, err)
+		slog.Error("Error cleaning up socketfile", "socketfile", socketName, "error", err)
 	}
 }

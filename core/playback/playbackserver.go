@@ -8,9 +8,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/singleton"
 )
@@ -40,11 +40,11 @@ func (ps *playbackServer) Run(ctx context.Context) error {
 		return err
 	}
 	ps.playbackDevices = devices
-	log.Info(ctx, fmt.Sprintf("%d audio devices found", len(devices)))
+	slog.InfoContext(ctx, fmt.Sprintf("%d audio devices found", len(devices)))
 
 	defaultDevice, _ := ps.getDefaultDevice()
 
-	log.Info(ctx, "Using audio device: "+defaultDevice.DeviceName)
+	slog.InfoContext(ctx, "Using audio device: "+defaultDevice.DeviceName)
 
 	<-ctx.Done()
 
@@ -113,7 +113,7 @@ func (ps *playbackServer) GetMediaFile(ctx context.Context, id string) (*model.M
 
 // GetDeviceForUser returns the audio playback device for the given user. As of now this is but only the default device.
 func (ps *playbackServer) GetDeviceForUser(user string) (*playbackDevice, error) {
-	log.Debug("Processing GetDevice", "user", user)
+	slog.Debug("Processing GetDevice", "user", user)
 	// README: here we might plug-in the user-device mapping one fine day
 	device, err := ps.getDefaultDevice()
 	if err != nil {

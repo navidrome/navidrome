@@ -3,12 +3,12 @@ package nativeapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/core"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/req"
 )
@@ -65,7 +65,7 @@ func deleteMissingFiles(maintenance core.Maintenance) http.HandlerFunc {
 		}
 
 		if len(ids) == 1 && errors.Is(err, model.ErrNotFound) {
-			log.Warn(ctx, "Missing file not found", "id", ids[0])
+			slog.WarnContext(ctx, "Missing file not found", "id", ids[0])
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}

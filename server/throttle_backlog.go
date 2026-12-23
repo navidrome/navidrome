@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"sync"
@@ -11,7 +12,6 @@ import (
 
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/log"
 )
 
 var (
@@ -63,9 +63,9 @@ func (t *requestThrottle) handler(next http.Handler) http.Handler {
 		if err != nil {
 			switch {
 			case errors.Is(err, ErrThrottleCapacityExceeded):
-				log.Warn(ctx, "Request throttle capacity exceeded", "path", r.URL.Path)
+				slog.WarnContext(ctx, "Request throttle capacity exceeded", "path", r.URL.Path)
 			case errors.Is(err, ErrThrottleTimeout):
-				log.Warn(ctx, "Request throttle backlog timeout", "path", r.URL.Path)
+				slog.WarnContext(ctx, "Request throttle backlog timeout", "path", r.URL.Path)
 			}
 			http.Error(w, http.StatusText(http.StatusTooManyRequests), http.StatusTooManyRequests)
 			return
@@ -82,7 +82,7 @@ func (t *requestThrottle) handler(next http.Handler) http.Handler {
 			w.WriteHeader(buf.code)
 		}
 		if _, err := w.Write(buf.body.Bytes()); err != nil {
-			log.Warn(ctx, "Error writing throttled response", err)
+			slog.WarnContext(ctx, "Error writing throttled response", "error", err)
 		}
 	})
 }

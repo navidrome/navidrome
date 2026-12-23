@@ -1,12 +1,12 @@
 package subsonic
 
 import (
+	"log/slog"
 	"net/http"
 	"strconv"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/playback"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
 	"github.com/navidrome/navidrome/utils/req"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -48,7 +48,7 @@ func (api *Router) JukeboxControl(r *http.Request) (*responses.Subsonic, error) 
 	if err != nil {
 		return nil, err
 	}
-	log.Info(ctx, "JukeboxControl request received", "action", actionString)
+	slog.InfoContext(ctx, "JukeboxControl request received", "action", actionString)
 
 	switch actionString {
 	case ActionGet:

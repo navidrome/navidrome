@@ -7,7 +7,6 @@ import (
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
@@ -21,7 +20,7 @@ var _ = Describe("PlaylistRepository", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 		repo = newSQLStore(testDB()).Playlist()
 	})
 
@@ -30,7 +29,7 @@ var _ = Describe("PlaylistRepository", func() {
 
 		BeforeEach(func() {
 			conf.Update(func(c *conf.Options) { c.EnableNaturalSorting = true })
-			ctx := log.NewContext(GinkgoT().Context())
+			ctx := GinkgoT().Context()
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 			repo = newSQLStore(testDB()).Playlist()
 
@@ -145,7 +144,7 @@ var _ = Describe("PlaylistRepository", func() {
 		It("keeps annotations isolated per user", func() {
 			Expect(repo.SetStar(ctx, true, plsID)).To(Succeed())
 
-			otherCtx := request.WithUser(log.NewContext(GinkgoT().Context()),
+			otherCtx := request.WithUser(GinkgoT().Context(),
 				model.User{ID: "otheruser", UserName: "otheruser", IsAdmin: true})
 			otherRepo := newSQLStore(testDB()).Playlist()
 
@@ -296,7 +295,7 @@ var _ = Describe("PlaylistRepository", func() {
 	})
 
 	It("enqueues a new empty playlist's artwork under its generated id, not an empty id", func() {
-		ctx := request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
+		ctx := request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 		newPls := model.Playlist{Name: "Empty PL", OwnerID: "userid"} // no tracks → refreshCounters path
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		Expect(newPls.ID).ToNot(BeEmpty())
@@ -310,7 +309,7 @@ var _ = Describe("PlaylistRepository", func() {
 
 	// The grid samples albums at random, so re-resolving after a rename would change the cover.
 	It("does not enqueue artwork when only metadata changes", func() {
-		ctx := request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
+		ctx := request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 		newPls := model.Playlist{Name: "Rename Me", OwnerID: "userid"}
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())
 		DeferCleanup(func() { _ = repo.Delete(ctx, newPls.ID) })
@@ -334,7 +333,7 @@ var _ = Describe("PlaylistRepository", func() {
 	})
 
 	It("enqueues the playlist's artwork when its track set changes", func() {
-		ctx := request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
+		ctx := request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 		newPls := model.Playlist{Name: "Grid PL", OwnerID: "userid"}
 		newPls.AddMediaFilesByID([]string{"1001", "1002"})
 		Expect(repo.Put(ctx, &newPls)).To(Succeed())

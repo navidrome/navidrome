@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"mime"
 	"net/http"
@@ -16,7 +17,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/stream"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
@@ -198,7 +198,7 @@ func (api *Router) serveStream(w http.ResponseWriter, r *http.Request, mf *model
 	}
 	defer s.Close()
 	if _, err := s.Serve(ctx, w, r); err != nil {
-		log.Error(ctx, "Jellyfin API: error streaming", "id", mf.ID, err)
+		slog.ErrorContext(ctx, "Jellyfin API: error streaming", "id", mf.ID, "error", err)
 	}
 }
 
@@ -260,7 +260,7 @@ func (api *Router) streamFile(w http.ResponseWriter, r *http.Request) {
 
 func (api *Router) downloadFile(w http.ResponseWriter, r *http.Request) {
 	if !conf.Server().EnableDownloads {
-		log.Warn(r.Context(), "Jellyfin API: downloads are disabled", "path", r.URL.Path)
+		slog.WarnContext(r.Context(), "Jellyfin API: downloads are disabled", "path", r.URL.Path)
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}

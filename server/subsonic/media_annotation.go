@@ -4,12 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"time"
 
 	"github.com/navidrome/navidrome/core/scrobbler"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/events"
@@ -37,10 +37,10 @@ func (api *Router) SetRating(r *http.Request) (*responses.Subsonic, error) {
 	}
 	rating := int(rating64)
 
-	log.Debug(r, "Setting rating", "rating", rating, "id", id)
+	slog.DebugContext(r.Context(), "Setting rating", "rating", rating, "id", id)
 	err = api.setRating(r.Context(), id, rating)
 	if err != nil {
-		log.Error(r, err)
+		slog.ErrorContext(r.Context(), err.Error())
 		return nil, err
 	}
 
@@ -118,10 +118,10 @@ func (api *Router) Unstar(r *http.Request) (*responses.Subsonic, error) {
 
 func (api *Router) setStar(ctx context.Context, star bool, ids ...string) error {
 	if len(ids) == 0 {
-		log.Warn(ctx, "Cannot star/unstar an empty list of ids")
+		slog.WarnContext(ctx, "Cannot star/unstar an empty list of ids")
 		return nil
 	}
-	log.Debug(ctx, "Changing starred", "ids", ids, "starred", star)
+	slog.DebugContext(ctx, "Changing starred", "ids", ids, "starred", star)
 	err := api.ds.WithTxImmediate(func(tx model.DataStore) error {
 		event := &events.RefreshResource{}
 		changed := false
@@ -133,7 +133,7 @@ func (api *Router) setStar(ctx context.Context, star bool, ids ...string) error 
 				if !errors.Is(err, model.ErrNotFound) {
 					return err
 				}
-				log.Warn(ctx, "Cannot star/unstar unknown id, skipping", "id", id)
+				slog.WarnContext(ctx, "Cannot star/unstar unknown id, skipping", "id", id)
 				continue
 			}
 			switch entity.(type) {
@@ -164,7 +164,7 @@ func (api *Router) setStar(ctx context.Context, star bool, ids ...string) error 
 		return nil
 	})
 	if err != nil {
-		log.Error(ctx, err)
+		slog.ErrorContext(ctx, err.Error())
 		return err
 	}
 	return nil
@@ -187,15 +187,15 @@ func (api *Router) Scrobble(r *http.Request) (*responses.Subsonic, error) {
 	if submission {
 		err := api.scrobblerSubmit(ctx, ids, times)
 		if err != nil {
-			log.Error(ctx, "Error registering scrobbles", "ids", ids, "times", times, err)
+			slog.ErrorContext(ctx, "Error registering scrobbles", "ids", ids, "times", times, "error", err)
 		}
 	} else {
 		if len(ids) > 1 {
-			log.Warn(ctx, "Multiple ids sent to a nowPlaying notification, only the first one will be used", "ids", ids)
+			slog.WarnContext(ctx, "Multiple ids sent to a nowPlaying notification, only the first one will be used", "ids", ids)
 		}
 		err := api.scrobblerNowPlaying(ctx, ids[0], position)
 		if err != nil {
-			log.Error(ctx, "Error setting NowPlaying", "id", ids[0], err)
+			slog.ErrorContext(ctx, "Error setting NowPlaying", "id", ids[0], "error", err)
 		}
 	}
 
@@ -204,7 +204,7 @@ func (api *Router) Scrobble(r *http.Request) (*responses.Subsonic, error) {
 
 func (api *Router) scrobblerSubmit(ctx context.Context, ids []string, times []time.Time) error {
 	var submissions []scrobbler.Submission
-	log.Debug(ctx, "Scrobbling tracks", "ids", ids, "times", times)
+	slog.DebugContext(ctx, "Scrobbling tracks", "ids", ids, "times", times)
 	for i, id := range ids {
 		var t time.Time
 		if len(times) > 0 {
@@ -235,7 +235,7 @@ func (api *Router) scrobblerNowPlaying(ctx context.Context, trackId string, posi
 		clientId = player.ID
 	}
 
-	log.Info(ctx, "Now Playing", "title", mf.Title, "artist", mf.Artist, "user", username, "player", player.Name, "position", position)
+	slog.InfoContext(ctx, "Now Playing", "title", mf.Title, "artist", mf.Artist, "user", username, "player", player.Name, "position", position)
 	return api.scrobbler.ReportPlayback(ctx, scrobbler.ReportPlaybackParams{
 		MediaId:      trackId,
 		PositionMs:   int64(position) * 1000,
@@ -280,7 +280,7 @@ func (api *Router) ReportPlayback(r *http.Request) (*responses.Subsonic, error) 
 
 	ctx := r.Context()
 	if mediaType != "song" {
-		log.Warn(ctx, "reportPlayback received unsupported mediaType", "mediaType", mediaType, "mediaId", mediaId)
+		slog.WarnContext(ctx, "reportPlayback received unsupported mediaType", "mediaType", mediaType, "mediaId", mediaId)
 	}
 
 	player, _ := request.PlayerFrom(ctx)
@@ -300,7 +300,7 @@ func (api *Router) ReportPlayback(r *http.Request) (*responses.Subsonic, error) 
 		ClientName:     client,
 	})
 	if err != nil {
-		log.Error(ctx, "Error in ReportPlayback", "mediaId", mediaId, "state", state, err)
+		slog.ErrorContext(ctx, "Error in ReportPlayback", "mediaId", mediaId, "state", state, "error", err)
 		return nil, err
 	}
 

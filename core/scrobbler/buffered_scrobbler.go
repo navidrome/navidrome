@@ -3,10 +3,10 @@ package scrobbler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/navidrome/navidrome/core/agents"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 )
@@ -156,7 +156,7 @@ func (b *bufferedScrobbler) processQueue(ctx context.Context) (bool, time.Durati
 	buffer := b.ds.ScrobbleBuffer()
 	userIds, err := buffer.UserIDs(ctx, b.service)
 	if err != nil {
-		log.Error(ctx, "Error retrieving userIds from scrobble buffer", "scrobbler", b.service, err)
+		slog.ErrorContext(ctx, "Error retrieving userIds from scrobble buffer", "scrobbler", b.service, "error", err)
 		return false, 0
 	}
 	result := true
@@ -176,7 +176,7 @@ func (b *bufferedScrobbler) processUserQueue(ctx context.Context, userId string)
 	// request's authenticated user. Restore it from the buffered userId so that
 	// scrobblers relying on the user in the context (e.g. plugins) still get it.
 	if user, err := b.ds.User().Get(ctx, userId); err != nil {
-		log.Warn(ctx, "Could not load user for buffered scrobble", "userId", userId, "scrobbler", b.service, err)
+		slog.WarnContext(ctx, "Could not load user for buffered scrobble", "userId", userId, "scrobbler", b.service, "error", err)
 	} else {
 		ctx = request.WithUser(ctx, *user)
 	}
@@ -184,7 +184,7 @@ func (b *bufferedScrobbler) processUserQueue(ctx context.Context, userId string)
 	for {
 		entry, err := buffer.Next(ctx, b.service, userId)
 		if err != nil {
-			log.Error(ctx, "Error reading from scrobble buffer", "scrobbler", b.service, err)
+			slog.ErrorContext(ctx, "Error reading from scrobble buffer", "scrobbler", b.service, "error", err)
 			return false, 0
 		}
 		if entry == nil {
@@ -192,27 +192,27 @@ func (b *bufferedScrobbler) processUserQueue(ctx context.Context, userId string)
 		}
 		s, ok := b.loader()
 		if !ok {
-			log.Warn(ctx, "Scrobbler not available, will retry later", "scrobbler", b.service)
+			slog.WarnContext(ctx, "Scrobbler not available, will retry later", "scrobbler", b.service)
 			return false, 0
 		}
-		log.Debug(ctx, "Sending scrobble", "scrobbler", b.service, "track", entry.Title, "artist", entry.Artist)
+		slog.DebugContext(ctx, "Sending scrobble", "scrobbler", b.service, "track", entry.Title, "artist", entry.Artist)
 		err = s.Scrobble(ctx, entry.UserID, Scrobble{
 			MediaFile: entry.MediaFile,
 			TimeStamp: entry.PlayTime,
 		})
 		if retry, ok := errors.AsType[*agents.RetryLaterError](err); ok {
-			log.Warn(ctx, "Could not send scrobble. Will be retried", "userId", entry.UserID,
-				"track", entry.Title, "artist", entry.Artist, "scrobbler", b.service, err)
+			slog.WarnContext(ctx, "Could not send scrobble. Will be retried", "userId", entry.UserID,
+				"track", entry.Title, "artist", entry.Artist, "scrobbler", b.service, "error", err)
 			return false, retry.RetryIn
 		}
 		if err != nil {
-			log.Error(ctx, "Error sending scrobble to service. Discarding", "scrobbler", b.service,
-				"userId", entry.UserID, "artist", entry.Artist, "track", entry.Title, err)
+			slog.ErrorContext(ctx, "Error sending scrobble to service. Discarding", "scrobbler", b.service,
+				"userId", entry.UserID, "artist", entry.Artist, "track", entry.Title, "error", err)
 		}
 		err = buffer.Dequeue(ctx, entry)
 		if err != nil {
-			log.Error(ctx, "Error removing entry from scrobble buffer", "userId", entry.UserID,
-				"track", entry.Title, "artist", entry.Artist, "scrobbler", b.service, err)
+			slog.ErrorContext(ctx, "Error removing entry from scrobble buffer", "userId", entry.UserID,
+				"track", entry.Title, "artist", entry.Artist, "scrobbler", b.service, "error", err)
 			return false, 0
 		}
 	}

@@ -3,11 +3,11 @@ package core
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -46,7 +46,7 @@ func (p *players) Register(ctx context.Context, playerID, client, userAgent, ip 
 	if err != nil || playerID == "" {
 		plr, err = p.ds.Player().FindMatch(ctx, user.ID, client, userAgent)
 		if err == nil {
-			log.Debug(ctx, "Found matching player", "id", plr.ID, "client", client, "username", username, "type", userAgent)
+			slog.DebugContext(ctx, "Found matching player", "id", plr.ID, "client", client, "username", username, "type", userAgent)
 		} else {
 			plr = &model.Player{
 				ID:              id.NewRandom(),
@@ -55,7 +55,7 @@ func (p *players) Register(ctx context.Context, playerID, client, userAgent, ip 
 				ScrobbleEnabled: true,
 				ReportRealPath:  conf.Server().Subsonic.DefaultReportRealPath,
 			}
-			log.Info(ctx, "Registering new player", "id", plr.ID, "client", client, "username", username, "type", userAgent)
+			slog.InfoContext(ctx, "Registering new player", "id", plr.ID, "client", client, "username", username, "type", userAgent)
 		}
 	}
 	if !plr.HasAPIKey {
@@ -81,7 +81,7 @@ func (p *players) refresh(ctx context.Context, plr *model.Player, userAgent, ip 
 		defer cancel()
 
 		if err := p.ds.Player().Put(ctx, plr); err != nil {
-			log.Warn(ctx, "Could not save player", "id", plr.ID, "client", plr.Client, "username", userName(ctx), "type", plr.UserAgent, err)
+			slog.WarnContext(ctx, "Could not save player", "id", plr.ID, "client", plr.Client, "username", userName(ctx), "type", plr.UserAgent, "error", err)
 		}
 	})
 	if plr.TranscodingId == "" {

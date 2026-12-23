@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path"
 	"path/filepath"
 	"strings"
@@ -68,7 +69,7 @@ func (w *watcher) Run(ctx context.Context) error {
 
 	for _, lib := range libs {
 		if err := w.Watch(ctx, &lib); err != nil {
-			log.Warn(ctx, "Failed to start watcher for existing library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, err)
+			slog.WarnContext(ctx, "Failed to start watcher for existing library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, "error", err)
 		}
 	}
 
@@ -79,14 +80,14 @@ func (w *watcher) Run(ctx context.Context) error {
 	for {
 		select {
 		case <-trigger.C:
-			log.Info("Watcher: Triggering scan for changed folders", "numTargets", len(targets))
+			slog.Info("Watcher: Triggering scan for changed folders", "numTargets", len(targets))
 			status, err := w.scanner.Status(ctx)
 			if err != nil {
-				log.Error(ctx, "Watcher: Error retrieving Scanner status", err)
+				slog.ErrorContext(ctx, "Watcher: Error retrieving Scanner status", "error", err)
 				break
 			}
 			if status.Scanning {
-				log.Debug(ctx, "Watcher: Already scanning, will retry later", "waitTime", w.triggerWait*3)
+				slog.DebugContext(ctx, "Watcher: Already scanning, will retry later", "waitTime", w.triggerWait*3)
 				trigger.Reset(w.triggerWait * 3)
 				continue
 			}
@@ -108,16 +109,16 @@ func (w *watcher) Run(ctx context.Context) error {
 					_, err = w.scanner.ScanAll(ctx, false)
 				}
 				if err != nil {
-					log.Error(ctx, "Watcher: Error scanning", err)
+					slog.ErrorContext(ctx, "Watcher: Error scanning", "error", err)
 				} else {
-					log.Info(ctx, "Watcher: Scan completed")
+					slog.InfoContext(ctx, "Watcher: Scan completed")
 				}
 			}()
 		case <-ctx.Done():
 			// Stop all library watchers
 			w.mu.Lock()
 			for libraryID, instance := range w.libraryWatchers {
-				log.Debug(ctx, "Stopping library watcher due to context cancellation", "libraryID", libraryID)
+				slog.DebugContext(ctx, "Stopping library watcher due to context cancellation", "libraryID", libraryID)
 				instance.cancel()
 			}
 			w.libraryWatchers = make(map[int]*libraryWatcherInstance)
@@ -137,7 +138,7 @@ func (w *watcher) Run(ctx context.Context) error {
 			}
 			targets[target] = struct{}{}
 
-			log.Debug(ctx, "Watcher: Detected changes. Waiting for more changes before triggering scan",
+			slog.DebugContext(ctx, "Watcher: Detected changes. Waiting for more changes before triggering scan",
 				"libraryID", lib.ID, "name", lib.Name, "path", lib.Path, "folderPath", folderPath)
 		}
 	}
@@ -149,13 +150,13 @@ func (w *watcher) Watch(ctx context.Context, lib *model.Library) error {
 
 	// If Run() hasn't been called yet, mainCtx will be nil - skip watching
 	if w.mainCtx == nil {
-		log.Debug(ctx, "Watcher not started yet, skipping watch for library", "libraryID", lib.ID, "name", lib.Name)
+		slog.DebugContext(ctx, "Watcher not started yet, skipping watch for library", "libraryID", lib.ID, "name", lib.Name)
 		return nil
 	}
 
 	// Stop existing watcher if any
 	if existingInstance, exists := w.libraryWatchers[lib.ID]; exists {
-		log.Debug(ctx, "Stopping existing watcher before starting new one", "libraryID", lib.ID, "name", lib.Name)
+		slog.DebugContext(ctx, "Stopping existing watcher before starting new one", "libraryID", lib.ID, "name", lib.Name)
 		existingInstance.cancel()
 	}
 
@@ -180,11 +181,11 @@ func (w *watcher) Watch(ctx context.Context, lib *model.Library) error {
 
 		err := w.watchLibrary(watcherCtx, lib)
 		if err != nil && watcherCtx.Err() == nil { // Only log error if not due to cancellation
-			log.Error(ctx, "Watcher error", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, err)
+			slog.ErrorContext(ctx, "Watcher error", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, "error", err)
 		}
 	}()
 
-	log.Info(ctx, "Started watcher for library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path)
+	slog.InfoContext(ctx, "Started watcher for library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path)
 	return nil
 }
 
@@ -194,14 +195,14 @@ func (w *watcher) StopWatching(ctx context.Context, libraryID int) error {
 
 	instance, exists := w.libraryWatchers[libraryID]
 	if !exists {
-		log.Debug(ctx, "No watcher found to stop", "libraryID", libraryID)
+		slog.DebugContext(ctx, "No watcher found to stop", "libraryID", libraryID)
 		return nil
 	}
 
 	instance.cancel()
 	delete(w.libraryWatchers, libraryID)
 
-	log.Info(ctx, "Stopped watcher for library", "libraryID", libraryID, "name", instance.library.Name)
+	slog.InfoContext(ctx, "Stopped watcher for library", "libraryID", libraryID, "name", instance.library.Name)
 	return nil
 }
 
@@ -219,7 +220,7 @@ func (w *watcher) watchLibrary(ctx context.Context, lib *model.Library) error {
 
 	watcher, ok := s.(storage.Watcher)
 	if !ok {
-		log.Info(ctx, "Watcher not supported for storage type", "libraryID", lib.ID, "path", lib.Path)
+		slog.InfoContext(ctx, "Watcher not supported for storage type", "libraryID", lib.ID, "path", lib.Path)
 		return nil
 	}
 
@@ -233,7 +234,7 @@ func (w *watcher) watchLibrary(ctx context.Context, lib *model.Library) error {
 		return fmt.Errorf("converting to absolute path: %w", err)
 	}
 
-	log.Info(ctx, "Watcher started for library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, "absoluteLibPath", absLibPath)
+	slog.InfoContext(ctx, "Watcher started for library", "libraryID", lib.ID, "name", lib.Name, "path", lib.Path, "absoluteLibPath", absLibPath)
 
 	return w.processLibraryEvents(ctx, lib, fsys, c, absLibPath)
 }
@@ -243,12 +244,12 @@ func (w *watcher) processLibraryEvents(ctx context.Context, lib *model.Library, 
 	for {
 		select {
 		case <-ctx.Done():
-			log.Debug(ctx, "Watcher stopped due to context cancellation", "libraryID", lib.ID, "name", lib.Name)
+			slog.DebugContext(ctx, "Watcher stopped due to context cancellation", "libraryID", lib.ID, "name", lib.Name)
 			return nil
 		case path := <-events:
 			path, err := filepath.Rel(absLibPath, path)
 			if err != nil {
-				log.Error(ctx, "Error getting relative path", "libraryID", lib.ID, "absolutePath", absLibPath, "path", path, err)
+				slog.ErrorContext(ctx, "Error getting relative path", "libraryID", lib.ID, "absolutePath", absLibPath, "path", path, "error", err)
 				continue
 			}
 			// filepath.Rel returns OS separators, but fs.FS lookups and scan targets
@@ -256,16 +257,16 @@ func (w *watcher) processLibraryEvents(ctx context.Context, lib *model.Library, 
 			path = filepath.ToSlash(path)
 
 			if isIgnoredPath(ctx, fsys, path) {
-				log.Trace(ctx, "Ignoring change", "libraryID", lib.ID, "path", path)
+				log.TraceContext(ctx, "Ignoring change", "libraryID", lib.ID, "path", path)
 				continue
 			}
-			log.Trace(ctx, "Detected change", "libraryID", lib.ID, "path", path, "absoluteLibPath", absLibPath)
+			log.TraceContext(ctx, "Detected change", "libraryID", lib.ID, "path", path, "absoluteLibPath", absLibPath)
 
 			// Check if the original path (before resolution) matches .ndignore patterns
 			// This is crucial for deleted folders - if a deleted folder matches .ndignore,
 			// we should ignore it BEFORE resolveFolderPath walks up to the parent
 			if w.shouldIgnoreFolderPath(ctx, fsys, path) {
-				log.Debug(ctx, "Ignoring change matching .ndignore pattern", "libraryID", lib.ID, "path", path)
+				slog.DebugContext(ctx, "Ignoring change matching .ndignore pattern", "libraryID", lib.ID, "path", path)
 				continue
 			}
 
@@ -273,7 +274,7 @@ func (w *watcher) processLibraryEvents(ctx context.Context, lib *model.Library, 
 			folderPath := resolveFolderPath(fsys, path)
 			// Double-check after resolution in case the resolved path is different and also matches patterns
 			if folderPath != path && w.shouldIgnoreFolderPath(ctx, fsys, folderPath) {
-				log.Trace(ctx, "Ignoring change in folder matching .ndignore pattern", "libraryID", lib.ID, "folderPath", folderPath)
+				log.TraceContext(ctx, "Ignoring change in folder matching .ndignore pattern", "libraryID", lib.ID, "folderPath", folderPath)
 				continue
 			}
 
@@ -318,7 +319,7 @@ func (w *watcher) shouldIgnoreFolderPath(ctx context.Context, fsys storage.Music
 	checker := newIgnoreChecker(fsys)
 	err := checker.PushAllParents(ctx, folderPath)
 	if err != nil {
-		log.Warn(ctx, "Watcher: Error pushing ignore patterns for folder", "path", folderPath, err)
+		slog.WarnContext(ctx, "Watcher: Error pushing ignore patterns for folder", "path", folderPath, "error", err)
 	}
 	return checker.ShouldIgnore(ctx, folderPath)
 }

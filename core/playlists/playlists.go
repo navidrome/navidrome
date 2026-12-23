@@ -3,6 +3,7 @@ package playlists
 import (
 	"context"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,7 +14,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 )
@@ -189,7 +189,7 @@ func (s *playlists) Delete(ctx context.Context, id string) error {
 	// Clean up custom cover image file if one exists
 	if path := pls.UploadedImagePath(); path != "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			log.Warn(ctx, "Failed to remove playlist image on delete", "path", path, err)
+			slog.WarnContext(ctx, "Failed to remove playlist image on delete", "path", path, "error", err)
 		}
 	}
 

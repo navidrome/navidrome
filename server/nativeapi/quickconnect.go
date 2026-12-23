@@ -3,12 +3,12 @@ package nativeapi
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/quickconnect"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
@@ -56,7 +56,7 @@ func authorizeQuickConnect(qc quickconnect.QuickConnect) http.HandlerFunc {
 		user, _ := request.UserFrom(ctx)
 		req, err := qc.Authorize(body.Code, user.ID)
 		if err == nil {
-			log.Info(ctx, "Quick Connect sign-in approved", "username", user.UserName, "client", req.Device.App, "device", req.Device.Name)
+			slog.InfoContext(ctx, "Quick Connect sign-in approved", "username", user.UserName, "client", req.Device.App, "device", req.Device.Name)
 		}
 		writeQuickConnectResult(w, r, req, err)
 	}
@@ -69,12 +69,12 @@ func writeQuickConnectResult(w http.ResponseWriter, r *http.Request, req quickco
 	case errors.Is(err, quickconnect.ErrAlreadyAuthorized):
 		http.Error(w, "Code already used", http.StatusConflict)
 	case err != nil:
-		log.Error(r.Context(), "Quick Connect failed", err)
+		slog.ErrorContext(r.Context(), "Quick Connect failed", "error", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 	default:
 		w.Header().Set("Content-Type", "application/json")
 		if err := json.NewEncoder(w).Encode(quickConnectDevice{AppName: req.Device.App, AppVersion: req.Device.AppVersion, DeviceName: req.Device.Name}); err != nil {
-			log.Error(r.Context(), "Error encoding Quick Connect response", err)
+			slog.ErrorContext(r.Context(), "Error encoding Quick Connect response", "error", err)
 		}
 	}
 }

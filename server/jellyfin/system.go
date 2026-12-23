@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -14,7 +15,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
@@ -56,11 +56,11 @@ func resolveServerID(ctx context.Context, ds model.DataStore, cached *string) st
 	case errors.Is(err, model.ErrNotFound):
 		id = newServerID()
 		if err := ds.Property().Put(ctx, consts.JellyfinServerIDKey, id); err != nil {
-			log.Error(ctx, "Jellyfin API: could not persist server id", err)
+			slog.ErrorContext(ctx, "Jellyfin API: could not persist server id", "error", err)
 			return id
 		}
 	case err != nil:
-		log.Error(ctx, "Jellyfin API: could not read server id", err)
+		slog.ErrorContext(ctx, "Jellyfin API: could not read server id", "error", err)
 		return newServerID()
 	}
 	// Older versions persisted a dashed id; normalize on read rather than rewriting the DB.

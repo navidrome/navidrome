@@ -2,6 +2,7 @@ package metrics
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"sync"
@@ -10,7 +11,6 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils/singleton"
 	"github.com/prometheus/client_golang/prometheus"
@@ -199,28 +199,28 @@ var getPrometheusMetrics = sync.OnceValue(func() *prometheusMetrics {
 func processSqlAggregateMetrics(ctx context.Context, ds model.DataStore, targetGauge *prometheus.GaugeVec) {
 	albumsCount, err := ds.Album().CountAll(ctx)
 	if err != nil {
-		log.Warn("album CountAll error", err)
+		slog.Warn("album CountAll error", "error", err)
 		return
 	}
 	targetGauge.With(prometheus.Labels{"model": "album"}).Set(float64(albumsCount))
 
 	artistCount, err := ds.Artist().CountAll(ctx)
 	if err != nil {
-		log.Warn("artist CountAll error", err)
+		slog.Warn("artist CountAll error", "error", err)
 		return
 	}
 	targetGauge.With(prometheus.Labels{"model": "artist"}).Set(float64(artistCount))
 
 	songsCount, err := ds.MediaFile().CountAll(ctx)
 	if err != nil {
-		log.Warn("media CountAll error", err)
+		slog.Warn("media CountAll error", "error", err)
 		return
 	}
 	targetGauge.With(prometheus.Labels{"model": "media"}).Set(float64(songsCount))
 
 	usersCount, err := ds.User().CountAll(ctx)
 	if err != nil {
-		log.Warn("user CountAll error", err)
+		slog.Warn("user CountAll error", "error", err)
 		return
 	}
 	targetGauge.With(prometheus.Labels{"model": "user"}).Set(float64(usersCount))

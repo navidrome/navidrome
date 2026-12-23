@@ -3,11 +3,11 @@ package persistence
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"slices"
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -36,7 +36,7 @@ func (t *dbPlaylistTrack) PostScan() error {
 func (r *playlistRepository) Tracks(ctx context.Context, playlistId string, refreshSmartPlaylist bool) model.PlaylistTrackRepository {
 	pls, err := r.Get(ctx, playlistId)
 	if err != nil {
-		log.Warn(ctx, "Error getting playlist's tracks", "playlistId", playlistId, err)
+		slog.WarnContext(ctx, "Error getting playlist's tracks", "playlistId", playlistId, "error", err)
 		return nil
 	}
 	if refreshSmartPlaylist {
@@ -139,7 +139,7 @@ func (r *playlistTrackRepository) ReadAll(ctx context.Context, options ...rest.Q
 
 func (r *playlistTrackRepository) Add(ctx context.Context, mediaFileIds []string) (int, error) {
 	if len(mediaFileIds) > 0 {
-		log.Debug(ctx, "Adding songs to playlist", "playlistId", r.playlistId, "mediaFileIds", mediaFileIds)
+		slog.DebugContext(ctx, "Adding songs to playlist", "playlistId", r.playlistId, "mediaFileIds", mediaFileIds)
 	} else {
 		return 0, nil
 	}
@@ -187,7 +187,7 @@ func (r *playlistTrackRepository) addMediaFileIds(ctx context.Context, cond Sqli
 	sq := Select("id").From("media_file").Where(cond).OrderBy("album_artist, album, release_date, disc_number, track_number")
 	ids, err := sq.Column[string](ctx, r.db)
 	if err != nil {
-		log.Error(ctx, "Error getting tracks to add to playlist", err)
+		slog.ErrorContext(ctx, "Error getting tracks to add to playlist", "error", err)
 		return 0, err
 	}
 	return r.Add(ctx, ids)

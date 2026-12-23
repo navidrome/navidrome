@@ -3,11 +3,11 @@ package persistence
 import (
 	"context"
 	"iter"
+	"log/slog"
 	"slices"
 
 	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -70,7 +70,7 @@ func hydrateItemImages(ctx context.Context, artwork model.ArtworkRepository, kin
 	}
 	infos, err := artwork.GetInfoForItems(ctx, kind, ids)
 	if err != nil {
-		log.Error(ctx, "Failed to hydrate artwork info onto page", "kind", kind, err)
+		slog.ErrorContext(ctx, "Failed to hydrate artwork info onto page", "kind", kind, "error", err)
 		return map[string]model.ItemArtworkInfo{}
 	}
 	return infos

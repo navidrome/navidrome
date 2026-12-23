@@ -2,11 +2,11 @@ package playback
 
 import (
 	"fmt"
+	"log/slog"
 	"math/rand"
 	"strconv"
 	"strings"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -36,7 +36,7 @@ func (pd *Queue) Current() *model.MediaFile {
 		return nil
 	}
 	if pd.Index >= len(pd.Items) {
-		log.Error("internal error: current song index out of bounds", "idx", pd.Index, "length", len(pd.Items))
+		slog.Error("internal error: current song index out of bounds", "idx", pd.Index, "length", len(pd.Items))
 		return nil
 	}
 
@@ -106,7 +106,7 @@ func (pd *Queue) Shuffle() {
 	var err error
 	pd.Index, err = pd.getMediaFileIndexByID(backupID)
 	if err != nil {
-		log.Error("Could not find ID while shuffling: %s", backupID)
+		slog.Error("Could not find ID while shuffling", "id", backupID, "error", err)
 	}
 }
 

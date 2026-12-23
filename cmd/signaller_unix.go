@@ -4,18 +4,17 @@ package cmd
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
-
-	"github.com/navidrome/navidrome/log"
 )
 
 const triggerScanSignal = syscall.SIGUSR1
 
 func startSignaller(ctx context.Context) func() error {
-	log.Info(ctx, "Starting signaler")
+	slog.InfoContext(ctx, "Starting signaler")
 	scanner := CreateScanner(ctx)
 
 	return func() error {
@@ -25,13 +24,13 @@ func startSignaller(ctx context.Context) func() error {
 		for {
 			select {
 			case sig := <-sigChan:
-				log.Info(ctx, "Received signal, triggering a new scan", "signal", sig)
+				slog.InfoContext(ctx, "Received signal, triggering a new scan", "signal", sig)
 				start := time.Now()
 				_, err := scanner.ScanAll(ctx, false)
 				if err != nil {
-					log.Error(ctx, "Error scanning", err)
+					slog.ErrorContext(ctx, "Error scanning", "error", err)
 				}
-				log.Info(ctx, "Triggered scan complete", "elapsed", time.Since(start))
+				slog.InfoContext(ctx, "Triggered scan complete", "elapsed", time.Since(start))
 			case <-ctx.Done():
 				return nil
 			}

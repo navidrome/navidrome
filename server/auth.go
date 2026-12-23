@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -36,7 +37,7 @@ func login(ds model.DataStore) func(w http.ResponseWriter, r *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
 		username, password, err := getCredentialsFromBody(r)
 		if err != nil {
-			log.Error(r, "Parsing request body", err)
+			slog.ErrorContext(r.Context(), "Parsing request body", "error", err)
 			_ = rest.RespondWithError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
@@ -52,7 +53,7 @@ func doLogin(ds model.DataStore, username string, password string, w http.Respon
 		return
 	}
 	if user == nil {
-		log.Warn(r, "Unsuccessful login", "username", username, "request", r.Header)
+		slog.WarnContext(r.Context(), "Unsuccessful login", "username", username, "request", r.Header)
 		_ = rest.RespondWithError(w, http.StatusUnauthorized, "Invalid username or password")
 		return
 	}
@@ -90,7 +91,7 @@ func buildAuthPayload(user *model.User) map[string]any {
 	bytes := make([]byte, 3)
 	_, err := rand.Read(bytes)
 	if err != nil {
-		log.Error("Could not create subsonic salt", "user", user.UserName, err)
+		slog.Error("Could not create subsonic salt", "user", user.UserName, "error", err)
 		return payload
 	}
 	subsonicSalt := hex.EncodeToString(bytes)
@@ -116,7 +117,7 @@ func getCredentialsFromBody(r *http.Request) (username string, password string, 
 	data := make(map[string]string)
 	decoder := json.NewDecoder(r.Body)
 	if err = decoder.Decode(&data); err != nil {
-		log.Error(r, "parsing request body", err)
+		slog.ErrorContext(r.Context(), "parsing request body", "error", err)
 		err = errors.New("invalid request payload")
 		return
 	}
@@ -129,7 +130,7 @@ func createAdmin(ds model.DataStore) func(w http.ResponseWriter, r *http.Request
 	return func(w http.ResponseWriter, r *http.Request) {
 		username, password, err := getCredentialsFromBody(r)
 		if err != nil {
-			log.Error(r, "parsing request body", err)
+			slog.ErrorContext(r.Context(), "parsing request body", "error", err)
 			_ = rest.RespondWithError(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
@@ -159,7 +160,7 @@ func validateLogin(ctx context.Context, userRepo model.UserRepository, userName,
 	}
 	err = userRepo.UpdateLastLoginAt(ctx, u.ID)
 	if err != nil {
-		log.Error(ctx, "Could not update LastLoginAt", "user", userName)
+		slog.ErrorContext(ctx, "Could not update LastLoginAt", "user", userName)
 	}
 	return u, nil
 }
@@ -186,7 +187,7 @@ func UsernameFromToken(r *http.Request) string {
 	if sub == "" {
 		return ""
 	}
-	log.Trace(r, "Found username in JWT token", "username", sub)
+	log.TraceContext(r.Context(), "Found username in JWT token", "username", sub)
 	return sub
 }
 
@@ -195,7 +196,7 @@ func UsernameFromToken(r *http.Request) string {
 func UsernameFromExtAuthHeader(r *http.Request) string {
 	username := usernameFromExtAuthHeaderAnyOrigin(r)
 	if username != "" && isCrossOrigin(r) {
-		log.Warn(r.Context(), "Ignoring ExtAuth.UserHeader on a request started by another site", "username", username,
+		slog.WarnContext(r.Context(), "Ignoring ExtAuth.UserHeader on a request started by another site", "username", username,
 			"secFetchSite", r.Header.Get("Sec-Fetch-Site"), "origin", r.Header.Get("Origin"))
 		return ""
 	}
@@ -209,7 +210,7 @@ func usernameFromExtAuthHeaderAnyOrigin(r *http.Request) string {
 	}
 	reverseProxyIp, ok := request.ReverseProxyIpFrom(r.Context())
 	if !ok {
-		log.Error("ExtAuth enabled but no proxy IP found in request context. Please report this error.")
+		slog.Error("ExtAuth enabled but no proxy IP found in request context. Please report this error.")
 		return ""
 	}
 	username := r.Header.Get(conf.Server().ExtAuth.UserHeader)
@@ -217,10 +218,10 @@ func usernameFromExtAuthHeaderAnyOrigin(r *http.Request) string {
 		return ""
 	}
 	if !validateIPAgainstList(reverseProxyIp, conf.Server().ExtAuth.TrustedSources) {
-		log.Warn(r.Context(), "IP is not whitelisted for external authentication", "proxy-ip", reverseProxyIp, "client-ip", r.RemoteAddr)
+		slog.WarnContext(r.Context(), "IP is not whitelisted for external authentication", "proxy-ip", reverseProxyIp, "client-ip", r.RemoteAddr)
 		return ""
 	}
-	log.Trace(r, "Found username in ExtAuth.UserHeader", "username", username)
+	log.TraceContext(r.Context(), "Found username in ExtAuth.UserHeader", "username", username)
 	return username
 }
 
@@ -238,7 +239,7 @@ func InternalAuth(r *http.Request) string {
 	if !ok {
 		return ""
 	}
-	log.Trace(r, "Found username in InternalAuth", "username", username)
+	log.TraceContext(r.Context(), "Found username in InternalAuth", "username", username)
 	return username
 }
 
@@ -253,7 +254,7 @@ func contextWithUser(ctx context.Context, ds model.DataStore, username string) (
 		ctx = request.WithUsername(ctx, user.UserName)
 		return request.WithUser(ctx, *user), nil
 	}
-	log.Error(ctx, "Authenticated username not found in DB", "username", username)
+	slog.ErrorContext(ctx, "Authenticated username not found in DB", "username", username)
 	return ctx, err
 }
 
@@ -302,7 +303,7 @@ func tokenAllowed(ctx context.Context) bool {
 		return true
 	}
 	if err := auth.CheckClaims(claims, usr, auth.AudienceNative); err != nil {
-		log.Warn(ctx, "Native API: rejected token", "user", claims.Subject, err)
+		slog.WarnContext(ctx, "Native API: rejected token", "user", claims.Subject, "error", err)
 		return false
 	}
 	return true
@@ -325,7 +326,7 @@ func (w *refreshingWriter) setToken() {
 		}
 		newToken, err := auth.TouchClaims(claims)
 		if err != nil {
-			log.Error(w.ctx, "Could not sign new token", err)
+			slog.ErrorContext(w.ctx, "Could not sign new token", "error", err)
 			return
 		}
 		w.Header().Set(consts.UIAuthorizationHeader, newToken)
@@ -384,10 +385,10 @@ func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any 
 	user, err := userRepo.FindByUsernameWithPassword(ctx, username)
 	if user == nil || err != nil {
 		if !conf.Server().AutoCreateUsers {
-			log.Warn(r, "User not found, and AutoCreateUsers is off", "user", username, err)
+			slog.WarnContext(r.Context(), "User not found, and AutoCreateUsers is off", "user", username, "error", err)
 			return nil
 		}
-		log.Info(r, "User passed in header not found", "user", username)
+		slog.InfoContext(r.Context(), "User passed in header not found", "user", username)
 		// Locked so two racing first logins cannot both become admin
 		err = ds.WithTxImmediate(func(tx model.DataStore) error {
 			count, err := tx.User().CountAll(ctx)
@@ -403,19 +404,19 @@ func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any 
 			})
 		})
 		if err != nil {
-			log.Error(r, "Could not create new user", "user", username, err)
+			slog.ErrorContext(r.Context(), "Could not create new user", "user", username, "error", err)
 			return nil
 		}
 		user, err = userRepo.FindByUsernameWithPassword(ctx, username)
 		if user == nil || err != nil {
-			log.Error(r, "Created user but failed to fetch it", "user", username)
+			slog.ErrorContext(r.Context(), "Created user but failed to fetch it", "user", username)
 			return nil
 		}
 	}
 
 	err = userRepo.UpdateLastLoginAt(ctx, user.ID)
 	if err != nil {
-		log.Error(r, "Could not update LastLoginAt", "user", username, err)
+		slog.ErrorContext(r.Context(), "Could not update LastLoginAt", "user", username, "error", err)
 		return nil
 	}
 

@@ -3,8 +3,8 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/pressly/goose/v3"
 )
 
@@ -13,7 +13,7 @@ func init() {
 }
 
 func Up20200130083147(ctx context.Context, tx *sql.Tx) error {
-	log.Info("Creating DB Schema")
+	slog.Info("Creating DB Schema")
 	_, err := tx.ExecContext(ctx, `
 create table if not exists album
 (

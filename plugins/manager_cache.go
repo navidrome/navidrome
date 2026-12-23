@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,7 +35,7 @@ func purgeCacheBySize(ctx context.Context, dir, maxSize string) {
 
 	walk := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			log.Trace(ctx, "Failed to access plugin cache entry", "path", path, err)
+			log.TraceContext(ctx, "Failed to access plugin cache entry", "path", path, "error", err)
 			return nil
 		}
 		if d.IsDir() {
@@ -42,7 +43,7 @@ func purgeCacheBySize(ctx context.Context, dir, maxSize string) {
 		}
 		info, err := d.Info()
 		if err != nil {
-			log.Trace(ctx, "Failed to get file info for plugin cache entry", "path", path, err)
+			log.TraceContext(ctx, "Failed to get file info for plugin cache entry", "path", path, "error", err)
 			return nil
 		}
 		files = append(files, fileInfo{
@@ -56,17 +57,17 @@ func purgeCacheBySize(ctx context.Context, dir, maxSize string) {
 
 	if err := filepath.WalkDir(dir, walk); err != nil {
 		if !os.IsNotExist(err) {
-			log.Warn(ctx, "Failed to traverse plugin cache directory", "path", dir, err)
+			slog.WarnContext(ctx, "Failed to traverse plugin cache directory", "path", dir, "error", err)
 		}
 		return
 	}
 
-	log.Trace(ctx, "Current plugin cache size", "path", dir, "size", humanize.Bytes(total), "sizeLimit", humanize.Bytes(sizeLimit))
+	log.TraceContext(ctx, "Current plugin cache size", "path", dir, "size", humanize.Bytes(total), "sizeLimit", humanize.Bytes(sizeLimit))
 	if total <= sizeLimit {
 		return
 	}
 
-	log.Debug(ctx, "Purging plugin cache", "path", dir, "sizeLimit", humanize.Bytes(sizeLimit), "currentSize", humanize.Bytes(total))
+	slog.DebugContext(ctx, "Purging plugin cache", "path", dir, "sizeLimit", humanize.Bytes(sizeLimit), "currentSize", humanize.Bytes(total))
 	slices.SortFunc(files, func(i, j fileInfo) int { return cmp.Compare(i.mod, j.mod) })
 
 	for _, f := range files {
@@ -74,11 +75,11 @@ func purgeCacheBySize(ctx context.Context, dir, maxSize string) {
 			break
 		}
 		if err := os.Remove(f.path); err != nil {
-			log.Warn(ctx, "Failed to remove plugin cache entry", "path", f.path, "size", humanize.Bytes(f.size), err)
+			slog.WarnContext(ctx, "Failed to remove plugin cache entry", "path", f.path, "size", humanize.Bytes(f.size), "error", err)
 			continue
 		}
 		total -= f.size
-		log.Debug(ctx, "Removed plugin cache entry", "path", f.path, "size", humanize.Bytes(f.size), "time", time.UnixMilli(f.mod), "remainingSize", humanize.Bytes(total))
+		slog.DebugContext(ctx, "Removed plugin cache entry", "path", f.path, "size", humanize.Bytes(f.size), "modTime", time.UnixMilli(f.mod), "remainingSize", humanize.Bytes(total))
 
 		// Remove empty parent directories
 		dirPath := filepath.Dir(f.path)

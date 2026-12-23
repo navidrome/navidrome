@@ -3,12 +3,11 @@ package req
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/navidrome/navidrome/log"
 )
 
 type Values struct {
@@ -91,7 +90,7 @@ func (r *Values) Times(param string) ([]time.Time, error) {
 	for i, t := range pStr {
 		ti, err := strconv.ParseInt(t, 10, 64)
 		if err != nil {
-			log.Warn(r.Context(), "Ignoring invalid time param", "time", t, err)
+			slog.WarnContext(r.Context(), "Ignoring invalid time param", "value", t, "error", err)
 			times[i] = time.Now()
 			continue
 		}

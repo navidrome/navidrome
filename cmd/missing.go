@@ -80,7 +80,7 @@ func runMissingList(ctx context.Context) {
 		err = writeMissingList(os.Stdout, missingListFormat, mfs)
 	}
 	if err != nil {
-		log.Fatal(ctx, "Failed to retrieve missing files", err)
+		log.FatalContext(ctx, "Failed to retrieve missing files", "error", err)
 	}
 }
 
@@ -124,7 +124,7 @@ func runMissingFix(ctx context.Context, missingRef, targetRef string) {
 	target := resolveMediaFile(ctx, ds, targetRef)
 
 	if err := core.NewMaintenance(ds).RemapMissingFile(ctx, missing.ID, target.ID); err != nil {
-		log.Fatal(ctx, "Failed to remap missing file", "missing", missing.Path, "target", target.Path, err)
+		log.FatalContext(ctx, "Failed to remap missing file", "missing", missing.Path, "target", target.Path, "error", err)
 	}
 	fmt.Printf("Remapped %q onto %q\n", missing.Path, target.Path)
 }
@@ -136,19 +136,19 @@ func resolveMediaFile(ctx context.Context, ds model.DataStore, ref string) *mode
 		return mf
 	}
 	if !errors.Is(err, model.ErrNotFound) {
-		log.Fatal(ctx, "Error looking up media file", "ref", ref, err)
+		log.FatalContext(ctx, "Error looking up media file", "ref", ref, "error", err)
 	}
 
 	mfs, err := ds.MediaFile().FindByPaths(ctx, []string{ref})
 	if err != nil {
-		log.Fatal(ctx, "Error looking up media file by path", "ref", ref, err)
+		log.FatalContext(ctx, "Error looking up media file by path", "ref", ref, "error", err)
 	}
 	if len(mfs) == 0 {
-		log.Fatal(ctx, "No media file found", "ref", ref)
+		log.FatalContext(ctx, "No media file found", "ref", ref)
 	}
 	mfs = preferQualified(ref, mfs)
 	if len(mfs) > 1 {
-		log.Fatal(ctx, "Path matches multiple files; disambiguate with an ID or libraryID:path", "ref", ref, "matches", len(mfs))
+		log.FatalContext(ctx, "Path matches multiple files; disambiguate with an ID or libraryID:path", "ref", ref, "matches", len(mfs))
 	}
 	return &mfs[0]
 }

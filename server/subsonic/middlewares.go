@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -60,7 +61,7 @@ func fromInternalOrProxyAuth(r *http.Request) (string, bool) {
 	username = server.UsernameFromExtAuthHeader(r)
 	// Any site can read a JSONP response, and plain-HTTP script loads carry no Origin to check.
 	if username != "" && req.Params(r).StringOr("f", "") == "jsonp" {
-		log.Warn(r.Context(), "Ignoring ExtAuth.UserHeader on a JSONP request", "username", username)
+		slog.WarnContext(r.Context(), "Ignoring ExtAuth.UserHeader on a JSONP request", "username", username)
 		return "", false
 	}
 	return username, false
@@ -81,7 +82,7 @@ func checkRequiredParameters(next http.Handler) http.Handler {
 
 		for _, param := range requiredParameters {
 			if _, err := p.String(param); err != nil {
-				log.Warn(r, err)
+				slog.WarnContext(r.Context(), err.Error())
 				sendError(w, r, err)
 				return
 			}
@@ -97,7 +98,7 @@ func checkRequiredParameters(next http.Handler) http.Handler {
 		ctx = request.WithUsername(ctx, username)
 		ctx = request.WithClient(ctx, client)
 		ctx = request.WithVersion(ctx, version)
-		log.Debug(ctx, "API: New request "+r.URL.Path, "username", username, "client", client, "version", version)
+		slog.DebugContext(ctx, "API: New request "+r.URL.Path, "username", username, "client", client, "version", version)
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
@@ -121,13 +122,13 @@ func authenticate(ds model.DataStore) func(next http.Handler) http.Handler {
 				authType := gg.If(isInternalAuth, "internal", "reverse-proxy")
 				usr, err = ds.User().FindByUsername(ctx, username)
 				if errors.Is(err, context.Canceled) {
-					log.Debug(ctx, "API: Request canceled when authenticating", "auth", authType, "username", username, "remoteAddr", r.RemoteAddr, err)
+					slog.DebugContext(ctx, "API: Request canceled when authenticating", "auth", authType, "username", username, "remoteAddr", r.RemoteAddr, "error", err)
 					return
 				}
 				if errors.Is(err, model.ErrNotFound) {
-					log.Warn(ctx, "API: Invalid login", "auth", authType, "username", username, "remoteAddr", r.RemoteAddr, err)
+					slog.WarnContext(ctx, "API: Invalid login", "auth", authType, "username", username, "remoteAddr", r.RemoteAddr, "error", err)
 				} else if err != nil {
-					log.Error(ctx, "API: Error authenticating username", "auth", authType, "username", username, "remoteAddr", r.RemoteAddr, err)
+					slog.ErrorContext(ctx, "API: Error authenticating username", "auth", authType, "username", username, "remoteAddr", r.RemoteAddr, "error", err)
 				}
 			case apiKey != "":
 				usr, keyPlayer, err = authenticateAPIKey(ctx, ds, limiter, r, apiKey)
@@ -152,7 +153,7 @@ func authenticate(ds model.DataStore) func(next http.Handler) http.Handler {
 					if ctx.Err() != nil {
 						return
 					}
-					log.Warn(ctx, "API: Too many failed login attempts", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr)
+					slog.WarnContext(ctx, "API: Too many failed login attempts", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr)
 					sendError(w, r, newError(responses.ErrorAuthenticationFail))
 					return
 				}
@@ -168,12 +169,12 @@ func authenticate(ds model.DataStore) func(next http.Handler) http.Handler {
 				slot.release(authOutcomeOf(err))
 				switch {
 				case errors.Is(err, context.Canceled):
-					log.Debug(ctx, "API: Request canceled when authenticating", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr, err)
+					slog.DebugContext(ctx, "API: Request canceled when authenticating", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr, "error", err)
 					return
 				case invalidLogin:
-					log.Warn(ctx, "API: Invalid login", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr, err)
+					slog.WarnContext(ctx, "API: Invalid login", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr, "error", err)
 				case err != nil:
-					log.Error(ctx, "API: Error authenticating username", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr, err)
+					slog.ErrorContext(ctx, "API: Error authenticating username", "auth", "subsonic", "username", username, "remoteAddr", r.RemoteAddr, "error", err)
 				}
 			}
 
@@ -197,7 +198,7 @@ func authenticateAPIKey(ctx context.Context, ds model.DataStore, limiter *authLi
 	query := r.URL.Query()
 	for _, param := range apiKeyConflicts {
 		if query.Has(param) {
-			log.Warn(ctx, "API: apiKey sent with other credentials", "auth", "apikey", "param", param, "remoteAddr", r.RemoteAddr)
+			slog.WarnContext(ctx, "API: apiKey sent with other credentials", "auth", "apikey", "param", param, "remoteAddr", r.RemoteAddr)
 			return nil, nil, newError(responses.ErrorMultipleAuthMechanismsProvided)
 		}
 	}
@@ -208,7 +209,7 @@ func authenticateAPIKey(ctx context.Context, ds model.DataStore, limiter *authLi
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		log.Warn(ctx, "API: Too many failed API key attempts", "auth", "apikey", "remoteAddr", r.RemoteAddr)
+		slog.WarnContext(ctx, "API: Too many failed API key attempts", "auth", "apikey", "remoteAddr", r.RemoteAddr)
 		return nil, nil, newError(responses.ErrorInvalidAPIKey)
 	}
 
@@ -222,10 +223,10 @@ func authenticateAPIKey(ctx context.Context, ds model.DataStore, limiter *authLi
 	case errors.Is(err, context.Canceled):
 		return nil, nil, err
 	case errors.Is(err, model.ErrNotFound):
-		log.Warn(ctx, "API: Invalid API key", "auth", "apikey", "remoteAddr", r.RemoteAddr)
+		slog.WarnContext(ctx, "API: Invalid API key", "auth", "apikey", "remoteAddr", r.RemoteAddr)
 		return nil, nil, newError(responses.ErrorInvalidAPIKey)
 	case err != nil:
-		log.Error(ctx, "API: Error authenticating API key", "auth", "apikey", "remoteAddr", r.RemoteAddr, err)
+		slog.ErrorContext(ctx, "API: Error authenticating API key", "auth", "apikey", "remoteAddr", r.RemoteAddr, "error", err)
 		return nil, nil, newError(responses.ErrorAuthenticationFail)
 	}
 	return usr, player, nil
@@ -312,7 +313,7 @@ func getPlayer(players core.Players) func(next http.Handler) http.Handler {
 				player, trc, err = players.Register(ctx, playerIDFromCookie(r, userName), client, userAgent, ip)
 			}
 			if err != nil {
-				log.Error(ctx, "Could not resolve player", "username", userName, "client", client, err)
+				slog.ErrorContext(ctx, "Could not resolve player", "username", userName, "client", client, "error", err)
 			} else {
 				ctx = request.WithPlayer(ctx, *player)
 				if trc != nil {
@@ -355,7 +356,7 @@ func playerIDFromCookie(r *http.Request, userName string) string {
 	var playerId string
 	if c, err := r.Cookie(cookieName); err == nil {
 		playerId = c.Value
-		log.Trace(r, "playerId found in cookies", "playerId", playerId)
+		log.TraceContext(r.Context(), "playerId found in cookies", "playerId", playerId)
 	}
 	return playerId
 }

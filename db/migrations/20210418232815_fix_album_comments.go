@@ -3,10 +3,10 @@ package migrations
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"strings"
 
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/pressly/goose/v3"
 )
 
@@ -42,7 +42,7 @@ func upFixAlbumComments(ctx context.Context, tx *sql.Tx) error {
 		_, err = stmt.ExecContext(ctx, comment, id)
 
 		if err != nil {
-			log.Error("Error setting album's comments", "albumId", id, err)
+			slog.Error("Error setting album's comments", "albumId", id, "error", err)
 		}
 	}
 	return rows.Err()

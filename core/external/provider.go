@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"strings"
@@ -123,20 +124,20 @@ func (e *provider) getAlbum(ctx context.Context, id string) (auxAlbum, error) {
 func (e *provider) UpdateAlbumInfo(ctx context.Context, id string) (*model.Album, error) {
 	album, err := e.getAlbum(ctx, id)
 	if err != nil {
-		log.Info(ctx, "Not found", "id", id)
+		slog.InfoContext(ctx, "Not found", "id", id)
 		return nil, err
 	}
 
 	updatedAt := gg.V(album.ExternalInfoUpdatedAt)
 	albumName := album.Name()
 	if updatedAt.IsZero() {
-		log.Debug(ctx, "AlbumInfo not cached. Retrieving it now", "updatedAt", updatedAt, "id", id, "name", albumName)
+		slog.DebugContext(ctx, "AlbumInfo not cached. Retrieving it now", "updatedAt", updatedAt, "id", id, "name", albumName)
 		album, err = e.populateAlbumInfo(ctx, album)
 		if err != nil {
 			return nil, err
 		}
 	} else if time.Since(updatedAt) > conf.Server().DevAlbumInfoTimeToLive {
-		log.Debug("Found expired cached AlbumInfo, refreshing in the background", "updatedAt", album.ExternalInfoUpdatedAt, "name", albumName)
+		slog.Debug("Found expired cached AlbumInfo, refreshing in the background", "updatedAt", album.ExternalInfoUpdatedAt, "name", albumName)
 		e.albumQueue.enqueue(&album)
 	}
 
@@ -152,8 +153,8 @@ func (e *provider) populateAlbumInfo(ctx context.Context, album auxAlbum) (auxAl
 		return album, nil
 	}
 	if err != nil {
-		log.Error("Error refreshing AlbumInfo", "id", album.ID, "name", albumName, "artist", album.AlbumArtist,
-			"elapsed", time.Since(start), err)
+		slog.Error("Error refreshing AlbumInfo", "id", album.ID, "name", albumName, "artist", album.AlbumArtist,
+			"elapsed", time.Since(start), "error", err)
 		return album, err
 	}
 
@@ -183,10 +184,10 @@ func (e *provider) populateAlbumInfo(ctx context.Context, album auxAlbum) (auxAl
 
 	err = e.ds.Album().UpdateExternalInfo(ctx, &album.Album)
 	if err != nil {
-		log.Error(ctx, "Error trying to update album external information", "id", album.ID, "name", albumName,
-			"elapsed", time.Since(start), err)
+		slog.ErrorContext(ctx, "Error trying to update album external information", "id", album.ID, "name", albumName,
+			"elapsed", time.Since(start), "error", err)
 	} else {
-		log.Trace(ctx, "AlbumInfo collected", "album", album, "elapsed", time.Since(start))
+		log.TraceContext(ctx, "AlbumInfo collected", "album", album, "elapsed", time.Since(start))
 		e.broadcastRefresh(ctx, "album", album.ID)
 	}
 
@@ -234,13 +235,13 @@ func (e *provider) refreshArtistInfo(ctx context.Context, id string) (auxArtist,
 	updatedAt := gg.V(artist.ExternalInfoUpdatedAt)
 	artistName := artist.Name()
 	if updatedAt.IsZero() {
-		log.Debug(ctx, "ArtistInfo not cached. Retrieving it now", "updatedAt", updatedAt, "id", id, "name", artistName)
+		slog.DebugContext(ctx, "ArtistInfo not cached. Retrieving it now", "updatedAt", updatedAt, "id", id, "name", artistName)
 		artist, err = e.populateArtistInfo(ctx, artist)
 		if err != nil {
 			return auxArtist{}, err
 		}
 	} else if time.Since(updatedAt) > conf.Server().DevArtistInfoTimeToLive {
-		log.Debug("Found expired cached ArtistInfo, refreshing in the background", "updatedAt", updatedAt, "name", artistName)
+		slog.Debug("Found expired cached ArtistInfo, refreshing in the background", "updatedAt", updatedAt, "name", artistName)
 		e.artistQueue.enqueue(&artist)
 	}
 	return artist, nil
@@ -272,7 +273,7 @@ func (e *provider) populateArtistInfo(ctx context.Context, artist auxArtist) (au
 	throttled := errors.Is(g.Wait(), agents.ErrRetryLater) || errors.Is(mbidErr, agents.ErrRetryLater)
 
 	if utils.IsCtxDone(ctx) {
-		log.Warn(ctx, "ArtistInfo update canceled", "id", artist.ID, "name", artistName, "elapsed", time.Since(start), ctx.Err())
+		slog.WarnContext(ctx, "ArtistInfo update canceled", "id", artist.ID, "name", artistName, "elapsed", time.Since(start), "error", ctx.Err())
 		return artist, ctx.Err()
 	}
 
@@ -283,10 +284,10 @@ func (e *provider) populateArtistInfo(ctx context.Context, artist auxArtist) (au
 	}
 	err := e.ds.Artist().UpdateExternalInfo(ctx, &artist.Artist)
 	if err != nil {
-		log.Error(ctx, "Error trying to update artist external information", "id", artist.ID, "name", artistName,
-			"elapsed", time.Since(start), err)
+		slog.ErrorContext(ctx, "Error trying to update artist external information", "id", artist.ID, "name", artistName,
+			"elapsed", time.Since(start), "error", err)
 	} else {
-		log.Trace(ctx, "ArtistInfo collected", "artist", artist, "elapsed", time.Since(start))
+		log.TraceContext(ctx, "ArtistInfo collected", "artist", artist, "elapsed", time.Since(start))
 		e.broadcastRefresh(ctx, "artist", artist.ID)
 	}
 	return artist, nil
@@ -334,11 +335,11 @@ func (e *provider) TopSongs(ctx context.Context, artistName, id string, count in
 	artist, err := e.findArtist(ctx, artistName, id)
 	if err != nil {
 		if errors.Is(err, model.ErrNotFound) {
-			log.Error(ctx, "Artist not found", "name", artistName, "id", id, err)
+			slog.ErrorContext(ctx, "Artist not found", "name", artistName, "id", id, "error", err)
 			return nil, nil
 		}
 
-		log.Error(ctx, "Failure occurred when trying to fetch artist", "name", artistName, "id", id, err)
+		slog.ErrorContext(ctx, "Failure occurred when trying to fetch artist", "name", artistName, "id", id, "error", err)
 		return nil, err
 	}
 
@@ -347,12 +348,12 @@ func (e *provider) TopSongs(ctx context.Context, artistName, id string, count in
 		switch {
 		// Throttled is not an answer, but the caller keeps the empty 200 it got before.
 		case errors.Is(err, agents.ErrNotFound), errors.Is(err, agents.ErrRetryLater):
-			log.Trace(ctx, "TopSongs not found", "name", artistName, err)
+			log.TraceContext(ctx, "TopSongs not found", "name", artistName, "error", err)
 			return nil, model.ErrNotFound
 		case errors.Is(err, context.Canceled):
-			log.Debug(ctx, "TopSongs call canceled", err)
+			slog.DebugContext(ctx, "TopSongs call canceled", "error", err)
 		default:
-			log.Warn(ctx, "Error getting top songs from agent", "artist", artistName, err)
+			slog.WarnContext(ctx, "Error getting top songs from agent", "artist", artistName, "error", err)
 		}
 
 		return nil, err
@@ -389,9 +390,9 @@ func (e *provider) getMatchingTopSongs(ctx context.Context, agent agents.ArtistT
 	}
 
 	if len(mfs) == 0 {
-		log.Debug(ctx, "No matching top songs found", "name", artistName)
+		slog.DebugContext(ctx, "No matching top songs found", "name", artistName)
 	} else {
-		log.Debug(ctx, "Found matching top songs", "name", artistName, "numSongs", len(mfs))
+		slog.DebugContext(ctx, "Found matching top songs", "name", artistName, "numSongs", len(mfs))
 	}
 
 	return mfs, nil
@@ -459,7 +460,7 @@ func (e *provider) callGetSimilarArtists(ctx context.Context, agent agents.Artis
 	}
 	start := time.Now()
 	sa, err := e.mapSimilarArtists(ctx, similar, limit, includeNotPresent)
-	log.Debug(ctx, "Mapped Similar Artists", "artist", artistName, "numSimilar", len(sa), "elapsed", time.Since(start))
+	slog.DebugContext(ctx, "Mapped Similar Artists", "artist", artistName, "numSimilar", len(sa), "elapsed", time.Since(start))
 	if err != nil {
 		return err
 	}
@@ -635,7 +636,7 @@ func (e *provider) findArtist(ctx context.Context, artistName, id string) (*auxA
 		}
 
 		if errors.Is(err, model.ErrNotFound) {
-			log.Warn(ctx, "Could not find artist by id", "id", id, err)
+			slog.WarnContext(ctx, "Could not find artist by id", "id", id, "error", err)
 		} else {
 			return nil, err
 		}
@@ -671,7 +672,7 @@ func (e *provider) loadSimilar(ctx context.Context, artist *auxArtist, count int
 		Filters: sqlb.Eq{"artist.id": ids},
 	})
 	if err != nil {
-		log.Error("Error loading similar artists", "id", artist.ID, "name", artist.Name(), err)
+		slog.Error("Error loading similar artists", "id", artist.ID, "name", artist.Name(), "error", err)
 		return err
 	}
 

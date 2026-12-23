@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -256,8 +257,8 @@ func hr(r chi.Router, path string, f handlerRaw) {
 			return
 		}
 		if r.Context().Err() != nil {
-			if log.IsGreaterOrEqualTo(log.LevelDebug) {
-				log.Warn(r.Context(), "Request was interrupted", "endpoint", r.URL.Path, r.Context().Err())
+			if slog.Default().Enabled(r.Context(), slog.LevelDebug) {
+				slog.WarnContext(r.Context(), "Request was interrupted", "endpoint", r.URL.Path, "error", r.Context().Err())
 			}
 			return
 		}
@@ -312,7 +313,7 @@ func mapToSubsonicError(ctx context.Context, err error) subError {
 		err = newError(responses.ErrorGeneric, "too many concurrent transcodes, please retry shortly")
 	default:
 		// The text can hold server details, such as file paths: keep it in the log
-		log.Error(ctx, "Internal error in Subsonic API", err)
+		slog.ErrorContext(ctx, "Internal error in Subsonic API", "error", err)
 		err = newError(responses.ErrorGeneric, "Internal Server Error")
 	}
 	var subErr subError
@@ -358,7 +359,7 @@ func sendResponseWithStatus(w http.ResponseWriter, r *http.Request, payload *res
 	case "jsonp":
 		callback, _ := p.String("callback")
 		if !validJSIdentifier.MatchString(callback) {
-			log.Warn(r.Context(), "Invalid JSONP callback parameter", "callback", callback)
+			slog.WarnContext(r.Context(), "Invalid JSONP callback parameter", "callback", callback)
 			w.Header().Set("Content-Type", "application/json")
 			errResp := newResponse()
 			errResp.Status = responses.StatusFailed
@@ -376,7 +377,7 @@ func sendResponseWithStatus(w http.ResponseWriter, r *http.Request, payload *res
 	}
 	// This should never happen, but if it does, we need to know
 	if err != nil {
-		log.Error(r.Context(), "Error marshalling response", "format", f, err)
+		slog.ErrorContext(r.Context(), "Error marshalling response", "format", f, "error", err)
 		sendError(w, r, err)
 		return
 	}
@@ -385,13 +386,13 @@ func sendResponseWithStatus(w http.ResponseWriter, r *http.Request, payload *res
 	}
 
 	if payload.Status == responses.StatusOK {
-		if log.IsGreaterOrEqualTo(log.LevelTrace) {
-			log.Debug(r.Context(), "API: Successful response", "endpoint", r.URL.Path, "status", "OK", "body", string(response))
+		if slog.Default().Enabled(r.Context(), log.LevelTrace) {
+			slog.DebugContext(r.Context(), "API: Successful response", "endpoint", r.URL.Path, "status", "OK", "body", string(response))
 		} else {
-			log.Debug(r.Context(), "API: Successful response", "endpoint", r.URL.Path, "status", "OK")
+			slog.DebugContext(r.Context(), "API: Successful response", "endpoint", r.URL.Path, "status", "OK")
 		}
 	} else {
-		log.Warn(r.Context(), "API: Failed response", "endpoint", r.URL.Path, "error", payload.Error.Code, "message", payload.Error.Message)
+		slog.WarnContext(r.Context(), "API: Failed response", "endpoint", r.URL.Path, "error", payload.Error.Code, "message", payload.Error.Message)
 	}
 
 	statusPointer, ok := r.Context().Value(subsonicErrorPointer).(*int32)
@@ -405,10 +406,10 @@ func sendResponseWithStatus(w http.ResponseWriter, r *http.Request, payload *res
 	}
 
 	if _, err := w.Write(response); err != nil { //nolint:gosec
-		if log.IsGreaterOrEqualTo(log.LevelTrace) {
-			log.Error(r, "Error sending response to client", "endpoint", r.URL.Path, "payload", string(response), err)
+		if slog.Default().Enabled(r.Context(), log.LevelTrace) {
+			slog.ErrorContext(r.Context(), "Error sending response to client", "endpoint", r.URL.Path, "payload", string(response), "error", err)
 		} else {
-			log.Error(r, "Error sending response to client", "endpoint", r.URL.Path, err)
+			slog.ErrorContext(r.Context(), "Error sending response to client", "endpoint", r.URL.Path, "error", err)
 		}
 	}
 }

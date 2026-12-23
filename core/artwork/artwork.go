@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"time"
 
@@ -13,7 +14,6 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/ffmpeg"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/resources"
 	"github.com/navidrome/navidrome/utils/cache"
@@ -178,7 +178,7 @@ func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *mode
 	}
 	// Checked here, not in openOriginal: a resize-cache hit never opens the source.
 	if isFileBacked(ia.Source) && !model.IsImageFile(ia.SourcePath) {
-		log.Warn(ctx, "Artwork: Stored source is not an image file, re-resolving", "artID", artID, "path", ia.SourcePath)
+		slog.WarnContext(ctx, "Artwork: Stored source is not an image file, re-resolving", "artID", artID, "path", ia.SourcePath)
 		return s.dangling(ctx, artID)
 	}
 	cacheKey := ia.Hash
@@ -212,7 +212,7 @@ func (s *service) serveHash(ctx context.Context, artID model.ArtworkID, ia *mode
 		if errors.Is(err, context.Canceled) {
 			return nil, err
 		}
-		log.Warn(ctx, "Artwork: Could not serve image", "artID", artID, "size", size, err)
+		slog.WarnContext(ctx, "Artwork: Could not serve image", "artID", artID, "size", size, "error", err)
 		return s.dangling(ctx, artID)
 	}
 	return img, nil
@@ -238,7 +238,7 @@ func openOriginal(ctx context.Context, ds model.DataStore, ia *model.ItemArtwork
 		}
 		if ia.RefMtime != 0 && info.ModTime().UnixNano() != ia.RefMtime {
 			f.Close()
-			log.Debug("Artwork: Backing file changed since resolution", "path", ia.SourcePath,
+			slog.Debug("Artwork: Backing file changed since resolution", "path", ia.SourcePath,
 				"hash", ia.Hash, "resolvedMtime", ia.RefMtime, "currentMtime", info.ModTime().UnixNano())
 			return nil, errStaleSource
 		}
@@ -251,7 +251,7 @@ func openOriginal(ctx context.Context, ds model.DataStore, ia *model.ItemArtwork
 			return nil, err
 		}
 		if info.ModTime().UnixNano() != ia.RefMtime {
-			log.Debug("Artwork: Source file changed since resolution", "path", ia.SourcePath,
+			slog.Debug("Artwork: Source file changed since resolution", "path", ia.SourcePath,
 				"hash", ia.Hash, "resolvedMtime", ia.RefMtime, "currentMtime", info.ModTime().UnixNano())
 			return nil, errStaleSource
 		}
@@ -268,7 +268,7 @@ func (s *service) provisional(ctx context.Context, artID model.ArtworkID, size i
 		return nil, err
 	}
 	s.enqueue(ctx, artID, model.ArtworkPriorityBump)
-	log.Debug(ctx, "Artwork: Provisional read-through, no servable state row", "artID", artID,
+	slog.DebugContext(ctx, "Artwork: Provisional read-through, no servable state row", "artID", artID,
 		"source", res.source, "hit", res.reader != nil)
 	return s.serveResolution(ctx, res, size, square)
 }
@@ -368,7 +368,7 @@ func (s *service) serveDisc(ctx context.Context, artID model.ArtworkID, size int
 
 // dangling enqueues a re-resolution and reports unavailable, leaving the state row untouched.
 func (s *service) dangling(ctx context.Context, artID model.ArtworkID) (*Image, error) {
-	log.Debug(ctx, "Artwork: State row points at bytes we cannot serve, re-resolving", "artID", artID)
+	slog.DebugContext(ctx, "Artwork: State row points at bytes we cannot serve, re-resolving", "artID", artID)
 	s.enqueue(ctx, artID, model.ArtworkPriorityScan)
 	return nil, errDangling
 }
@@ -381,7 +381,7 @@ func (s *service) enqueue(ctx context.Context, artID model.ArtworkID, priority i
 		Priority:  priority,
 	})
 	if err != nil {
-		log.Warn(ctx, "Artwork: Could not enqueue re-resolution", "artID", artID, err)
+		slog.WarnContext(ctx, "Artwork: Could not enqueue re-resolution", "artID", artID, "error", err)
 	}
 }
 

@@ -8,8 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
-
-	"github.com/navidrome/navidrome/log"
+	"log/slog"
 )
 
 func Encrypt(ctx context.Context, encKey []byte, data string) (string, error) {
@@ -17,19 +16,19 @@ func Encrypt(ctx context.Context, encKey []byte, data string) (string, error) {
 
 	block, err := aes.NewCipher(encKey)
 	if err != nil {
-		log.Error(ctx, "Could not create a cipher", err)
+		slog.ErrorContext(ctx, "Could not create a cipher", "error", err)
 		return "", err
 	}
 
 	aesGCM, err := cipher.NewGCM(block)
 	if err != nil {
-		log.Error(ctx, "Could not create a GCM", "user", err)
+		slog.ErrorContext(ctx, "Could not create a GCM", "user", err)
 		return "", err
 	}
 
 	nonce := make([]byte, aesGCM.NonceSize())
 	if _, err = io.ReadFull(rand.Reader, nonce); err != nil {
-		log.Error(ctx, "Could generate nonce", err)
+		slog.ErrorContext(ctx, "Could generate nonce", "error", err)
 		return "", err
 	}
 
@@ -49,13 +48,13 @@ func Decrypt(ctx context.Context, encKey []byte, encData string) (value string, 
 
 	block, err := aes.NewCipher(encKey)
 	if err != nil {
-		log.Error(ctx, "Could not create a cipher", err)
+		slog.ErrorContext(ctx, "Could not create a cipher", "error", err)
 		return "", err
 	}
 
 	aesGCM, err := cipher.NewGCM(block)
 	if err != nil {
-		log.Error(ctx, "Could not create a GCM", err)
+		slog.ErrorContext(ctx, "Could not create a GCM", "error", err)
 		return "", err
 	}
 
@@ -64,7 +63,7 @@ func Decrypt(ctx context.Context, encKey []byte, encData string) (value string, 
 
 	plaintext, err := aesGCM.Open(nil, nonce, ciphertext, nil)
 	if err != nil {
-		log.Error(ctx, "Could not decrypt password", err)
+		slog.ErrorContext(ctx, "Could not decrypt password", "error", err)
 		return "", err
 	}
 

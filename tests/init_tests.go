@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,7 +32,7 @@ func Init(t testing.TB, skipOnShort bool) {
 
 		noLog := os.Getenv("NOLOG")
 		if noLog != "" {
-			log.SetLevel(log.LevelError)
+			log.SetLevel(slog.LevelError)
 		}
 	})
 	t.Chdir(appPath)

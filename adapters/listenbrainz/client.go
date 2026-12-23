@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path"
@@ -129,7 +130,7 @@ func (c *client) updateNowPlaying(ctx context.Context, apiKey string, li listenI
 		return err
 	}
 	if resp.Status != "ok" {
-		log.Warn(ctx, "ListenBrainz: NowPlaying was not accepted", "status", resp.Status)
+		slog.WarnContext(ctx, "ListenBrainz: NowPlaying was not accepted", "status", resp.Status)
 	}
 	return nil
 }
@@ -147,7 +148,7 @@ func (c *client) scrobble(ctx context.Context, apiKey string, li listenInfo) err
 		return err
 	}
 	if resp.Status != "ok" {
-		log.Warn(ctx, "ListenBrainz: Scrobble was not accepted", "status", resp.Status)
+		slog.WarnContext(ctx, "ListenBrainz: Scrobble was not accepted", "status", resp.Status)
 	}
 	return nil
 }
@@ -177,7 +178,7 @@ func (c *client) makeAuthenticatedRequest(ctx context.Context, method string, en
 		req.Header.Add("Authorization", "Token "+r.ApiKey)
 	}
 
-	log.Trace(ctx, fmt.Sprintf("Sending ListenBrainz %s request", req.Method), "url", req.URL)
+	log.TraceContext(ctx, fmt.Sprintf("Sending ListenBrainz %s request", req.Method), "url", req.URL)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		return nil, err
@@ -218,7 +219,7 @@ func (c *client) makeGenericRequest(ctx context.Context, method string, endpoint
 	req.Header.Add("Content-Type", "application/json; charset=UTF-8")
 	req.URL.RawQuery = params.Encode()
 
-	log.Trace(ctx, fmt.Sprintf("Sending ListenBrainz %s request", req.Method), "url", req.URL)
+	log.TraceContext(ctx, fmt.Sprintf("Sending ListenBrainz %s request", req.Method), "url", req.URL)
 	resp, err := c.hc.Do(req)
 
 	if err != nil {
@@ -321,7 +322,7 @@ func (c *client) getSimilarArtists(ctx context.Context, mbid string, limit int) 
 		"artist_mbids": []string{mbid}, "algorithm": []string{conf.Server().ListenBrainz.ArtistAlgorithm},
 	}.Encode()
 
-	log.Trace(ctx, fmt.Sprintf("Sending ListenBrainz Labs %s request", req.Method), "url", req.URL)
+	log.TraceContext(ctx, fmt.Sprintf("Sending ListenBrainz Labs %s request", req.Method), "url", req.URL)
 	resp, err := c.hc.Do(req)
 
 	if err != nil {
@@ -360,7 +361,7 @@ func (c *client) getSimilarRecordings(ctx context.Context, mbid string, limit in
 		"recording_mbids": []string{mbid}, "algorithm": []string{conf.Server().ListenBrainz.TrackAlgorithm},
 	}.Encode()
 
-	log.Trace(ctx, fmt.Sprintf("Sending ListenBrainz Labs %s request", req.Method), "url", req.URL)
+	log.TraceContext(ctx, fmt.Sprintf("Sending ListenBrainz Labs %s request", req.Method), "url", req.URL)
 	resp, err := c.hc.Do(req)
 
 	if err != nil {

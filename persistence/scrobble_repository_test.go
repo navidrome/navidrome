@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"github.com/navidrome/navidrome/model/request"
@@ -29,7 +28,7 @@ var _ = Describe("ScrobbleRepository", func() {
 		BeforeEach(func() {
 			fileID = id.NewRandom()
 			userID = id.NewRandom()
-			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: userID, UserName: "johndoe", IsAdmin: true})
+			ctx = request.WithUser(ctx, model.User{ID: userID, UserName: "johndoe", IsAdmin: true})
 			db := testDB()
 			repo = newSQLStore(db).Scrobble()
 
@@ -86,7 +85,7 @@ var _ = Describe("ScrobbleRepository", func() {
 
 	Context("admin user (id userid)", func() {
 		BeforeEach(func() {
-			ctx = request.WithUser(log.NewContext(ctx), adminUser)
+			ctx = request.WithUser(ctx, adminUser)
 			repo = newSQLStore(testDB()).Scrobble()
 		})
 
@@ -150,7 +149,7 @@ var _ = Describe("ScrobbleRepository", func() {
 
 	Context("non-admin user", func() {
 		BeforeEach(func() {
-			ctx = request.WithUser(log.NewContext(ctx), regularUser)
+			ctx = request.WithUser(ctx, regularUser)
 			repo = newSQLStore(testDB()).Scrobble()
 		})
 

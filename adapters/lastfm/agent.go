@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -104,7 +105,7 @@ func (l *lastfmAgent) GetAlbumInfo(ctx context.Context, name, artist, mbid strin
 			resp.Description = cleanContent(a.Description.Summary)
 			return &resp, nil
 		}
-		log.Debug(ctx, "LastFM/album.getInfo returned empty/ignored description, trying next language", "album", name, "artist", artist, "lang", lang)
+		slog.DebugContext(ctx, "LastFM/album.getInfo returned empty/ignored description, trying next language", "album", name, "artist", artist, "lang", lang)
 	}
 	// This condition should not be hit (languages default to ["en"]), but just in case
 	if a == nil {
@@ -129,12 +130,12 @@ func (l *lastfmAgent) GetAlbumImages(ctx context.Context, name, artist, mbid str
 		size := imageRegex.FindStringSubmatch(img.URL)
 		// Last.fm can return images without URL
 		if len(size) == 0 || len(size[0]) < 4 {
-			log.Trace(ctx, "LastFM/albuminfo image URL does not match expected regex or is empty", "url", img.URL, "size", img.Size)
+			log.TraceContext(ctx, "LastFM/albuminfo image URL does not match expected regex or is empty", "url", img.URL, "size", img.Size)
 			continue
 		}
 		numericSize, err := strconv.Atoi(size[0][2:])
 		if err != nil {
-			log.Error(ctx, "LastFM/albuminfo image URL does not match expected regex", "url", img.URL, "size", img.Size, err)
+			slog.ErrorContext(ctx, "LastFM/albuminfo image URL does not match expected regex", "url", img.URL, "size", img.Size, "error", err)
 			return nil, err
 		}
 		if _, exists := seenSizes[numericSize]; !exists {
@@ -179,7 +180,7 @@ func (l *lastfmAgent) GetArtistBiography(ctx context.Context, id, name, mbid str
 		if isValidContent(a.Bio.Summary) {
 			return cleanContent(a.Bio.Summary), nil
 		}
-		log.Debug(ctx, "LastFM/artist.getInfo returned empty/ignored biography, trying next language", "artist", name, "lang", lang)
+		slog.DebugContext(ctx, "LastFM/artist.getInfo returned empty/ignored biography, trying next language", "artist", name, "lang", lang)
 	}
 	return "", agents.ErrNotFound
 }
@@ -249,7 +250,7 @@ var (
 )
 
 func (l *lastfmAgent) GetArtistImages(ctx context.Context, _, name, mbid string) ([]agents.ExternalImage, error) {
-	log.Debug(ctx, "Getting artist images from Last.fm", "name", name)
+	slog.DebugContext(ctx, "Getting artist images from Last.fm", "name", name)
 	a, err := l.callArtistGetInfo(ctx, name, l.languages[0])
 	if err != nil {
 		return nil, fmt.Errorf("get artist info: %w", err)
@@ -273,7 +274,7 @@ func (l *lastfmAgent) GetArtistImages(ctx context.Context, _, name, mbid string)
 	n := cascadia.Query(node, artistOpenGraphQuery)
 	if n == nil {
 		// A real artist page always has og:image; its absence means a bot challenge or a redesign.
-		log.Warn(ctx, "Last.fm did not return a usable artist page", "name", name, "url", a.URL)
+		slog.WarnContext(ctx, "Last.fm did not return a usable artist page", "name", name, "url", a.URL)
 		return nil, errNoArtistPage
 	}
 	for _, attr := range n.Attr {
@@ -281,7 +282,7 @@ func (l *lastfmAgent) GetArtistImages(ctx context.Context, _, name, mbid string)
 			continue
 		}
 		if strings.Contains(attr.Val, artistIgnoredImage) {
-			log.Debug(ctx, "Artist image is ignored default image", "name", name, "url", attr.Val)
+			slog.DebugContext(ctx, "Artist image is ignored default image", "name", name, "url", attr.Val)
 			return res, nil
 		}
 
@@ -300,10 +301,10 @@ func (l *lastfmAgent) callAlbumGetInfo(ctx context.Context, name, artist, lang s
 		if lfErr, ok := errors.AsType[*lastFMError](err); ok && lfErr.Code == 6 {
 			// A not-found is a definitive absence, not a fault: return the shared sentinel so the
 			// artwork worker's breaker/transient checks don't retry it, and log it at Debug.
-			log.Debug(ctx, "Album not found in Last.fm", "album", name, "artist", artist)
+			slog.DebugContext(ctx, "Album not found in Last.fm", "album", name, "artist", artist)
 			return nil, agents.ErrNotFound
 		}
-		log.Error(ctx, "Error calling LastFM/album.getInfo", "album", name, "artist", artist, err)
+		slog.ErrorContext(ctx, "Error calling LastFM/album.getInfo", "album", name, "artist", artist, "error", err)
 		return nil, err
 	}
 	return a, nil
@@ -318,10 +319,10 @@ func (l *lastfmAgent) callArtistGetInfo(ctx context.Context, name string, lang s
 		if lfErr, ok := errors.AsType[*lastFMError](err); ok && lfErr.Code == 6 {
 			// A not-found is a definitive absence, not a fault: return the shared sentinel so it
 			// doesn't trip the artwork worker's breaker, and log at Debug instead of Error.
-			log.Debug(ctx, "Artist not found in Last.fm", "artist", name)
+			slog.DebugContext(ctx, "Artist not found in Last.fm", "artist", name)
 			return nil, agents.ErrNotFound
 		}
-		log.Error(ctx, "Error calling LastFM/artist.getInfo", "artist", name, err)
+		slog.ErrorContext(ctx, "Error calling LastFM/artist.getInfo", "artist", name, "error", err)
 		return nil, err
 	}
 	return a, nil
@@ -330,7 +331,7 @@ func (l *lastfmAgent) callArtistGetInfo(ctx context.Context, name string, lang s
 func (l *lastfmAgent) callArtistGetSimilar(ctx context.Context, name string, limit int) ([]Artist, error) {
 	s, err := l.client.artistGetSimilar(ctx, name, limit)
 	if err != nil {
-		log.Error(ctx, "Error calling LastFM/artist.getSimilar", "artist", name, err)
+		slog.ErrorContext(ctx, "Error calling LastFM/artist.getSimilar", "artist", name, "error", err)
 		return nil, err
 	}
 	return s.Artists, nil
@@ -339,7 +340,7 @@ func (l *lastfmAgent) callArtistGetSimilar(ctx context.Context, name string, lim
 func (l *lastfmAgent) callArtistGetTopTracks(ctx context.Context, artistName string, count int) ([]Track, error) {
 	t, err := l.client.artistGetTopTracks(ctx, artistName, count)
 	if err != nil {
-		log.Error(ctx, "Error calling LastFM/artist.getTopTracks", "artist", artistName, err)
+		slog.ErrorContext(ctx, "Error calling LastFM/artist.getTopTracks", "artist", artistName, "error", err)
 		return nil, err
 	}
 	return t.Track, nil
@@ -348,7 +349,7 @@ func (l *lastfmAgent) callArtistGetTopTracks(ctx context.Context, artistName str
 func (l *lastfmAgent) callTrackGetSimilar(ctx context.Context, name, artist string, count int) ([]SimilarTrack, error) {
 	s, err := l.client.trackGetSimilar(ctx, name, artist, count)
 	if err != nil {
-		log.Error(ctx, "Error calling LastFM/track.getSimilar", "track", name, "artist", artist, err)
+		slog.ErrorContext(ctx, "Error calling LastFM/track.getSimilar", "track", name, "artist", artist, "error", err)
 		return nil, err
 	}
 	return s.Track, nil
@@ -377,7 +378,7 @@ func (l *lastfmAgent) NowPlaying(ctx context.Context, userId string, track *mode
 		albumArtist: l.getArtistForScrobble(track, model.RoleAlbumArtist, track.AlbumArtist),
 	})
 	if err != nil {
-		log.Debug(ctx, "Last.fm client.updateNowPlaying returned error", "track", track.Title, err)
+		slog.DebugContext(ctx, "Last.fm client.updateNowPlaying returned error", "track", track.Title, "error", err)
 		l.dropSessionKeyIfInvalid(ctx, userId, sk, err)
 		return errors.Join(err, scrobbler.ErrUnrecoverable)
 	}
@@ -390,7 +391,7 @@ func (l *lastfmAgent) dropSessionKeyIfInvalid(ctx context.Context, userId, rejec
 	if lfErr, ok := errors.AsType[*lastFMError](err); !ok || lfErr.Code != errorInvalidSessionKey {
 		return
 	}
-	log.Warn(ctx, "Last.fm session key was rejected, unlinking account", "userId", userId, err)
+	slog.WarnContext(ctx, "Last.fm session key was rejected, unlinking account", "userId", userId, "error", err)
 	// IMMEDIATE takes the write lock first, so a re-link can't save a new key between the check and the delete.
 	delErr := l.ds.WithTxImmediate(func(tx model.DataStore) error {
 		current, err := tx.UserProps().DefaultGet(ctx, userId, sessionKeyProperty, "")
@@ -400,7 +401,7 @@ func (l *lastfmAgent) dropSessionKeyIfInvalid(ctx context.Context, userId, rejec
 		return tx.UserProps().Delete(ctx, userId, sessionKeyProperty)
 	})
 	if delErr != nil {
-		log.Error(ctx, "Could not delete rejected Last.fm session key", "userId", userId, delErr)
+		slog.ErrorContext(ctx, "Could not delete rejected Last.fm session key", "userId", userId, "error", delErr)
 	}
 }
 
@@ -411,7 +412,7 @@ func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.S
 	}
 
 	if s.Duration <= float32(conf.Server().LastFM.MinScrobbleDuration.Seconds()) {
-		log.Debug(ctx, "Skipping Last.fm scrobble for short song", "track", s.Title, "duration", s.Duration)
+		slog.DebugContext(ctx, "Skipping Last.fm scrobble for short song", "track", s.Title, "duration", s.Duration)
 		return nil
 	}
 
@@ -431,7 +432,7 @@ func (l *lastfmAgent) Scrobble(ctx context.Context, userId string, s scrobbler.S
 	var lfErr *lastFMError
 	isLastFMError := errors.As(err, &lfErr)
 	if !isLastFMError {
-		log.Warn(ctx, "Last.fm client.scrobble returned error", "track", s.Title, err)
+		slog.WarnContext(ctx, "Last.fm client.scrobble returned error", "track", s.Title, "error", err)
 		return errors.Join(err, scrobbler.ErrRetryLater)
 	}
 	// 11: service offline; 16: temporarily unavailable. Rate limiting is mapped by the client.

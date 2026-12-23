@@ -8,7 +8,6 @@ import (
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
@@ -37,7 +36,7 @@ var _ = Describe("PlayerRepository", func() {
 	)
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
+		ctx = request.WithUser(GinkgoT().Context(), adminUser)
 
 		database = testDB()
 		adminRepo = newSQLStore(database).Player().(*playerRepository)
@@ -270,8 +269,8 @@ var _ = Describe("PlayerRepository", func() {
 		var ownerCtx, otherCtx context.Context
 
 		BeforeEach(func() {
-			ownerCtx = request.WithUser(log.NewContext(GinkgoT().Context()), regularUser)
-			otherCtx = request.WithUser(log.NewContext(GinkgoT().Context()), thirdUser)
+			ownerCtx = request.WithUser(GinkgoT().Context(), regularUser)
+			otherCtx = request.WithUser(GinkgoT().Context(), thirdUser)
 		})
 
 		storedHash := func(id string) string {

@@ -31,7 +31,7 @@ func newConfigService(pluginName string, config map[string]string) *configServic
 // Get retrieves a configuration value as a string.
 func (s *configServiceImpl) Get(ctx context.Context, key string) (string, bool) {
 	value, exists := s.config[key]
-	log.Trace(ctx, "Config.Get", "plugin", s.pluginName, "key", key, "exists", exists)
+	log.TraceContext(ctx, "Config.Get", "plugin", s.pluginName, "key", key, "exists", exists)
 	return value, exists
 }
 
@@ -39,17 +39,17 @@ func (s *configServiceImpl) Get(ctx context.Context, key string) (string, bool) 
 func (s *configServiceImpl) GetInt(ctx context.Context, key string) (int64, bool) {
 	value, exists := s.config[key]
 	if !exists {
-		log.Trace(ctx, "Config.GetInt", "plugin", s.pluginName, "key", key, "exists", false)
+		log.TraceContext(ctx, "Config.GetInt", "plugin", s.pluginName, "key", key, "exists", false)
 		return 0, false
 	}
 
 	intValue, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
-		log.Trace(ctx, "Config.GetInt parse error", "plugin", s.pluginName, "key", key, "value", value, "error", err)
+		log.TraceContext(ctx, "Config.GetInt parse error", "plugin", s.pluginName, "key", key, "value", value, "error", err)
 		return 0, false
 	}
 
-	log.Trace(ctx, "Config.GetInt", "plugin", s.pluginName, "key", key, "value", intValue)
+	log.TraceContext(ctx, "Config.GetInt", "plugin", s.pluginName, "key", key, "value", intValue)
 	return intValue, true
 }
 
@@ -62,7 +62,7 @@ func (s *configServiceImpl) Keys(ctx context.Context, prefix string) []string {
 		}
 	}
 	sort.Strings(keys)
-	log.Trace(ctx, "Config.Keys", "plugin", s.pluginName, "prefix", prefix, "keyCount", len(keys))
+	log.TraceContext(ctx, "Config.Keys", "plugin", s.pluginName, "prefix", prefix, "keyCount", len(keys))
 	return keys
 }
 

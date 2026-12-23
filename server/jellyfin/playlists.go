@@ -3,6 +3,7 @@ package jellyfin
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/core/playlists"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
@@ -290,7 +290,7 @@ func (api *Router) expandContainerIDs(ctx context.Context, ids []string) ([]stri
 func playlistSongIDs(ctx context.Context, repo model.PlaylistTrackRepository, limit int) []string {
 	ids, err := repo.GetMediaFileIDs(ctx, model.QueryOptions{Sort: "id", Filters: notMissing, Max: limit})
 	if err != nil {
-		log.Error(ctx, "Jellyfin: error expanding playlist to tracks", err)
+		slog.ErrorContext(ctx, "Jellyfin: error expanding playlist to tracks", "error", err)
 		return nil
 	}
 	return ids
@@ -300,7 +300,7 @@ func (api *Router) songIDs(ctx context.Context, opts model.QueryOptions, limit i
 	opts.Max = limit
 	mfs, err := api.ds.MediaFile().GetAll(ctx, opts)
 	if err != nil {
-		log.Error(ctx, "Jellyfin: error expanding container to tracks", err)
+		slog.ErrorContext(ctx, "Jellyfin: error expanding container to tracks", "error", err)
 		return nil
 	}
 	return slice.Map(mfs, func(mf model.MediaFile) string { return mf.ID })

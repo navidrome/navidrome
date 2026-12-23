@@ -14,7 +14,6 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/id"
@@ -30,7 +29,7 @@ var _ = Describe("MediaRepository", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid"})
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid"})
 		mr = newSQLStore(testDB()).MediaFile()
 	})
 
@@ -878,7 +877,7 @@ var _ = Describe("MediaRepository", func() {
 
 			It("breaks ties deterministically when files share the same created_at", func() {
 				conf.Update(func(c *conf.Options) { c.RecentlyAddedBy = consts.RecentlyAddedByScan })
-				ctx := log.NewContext(GinkgoT().Context())
+				ctx := GinkgoT().Context()
 				ctx = request.WithUser(ctx, model.User{ID: "userid"})
 				repo := newSQLStore(testDB()).MediaFile()
 

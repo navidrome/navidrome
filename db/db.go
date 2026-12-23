@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -85,11 +86,11 @@ func Db() *sql.DB {
 		} else {
 			conf.Server().DataFolder.MustPath()
 		}
-		log.Debug("Opening DataBase", "dbPath", Path, "driver", Driver)
+		slog.Debug("Opening DataBase", "dbPath", Path, "driver", Driver)
 		db, err := sql.Open(Driver, Path)
 		db.SetMaxOpenConns(conf.MaxOpenConns())
 		if err != nil {
-			log.Fatal("Error opening database", err)
+			log.Fatal("Error opening database", "error", err)
 		}
 		return db
 	})
@@ -99,10 +100,10 @@ func Close(ctx context.Context) {
 	// Ignore cancellations when closing the DB
 	ctx = context.WithoutCancel(ctx)
 
-	log.Info(ctx, "Closing Database")
+	slog.InfoContext(ctx, "Closing Database")
 	err := Db().Close()
 	if err != nil {
-		log.Error(ctx, "Error closing Database", err)
+		slog.ErrorContext(ctx, "Error closing Database", "error", err)
 	}
 }
 
@@ -114,34 +115,34 @@ func Init(ctx context.Context) func() {
 	defer func() {
 		_, err := db.ExecContext(ctx, "PRAGMA foreign_keys=on")
 		if err != nil {
-			log.Error(ctx, "Error re-enabling foreign_keys", err)
+			slog.ErrorContext(ctx, "Error re-enabling foreign_keys", "error", err)
 		}
 	}()
 	if err != nil {
-		log.Error(ctx, "Error disabling foreign_keys", err)
+		slog.ErrorContext(ctx, "Error disabling foreign_keys", "error", err)
 	}
 
 	goose.SetBaseFS(embedMigrations)
 	err = goose.SetDialect(Dialect)
 	if err != nil {
-		log.Fatal(ctx, "Invalid DB driver", "driver", Driver, err)
+		log.FatalContext(ctx, "Invalid DB driver", "driver", Driver, "error", err)
 	}
 	schemaEmpty := isSchemaEmpty(ctx, db)
 	hasSchemaChanges := hasPendingMigrations(ctx, db, migrationsFolder)
 	if !schemaEmpty && hasSchemaChanges {
-		log.Info(ctx, "Upgrading DB Schema to latest version")
+		slog.InfoContext(ctx, "Upgrading DB Schema to latest version")
 	}
 	goose.SetLogger(&logAdapter{ctx: ctx, silent: schemaEmpty})
 	err = goose.UpContext(ctx, db, migrationsFolder)
 	if err != nil {
-		log.Fatal(ctx, "Failed to apply new migrations", err)
+		log.FatalContext(ctx, "Failed to apply new migrations", "error", err)
 	}
 
 	if hasSchemaChanges {
-		log.Debug(ctx, "Running ANALYZE after schema changes")
+		slog.DebugContext(ctx, "Running ANALYZE after schema changes")
 		err = optimizeAt(ctx, db, time.Now())
 		if err != nil {
-			log.Error(ctx, "Error running ANALYZE", err)
+			slog.ErrorContext(ctx, "Error running ANALYZE", "error", err)
 		}
 	}
 
@@ -184,7 +185,7 @@ func hasPendingMigrations(ctx context.Context, db *sql.DB, folder string) bool {
 	goose.SetLogger(l)
 	err := goose.StatusContext(ctx, db, folder)
 	if err != nil {
-		log.Fatal(ctx, "Failed to check for pending migrations", err)
+		log.FatalContext(ctx, "Failed to check for pending migrations", "error", err)
 	}
 	return l.numPending > 0
 }
@@ -204,7 +205,7 @@ func hasGooseTable(ctx context.Context, db *sql.DB) (bool, error) {
 func isSchemaEmpty(ctx context.Context, db *sql.DB) bool {
 	found, err := hasGooseTable(ctx, db)
 	if err != nil {
-		log.Fatal(ctx, "Database could not be opened!", err)
+		log.FatalContext(ctx, "Database could not be opened!", "error", err)
 	}
 	return !found
 }
@@ -215,27 +216,27 @@ type logAdapter struct {
 }
 
 func (l *logAdapter) Fatal(v ...any) {
-	log.Fatal(l.ctx, fmt.Sprint(v...))
+	log.FatalContext(l.ctx, fmt.Sprint(v...))
 }
 
 func (l *logAdapter) Fatalf(format string, v ...any) {
-	log.Fatal(l.ctx, fmt.Sprintf(format, v...))
+	log.FatalContext(l.ctx, fmt.Sprintf(format, v...))
 }
 
 func (l *logAdapter) Print(v ...any) {
 	if !l.silent {
-		log.Info(l.ctx, fmt.Sprint(v...))
+		slog.InfoContext(l.ctx, fmt.Sprint(v...))
 	}
 }
 
 func (l *logAdapter) Println(v ...any) {
 	if !l.silent {
-		log.Info(l.ctx, fmt.Sprintln(v...))
+		slog.InfoContext(l.ctx, fmt.Sprintln(v...))
 	}
 }
 
 func (l *logAdapter) Printf(format string, v ...any) {
 	if !l.silent {
-		log.Info(l.ctx, fmt.Sprintf(format, v...))
+		slog.InfoContext(l.ctx, fmt.Sprintf(format, v...))
 	}
 }

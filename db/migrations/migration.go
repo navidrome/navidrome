@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 )
 
 // notice is for migrations that need to communicate something important (breaking changes, forced
@@ -43,7 +43,7 @@ func isDBInitialized(ctx context.Context, tx *sql.Tx) bool {
 		var count int
 		err := tx.QueryRowContext(ctx, "select count(*) from property where id=?", consts.InitialSetupFlagKey).Scan(&count)
 		if err != nil {
-			log.Error(ctx, "Could not check if the database is initialized", err)
+			slog.ErrorContext(ctx, "Could not check if the database is initialized", "error", err)
 		}
 		initialized = count > 0
 	})

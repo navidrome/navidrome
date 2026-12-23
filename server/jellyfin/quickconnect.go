@@ -3,11 +3,11 @@ package jellyfin
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/quickconnect"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/jellyfin/dto"
@@ -99,7 +99,7 @@ func (api *Router) quickConnectAuthorize(w http.ResponseWriter, r *http.Request)
 	case err != nil:
 		api.internalError(w, r, err)
 	default:
-		log.Info(ctx, "Jellyfin API: Quick Connect sign-in approved", "username", target.UserName,
+		slog.InfoContext(ctx, "Jellyfin API: Quick Connect sign-in approved", "username", target.UserName,
 			"approvedBy", caller.UserName, "client", req.Device.App, "device", req.Device.Name)
 		api.ok(w, r, true)
 	}
@@ -121,7 +121,7 @@ func (api *Router) authenticateWithQuickConnect(w http.ResponseWriter, r *http.R
 	}
 	usr, err := api.ds.User().Get(ctx, userID)
 	if errors.Is(err, model.ErrNotFound) {
-		log.Warn(ctx, "Jellyfin API: Quick Connect user not found", "userID", userID)
+		slog.WarnContext(ctx, "Jellyfin API: Quick Connect user not found", "userID", userID)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}

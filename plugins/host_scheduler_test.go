@@ -2,6 +2,7 @@ package plugins
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"sync"
@@ -9,11 +10,10 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/log/logtest"
 	"github.com/navidrome/navidrome/scheduler"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus"
-	"github.com/sirupsen/logrus/hooks/test"
 )
 
 var _ = Describe("SchedulerService", Ordered, func() {
@@ -110,28 +110,21 @@ var _ = Describe("SchedulerService", Ordered, func() {
 		})
 
 		It("should not hand the scheduling call's ctx to the callback", func() {
-			prevLevel := log.CurrentLevel()
-			l, hook := test.NewNullLogger()
-			prevLogger := log.SetDefaultLogger(l)
-			log.SetLevel(log.LevelDebug)
-			DeferCleanup(func() {
-				log.SetDefaultLogger(prevLogger)
-				log.SetLevel(prevLevel)
-			})
+			entries := logtest.Capture(slog.LevelDebug)
 
 			ctx := log.NewContext(GinkgoT().Context(), "scheduledBy", "caller")
 			_, err := testService.ScheduleOneTime(ctx, 1, "data", "ctx-id")
 			Expect(err).ToNot(HaveOccurred())
 			mockTimers.TriggerAll()
 
-			var invoked *logrus.Entry
-			for _, e := range hook.AllEntries() {
+			var invoked *logtest.Entry
+			for _, e := range entries.All() {
 				if e.Message == "Scheduler callback invoked" {
-					invoked = e
+					invoked = &e
 				}
 			}
 			Expect(invoked).ToNot(BeNil())
-			Expect(invoked.Data).ToNot(HaveKey("scheduledBy"))
+			Expect(invoked.Attrs).ToNot(HaveKey("scheduledBy"))
 		})
 
 		It("should reject duplicate schedule ID", func() {

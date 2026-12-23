@@ -8,7 +8,6 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/request"
@@ -601,7 +600,7 @@ var _ = Describe("Smart playlist sort order", func() {
 	var plsRepo model.PlaylistRepository
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 		criteria.AddRoles([]string{"artist", "albumartist"})
 		mfRepo = newSQLStore(testDB()).MediaFile()
 		plsRepo = newSQLStore(testDB()).Playlist()

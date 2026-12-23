@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/zeebo/xxh3"
 )
 
@@ -149,7 +149,7 @@ func (s *ImageStore) Sweep(ctx context.Context, cutoff time.Time, keep func(hash
 	})
 	// Aggregated: a store that has gone read-only would otherwise warn once per file, every prune.
 	if failed > 0 {
-		log.Warn(ctx, "Artwork: Could not remove store files", "count", failed, "swept", removed, lastErr)
+		slog.WarnContext(ctx, "Artwork: Could not remove store files", "count", failed, "swept", removed, "error", lastErr)
 	}
 	if errors.Is(err, fs.ErrNotExist) {
 		return removed, nil

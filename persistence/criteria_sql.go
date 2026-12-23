@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"reflect"
 	"regexp"
@@ -15,7 +16,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/gg"
@@ -1368,7 +1368,7 @@ func (c smartPlaylistCriteria) orderPage(sq sqlb.SelectBuilder, fields []criteri
 func (c smartPlaylistCriteria) orderBy() sqlb.SQL {
 	order, err := c.sortSQL(c.OrderByFields())
 	if err != nil {
-		log.Warn("Ignoring smart playlist sort fields", err)
+		slog.Warn("Ignoring smart playlist sort fields", "error", err)
 	}
 	if order != "" {
 		return order

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -45,7 +46,7 @@ Complete documentation is available at https://www.navidrome.org/docs`,
 		},
 		Run: func(cmd *cobra.Command, args []string) {
 			if err := runNavidrome(cmd.Context()); err != nil {
-				log.Fatal("Fatal error in Navidrome. Aborting", err)
+				log.Fatal("Fatal error in Navidrome. Aborting", "error", err)
 			}
 		},
 		PostRun: func(cmd *cobra.Command, args []string) {
@@ -62,7 +63,7 @@ func Execute() {
 
 	rootCmd.SetVersionTemplate(`{{println .Version}}`)
 	if err := rootCmd.ExecuteContext(ctx); err != nil {
-		log.Fatal(err)
+		log.Fatal(err.Error())
 	}
 }
 
@@ -74,7 +75,7 @@ func preRun() {
 }
 
 func postRun() {
-	log.Info("Navidrome stopped, bye.")
+	slog.Info("Navidrome stopped, bye.")
 }
 
 // runNavidrome is the main entry point for the Navidrome server. It starts all the services and blocks.
@@ -104,7 +105,7 @@ func runNavidrome(parentCtx context.Context) error {
 		g.Go(startScanWatcher(ctx))
 		g.Go(schedulePeriodicScan(ctx))
 	} else {
-		log.Warn(ctx, "Automatic Scanning is DISABLED")
+		slog.WarnContext(ctx, "Automatic Scanning is DISABLED")
 	}
 
 	// Errors caused by a normal shutdown are not failures
@@ -118,7 +119,7 @@ func runNavidrome(parentCtx context.Context) error {
 func syncBrowsableTags(ctx context.Context) func() error {
 	return func() error {
 		if err := CreateDataStore().Tag().SyncBrowsableTags(ctx); err != nil {
-			log.Error(ctx, "Error indexing browsable tags. Some tag values may be missing", err)
+			slog.ErrorContext(ctx, "Error indexing browsable tags. Some tag values may be missing", "error", err)
 		}
 		return nil
 	}
@@ -182,22 +183,22 @@ func schedulePeriodicScan(ctx context.Context) func() error {
 	return func() error {
 		schedule := conf.Server().Scanner.Schedule
 		if schedule == "" {
-			log.Info(ctx, "Periodic scan is DISABLED")
+			slog.InfoContext(ctx, "Periodic scan is DISABLED")
 			return nil
 		}
 
 		s := CreateScanner(ctx)
 		schedulerInstance := scheduler.GetInstance()
 
-		log.Info("Scheduling periodic scan", "schedule", schedule)
+		slog.Info("Scheduling periodic scan", "schedule", schedule)
 		_, err := schedulerInstance.Add(schedule, func() {
 			_, err := s.ScanAll(ctx, false)
 			if err != nil {
-				log.Error(ctx, "Error executing periodic scan", err)
+				slog.ErrorContext(ctx, "Error executing periodic scan", "error", err)
 			}
 		})
 		if err != nil {
-			log.Error(ctx, "Error scheduling periodic scan", err)
+			slog.ErrorContext(ctx, "Error scheduling periodic scan", "error", err)
 		}
 		return nil
 	}
@@ -242,25 +243,25 @@ func runInitialScan(ctx context.Context) func() error {
 			s := CreateScanner(ctx)
 			switch {
 			case fullScanRequired == "1":
-				log.Warn(ctx, "Full scan required after migration")
+				slog.WarnContext(ctx, "Full scan required after migration")
 				_ = ds.Property().Delete(ctx, consts.FullScanAfterMigrationFlagKey)
 			case len(pidChangedLibs) > 0:
 				// Includes never-scanned libraries. The scanner rescans in full only the ones that need it
-				log.Warn(ctx, "Libraries with a new or changed PID config, scanning", "libraries", pidChangedLibs)
+				slog.WarnContext(ctx, "Libraries with a new or changed PID config, scanning", "libraries", pidChangedLibs)
 			case inProgress:
-				log.Warn(ctx, "Resuming interrupted scan")
+				slog.WarnContext(ctx, "Resuming interrupted scan")
 			default:
-				log.Info("Executing initial scan")
+				slog.Info("Executing initial scan")
 			}
 
 			_, err = s.ScanAll(ctx, fullScanRequired == "1")
 			if err != nil {
-				log.Error(ctx, "Scan failed", err)
+				slog.ErrorContext(ctx, "Scan failed", "error", err)
 			} else {
-				log.Info(ctx, "Scan completed")
+				slog.InfoContext(ctx, "Scan completed")
 			}
 		} else {
-			log.Debug(ctx, "Initial scan not needed")
+			slog.DebugContext(ctx, "Initial scan not needed")
 		}
 		return nil
 	}
@@ -269,13 +270,13 @@ func runInitialScan(ctx context.Context) func() error {
 func startScanWatcher(ctx context.Context) func() error {
 	return func() error {
 		if conf.Server().Scanner.WatcherWait == 0 {
-			log.Debug("Folder watcher is DISABLED")
+			slog.Debug("Folder watcher is DISABLED")
 			return nil
 		}
 		w := CreateScanWatcher(ctx)
 		err := w.Run(ctx)
 		if err != nil {
-			log.Error("Error starting watcher", err)
+			slog.Error("Error starting watcher", "error", err)
 		}
 		return nil
 	}
@@ -285,30 +286,30 @@ func schedulePeriodicBackup(ctx context.Context) func() error {
 	return func() error {
 		schedule := conf.Server().Backup.Schedule
 		if schedule == "" {
-			log.Info(ctx, "Periodic backup is DISABLED")
+			slog.InfoContext(ctx, "Periodic backup is DISABLED")
 			return nil
 		}
 
 		schedulerInstance := scheduler.GetInstance()
 
-		log.Info("Scheduling periodic backup", "schedule", schedule)
+		slog.Info("Scheduling periodic backup", "schedule", schedule)
 		_, err := schedulerInstance.Add(schedule, func() {
 			start := time.Now()
 			path, err := db.Backup(ctx)
 			elapsed := time.Since(start)
 			if err != nil {
-				log.Error(ctx, "Error backing up database", "elapsed", elapsed, err)
+				slog.ErrorContext(ctx, "Error backing up database", "elapsed", elapsed, "error", err)
 				return
 			}
-			log.Info(ctx, "Backup complete", "elapsed", elapsed, "path", path)
+			slog.InfoContext(ctx, "Backup complete", "elapsed", elapsed, "path", path)
 
 			count, err := db.Prune(ctx)
 			if err != nil {
-				log.Error(ctx, "Error pruning database", "error", err)
+				slog.ErrorContext(ctx, "Error pruning database", "error", err)
 			} else if count > 0 {
-				log.Info(ctx, "Successfully pruned old files", "count", count)
+				slog.InfoContext(ctx, "Successfully pruned old files", "count", count)
 			} else {
-				log.Info(ctx, "No backups pruned")
+				slog.InfoContext(ctx, "No backups pruned")
 			}
 		})
 
@@ -319,20 +320,20 @@ func schedulePeriodicBackup(ctx context.Context) func() error {
 func scheduleDBAnalyzer(ctx context.Context) func() error {
 	return func() error {
 		if !conf.Server().EnableScheduledDBAnalyze {
-			log.Info(ctx, "Scheduled DB analysis is DISABLED")
+			slog.InfoContext(ctx, "Scheduled DB analysis is DISABLED")
 			return nil
 		}
-		log.Info(ctx, "Scheduling DB analysis check", "schedule", consts.DBAnalyzeCheckSchedule)
+		slog.InfoContext(ctx, "Scheduling DB analysis check", "schedule", consts.DBAnalyzeCheckSchedule)
 		schedulerInstance := scheduler.GetInstance()
 		_, err := schedulerInstance.Add(consts.DBAnalyzeCheckSchedule, func() {
 			release, ok := scanner.LockForMaintenance()
 			if !ok {
-				log.Debug(ctx, "Skipping DB analysis check because a scan is in progress")
+				slog.DebugContext(ctx, "Skipping DB analysis check because a scan is in progress")
 				return
 			}
 			defer release()
 			if _, err := db.OptimizeIfNeeded(ctx); err != nil {
-				log.Error(ctx, "Error analyzing DB", err)
+				slog.ErrorContext(ctx, "Error analyzing DB", "error", err)
 			}
 		})
 		return err
@@ -342,7 +343,7 @@ func scheduleDBAnalyzer(ctx context.Context) func() error {
 // startScheduler starts the Navidrome scheduler, which is used to run periodic tasks.
 func startScheduler(ctx context.Context) func() error {
 	return func() error {
-		log.Info(ctx, "Starting scheduler")
+		slog.InfoContext(ctx, "Starting scheduler")
 		schedulerInstance := scheduler.GetInstance()
 		schedulerInstance.Run(ctx)
 		return nil
@@ -353,10 +354,10 @@ func startScheduler(ctx context.Context) func() error {
 func startInsightsCollector(ctx context.Context) func() error {
 	return func() error {
 		if !conf.Server().EnableInsightsCollector {
-			log.Info(ctx, "Insight Collector is DISABLED")
+			slog.InfoContext(ctx, "Insight Collector is DISABLED")
 			return nil
 		}
-		log.Info(ctx, "Starting Insight Collector")
+		slog.InfoContext(ctx, "Starting Insight Collector")
 		select {
 		case <-time.After(conf.Server().DevInsightsInitialDelay):
 		case <-ctx.Done():
@@ -372,7 +373,7 @@ func startInsightsCollector(ctx context.Context) func() error {
 func startJellyfinDiscovery(ctx context.Context) func() error {
 	return func() error {
 		if !conf.Server().Jellyfin.Enabled || !conf.Server().Jellyfin.AutoDiscovery {
-			log.Debug("Jellyfin auto-discovery is DISABLED")
+			slog.Debug("Jellyfin auto-discovery is DISABLED")
 			return nil
 		}
 		CreateJellyfinDiscovery().Serve(ctx)
@@ -385,10 +386,10 @@ func startJellyfinDiscovery(ctx context.Context) func() error {
 func startPlaybackServer(ctx context.Context) func() error {
 	return func() error {
 		if !conf.Server().Jukebox.Enabled {
-			log.Debug("Jukebox is DISABLED")
+			slog.Debug("Jukebox is DISABLED")
 			return nil
 		}
-		log.Info(ctx, "Starting Jukebox service")
+		slog.InfoContext(ctx, "Starting Jukebox service")
 		playbackInstance := GetPlaybackServer()
 		return playbackInstance.Run(ctx)
 	}
@@ -398,7 +399,7 @@ func startPlaybackServer(ctx context.Context) func() error {
 // runs; the queue is simply empty until something enqueues work into it.
 func startArtworkWorker(ctx context.Context, worker *artwork.Worker) func() error {
 	return func() error {
-		log.Info(ctx, "Starting artwork worker")
+		slog.InfoContext(ctx, "Starting artwork worker")
 		// The scanner writes to the DB for its whole run; competing for the write lock makes both fail.
 		worker.PauseWhile(scanner.IsScanning)
 		return worker.Run(ctx)
@@ -410,12 +411,12 @@ func startArtworkWorker(ctx context.Context, worker *artwork.Worker) func() erro
 func outsideScan(ctx context.Context, job string, run func(context.Context) error) {
 	release, ok := scanner.LockForMaintenance()
 	if !ok {
-		log.Debug(ctx, "Skipping "+job+" because a scan is in progress")
+		slog.DebugContext(ctx, "Skipping "+job+" because a scan is in progress")
 		return
 	}
 	defer release()
 	if err := run(ctx); err != nil {
-		log.Error(ctx, "Error running "+job, err)
+		slog.ErrorContext(ctx, "Error running "+job, "error", err)
 	}
 }
 
@@ -428,13 +429,13 @@ func scheduleArtworkHousekeeping(ctx context.Context, worker *artwork.Worker) fu
 		if _, err := schedulerInstance.Add(consts.ArtworkEnqueueMissingSchedule, func() {
 			outsideScan(ctx, "artwork missing-state recheck", worker.EnqueueMissingAll)
 		}); err != nil {
-			log.Error(ctx, "Error scheduling artwork missing-state recheck", err)
+			slog.ErrorContext(ctx, "Error scheduling artwork missing-state recheck", "error", err)
 		}
 
 		if _, err := schedulerInstance.Add(consts.ArtworkPruneSchedule, func() {
 			outsideScan(ctx, "artwork prune", worker.RunPrune)
 		}); err != nil {
-			log.Error(ctx, "Error scheduling artwork prune", err)
+			slog.ErrorContext(ctx, "Error scheduling artwork prune", "error", err)
 		}
 
 		// Also run the missing-row recheck once at startup so a never-scanned entity is picked up
@@ -442,7 +443,7 @@ func scheduleArtworkHousekeeping(ctx context.Context, worker *artwork.Worker) fu
 		outsideScan(ctx, "artwork missing-state recheck", worker.EnqueueMissingAll)
 
 		if err := worker.ReconcileConfig(ctx); err != nil {
-			log.Error(ctx, "Error checking the artwork config fingerprint", err)
+			slog.ErrorContext(ctx, "Error checking the artwork config fingerprint", "error", err)
 		}
 		return nil
 	}
@@ -453,10 +454,10 @@ func startPluginManager(ctx context.Context) func() error {
 	return func() error {
 		manager := GetPluginManager(ctx)
 		if !conf.Server().Plugins.Enabled {
-			log.Debug("Plugin system is DISABLED")
+			slog.Debug("Plugin system is DISABLED")
 			return nil
 		}
-		log.Info(ctx, "Starting plugin manager")
+		slog.InfoContext(ctx, "Starting plugin manager")
 		return manager.Start(ctx)
 	}
 }

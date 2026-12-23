@@ -37,7 +37,7 @@ func BenchmarkSmartPlaylistRole(b *testing.B) {
 	log.SetLevel(log.LevelFatal)
 
 	conn := db.Db()
-	ctx := log.NewContext(b.Context())
+	ctx := b.Context()
 	user := model.User{ID: "bench-user", UserName: "bench", Name: "Bench User", IsAdmin: true}
 	ctx = request.WithUser(ctx, user)
 
@@ -72,7 +72,7 @@ func BenchmarkSmartPlaylistNegatedRole(b *testing.B) {
 	log.SetLevel(log.LevelFatal)
 
 	conn := db.Db()
-	ctx := log.NewContext(b.Context())
+	ctx := b.Context()
 	user := model.User{ID: "bench-user", UserName: "bench", Name: "Bench User", IsAdmin: true}
 	ctx = request.WithUser(ctx, user)
 

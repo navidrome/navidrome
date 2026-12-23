@@ -2,11 +2,11 @@ package subsonic
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server/subsonic/responses"
@@ -17,7 +17,7 @@ func (api *Router) GetScanStatus(r *http.Request) (*responses.Subsonic, error) {
 	ctx := r.Context()
 	status, err := api.scanner.Status(ctx)
 	if err != nil {
-		log.Error(ctx, "Error retrieving Scanner status", err)
+		slog.ErrorContext(ctx, "Error retrieving Scanner status", "error", err)
 		return nil, newError(responses.ErrorGeneric, "Internal Error")
 	}
 	if !getUser(ctx).IsAdmin {
@@ -87,18 +87,18 @@ func (api *Router) StartScan(r *http.Request) (*responses.Subsonic, error) {
 		var err error
 
 		if len(targets) > 0 {
-			log.Info(ctx, "Triggering on-demand scan", "fullScan", fullScan, "targets", len(targets), "user", loggedUser.UserName)
+			slog.InfoContext(ctx, "Triggering on-demand scan", "fullScan", fullScan, "targets", len(targets), "user", loggedUser.UserName)
 			_, err = api.scanner.ScanFolders(ctx, fullScan, targets)
 		} else {
-			log.Info(ctx, "Triggering on-demand scan", "fullScan", fullScan, "user", loggedUser.UserName)
+			slog.InfoContext(ctx, "Triggering on-demand scan", "fullScan", fullScan, "user", loggedUser.UserName)
 			_, err = api.scanner.ScanAll(ctx, fullScan)
 		}
 
 		if err != nil {
-			log.Error(ctx, "Error scanning", err)
+			slog.ErrorContext(ctx, "Error scanning", "error", err)
 			return
 		}
-		log.Info(ctx, "On-demand scan complete", "user", loggedUser.UserName, "elapsed", time.Since(start))
+		slog.InfoContext(ctx, "On-demand scan complete", "user", loggedUser.UserName, "elapsed", time.Since(start))
 	}()
 
 	// Wait briefly for the scanner to start and update its status, so the response
@@ -120,10 +120,10 @@ loop:
 		}
 		select {
 		case <-fastScanCompleted:
-			log.Info(ctx, "Fast scan completed", "user", loggedUser.UserName)
+			slog.InfoContext(ctx, "Fast scan completed", "user", loggedUser.UserName)
 			break loop
 		case <-timer.C:
-			log.Warn(ctx, "Timed out waiting for scanner to start; response may be stale")
+			slog.WarnContext(ctx, "Timed out waiting for scanner to start; response may be stale")
 			break loop
 		case <-ctx.Done():
 			return nil, newError(responses.ErrorGeneric, "Request cancelled while waiting for scanner to start")

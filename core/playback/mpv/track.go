@@ -9,11 +9,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
 	"github.com/dexterlb/mpvipc"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -27,7 +27,7 @@ type MpvTrack struct {
 }
 
 func NewTrack(ctx context.Context, playbackDoneChannel chan bool, deviceName string, mf model.MediaFile) (*MpvTrack, error) {
-	log.Debug("Loading track", "trackPath", mf.Path, "mediaType", mf.ContentType())
+	slog.Debug("Loading track", "trackPath", mf.Path, "mediaType", mf.ContentType())
 
 	if _, err := mpvCommand(); err != nil {
 		return nil, err
@@ -41,14 +41,14 @@ func NewTrack(ctx context.Context, playbackDoneChannel chan bool, deviceName str
 	}
 	exe, err := start(ctx, args)
 	if err != nil {
-		log.Error("Error starting mpv process", err)
+		slog.Error("Error starting mpv process", "error", err)
 		return nil, err
 	}
 
 	// wait for socket to show up
 	err = waitForSocket(tmpSocketName, 3*time.Second, 100*time.Millisecond)
 	if err != nil {
-		log.Error("Error or timeout waiting for control socket", "socketname", tmpSocketName, err)
+		slog.Error("Error or timeout waiting for control socket", "socketname", tmpSocketName, "error", err)
 		return nil, err
 	}
 
@@ -56,7 +56,7 @@ func NewTrack(ctx context.Context, playbackDoneChannel chan bool, deviceName str
 	err = conn.Open()
 
 	if err != nil {
-		log.Error("Error opening new connection", err)
+		slog.Error("Error opening new connection", "error", err)
 		return nil, err
 	}
 
@@ -64,7 +64,7 @@ func NewTrack(ctx context.Context, playbackDoneChannel chan bool, deviceName str
 
 	go func() {
 		conn.WaitUntilClosed()
-		log.Info("Hitting end-of-stream, signalling on channel")
+		slog.Info("Hitting end-of-stream, signalling on channel")
 		if !theTrack.CloseCalled {
 			playbackDoneChannel <- true
 		}
@@ -82,46 +82,46 @@ func (t *MpvTrack) SetVolume(value float32) {
 	// mpv's volume as described in the --volume parameter:
 	// Set the startup volume. 0 means silence, 100 means no volume reduction or amplification.
 	//  Negative values can be passed for compatibility, but are treated as 0.
-	log.Debug("Setting volume", "volume", value, "track", t)
+	slog.Debug("Setting volume", "volume", value, "track", t)
 	vol := int(value * 100)
 
 	err := t.Conn.Set("volume", vol)
 	if err != nil {
-		log.Error("Error setting volume", "volume", value, "track", t, err)
+		slog.Error("Error setting volume", "volume", value, "track", t, "error", err)
 	}
 }
 
 func (t *MpvTrack) Unpause() {
-	log.Debug("Unpausing track", "track", t)
+	slog.Debug("Unpausing track", "track", t)
 	err := t.Conn.Set("pause", false)
 	if err != nil {
-		log.Error("Error unpausing track", "track", t, err)
+		slog.Error("Error unpausing track", "track", t, "error", err)
 	}
 }
 
 func (t *MpvTrack) Pause() {
-	log.Debug("Pausing track", "track", t)
+	slog.Debug("Pausing track", "track", t)
 	err := t.Conn.Set("pause", true)
 	if err != nil {
-		log.Error("Error pausing track", "track", t, err)
+		slog.Error("Error pausing track", "track", t, "error", err)
 	}
 }
 
 func (t *MpvTrack) Close() {
-	log.Debug("Closing resources", "track", t)
+	slog.Debug("Closing resources", "track", t)
 	t.CloseCalled = true
 	// trying to shutdown mpv process using socket
 	if t.isSocketFilePresent() {
-		log.Debug("sending shutdown command")
+		slog.Debug("sending shutdown command")
 		_, err := t.Conn.Call("quit")
 		if err != nil {
-			log.Warn("Error sending quit command to mpv-ipc socket", err)
+			slog.Warn("Error sending quit command to mpv-ipc socket", "error", err)
 
 			if t.Exe != nil {
-				log.Debug("cancelling executor")
+				slog.Debug("cancelling executor")
 				err = t.Exe.Cancel()
 				if err != nil {
-					log.Warn("Error canceling executor", err)
+					slog.Warn("Error canceling executor", "error", err)
 				}
 			}
 		}
@@ -150,7 +150,7 @@ func (t *MpvTrack) Position() int {
 		position, err := t.Conn.Get("time-pos")
 		if err != nil && err.Error() == "mpv error: property unavailable" {
 			retryCount += 1
-			log.Debug("Got mpv error, retrying...", "retries", retryCount, err)
+			slog.Debug("Got mpv error, retrying...", "retries", retryCount, "error", err)
 			if retryCount > 5 {
 				return 0
 			}
@@ -159,13 +159,13 @@ func (t *MpvTrack) Position() int {
 		}
 
 		if err != nil {
-			log.Error("Error getting position in track", "track", t, err)
+			slog.Error("Error getting position in track", "track", t, "error", err)
 			return 0
 		}
 
 		pos, ok := position.(float64)
 		if !ok {
-			log.Error("Could not cast position from mpv into float64", "position", position, "track", t)
+			slog.Error("Could not cast position from mpv into float64", "position", position, "track", t)
 			return 0
 		} else {
 			return int(pos)
@@ -174,31 +174,31 @@ func (t *MpvTrack) Position() int {
 }
 
 func (t *MpvTrack) SetPosition(offset int) error {
-	log.Debug("Setting position", "offset", offset, "track", t)
+	slog.Debug("Setting position", "offset", offset, "track", t)
 	pos := t.Position()
 	if pos == offset {
-		log.Debug("No position difference, skipping operation", "track", t)
+		slog.Debug("No position difference, skipping operation", "track", t)
 		return nil
 	}
 	err := t.Conn.Set("time-pos", float64(offset))
 	if err != nil {
-		log.Error("Could not set the position in track", "track", t, "offset", offset, err)
+		slog.Error("Could not set the position in track", "track", t, "offset", offset, "error", err)
 		return err
 	}
 	return nil
 }
 
 func (t *MpvTrack) IsPlaying() bool {
-	log.Debug("Checking if track is playing", "track", t)
+	slog.Debug("Checking if track is playing", "track", t)
 	pausing, err := t.Conn.Get("pause")
 	if err != nil {
-		log.Error("Problem getting paused status", "track", t, err)
+		slog.Error("Problem getting paused status", "track", t, "error", err)
 		return false
 	}
 
 	pause, ok := pausing.(bool)
 	if !ok {
-		log.Error("Could not cast pausing to boolean", "track", t, "value", pausing)
+		slog.Error("Could not cast pausing to boolean", "track", t, "value", pausing)
 		return false
 	}
 	return !pause
@@ -212,7 +212,7 @@ func waitForSocket(path string, timeout time.Duration, pause time.Duration) erro
 	for {
 		fileInfo, err := os.Stat(path)
 		if err == nil && fileInfo != nil && !fileInfo.IsDir() {
-			log.Debug("Socket found", "retries", retries, "waitTime", time.Since(start))
+			slog.Debug("Socket found", "retries", retries, "waitTime", time.Since(start))
 			return nil
 		}
 		if time.Now().After(end) {

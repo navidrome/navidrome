@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
 	"golang.org/x/text/cases"
@@ -27,7 +27,7 @@ func CreateFirstAdmin(ctx context.Context, ds model.DataStore, username, passwor
 		if count > 0 {
 			return ErrSetupComplete
 		}
-		log.Warn(ctx, "Creating initial user", "user", username)
+		slog.WarnContext(ctx, "Creating initial user", "user", username)
 		u := model.User{
 			ID:          id.NewRandom(),
 			UserName:    username,

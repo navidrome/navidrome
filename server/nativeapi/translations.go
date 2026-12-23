@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"io"
 	"io/fs"
+	"log/slog"
 	"path"
 	"strings"
 	"sync"
 
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/consts"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/resources"
 )
 
@@ -59,25 +59,25 @@ var loadTranslations = sync.OnceValues(func() (map[string]translation, int64) {
 	fsys := resources.FS()
 	dir, err := fsys.Open(consts.I18nFolder)
 	if err != nil {
-		log.Error("Error opening translation folder", err)
+		slog.Error("Error opening translation folder", "error", err)
 		return translations, 0
 	}
 	files, err := dir.(fs.ReadDirFile).ReadDir(-1)
 	if err != nil {
-		log.Error("Error reading translation folder", err)
+		slog.Error("Error reading translation folder", "error", err)
 		return translations, 0
 	}
 	var languages []string
 	for _, f := range files {
 		t, err := loadTranslation(fsys, f.Name())
 		if err != nil {
-			log.Error("Error loading translation file", "file", f.Name(), err)
+			slog.Error("Error loading translation file", "file", f.Name(), "error", err)
 			continue
 		}
 		translations[t.ID] = t
 		languages = append(languages, t.ID)
 	}
-	log.Info("Loaded translations", "languages", languages)
+	slog.Info("Loaded translations", "languages", languages)
 	return translations, int64(len(translations))
 })
 

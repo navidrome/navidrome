@@ -3,6 +3,7 @@ package persistence
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -12,7 +13,6 @@ import (
 
 	"github.com/deluan/rest"
 	. "github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -452,10 +452,10 @@ func (r *mediaFileRepository) MarkMissing(ctx context.Context, missing bool, mfs
 			Where(Eq{"id": chunk})
 		c, err := r.executeSQL(ctx, upd)
 		if err != nil || c == 0 {
-			log.Error(ctx, "Error setting mediafile missing flag", "ids", chunk, err)
+			slog.ErrorContext(ctx, "Error setting mediafile missing flag", "ids", chunk, "error", err)
 			return err
 		}
-		log.Debug(ctx, "Marked missing mediafiles", "total", c, "ids", chunk)
+		slog.DebugContext(ctx, "Marked missing mediafiles", "total", c, "ids", chunk)
 	}
 	return nil
 }
@@ -471,10 +471,10 @@ func (r *mediaFileRepository) MarkMissingByFolder(ctx context.Context, missing b
 			})
 		c, err := r.executeSQL(ctx, upd)
 		if err != nil {
-			log.Error(ctx, "Error setting mediafile missing flag", "folderIDs", chunk, err)
+			slog.ErrorContext(ctx, "Error setting mediafile missing flag", "folderIDs", chunk, "error", err)
 			return err
 		}
-		log.Debug(ctx, "Marked missing mediafiles from missing folders", "total", c, "folders", chunk)
+		slog.DebugContext(ctx, "Marked missing mediafiles from missing folders", "total", c, "folders", chunk)
 	}
 	return nil
 }

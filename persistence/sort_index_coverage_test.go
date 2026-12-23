@@ -12,7 +12,6 @@ import (
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	. "github.com/onsi/ginkgo/v2"
@@ -97,7 +96,7 @@ var _ = Describe("Sort index coverage", func() {
 	}
 
 	newCtx := func() context.Context {
-		ctx := log.NewContext(GinkgoT().Context())
+		ctx := GinkgoT().Context()
 		return request.WithUser(ctx, model.User{ID: "userid"})
 	}
 

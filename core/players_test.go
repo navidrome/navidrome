@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/db"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
@@ -42,7 +41,7 @@ var _ = Describe("Players", func() {
 	}
 
 	BeforeEach(func() {
-		ctx = log.NewContext(GinkgoT().Context())
+		ctx = GinkgoT().Context()
 		ds = persistence.New(db.Db())
 		for _, u := range []model.User{{ID: "userid", UserName: "johndoe"}, {ID: "otheruser", UserName: "other"}} {
 			Expect(ds.User().Put(ctx, &u)).To(Succeed())

@@ -11,9 +11,9 @@ package pl
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 
-	"github.com/navidrome/navidrome/log"
 	"golang.org/x/sync/semaphore"
 )
 
@@ -36,7 +36,7 @@ func Stage[In any, Out any](
 		for s := range ReadOrDone(ctx, inputChannel) {
 			if err := sem1.Acquire(ctx, 1); err != nil {
 				if !errors.Is(err, context.Canceled) {
-					log.Error(ctx, "Failed to acquire semaphore", err)
+					slog.ErrorContext(ctx, "Failed to acquire semaphore", "error", err)
 				}
 				break
 			}
@@ -58,7 +58,7 @@ func Stage[In any, Out any](
 		// Not cancellable: assumes fn stops when ctx is canceled, and waits for the workers to
 		// finish so the outputChannel is not closed before they are done.
 		if err := sem1.Acquire(context.WithoutCancel(ctx), limit); err != nil {
-			log.Error(ctx, "Failed waiting for workers", err)
+			slog.ErrorContext(ctx, "Failed waiting for workers", "error", err)
 		}
 	}()
 

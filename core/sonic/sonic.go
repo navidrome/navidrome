@@ -3,10 +3,10 @@ package sonic
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/matcher"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
 
@@ -107,7 +107,7 @@ func (s *Sonic) GetSonicSimilarTracks(ctx context.Context, id string, count int)
 
 	results, err := provider.GetSonicSimilarTracks(ctx, mf, count)
 	if err != nil {
-		log.Error(ctx, "Plugin GetSonicSimilarTracks failed", "id", id, err)
+		slog.ErrorContext(ctx, "Plugin GetSonicSimilarTracks failed", "id", id, "error", err)
 		return nil, err
 	}
 
@@ -131,7 +131,7 @@ func (s *Sonic) FindSonicPath(ctx context.Context, startID, endID string, count 
 
 	results, err := provider.FindSonicPath(ctx, startMF, endMF, count)
 	if err != nil {
-		log.Error(ctx, "Plugin FindSonicPath failed", "startId", startID, "endId", endID, err)
+		slog.ErrorContext(ctx, "Plugin FindSonicPath failed", "startId", startID, "endId", endID, "error", err)
 		return nil, err
 	}
 

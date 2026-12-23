@@ -11,10 +11,10 @@ import (
 
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/log/logtest"
 	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/sirupsen/logrus/hooks/test"
 )
 
 var _ = Describe("HTTPClient", func() {
@@ -118,23 +118,16 @@ var _ = Describe("HTTPClient", func() {
 		})
 
 		It("does not log request headers", func() {
-			l, hook := test.NewNullLogger()
-			prevLogger, prevLevel := log.SetDefaultLogger(l), log.CurrentLevel()
-			log.SetLevel(log.LevelTrace)
-			DeferCleanup(func() {
-				log.SetDefaultLogger(prevLogger)
-				log.SetLevel(prevLevel)
-			})
+			entries := logtest.Capture(log.LevelTrace)
 
 			r, _ := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL, nil)
 			r.Header.Set("Authorization", "Bearer secret-token")
 			_, err := chc.Do(r)
 			Expect(err).ToNot(HaveOccurred())
 
-			Expect(hook.AllEntries()).ToNot(BeEmpty())
-			for _, e := range hook.AllEntries() {
-				line, _ := e.String()
-				Expect(line).ToNot(ContainSubstring("secret-token"))
+			Expect(entries.All()).ToNot(BeEmpty())
+			for _, e := range entries.All() {
+				Expect(fmt.Sprint(e)).ToNot(ContainSubstring("secret-token"))
 			}
 		})
 	})

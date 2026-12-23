@@ -11,7 +11,6 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db/sqlb"
-	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/model/id"
@@ -26,7 +25,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 	var ctx context.Context
 
 	BeforeEach(func() {
-		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
+		ctx = request.WithUser(GinkgoT().Context(), model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 		repo = newSQLStore(testDB()).Playlist()
 	})
 
@@ -523,7 +522,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 		var songWithGrouping, songWithoutGrouping model.MediaFile
 
 		BeforeEach(func() {
-			ctx := log.NewContext(GinkgoT().Context())
+			ctx := GinkgoT().Context()
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 			mfRepo = newSQLStore(testDB()).MediaFile()
 
@@ -659,7 +658,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			// Create test media files in each library
-			ctx := log.NewContext(GinkgoT().Context())
+			ctx := GinkgoT().Context()
 			ctx = request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
 			mfRepo = newSQLStore(db).MediaFile()
 
@@ -712,7 +711,7 @@ var _ = Describe("PlaylistRepository - Smart Playlists", func() {
 
 		It("should only include tracks from libraries the user has access to (issue #4738)", func() {
 			db := testDB()
-			ctx := log.NewContext(GinkgoT().Context())
+			ctx := GinkgoT().Context()
 
 			// Create the smart playlist as the restricted user
 			restrictedUser := model.User{ID: restrictedUserID, UserName: restrictedUserID, IsAdmin: false}
