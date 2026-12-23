@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -90,6 +92,29 @@ func recordedScrobbles() []model.Scrobble {
 	}
 	Expect(rows.Err()).To(Succeed())
 	return res
+}
+
+// eventWriter sends each event the broker writes to it, except keep-alives, to a channel.
+type eventWriter struct {
+	*httptest.ResponseRecorder
+	events chan string
+}
+
+func (w eventWriter) Write(p []byte) (int, error) {
+	if event := string(p); !strings.Contains(event, "event: keepAlive") {
+		w.events <- event
+	}
+	return len(p), nil
+}
+
+// openEventStream connects user to the real broker and returns once the connection is registered.
+func openEventStream(ctx context.Context, user model.User) <-chan string {
+	GinkgoHelper()
+	w := eventWriter{httptest.NewRecorder(), make(chan string, 10)}
+	r := httptest.NewRequestWithContext(request.WithUser(ctx, user), http.MethodGet, "/", nil)
+	go events.GetBroker().ServeHTTP(w, r)
+	Eventually(w.events).Should(Receive(ContainSubstring("event: serverStart")))
+	return w.events
 }
 
 var _ = Describe("PlayTracker", func() {
@@ -293,6 +318,31 @@ var _ = Describe("PlayTracker", func() {
 			Expect(playing).To(HaveLen(1))
 			Expect(playing[0].MediaFile.ID).To(Equal("789"))
 		})
+	})
+
+	Describe("NowPlayingCount recipients", func() {
+		DescribeTable("sends the count to admins only",
+			func(changeCount func()) {
+				tracker = newPlayTracker(ds, events.GetBroker(), nil)
+				admin := openEventStream(ctx, model.User{IsAdmin: true})
+				regular := openEventStream(ctx, model.User{})
+
+				changeCount()
+				Eventually(admin).Should(Receive(ContainSubstring("event: nowPlayingCount")))
+
+				// Everyone gets this one, so it comes first only if the count was not sent.
+				events.GetBroker().SendBroadcastMessage(ctx, &events.RefreshResource{})
+				var first string
+				Eventually(regular).Should(Receive(&first))
+				Expect(first).To(ContainSubstring("event: refreshResource"))
+			},
+			Entry("when a client reports playback", func() {
+				Expect(tracker.ReportPlayback(ctx, ReportPlaybackParams{MediaId: "123", State: StatePlaying})).To(Succeed())
+			}),
+			Entry("when a session expires", func() {
+				Expect(tracker.playMap.AddWithTTL("player-1", PlaybackSession{MediaFile: track}, 10*time.Millisecond)).To(Succeed())
+			}),
+		)
 	})
 
 	Describe("Expiration events", func() {
