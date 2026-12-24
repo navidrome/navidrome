@@ -2,6 +2,7 @@ package lyrics
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -149,8 +150,8 @@ func (l *lyricsService) lyricsFilesOf(ctx context.Context, mf *model.MediaFile, 
 	if !ok {
 		if folder, err := l.ds.Folder().Get(ctx, mf.FolderID); err != nil {
 			log.Warn(ctx, "Error loading folder of media file. Looking for lyrics files in the filesystem", "path", mf.Path, err)
-		} else {
-			files = folder.LyricsFiles
+		} else if folder.LyricsFiles != nil {
+			files = slices.AppendSeq([]string{}, maps.Keys(folder.LyricsFiles))
 		}
 		folders[mf.FolderID] = files
 	}

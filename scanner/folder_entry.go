@@ -45,6 +45,7 @@ type folderEntry struct {
 	imageFiles      map[string]fs.DirEntry
 	playlistFiles   map[string]fs.DirEntry
 	lyricsFiles     map[string]fs.DirEntry
+	lyricsTimings   map[string]model.LyricsTiming // by name in lyricsFiles
 	numSubFolders   int
 	imagesUpdatedAt time.Time
 	prevHash        string // Previous hash from DB
@@ -118,7 +119,7 @@ func (f *folderEntry) toFolder() *model.Folder {
 	}
 	folder.ImageFiles = slices.Collect(maps.Keys(f.imageFiles))
 	folder.ImagesUpdatedAt = f.imagesUpdatedAt
-	folder.LyricsFiles = append(folder.LyricsFiles, slices.Sorted(maps.Keys(f.lyricsFiles))...) // stays non-nil: nil means "not scanned"
+	maps.Copy(folder.LyricsFiles, f.lyricsTimings) // stays non-nil: nil means "not scanned"
 	folder.Hash = f.hash()
 	return folder
 }

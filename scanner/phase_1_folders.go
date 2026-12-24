@@ -230,6 +230,12 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 		return entry, err
 	}
 
+	// Before the early returns below, which still save the folder
+	entry.lyricsTimings = make(map[string]model.LyricsTiming, len(entry.lyricsFiles))
+	for name := range entry.lyricsFiles {
+		entry.lyricsTimings[name] = lyrics.FileTiming(p.ctx, entry.job.fs, path.Join(entry.path, name))
+	}
+
 	// Load children mediafiles from DB
 	cursor, err := p.ds.MediaFile().GetCursor(p.ctx, model.QueryOptions{
 		Filters: sqlb.And{sqlb.Eq{"folder_id": entry.id}},
