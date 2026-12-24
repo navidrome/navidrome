@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,10 +37,10 @@ func fromEmbedded(ctx context.Context, mf *model.MediaFile) (model.LyricList, er
 // fromExternalFile does not open a sidecar missing from folderFiles (nil means not scanned: always probe).
 // The list is matched loosely, as the filesystem may be, but openSidecar still decides which file opens.
 func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []string, suffix string) (model.LyricList, error) {
-	if folderFiles != nil {
-		if _, ok := model.FindLyricsFile(folderFiles, mf.Path, suffix); !ok {
-			return nil, nil
-		}
+	sidecarRelPath := strings.TrimSuffix(mf.Path, path.Ext(mf.Path)) + suffix
+	key := model.LyricsFileKey(path.Base(sidecarRelPath))
+	if folderFiles != nil && !slices.ContainsFunc(folderFiles, func(f string) bool { return model.LyricsFileKey(f) == key }) {
+		return nil, nil
 	}
 
 	store, err := storage.For(mf.LibraryPath)
@@ -50,7 +51,7 @@ func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []st
 	if err != nil {
 		return nil, fmt.Errorf("opening library filesystem: %w", err)
 	}
-	return readSidecar(ctx, fsys, strings.TrimSuffix(mf.Path, path.Ext(mf.Path))+suffix, suffix)
+	return readSidecar(ctx, fsys, sidecarRelPath, suffix)
 }
 
 // FileTiming returns the timing of the lyrics in the sidecar at relPath, read as playback reads them.

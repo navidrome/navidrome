@@ -711,6 +711,15 @@ var _ = Describe("Scanner", func() {
 				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKeyWithValue("01 - Taxman.lrc", model.LyricsTimingLine))
 			})
 
+			It("records the lyrics files of a folder with an unreadable track", func() {
+				fsys.Add("The Beatles/Revolver/05 - Broken.mp3", revolver(track(5, "Broken")))
+				fsys.SetError("The Beatles/Revolver/05 - Broken.mp3", errors.New("read error"))
+				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now()))
+
+				Expect(runScanner(ctx, false)).To(Succeed())
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKeyWithValue("01 - Taxman.lrc", model.LyricsTimingLine))
+			})
+
 			It("picks up lyrics files with new suffixes when LyricsPriority changes", func() {
 				fsys.Add("The Beatles/Revolver/01 - Taxman.lyr", lrc(time.Now().Add(-time.Hour)))
 				Expect(runScanner(ctx, false)).To(Succeed())

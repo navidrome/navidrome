@@ -46,6 +46,14 @@ var _ = Describe("Lyrics timing", func() {
 		Entry("sidecar of another track", ".lrc", "A/01 - Song.flac", `{"02 - Other.lrc":"line"}`, "", ""),
 		Entry("names that differ in case", ".LRC", "A/01 - Song.flac", `{"01 - SONG.lrc":"line"}`, "", "line"),
 		Entry("track name with dots", ".lrc", "A/01. Mr. Song.flac", `{"01. Mr. Song.lrc":"word"}`, "", "word"),
+		Entry("exact name before one that differs in case", ".lrc", "A/song.flac", `{"SONG.lrc":"word","Song.lrc":"line","song.lrc":"plain"}`, "", "plain"),
+		Entry("exact name without lyrics", ".lrc", "A/SONG.flac", `{"SONG.LRC":"line","SONG.lrc":""}`, "", ""),
 		Entry("NFC track with NFD sidecar", ".lrc", norm.NFC.String("A/Canção.flac"), norm.NFD.String(`{"Canção.lrc":"line"}`), "", "line"),
 	)
+
+	It("tells folders apart when their lists of files have the same size", func() {
+		conf.Update(func(c *conf.Options) { c.LyricsPriority = ".lrc" })
+		Expect(model.ResolveLyricsTiming("A/Song.flac", `{"Song.lrc":"line"}`, "")).To(Equal("line"))
+		Expect(model.ResolveLyricsTiming("B/Song.flac", `{"Song.lrc":"word"}`, "")).To(Equal("word"))
+	})
 })
