@@ -1503,7 +1503,7 @@ func (f *fakeScrobbler) IsAuthorized(ctx context.Context, userId string) bool {
 }
 
 func (f *fakeScrobbler) NowPlaying(ctx context.Context, userId string, track *model.MediaFile, position int) error {
-	f.nowPlayingCalled.Store(true)
+	defer f.nowPlayingCalled.Store(true) // Last, so specs that wait for it can read the other fields
 	if err := f.getError(); err != nil {
 		return err
 	}
@@ -1544,7 +1544,7 @@ func (f *fakeScrobbler) Scrobble(ctx context.Context, userId string, s Scrobble)
 }
 
 func (f *fakeScrobbler) PlaybackReport(ctx context.Context, info PlaybackSession) error {
-	f.PlaybackReportCalled.Store(true)
+	defer f.PlaybackReportCalled.Store(true) // Last, so specs that wait for it can read the other fields
 	if err := f.getError(); err != nil {
 		return err
 	}
