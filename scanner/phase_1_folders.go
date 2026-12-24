@@ -231,10 +231,7 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 	}
 
 	// Before the early returns below, which still save the folder
-	entry.lyricsTimings = make(map[string]model.LyricsTiming, len(entry.lyricsFiles))
-	for name := range entry.lyricsFiles {
-		entry.lyricsTimings[name] = lyrics.FileTiming(p.ctx, entry.job.fs, path.Join(entry.path, name))
-	}
+	p.loadLyricsTimings(entry)
 
 	// Load children mediafiles from DB
 	cursor, err := p.ds.MediaFile().GetCursor(p.ctx, model.QueryOptions{
@@ -292,6 +289,13 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 	}
 
 	return entry, nil
+}
+
+func (p *phaseFolders) loadLyricsTimings(entry *folderEntry) {
+	entry.lyricsTimings = make(map[string]model.LyricsTiming, len(entry.lyricsFiles))
+	for name := range entry.lyricsFiles {
+		entry.lyricsTimings[name] = lyrics.FileTiming(p.ctx, entry.job.fs, path.Join(entry.path, name))
+	}
 }
 
 const filesBatchSize = 200
