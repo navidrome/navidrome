@@ -18,11 +18,15 @@ func (r sqlRepository) queryGroupIndex(ctx context.Context, q groupQuery, f crit
 	if err != nil {
 		return nil, err
 	}
-	sq := q.withJoins(q.base, q.expressionJoins()|col.joins)
+	dir := groupDirection(f)
+	// A filter would run once for each letter.
+	if q.scope != someTracks && f.Granularity == "letter" && col.sort == titleSort {
+		return q.titleLetterIndex(f, dir).Iter[criteria.GroupRow](ctx, r.db)
+	}
+	sq := q.withJoins(q.visible(f.Name), q.expressionJoins()|col.joins)
 	if f.Name == "artist" || f.Name == "albumartist" {
 		return r.artistLetterIndex(ctx, sq, col, groupDescending(f))
 	}
-	dir := groupDirection(f)
 	grouped := Select("key").From("matches").GroupBy("key")
 	if f.Granularity == "value" || f.Granularity == "" {
 		key := col.valueKey(f)
@@ -34,6 +38,26 @@ func (r sqlRepository) queryGroupIndex(ctx context.Context, q groupQuery, f crit
 		grouped = grouped.Columns("key AS label", "count(*) AS count", "0 AS variants")
 	}
 	return grouped.With("matches AS (?)", sq).OrderBy("key" + dir).Iter[criteria.GroupRow](ctx, r.db)
+}
+
+// titleSort is the title order that titleRanges follows. The sort options of the server can change the title order.
+const titleSort SQL = "(media_file.order_title collate nocase)"
+
+// titleRanges lists the first title of each letter key and the first title after it. char(0) sorts right after an
+// empty title, and a blob after any text.
+const titleRanges SQL = `letters(code) AS (VALUES (97) UNION ALL SELECT code + 1 FROM letters WHERE code < 122),
+	ranges(first, next) AS (
+		VALUES ('', char(0)), (char(0), 'a'), ('{', x'')
+		UNION ALL SELECT char(code), char(code + 1) FROM letters)`
+
+func (q groupQuery) titleLetterIndex(f criteria.GroupField, dir SQL) SelectBuilder {
+	titles := q.visible().Columns("count(*)").
+		Where(Expr("media_file.order_title >= ranges.first AND media_file.order_title < ranges.next"))
+	key := scalarGroup{sort: "ranges.first"}.granularityKey(f, criteria.GroupIndex)
+	counts := Select(key+" AS key").ColumnExpr("(?) AS count", titles).From("ranges")
+	return Select("key", "key AS label", "count", "0 AS variants").
+		With(titleRanges).With("counts AS MATERIALIZED (?)", counts).
+		From("counts").Where(Gt{"count": 0}).OrderBy("key" + dir)
 }
 
 // artistLetterIndex preserves the position of hidden artists even when a sort tag puts them inside a letter.
