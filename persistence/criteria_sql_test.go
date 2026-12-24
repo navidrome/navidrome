@@ -352,6 +352,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			}
 			table, _, ok := strings.Cut(string(field.expr), ".")
 			Expect(ok).To(BeTrue(), "field %q has expr %q with no table prefix", name, field.expr)
+			table = table[strings.LastIndex(table, "(")+1:] // for a computed expr
 			want, known := joinByTable[table]
 			Expect(known).To(BeTrue(), "field %q selects from unknown table %q", name, table)
 			Expect(field.joinType).To(Equal(want), "field %q selects from %q but declares the wrong joinType", name, table)

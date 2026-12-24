@@ -130,7 +130,7 @@ func buildTestFS() {
 		"Jazz/Miles Davis/Kind of Blue/01 - So What.mp3": kindOfBlue(track(1, "So What",
 			_t{"bpm": 136, "lyrics": "[00:01.00]<00:01.00>La <00:01.50>la"})),
 		"Rock/Queen/A Night at the Opera/01 - Bohemian Rhapsody.mp3": nightAtOpera(track(1, "Bohemian Rhapsody",
-			_t{"composer": "Freddie Mercury", "bpm": 72})),
+			_t{"composer": "Freddie Mercury", "bpm": 72, "lyrics": "[00:01.00]La la"})),
 		"Rock/Jimi Hendrix/Electric Ladyland/01 - All Along the Watchtower.mp3": electricLadyland(track(1, "All Along the Watchtower",
 			_t{"composer": "Bob Dylan", "bpm": 112})),
 		"Rock/Queen/News of the World/01 - We Are the Champions.mp3": newsOfWorld(track(1, "We Are the Champions",

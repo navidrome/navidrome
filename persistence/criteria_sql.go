@@ -204,8 +204,8 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"discsubtitle":         {expr: "media_file.disc_subtitle"},
 	"comment":              {expr: "media_file.comment"},
 	"lyrics":               {expr: "media_file.lyrics", emptyValues: []string{"[]"}},
-	"haslyrics":            {expr: "media_file.lyrics"},                  // replaced in fieldFor
-	"lyricstiming":         {expr: "media_file.lyrics", lowercase: true}, // replaced in fieldFor
+	"haslyrics":            {expr: "(" + lyricsTiming + " <> '')"},
+	"lyricstiming":         {expr: lyricsTiming, lowercase: true},
 	"sorttitle":            {expr: "media_file.sort_title"},
 	"sortalbum":            {expr: "media_file.sort_album_name"},
 	"sortartist":           {expr: "media_file.sort_artist_name"},
@@ -336,7 +336,7 @@ const lyricsTiming sqlb.SQL = `LYRICS_TIMING(media_file.path,
 		WHEN instr(media_file.lyrics, '"synced":true') > 0 THEN 'line'
 		ELSE 'plain' END)`
 
-// fieldFor resolves the fields whose SQL value is computed or depends on server configuration.
+// fieldFor resolves the fields whose SQL value depends on server configuration.
 func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 	field, ok := e.fields[name]
 	if ok && name == "albumplaycount" && conf.Server().AlbumPlayCountMode == consts.AlbumPlayCountModeNormalized {
@@ -348,10 +348,6 @@ func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
 		field.expr = namedAlbumValue(field.expr)
 	case "albumadded":
 		field.expr = namedAlbumValue(recentlyAddedColumn("album"))
-	case "lyricstiming":
-		field.expr = lyricsTiming
-	case "haslyrics":
-		field.expr = "(" + lyricsTiming + " <> '')"
 	}
 	if field.sortKey == "recently_added" {
 		field.expr = recentlyAddedColumn(e.table)

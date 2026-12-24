@@ -75,16 +75,16 @@ var _ = Describe("Smart Playlists", func() {
 			func(rule string, titles ...string) {
 				Expect(evaluateRule(`{"all":[` + rule + `]}`)).To(ConsistOf(titles))
 			},
-			Entry("with lyrics", `{"is":{"haslyrics":true}}`, "Come Together", "Something", "Black Dog", "So What"),
+			Entry("with lyrics", `{"is":{"haslyrics":true}}`, "Come Together", "Something", "Black Dog", "So What", "Bohemian Rhapsody"),
 			Entry("without lyrics", `{"is":{"haslyrics":false}}`,
-				"Stairway To Heaven", "Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"),
+				"Stairway To Heaven", "All Along the Watchtower", "We Are the Champions"),
 			Entry("only a sidecar", `{"is":{"haslyrics":true}},{"isMissing":{"lyrics":true}}`, "Come Together"),
 			Entry("plain", `{"is":{"lyricstiming":"plain"}}`, "Something", "Black Dog"),
-			Entry("line by line", `{"is":{"lyricstiming":"line"}}`, "Come Together"),
+			Entry("line by line", `{"is":{"lyricstiming":"line"}}`, "Come Together", "Bohemian Rhapsody"),
 			Entry("word by word, in any case", `{"is":{"lyricsTiming":"Word"}}`, "So What"),
 			Entry("no timing", `{"isMissing":{"lyricstiming":true}}`,
-				"Stairway To Heaven", "Bohemian Rhapsody", "All Along the Watchtower", "We Are the Champions"),
-			Entry("any timing", `{"isPresent":{"lyricstiming":true}}`, "Come Together", "Something", "Black Dog", "So What"),
+				"Stairway To Heaven", "All Along the Watchtower", "We Are the Champions"),
+			Entry("any timing", `{"isPresent":{"lyricstiming":true}}`, "Come Together", "Something", "Black Dog", "So What", "Bohemian Rhapsody"),
 		)
 
 		DescribeTable("follows the current LyricsPriority",
@@ -93,13 +93,13 @@ var _ = Describe("Smart Playlists", func() {
 				Expect(evaluateRule(`{"all":[{"is":{"haslyrics":true}}]}`)).To(ConsistOf(titles))
 			},
 			Entry("only sidecars", ".lrc", "Come Together"),
-			Entry("only embedded", "embedded", "Something", "Black Dog", "So What"),
+			Entry("only embedded", "embedded", "Something", "Black Dog", "So What", "Bohemian Rhapsody"),
 		)
 
 		It("still matches embedded lyrics in folders not scanned for lyrics files", func() {
 			_, err := db.Db().ExecContext(ctx, "update folder set lyrics_files = null")
 			Expect(err).ToNot(HaveOccurred())
-			Expect(evaluateRule(`{"all":[{"is":{"haslyrics":true}}]}`)).To(ConsistOf("Something", "Black Dog", "So What"))
+			Expect(evaluateRule(`{"all":[{"is":{"haslyrics":true}}]}`)).To(ConsistOf("Something", "Black Dog", "So What", "Bohemian Rhapsody"))
 		})
 	})
 

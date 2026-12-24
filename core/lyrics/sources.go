@@ -37,9 +37,10 @@ func fromEmbedded(ctx context.Context, mf *model.MediaFile) (model.LyricList, er
 // fromExternalFile does not open a sidecar missing from folderFiles (nil means not scanned: always probe).
 // The list is matched loosely, as the filesystem may be, but openSidecar still decides which file opens.
 func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []string, suffix string) (model.LyricList, error) {
-	sidecarRelPath := strings.TrimSuffix(mf.Path, path.Ext(mf.Path)) + suffix
-	key := model.LyricsFileKey(path.Base(sidecarRelPath))
-	if folderFiles != nil && !slices.ContainsFunc(folderFiles, func(f string) bool { return model.LyricsFileKey(f) == key }) {
+	ext := path.Ext(mf.Path)
+	sidecarRelPath := mf.Path[0:len(mf.Path)-len(ext)] + suffix
+	name := norm.NFC.String(path.Base(sidecarRelPath))
+	if folderFiles != nil && !slices.ContainsFunc(folderFiles, func(f string) bool { return strings.EqualFold(norm.NFC.String(f), name) }) {
 		return nil, nil
 	}
 

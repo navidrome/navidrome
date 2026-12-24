@@ -112,7 +112,7 @@ func songsByArtistTitleWithLyricsFirst(artist, title string) model.QueryOptions 
 
 func (l *lyricsService) getLyricsForCandidates(ctx context.Context, mediaFiles []*model.MediaFile) (model.LyricList, error) {
 	folders := make(map[string][]string)
-	for _, pattern := range model.LyricsSources() {
+	for pattern := range model.LyricsSources() {
 		for _, mf := range mediaFiles {
 			if mf == nil {
 				continue
@@ -162,7 +162,7 @@ func (l *lyricsService) lyricsFilesOf(ctx context.Context, mf *model.MediaFile, 
 // that reordering or recasing them does not change the scanner's folder hashes.
 func FileSuffixes() []string {
 	var res []string
-	for _, p := range model.LyricsSources() {
+	for p := range model.LyricsSources() {
 		if model.IsLyricsFileSuffix(p) {
 			res = append(res, strings.Map(lowerIfFoldable, norm.NFC.String(p)))
 		}

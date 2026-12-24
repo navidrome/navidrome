@@ -2,14 +2,15 @@ package model
 
 import (
 	"encoding/json"
+	"iter"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"unicode"
 
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/utils"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -39,14 +40,14 @@ func (ll LyricList) Timing() LyricsTiming {
 }
 
 // LyricsSources returns the sources in LyricsPriority, in order.
-func LyricsSources() []string {
-	var res []string
-	for p := range strings.SplitSeq(conf.Server().LyricsPriority, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			res = append(res, p)
+func LyricsSources() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for p := range strings.SplitSeq(conf.Server().LyricsPriority, ",") {
+			if p = strings.TrimSpace(p); p != "" && !yield(p) {
+				return
+			}
 		}
 	}
-	return res
 }
 
 // IsEmbeddedLyrics reports whether a source in LyricsPriority is the lyrics in the track's tags.
@@ -59,8 +60,8 @@ func IsLyricsFileSuffix(source string) bool {
 	return strings.HasPrefix(source, ".")
 }
 
-// LyricsFileKey returns the same key for names that a filesystem may take as equal: it ignores case and Unicode form.
-func LyricsFileKey(name string) string {
+// lyricsFileKey returns the same key for names that differ only in case or Unicode form, as playback matches them.
+func lyricsFileKey(name string) string {
 	return strings.Map(func(r rune) rune {
 		// The smallest rune of the folding orbit, to agree with strings.EqualFold
 		lowest := r
@@ -75,15 +76,15 @@ func LyricsFileKey(name string) string {
 // lyricsFiles is Folder.LyricsFiles as JSON, and embedded is the timing of the lyrics in the track's tags.
 func ResolveLyricsTiming(mediaPath, lyricsFiles, embedded string) string {
 	timings := timingsByName(lyricsFiles)
-	stem := strings.TrimSuffix(path.Base(mediaPath), path.Ext(mediaPath))
-	for _, source := range LyricsSources() {
+	stem := utils.BaseName(mediaPath)
+	for source := range LyricsSources() {
 		timing := ""
 		if IsEmbeddedLyrics(source) {
 			timing = embedded
 		} else if len(timings) > 0 && IsLyricsFileSuffix(source) {
 			var ok bool
 			if timing, ok = timings[stem+source]; !ok {
-				timing = timings[LyricsFileKey(stem+source)]
+				timing = timings[lyricsFileKey(stem+source)]
 			}
 		}
 		if timing != "" {
@@ -102,7 +103,7 @@ type parsedLyricsFiles struct {
 // picks the slot, so a few big folders fit at once.
 var parsedLyricsFilesCache [16]atomic.Pointer[parsedLyricsFiles]
 
-// timingsByName reads Folder.LyricsFiles from JSON, with each timing under the file name and its LyricsFileKey.
+// timingsByName reads Folder.LyricsFiles from JSON, with each timing under the file name and its lyricsFileKey.
 func timingsByName(lyricsFiles string) map[string]string {
 	if lyricsFiles == "{}" {
 		return nil
@@ -115,7 +116,7 @@ func timingsByName(lyricsFiles string) map[string]string {
 	// Bad JSON leaves no sidecars: an error here would fail the whole query.
 	_ = json.Unmarshal([]byte(lyricsFiles), &timings)
 	for _, name := range slices.Sorted(maps.Keys(timings)) {
-		key := LyricsFileKey(name)
+		key := lyricsFileKey(name)
 		if _, exact := timings[key]; !exact {
 			timings[key] = timings[name]
 		}
