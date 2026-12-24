@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -37,13 +36,11 @@ func fromEmbedded(ctx context.Context, mf *model.MediaFile) (model.LyricList, er
 // fromExternalFile does not open a sidecar missing from folderFiles (nil means not scanned: always probe).
 // The list is matched loosely, as the filesystem may be, but openSidecar still decides which file opens.
 func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []string, suffix string) (model.LyricList, error) {
-	ext := path.Ext(mf.Path)
-	sidecarRelPath := mf.Path[0:len(mf.Path)-len(ext)] + suffix
-	name := norm.NFC.String(path.Base(sidecarRelPath))
-	if folderFiles != nil && !slices.ContainsFunc(folderFiles, func(f string) bool { return strings.EqualFold(norm.NFC.String(f), name) }) {
-		return nil, nil
+	if folderFiles != nil {
+		if _, ok := model.FindLyricsFile(folderFiles, mf.Path, suffix); !ok {
+			return nil, nil
+		}
 	}
-	ctx = log.NewContext(ctx, "file", sidecarRelPath)
 
 	store, err := storage.For(mf.LibraryPath)
 	if err != nil {
@@ -53,7 +50,21 @@ func fromExternalFile(ctx context.Context, mf *model.MediaFile, folderFiles []st
 	if err != nil {
 		return nil, fmt.Errorf("opening library filesystem: %w", err)
 	}
+	return readSidecar(ctx, fsys, strings.TrimSuffix(mf.Path, path.Ext(mf.Path))+suffix, suffix)
+}
 
+// FileTiming returns the timing of the lyrics in the sidecar at relPath, read as playback reads them.
+func FileTiming(ctx context.Context, fsys fs.FS, relPath string) model.LyricsTiming {
+	list, err := readSidecar(ctx, fsys, relPath, path.Ext(relPath))
+	if err != nil {
+		log.Warn(ctx, "Error reading lyrics file", "file", relPath, err)
+	}
+	return list.Timing()
+}
+
+// readSidecar returns no lyrics if the file is missing, is too large, or links outside the library.
+func readSidecar(ctx context.Context, fsys fs.FS, sidecarRelPath, suffix string) (model.LyricList, error) {
+	ctx = log.NewContext(ctx, "file", sidecarRelPath)
 	f, openedPath, err := openSidecar(fsys, sidecarRelPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		log.Trace(ctx, "no lyrics found at path")

@@ -240,6 +240,44 @@ var _ = Describe("sources", func() {
 		})
 	})
 
+	Describe("FileTiming", func() {
+		var libDir string
+
+		BeforeEach(func() {
+			libDir = GinkgoT().TempDir()
+		})
+
+		timingOf := func(name string) model.LyricsTiming {
+			GinkgoHelper()
+			store, err := storage.For(libDir)
+			Expect(err).ToNot(HaveOccurred())
+			fsys, err := store.FS()
+			Expect(err).ToNot(HaveOccurred())
+			return FileTiming(ctx, fsys, name)
+		}
+
+		DescribeTable("classifies the lyrics in a sidecar",
+			func(name, contents string, want model.LyricsTiming) {
+				Expect(os.WriteFile(filepath.Join(libDir, name), []byte(contents), 0600)).To(Succeed())
+				Expect(timingOf(name)).To(Equal(want))
+			},
+			Entry("enhanced LRC", "song.lrc", "[00:01.00]<00:01.00>La <00:01.50>la", model.LyricsTimingWord),
+			Entry("LRC", "song.lrc", "[00:01.00]La la", model.LyricsTimingLine),
+			Entry("SRT, by its suffix", "song.srt", "1\n00:00:01,000 --> 00:00:02,000\nLa la\n", model.LyricsTimingLine),
+			Entry("text", "song.txt", "La la", model.LyricsTimingPlain),
+			Entry("empty file", "song.lrc", "", model.LyricsTiming("")),
+		)
+
+		It("returns no timing for a sidecar that links outside the library", func() {
+			tests.SkipOnWindows("symlink semantics")
+			outside := filepath.Join(GinkgoT().TempDir(), "canary.txt")
+			Expect(os.WriteFile(outside, []byte("outside the library"), 0600)).To(Succeed())
+			Expect(os.Symlink(outside, filepath.Join(libDir, "song.txt"))).To(Succeed())
+
+			Expect(timingOf("song.txt")).To(BeEmpty())
+		})
+	})
+
 	Describe("fromExternalFile with a symlinked sidecar", func() {
 		var libDir, outsideDir string
 
