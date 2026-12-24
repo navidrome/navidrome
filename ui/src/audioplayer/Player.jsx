@@ -32,10 +32,11 @@ import subsonic from '../subsonic'
 import locale from './locale'
 import { keyMap } from '../hotkeys'
 import keyHandlers from './keyHandlers'
+import { reloadStaleSource } from './reloadStaleSource'
 import { calculateGain } from '../utils/calculateReplayGain'
 import { detectBrowserProfile, decisionService } from '../transcode'
 
-const Player = () => {
+const PlayerInstance = () => {
   const theme = useCurrentTheme()
   const translate = useTranslate()
   const playerTheme = theme.player?.theme || 'dark'
@@ -374,6 +375,10 @@ const Player = () => {
 
   const onAudioError = useCallback(
     (error, currentPlayId, audioLists, audioInfo) => {
+      if (audioInstance) {
+        reloadStaleSource(audioInstance, heartbeatTrackId !== null)
+      }
+
       // Invalidate all cached decisions — token may be stale
       decisionService.invalidateAll()
 
@@ -391,7 +396,7 @@ const Player = () => {
         }
       }
     },
-    [playerState.queue],
+    [audioInstance, heartbeatTrackId, playerState.queue],
   )
 
   const onBeforeDestroy = useCallback(() => {
@@ -475,6 +480,11 @@ const Player = () => {
       <GlobalHotKeys handlers={handlers} keyMap={keyMap} allowChanges />
     </ThemeProvider>
   )
+}
+
+const Player = () => {
+  const instanceKey = useSelector((state) => state.player.instanceKey)
+  return <PlayerInstance key={instanceKey} />
 }
 
 export { Player }

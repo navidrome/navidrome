@@ -2,6 +2,7 @@ import * as React from 'react'
 import { render, screen } from '@testing-library/react'
 import UserEdit from './UserEdit'
 import { describe, it, expect, vi } from 'vitest'
+import { renewQueueCredentials } from '../actions'
 
 const defaultUser = {
   id: 'user1',
@@ -34,7 +35,10 @@ const hooks = vi.hoisted(() => ({
   notify: vi.fn(),
   redirect: vi.fn(),
   refresh: vi.fn(),
+  dispatch: vi.fn(),
 }))
+
+vi.mock('react-redux', () => ({ useDispatch: () => hooks.dispatch }))
 
 // Mock React-Admin completely with simpler implementations
 vi.mock('react-admin', () => ({
@@ -161,6 +165,54 @@ describe('<UserEdit />', () => {
         { smart_count: 1 },
       )
       expect(hooks.redirect).toHaveBeenCalledWith('/user')
+    })
+
+    describe('player queue', () => {
+      const values = { id: 'user1', password: 'new' }
+      // The data provider stores the new token
+      const storeNewToken = () =>
+        localStorage.setItem('subsonic-token', 'new-token')
+
+      beforeEach(() => {
+        localStorage.setItem('subsonic-token', 'old-token')
+      })
+
+      afterEach(() => {
+        localStorage.removeItem('subsonic-token')
+      })
+
+      it.each([
+        ['the update succeeds', async () => storeNewToken()],
+        [
+          'only the library update fails',
+          async () => {
+            storeNewToken()
+            throw new Error('Forbidden')
+          },
+        ],
+      ])('gets the new credentials when %s', async (_, update) => {
+        hooks.mutate.mockImplementation(update)
+        render(<UserEdit id="user1" permissions="admin" />)
+        await hooks.save(values)
+        expect(hooks.dispatch).toHaveBeenCalledWith(renewQueueCredentials())
+      })
+
+      it.each([
+        ['the credentials do not change', async () => {}],
+        [
+          'the session ends',
+          async () => {
+            localStorage.removeItem('subsonic-token')
+            throw new Error('Unauthorized')
+          },
+        ],
+      ])('stays the same when %s', async (_, update) => {
+        hooks.mutate.mockImplementation(update)
+        render(<UserEdit id="user1" permissions="admin" />)
+        await hooks.save(values)
+        expect(hooks.notify).toHaveBeenCalled()
+        expect(hooks.dispatch).not.toHaveBeenCalled()
+      })
     })
 
     it('returns field errors when the update fails validation', async () => {
