@@ -88,6 +88,53 @@ describe('wrapperDataProvider', () => {
     })
   })
 
+  describe('subsonic token', () => {
+    beforeEach(() => {
+      localStorage.setItem('userId', 'u1')
+      localStorage.setItem('subsonic-salt', 'a1b2c3')
+      localStorage.setItem('subsonic-token', 'old-token')
+    })
+
+    const updateUser = (id, data) =>
+      wrapperDataProvider.update('user', { id, data })
+    const storedToken = () => localStorage.getItem('subsonic-token')
+
+    it('follows a change of your own password', async () => {
+      await updateUser('u1', { password: 'sésame' })
+      // md5 of 'sésamea1b2c3' in UTF-8
+      expect(storedToken()).toBe('4851b840740675942b89d25baf978abc')
+    })
+
+    it('follows the new password when only the library update fails', async () => {
+      localStorage.setItem('role', 'admin')
+      mockHttpClient.mockRejectedValue(new Error('Forbidden'))
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      await expect(
+        updateUser('u1', {
+          password: 'sésame',
+          isAdmin: false,
+          libraryIds: [1],
+        }),
+      ).rejects.toThrow('Forbidden')
+      expect(storedToken()).toBe('4851b840740675942b89d25baf978abc')
+    })
+
+    it.each([
+      ['another user gets a new password', 'u2', { password: 'sésame' }],
+      ['your own password does not change', 'u1', { name: 'Sam' }],
+    ])('stays the same when %s', async (_, id, data) => {
+      await updateUser(id, data)
+      expect(storedToken()).toBe('old-token')
+    })
+
+    it('stays the same when the server rejects the new password', async () => {
+      mockProvider.update.mockRejectedValue(new Error('Bad Request'))
+      await expect(updateUser('u1', { password: 'sésame' })).rejects.toThrow()
+      expect(storedToken()).toBe('old-token')
+    })
+  })
+
   describe('create player', () => {
     it('returns the server record, never the plaintext API key', async () => {
       const data = { name: 'Phone', apiKey: 'nds_0123456789abcdefghijkl' }

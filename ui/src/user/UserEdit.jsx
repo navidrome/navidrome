@@ -1,4 +1,5 @@
 import React, { useCallback } from 'react'
+import { useDispatch } from 'react-redux'
 import { makeStyles } from '@material-ui/core/styles'
 import {
   TextInput,
@@ -24,6 +25,7 @@ import { ReadOnlyDateField, Title } from '../common'
 import DeleteUserButton from './DeleteUserButton'
 import { LibrarySelectionField } from './LibrarySelectionField.jsx'
 import { validateUserForm } from './userValidation'
+import { renewQueueCredentials } from '../actions'
 
 const useStyles = makeStyles({
   toolbar: {
@@ -73,6 +75,7 @@ const UserEdit = (props) => {
   const notify = useNotify()
   const redirect = useRedirect()
   const refresh = useRefresh()
+  const dispatch = useDispatch()
 
   const isMyself = props.id === localStorage.getItem('userId')
   const getNameHelperText = () =>
@@ -92,6 +95,9 @@ const UserEdit = (props) => {
           },
           { returnPromise: true },
         )
+        if (isMyself && values.password) {
+          dispatch(renewQueueCredentials())
+        }
         notify('resources.user.notifications.updated', 'info', {
           smart_count: 1,
         })
@@ -103,7 +109,7 @@ const UserEdit = (props) => {
         notify('ra.page.error', 'warning')
       }
     },
-    [mutate, notify, permissions, redirect, refresh],
+    [mutate, notify, permissions, redirect, refresh, dispatch, isMyself],
   )
 
   // Custom validation function

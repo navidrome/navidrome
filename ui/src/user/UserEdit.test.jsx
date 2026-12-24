@@ -2,6 +2,7 @@ import * as React from 'react'
 import { render, screen } from '@testing-library/react'
 import UserEdit from './UserEdit'
 import { describe, it, expect, vi } from 'vitest'
+import { renewQueueCredentials } from '../actions'
 
 const defaultUser = {
   id: 'user1',
@@ -34,7 +35,10 @@ const hooks = vi.hoisted(() => ({
   notify: vi.fn(),
   redirect: vi.fn(),
   refresh: vi.fn(),
+  dispatch: vi.fn(),
 }))
+
+vi.mock('react-redux', () => ({ useDispatch: () => hooks.dispatch }))
 
 // Mock React-Admin completely with simpler implementations
 vi.mock('react-admin', () => ({
@@ -161,6 +165,33 @@ describe('<UserEdit />', () => {
         { smart_count: 1 },
       )
       expect(hooks.redirect).toHaveBeenCalledWith('/user')
+    })
+
+    describe('player queue', () => {
+      beforeEach(() => {
+        localStorage.setItem('userId', 'user1')
+        hooks.mutate.mockResolvedValue({ data: defaultUser })
+      })
+
+      afterEach(() => {
+        localStorage.removeItem('userId')
+      })
+
+      it('gets the new credentials when users change their own password', async () => {
+        render(<UserEdit id="user1" permissions="user" />)
+        await hooks.save({ id: 'user1', password: 'new' })
+        expect(hooks.dispatch).toHaveBeenCalledWith(renewQueueCredentials())
+      })
+
+      it.each([
+        ['the password does not change', 'user1', { name: 'New Name' }],
+        ['another user gets a new password', 'user2', { password: 'new' }],
+      ])('stays the same when %s', async (_, id, values) => {
+        render(<UserEdit id={id} permissions="admin" />)
+        await hooks.save({ id, ...values })
+        expect(hooks.notify).toHaveBeenCalled()
+        expect(hooks.dispatch).not.toHaveBeenCalled()
+      })
     })
 
     it('returns field errors when the update fails validation', async () => {

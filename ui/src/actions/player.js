@@ -9,6 +9,7 @@ export const PLAYER_SET_VOLUME = 'PLAYER_SET_VOLUME'
 export const PLAYER_SET_MODE = 'PLAYER_SET_MODE'
 export const TRANSCODING_SET_PROFILE = 'TRANSCODING_SET_PROFILE'
 export const PLAYER_REFRESH_QUEUE = 'PLAYER_REFRESH_QUEUE'
+export const PLAYER_RENEW_CREDENTIALS = 'PLAYER_RENEW_CREDENTIALS'
 
 export const setTrack = (data) => ({
   type: PLAYER_SET_TRACK,
@@ -113,4 +114,8 @@ export const setTranscodingProfile = (profile) => ({
 export const refreshQueue = (resolvedUrls) => ({
   type: PLAYER_REFRESH_QUEUE,
   data: resolvedUrls,
+})
+
+export const renewQueueCredentials = () => ({
+  type: PLAYER_RENEW_CREDENTIALS,
 })
