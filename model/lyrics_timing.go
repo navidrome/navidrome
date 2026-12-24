@@ -98,8 +98,8 @@ type parsedLyricsFiles struct {
 	timings map[string]string
 }
 
-// A query resolves one track at a time, so parsing a big folder for each of its tracks would be quadratic.
-// The size of the JSON picks the slot, which keeps a few big folders in the cache at once.
+// parsedLyricsFilesCache avoids parsing a big folder again for each of its tracks in a query. The size of the JSON
+// picks the slot, so a few big folders fit at once.
 var parsedLyricsFilesCache [16]atomic.Pointer[parsedLyricsFiles]
 
 // timingsByName reads Folder.LyricsFiles from JSON, with each timing under the file name and its LyricsFileKey.

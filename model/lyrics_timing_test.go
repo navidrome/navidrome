@@ -47,7 +47,7 @@ var _ = Describe("Lyrics timing", func() {
 		Entry("names that differ in case", ".LRC", "A/01 - Song.flac", `{"01 - SONG.lrc":"line"}`, "", "line"),
 		Entry("track name with dots", ".lrc", "A/01. Mr. Song.flac", `{"01. Mr. Song.lrc":"word"}`, "", "word"),
 		Entry("exact name before one that differs in case", ".lrc", "A/song.flac", `{"SONG.lrc":"word","Song.lrc":"line","song.lrc":"plain"}`, "", "plain"),
-		Entry("exact name without lyrics", ".lrc", "A/SONG.flac", `{"SONG.LRC":"line","SONG.lrc":""}`, "", ""),
+		Entry("exact name in upper case", ".LRC", "A/SONG.flac", `{"SONG.LRC":"plain","song.lrc":"line"}`, "", "plain"),
 		Entry("NFC track with NFD sidecar", ".lrc", norm.NFC.String("A/Canção.flac"), norm.NFD.String(`{"Canção.lrc":"line"}`), "", "line"),
 	)
 
