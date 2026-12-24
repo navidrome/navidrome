@@ -81,7 +81,7 @@ func ResolveLyricsTiming(mediaPath, lyricsFiles, embedded string) string {
 		timing := ""
 		if IsEmbeddedLyrics(source) {
 			timing = embedded
-		} else if IsLyricsFileSuffix(source) {
+		} else if len(files) > 0 && IsLyricsFileSuffix(source) {
 			name, _ := FindLyricsFile(files, mediaPath, source)
 			timing = timings[name]
 		}
