@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"time"
 
 	"github.com/navidrome/navidrome/plugins/pdk/go/pdk"
 	"github.com/navidrome/navidrome/plugins/pdk/go/stream"
@@ -162,6 +163,30 @@ func writeWhenOutOfMemory() int32 {
 func spin() int32 {
 	for {
 	}
+}
+
+// wait polls the wall clock with short sleeps for TimeoutMs. It reports the number of wake-ups in Count,
+// and the milliseconds that passed on the monotonic clock in Size.
+//
+//go:wasmexport wait
+func wait() int32 {
+	return run(func(in input) output {
+		var out output
+		start := time.Now()
+		deadline := start.UnixMilli() + int64(in.TimeoutMs)
+		for time.Now().UnixMilli() < deadline {
+			time.Sleep(10 * time.Millisecond)
+			out.Count++
+		}
+		out.Size = time.Since(start).Milliseconds()
+		return out
+	})
+}
+
+//go:wasmexport sleep_an_hour
+func sleepAnHour() int32 {
+	time.Sleep(time.Hour)
+	return 0
 }
 
 //go:wasmexport noop
