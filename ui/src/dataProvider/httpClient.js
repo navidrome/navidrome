@@ -20,12 +20,15 @@ const httpClient = (url, options = {}) => {
   }
   return fetchUtils.fetchJson(url, options).then((response) => {
     const token = response.headers.get(customAuthorizationHeader)
-    if (token) {
+    if (token && localStorage.getItem('is-authenticated')) {
       const decoded = jwtDecode(token)
-      localStorage.setItem('token', token)
-      localStorage.setItem('userId', decoded.uid)
-      // Avoid going to create admin dialog after logout/login without a refresh
-      config.firstTime = false
+      const currentUserId = localStorage.getItem('userId')
+      if (!currentUserId || decoded.uid === currentUserId) {
+        localStorage.setItem('token', token)
+        localStorage.setItem('userId', decoded.uid)
+        // Avoid going to create admin dialog after logout/login without a refresh
+        config.firstTime = false
+      }
     }
     return response
   })
