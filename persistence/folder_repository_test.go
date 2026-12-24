@@ -99,7 +99,7 @@ var _ = Describe("FolderRepository", func() {
 	})
 
 	Describe("LyricsFiles", func() {
-		get := func(f *model.Folder) []string {
+		get := func(f *model.Folder) map[string]model.LyricsTiming {
 			GinkgoHelper()
 			Expect(repo.Put(ctx, f)).To(Succeed())
 			res, err := repo.Get(ctx, f.ID)
@@ -107,13 +107,13 @@ var _ = Describe("FolderRepository", func() {
 			return res.LyricsFiles
 		}
 
-		It("persists the list of lyrics files", func() {
+		It("persists the lyrics files with their timing", func() {
 			f := model.NewFolder(testLib, "TestLyrics/Album")
 			Expect(get(f)).To(BeEmpty())
 			Expect(get(f)).ToNot(BeNil())
 
-			f.LyricsFiles = []string{"01.lrc", "02.txt"}
-			Expect(get(f)).To(Equal([]string{"01.lrc", "02.txt"}))
+			f.LyricsFiles = map[string]model.LyricsTiming{"01.lrc": model.LyricsTimingLine, "02.txt": ""}
+			Expect(get(f)).To(Equal(map[string]model.LyricsTiming{"01.lrc": "line", "02.txt": ""}))
 		})
 
 		It("keeps nil for folders not scanned for lyrics files", func() {

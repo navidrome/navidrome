@@ -2,12 +2,12 @@ package lyrics
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
-	"github.com/navidrome/navidrome/conf"
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
@@ -112,7 +112,7 @@ func songsByArtistTitleWithLyricsFirst(artist, title string) model.QueryOptions 
 
 func (l *lyricsService) getLyricsForCandidates(ctx context.Context, mediaFiles []*model.MediaFile) (model.LyricList, error) {
 	folders := make(map[string][]string)
-	for _, pattern := range priorityPatterns() {
+	for pattern := range model.LyricsSources() {
 		for _, mf := range mediaFiles {
 			if mf == nil {
 				continue
@@ -135,9 +135,9 @@ func (l *lyricsService) getLyricsForCandidates(ctx context.Context, mediaFiles [
 
 func (l *lyricsService) getLyricsFromSource(ctx context.Context, mf *model.MediaFile, pattern string, folders map[string][]string) (model.LyricList, error) {
 	switch {
-	case strings.EqualFold(pattern, "embedded"):
+	case model.IsEmbeddedLyrics(pattern):
 		return fromEmbedded(ctx, mf)
-	case isFileSuffix(pattern):
+	case model.IsLyricsFileSuffix(pattern):
 		return fromExternalFile(ctx, mf, l.lyricsFilesOf(ctx, mf, folders), pattern)
 	default:
 		return l.fromPlugin(ctx, mf, pattern)
@@ -150,34 +150,20 @@ func (l *lyricsService) lyricsFilesOf(ctx context.Context, mf *model.MediaFile, 
 	if !ok {
 		if folder, err := l.ds.Folder().Get(ctx, mf.FolderID); err != nil {
 			log.Warn(ctx, "Error loading folder of media file. Looking for lyrics files in the filesystem", "path", mf.Path, err)
-		} else {
-			files = folder.LyricsFiles
+		} else if folder.LyricsFiles != nil {
+			files = slices.AppendSeq([]string{}, maps.Keys(folder.LyricsFiles))
 		}
 		folders[mf.FolderID] = files
 	}
 	return files
 }
 
-func priorityPatterns() []string {
-	var res []string
-	for p := range strings.SplitSeq(conf.Server().LyricsPriority, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			res = append(res, p)
-		}
-	}
-	return res
-}
-
-func isFileSuffix(pattern string) bool {
-	return strings.HasPrefix(pattern, ".")
-}
-
 // FileSuffixes returns the sidecar suffixes in LyricsPriority in NFC, lowercased and sorted so
 // that reordering or recasing them does not change the scanner's folder hashes.
 func FileSuffixes() []string {
 	var res []string
-	for _, p := range priorityPatterns() {
-		if isFileSuffix(p) {
+	for p := range model.LyricsSources() {
+		if model.IsLyricsFileSuffix(p) {
 			res = append(res, strings.Map(lowerIfFoldable, norm.NFC.String(p)))
 		}
 	}
