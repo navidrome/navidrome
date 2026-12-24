@@ -65,6 +65,17 @@ var _ = Describe("TranscodingRepository", func() {
 			Expect(repo.Get(adminCtx, tr.ID)).To(HaveValue(Equal(tr)))
 		})
 
+		It("writes every editable field", func() {
+			tr := model.Transcoding{ID: "all-fields", Name: "old", TargetFormat: "old_format", DefaultBitRate: 100, Command: "ffmpeg"}
+			Expect(repo.Put(adminCtx, &tr)).To(Succeed())
+			sent := model.Transcoding{Name: "new", TargetFormat: "test_format", DefaultBitRate: 192, Command: "new-command"}
+
+			Expect(repo.Update(adminCtx, tr.ID, sent, "name", "targetFormat", "defaultBitRate", "command")).To(Succeed())
+
+			sent.ID = tr.ID
+			Expect(repo.Get(adminCtx, tr.ID)).To(HaveValue(Equal(sent)))
+		})
+
 		DescribeTable("changes nothing when the client sends no known field",
 			func(cols ...string) {
 				tr := model.Transcoding{ID: "unknown", Name: "old", TargetFormat: "test_format", DefaultBitRate: 100, Command: "ffmpeg"}

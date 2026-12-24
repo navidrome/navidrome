@@ -363,6 +363,16 @@ var _ = Describe("UserRepository", func() {
 				expectOnlyChanged(func(u *model.User) { u.Name = "New" })
 			})
 
+			It("writes every editable field", func() {
+				const newFilter = `{"all":[{"is":{"title":"x"}}]}`
+				sent := model.User{UserName: "partial-renamed", Name: "New", Email: "new@example.com", ScrobbleFilter: newFilter}
+				Expect(repo.Update(adminCtx, target.ID, sent, "userName", "name", "email", "isAdmin", "scrobbleFilter")).To(Succeed())
+				expectOnlyChanged(func(u *model.User) {
+					u.UserName, u.Name, u.Email = "partial-renamed", "New", "new@example.com"
+					u.IsAdmin, u.ScrobbleFilter = false, newFilter
+				})
+			})
+
 			It("records the time of the update", func() {
 				Expect(repo.Update(adminCtx, target.ID, model.User{Name: "New"}, "name")).To(Succeed())
 				Expect(reload().UpdatedAt).To(BeTemporally("~", time.Now(), time.Minute))
