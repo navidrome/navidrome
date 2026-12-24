@@ -7,6 +7,8 @@ import {
   clearQueue,
   playNext,
   playTracks,
+  refreshQueue,
+  renewQueueCredentials,
   setPlayMode,
   setTrack,
 } from '../actions'
@@ -191,6 +193,82 @@ describe('playerReducer', () => {
       expect(result.playIndex).toBeUndefined()
       expect(result.clear).toBe(false)
       expect(result.savedPlayIndex).toBe(0)
+    })
+  })
+
+  describe('PLAYER_RENEW_CREDENTIALS', () => {
+    const storedUrl = (command, id, { token, salt }) =>
+      `/rest/${command}?u=jane&t=${token}&s=${salt}&id=${id}`
+    const oldAuth = { token: 'old-token', salt: 'old-salt' }
+    const newAuth = { token: 'new-token', salt: 'new-salt' }
+    const lazySrc = () => Promise.resolve('lazy-url')
+    const makeState = (auth) => ({
+      queue: [
+        {
+          trackId: 'song-1',
+          uuid: 'a',
+          __PLAYER_KEY__: 'key-a',
+          musicSrc: lazySrc,
+          cover: storedUrl('getCoverArt', 'mf-song-1', auth),
+        },
+        {
+          trackId: 'song-2',
+          uuid: 'b',
+          __PLAYER_KEY__: 'key-b',
+          musicSrc: storedUrl('getTranscodeStream', 'song-2', auth),
+          cover: storedUrl('getCoverArt', 'mf-song-2', auth),
+        },
+        {
+          trackId: 'radio-1',
+          uuid: 'c',
+          isRadio: true,
+          musicSrc: 'https://radio.example.com/live?t=radio-token',
+          cover: storedUrl('getCoverArt', 'ra-radio-1', auth),
+        },
+      ],
+      current: { uuid: 'a', trackId: 'song-1' },
+      savedPlayIndex: 0,
+      volume: 1,
+    })
+
+    beforeEach(() => {
+      localStorage.setItem('subsonic-token', newAuth.token)
+      localStorage.setItem('subsonic-salt', newAuth.salt)
+    })
+
+    afterEach(() => {
+      localStorage.clear()
+    })
+
+    // Any other change can restart the song, or pull the player back to it later
+    it('changes only the credentials in the queue URLs when a track has started', () => {
+      const result = playerReducer(makeState(oldAuth), renewQueueCredentials())
+      expect(result).toEqual({ ...makeState(newAuth), clear: true })
+    })
+
+    it('asks for a new player that does not start by itself when no track has started', () => {
+      const state = { ...makeState(oldAuth), current: {}, autoPlay: true }
+      const first = playerReducer(state, renewQueueCredentials())
+      const second = playerReducer(first, renewQueueCredentials())
+      expect(first.queue).toEqual(makeState(newAuth).queue)
+      expect(first.autoPlay).toBe(false)
+      expect(first.instanceKey).toBeTruthy()
+      expect(second.instanceKey).not.toBe(first.instanceKey)
+    })
+
+    it('also renews the URLs of a queue restored by a page load', () => {
+      const resolvedUrls = {
+        'song-2': storedUrl('getTranscodeStream', 'song-2', oldAuth),
+      }
+      const result = playerReducer(
+        makeState(oldAuth),
+        refreshQueue(resolvedUrls),
+      )
+      const expected = makeState(newAuth).queue
+      expect(result.queue.map((item) => item.cover)).toEqual(
+        expected.map((item) => item.cover),
+      )
+      expect(result.queue[1].musicSrc).toBe(expected[1].musicSrc)
     })
   })
 

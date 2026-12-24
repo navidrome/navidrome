@@ -39,6 +39,18 @@ const url = (command, id, options) => {
   return `/rest/${command}?${params.toString()}`
 }
 
+// withCurrentCredentials renews the token of a stored Subsonic URL. Any other value stays the same.
+const withCurrentCredentials = (value) => {
+  if (typeof value !== 'string' || !value.startsWith(baseUrl('/rest/'))) {
+    return value
+  }
+  const [path, query] = value.split('?')
+  const params = new URLSearchParams(query)
+  params.set('t', localStorage.getItem('subsonic-token'))
+  params.set('s', localStorage.getItem('subsonic-salt'))
+  return `${path}?${params}`
+}
+
 const ping = () => httpClient(url('ping'))
 
 const reportPlaybackUrl = (mediaId, positionMs, state) =>
@@ -155,6 +167,7 @@ const streamUrl = (id, options) => {
 
 export default {
   url,
+  withCurrentCredentials,
   ping,
   reportPlayback,
   reportPlaybackKeepalive,

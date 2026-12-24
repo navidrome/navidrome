@@ -210,7 +210,7 @@ var _ = Describe("Lyrics", func() {
 		BeforeEach(func() {
 			conf.Update(func(c *conf.Options) { c.LyricsPriority = ".lrc,.txt,embedded" })
 		})
-		withFolder := func(files []string) lyrics.Lyrics {
+		withFolder := func(files map[string]model.LyricsTiming) lyrics.Lyrics {
 			GinkgoHelper()
 			lib, err := ds.Library().Get(ctx, model.DefaultLibraryID)
 			Expect(err).ToNot(HaveOccurred())
@@ -222,13 +222,13 @@ var _ = Describe("Lyrics", func() {
 		}
 
 		It("reads only the lyrics files the scanner found", func() {
-			list, err := withFolder([]string{"test.txt"}).GetLyrics(ctx, &mf)
+			list, err := withFolder(map[string]model.LyricsTiming{"test.txt": model.LyricsTimingPlain}).GetLyrics(ctx, &mf)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(list).To(Equal(unsyncedLyrics))
 		})
 
 		It("skips the filesystem when the folder has no lyrics files", func() {
-			list, err := withFolder([]string{}).GetLyrics(ctx, &mf)
+			list, err := withFolder(map[string]model.LyricsTiming{}).GetLyrics(ctx, &mf)
 			Expect(err).ToNot(HaveOccurred())
 			Expect(list).To(Equal(embeddedLyrics))
 		})

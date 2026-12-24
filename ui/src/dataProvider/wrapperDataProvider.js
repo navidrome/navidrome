@@ -1,5 +1,6 @@
 import jsonServerProvider from 'ra-data-json-server'
 import httpClient from './httpClient'
+import { updateSubsonicToken } from '../authProvider'
 import { M3U_MIME_TYPE, REST_URL } from '../consts'
 
 const dataProvider = jsonServerProvider(REST_URL, httpClient)
@@ -141,6 +142,10 @@ const updateUser = async (params) => {
     ...params,
     data: userData,
   })
+
+  if (userData.password && userId === localStorage.getItem('userId')) {
+    updateSubsonicToken(userData.password)
+  }
 
   // Then handle library associations for non-admin users. Only admins can call
   // this endpoint; for self-edits the server manages library assignments

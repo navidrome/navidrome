@@ -107,6 +107,24 @@ var _ = Describe("Share", func() {
 				Expect(after.ResourceIDs).To(Equal("123"))
 				Expect(after.VisitCount).To(BeZero())
 			})
+
+			DescribeTable("keeps the editable fields that were not sent",
+				func(sent model.Share, col, description string, downloadable bool) {
+					id, err := repo.Save(ctx, &model.Share{Description: "old", Downloadable: true, ResourceIDs: "123"})
+					Expect(err).ToNot(HaveOccurred())
+
+					Expect(repo.Update(ctx, id, sent, col)).To(Succeed())
+
+					after, err := ds.Share().Get(ctx, id)
+					Expect(err).ToNot(HaveOccurred())
+					Expect(after.Description).To(Equal(description))
+					Expect(after.Downloadable).To(Equal(downloadable))
+					Expect(after.ResourceIDs).To(Equal("123"))
+				},
+				Entry("only description", model.Share{Description: "new"}, "description", "new", true),
+				Entry("only downloadable", model.Share{Downloadable: false}, "downloadable", "old", false),
+				Entry("only a read-only field", model.Share{ResourceIDs: "456"}, "resourceIds", "old", true),
+			)
 		})
 	})
 })

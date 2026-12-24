@@ -1,4 +1,5 @@
 import React, { useCallback } from 'react'
+import { useDispatch } from 'react-redux'
 import { makeStyles } from '@material-ui/core/styles'
 import {
   TextInput,
@@ -24,6 +25,7 @@ import { ReadOnlyDateField, Title } from '../common'
 import DeleteUserButton from './DeleteUserButton'
 import { LibrarySelectionField } from './LibrarySelectionField.jsx'
 import { validateUserForm } from './userValidation'
+import { renewQueueCredentials } from '../actions'
 
 const useStyles = makeStyles({
   toolbar: {
@@ -73,6 +75,7 @@ const UserEdit = (props) => {
   const notify = useNotify()
   const redirect = useRedirect()
   const refresh = useRefresh()
+  const dispatch = useDispatch()
 
   const isMyself = props.id === localStorage.getItem('userId')
   const getNameHelperText = () =>
@@ -83,6 +86,7 @@ const UserEdit = (props) => {
 
   const save = useCallback(
     async (values) => {
+      const oldToken = localStorage.getItem('subsonic-token')
       try {
         await mutate(
           {
@@ -101,9 +105,15 @@ const UserEdit = (props) => {
           return error.body.errors
         }
         notify('ra.page.error', 'warning')
+      } finally {
+        // The password can change even when the library update fails
+        const token = localStorage.getItem('subsonic-token')
+        if (token && token !== oldToken) {
+          dispatch(renewQueueCredentials())
+        }
       }
     },
-    [mutate, notify, permissions, redirect, refresh],
+    [mutate, notify, permissions, redirect, refresh, dispatch],
   )
 
   // Custom validation function
