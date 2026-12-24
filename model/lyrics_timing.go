@@ -60,7 +60,8 @@ func IsLyricsFileSuffix(source string) bool {
 	return strings.HasPrefix(source, ".")
 }
 
-// lyricsFileKey returns the same key for names that differ only in case or Unicode form, as playback matches them.
+// lyricsFileKey returns the same key for names that differ only in case or Unicode form. A query can't ask the disk if
+// case matters, so on a case-sensitive one this also matches files that playback does not open.
 func lyricsFileKey(name string) string {
 	return strings.Map(func(r rune) rune {
 		// The smallest rune of the folding orbit, to agree with strings.EqualFold
