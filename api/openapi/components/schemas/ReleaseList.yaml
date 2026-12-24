@@ -1,0 +1,45 @@
+type: object
+description: A page of releases.
+required: [items, total, offset, limit]
+properties:
+  items:
+    type: array
+    description: Releases on this page, in the requested order.
+    items:
+      $ref: ./Release.yaml
+  total:
+    type: integer
+    nullable: true
+    description: Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`.
+  offset:
+    type: integer
+    description: Zero-based index of the first returned item.
+  limit:
+    type: integer
+    description: Maximum number of items in this page.
+  seed:
+    type: string
+    description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+  expandedBy:
+    type: string
+    description: |
+      The multi-valued field that expands the list, such as `genres` or `participants.composer`. A release appears
+      once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+      these rows. Facet counts and statistics still use distinct releases.
+  sections:
+    type: array
+    description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
+    items:
+      $ref: ./Section.yaml
+  index:
+    $ref: ./BucketIndex.yaml
+  facets:
+    type: object
+    description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+    additionalProperties:
+      $ref: ./Facet.yaml
+  stats:
+    type: object
+    description: "With `stats`: each requested field with its aggregates."
+    additionalProperties:
+      $ref: ./FieldStats.yaml

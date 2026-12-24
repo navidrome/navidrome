@@ -1,0 +1,22 @@
+type: object
+description: "Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none."
+properties:
+  recordingDate:
+    type: string
+    format: partial-date
+    nullable: true
+    description: >-
+      Recording date. When the file has none, the original date, else the release date. When the file has an
+      original date but no release date, and a recording date not before the original date, the server reads that
+      recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original
+      date here.
+  originalDate:
+    type: string
+    format: partial-date
+    nullable: true
+    description: Original release date.
+  releaseDate:
+    type: string
+    format: partial-date
+    nullable: true
+    description: Release date of this edition.

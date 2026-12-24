@@ -25,18 +25,12 @@ describe('decodeJwtExp', () => {
     expect(decodeJwtExp(fakeJwtNoExp())).toBeNull()
   })
 
-  it('returns null for non-JWT string', () => {
-    expect(decodeJwtExp('not-a-jwt')).toBeNull()
-  })
-
-  it('returns null for empty string', () => {
-    expect(decodeJwtExp('')).toBeNull()
-  })
-
-  it('returns null for null/undefined', () => {
-    expect(decodeJwtExp(null)).toBeNull()
-    expect(decodeJwtExp(undefined)).toBeNull()
-  })
+  it.each(['not-a-jwt', '', null, undefined])(
+    'returns null for %j',
+    (token) => {
+      expect(decodeJwtExp(token)).toBeNull()
+    },
+  )
 })
 
 describe('decisionService', () => {
@@ -153,12 +147,6 @@ describe('decisionService', () => {
       expect(cached.canDirectPlay).toBe(true)
     })
 
-    it('returns null after cache is invalidated', async () => {
-      await service.getDecision('song-1', fakeProfile)
-      service.invalidateAll()
-      expect(service.getCachedDecision('song-1')).toBeNull()
-    })
-
     it('returns null after token expires', async () => {
       vi.useFakeTimers()
       mockFetchFn.mockResolvedValue(makeFakeDecision(3600 * 1000))
@@ -241,16 +229,12 @@ describe('decisionService', () => {
       expect(url).toContain('mediaId=song-1')
       expect(url).toContain('mediaType=song')
       expect(url).toContain('transcodeParams=jwt-token-123')
+      expect(url).not.toContain('offset')
     })
 
     it('includes offset when provided', () => {
       const url = service.buildStreamUrl('song-1', 'jwt-token-123', 30)
       expect(url).toContain('offset=30')
-    })
-
-    it('omits offset when not provided', () => {
-      const url = service.buildStreamUrl('song-1', 'jwt-token-123')
-      expect(url).not.toContain('offset')
     })
   })
 })

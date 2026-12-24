@@ -64,7 +64,7 @@ export const RatingField = ({
           classes.rating,
           rating > 0 ? classes.show : classes.hide,
         )}
-        value={rating}
+        value={rating ?? 0}
         size={size}
         disabled={record?.missing}
         emptyIcon={<StarBorderIcon fontSize="inherit" />}

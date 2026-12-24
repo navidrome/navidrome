@@ -13,7 +13,7 @@
 //! - User tokens array mapping Navidrome usernames to Discord tokens
 //!
 //! **WARNING**: This plugin is for demonstration purposes only. Storing Discord tokens
-//! in configuration files is not secure and may violate Discord's terms of service.
+//! in the plugin configuration is not secure and may violate Discord's terms of service.
 
 use extism_pdk::*;
 use nd_pdk::host::{artwork, config, scheduler};
@@ -224,7 +224,7 @@ impl CallbackProvider for DiscordPlugin {
             PAYLOAD_HEARTBEAT => {
                 // Heartbeat callback - schedule_id is the username
                 if let Err(e) = rpc::handle_heartbeat_callback(&req.schedule_id) {
-                    // On heartbeat failure, clean up the connection (like the original Go plugin)
+                    // On heartbeat failure, clean up the connection
                     // The next NowPlaying call will reconnect if needed
                     warn!("Heartbeat failed for user {}, cleaning up connection: {:?}", req.schedule_id, e);
                     rpc::cleanup_connection(&req.schedule_id);

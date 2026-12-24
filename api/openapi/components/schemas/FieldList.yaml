@@ -1,0 +1,9 @@
+type: object
+description: All of an entity's fields.
+required: [items]
+properties:
+  items:
+    type: array
+    description: The fields, sorted by name.
+    items:
+      $ref: ./Field.yaml

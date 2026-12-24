@@ -1,10 +1,10 @@
 type: object
 description: Public server description. Everything an add-server screen needs before login.
-required: [name, serverVersion, specVersion, setupRequired, loginMethods]
+required: [product, serverVersion, specVersion, setupRequired, loginMethods]
 properties:
-  name:
+  product:
     type: string
-    description: Human-readable server product name.
+    description: Name of the server software, for example `Navidrome`. Not the name of this server instance.
   serverVersion:
     type: string
     description: Version of the running server build.
@@ -15,8 +15,4 @@ properties:
     type: boolean
     description: True until the first admin user has been created.
   loginMethods:
-    type: array
-    description: Login methods this server accepts. New methods may be added; clients ignore values they do not recognise.
-    items:
-      type: string
-      enum: [password]
+    $ref: ./LoginMethods.yaml

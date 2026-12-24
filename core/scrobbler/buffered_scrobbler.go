@@ -35,8 +35,7 @@ func backoffDelay(failures int) time.Duration {
 	return d
 }
 
-// Loader is a function that loads a scrobbler by name.
-// It returns the scrobbler and true if found, or nil and false if not available.
+// Loader returns the current scrobbler instance, or nil and false if it is not available.
 // This allows the buffered scrobbler to always get the current plugin instance.
 type Loader func() (Scrobbler, bool)
 

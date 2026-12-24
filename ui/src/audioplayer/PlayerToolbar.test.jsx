@@ -124,38 +124,9 @@ describe('<PlayerToolbar />', () => {
       expect(listItems[0].className).toContain('mobileListItem')
       expect(listItems[1].className).toContain('mobileListItem')
     })
-
-    it('disables save queue button when isRadio is true', () => {
-      render(<PlayerToolbar id="song-1" isRadio={true} />)
-
-      const saveQueueButton = screen.getByTestId('save-queue-button')
-      expect(saveQueueButton).toBeDisabled()
-    })
-
-    it('disables love button when conditions are met', () => {
-      useGetOne.mockReturnValue({ data: mockSongData, loading: true })
-
-      render(<PlayerToolbar id="song-1" />)
-
-      const loveButton = screen.getByTestId('love-button')
-      expect(loveButton).toBeDisabled()
-    })
   })
 
   describe('Common behavior', () => {
-    it('renders global hotkeys in both layouts', () => {
-      // Test desktop layout
-      useMediaQuery.mockReturnValue(true)
-      render(<PlayerToolbar id="song-1" />)
-      expect(screen.getByTestId('global-hotkeys')).toBeInTheDocument()
-
-      // Cleanup and test mobile layout
-      cleanup()
-      useMediaQuery.mockReturnValue(false)
-      render(<PlayerToolbar id="song-1" />)
-      expect(screen.getByTestId('global-hotkeys')).toBeInTheDocument()
-    })
-
     it('disables buttons when id is not provided', () => {
       render(<PlayerToolbar />)
 

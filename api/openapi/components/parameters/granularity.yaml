@@ -1,0 +1,8 @@
+name: granularity
+in: query
+description: |
+  How the field groups its values; `value` by default. A granularity the field lacks is a `validation` problem on
+  field `granularity`.
+required: false
+schema:
+  $ref: ../schemas/Granularity.yaml

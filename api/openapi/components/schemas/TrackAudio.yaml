@@ -1,0 +1,23 @@
+type: object
+description: Properties of the audio stream in the file. Each is null when unknown.
+properties:
+  codec:
+    type: string
+    nullable: true
+    description: "Codec name, for example `alac` or `aac`, both found in `m4a` files."
+  bitRate:
+    type: integer
+    nullable: true
+    description: Bit rate in kbps.
+  sampleRate:
+    type: integer
+    nullable: true
+    description: Sample rate in Hz.
+  bitDepth:
+    type: integer
+    nullable: true
+    description: Bits per sample. Null for lossy formats.
+  channels:
+    type: integer
+    nullable: true
+    description: Number of audio channels.

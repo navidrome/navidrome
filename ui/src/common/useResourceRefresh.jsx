@@ -2,6 +2,9 @@ import { useSelector } from 'react-redux'
 import { useState } from 'react'
 import { useRefresh, useDataProvider } from 'react-admin'
 
+// Resources whose records are media files, and so inherit their album's artwork.
+const trackResources = ['song', 'playlistTrack']
+
 /**
  * A hook that automatically refreshes react-admin managed resources when refresh events are received via SSE.
  *
@@ -22,7 +25,6 @@ import { useRefresh, useDataProvider } from 'react-admin'
  *
  * @param {...string} visibleResources - Resource names to watch for changes.
  *   If no resources specified, watches all resources.
- *   If '*' is included in resources, triggers full page refresh.
  *
  * @example
  * // Example 1: Album list - refresh when albums change
@@ -55,17 +57,14 @@ import { useRefresh, useDataProvider } from 'react-admin'
  * **How it works:**
  * - Listens to refresh events from the SSE connection
  * - When events arrive, checks if they match the specified visible resources
- * - For specific resource IDs: calls dataProvider.getMany(resource, {ids: [...]})
- * - For global refreshes: calls refresh() to reload the entire page
+ * - For specific resource IDs: calls dataProvider.getMany(resource, {ids: [...]}), only for records already in the store
+ * - For global refreshes: calls react-admin's refresh() to reload the current view
  * - Uses react-admin's built-in data management and caching
  *
  * **Event format expected:**
- * - Global refresh: { '*': '*' } or { someResource: ['*'] }
+ * - Global refresh: { '*': '*' }, or { someResource: ['*'] } for a watched resource
  * - Specific resources: { album: ['id1', 'id2'], song: ['id3'] }
  */
-// Resources whose records are media files, and so inherit their album's artwork.
-const trackResources = ['song', 'playlistTrack']
-
 export const useResourceRefresh = (...visibleResources) => {
   const [lastTime, setLastTime] = useState(Date.now())
   const refresh = useRefresh()

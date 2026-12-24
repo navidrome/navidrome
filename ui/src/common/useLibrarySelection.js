@@ -25,7 +25,6 @@ export const useSelectedLibraries = () => {
 export const useLibraryFilter = () => {
   const selectedLibraryIds = useSelectedLibraries()
 
-  // If user has access to only one library or no specific selection, no filter needed
   if (selectedLibraryIds.length <= 1) {
     return {}
   }

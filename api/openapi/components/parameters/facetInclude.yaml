@@ -1,0 +1,17 @@
+name: include
+in: query
+description: |
+  For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+  `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+  it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+  `validation` problem on field `include`.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 32
+  example: [item.dates]
+  items:
+    type: string
+    maxLength: 64

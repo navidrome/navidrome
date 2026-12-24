@@ -4,10 +4,13 @@ info:
   version: 1.0.0
   description: |
     Navidrome API v1. Spec-first, additive within v1. Clients discover implemented
-    capability modules through `GET /server` and never sniff versions.
+    capability modules through `GET /capabilities` and never sniff versions.
 
     Enums are open: new values may be added to any enum within v1. Clients must
     accept values they do not recognise instead of failing.
+
+    Timestamps are RFC 3339 in UTC, in milliseconds with exactly 3 fraction digits, for example
+    `2026-12-07T03:29:33.806Z`.
 
     Every operation declares `x-stability-level`: `alpha` operations may change or
     disappear without notice, `beta` and `stable` operations only change additively.
@@ -15,6 +18,10 @@ info:
 
     `HEAD` is accepted wherever `GET` is. A `405` response lists the allowed methods
     in its `Allow` header.
+
+    Operations that need a grant declare `security: [{bearerAuth: []}]` and the scope they need in
+    `x-scope` (OpenAPI 3.0 does not allow scopes on bearer schemes). Clients send the grant secret as
+    `Authorization: Bearer <secret>`. A revoked grant stops working within one minute at most.
   license:
     name: GPL-3.0
     url: https://www.gnu.org/licenses/gpl-3.0.html
@@ -23,6 +30,22 @@ servers:
 tags:
   - name: server
     description: Server discovery and the published OpenAPI document.
+  - name: auth
+    description: Grants and login methods.
+  - name: tracks
+    description: Tracks, one per audio file.
+  - name: releases
+    description: Releases (albums), the tracks grouped by their album tags.
+  - name: artists
+    description: Artists credited on tracks and releases.
+  - name: grouping
+    description: Values of a list's bucket fields, with their counts.
+  - name: genres
+    description: Genres of the tracks the caller can access.
+  - name: tags
+    description: Distinct tag values in the libraries the caller can access.
+  - name: fields
+    description: What each entity's lists can include, sort and filter by.
 paths:
   /server:
     get:
@@ -30,11 +53,11 @@ paths:
       x-module: core
       x-stability-level: alpha
       tags: [server]
+      security: []
       summary: Describe the server
       description: |
         Returns the public server description. No authentication required.
-        Authenticated requests will additionally receive the implemented capability modules
-        once authentication is available.
+        Capability modules are listed by `GET /capabilities`.
       responses:
         '200':
           description: Server description.
@@ -44,12 +67,36 @@ paths:
                 $ref: '#/components/schemas/ServerInfo'
         '500':
           $ref: '#/components/responses/InternalError'
+  /capabilities:
+    get:
+      operationId: getCapabilities
+      x-module: core
+      x-stability-level: alpha
+      tags: [server]
+      summary: List implemented capability modules
+      description: The capability modules this server implements. Any valid grant may read it, whatever its scopes.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Implemented modules.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Capabilities'}
+              example:
+                core: {version: 1}
+                tags: {version: 1}
+                password: {version: 1}
+                grants: {version: 1}
+                grouping: {version: 1}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/InternalError'}
   /openapi.json:
     get:
       operationId: getOpenAPISpecJSON
       x-module: core
       x-stability-level: alpha
       tags: [server]
+      security: []
       summary: Get the OpenAPI document (JSON)
       description: The bundled OpenAPI document of the running server version. Supports ETag revalidation.
       responses:
@@ -71,6 +118,7 @@ paths:
       x-module: core
       x-stability-level: alpha
       tags: [server]
+      security: []
       summary: Get the OpenAPI document (YAML)
       description: The bundled OpenAPI document of the running server version. Supports ETag revalidation.
       responses:
@@ -86,27 +134,874 @@ paths:
                 description: OpenAPI 3.0 document.
         '304':
           $ref: '#/components/responses/NotModified'
+  /auth/grants:
+    get:
+      operationId: listGrants
+      x-module: grants
+      x-scope: grants
+      x-stability-level: alpha
+      tags: [auth]
+      summary: List my grants
+      description: "The caller's grants, most recently used first. Grants idle long enough to have expired are not listed."
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+      responses:
+        '200':
+          description: A page of grants.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrantList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/grants/{id}:
+    delete:
+      operationId: revokeGrant
+      x-module: grants
+      x-scope: grants
+      x-stability-level: alpha
+      tags: [auth]
+      summary: Revoke one of my grants
+      description: "Revokes the grant; requests with its secret fail from then on. Another user's grant id answers 404."
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Grant id.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '204':
+          description: Revoked.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/logout:
+    post:
+      operationId: logout
+      x-module: core
+      x-stability-level: alpha
+      tags: [auth]
+      summary: Log out
+      description: Revokes the grant that made this request. Needs no scope, so any grant can end itself.
+      security: [{bearerAuth: []}]
+      responses:
+        '200':
+          description: Logged out.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogoutResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/login:
+    post:
+      operationId: login
+      x-module: password
+      x-stability-level: alpha
+      tags: [auth]
+      summary: Log in with a password
+      description: Checks the username and password and returns a new grant. Unknown user and wrong password fail the same way.
+      security: []
+      requestBody:
+        description: The credentials and a description of the client.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CredentialsRequest'
+      responses:
+        '200':
+          description: The new grant.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrantCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/setup:
+    post:
+      operationId: setupFirstAdmin
+      x-module: password
+      x-stability-level: alpha
+      tags: [auth]
+      summary: Create the first admin
+      description: "Creates the first administrator while `setupRequired` is true and returns a grant for it. Answers 409 `setup_complete` once any user exists. A server with no setup step always answers 409."
+      security: []
+      requestBody:
+        description: The credentials and a description of the client.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CredentialsRequest'
+      responses:
+        '201':
+          description: The admin was created.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GrantCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/password:
+    post:
+      operationId: changePassword
+      x-module: password
+      x-scope: password
+      x-stability-level: alpha
+      tags: [auth]
+      summary: Change my password
+      description: "Changes the caller's password. By default every other grant of the user is revoked; the calling grant survives. On Navidrome the change also ends the user's sessions on its other APIs, regardless of `revokeOtherGrants`, which only covers API v1 grants. Answers 409 `password_managed_externally` when the password is not stored by this server."
+      security: [{bearerAuth: []}]
+      requestBody:
+        description: The current and the new password.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+      responses:
+        '204':
+          description: Password changed.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tracks:
+    get:
+      operationId: listTracks
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tracks]
+      summary: List tracks
+      description: "Tracks in the libraries the caller can access, with the extras named in `include`. Tracks whose file is missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them."
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/listLimit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/seed'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/filter'
+        - $ref: '#/components/parameters/q'
+        - $ref: '#/components/parameters/include'
+        - $ref: '#/components/parameters/sections'
+        - $ref: '#/components/parameters/index'
+        - $ref: '#/components/parameters/facets'
+        - $ref: '#/components/parameters/facetLimit'
+        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/stats'
+      responses:
+        '200':
+          description: A page of tracks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackList'
+              example:
+                items:
+                  - id: 8CVKH765t6qS0oxXsJvd2Y
+                    title: So What
+                    release: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                    displayArtist: Miles Davis
+                    artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                    trackNumber: 1
+                    discNumber: 1
+                    year: 1959
+                    duration: 562.4
+                    addedAt: '2026-12-07T03:29:33.806Z'
+                    updatedAt: '2026-11-30T18:02:11.000Z'
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tracks/{id}:
+    get:
+      operationId: getTrack
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tracks]
+      summary: Get a track
+      description: |
+        Returns 404 if the track is unknown, inaccessible, or its file is missing.
+        To get a missing track, list it with `ids` and a `missing` filter: `GET /tracks?ids={id}&filter=missing:true`.
+        The example requests `include=dates,audio`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Track id.
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/include'
+      responses:
+        '200':
+          description: The track.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrackResponse'
+              example:
+                item:
+                  id: 8CVKH765t6qS0oxXsJvd2Y
+                  title: So What
+                  release: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                  displayArtist: Miles Davis
+                  artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                  trackNumber: 1
+                  discNumber: 1
+                  year: 1959
+                  duration: 562.4
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-11-30T18:02:11.000Z'
+                  dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
+                  audio: {codec: flac, bitRate: 921, sampleRate: 44100, bitDepth: 16, channels: 2}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tracks/facets/{field}:
+    get:
+      operationId: listTrackFacetValues
+      x-module: grouping
+      x-scope: read
+      x-stability-level: alpha
+      tags: [grouping]
+      summary: List the values of a track field
+      description: |
+        Pages the values of one bucket field over the track list that `listFilter`, `listIds` and `listQ` describe, each
+        with the number of items that have it. It is the long tail of `facets`, and with `include=item` a grid of the
+        releases or artists of the list. For example, `GET /tracks/facets/release?sort=-year&include=item` pages the
+        releases of the tracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each
+        value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values
+        an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/facetField'
+        - $ref: '#/components/parameters/granularity'
+        - $ref: '#/components/parameters/listFilter'
+        - $ref: '#/components/parameters/listIds'
+        - $ref: '#/components/parameters/listQ'
+        - $ref: '#/components/parameters/facetQ'
+        - $ref: '#/components/parameters/facetSort'
+        - $ref: '#/components/parameters/listSort'
+        - $ref: '#/components/parameters/facetValueMode'
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/facetInclude'
+      responses:
+        '200':
+          description: A page of values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacetValueList'
+              example:
+                items:
+                  - key: 2X5BgBNyjPAbR6ufzrv2IR
+                    label: Kind of Blue
+                    value: null
+                    ref: {id: 2X5BgBNyjPAbR6ufzrv2IR, name: Kind of Blue}
+                    count: 5
+                    offset: null
+                    filter: release.id:2X5BgBNyjPAbR6ufzrv2IR
+                    selected: false
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /releases:
+    get:
+      operationId: listReleases
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [releases]
+      summary: List releases
+      description: "Releases in the libraries the caller can access, with the extras named in `include`. Releases whose files are all missing are left out, unless a filter names `missing`: `filter=missing:true` lists only them. Tracks with no album tag belong to no release, so no release stands for them."
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/listLimit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/releaseSort'
+        - $ref: '#/components/parameters/seed'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/releaseFilter'
+        - $ref: '#/components/parameters/q'
+        - $ref: '#/components/parameters/releaseInclude'
+        - $ref: '#/components/parameters/sections'
+        - $ref: '#/components/parameters/index'
+        - $ref: '#/components/parameters/facets'
+        - $ref: '#/components/parameters/facetLimit'
+        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/stats'
+      responses:
+        '200':
+          description: A page of releases.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseList'
+              example:
+                items:
+                  - id: 2X5BgBNyjPAbR6ufzrv2IR
+                    name: Kind of Blue
+                    displayArtist: Miles Davis
+                    artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                    year: 1959
+                    genres: [{id: 6Hcz7yRfwP0sYGnLtgCF4K, name: Jazz}]
+                    trackCount: 5
+                    duration: 2766.2
+                    compilation: false
+                    explicitStatus: null
+                    addedAt: '2026-12-07T03:29:33.806Z'
+                    updatedAt: '2026-11-30T18:02:11.000Z'
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /releases/{id}:
+    get:
+      operationId: getRelease
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [releases]
+      summary: Get a release
+      description: |
+        Returns 404 if the release is unknown, inaccessible, or has all of its files missing.
+        To get a missing release, list it with `ids` and a `missing` filter: `GET /releases?ids={id}&filter=missing:true`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Release id.
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/releaseInclude'
+      responses:
+        '200':
+          description: The release.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReleaseResponse'
+              example:
+                item:
+                  id: 2X5BgBNyjPAbR6ufzrv2IR
+                  name: Kind of Blue
+                  displayArtist: Miles Davis
+                  artists: [{id: 4vLb4XLgaVgMsdpXHzdVIA, name: Miles Davis}]
+                  year: 1959
+                  genres: [{id: 6Hcz7yRfwP0sYGnLtgCF4K, name: Jazz}]
+                  trackCount: 5
+                  duration: 2766.2
+                  compilation: false
+                  explicitStatus: null
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-11-30T18:02:11.000Z'
+                  dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /releases/facets/{field}:
+    get:
+      operationId: listReleaseFacetValues
+      x-module: grouping
+      x-scope: read
+      x-stability-level: alpha
+      tags: [grouping]
+      summary: List the values of a release field
+      description: |
+        Pages the values of one bucket field over the release list that `listFilter`, `listIds` and `listQ` describe, each
+        with the number of items that have it. It is the long tail of `facets`, and with `include=item` a grid of the
+        releases or artists of the list. As in `facets`, counts are of distinct items, null values are left out, each
+        value ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values
+        an active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/facetField'
+        - $ref: '#/components/parameters/granularity'
+        - $ref: '#/components/parameters/listFilter'
+        - $ref: '#/components/parameters/listIds'
+        - $ref: '#/components/parameters/listQ'
+        - $ref: '#/components/parameters/facetQ'
+        - $ref: '#/components/parameters/facetSort'
+        - $ref: '#/components/parameters/listSort'
+        - $ref: '#/components/parameters/facetValueMode'
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/facetInclude'
+      responses:
+        '200':
+          description: A page of values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacetValueList'
+              example:
+                items:
+                  - key: '1950'
+                    label: 1950s
+                    value: 1950
+                    ref: null
+                    count: 1
+                    offset: null
+                    filter: year:between:1950,1959
+                    selected: false
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /artists:
+    get:
+      operationId: listArtists
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [artists]
+      summary: List artists
+      description: |
+        Artists credited in any role in the libraries the caller can access. Credits without an artist
+        do not create a placeholder artist. The list excludes missing artists unless a filter names
+        `missing`. Use `filter=missing:true` to list only missing artists.
+
+        To list composers by the number of tracks they composed, highest first, use
+        `filter=roles:composer&sort=-trackCount&include=trackCount,releaseCount`.
+
+        To list artists credited as track artists, release artists, or both, use
+        `filter=roles:in:artist,releaseartist&include=trackCount,releaseCount`.
+        Each track or release counts once per artist, even when the artist has both roles.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/listLimit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/artistSort'
+        - $ref: '#/components/parameters/seed'
+        - $ref: '#/components/parameters/ids'
+        - $ref: '#/components/parameters/artistFilter'
+        - $ref: '#/components/parameters/q'
+        - $ref: '#/components/parameters/artistInclude'
+        - $ref: '#/components/parameters/sections'
+        - $ref: '#/components/parameters/index'
+        - $ref: '#/components/parameters/facets'
+        - $ref: '#/components/parameters/facetLimit'
+        - $ref: '#/components/parameters/facetMode'
+        - $ref: '#/components/parameters/stats'
+      responses:
+        '200':
+          description: A page of artists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistList'
+              example:
+                items:
+                  - id: 4vLb4XLgaVgMsdpXHzdVIA
+                    name: Miles Davis
+                    addedAt: '2026-12-07T03:29:33.806Z'
+                    updatedAt: '2026-12-07T03:29:33.806Z'
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /artists/{id}:
+    get:
+      operationId: getArtist
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [artists]
+      summary: Get an artist
+      description: |
+        Returns 404 if the artist is unknown, inaccessible, or missing.
+        To get a missing artist, list it with `ids` and a `missing` filter: `GET /artists?ids={id}&filter=missing:true`.
+        The example requests `include=trackCount,releaseCount,roles`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Artist id.
+          schema:
+            type: string
+            maxLength: 64
+        - $ref: '#/components/parameters/artistInclude'
+      responses:
+        '200':
+          description: The artist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtistResponse'
+              example:
+                item:
+                  id: 4vLb4XLgaVgMsdpXHzdVIA
+                  name: Miles Davis
+                  releaseCount: 1
+                  trackCount: 5
+                  addedAt: '2026-12-07T03:29:33.806Z'
+                  updatedAt: '2026-12-07T03:29:33.806Z'
+                  roles: [artist, releaseartist]
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /artists/facets/{field}:
+    get:
+      operationId: listArtistFacetValues
+      x-module: grouping
+      x-scope: read
+      x-stability-level: alpha
+      tags: [grouping]
+      summary: List the values of an artist field
+      description: |
+        Pages the values of one bucket field over the artist list that `listFilter`, `listIds` and `listQ` describe, each
+        with the number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct
+        items, null values are left out, each value ignores the list's filters on its own field unless
+        `facetMode=conjunctive`, and `selected` marks the values an active filter picks. With `sort=list`, the values
+        follow the list order and carry offsets instead.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/facetField'
+        - $ref: '#/components/parameters/granularity'
+        - $ref: '#/components/parameters/listFilter'
+        - $ref: '#/components/parameters/listIds'
+        - $ref: '#/components/parameters/listQ'
+        - $ref: '#/components/parameters/facetQ'
+        - $ref: '#/components/parameters/facetSort'
+        - $ref: '#/components/parameters/listSort'
+        - $ref: '#/components/parameters/facetValueMode'
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/total'
+        - $ref: '#/components/parameters/facetInclude'
+      responses:
+        '200':
+          description: A page of values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacetValueList'
+              example:
+                items:
+                  - key: '2026'
+                    label: '2026'
+                    value: 2026
+                    ref: null
+                    count: 1
+                    offset: null
+                    filter: addedAt:between:2026-01-01,2026-12-31T23:59:59.999Z
+                    selected: false
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /genres:
+    get:
+      operationId: listGenres
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      tags: [genres]
+      summary: List genres
+      description: |
+        Lists the distinct genres of non-missing tracks in the libraries the caller can access. The ids match the
+        `genres` references on tracks and releases. Use `filter=genres.id:<id>` to browse either list.
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/ids'
+        - name: q
+          in: query
+          description: Returns only genres whose name contains this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+          schema:
+            type: string
+            maxLength: 256
+          example: rock
+        - name: sort
+          in: query
+          description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+          schema:
+            type: string
+            enum: [name, -name]
+            default: name
+          example: name
+      responses:
+        '200':
+          description: A page of genres.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenreList'
+              example:
+                items:
+                  - id: 7bLYq0Np81m1Wgy5N31nuG
+                    name: Electronic
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /tags/{name}:
+    get:
+      operationId: listTagValues
+      x-module: tags
+      x-scope: read
+      x-stability-level: alpha
+      tags: [tags]
+      summary: List the values of a tag
+      description: |
+        Lists distinct values on non-missing tracks in the libraries the caller can access. Look for `tags.<name>`
+        fields with `browsable: true` in `GET /fields?entity=track`. For example, `tags.mood` gives `GET /tags/mood`.
+        Spellings that differ only in case, such as `calm` and `CALM`, are one value with one id. When `GET /fields`
+        lists `tags.mood.id`, filter by its id with `filter=tags.mood.id:<id>`, or by its name with
+        `filter=tags.mood:calm`, which ignores case. For genres, use `GET /genres`.
+
+        A supported tag with no visible values returns an empty page. An unsupported name
+        returns a 400 validation error on `name`.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: Lowercase tag name without the `tags.` prefix.
+          schema:
+            type: string
+          example: mood
+        - $ref: '#/components/parameters/offset'
+        - $ref: '#/components/parameters/limit'
+        - $ref: '#/components/parameters/ids'
+        - name: q
+          in: query
+          description: Returns only values that contain this text, ignoring ASCII case. For example, `rock` matches `Hard Rock`.
+          schema:
+            type: string
+            maxLength: 256
+          example: rock
+        - name: sort
+          in: query
+          description: Sort by name, ignoring ASCII case. Ties use ascending id in either direction.
+          schema:
+            type: string
+            enum: [name, -name]
+            default: name
+          example: name
+      responses:
+        '200':
+          description: A page of tag values.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TagValueList'
+              example:
+                items:
+                  - id: 7bLYq0Np81m1Wgy5N31nuG
+                    name: calm
+                total: 1
+                offset: 0
+                limit: 100
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /fields:
+    get:
+      operationId: listFields
+      x-module: core
+      x-scope: read
+      x-stability-level: alpha
+      x-unpaged: true
+      tags: [fields]
+      summary: List the fields of an entity
+      description: |
+        The fields a list of `entity` can include, sort and filter by. Object members are listed by their dotted
+        path, and `tags.<name>` once for each tag the entity can have, even when no item has it, with
+        `tags.<name>.id` when the server can filter by the ids of its values.
+        When `browsable` is true, use the part after `tags.` in `GET /tags/{name}`.
+        For tracks and releases, `participants.<role>.name` lists each role the server supports.
+        The list is unpaged and independent of the contents of the library.
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: entity
+          in: query
+          required: true
+          description: The entity whose fields to list.
+          schema:
+            type: string
+            enum: [track, release, artist]
+      responses:
+        '200':
+          description: All of the entity's fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FieldList'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
-      description: Short-lived access token minted from a device grant. Not yet applied to any operation.
+      description: "Grant secret from a login method (`POST /auth/login`, `POST /auth/setup`). Opaque. The required scope is in each operation's `x-scope`."
   schemas:
     ServerInfo:
       type: object
       description: Public server description. Everything an add-server screen needs before login.
       required:
-        - name
+        - product
         - serverVersion
         - specVersion
         - setupRequired
         - loginMethods
       properties:
-        name:
+        product:
           type: string
-          description: Human-readable server product name.
+          description: Name of the server software, for example `Navidrome`. Not the name of this server instance.
         serverVersion:
           type: string
           description: Version of the running server build.
@@ -117,12 +1012,19 @@ components:
           type: boolean
           description: True until the first admin user has been created.
         loginMethods:
-          type: array
-          description: Login methods this server accepts. New methods may be added; clients ignore values they do not recognise.
-          items:
-            type: string
-            enum:
-              - password
+          $ref: '#/components/schemas/LoginMethods'
+    LoginMethods:
+      type: object
+      description: |
+        Login methods this server accepts, keyed by method. A missing key means the method is not offered.
+        Keys are optional on purpose: discovery is read by clients of any version against servers of any
+        version, so new methods are added as new optional keys. Clients ignore keys they do not know.
+      properties:
+        password:
+          $ref: '#/components/schemas/PasswordLoginMethod'
+    PasswordLoginMethod:
+      type: object
+      description: Username and password login (`POST /auth/login`). No settings yet.
     Problem:
       type: object
       description: RFC 9457 problem details, returned for every 4xx and 5xx response.
@@ -145,7 +1047,7 @@ components:
           description: HTTP status code of this response.
         detail:
           type: string
-          description: Human-readable explanation specific to this occurrence. Omitted for internal errors.
+          description: Human-readable explanation specific to this occurrence. Omitted unless the server marked the text as safe to show clients.
         code:
           type: string
           description: Machine-readable error code, and the value clients switch on. New codes may be added.
@@ -153,10 +1055,18 @@ components:
             - validation
             - unauthorized
             - forbidden
+            - insufficient_scope
             - not_found
             - method_not_allowed
+            - setup_complete
+            - password_managed_externally
+            - payload_too_large
+            - rate_limited
             - unavailable
             - internal
+        referenceId:
+          type: string
+          description: Present on internal errors. Quote it when reporting a problem; it tags the server's log lines for this request.
         errors:
           type: array
           description: Per-field failures. Present only when `code` is `validation`.
@@ -175,9 +1085,1531 @@ components:
         message:
           type: string
           description: Why the value was rejected.
+    Capabilities:
+      type: object
+      description: |
+        Capability modules this server implements, keyed by module. Keys are optional; a missing key means the
+        module is not implemented. New modules are added as new optional keys. These are server facts, not what
+        the calling grant may use.
+      properties:
+        core:
+          $ref: '#/components/schemas/CoreCapability'
+        tags:
+          $ref: '#/components/schemas/TagsCapability'
+        password:
+          $ref: '#/components/schemas/PasswordCapability'
+        grants:
+          $ref: '#/components/schemas/GrantsCapability'
+        grouping:
+          $ref: '#/components/schemas/GroupingCapability'
+    CoreCapability:
+      type: object
+      description: The mandatory core module.
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          description: Module version. Bumped only on semantic change.
+    TagsCapability:
+      type: object
+      description: Mapped tags on tracks and releases. Use `/fields` to discover which tags support browsing, sorting and filtering.
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          description: Module version. Bumped only on semantic change.
+    PasswordCapability:
+      type: object
+      description: The password login module (login, first-admin setup, password change).
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          description: Module version. Bumped only on semantic change.
+    GrantsCapability:
+      type: object
+      description: The grants module (listing and revoking the user's own grants). Logout stays in core and needs no scope.
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          description: Module version. Bumped only on semantic change.
+    GroupingCapability:
+      type: object
+      description: Sections, index, facets and stats on lists, and the facet endpoints.
+      required:
+        - version
+      properties:
+        version:
+          type: integer
+          description: Module version. Bumped only on semantic change.
+    GrantList:
+      type: object
+      description: "A page of the caller's grants."
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: "Grants on this page, by last use, most recent first; never-used grants last."
+          items:
+            $ref: '#/components/schemas/Grant'
+        total:
+          type: integer
+          description: Total number of grants.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned item.
+        limit:
+          type: integer
+          description: Maximum number of items in this page.
+    LogoutResponse:
+      type: object
+      description: Result of a logout.
+      required:
+        - logoutUrl
+      properties:
+        logoutUrl:
+          type: string
+          nullable: true
+          description: "Where to send the browser to finish logging out of an external provider. Null when there is nothing more to do."
+    CredentialsRequest:
+      type: object
+      description: "Username, password and client description for a login or first-admin setup."
+      required:
+        - username
+        - password
+        - client
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Login name.
+        password:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: Password.
+        client:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Name of the client app.
+        clientVersion:
+          type: string
+          maxLength: 32
+          description: Version of the client app.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: "Label for this grant. Defaults to `client`."
+        scopes:
+          type: array
+          maxItems: 32
+          description: "Scopes the grant may hold. Omit for `all`."
+          items:
+            $ref: '#/components/schemas/ScopeRequest'
+    GrantCreated:
+      type: object
+      description: "Returned by every login method. The secret is shown only here; store it and never parse it."
+      required:
+        - secret
+        - grant
+        - user
+      properties:
+        secret:
+          type: string
+          maxLength: 512
+          description: "Opaque grant secret. Send it as `Authorization: Bearer <secret>`."
+        grant:
+          description: The new grant.
+          allOf:
+            - $ref: '#/components/schemas/Grant'
+        user:
+          description: The user the grant belongs to.
+          allOf:
+            - $ref: '#/components/schemas/AuthUser'
+    PasswordChangeRequest:
+      type: object
+      description: "Change the caller's own password."
+      required:
+        - currentPassword
+        - newPassword
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The current password.
+        newPassword:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: The new password.
+        revokeOtherGrants:
+          type: boolean
+          default: true
+          description: "Revoke every other grant of the user. The calling grant always survives. Default true."
+    Grant:
+      type: object
+      description: A long-lived grant held by one client of one user.
+      required:
+        - id
+        - name
+        - client
+        - clientVersion
+        - scopes
+        - provider
+        - createdAt
+        - lastUsedAt
+        - lastUsedIp
+        - current
+      properties:
+        id:
+          type: string
+          description: Grant id.
+        name:
+          type: string
+          description: Label shown to the user.
+        client:
+          type: string
+          description: Name of the client app that holds the grant.
+        clientVersion:
+          type: string
+          nullable: true
+          description: "Version of the client app, when it sent one."
+        scopes:
+          type: array
+          description: Scopes this grant carries.
+          items:
+            $ref: '#/components/schemas/Scope'
+        provider:
+          type: string
+          description: "How the grant was created, for example `password` or `setup`. Free-form; new values may appear."
+        createdAt:
+          type: string
+          format: date-time
+          description: When the grant was created.
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: "When the grant was last used, at a coarse granularity. Null until first use."
+        lastUsedIp:
+          type: string
+          nullable: true
+          description: Client IP of the last use. Null until first use.
+        current:
+          type: boolean
+          description: True for the grant that made this request.
+    Scope:
+      type: string
+      description: |
+        A permission scope. Scopes mirror capability modules; `x:write` includes `x`. `all` appears only on
+        grants and means every scope the user is entitled to, now and in future releases. New scopes may be added.
+      enum:
+        - all
+        - read
+        - password
+        - grants
+    ScopeRequest:
+      type: string
+      description: "A requested scope. Scopes the server does not know are dropped, not rejected, so newer clients keep working."
+      pattern: '^[a-z][a-z-]*(:write)?$'
+      maxLength: 64
+    AuthUser:
+      type: object
+      description: The user a grant belongs to.
+      required:
+        - id
+        - username
+        - name
+        - isAdmin
+        - passwordChangeable
+      properties:
+        id:
+          type: string
+          description: User id.
+        username:
+          type: string
+          description: Login name.
+        name:
+          type: string
+          description: Display name.
+        isAdmin:
+          type: boolean
+          description: Whether the user is an administrator.
+        passwordChangeable:
+          type: boolean
+          description: "Whether `POST /auth/password` can change this user's password. Clients hide \"change password\" when false."
+    TrackList:
+      type: object
+      description: A page of tracks.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Tracks on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/Track'
+        total:
+          type: integer
+          nullable: true
+          description: Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned item.
+        limit:
+          type: integer
+          description: Maximum number of items in this page.
+        seed:
+          type: string
+          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+        expandedBy:
+          type: string
+          description: |
+            The multi-valued field that expands the list, such as `genres` or `participants.composer`. A track appears
+            once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+            these rows. Facet counts and statistics still use distinct tracks.
+        sections:
+          type: array
+          description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
+          items:
+            $ref: '#/components/schemas/Section'
+        index:
+          $ref: '#/components/schemas/BucketIndex'
+        facets:
+          type: object
+          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+          additionalProperties:
+            $ref: '#/components/schemas/Facet'
+        stats:
+          type: object
+          description: "With `stats`: each requested field with its aggregates."
+          additionalProperties:
+            $ref: '#/components/schemas/FieldStats'
+    TrackResponse:
+      type: object
+      description: "One track, under `item`, so the response can gain top-level members later without breaking clients."
+      required:
+        - item
+      properties:
+        item:
+          $ref: '#/components/schemas/Track'
+    FacetValueList:
+      type: object
+      description: A page of the values of one bucket field over a list.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Values on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/FacetValue'
+        total:
+          type: integer
+          nullable: true
+          description: Number of distinct values, ignoring pagination. Null when the request has `total=false`.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned value.
+        limit:
+          type: integer
+          description: Maximum number of values in this page.
+    Filters:
+      type: array
+      description: |
+        Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
+        match. Use `between` for a range and `notIn` to exclude several values.
+
+        Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+        to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+        Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+
+        `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+        In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+        and backslashes as plain text.
+
+        `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+        `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+        `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+        A null number or text field matches no filter, even `ne`.
+
+        A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+        problem on the parameter.
+      maxItems: 32
+      items:
+        type: string
+        maxLength: 1024
+    FacetMode:
+      type: string
+      description: |
+        `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the
+        remaining filters, including items already selected. `conjunctive` counts within the filtered list.
+      enum:
+        - disjunctive
+        - conjunctive
+      default: disjunctive
+    Track:
+      type: object
+      description: |
+        A track: one audio file in a library. The required properties are always sent. The optional ones are
+        extras, sent only when named in `include`. An object extra sends only the members named, as in
+        `include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can
+        sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
+        of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
+        maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
+        entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
+        field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
+        an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
+      required:
+        - id
+        - title
+        - release
+        - displayArtist
+        - artists
+        - trackNumber
+        - discNumber
+        - year
+        - duration
+        - addedAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Track id.
+        title:
+          type: string
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value, letter]
+          description: Track title. Falls back to the file name when the file has no title tag.
+        release:
+          description: The release (album) the track belongs to. Null when the file has no album tag.
+          nullable: true
+          x-sortable: [name, year, addedAt]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          x-granularities: [value]
+          allOf:
+            - $ref: '#/components/schemas/EntityRef'
+        displayArtist:
+          type: string
+          nullable: true
+          x-sortable: true
+          x-granularities: [value, letter]
+          description: "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
+        artists:
+          type: array
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          x-granularities: [value]
+          description: Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        displayReleaseArtist:
+          type: string
+          nullable: true
+          x-sortable: true
+          x-granularities: [value, letter]
+          description: Release artists as one display string. Null when the track has no release artist.
+        releaseArtists:
+          type: array
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          x-granularities: [value]
+          description: Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        trackNumber:
+          type: integer
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value]
+          description: Track number within its disc. Null when the file has none.
+        discNumber:
+          type: integer
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value]
+          description: Disc number within the release. Null when the file has none.
+        discSubtitle:
+          type: string
+          nullable: true
+          x-filterable: true
+          description: Subtitle of the track's disc. Null when the file has none.
+        year:
+          type: integer
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value, decade]
+          x-aggregates: [min, max]
+          description: "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
+        genres:
+          type: array
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          x-granularities: [value]
+          description: |
+            Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with
+            `eq`, `ne`, `in` or `notIn` ignores case.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        duration:
+          type: number
+          format: float
+          x-sortable: true
+          x-filterable: true
+          x-aggregates: [sum, min, max]
+          description: Duration in seconds.
+        compilation:
+          type: boolean
+          x-filterable: true
+          description: Whether the track is part of a compilation.
+        missing:
+          type: boolean
+          x-filterable: true
+          description: "Whether the track's file was missing from the last scan. Lists leave missing tracks out unless a filter names `missing`."
+        explicitStatus:
+          type: string
+          nullable: true
+          description: "Explicit-content advisory from the file's tags. Null when the file has none. Open enum."
+          x-filterable: [eq, ne, in, notIn]
+          x-granularities: [value]
+          enum:
+            - explicit
+            - clean
+            - null
+        addedAt:
+          type: string
+          format: date-time
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [year, month, day]
+          x-aggregates: [min, max]
+          description: "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
+        updatedAt:
+          type: string
+          format: date-time
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [year, month, day]
+          x-aggregates: [min, max]
+          description: When the file was last modified.
+        tags:
+          type: object
+          x-module: tags
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value]
+          description: |
+            Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.<name>` sends
+            only the named tags, with an empty array for a tag the track does not have, for example
+            `include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not
+            repeated here, but `genre` is: `genres` sends the same genres with their ids.
+            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+            `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+            `in` or `notIn` matches values ignoring case.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        participants:
+          type: object
+          description: |
+            Every artist credited on the track, keyed by `ArtistRole` (for example `artist`, `releaseartist` or `composer`).
+            New roles may appear.
+            `include=participants.<role>` sends only the named roles, with an empty array for a role the track does not
+            have, for example `include=participants.composer`. `participants.<role>.name` sorts by the role's first
+            artist. The `artist` and `releaseartist` roles hold the same lists as `artists` and `releaseArtists`, and
+            filter the same way: `participants.artist.name` matches the same tracks as `artists.name`.
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
+          x-granularities: [value]
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/Participant'
+        replayGain:
+          description: ReplayGain values.
+          x-filterable: {trackGain: true, trackPeak: true, albumGain: true, albumPeak: true}
+          allOf:
+            - $ref: '#/components/schemas/TrackReplayGain'
+        musicBrainz:
+          description: MusicBrainz identifiers.
+          x-filterable:
+            recordingId: true
+            releaseTrackId: true
+            albumId: true
+            releaseGroupId: true
+            artistIds: [eq, ne, in, notIn]
+          allOf:
+            - $ref: '#/components/schemas/TrackMusicBrainz'
+        audio:
+          description: Properties of the audio stream.
+          x-sortable: [codec, bitRate, sampleRate, bitDepth, channels]
+          x-filterable: {codec: true, bitRate: true, sampleRate: true, bitDepth: true, channels: true}
+          x-granularities: {codec: [value], bitRate: [value], sampleRate: [value], bitDepth: [value], channels: [value]}
+          x-aggregates: {bitRate: [min, max]}
+          allOf:
+            - $ref: '#/components/schemas/TrackAudio'
+        dates:
+          description: Dates from the file's tags.
+          x-sortable: [recordingDate, originalDate, releaseDate]
+          x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
+          x-granularities: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
+          allOf:
+            - $ref: '#/components/schemas/TrackDates'
+        library:
+          description: The library holding the track.
+          x-filterable:
+            id: [eq, ne, in, notIn]
+          x-granularities: [value]
+          allOf:
+            - $ref: '#/components/schemas/TrackLibrary'
+        file:
+          description: The file holding the track.
+          x-sortable: [path, suffix, size]
+          x-filterable: {suffix: true, size: true, path: true}
+          x-granularities: {suffix: [value]}
+          x-aggregates: {size: [sum, min, max]}
+          allOf:
+            - $ref: '#/components/schemas/TrackFile'
+    Section:
+      description: A bucket that overlaps the page, with its whole `count` and the `offset` of its first item, even when it started on an earlier page.
+      allOf:
+        - $ref: '#/components/schemas/Bucket'
+        - type: object
+          properties:
+            sections:
+              type: array
+              description: The second level of a two-level `sections`, inside this section.
+              items:
+                $ref: '#/components/schemas/Bucket'
+    BucketIndex:
+      type: object
+      description: The buckets of the whole list, in list order, each with the offset of its first item.
+      required:
+        - field
+        - granularity
+        - buckets
+        - hasMore
+      properties:
+        field:
+          type: string
+          description: The bucket field, as requested.
+        granularity:
+          $ref: '#/components/schemas/Granularity'
+        buckets:
+          type: array
+          description: At most 500 buckets, in list order.
+          items:
+            $ref: '#/components/schemas/Bucket'
+        hasMore:
+          type: boolean
+          description: Whether the list has more buckets than `buckets` holds.
+    Facet:
+      type: object
+      description: |
+        The top values of a bucket field over the list, by count, with the values an active filter selects wherever they
+        rank. Buckets have a null `offset`, since they do not follow the list order, and say whether a filter selects them
+        in `selected`.
+      required:
+        - buckets
+        - total
+        - hasMore
+      properties:
+        buckets:
+          type: array
+          description: |
+            At most `facetLimit` values, most items first and ties by label, then each selected value past them. A
+            selected value that items in the user's libraries have, but none under the current filters, comes last with
+            `count` 0. A selected value that no item in the user's libraries has is left out.
+          items:
+            $ref: '#/components/schemas/Bucket'
+        total:
+          type: integer
+          description: Values with at least one item.
+        hasMore:
+          type: boolean
+          description: Whether some values with items are not in `buckets`.
+    FieldStats:
+      type: object
+      description: |
+        The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's
+        type: a number, or a string for dates and times. Each is null when no item has a value.
+      properties:
+        sum:
+          type: number
+          format: double
+          description: The total of the field's values.
+        min:
+          nullable: true
+          description: The lowest value. Null when no item has a value.
+        max:
+          nullable: true
+          description: The highest value. Null when no item has a value.
+    EntityRef:
+      type: object
+      description: A reference to another resource by id, with its display name.
+      required:
+        - id
+        - name
+      properties:
+        id:
+          type: string
+          description: Id of the referenced resource.
+        name:
+          type: string
+          description: Display name of the referenced resource.
+    Participant:
+      type: object
+      description: An artist credited in a given role.
+      required:
+        - id
+        - name
+        - subRole
+      properties:
+        id:
+          type: string
+          description: Artist id.
+        name:
+          type: string
+          description: Artist name.
+        subRole:
+          type: string
+          nullable: true
+          description: "Refinement of the role, for example the instrument of a `performer`. Null when the credit has none."
+    TrackReplayGain:
+      type: object
+      description: ReplayGain values read from the file's tags.
+      properties:
+        trackGain:
+          type: number
+          format: double
+          nullable: true
+          description: Track gain in dB. Null when the file has none.
+        trackPeak:
+          type: number
+          format: double
+          nullable: true
+          description: Track peak, as a linear amplitude. Null when the file has none.
+        albumGain:
+          type: number
+          format: double
+          nullable: true
+          description: Album gain in dB. Null when the file has none.
+        albumPeak:
+          type: number
+          format: double
+          nullable: true
+          description: Album peak, as a linear amplitude. Null when the file has none.
+    TrackMusicBrainz:
+      type: object
+      description: MusicBrainz identifiers read from the file's tags. Each single id is null when the file has none.
+      properties:
+        recordingId:
+          type: string
+          format: uuid
+          nullable: true
+          description: MusicBrainz recording id.
+        releaseTrackId:
+          type: string
+          format: uuid
+          nullable: true
+          description: MusicBrainz release track id.
+        albumId:
+          type: string
+          format: uuid
+          nullable: true
+          description: MusicBrainz release id.
+        releaseGroupId:
+          type: string
+          format: uuid
+          nullable: true
+          description: MusicBrainz release group id.
+        artistIds:
+          type: object
+          additionalProperties:
+            type: string
+            format: uuid
+          description: >-
+            MusicBrainz artist id of each of the track's artists, release artists and other participants that has one, keyed by its `id` in `artists`, `releaseArtists` and `participants`.
+    TrackAudio:
+      type: object
+      description: Properties of the audio stream in the file. Each is null when unknown.
+      properties:
+        codec:
+          type: string
+          nullable: true
+          description: "Codec name, for example `alac` or `aac`, both found in `m4a` files."
+        bitRate:
+          type: integer
+          nullable: true
+          description: Bit rate in kbps.
+        sampleRate:
+          type: integer
+          nullable: true
+          description: Sample rate in Hz.
+        bitDepth:
+          type: integer
+          nullable: true
+          description: Bits per sample. Null for lossy formats.
+        channels:
+          type: integer
+          nullable: true
+          description: Number of audio channels.
+    TrackDates:
+      type: object
+      description: "Dates from the file's tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the file has none."
+      properties:
+        recordingDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: >-
+            Recording date. When the file has none, the original date, else the release date. When the file has an original date but no release date, and a recording date not before the original date, the server reads that recording date as the release date (a common tagging habit): it sends it as `releaseDate`, and the original date here.
+        originalDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: Original release date.
+        releaseDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: Release date of this edition.
+    TrackLibrary:
+      type: object
+      description: The library holding the track. Each member is sent only when asked.
+      properties:
+        id:
+          type: string
+          description: Library id.
+        name:
+          type: string
+          description: Library name.
+        path:
+          type: string
+          description: Absolute path of the library's root on the server, sent only to admins. Join it with `file.path` to get the file's location.
+    TrackFile:
+      type: object
+      description: The file holding the track. Each member is sent only when asked.
+      properties:
+        path:
+          type: string
+          description: Path of the file, relative to its library's root.
+        suffix:
+          type: string
+          description: "File name suffix, lowercase, for example `flac` or `m4a`. One container can have several suffixes."
+        size:
+          type: integer
+          format: int64
+          description: File size in bytes.
+    Bucket:
+      type: object
+      description: |
+        A group of a list's items by a bucket field: one value, ref, letter or period. In `sections` and `index`, the
+        buckets follow the list order and are contiguous: rows `offset` to `offset + count - 1` are exactly the bucket.
+      required:
+        - key
+        - label
+        - value
+        - ref
+        - count
+        - offset
+        - filter
+      properties:
+        key:
+          type: string
+          description: |
+            Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+            empty string for the bucket of items without a value.
+        label:
+          type: string
+          nullable: true
+          description: "Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value."
+        value:
+          nullable: true
+          description: The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+        ref:
+          description: The ref of a ref bucket field. Null for scalar fields and the null bucket.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/EntityRef'
+        count:
+          type: integer
+          description: Items in the bucket, or rows in an expanded list.
+        offset:
+          type: integer
+          nullable: true
+          description: Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
+        filter:
+          type: string
+          nullable: true
+          description: |
+            A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
+            `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
+            `letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field
+            the list cannot filter by (`GET /fields` lists the filterable ones).
+        selected:
+          type: boolean
+          description: For facets, whether an active filter selects this bucket.
+    Granularity:
+      type: string
+      description: |
+        How a bucket field groups its values: `value` gives one bucket per distinct value or ref id, `letter` one per
+        first letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a
+        number or date. New granularities may be added.
+      enum:
+        - value
+        - letter
+        - decade
+        - year
+        - month
+        - day
+    FacetValue:
+      description: A value of the field, with the number of the base list's items that have it.
+      allOf:
+        - $ref: '#/components/schemas/Bucket'
+        - type: object
+          properties:
+            item:
+              description: |
+                With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for
+                the null value.
+              nullable: true
+              anyOf:
+                - $ref: '#/components/schemas/Release'
+                - $ref: '#/components/schemas/Artist'
+    Release:
+      type: object
+      description: |
+        A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
+        The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
+        as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
+        properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
+        sum up, with the same rules as on `Track`.
+      required:
+        - id
+        - name
+        - displayArtist
+        - artists
+        - year
+        - trackCount
+        - duration
+        - compilation
+        - explicitStatus
+        - addedAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Release id.
+        name:
+          type: string
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value, letter]
+          description: Release name, from the album tag.
+        displayArtist:
+          type: string
+          nullable: true
+          x-sortable: true
+          x-granularities: [value, letter]
+          description: "Release artists as one display string, for example `Artist A & Artist B`. Null when the release has no release artist."
+        artists:
+          type: array
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          x-granularities: [value]
+          description: "Release artists, in tag order. Empty when the release has none. The same list as `participants.releaseartist`; the artists of its tracks are in `participants.artist`."
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        year:
+          type: integer
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value, decade]
+          x-aggregates: [min, max]
+          description: "The latest year of the release's tracks. Null when none has a date."
+        genres:
+          type: array
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true}
+          x-granularities: [value]
+          description: |
+            Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
+            `notIn` ignores case.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        trackCount:
+          type: integer
+          x-sortable: true
+          x-filterable: true
+          x-aggregates: [sum, min, max]
+          description: Number of tracks.
+        duration:
+          type: number
+          format: float
+          x-sortable: true
+          x-filterable: true
+          x-aggregates: [sum, min, max]
+          description: Total duration in seconds.
+        compilation:
+          type: boolean
+          x-filterable: true
+          description: Whether the release is a compilation.
+        explicitStatus:
+          type: string
+          nullable: true
+          description: "Explicit-content advisory of the release. Null when its tracks have none. Open enum."
+          x-filterable: [eq, ne, in, notIn]
+          x-granularities: [value]
+          enum:
+            - explicit
+            - clean
+            - null
+        addedAt:
+          type: string
+          format: date-time
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [year, month, day]
+          x-aggregates: [min, max]
+          description: "When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead."
+        updatedAt:
+          type: string
+          format: date-time
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [year, month, day]
+          x-aggregates: [min, max]
+          description: When the newest of its files was last modified.
+        tags:
+          type: object
+          x-module: tags
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value]
+          description: |
+            Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
+            tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
+            have, for example `include=tags.releasetype`. `tags.<name>` accepts only release-level tag names.
+            For a tag that `GET /fields` lists with `tags.<name>.id`, that field matches the ids of its values, which
+            `GET /tags/{name}` lists when the tag is `browsable`, and `tags.<name>` (or `tags.<name>.name`) with `eq`, `ne`,
+            `in` or `notIn` matches values ignoring case.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        participants:
+          type: object
+          description: |
+            Every artist credited on the release or its tracks, keyed by `ArtistRole` (for example `releaseartist` or `composer`).
+            New roles may appear. `include=participants.<role>` sends only the named roles, with an empty array for a
+            role the release does not have. `participants.<role>.name` sorts by the role's first artist. The
+            `releaseartist` role holds the same list as `artists`, and filters the same way.
+          x-sortable: [name]
+          x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
+          x-granularities: [value]
+          additionalProperties:
+            type: array
+            items:
+              $ref: '#/components/schemas/Participant'
+        musicBrainz:
+          description: MusicBrainz identifiers.
+          x-filterable:
+            albumId: true
+            releaseGroupId: true
+            artistIds: [eq, ne, in, notIn]
+          allOf:
+            - $ref: '#/components/schemas/ReleaseMusicBrainz'
+        replayGain:
+          description: ReplayGain values.
+          x-filterable: {albumGain: true, albumPeak: true}
+          allOf:
+            - $ref: '#/components/schemas/ReleaseReplayGain'
+        dates:
+          description: Dates from the tracks' tags.
+          x-sortable: [recordingDate, originalDate, releaseDate]
+          x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
+          x-granularities: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
+          allOf:
+            - $ref: '#/components/schemas/ReleaseDates'
+        library:
+          description: The library holding the release.
+          x-filterable:
+            id: [eq, ne, in, notIn]
+          x-granularities: [value]
+          allOf:
+            - $ref: '#/components/schemas/ReleaseLibrary'
+        size:
+          type: integer
+          format: int64
+          x-sortable: true
+          x-filterable: true
+          x-aggregates: [sum, min, max]
+          description: Total size of the release's files in bytes.
+        missing:
+          type: boolean
+          x-filterable: true
+          description: "Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`."
+    Artist:
+      type: object
+      description: |
+        An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
+        roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
+        to request optional fields. Sorting or filtering by a count does not add it to the response.
+      required:
+        - id
+        - name
+        - addedAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          description: Artist id, as used in track and release credits.
+        name:
+          type: string
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [value, letter]
+          description: Artist name.
+        releaseCount:
+          type: integer
+          x-sortable: true
+          x-filterable: true
+          x-aggregates: [min, max]
+          description: Number of distinct releases that credit the artist. Tracks without an album tag add no release.
+        trackCount:
+          type: integer
+          x-sortable: true
+          x-filterable: true
+          x-aggregates: [min, max]
+          description: Number of distinct tracks that credit the artist.
+        addedAt:
+          type: string
+          format: date-time
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [year, month, day]
+          x-aggregates: [min, max]
+          description: When the server first added the artist. Null if unknown.
+        updatedAt:
+          type: string
+          format: date-time
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          x-granularities: [year, month, day]
+          x-aggregates: [min, max]
+          description: When the server last updated the artist. Null if unknown.
+        roles:
+          type: array
+          x-sortable: true
+          x-filterable: [eq, ne, in, notIn]
+          description: All roles in the matching libraries, in alphabetical order, even when a filter selects one role.
+          items:
+            $ref: '#/components/schemas/ArtistRole'
+        libraries:
+          type: array
+          x-filterable: {id: [eq, ne, in, notIn]}
+          description: Accessible libraries that match the library filter and credit the artist in a selected role.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        sortName:
+          type: string
+          nullable: true
+          x-sortable: true
+          x-filterable: true
+          description: Artist sort tag. Null when absent.
+        biography:
+          type: string
+          nullable: true
+          description: Biography already stored on the server. Null when absent.
+        musicBrainzId:
+          type: string
+          format: uuid
+          nullable: true
+          x-filterable: true
+          description: MusicBrainz artist id from the artist's tags. Null when absent.
+        missing:
+          type: boolean
+          x-filterable: true
+          description: Whether all the artist's releases were missing from the last scan.
+    ReleaseMusicBrainz:
+      type: object
+      description: MusicBrainz identifiers read from the tracks' tags. Each single id is null when the release has none.
+      properties:
+        albumId:
+          type: string
+          format: uuid
+          nullable: true
+          description: MusicBrainz release id.
+        releaseGroupId:
+          type: string
+          format: uuid
+          nullable: true
+          description: MusicBrainz release group id.
+        artistIds:
+          type: object
+          additionalProperties:
+            type: string
+            format: uuid
+          description: >-
+            MusicBrainz artist id of each of the release's artists and other participants that has one, keyed by its `id` in `artists` and `participants`.
+    ReleaseReplayGain:
+      type: object
+      description: ReplayGain values read from the tracks' tags.
+      properties:
+        albumGain:
+          type: number
+          format: double
+          nullable: true
+          description: Album gain in dB. Null when the release has none.
+        albumPeak:
+          type: number
+          format: double
+          nullable: true
+          description: Album peak, as a linear amplitude. Null when the release has none.
+    ReleaseDates:
+      type: object
+      description: "Dates from the tracks' tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the release has none."
+      properties:
+        recordingDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: Recording date, read as on `Track`.
+        originalDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: Original release date.
+        releaseDate:
+          type: string
+          format: partial-date
+          nullable: true
+          description: Release date of this edition.
+    ReleaseLibrary:
+      type: object
+      description: The library holding the release. Each member is sent only when asked.
+      properties:
+        id:
+          type: string
+          description: Library id.
+        name:
+          type: string
+          description: Library name.
+        path:
+          type: string
+          description: Absolute path of the library's root on the server, sent only to admins.
+    ArtistRole:
+      type: string
+      description: |
+        A role credited to an artist. Tracks and releases use these names as keys in `participants`.
+        Current roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,
+        `lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.
+
+        To discover the roles a server supports, look for `participants.<role>.name` in
+        `GET /fields?entity=track` or `GET /fields?entity=release`.
+    ReleaseList:
+      type: object
+      description: A page of releases.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Releases on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/Release'
+        total:
+          type: integer
+          nullable: true
+          description: Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned item.
+        limit:
+          type: integer
+          description: Maximum number of items in this page.
+        seed:
+          type: string
+          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+        expandedBy:
+          type: string
+          description: |
+            The multi-valued field that expands the list, such as `genres` or `participants.composer`. A release appears
+            once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+            these rows. Facet counts and statistics still use distinct releases.
+        sections:
+          type: array
+          description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
+          items:
+            $ref: '#/components/schemas/Section'
+        index:
+          $ref: '#/components/schemas/BucketIndex'
+        facets:
+          type: object
+          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+          additionalProperties:
+            $ref: '#/components/schemas/Facet'
+        stats:
+          type: object
+          description: "With `stats`: each requested field with its aggregates."
+          additionalProperties:
+            $ref: '#/components/schemas/FieldStats'
+    ReleaseResponse:
+      type: object
+      description: "One release, under `item`, so the response can gain top-level members later without breaking clients."
+      required:
+        - item
+      properties:
+        item:
+          $ref: '#/components/schemas/Release'
+    ArtistList:
+      type: object
+      description: A page of artists.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Artists on this page, in the requested order.
+          items:
+            $ref: '#/components/schemas/Artist'
+        total:
+          type: integer
+          nullable: true
+          description: Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned item.
+        limit:
+          type: integer
+          description: Maximum number of items in this page.
+        seed:
+          type: string
+          description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+        sections:
+          type: array
+          description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
+          items:
+            $ref: '#/components/schemas/Section'
+        index:
+          $ref: '#/components/schemas/BucketIndex'
+        facets:
+          type: object
+          description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+          additionalProperties:
+            $ref: '#/components/schemas/Facet'
+        stats:
+          type: object
+          description: "With `stats`: each requested field with its aggregates."
+          additionalProperties:
+            $ref: '#/components/schemas/FieldStats'
+    ArtistResponse:
+      type: object
+      description: "One artist, under `item`, so the response can gain top-level members later without breaking clients."
+      required:
+        - item
+      properties:
+        item:
+          $ref: '#/components/schemas/Artist'
+    GenreList:
+      type: object
+      description: A page of genres.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Each genre appears once, even when several tracks or libraries share it.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        total:
+          type: integer
+          description: Number of matching genres before pagination.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned genre.
+        limit:
+          type: integer
+          description: Maximum number of genres in this page.
+    TagValueList:
+      type: object
+      description: A page of distinct values for one tag.
+      required:
+        - items
+        - total
+        - offset
+        - limit
+      properties:
+        items:
+          type: array
+          description: Each value appears once, even when several tracks or libraries share it.
+          items:
+            $ref: '#/components/schemas/EntityRef'
+        total:
+          type: integer
+          description: Number of distinct matching values before pagination.
+        offset:
+          type: integer
+          description: Zero-based index of the first returned value.
+        limit:
+          type: integer
+          description: Maximum number of values in this page.
+    FieldList:
+      type: object
+      description: All of an entity's fields.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: The fields, sorted by name.
+          items:
+            $ref: '#/components/schemas/Field'
+    Field:
+      type: object
+      description: A field of an entity, by the name `include`, `sort` and `filter` use for it.
+      required:
+        - name
+        - type
+        - operators
+        - sortable
+        - filterable
+        - browsable
+        - base
+        - granularities
+        - multiValued
+        - aggregates
+      properties:
+        name:
+          type: string
+          description: "Dotted path of the field in the entity, for example `release.name` or `tags.mood`."
+        type:
+          $ref: '#/components/schemas/FieldType'
+        operators:
+          type: array
+          description: Filter operators the field allows. Empty when it is not filterable.
+          items:
+            $ref: '#/components/schemas/FilterOperator'
+        sortable:
+          type: boolean
+          description: Whether `sort` accepts the field.
+        filterable:
+          type: boolean
+          description: Whether `filter` accepts the field.
+        browsable:
+          type: boolean
+          description: "For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields."
+        base:
+          type: boolean
+          description: |
+            Whether every item carries the field. Use `include` for optional response fields.
+            On tracks, `release.year` and `release.addedAt` are sort keys only. `include` rejects both.
+        granularities:
+          type: array
+          description: The granularities the field supports as a bucket field. Empty when it cannot be one.
+          items:
+            $ref: '#/components/schemas/Granularity'
+        multiValued:
+          type: boolean
+          description: Whether an item can have more than one value of the field. Sections on it expand the list.
+        aggregates:
+          type: array
+          description: The statistics the field supports. Empty when it has none.
+          items:
+            $ref: '#/components/schemas/Aggregate'
+    FieldType:
+      type: string
+      description: |
+        The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
+        is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
+        `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
+        as a UUID. A `ref` is a reference to another resource, an object with `id` and `name`: it is only a bucket field,
+        and its `.id` and `.name` fields sort and filter. New types may be added.
+      enum:
+        - string
+        - integer
+        - number
+        - date
+        - dateTime
+        - boolean
+        - uuid
+        - ref
+    FilterOperator:
+      type: string
+      description: |
+        A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`
+        lists each field's operators. New operators may be added.
+      enum:
+        - eq
+        - ne
+        - gt
+        - gte
+        - lt
+        - lte
+        - between
+        - contains
+        - startsWith
+        - endsWith
+        - in
+        - notIn
+        - before
+        - after
+    Aggregate:
+      type: string
+      description: A statistic over a field's values in a list. New aggregates may be added.
+      enum:
+        - sum
+        - min
+        - max
   responses:
     InternalError:
       description: Unexpected server failure. Details are in the server log.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Missing, invalid, or expired credentials.
+      headers:
+        WWW-Authenticate:
+          $ref: '#/components/headers/WWWAuthenticate'
       content:
         application/problem+json:
           schema:
@@ -187,8 +2619,551 @@ components:
       headers:
         ETag:
           $ref: '#/components/headers/ETag'
+    BadRequest:
+      description: The request is malformed or fails validation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: The caller is authenticated but not allowed to do this.
+      headers:
+        WWW-Authenticate:
+          $ref: '#/components/headers/WWWAuthenticate'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: No such resource or endpoint.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: "The request body is too large (`payload_too_large`)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: "Rate limited (`rate_limited`). Retry after the `Retry-After` seconds."
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: "The request conflicts with the server's state, for example `setup_complete` or `password_managed_externally`."
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  parameters:
+    offset:
+      name: offset
+      in: query
+      description: Zero-based index of the first item to return.
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    limit:
+      name: limit
+      in: query
+      description: Maximum number of items to return.
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 2000
+        default: 100
+    listLimit:
+      name: limit
+      in: query
+      description: Maximum number of items to return. `0` returns no items, only `total` and the blocks the request asks for.
+      required: false
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 2000
+        default: 100
+    total:
+      name: total
+      in: query
+      description: |
+        Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
+        which makes a page faster to get. Use it when you only show the first page, or page until a short page.
+      required: false
+      schema:
+        type: boolean
+        default: true
+    sort:
+      name: sort
+      in: query
+      description: |
+        Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
+        `release.year`, `release.addedAt`, `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`,
+        `trackNumber`, `discNumber`, `year`, `dates.recordingDate`, `dates.originalDate`, `dates.releaseDate`, `duration`,
+        `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,
+        `audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag
+        (a lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
+        `sort=tags.mood,-year`. A key does not need to be in `include`. The `dates` keys sort dates as tagged: a date with
+        only a year comes before the full dates of that year, and items without the date come first in ascending order.
+        `artists.name` and `participants.artist.name` sort the same as `displayArtist`, and `releaseArtists.name` and
+        `participants.releaseartist.name` the same as `displayReleaseArtist`. `release.year` and `release.addedAt` sort by
+        the release's year and added time as `/releases` sorts them. `title`, `release.name`, `displayArtist` and
+        `displayReleaseArtist` sort by normalized names that ignore case and accents (release and artist names also ignore
+        leading articles); when the server prefers sort tags, by the sort tags. As the last key, `release.name` also orders
+        each release by disc and track number, and `displayArtist` and `displayReleaseArtist` by release, disc and track
+        number. Keys through `release` keep each release's tracks together. The server adds a hidden final key, so every
+        order is total and stable. The default is `title`. `random` gives a random order and must be the only key; see
+        `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+    seed:
+      name: seed
+      in: query
+      description: |
+        Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
+        Without one, the server picks a seed and returns it in the list's `seed`. Ignored for other sorts.
+      required: false
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+    ids:
+      name: ids
+      in: query
+      description: |
+        Restricts the list to these ids, comma-separated. Ids that do not exist or that the caller cannot access are
+        absent from the result. It composes with `sort` and paging like any filter.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 200
+        items:
+          type: string
+          maxLength: 64
+    filter:
+      name: filter
+      in: query
+      description: |
+        Filter tracks by `field:operator:value` or `field:value`, for example `filter=year:gte:2000&filter=tags.mood:calm`.
+        `GET /fields?entity=track` lists fields and operators. See `Filters` for syntax and validation.
+
+        Use `tags.<name>` for a mapped lowercase tag. Filter credits by `participants.<role>.id`, `.name`,
+        or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+        `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+        require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+        Tracks without a release never match a `release.id` or `release.name` filter.
+      required: false
+      style: form
+      explode: true
+      example: ["year:gte:2000", "tags.mood:calm"]
+      schema:
+        $ref: '#/components/schemas/Filters'
+    q:
+      name: q
+      in: query
+      description: |
+        A text filter: returns only items that match this text, in the list's usual order. An item matches when each word
+        of `q` matches the start of a word in the item's text, ignoring case and accents. That text holds at least the
+        title, release name and artist names of a track, the name and release artist names of a release, and the name of an
+        artist, so `beat abb` matches a track of The Beatles' Abbey Road. The server may match more, such as sort names,
+        other participants or any part of a word. Some queries, such as ones with Chinese, Japanese or Korean characters or
+        with only very short words, use a simpler match: each word may match anywhere in the title, release name and
+        display artist names only, and case and accents may count. An item must match `q`, `filter` and `ids` together. An
+        empty or blank `q` is ignored.
+      required: false
+      schema:
+        type: string
+        maxLength: 256
+      example: beat abb
+    include:
+      name: include
+      in: query
+      description: |
+        Extras to add to each track, comma-separated: `displayReleaseArtist`, `releaseArtists`, `discSubtitle`, `genres`,
+        `compilation`, `explicitStatus`, `tags`, `participants`, `replayGain`, `musicBrainz`, `audio`, `dates`, `file`, `library` and `missing`.
+        An object extra followed by `.` and a member name sends only that member, for example
+        `include=file.size,audio.bitRate`; `tags.<name>` sends a single tag (a lowercase tag name the server maps) and
+        `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
+        `validation` problem on field `include`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 32
+        items:
+          type: string
+          maxLength: 64
+    sections:
+      name: sections
+      in: query
+      description: |
+        Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+        `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
+        response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+        `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+        field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+        ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+        the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+        so same-name groups stay apart. Items with no value, such as tracks without a release, share one section with a
+        null `label`. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
+        each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
+        sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
+        direction, and without one the server puts them first, ascending. A second field, as in
+        `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
+        follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+        After a first level with a granularity, such as `year:decade`, the second level must be the same field, as in
+        `sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.
+        A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
+        granularity is a `validation` problem on field `sections`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 2
+        items:
+          type: string
+          maxLength: 64
+      example: [release]
+    index:
+      name: index
+      in: query
+      description: |
+        A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
+        `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
+        first item, so a client can jump to a letter by paging from its offset with the same `sort` and `sections`. A
+        descending sort returns the buckets in descending order. The field must be the first `sections` field, or else the
+        first sort key (a key through the ref, such as `release.year`, for a ref field). A multi-valued field must be the
+        `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have
+        more than one `#` bucket, each with its own `key`. Ask for it on the first page only. Another field, `sort=random`,
+        or an unknown field or granularity is a `validation` problem on field `index`.
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+    facets:
+      name: facets
+      in: query
+      description: |
+        Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+        `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+        item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+        out. `selected` marks the values an active filter picks, which are returned even past the top values, unless no
+        item in the user's libraries has them (see `Facet`). Facets are not positional, so
+        they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+        is a `validation` problem on field `facets`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 10
+        items:
+          type: string
+          maxLength: 64
+      example: [genres]
+    facetLimit:
+      name: facetLimit
+      in: query
+      description: Values per facet in `facets`, besides the selected ones.
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+    facetMode:
+      name: facetMode
+      in: query
+      description: How `facets` count. By default each facet ignores the list's filters on its own field.
+      required: false
+      schema:
+        $ref: '#/components/schemas/FacetMode'
+    stats:
+      name: stats
+      in: query
+      description: |
+        Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+        maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+        list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+        positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+        aggregates is a `validation` problem on field `stats`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 10
+        items:
+          type: string
+          maxLength: 64
+      example: [duration]
+    facetField:
+      name: field
+      in: path
+      required: true
+      description: |
+        The bucket field to page, without a granularity (see `granularity`), for example `release`, `genres` or `year`.
+        `GET /fields` lists each field's granularities in `granularities`. A field that cannot group is a `validation` problem
+        on field `field`.
+      schema:
+        type: string
+        maxLength: 64
+      example: release
+    granularity:
+      name: granularity
+      in: query
+      description: |
+        How the field groups its values; `value` by default. A granularity the field lacks is a `validation` problem on
+        field `granularity`.
+      required: false
+      schema:
+        $ref: '#/components/schemas/Granularity'
+    listFilter:
+      name: listFilter
+      in: query
+      description: |
+        The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+        condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+      required: false
+      style: form
+      explode: true
+      example: ["year:gte:2000"]
+      schema:
+        $ref: '#/components/schemas/Filters'
+    listIds:
+      name: listIds
+      in: query
+      description: The base list's `ids`, with the same rules as the list's own `ids`.
+      required: false
+      style: form
+      explode: false
+      example: [7Hc1q5H3nJcQbV6jZxW0aL, 2X5BgBNyjPAbR6ufzrv2IR]
+      schema:
+        type: array
+        maxItems: 200
+        items:
+          type: string
+          maxLength: 64
+    listQ:
+      name: listQ
+      in: query
+      description: The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
+      required: false
+      schema:
+        type: string
+        maxLength: 256
+      example: beat abb
+    facetQ:
+      name: q
+      in: query
+      description: |
+        Returns only values whose label matches this text: each word of `q` must match the start of a word in the label,
+        ignoring case and accents. For example, `bea` matches `The Beatles`. To filter the base list's items, use `listQ`.
+      required: false
+      schema:
+        type: string
+        maxLength: 256
+      example: bea
+    facetSort:
+      name: sort
+      in: query
+      description: |
+        The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal
+        counts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,
+        comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
+        `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
+        order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
+        size; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it
+        counts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value
+        is a `validation` problem on field `sort`.
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+      example: -count
+    listSort:
+      name: listSort
+      in: query
+      description: |
+        With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
+        lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
+        `release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the
+        list's default sort, which must also meet the rule. A sort that breaks the rule, or `listSort` without `sort=list`,
+        is a `validation` problem on field `listSort`.
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+      example: -release.year
+    facetValueMode:
+      name: facetMode
+      in: query
+      description: |
+        How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+        ignores them, so it counts the items that have it, as if this field were not filtered. `conjunctive` counts within
+        the filtered list. Ignored with `sort=list`, which always counts within it.
+      required: false
+      schema:
+        $ref: '#/components/schemas/FacetMode'
+    facetInclude:
+      name: include
+      in: query
+      description: |
+        For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+        `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+        it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+        `validation` problem on field `include`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 32
+        example: [item.dates]
+        items:
+          type: string
+          maxLength: 64
+    releaseSort:
+      name: sort
+      in: query
+      description: |
+        Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,
+        `artists.name`, `year`, `dates.recordingDate`, `dates.originalDate`, `dates.releaseDate`, `trackCount`,
+        `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre, `tags.<name>` for a single
+        release-level tag, and `participants.<role>.name` for the first artist in a role.
+        For example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`. The
+        `dates` keys sort dates as tagged: a date with only a year comes before the full dates of that year, and releases
+        without the date come first in ascending order.
+        `artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.
+        `name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the
+        server prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by
+        release artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,
+        so every order is total and stable. The default is `name`. `random` gives a random order and must be the only
+        key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+    releaseFilter:
+      name: filter
+      in: query
+      description: |
+        Filter releases by `field:operator:value` or `field:value`, for example
+        `filter=year:gte:2000&filter=tags.releasetype:album`.
+        `GET /fields?entity=release` lists fields and operators. See `Filters` for syntax and validation.
+
+        `tags.<name>` accepts only release-level tags. Filter credits on the release or its tracks by
+        `participants.<role>.id`, `.name`, or `.subRole`, for example `filter=participants.performer.subRole:contains:guitar`.
+        `musicBrainz.artistIds` matches any credited artist's UUID. For credits and UUIDs, `ne` and `notIn`
+        require that no credit matches an excluded value. The server ignores unknown artist placeholders.
+      required: false
+      style: form
+      explode: true
+      example: ["year:gte:2000", "tags.releasetype:album"]
+      schema:
+        $ref: '#/components/schemas/Filters'
+    releaseInclude:
+      name: include
+      in: query
+      description: |
+        Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
+        `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+        example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
+        `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
+        are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 32
+        example: [dates, participants.composer]
+        items:
+          type: string
+          maxLength: 64
+    artistSort:
+      name: sort
+      in: query
+      description: |
+        Sort by `name` (the default), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
+        Separate keys with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.
+        For `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.
+        `sortName` always uses the explicit sort tag. `roles` (alias `role`) uses the first matching role in
+        alphabetical order. The server adds a stable tie-breaker to every order.
+        Use `random` alone for a random order. See `seed` to repeat it.
+      required: false
+      schema:
+        type: string
+        maxLength: 512
+    artistFilter:
+      name: filter
+      in: query
+      description: |
+        Filter artists by `field:operator:value` or `field:value`, for example
+        `filter=roles:composer&filter=libraries.id:1`.
+        `GET /fields?entity=artist` lists fields and operators. See `Filters` for syntax and validation.
+
+        `libraries.id` selects libraries the caller can access. Excluding a library leaves the artist's
+        credits in other selected libraries. `library.id` is an alias for `libraries.id`.
+
+        `roles` accepts the server's `ArtistRole` names. An unknown role returns a `validation` problem on
+        `filter`. With `ne` or `notIn`, a credit in an excluded role in any selected library excludes the
+        artist. `role` is an alias for `roles`.
+
+        `trackCount` and `releaseCount` count distinct tracks and releases that credit the artist in the selected
+        roles and libraries. Filters, sorting, and the response use the same counts.
+      required: false
+      style: form
+      explode: true
+      example: ["roles:composer", "libraries.id:1"]
+      schema:
+        $ref: '#/components/schemas/Filters'
+    artistInclude:
+      name: include
+      in: query
+      description: |
+        Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
+        `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+        `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
+        `include=roles` returns all of the artist's roles in those libraries.
+        Base fields are always sent. Naming a base field or an unknown field returns a validation error.
+      required: false
+      style: form
+      explode: false
+      schema:
+        type: array
+        maxItems: 32
+        example: [trackCount, releaseCount, roles]
+        items:
+          type: string
+          maxLength: 64
   headers:
+    WWWAuthenticate:
+      description: 'RFC 6750 Bearer challenge, for example `Bearer error="insufficient_scope", scope="read"`.'
+      schema:
+        type: string
     ETag:
       description: Entity tag for `If-None-Match` revalidation.
       schema:
         type: string
+    CacheControlNoStore:
+      description: Always `no-store`, because the response carries a secret.
+      schema:
+        type: string
+        enum:
+          - no-store

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"text/tabwriter"
 
 	"github.com/navidrome/navidrome/conf"
@@ -18,9 +17,9 @@ import (
 	"github.com/navidrome/navidrome/persistence"
 )
 
-// existingDBFile returns the database file (DbPath minus DSN params), and whether it exists.
+// existingDBFile returns the database file named by DbPath, and whether it exists.
 func existingDBFile() (string, bool) {
-	path, _, _ := strings.Cut(conf.Server.DbPath, "?")
+	path := db.FilePath(conf.Server().DbPath)
 	_, err := os.Stat(path)
 	return path, err == nil
 }

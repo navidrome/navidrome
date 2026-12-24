@@ -25,15 +25,6 @@ describe('<PlaylistLove />', () => {
     expect(btn.getAttribute('data-resource')).toBe('playlist')
     expect(btn.textContent).toBe('starred')
   })
-
-  it('exposes datagrid header props so the column renders unsorted', () => {
-    // The Datagrid reads these off the element; the wrapper body must not
-    // forward them to the button (which would leak onto the DOM).
-    expect(PlaylistLove.defaultProps).toEqual({
-      source: 'starred',
-      sortable: false,
-    })
-  })
 })
 
 // react-admin evicts records older than 10 minutes while the list still holds

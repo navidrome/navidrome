@@ -5,10 +5,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { SongContextMenu } from './SongContextMenu'
 import subsonic from '../subsonic'
 
-vi.mock('../dataProvider', () => ({
-  httpClient: vi.fn(),
-}))
-
 vi.mock('../subsonic', () => ({
   default: { getSimilarSongs2: vi.fn() },
 }))
@@ -131,30 +127,6 @@ describe('SongContextMenu', () => {
   })
 
   describe('Instant Mix action', () => {
-    it('calls getSimilarSongs2 with song id and shows loading notification', async () => {
-      render(
-        <TestContext>
-          <SongContextMenu record={{ id: 'song1', size: 1 }} resource="song" />
-        </TestContext>,
-      )
-
-      fireEvent.click(screen.getAllByRole('button')[1])
-      await waitFor(() =>
-        screen.getByText(/resources\.song\.actions\.instantMix/),
-      )
-      fireEvent.click(screen.getByText(/resources\.song\.actions\.instantMix/))
-
-      // Verify loading notification is shown
-      expect(mockNotify).toHaveBeenCalledWith('message.startingInstantMix', {
-        type: 'info',
-      })
-
-      await waitFor(() =>
-        expect(subsonic.getSimilarSongs2).toHaveBeenCalledWith('song1', 100),
-      )
-      expect(mockDispatch).toHaveBeenCalled()
-    })
-
     it('plays seed song first followed by similar songs', async () => {
       const seedRecord = { id: 'song1', title: 'Seed Song', size: 1 }
       render(
@@ -169,7 +141,11 @@ describe('SongContextMenu', () => {
       )
       fireEvent.click(screen.getByText(/resources\.song\.actions\.instantMix/))
 
+      expect(mockNotify).toHaveBeenCalledWith('message.startingInstantMix', {
+        type: 'info',
+      })
       await waitFor(() => expect(mockDispatch).toHaveBeenCalled())
+      expect(subsonic.getSimilarSongs2).toHaveBeenCalledWith('song1', 100)
 
       // Verify dispatch was called with playTracks action
       const dispatchCall = mockDispatch.mock.calls.find(

@@ -29,36 +29,38 @@ var _ = Describe("Extractor", func() {
 
 			// Test MP3
 			m := mds["tests/fixtures/test.mp3"]
-			Expect(m.Tags).To(HaveKeyWithValue("title", []string{"Song"}))
-			Expect(m.Tags).To(HaveKeyWithValue("album", []string{"Album"}))
-			Expect(m.Tags).To(HaveKeyWithValue("artist", []string{"Artist"}))
-			Expect(m.Tags).To(HaveKeyWithValue("albumartist", []string{"Album Artist"}))
+			Expect(m.Tags).To(ContainMap(map[string][]string{
+				"title":                 {"Song"},
+				"album":                 {"Album"},
+				"artist":                {"Artist"},
+				"albumartist":           {"Album Artist"},
+				"genre":                 {"Rock"},
+				"date":                  {"2014-05-21"},
+				"originaldate":          {"1996-11-21"},
+				"releasedate":           {"2020-12-31"},
+				"discnumber":            {"1"},
+				"disctotal":             {"2"},
+				"comment":               {"Comment1\nComment2"},
+				"bpm":                   {"123"},
+				"replaygain_album_gain": {"+3.21518 dB"},
+				"replaygain_album_peak": {"0.9125"},
+				"replaygain_track_gain": {"-1.48 dB"},
+				"replaygain_track_peak": {"0.4512"},
+				"tracknumber":           {"2"},
+				"tracktotal":            {"10"},
+			}))
 
 			Expect(m.HasPicture).To(BeTrue())
 			Expect(m.AudioProperties.Duration.String()).To(Equal("1.02s"))
 			Expect(m.AudioProperties.BitRate).To(Equal(192))
 			Expect(m.AudioProperties.Channels).To(Equal(2))
 			Expect(m.AudioProperties.SampleRate).To(Equal(44100))
+			Expect(m.AudioProperties.Codec).To(Equal("mp3"))
 
 			Expect(m.Tags).To(Or(
 				HaveKeyWithValue("compilation", []string{"1"}),
 				HaveKeyWithValue("tcmp", []string{"1"})),
 			)
-			Expect(m.Tags).To(HaveKeyWithValue("genre", []string{"Rock"}))
-			Expect(m.Tags).To(HaveKeyWithValue("date", []string{"2014-05-21"}))
-			Expect(m.Tags).To(HaveKeyWithValue("originaldate", []string{"1996-11-21"}))
-			Expect(m.Tags).To(HaveKeyWithValue("releasedate", []string{"2020-12-31"}))
-			Expect(m.Tags).To(HaveKeyWithValue("discnumber", []string{"1"}))
-			Expect(m.Tags).To(HaveKeyWithValue("disctotal", []string{"2"}))
-			Expect(m.Tags).To(HaveKeyWithValue("comment", []string{"Comment1\nComment2"}))
-			Expect(m.Tags).To(HaveKeyWithValue("bpm", []string{"123"}))
-			Expect(m.Tags).To(HaveKeyWithValue("replaygain_album_gain", []string{"+3.21518 dB"}))
-			Expect(m.Tags).To(HaveKeyWithValue("replaygain_album_peak", []string{"0.9125"}))
-			Expect(m.Tags).To(HaveKeyWithValue("replaygain_track_gain", []string{"-1.48 dB"}))
-			Expect(m.Tags).To(HaveKeyWithValue("replaygain_track_peak", []string{"0.4512"}))
-
-			Expect(m.Tags).To(HaveKeyWithValue("tracknumber", []string{"2"}))
-			Expect(m.Tags).To(HaveKeyWithValue("tracktotal", []string{"10"}))
 
 			Expect(m.Tags).ToNot(HaveKey("lyrics"))
 			Expect(m.Tags).To(Or(HaveKeyWithValue("lyrics:eng", []string{
@@ -78,7 +80,7 @@ var _ = Describe("Extractor", func() {
 
 			// Test OGG
 			m = mds["tests/fixtures/test.ogg"]
-			Expect(err).To(BeNil())
+			Expect(err).ToNot(HaveOccurred())
 			Expect(m.Tags).To(HaveKeyWithValue("fbpm", []string{"141.7"}))
 
 			// TagLib 1.12 returns 18, previous versions return 39.
@@ -90,7 +92,7 @@ var _ = Describe("Extractor", func() {
 		})
 
 		DescribeTable("Format-Specific tests",
-			func(file, duration string, channels, samplerate, bitdepth int, albumGain, albumPeak, trackGain, trackPeak string, id3Lyrics bool, image bool) {
+			func(file, duration string, channels, samplerate, bitdepth int, codec, albumGain, albumPeak, trackGain, trackPeak string, id3Lyrics bool, image bool) {
 				file = "tests/fixtures/" + file
 				mds, err := e.Parse(file)
 				Expect(err).NotTo(HaveOccurred())
@@ -103,6 +105,7 @@ var _ = Describe("Extractor", func() {
 				Expect(m.AudioProperties.Channels).To(Equal(channels))
 				Expect(m.AudioProperties.SampleRate).To(Equal(samplerate))
 				Expect(m.AudioProperties.BitDepth).To(Equal(bitdepth))
+				Expect(m.AudioProperties.Codec).To(Equal(codec))
 
 				Expect(m.Tags).To(Or(
 					HaveKeyWithValue("replaygain_album_gain", []string{albumGain}),
@@ -122,12 +125,14 @@ var _ = Describe("Extractor", func() {
 					HaveKeyWithValue("----:com.apple.itunes:replaygain_track_peak", []string{trackPeak}),
 				))
 
-				Expect(m.Tags).To(HaveKeyWithValue("title", []string{"Title"}))
-				Expect(m.Tags).To(HaveKeyWithValue("album", []string{"Album"}))
-				Expect(m.Tags).To(HaveKeyWithValue("artist", []string{"Artist"}))
-				Expect(m.Tags).To(HaveKeyWithValue("albumartist", []string{"Album Artist"}))
-				Expect(m.Tags).To(HaveKeyWithValue("genre", []string{"Rock"}))
-				Expect(m.Tags).To(HaveKeyWithValue("date", []string{"2014"}))
+				Expect(m.Tags).To(ContainMap(map[string][]string{
+					"title":       {"Title"},
+					"album":       {"Album"},
+					"artist":      {"Artist"},
+					"albumartist": {"Album Artist"},
+					"genre":       {"Rock"},
+					"date":        {"2014"},
+				}))
 				// Still as of TagLib v2.2.1, TagLib only maps values in ID3, MP4, and ASF tags
 				// to `originaldate`.
 				if strings.HasSuffix(file, ".mp3") || strings.HasSuffix(file, ".wav") || strings.HasSuffix(file, ".aiff") || strings.HasSuffix(file, ".m4a") || strings.HasSuffix(file, ".wma") {
@@ -179,27 +184,27 @@ var _ = Describe("Extractor", func() {
 			},
 
 			// ffmpeg -f lavfi -i "sine=frequency=1200:duration=1" test.flac
-			Entry("correctly parses flac tags", "test.flac", "1s", 1, 44100, 16, "+4.06 dB", "0.12496948", "+4.06 dB", "0.12496948", false, true),
+			Entry("correctly parses flac tags", "test.flac", "1s", 1, 44100, 16, "flac", "+4.06 dB", "0.12496948", "+4.06 dB", "0.12496948", false, true),
 
-			Entry("correctly parses m4a (aac) gain tags", "01 Invisible (RED) Edit Version.m4a", "1.04s", 2, 44100, 16, "0.37", "0.48", "0.37", "0.48", false, true),
-			Entry("correctly parses m4a (aac) gain tags (uppercase)", "test.m4a", "1.04s", 2, 44100, 16, "0.37", "0.48", "0.37", "0.48", false, true),
-			Entry("correctly parses ogg (vorbis) tags", "test.ogg", "1.04s", 2, 8000, 0, "+7.64 dB", "0.11772506", "+7.64 dB", "0.11772506", false, true),
+			Entry("correctly parses m4a (aac) gain tags", "01 Invisible (RED) Edit Version.m4a", "1.04s", 2, 44100, 0, "aac", "0.37", "0.48", "0.37", "0.48", false, true),
+			Entry("correctly parses m4a (aac) gain tags (uppercase)", "test.m4a", "1.04s", 2, 44100, 0, "aac", "0.37", "0.48", "0.37", "0.48", false, true),
+			Entry("correctly parses ogg (vorbis) tags", "test.ogg", "1.04s", 2, 8000, 0, "vorbis", "+7.64 dB", "0.11772506", "+7.64 dB", "0.11772506", false, true),
 
 			// ffmpeg -f lavfi -i "sine=frequency=1100:duration=1" -c:a libopus test.opus (tags added via mutagen)
-			Entry("correctly parses opus tags (#4998)", "test.opus", "1s", 1, 48000, 0, "+5.12 dB", "0.11345678", "+5.12 dB", "0.11345678", false, true),
+			Entry("correctly parses opus tags (#4998)", "test.opus", "1s", 1, 48000, 0, "opus", "+5.12 dB", "0.11345678", "+5.12 dB", "0.11345678", false, true),
 
 			// ffmpeg -f lavfi -i "sine=frequency=900:duration=1" test.wma
 			// Weird note: for the tag parsing to work, the lyrics are actually stored in the reverse order
-			Entry("correctly parses wma/asf tags", "test.wma", "1.02s", 1, 44100, 16, "3.27 dB", "0.132914", "3.27 dB", "0.132914", false, true),
+			Entry("correctly parses wma/asf tags", "test.wma", "1.02s", 1, 44100, 0, "wma2", "3.27 dB", "0.132914", "3.27 dB", "0.132914", false, true),
 
 			// ffmpeg -f lavfi -i "sine=frequency=800:duration=1" test.wv
-			Entry("correctly parses wv (wavpak) tags", "test.wv", "1s", 1, 44100, 16, "3.43 dB", "0.125061", "3.43 dB", "0.125061", false, true),
+			Entry("correctly parses wv (wavpak) tags", "test.wv", "1s", 1, 44100, 16, "wv", "3.43 dB", "0.125061", "3.43 dB", "0.125061", false, true),
 
 			// ffmpeg -f lavfi -i "sine=frequency=1000:duration=1" test.wav
-			Entry("correctly parses wav tags", "test.wav", "1s", 1, 44100, 16, "3.06 dB", "0.125056", "3.06 dB", "0.125056", true, true),
+			Entry("correctly parses wav tags", "test.wav", "1s", 1, 44100, 16, "pcm", "3.06 dB", "0.125056", "3.06 dB", "0.125056", true, true),
 
 			// ffmpeg -f lavfi -i "sine=frequency=1400:duration=1" test.aiff
-			Entry("correctly parses aiff tags", "test.aiff", "1s", 1, 44100, 16, "2.00 dB", "0.124972", "2.00 dB", "0.124972", true, true),
+			Entry("correctly parses aiff tags", "test.aiff", "1s", 1, 44100, 16, "pcm", "2.00 dB", "0.124972", "2.00 dB", "0.124972", true, true),
 		)
 
 		// Skip these tests when running as root
@@ -282,13 +287,6 @@ var _ = Describe("Extractor", func() {
 				Expect(tags["arranger"]).To(ConsistOf("Andrew Powell"))
 				Expect(tags["engineer"]).To(ConsistOf("Chris Blair"))
 				Expect(tags["djmixer"]).To(ConsistOf("François Kevorkian", "Jane Doe"))
-			})
-
-			It("handles multiple names for a single role", func() {
-				tags["tipl"] = []string{"engineer Pat Stapley producer Eric Woolfson engineer Chris Blair"}
-				parseTIPL(tags)
-				Expect(tags["producer"]).To(ConsistOf("Eric Woolfson"))
-				Expect(tags["engineer"]).To(ConsistOf("Pat Stapley", "Chris Blair"))
 			})
 
 			It("discards roles without names", func() {

@@ -1,6 +1,7 @@
 package criteria
 
-// Conjunctions need to implement this interface, to allow Criteria to extract child playlist references recursively
+// conjunction must be implemented by Conjunctions, to allow Criteria to extract child playlist references
+// recursively
 type conjunction interface {
 	ChildPlaylistIds() []string
 	ChildPlaylistPaths() []string
@@ -20,6 +21,14 @@ func (all All) MarshalJSON() ([]byte, error) {
 func (all All) ChildPlaylistIds() []string { return extractPlaylistField(all, "id") }
 
 func (all All) ChildPlaylistPaths() []string { return extractPlaylistField(all, "path") }
+
+// Credit requires one artist credit to satisfy all the member filters for a role.
+type Credit struct {
+	Role    string
+	Filters []Any
+}
+
+func (*Credit) fields() map[string]any { return nil }
 
 type (
 	Any []Expression

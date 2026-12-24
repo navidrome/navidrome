@@ -1,4 +1,3 @@
-// nolint:unused
 package scanner
 
 import (
@@ -7,8 +6,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Masterminds/squirrel"
 	ppl "github.com/google/go-pipeline/pkg/pipeline"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 )
@@ -23,7 +22,7 @@ import (
 //  3. Refreshes the album information in the database if any changes are detected.
 //  4. Logs the results and finalizes the phase by reporting the total number of
 //     refreshed and skipped albums.
-//  5. As a last step, it refreshes the artist statistics to reflect the changes
+//  5. As a last step, it refreshes the play counts of albums and artists, if there were changes
 type phaseRefreshAlbums struct {
 	ds        model.DataStore
 	ctx       context.Context //nolint:containedctx // phase runs under a single scan ctx
@@ -76,7 +75,7 @@ func (p *phaseRefreshAlbums) stages() []ppl.Stage[*model.Album] {
 }
 
 func (p *phaseRefreshAlbums) filterUnmodified(album *model.Album) (*model.Album, error) {
-	mfs, err := p.ds.MediaFile().GetAll(p.ctx, model.QueryOptions{Filters: squirrel.Eq{"album_id": album.ID}})
+	mfs, err := p.ds.MediaFile().GetAll(p.ctx, model.QueryOptions{Filters: sqlb.Eq{"album_id": album.ID}})
 	if err != nil {
 		log.Error(p.ctx, "Error loading media files for album", "album_id", album.ID, err)
 		return nil, err

@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -9,9 +10,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/tests"
+	"github.com/navidrome/navidrome/persistence"
+	"github.com/navidrome/navidrome/persistence/persistencetest"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -19,24 +21,25 @@ import (
 var _ = pprof.NewProfile("nd-profiler-test")
 
 var _ = Describe("profilerHandler", func() {
+	var ctx context.Context
+	BeforeEach(func() {
+		ctx = GinkgoT().Context()
+	})
+
 	// Mirrors how server.MountRouter mounts the handler.
 	mount := func() http.Handler {
 		router := chi.NewRouter()
-		router.Mount(path.Join(conf.Server.BasePath, "/debug"), profilerHandler())
+		router.Mount(path.Join(conf.Server().BasePath, "/debug"), profilerHandler())
 		return router
 	}
 
-	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
-	})
-
 	DescribeTable("serves a named profile",
 		func(basePath string) {
-			conf.Server.BasePath = basePath
+			conf.Update(func(c *conf.Options) { c.BasePath = basePath })
 
 			w := httptest.NewRecorder()
 			target := path.Join(basePath, "/debug/pprof/nd-profiler-test") + "?debug=1"
-			mount().ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
+			mount().ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, target, nil))
 
 			Expect(w.Code).To(Equal(http.StatusOK))
 			Expect(w.Body.String()).To(HavePrefix("nd-profiler-test profile: total 0"))
@@ -48,29 +51,44 @@ var _ = Describe("profilerHandler", func() {
 	)
 })
 
+type failingLibraryRepo struct {
+	model.LibraryRepository
+	err error
+}
+
+func (r failingLibraryRepo) GetAll(context.Context, ...model.QueryOptions) (model.Libraries, error) {
+	return nil, r.err
+}
+
 var _ = Describe("librariesWithChangedPID", func() {
-	var ds *tests.MockDataStore
-	var libs *tests.MockLibraryRepo
+	var ctx context.Context
+	var ds model.DataStore
 
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
-		libs = &tests.MockLibraryRepo{}
-		ds = &tests.MockDataStore{MockedLibrary: libs}
+		ctx = GinkgoT().Context()
+		ds = persistence.New(db.Db())
 	})
 
 	It("returns only the libraries whose PID config changed", func() {
 		pid := model.Library{}.EffectivePID()
-		libs.SetData(model.Libraries{
-			{ID: 1, Name: "Same", ScannedPIDAlbum: pid.Album, ScannedPIDTrack: pid.Track},
-			{ID: 2, Name: "Changed", PIDAlbum: "folder", ScannedPIDAlbum: pid.Album, ScannedPIDTrack: pid.Track},
-			{ID: 3, Name: "Never scanned"},
-		})
-		Expect(librariesWithChangedPID(GinkgoT().Context(), ds)).To(ConsistOf("Changed", "Never scanned"))
+		persistencetest.SetLibraries(ctx, ds, "/music/same", "/music/changed", "/music/never")
+		same, err := ds.Library().Get(ctx, 1)
+		Expect(err).ToNot(HaveOccurred())
+		same.Name = "Same"
+		Expect(ds.Library().Put(ctx, same)).To(Succeed())
+		Expect(ds.Library().Put(ctx, &model.Library{ID: 2, Name: "Changed", Path: "/music/changed", PIDAlbum: "folder"})).To(Succeed())
+		Expect(ds.Library().Put(ctx, &model.Library{ID: 3, Name: "Never scanned", Path: "/music/never"})).To(Succeed())
+		Expect(ds.Library().SetScannedPID(ctx, 1, pid)).To(Succeed())
+		Expect(ds.Library().SetScannedPID(ctx, 2, pid)).To(Succeed())
+
+		Expect(librariesWithChangedPID(ctx, ds)).To(ConsistOf("Changed", "Never scanned"))
 	})
 
 	It("returns the error from the repository", func() {
-		libs.Err = errors.New("db down")
-		_, err := librariesWithChangedPID(GinkgoT().Context(), ds)
+		ds = persistencetest.Stub(ds, persistencetest.Repos{Library: func(r model.LibraryRepository) model.LibraryRepository {
+			return failingLibraryRepo{LibraryRepository: r, err: errors.New("db down")}
+		}})
+		_, err := librariesWithChangedPID(ctx, ds)
 		Expect(err).To(MatchError("db down"))
 	})
 })

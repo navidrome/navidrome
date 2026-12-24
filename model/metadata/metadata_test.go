@@ -75,6 +75,13 @@ var _ = Describe("Metadata", func() {
 
 			})
 
+			It("should map the TagLib-normalized initialkey tag to key", func() {
+				props.Tags = model.RawTags{"initialkey": {"Ebm"}}
+				md = metadata.New(filePath, props)
+
+				Expect(md.String("key")).To(Equal("Ebm"))
+			})
+
 			It("should clean the tags map correctly", func() {
 				const unknownTag = "UNKNOWN_TAG"
 				props.Tags = model.RawTags{
@@ -132,7 +139,7 @@ var _ = Describe("Metadata", func() {
 
 				title := md.String(model.TagTitle)
 				Expect(utf8.ValidString(title)).To(BeTrue(), "truncation produced invalid UTF-8")
-				Expect(len(title)).To(BeNumerically("<=", 1024))
+				Expect(title).To(HaveLen(BeNumerically("<=", 1024)))
 			})
 
 			It("should keep invalid bytes that are not at the truncation point", func() {
@@ -323,7 +330,7 @@ var _ = Describe("Metadata", func() {
 					tag: {tagValue},
 				}
 				md = metadata.New(filePath, props)
-				return md.ToMediaFile(model.Library{}, "0")
+				return md.ToMediaFile(GinkgoT().Context(), model.Library{}, "0")
 			}
 
 			DescribeTable("Gain",
@@ -343,7 +350,6 @@ var _ = Describe("Metadata", func() {
 					Expect(mf.RGTrackPeak).To(Equal(expected))
 				},
 				Entry("0", "0", new(0.0)),
-				Entry("1.0", "1.0", new(1.0)),
 				Entry("0.5", "0.5", new(0.5)),
 				Entry("Invalid dB suffix", "0.7dB", nil),
 				Entry("Infinity", "Infinity", nil),

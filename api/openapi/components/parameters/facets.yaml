@@ -1,0 +1,20 @@
+name: facets
+in: query
+description: |
+  Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+  `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+  item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+  out. `selected` marks the values an active filter picks, which are returned even past the top values, unless no
+  item in the user's libraries has them (see `Facet`). Facets are not positional, so
+  they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+  is a `validation` problem on field `facets`.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 10
+  items:
+    type: string
+    maxLength: 64
+example: [genres]

@@ -16,18 +16,7 @@ func (m *mockFunctionChecker) FunctionExists(name string) bool {
 
 var _ = Describe("Capabilities", func() {
 	Describe("detectCapabilities", func() {
-		It("detects MetadataAgent capability when plugin exports artist biography function", func() {
-			checker := &mockFunctionChecker{
-				functions: map[string]bool{
-					FuncGetArtistBiography: true,
-				},
-			}
-
-			caps := detectCapabilities(checker)
-			Expect(caps).To(ContainElement(CapabilityMetadataAgent))
-		})
-
-		It("detects MetadataAgent capability when plugin exports multiple functions", func() {
+		It("detects MetadataAgent once when plugin exports several of its functions", func() {
 			checker := &mockFunctionChecker{
 				functions: map[string]bool{
 					FuncGetArtistMBID:  true,
@@ -37,9 +26,7 @@ var _ = Describe("Capabilities", func() {
 				},
 			}
 
-			caps := detectCapabilities(checker)
-			Expect(caps).To(ContainElement(CapabilityMetadataAgent))
-			Expect(caps).To(HaveLen(1)) // Should only have one MetadataAgent capability
+			Expect(detectCapabilities(checker)).To(ConsistOf(CapabilityMetadataAgent))
 		})
 
 		It("returns empty slice when no capability functions are exported", func() {
@@ -49,33 +36,7 @@ var _ = Describe("Capabilities", func() {
 				},
 			}
 
-			caps := detectCapabilities(checker)
-			Expect(caps).To(BeEmpty())
-		})
-
-		It("returns empty slice when plugin exports no functions", func() {
-			checker := &mockFunctionChecker{
-				functions: map[string]bool{},
-			}
-
-			caps := detectCapabilities(checker)
-			Expect(caps).To(BeEmpty())
-		})
-	})
-
-	Describe("hasCapability", func() {
-		It("returns true when capability exists", func() {
-			caps := []Capability{CapabilityMetadataAgent}
-			Expect(hasCapability(caps, CapabilityMetadataAgent)).To(BeTrue())
-		})
-
-		It("returns false when capability does not exist", func() {
-			var caps []Capability
-			Expect(hasCapability(caps, CapabilityMetadataAgent)).To(BeFalse())
-		})
-
-		It("returns false when capabilities slice is nil", func() {
-			Expect(hasCapability(nil, CapabilityMetadataAgent)).To(BeFalse())
+			Expect(detectCapabilities(checker)).To(BeEmpty())
 		})
 	})
 })

@@ -8,13 +8,12 @@ import (
 	"net/http/httptest"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/auth"
-	"github.com/navidrome/navidrome/core/playlists"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/server"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -27,12 +26,13 @@ var _ = Describe("Config API", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.EnableSharing = false
-		conf.Server.DevUIShowConfig = true // Enable config endpoint for tests
-		ds = &tests.MockDataStore{}
-		auth.Init(ds)
-		nativeRouter := New(ds, nil, playlists.NewPlaylists(ds, nil), nil, tests.NewMockLibraryService(), tests.NewMockUserService(), nil, nil, nil, nil, nil)
+		conf.Update(func(c *conf.Options) {
+			c.EnableSharing = false
+			c.DevUIShowConfig = true
+		}) // Enable config endpoint for tests
+		ds = persistence.New(db.Db())
+		auth.Init(ctx, ds)
+		nativeRouter := newTestRouter(ds, nil, nil, nil)
 		router = server.JWTVerifier(nativeRouter)
 
 		// Create test users
@@ -51,9 +51,7 @@ var _ = Describe("Config API", func() {
 			NewPassword: "userpass",
 		}
 
-		// Store in mock datastore
-		Expect(ds.User().Put(ctx, &adminUser)).To(Succeed())
-		Expect(ds.User().Put(ctx, &regularUser)).To(Succeed())
+		putUsers(ctx, ds, &adminUser, &regularUser)
 	})
 
 	Describe("GET /api/config", func() {
@@ -76,15 +74,17 @@ var _ = Describe("Config API", func() {
 				var resp configResponse
 				Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
 				Expect(resp.ID).To(Equal("config"))
-				Expect(resp.ConfigFile).To(Equal(conf.Server.ConfigFile))
+				Expect(resp.ConfigFile).To(Equal(conf.Server().ConfigFile))
 				Expect(resp.Config).ToNot(BeEmpty())
 			})
 
 			It("redacts sensitive fields", func() {
-				conf.Server.LastFM.ApiKey = "secretapikey123"
-				conf.Server.PasswordEncryptionKey = "encryptionkey789"
-				conf.Server.DevAutoCreateAdminPassword = "adminpassword123"
-				conf.Server.Prometheus.Password = "prometheuspass"
+				conf.Update(func(c *conf.Options) {
+					c.LastFM.ApiKey = "secretapikey123"
+					c.PasswordEncryptionKey = "encryptionkey789"
+					c.DevAutoCreateAdminPassword = "adminpassword123"
+					c.Prometheus.Password = "prometheuspass"
+				})
 
 				req := createAuthenticatedConfigRequest(adminToken)
 				w := httptest.NewRecorder()
@@ -113,8 +113,10 @@ var _ = Describe("Config API", func() {
 			})
 
 			It("handles empty sensitive values", func() {
-				conf.Server.LastFM.ApiKey = ""
-				conf.Server.PasswordEncryptionKey = ""
+				conf.Update(func(c *conf.Options) {
+					c.LastFM.ApiKey = ""
+					c.PasswordEncryptionKey = ""
+				})
 
 				req := createAuthenticatedConfigRequest(adminToken)
 				w := httptest.NewRecorder()
@@ -125,12 +127,12 @@ var _ = Describe("Config API", func() {
 				var resp configResponse
 				Expect(json.Unmarshal(w.Body.Bytes(), &resp)).To(Succeed())
 
-				// Check LastFM.ApiKey - should be preserved because it's sensitive
+				// Check LastFM.ApiKey - should be preserved because it's empty
 				lastfm, ok := resp.Config["LastFM"].(map[string]any)
 				Expect(ok).To(BeTrue())
 				Expect(lastfm["ApiKey"]).To(Equal(""))
 
-				// Empty sensitive values should remain empty - should be preserved because it's sensitive
+				// Empty sensitive values should remain empty
 				Expect(resp.Config["PasswordEncryptionKey"]).To(Equal(""))
 			})
 		})
@@ -167,46 +169,33 @@ var _ = Describe("Config API", func() {
 	})
 })
 
-var _ = Describe("redactValue function", func() {
-	It("partially masks long sensitive values", func() {
-		Expect(redactValue("LastFM.ApiKey", "ba46f0e84a")).To(Equal("b********a"))
-	})
-
-	It("fully masks long sensitive values that should be completely hidden", func() {
-		Expect(redactValue("PasswordEncryptionKey", "1234567890")).To(Equal("****"))
-		Expect(redactValue("DevAutoCreateAdminPassword", "1234567890")).To(Equal("****"))
-		Expect(redactValue("Prometheus.Password", "1234567890")).To(Equal("****"))
-	})
-
-	It("fully masks short sensitive values", func() {
-		Expect(redactValue("LastFM.Secret", "short")).To(Equal("****"))
-		Expect(redactValue("PasswordEncryptionKey", "12345")).To(Equal("****"))
-		Expect(redactValue("DevAutoCreateAdminPassword", "short")).To(Equal("****"))
-		Expect(redactValue("Prometheus.Password", "short")).To(Equal("****"))
-	})
-
-	It("does not mask non-sensitive values", func() {
-		Expect(redactValue("MusicFolder", "/path/to/music")).To(Equal("/path/to/music"))
-		Expect(redactValue("Port", "4533")).To(Equal("4533"))
-		Expect(redactValue("SomeOtherField", "secretvalue")).To(Equal("secretvalue"))
-	})
-
-	It("handles empty values", func() {
-		Expect(redactValue("LastFM.ApiKey", "")).To(Equal(""))
-		Expect(redactValue("NonSensitive", "")).To(Equal(""))
-	})
-
-	It("handles edge case values", func() {
-		Expect(redactValue("LastFM.ApiKey", "a")).To(Equal("****"))
-		Expect(redactValue("LastFM.ApiKey", "ab")).To(Equal("****"))
-		Expect(redactValue("LastFM.ApiKey", "abcdefg")).To(Equal("a*****g"))
-	})
-})
+var _ = DescribeTable("redactValue",
+	func(key, value, expected string) {
+		Expect(redactValue(key, value)).To(Equal(expected))
+	},
+	Entry("partially masks a long sensitive value", "LastFM.ApiKey", "ba46f0e84a", "b********a"),
+	Entry("partially masks at the 7-char boundary", "LastFM.ApiKey", "abcdefg", "a*****g"),
+	Entry("fully masks a short partial-mask value", "LastFM.ApiKey", "ab", "****"),
+	Entry("fully masks a 1-char partial-mask value", "LastFM.ApiKey", "a", "****"),
+	Entry("fully masks LastFM.Secret", "LastFM.Secret", "short", "****"),
+	Entry("fully masks PasswordEncryptionKey", "PasswordEncryptionKey", "1234567890", "****"),
+	Entry("fully masks a short PasswordEncryptionKey", "PasswordEncryptionKey", "12345", "****"),
+	Entry("fully masks DevAutoCreateAdminPassword", "DevAutoCreateAdminPassword", "1234567890", "****"),
+	Entry("fully masks a short DevAutoCreateAdminPassword", "DevAutoCreateAdminPassword", "short", "****"),
+	Entry("fully masks Prometheus.Password", "Prometheus.Password", "short", "****"),
+	Entry("fully masks a long Prometheus.Password", "Prometheus.Password", "1234567890", "****"),
+	Entry("keeps non-sensitive values", "SomeOtherField", "secretvalue", "secretvalue"),
+	Entry("keeps MusicFolder", "MusicFolder", "/path/to/music", "/path/to/music"),
+	Entry("keeps Port", "Port", "4533", "4533"),
+	Entry("keeps empty sensitive values", "LastFM.ApiKey", "", ""),
+	Entry("keeps empty fully-masked values", "PasswordEncryptionKey", "", ""),
+	Entry("keeps empty non-sensitive values", "NonSensitive", "", ""),
+)
 
 // Helper functions
 
 func createAuthenticatedConfigRequest(token string) *http.Request {
-	req := httptest.NewRequest(http.MethodGet, "/config/config", nil)
+	req := httptest.NewRequestWithContext(GinkgoT().Context(), http.MethodGet, "/config/config", nil)
 	req.Header.Set(consts.UIAuthorizationHeader, "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	return req
@@ -216,7 +205,7 @@ func createUnauthenticatedConfigRequest(method, path string, body *bytes.Buffer)
 	if body == nil {
 		body = &bytes.Buffer{}
 	}
-	req := httptest.NewRequest(method, path, body)
+	req := httptest.NewRequestWithContext(GinkgoT().Context(), method, path, body)
 	req.Header.Set("Content-Type", "application/json")
 	return req
 }

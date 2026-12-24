@@ -1,7 +1,11 @@
 package nativeapi
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -31,6 +35,9 @@ type PluginManager interface {
 	UpdatePluginConfig(ctx context.Context, id, configJSON string) error
 	UpdatePluginUsers(ctx context.Context, id, usersJSON string, allUsers bool) error
 	UpdatePluginLibraries(ctx context.Context, id, librariesJSON string, allLibraries, allowWriteAccess bool) error
+	UpdatePluginAuth(ctx context.Context, id string, linkByUsername, createUsers bool) error
+	UpdatePluginHosts(ctx context.Context, id, hostsJSON string, restrict bool) error
+	UpdatePluginSQLiteMaxSize(ctx context.Context, id string, maxSize int64) error
 	RescanPlugins(ctx context.Context) error
 	UnloadDisabledPlugins(ctx context.Context)
 }
@@ -73,11 +80,11 @@ func (api *Router) routes() http.Handler {
 		api.addArtistRoute(r)
 		rx(r, "/genre", api.ds.Genre(), false)
 		rx(r, "/player", api.ds.Player(), true)
-		rx(r, "/transcoding", api.ds.Transcoding(), conf.Server.EnableTranscodingConfig)
+		rx(r, "/transcoding", api.ds.Transcoding(), conf.Server().EnableTranscodingConfig)
 		api.addRadioRoute(r)
 		rx(r, "/tag", api.ds.Tag(), false)
 		rx(r, "/scrobble", api.ds.Scrobble(), false)
-		if conf.Server.EnableSharing {
+		if conf.Server().EnableSharing {
 			rx(r, "/share", api.share.Repository(), true)
 		}
 
@@ -103,17 +110,41 @@ func (api *Router) routes() http.Handler {
 	return r
 }
 
+// maxRESTBody caps POST and PUT bodies of the REST resource routes. The largest is a share listing its items' ids.
+const maxRESTBody = 1 << 20
+
+// limitJSONBody buffers the body so an oversized one is a 413: deluan/rest answers any read error with 422.
+func limitJSONBody(limit func() int64) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit()))
+			if err != nil {
+				status := http.StatusBadRequest
+				if errors.As(err, new(*http.MaxBytesError)) {
+					status = http.StatusRequestEntityTooLarge
+				}
+				http.Error(w, err.Error(), status)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+var limitRESTBody = limitJSONBody(func() int64 { return maxRESTBody })
+
 func rx[T any](r chi.Router, pathPrefix string, repo rest.Repository[T], persistable bool) {
 	r.Route(pathPrefix, func(r chi.Router) {
 		r.Get("/", rest.GetAll(repo))
 		if persistable {
-			r.Post("/", rest.Post(repo))
+			r.With(limitRESTBody).Post("/", rest.Post(repo))
 		}
 		r.Route("/{id}", func(r chi.Router) {
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
 			if persistable {
-				r.Put("/", rest.Put(repo))
+				r.With(limitRESTBody).Put("/", rest.Put(repo))
 				r.Delete("/", rest.Delete(repo))
 			}
 		})
@@ -125,9 +156,10 @@ func (api *Router) addPlaylistRoute(r chi.Router) {
 
 	r.Route("/playlist", func(r chi.Router) {
 		r.Get("/", rest.GetAll(repo))
+		createJSON := limitJSONBody(maxPlaylistJSONBody)(rest.Post(repo))
 		r.Post("/", func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Content-type") == "application/json" {
-				rest.Post(repo)(w, r)
+			if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType == "application/json" {
+				createJSON.ServeHTTP(w, r)
 				return
 			}
 			createPlaylistFromM3U(api.playlists)(w, r)
@@ -136,7 +168,7 @@ func (api *Router) addPlaylistRoute(r chi.Router) {
 		r.Route("/{id}", func(r chi.Router) {
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
-			r.Put("/", rest.Put(repo))
+			r.With(limitJSONBody(maxPlaylistJSONBody)).Put("/", rest.Put(repo))
 			r.Delete("/", rest.Delete(repo))
 			r.Post("/image", uploadPlaylistImage(api.playlists))
 			r.Delete("/image", deletePlaylistImage(api.playlists))
@@ -211,13 +243,13 @@ func writeDeleteManyResponse(w http.ResponseWriter, r *http.Request, ids []strin
 }
 
 func (api *Router) addInspectRoute(r chi.Router) {
-	if conf.Server.Inspect.Enabled {
+	if conf.Server().Inspect.Enabled {
 		r.Group(func(r chi.Router) {
-			if conf.Server.Inspect.MaxRequests > 0 {
-				log.Debug("Throttling inspect", "maxRequests", conf.Server.Inspect.MaxRequests,
-					"backlogLimit", conf.Server.Inspect.BacklogLimit, "backlogTimeout",
-					conf.Server.Inspect.BacklogTimeout)
-				r.Use(middleware.ThrottleBacklog(conf.Server.Inspect.MaxRequests, conf.Server.Inspect.BacklogLimit, time.Duration(conf.Server.Inspect.BacklogTimeout)))
+			if conf.Server().Inspect.MaxRequests > 0 {
+				log.Debug("Throttling inspect", "maxRequests", conf.Server().Inspect.MaxRequests,
+					"backlogLimit", conf.Server().Inspect.BacklogLimit, "backlogTimeout",
+					conf.Server().Inspect.BacklogTimeout)
+				r.Use(middleware.ThrottleBacklog(conf.Server().Inspect.MaxRequests, conf.Server().Inspect.BacklogLimit, time.Duration(conf.Server().Inspect.BacklogTimeout)))
 			}
 			r.Get("/inspect", inspect(api.ds))
 		})
@@ -225,7 +257,7 @@ func (api *Router) addInspectRoute(r chi.Router) {
 }
 
 func (api *Router) addConfigRoute(r chi.Router) {
-	if conf.Server.DevUIShowConfig {
+	if conf.Server().DevUIShowConfig {
 		r.Get("/config/*", getConfig)
 	}
 }
@@ -239,15 +271,15 @@ func (api *Router) addKeepAliveRoute(r chi.Router) {
 func (api *Router) addInsightsRoute(r chi.Router) {
 	r.Get("/insights/*", func(w http.ResponseWriter, r *http.Request) {
 		last, success := api.insights.LastRun(r.Context())
-		if conf.Server.EnableInsightsCollector {
-			_, _ = w.Write([]byte(`{"id":"insights_status", "lastRun":"` + last.Format("2006-01-02 15:04:05") + `", "success":` + strconv.FormatBool(success) + `}`)) //nolint:gosec
+		if conf.Server().EnableInsightsCollector {
+			_, _ = w.Write([]byte(`{"id":"insights_status", "lastRun":"` + last.Format("2006-01-02 15:04:05") + `", "success":` + strconv.FormatBool(success) + `}`))
 		} else {
 			_, _ = w.Write([]byte(`{"id":"insights_status", "lastRun":"disabled", "success":false}`))
 		}
 	})
 }
 
-// Middleware to ensure only admin users can access endpoints
+// adminOnlyMiddleware ensures only admin users can access endpoints
 func adminOnlyMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user, ok := request.UserFrom(r.Context())

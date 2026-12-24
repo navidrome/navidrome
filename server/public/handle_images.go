@@ -3,7 +3,6 @@ package public
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"time"
 
@@ -67,9 +66,9 @@ func (pub *Router) handleImages(w http.ResponseWriter, r *http.Request) {
 	if imghttp.WriteImageHeaders(w, r, img, artId.Hash) {
 		return
 	}
-	cnt, err := io.Copy(w, img)
-	if err != nil {
-		log.Warn(ctx, "Error sending image", "count", cnt, err)
+	if err := imghttp.WriteImage(w, r, img); err != nil {
+		log.Warn(ctx, "Error sending image", err)
+		http.Error(w, "Error sending image", http.StatusInternalServerError)
 	}
 }
 

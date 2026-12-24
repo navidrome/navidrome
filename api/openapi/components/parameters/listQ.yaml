@@ -1,0 +1,8 @@
+name: listQ
+in: query
+description: The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
+required: false
+schema:
+  type: string
+  maxLength: 256
+example: beat abb

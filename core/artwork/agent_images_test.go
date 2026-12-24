@@ -11,11 +11,11 @@ import (
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/core/agents"
+	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
-	"github.com/navidrome/navidrome/tests"
+	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/utils/str"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -65,8 +65,8 @@ func imageAgents(fakes ...*fakeImageAgent) *agents.Agents {
 		agents.Register(fake.name, func(model.DataStore) agents.Interface { return fake })
 		names = append(names, fake.name)
 	}
-	conf.Server.Agents = strings.Join(names, ",")
-	return agents.GetAgents(&tests.MockDataStore{}, nil)
+	conf.Update(func(c *conf.Options) { c.Agents = strings.Join(names, ",") })
+	return agents.GetAgents(persistence.New(db.Db()), nil)
 }
 
 var _ = Describe("agent images", func() {
@@ -76,8 +76,7 @@ var _ = Describe("agent images", func() {
 	)
 
 	BeforeEach(func() {
-		DeferCleanup(configtest.SetupConfig())
-		ctx = context.Background()
+		ctx = GinkgoT().Context()
 		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("image-bytes"))
 		}))
@@ -162,15 +161,20 @@ var _ = Describe("agent images", func() {
 			Expect(err).ToNot(HaveOccurred())
 		})
 
-		It("skips the external lookup for synthetic artists", func() {
+		It("skips the external lookup for synthetic artists, recording it as skipped", func() {
 			a := &fakeImageAgent{name: "agentA", imgs: []agents.ExternalImage{img("/a", 100)}}
 			ag := imageAgents(a)
 
 			for _, id := range []string{consts.UnknownArtistID, consts.VariousArtistsID} {
-				r, name, err := fetchArtistImage(ctx, ag, passthroughGate, model.Artist{ID: id, Name: "Various Artists"})
+				t := &ChainTrace{}
+				r, name, err := fetchArtistImage(withTrace(ctx, t), ag, passthroughGate, model.Artist{ID: id, Name: "Various Artists"})
 				Expect(r).To(BeNil())
 				Expect(name).To(BeEmpty())
 				Expect(err).ToNot(HaveOccurred())
+				Expect(t.Steps()).To(HaveExactElements(SatisfyAll(
+					HaveField("Outcome", OutcomeSkipped),
+					HaveField("Detail", ContainSubstring("synthetic")),
+				)))
 			}
 			Expect(a.artistCalls).To(Equal(0), "synthetic artists never reach the agents")
 		})
@@ -187,20 +191,8 @@ var _ = Describe("agent images", func() {
 				"a configured external token must never be silently absent from the chain")
 		})
 
-		It("records a skipped external candidate for synthetic artists", func() {
-			a := &fakeImageAgent{name: "agentA", imgs: []agents.ExternalImage{img("/a", 100)}}
-			ag := imageAgents(a)
-			t := &ChainTrace{}
-
-			_, _, _ = fetchArtistImage(withTrace(ctx, t), ag, passthroughGate,
-				model.Artist{ID: consts.VariousArtistsID, Name: "Various Artists"})
-			Expect(t.Steps()).To(HaveLen(1))
-			Expect(t.Steps()[0].Outcome).To(Equal(OutcomeSkipped))
-			Expect(t.Steps()[0].Detail).To(ContainSubstring("synthetic"))
-		})
-
 		It("clears typographic characters from the query name unless preserving unicode", func() {
-			conf.Server.DevPreserveUnicodeInExternalCalls = false
+			conf.Update(func(c *conf.Options) { c.DevPreserveUnicodeInExternalCalls = false })
 			a := &fakeImageAgent{name: "agentA"}
 			ag := imageAgents(a)
 

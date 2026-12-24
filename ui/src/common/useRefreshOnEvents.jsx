@@ -31,11 +31,15 @@ import { useSelector } from 'react-redux'
  * })
  *
  * @example
- * // Example 2: Statistics Dashboard - Reload stats when any music data changes
+ * // Example 2: Statistics Dashboard - Reload the song count when any music data changes
  * const loadStats = useCallback(async () => {
- *   const stats = await dataProvider.customRequest('GET', 'stats')
- *   setDashboardStats(stats)
- * }, [dataProvider, setDashboardStats])
+ *   const { total } = await dataProvider.getList('song', {
+ *     pagination: { page: 1, perPage: 1 },
+ *     sort: { field: 'title', order: 'ASC' },
+ *     filter: {},
+ *   })
+ *   setSongCount(total)
+ * }, [dataProvider, setSongCount])
  *
  * useRefreshOnEvents({
  *   events: ['album', 'song', 'artist'],

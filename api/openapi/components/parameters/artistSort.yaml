@@ -1,0 +1,13 @@
+name: sort
+in: query
+description: |
+  Sort by `name` (the default), `sortName`, `roles`, `releaseCount`, `trackCount`, `addedAt`, or `updatedAt`.
+  Separate keys with commas and prefix a key with `-` for descending order, for example `sort=-trackCount,name`.
+  For `name`, the server uses the normalized artist name or the sort tag if configured to prefer it.
+  `sortName` always uses the explicit sort tag. `roles` (alias `role`) uses the first matching role in
+  alphabetical order. The server adds a stable tie-breaker to every order.
+  Use `random` alone for a random order. See `seed` to repeat it.
+required: false
+schema:
+  type: string
+  maxLength: 512

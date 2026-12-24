@@ -56,7 +56,7 @@ func fromExternalFile(ctx context.Context, libFS fs.FS, files []string, pattern 
 	}
 }
 
-// These regexes are used to match the picture type in the file, in the order they are listed.
+// picTypeRegexes match the picture type in the file, in the order they are listed.
 var picTypeRegexes = []*regexp.Regexp{
 	regexp.MustCompile(`(?i).*cover.*front.*|.*front.*cover.*`),
 	regexp.MustCompile(`(?i).*front.*`),
@@ -167,7 +167,7 @@ func fromURL(ctx context.Context, imageUrl *url.URL) (io.ReadCloser, string, err
 		return nil, "", err
 	}
 	// An agent-advertised URL that 404s is a definitive miss, not a fault: settle absent
-	// instead of retrying forever and tripping the artwork breaker.
+	// instead of spending the retry budget and tripping the artwork breaker.
 	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 		resp.Body.Close()
 		return nil, "", model.ErrNotFound

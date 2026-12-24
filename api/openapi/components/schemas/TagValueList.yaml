@@ -1,0 +1,18 @@
+type: object
+description: A page of distinct values for one tag.
+required: [items, total, offset, limit]
+properties:
+  items:
+    type: array
+    description: Each value appears once, even when several tracks or libraries share it.
+    items:
+      $ref: ./EntityRef.yaml
+  total:
+    type: integer
+    description: Number of distinct matching values before pagination.
+  offset:
+    type: integer
+    description: Zero-based index of the first returned value.
+  limit:
+    type: integer
+    description: Maximum number of values in this page.

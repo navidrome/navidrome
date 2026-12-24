@@ -7,32 +7,32 @@ import (
 	"regexp"
 	"strings"
 
-	. "github.com/Masterminds/squirrel"
 	"github.com/deluan/rest"
 	"github.com/navidrome/navidrome/consts"
+	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/pocketbase/dbx"
 )
 
 type playerRepository struct {
 	sqlRepository
+	ownership
 }
 
-func NewPlayerRepository(db dbx.Builder) model.PlayerRepository {
-	r := &playerRepository{}
-	r.db = db
-	r.registerModel(&model.Player{}, map[string]filterFunc{
-		"name":      containsFilter("player.name"),
-		"hasapikey": hasAPIKeyFilter,
+func newPlayerRepository(db DBTX) model.PlayerRepository {
+	r := newRepository[model.Player](db, "player", tableConfig{
+		filters: map[string]filterFunc{
+			"name":      containsFilter("player.name"),
+			"hasapikey": hasAPIKeyFilter,
+		},
+		sorts: map[string]SQL{
+			"user_name": "username", //TODO rename all user_name and userName to username
+		},
 	})
-	r.setSortMappings(map[string]string{
-		"user_name": "username", //TODO rename all user_name and userName to username
-	})
-	return r
+	return &playerRepository{r, ownership{r}}
 }
 
-func hasAPIKeyFilter(_ string, value any) Sqlizer {
+func hasAPIKeyFilter(_ SQL, value any) Sqlizer {
 	if v, _ := value.(string); strings.EqualFold(v, "true") {
 		return NotEq{"player.api_key_hash": nil}
 	}
@@ -53,8 +53,7 @@ func (r *playerRepository) selectPlayer(ctx context.Context, options ...model.Qu
 
 func (r *playerRepository) Get(ctx context.Context, id string) (*model.Player, error) {
 	sel := r.selectPlayer(ctx).Where(Eq{"player.id": id})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
@@ -64,8 +63,7 @@ func (r *playerRepository) FindMatch(ctx context.Context, userId, client, userAg
 		Eq{"user_agent": userAgent},
 		Eq{"user_id": userId},
 	})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
@@ -80,11 +78,10 @@ func (r *playerRepository) CountByClient(ctx context.Context, options ...model.Q
 			"case when client = 'NavidromeUI' then name else client end as player",
 			"count(*) as count",
 		).GroupBy("client")
-	var res []struct {
+	res, err := r.queryAll[[]struct {
 		Player string
 		Count  int64
-	}
-	err := r.queryAll(ctx, sel, &res)
+	}](ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -105,16 +102,13 @@ func (r *playerRepository) Count(ctx context.Context, options ...rest.QueryOptio
 
 func (r *playerRepository) Read(ctx context.Context, id string) (*model.Player, error) {
 	sel := r.newRestSelect(ctx).Where(Eq{"player.id": id})
-	var res model.Player
-	err := r.queryOne(ctx, sel, &res)
+	res, err := r.queryOne[model.Player](ctx, sel)
 	return &res, err
 }
 
 func (r *playerRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.Player, error) {
 	sel := r.newRestSelect(ctx, r.parseRestOptions(ctx, options...))
-	res := model.Players{}
-	err := r.queryAll(ctx, sel, &res)
-	return res, err
+	return r.queryAll[model.Players](ctx, sel)
 }
 
 var apiKeyFormat = regexp.MustCompile(`^` + consts.APIKeyPrefix + `[0-9A-Za-z]{22}$`)
@@ -145,21 +139,16 @@ func (r *playerRepository) Save(ctx context.Context, t *model.Player) (string, e
 	if err := validateAPIKey(*t.APIKey); err != nil {
 		return "", err
 	}
-	values, err := toSQLArgs(t)
-	if err != nil {
-		return "", err
-	}
 	// Save only creates, so the key hash goes in the same INSERT and the unique index settles races
-	values["id"] = id.NewRandom()
-	values["api_key_hash"] = hashAPIKey(*t.APIKey)
-	_, err = r.executeSQL(ctx, Insert(r.tableName).SetMap(values))
+	newID := id.NewRandom()
+	_, err := r.executeSQL(ctx, Insert(r.tableName).Model(t).Set("id", newID).Set("api_key_hash", hashAPIKey(*t.APIKey)))
 	if isUniqueViolation(err) {
 		return "", apiKeyValidationError("ra.validation.unique")
 	}
 	if err != nil {
 		return "", err
 	}
-	return values["id"].(string), nil
+	return newID, nil
 }
 
 func (r *playerRepository) Update(ctx context.Context, id string, entity model.Player, cols ...string) error {
@@ -169,21 +158,12 @@ func (r *playerRepository) Update(ctx context.Context, id string, entity model.P
 		return r.updateOwned(ctx, id, t, cols...)
 	}
 	// The key and the other columns are two writes; commit both or neither
-	return r.inTx(func(tx *playerRepository) error {
-		if err := tx.SetAPIKey(ctx, id, *t.APIKey); err != nil {
+	return InTx(context.WithoutCancel(ctx), r.db, func(tx DBTX) error {
+		repo := newSQLStore(tx).Player().(*playerRepository)
+		if err := repo.SetAPIKey(ctx, id, *t.APIKey); err != nil {
 			return err
 		}
-		return tx.updateOwned(ctx, id, t, cols...)
-	})
-}
-
-func (r *playerRepository) inTx(block func(tx *playerRepository) error) error {
-	conn, ok := r.db.(*dbx.DB)
-	if !ok {
-		return block(r) // already inside a transaction
-	}
-	return conn.Transactional(func(tx *dbx.Tx) error {
-		return block(NewPlayerRepository(tx).(*playerRepository))
+		return repo.updateOwned(ctx, id, t, cols...)
 	})
 }
 
@@ -191,7 +171,8 @@ func (r *playerRepository) Delete(ctx context.Context, ids ...string) error {
 	return r.deleteOwnedAll(ctx, ids...)
 }
 
-// Keys are long random strings, not user-chosen passwords, so a fast unsalted hash is enough and keeps lookups indexed.
+// hashAPIKey uses a fast unsalted hash: keys are long random strings, not user-chosen passwords, so that is
+// enough and keeps lookups indexed.
 func hashAPIKey(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])
@@ -199,8 +180,8 @@ func hashAPIKey(key string) string {
 
 func (r *playerRepository) FindByAPIKey(ctx context.Context, key string) (*model.Player, error) {
 	sel := r.selectPlayer(ctx).Where(Eq{"player.api_key_hash": hashAPIKey(key)})
-	var res model.Player
-	if err := r.queryOne(ctx, sel, &res); err != nil {
+	res, err := r.queryOne[model.Player](ctx, sel)
+	if err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -210,12 +191,12 @@ func (r *playerRepository) FindByAPIKey(ctx context.Context, key string) (*model
 // admins, so nobody can mint a login for someone else.
 func (r *playerRepository) SetAPIKey(ctx context.Context, playerID, key string) error {
 	if key == "" {
-		return r.updateOwnedRow(ctx, playerID, ownerOrAdmin, map[string]any{"api_key_hash": nil})
+		return r.updateOwnedRow(ctx, playerID, ownerOrAdmin, map[SQL]any{"api_key_hash": nil})
 	}
 	if err := validateAPIKey(key); err != nil {
 		return err
 	}
-	err := r.updateOwnedRow(ctx, playerID, ownerOnly, map[string]any{"api_key_hash": hashAPIKey(key)})
+	err := r.updateOwnedRow(ctx, playerID, ownerOnly, map[SQL]any{"api_key_hash": hashAPIKey(key)})
 	if isUniqueViolation(err) {
 		return apiKeyValidationError("ra.validation.unique")
 	}

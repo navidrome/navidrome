@@ -6,7 +6,9 @@ type Data struct {
 	Uptime     int64  `json:"uptime"`
 	// Platform is the app store or hosting provider this instance runs on, self-declared via ND_PLATFORM
 	Platform string `json:"platform,omitempty"`
-	Build    struct {
+	// DBSize is the size in bytes of the main database file, without its WAL file
+	DBSize int64 `json:"dbSize,omitempty"`
+	Build  struct {
 		// build settings used by the Go compiler
 		Settings  map[string]string `json:"settings"`
 		GoVersion string            `json:"goVersion"`
@@ -20,7 +22,9 @@ type Data struct {
 		NumCPU        int    `json:"numCPU"`
 		Package       string `json:"package,omitempty"`
 	} `json:"os"`
-	Mem struct {
+	FFmpeg BinaryInfo `json:"ffmpeg"`
+	MPV    BinaryInfo `json:"mpv"`
+	Mem    struct {
 		Alloc      uint64 `json:"alloc"`
 		TotalAlloc uint64 `json:"totalAlloc"`
 		Sys        uint64 `json:"sys"`
@@ -43,6 +47,11 @@ type Data struct {
 		ActiveUsers   int64            `json:"activeUsers"`
 		ActivePlayers map[string]int64 `json:"activePlayers,omitempty"`
 		FileSuffixes  map[string]int64 `json:"fileSuffixes,omitempty"`
+		MissingFiles  int64            `json:"missingFiles"`
+		TotalSize     int64            `json:"totalSize"`
+		// Scan durations are in milliseconds, from the last successful scan of all libraries of each type
+		LastFullScanDuration  int64 `json:"lastFullScanDuration,omitempty"`
+		LastQuickScanDuration int64 `json:"lastQuickScanDuration,omitempty"`
 	} `json:"library"`
 	Config struct {
 		LogLevel                 string `json:"logLevel,omitempty"`
@@ -53,6 +62,10 @@ type Data struct {
 		ScanSchedule             string `json:"scanSchedule,omitempty"`
 		ScanWatcherWait          uint64 `json:"scanWatcherWait,omitempty"`
 		ScanOnStartup            bool   `json:"scanOnStartup,omitempty"`
+		ScanPurgeMissing         string `json:"scanPurgeMissing,omitempty"`
+		ScanFollowSymlinks       bool   `json:"scanFollowSymlinks,omitempty"`
+		ScanIgnoreDotFolders     bool   `json:"scanIgnoreDotFolders,omitempty"`
+		ScanRespectNoMedia       bool   `json:"scanRespectNoMedia,omitempty"`
 		EnableScheduledDBAnalyze bool   `json:"enableScheduledDBAnalyze,omitempty"`
 		TranscodingCacheSize     string `json:"transcodingCacheSize,omitempty"`
 		ImageCacheSize           string `json:"imageCacheSize,omitempty"`
@@ -75,6 +88,7 @@ type Data struct {
 		SessionTimeout           uint64 `json:"sessionTimeout,omitempty"`
 		SearchFullString         bool   `json:"searchFullString,omitempty"`
 		SearchBackend            string `json:"searchBackend,omitempty"`
+		RecentlyAddedBy          string `json:"recentlyAddedBy,omitempty"`
 		RecentlyAddedByModTime   bool   `json:"recentlyAddedByModTime,omitempty"`
 		PreferSortTags           bool   `json:"preferSortTags,omitempty"`
 		BackupSchedule           string `json:"backupSchedule,omitempty"`
@@ -85,6 +99,9 @@ type Data struct {
 		ReverseProxyConfigured   bool   `json:"reverseProxyConfigured,omitempty"`
 		HasCustomPID             bool   `json:"hasCustomPID,omitempty"`
 		HasCustomTags            bool   `json:"hasCustomTags,omitempty"`
+		EnableJellyfin           bool   `json:"enableJellyfin,omitempty"`
+		JellyfinQuickConnect     bool   `json:"jellyfinQuickConnect,omitempty"`
+		JellyfinAutoDiscovery    bool   `json:"jellyfinAutoDiscovery,omitempty"`
 	} `json:"config"`
 	Plugins map[string]PluginInfo `json:"plugins,omitempty"`
 }
@@ -92,6 +109,12 @@ type Data struct {
 type PluginInfo struct {
 	Name    string `json:"name"`
 	Version string `json:"version"`
+}
+
+// BinaryInfo describes an external program. Version is its raw version token, capped in length.
+type BinaryInfo struct {
+	Available bool   `json:"available"`
+	Version   string `json:"version,omitempty"`
 }
 
 type FSInfo struct {

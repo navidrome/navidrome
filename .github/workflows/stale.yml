@@ -51,6 +51,6 @@ jobs:
 
             This PR will automatically be closed in the near future if no further activity occurs. Thank you for all your contributions.
           stale-issue-label: 'stale'
-          exempt-issue-labels: 'keep,security'
+          exempt-issue-labels: 'keep,security,planned'
           stale-pr-label: 'stale'
           exempt-pr-labels: 'keep,security'

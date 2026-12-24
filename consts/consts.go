@@ -2,10 +2,7 @@ package consts
 
 import (
 	"os"
-	"strings"
 	"time"
-
-	"github.com/navidrome/navidrome/model/id"
 )
 
 const (
@@ -20,6 +17,8 @@ const (
 	LastScanErrorKey              = "LastScanError"
 	LastScanTypeKey               = "LastScanType"
 	LastScanStartTimeKey          = "LastScanStartTime"
+	LastFullScanDurationKey       = "LastFullScanDuration"
+	LastQuickScanDurationKey      = "LastQuickScanDuration"
 	LastDBAnalyzeAtKey            = "LastDBAnalyzeAt"
 	LastDBAnalyzeAttemptAtKey     = "LastDBAnalyzeAttemptAt"
 	DBAnalyzePendingKey           = "DBAnalyzePending"
@@ -34,6 +33,7 @@ const (
 	JWTPublicSecretKey     = "JWTPublicSecret"
 	JWTIssuer              = "ND"
 	DefaultSessionTimeout  = 48 * time.Hour
+	APIv1GrantIdleExpiry   = 90 * 24 * time.Hour
 	DefaultSmartRefresh    = 5 * time.Second
 	DefaultShareExpiration = 8760 * time.Hour
 	CookieExpiry           = 365 * 24 * 3600 // One year
@@ -83,6 +83,8 @@ const (
 
 	DefaultInfoLanguage = "en"
 
+	DefaultMinScrobbleDuration = 30 * time.Second
+
 	ArtistInfoTimeToLive      = 24 * time.Hour
 	AlbumInfoTimeToLive       = 7 * 24 * time.Hour
 	UpdateLastAccessFrequency = time.Minute
@@ -90,6 +92,7 @@ const (
 
 	I18nFolder     = "i18n"
 	ScanIgnoreFile = ".ndignore"
+	NoMediaFile    = ".nomedia"
 	ArtworkFolder  = "artwork"
 	// HashedArtworkFolder is a subtree of ArtworkFolder, kept apart from the name-addressed
 	// upload folders beside it so Prune's sweep never reaches them.
@@ -154,7 +157,7 @@ const (
 
 const (
 	//DefaultAlbumPID = "album_legacy"
-	DefaultAlbumPID = "musicbrainz_albumid|albumartistid,album,albumversion,releasedate"
+	DefaultAlbumPID = "musicbrainz_albumid|albumartistid,album,albumversion"
 	DefaultTrackPID = "musicbrainz_trackid|albumid,discnumber,tracknumber,title"
 )
 
@@ -169,6 +172,12 @@ const (
 	PurgeMissingNever  = "never"
 	PurgeMissingAlways = "always"
 	PurgeMissingFull   = "full"
+)
+
+const (
+	RecentlyAddedByScan    = "scan"
+	RecentlyAddedByBirth   = "birth"
+	RecentlyAddedByModTime = "modtime"
 )
 
 var (
@@ -208,14 +217,12 @@ var (
 
 var HTTPUserAgent = "Navidrome/" + Version + " - https://github.com/navidrome"
 
-var (
-	VariousArtists = "Various Artists"
-	// TODO This will be dynamic when using disambiguation
-	VariousArtistsID = "63sqASlAfjbGMuLP4JhnZU"
-	UnknownAlbum     = "[Unknown Album]"
-	UnknownArtist    = "[Unknown Artist]"
-	// TODO This will be dynamic when using disambiguation
-	UnknownArtistID     = id.NewHash(strings.ToLower(UnknownArtist))
+const (
+	VariousArtists      = "Various Artists"
+	VariousArtistsID    = "63sqASlAfjbGMuLP4JhnZU" // TODO This will be dynamic when using disambiguation
+	UnknownAlbum        = "[Unknown Album]"
+	UnknownArtist       = "[Unknown Artist]"
+	UnknownArtistID     = "6QiT23Pg8GAJHZop58uMKH" // TODO This will be dynamic when using disambiguation
 	VariousArtistsMbzId = "89ad4ac3-39f7-470e-963a-56509c546377"
 
 	ArtistJoiner = " • "

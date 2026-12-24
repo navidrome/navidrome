@@ -3,12 +3,36 @@ package subsonic
 import (
 	"cmp"
 	"context"
+	"errors"
 	"hash/maphash"
 	"sync"
 	"time"
 
 	"github.com/navidrome/navidrome/consts"
+	"github.com/navidrome/navidrome/model"
 )
+
+// maxUnknownKeys caps the keys holding failures for unknown ids. Wrong secrets need a real user, so a
+// client can hold at most one such key per user and they are never capped.
+const maxUnknownKeys = 10_000
+
+type authOutcome int
+
+const (
+	authPassed      authOutcome = iota // also server errors, which are not the client's fault
+	authWrongSecret                    // the user or key exists, so guesses must be counted
+	authUnknownID                      // nothing to break into, so counting is best effort
+)
+
+func authOutcomeOf(err error) authOutcome {
+	switch {
+	case errors.Is(err, model.ErrNotFound):
+		return authUnknownID
+	case errors.Is(err, model.ErrInvalidAuth):
+		return authWrongSecret
+	}
+	return authPassed
+}
 
 // authLimiter caps failed Subsonic logins per key. Checks run at most `limit` at a time and failures
 // are recorded afterwards, so a window admits up to 2*limit-1 guesses and valid requests only wait.
@@ -17,11 +41,14 @@ type authLimiter struct {
 	window    time.Duration
 	seed      maphash.Seed
 	mu        sync.Mutex
-	keys      map[uint64]*authAttempts // hashed, so attacker-chosen usernames cannot bloat memory
+	keys      map[uint64]*authAttempts // hashed, so a long username costs no more than a short one
+	unknown   int
 	lastSweep time.Time
 }
 
 type authAttempts struct {
+	hash     uint64
+	unknown  bool
 	failures int
 	start    time.Time
 	slots    chan struct{}
@@ -48,8 +75,8 @@ func newAuthLimiter(limit int, window time.Duration) *authLimiter {
 	}
 }
 
-// acquire reserves a credential check for key, waiting while other checks for the same key are in
-// flight. It only fails when the key already reached `limit` failures in the current window.
+// acquire reserves a credential check for key, waiting while `limit` checks for the same key are in flight.
+// It fails when the key has `limit` failures in the current window, or when ctx ends first.
 func (l *authLimiter) acquire(ctx context.Context, key string) (*authSlot, bool) {
 	if l == nil {
 		return nil, true
@@ -62,7 +89,7 @@ func (l *authLimiter) acquire(ctx context.Context, key string) (*authSlot, bool)
 	select {
 	case a.slots <- struct{}{}:
 	case <-ctx.Done():
-		l.unref(a)
+		l.unref(a, authPassed)
 		return nil, false
 	}
 
@@ -89,10 +116,11 @@ func (l *authLimiter) reserve(key string) (*authAttempts, bool) {
 	a := l.keys[h]
 	switch {
 	case a == nil:
-		a = &authAttempts{start: now, slots: make(chan struct{}, l.limit)}
+		a = &authAttempts{hash: h, start: now, slots: make(chan struct{}, l.limit)}
 		l.keys[h] = a
 	case now.Sub(a.start) >= l.window:
-		a.failures, a.start = 0, now
+		l.clearFailures(a)
+		a.start = now
 	}
 	if a.failures >= l.limit {
 		return nil, false
@@ -101,22 +129,39 @@ func (l *authLimiter) reserve(key string) (*authAttempts, bool) {
 	return a, true
 }
 
-func (l *authLimiter) unref(a *authAttempts) {
+// unref drops an entry as soon as it is idle with no failures, so only failing keys hold memory.
+func (l *authLimiter) unref(a *authAttempts, outcome authOutcome) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
+	if outcome == authUnknownID && a.failures == 0 {
+		if l.unknown < maxUnknownKeys {
+			l.unknown++
+			a.unknown = true
+		} else {
+			outcome = authPassed
+		}
+	}
+	if outcome != authPassed {
+		a.failures++
+	}
 	a.refs--
-	l.mu.Unlock()
+	if a.refs == 0 && a.failures == 0 {
+		delete(l.keys, a.hash)
+	}
 }
 
-func (s *authSlot) release(failed bool) {
+func (l *authLimiter) clearFailures(a *authAttempts) {
+	if a.unknown {
+		l.unknown--
+	}
+	a.failures, a.unknown = 0, false
+}
+
+func (s *authSlot) release(outcome authOutcome) {
 	if s == nil {
 		return
 	}
-	s.limiter.mu.Lock()
-	if failed {
-		s.entry.failures++
-	}
-	s.entry.refs--
-	s.limiter.mu.Unlock()
+	s.limiter.unref(s.entry, outcome)
 	<-s.entry.slots
 }
 
@@ -127,6 +172,7 @@ func (l *authLimiter) sweep(now time.Time) {
 	}
 	for h, a := range l.keys {
 		if a.refs == 0 && now.Sub(a.start) >= l.window {
+			l.clearFailures(a)
 			delete(l.keys, h)
 		}
 	}

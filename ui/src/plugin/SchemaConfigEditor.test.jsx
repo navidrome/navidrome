@@ -41,30 +41,6 @@ describe('SchemaConfigEditor', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('renders the component wrapper with valid schema', () => {
-    const { container } = renderWithProviders(
-      <SchemaConfigEditor schema={basicSchema} data={{}} onChange={vi.fn()} />,
-    )
-    // Check that the wrapper div is rendered (class name is generated)
-    expect(
-      container.querySelector('[class*="NDSchemaConfigEditor-root"]'),
-    ).toBeTruthy()
-  })
-
-  it('calls onChange on initial render', () => {
-    const onChange = vi.fn()
-    renderWithProviders(
-      <SchemaConfigEditor
-        schema={basicSchema}
-        data={{ name: 'Test' }}
-        onChange={onChange}
-      />,
-    )
-
-    // JSONForms calls onChange on initial render with initial state
-    expect(onChange).toHaveBeenCalled()
-  })
-
   it('passes data and errors to onChange callback', () => {
     const onChange = vi.fn()
     const initialData = { name: 'Test Value' }
@@ -82,5 +58,64 @@ describe('SchemaConfigEditor', () => {
       expect.objectContaining({ name: 'Test Value' }),
       expect.any(Array),
     )
+  })
+
+  describe('array validation errors', () => {
+    // Without an initial width, MUI's Hidden renders nothing in jsdom
+    const sizedTheme = createTheme({
+      props: { MuiWithWidth: { initialWidth: 'lg' } },
+    })
+
+    const renderArray = (itemSchema, items, uiSchema) => {
+      const schema = {
+        type: 'object',
+        properties: {
+          items: { type: 'array', maxItems: 2, items: itemSchema },
+        },
+      }
+      const { container } = render(
+        <Provider store={mockStore}>
+          <ThemeProvider theme={sizedTheme}>
+            <SchemaConfigEditor
+              schema={schema}
+              uiSchema={uiSchema}
+              data={{ items }}
+              onChange={vi.fn()}
+            />
+          </ThemeProvider>
+        </Provider>,
+      )
+      return container.querySelector('.MuiBadge-badge')?.textContent
+    }
+
+    const flatItem = {
+      type: 'object',
+      properties: { name: { type: 'string' } },
+    }
+    const nestedItem = {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        meta: { type: 'object', properties: { key: { type: 'string' } } },
+      },
+    }
+
+    const listWithDetail = {
+      type: 'VerticalLayout',
+      elements: [{ type: 'ListWithDetail', scope: '#/properties/items' }],
+    }
+
+    it.each([
+      ['table', flatItem, undefined],
+      ['nested layout', nestedItem, undefined],
+      ['list with detail', flatItem, listWithDetail],
+    ])('counts an error on the %s array once', (_, itemSchema, uiSchema) => {
+      expect(renderArray(itemSchema, [{}, {}, {}], uiSchema)).toBe('1')
+    })
+
+    it('still counts errors inside array items', () => {
+      const itemSchema = { ...flatItem, required: ['name'] }
+      expect(renderArray(itemSchema, [{ name: 'a' }, {}])).toBe('1')
+    })
   })
 })

@@ -1,0 +1,114 @@
+version: v1-draft
+exports:
+    nd_auth_get_logins:
+        description: GetLogins returns the login buttons this plugin offers, one per configured identity provider.
+        output:
+            $ref: '#/components/schemas/GetLoginsResponse'
+            contentType: application/json
+    nd_auth_start:
+        description: Start begins a login. The plugin returns the identity provider URL to send the browser to.
+        input:
+            $ref: '#/components/schemas/AuthStartRequest'
+            contentType: application/json
+        output:
+            $ref: '#/components/schemas/AuthStartResponse'
+            contentType: application/json
+    nd_auth_callback:
+        description: Callback finishes a login when the identity provider sends the browser back.
+        input:
+            $ref: '#/components/schemas/AuthCallbackRequest'
+            contentType: application/json
+        output:
+            $ref: '#/components/schemas/AuthCallbackResponse'
+            contentType: application/json
+components:
+    schemas:
+        AuthCallbackRequest:
+            description: AuthCallbackRequest is the request to finish a login.
+            properties:
+                loginId:
+                    type: string
+                    description: LoginID is the login the user chose.
+                callbackUrl:
+                    type: string
+                    description: CallbackURL is the same URL sent to Start.
+                query:
+                    type: object
+                    description: Query holds the callback query parameters, the first value of each.
+                keep:
+                    type: string
+                    description: Keep is the value Start returned.
+            required:
+                - loginId
+                - callbackUrl
+                - query
+        AuthCallbackResponse:
+            description: AuthCallbackResponse says who the user is.
+            properties:
+                subject:
+                    type: string
+                    description: |-
+                        Subject is the permanent identifier of the user at the identity provider, at most 1024
+                        bytes. For OIDC, build it from the iss and sub claims.
+                username:
+                    type: string
+                    description: Username links to an existing user or names a new one, when the admin allows it.
+                name:
+                    type: string
+                    description: Name is the display name for a new user.
+                email:
+                    type: string
+                    description: Email is the email for a new user.
+            required:
+                - subject
+                - username
+        AuthStartRequest:
+            description: AuthStartRequest is the request to begin a login.
+            properties:
+                loginId:
+                    type: string
+                    description: LoginID is the login the user chose.
+                callbackUrl:
+                    type: string
+                    description: CallbackURL is the absolute URL the identity provider must send the browser back to (redirect_uri).
+                state:
+                    type: string
+                    description: |-
+                        State is made and checked by Navidrome, to tie the callback to the browser that started the
+                        login. The plugin must make it come back in the callback query, as "state".
+            required:
+                - loginId
+                - callbackUrl
+                - state
+        AuthStartResponse:
+            description: AuthStartResponse tells Navidrome where to send the browser.
+            properties:
+                redirectUrl:
+                    type: string
+                    description: RedirectURL is the identity provider URL. Only http and https URLs are accepted.
+                keep:
+                    type: string
+                    description: Keep is opaque data (nonce, PKCE verifier) that Navidrome stores and gives back to Callback.
+            required:
+                - redirectUrl
+        GetLoginsResponse:
+            description: GetLoginsResponse lists the logins offered by the plugin.
+            properties:
+                logins:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/Login'
+            required:
+                - logins
+        Login:
+            description: Login is one login button.
+            properties:
+                id:
+                    type: string
+                    description: ID identifies the login in the plugin and in its URLs. It must match [a-z0-9_-]{1,32}.
+                label:
+                    type: string
+                    description: Label is the button text, for example "Sign in with Google".
+            required:
+                - id
+                - label

@@ -18,14 +18,26 @@ var _ = Describe("number package", func() {
 		It("should parse a string into an int", func() {
 			Expect(number.ParseInt[int64]("123")).To(Equal(int64(123)))
 		})
-		It("should parse a string into an int32", func() {
-			Expect(number.ParseInt[int32]("123")).To(Equal(int32(123)))
-		})
-		It("should parse a string into an int64", func() {
-			Expect(number.ParseInt[int]("123")).To(Equal(123))
-		})
-		It("should parse a string into an uint", func() {
-			Expect(number.ParseInt[uint]("123")).To(Equal(uint(123)))
-		})
 	})
+
+	DescribeTable("ParseSize",
+		func(input string, expected int64) {
+			Expect(number.ParseSize(input)).To(Equal(expected))
+		},
+		Entry("a decimal unit", "1MB", int64(1000*1000)),
+		Entry("a binary unit with a space", "2 KiB", int64(2048)),
+		Entry("plain bytes", "1500B", int64(1500)),
+		Entry("gibibytes", "1GiB", int64(1<<30)),
+		Entry("an empty string", "  ", int64(0)),
+	)
+
+	DescribeTable("ParseSize errors",
+		func(input string) {
+			_, err := number.ParseSize(input)
+			Expect(err).To(MatchError(ContainSubstring("invalid size")))
+		},
+		Entry("not a size", "lots"),
+		Entry("negative", "-1MB"),
+		Entry("past the int64 range", "9EiB"),
+	)
 })

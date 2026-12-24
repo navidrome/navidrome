@@ -259,11 +259,11 @@ export default {
               backgroundColor: 'inherit !important',
             },
           },
-          // Hide shuffle button label (first button)
+          // Hide top songs button label (first button)
           'button:first-child>span:first-child>span': {
             display: 'none',
           },
-          // Style shuffle button (first button)
+          // Style top songs button (first button)
           'button:first-child': {
             '@media screen and (max-width: 720px)': {
               transform: 'scale(1.5)',

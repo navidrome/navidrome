@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -13,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Masterminds/squirrel"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/utils"
@@ -28,7 +29,7 @@ const (
 func fromArtistFolder(ctx context.Context, libFS fs.FS, libPath, artistFolder, pattern string) sourceFunc {
 	return func() (io.ReadCloser, string, error) {
 		if libFS == nil {
-			return nil, "", fmt.Errorf("artist folder lookup unavailable")
+			return nil, "", errors.New("artist folder lookup unavailable")
 		}
 		rel, err := filepath.Rel(libPath, artistFolder)
 		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -154,11 +155,46 @@ func commonDir(paths []string) string {
 	return filepath.Clean(common)
 }
 
-func loadArtistFolder(ctx context.Context, ds model.DataStore, albums model.Albums, paths []string) (string, time.Time, error) {
-	if len(albums) == 0 {
+// artistLibrary holds where one library keeps an artist's albums. Each library is searched on its
+// own: a folder shared by albums of two libraries is outside both of them.
+type artistLibrary struct {
+	lib      libraryView
+	folder   string // "" when the artist folder is not a known folder of this library
+	imgFiles []string
+}
+
+// loadArtistLibraries returns one artistLibrary per library holding albums, sorted by library ID.
+// A library that cannot be opened is skipped and reported as unreadable, unless none can be opened.
+func loadArtistLibraries(ctx context.Context, ds model.DataStore, albums model.Albums) (libs []artistLibrary, unreadable bool, err error) {
+	byLib := slice.Group(albums, func(al model.Album) int { return al.LibraryID })
+	var viewErr error
+	for _, libID := range slices.Sorted(maps.Keys(byLib)) {
+		lib, err := loadLibraryView(ctx, ds, libID)
+		if err != nil {
+			log.Warn(ctx, "Artwork: Could not open library for artist image lookup", "libID", libID, err)
+			viewErr = err
+			continue
+		}
+		roots, imgFiles, _, err := loadArtistAlbumRoots(ctx, ds, byLib[libID])
+		if err != nil {
+			return nil, false, err
+		}
+		folder, _, err := loadArtistFolder(ctx, ds, libID, roots)
+		if err != nil {
+			return nil, false, err
+		}
+		libs = append(libs, artistLibrary{lib: lib, folder: folder, imgFiles: imgFiles})
+	}
+	if len(libs) == 0 && viewErr != nil {
+		return nil, false, viewErr
+	}
+	return libs, viewErr != nil, nil
+}
+
+func loadArtistFolder(ctx context.Context, ds model.DataStore, libID int, paths []string) (string, time.Time, error) {
+	if len(paths) == 0 {
 		return "", time.Time{}, nil
 	}
-	libID := albums[0].LibraryID // TODO: Support albums spanning multiple libraries
 
 	// paths holds one root per album: two or more distinct roots already meet at
 	// the artist folder, while a single root is an album folder needing a climb.
@@ -176,7 +212,7 @@ func loadArtistFolder(ctx context.Context, ds model.DataStore, albums model.Albu
 	log.Trace(ctx, "Artwork: Calculating artist folder details", "folderPath", folderPath, "folderID", folderID,
 		"libPath", libPath, "libID", libID, "albumPaths", paths)
 
-	folders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: squirrel.Eq{"folder.id": folderID, "missing": false}})
+	folders, err := ds.Folder().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"folder.id": folderID, "missing": false}})
 	if err != nil || len(folders) == 0 {
 		log.Warn(ctx, "Artwork: Could not find folder for artist", "folderPath", folderPath, "id", folderID,
 			"libPath", libPath, "libID", libID, err)

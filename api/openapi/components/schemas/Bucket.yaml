@@ -1,0 +1,41 @@
+type: object
+description: |
+  A group of a list's items by a bucket field: one value, ref, letter or period. In `sections` and `index`, the
+  buckets follow the list order and are contiguous: rows `offset` to `offset + count - 1` are exactly the bucket.
+required: [key, label, value, ref, count, offset, filter]
+properties:
+  key:
+    type: string
+    description: |
+      Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+      empty string for the bucket of items without a value.
+  label:
+    type: string
+    nullable: true
+    description: "Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value."
+  value:
+    nullable: true
+    description: The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+  ref:
+    description: The ref of a ref bucket field. Null for scalar fields and the null bucket.
+    nullable: true
+    allOf:
+      - $ref: ./EntityRef.yaml
+  count:
+    type: integer
+    description: Items in the bucket, or rows in an expanded list.
+  offset:
+    type: integer
+    nullable: true
+    description: Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
+  filter:
+    type: string
+    nullable: true
+    description: |
+      A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
+      `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
+      `letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field
+      the list cannot filter by (`GET /fields` lists the filterable ones).
+  selected:
+    type: boolean
+    description: For facets, whether an active filter selects this bucket.

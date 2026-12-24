@@ -2,20 +2,15 @@ package plugins
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
-	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -31,41 +26,17 @@ var _ = Describe("ArtworkService", Ordered, func() {
 		tmpDir, err = os.MkdirTemp("", "artwork-test-*")
 		Expect(err).ToNot(HaveOccurred())
 
-		// Copy the test-artwork plugin
-		srcPath := filepath.Join(testdataDir, "test-artwork"+PackageExtension)
-		destPath := filepath.Join(tmpDir, "test-artwork"+PackageExtension)
-		data, err := os.ReadFile(srcPath)
-		Expect(err).ToNot(HaveOccurred())
-		err = os.WriteFile(destPath, data, 0600)
-		Expect(err).ToNot(HaveOccurred())
-
-		// Compute SHA256 for the plugin
-		hash := sha256.Sum256(data)
-		hashHex := hex.EncodeToString(hash[:])
-
 		// Setup config
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.Plugins.Enabled = true
-		conf.Server.Plugins.Folder = conf.NewDir(tmpDir)
-		conf.Server.Plugins.AutoReload = false
+		DeferCleanup(conf.SnapshotConfig())
+		conf.Update(func(c *conf.Options) {
+			c.Plugins.Enabled = true
+			c.Plugins.Folder = conf.NewDir(tmpDir)
+			c.Plugins.AutoReload = false
+		})
 
+		dataStore := newTestDataStore(installTestPlugins(tmpDir, "test-artwork"+PackageExtension)...)
 		// Initialize auth (required for token generation)
-		ds := &tests.MockDataStore{MockedProperty: &tests.MockedPropertyRepo{}}
-		auth.Init(ds)
-
-		// Setup mock DataStore with pre-enabled plugin
-		mockPluginRepo := tests.CreateMockPluginRepo()
-		mockPluginRepo.Permitted = true
-		mockPluginRepo.SetData(model.Plugins{{
-			ID:      "test-artwork",
-			Path:    destPath,
-			SHA256:  hashHex,
-			Enabled: true,
-		}})
-		dataStore := &tests.MockDataStore{
-			MockedProperty: &tests.MockedPropertyRepo{},
-			MockedPlugin:   mockPluginRepo,
-		}
+		auth.Init(GinkgoT().Context(), dataStore)
 
 		// Create and start manager
 		manager = &Manager{
@@ -76,20 +47,9 @@ var _ = Describe("ArtworkService", Ordered, func() {
 		err = manager.Start(GinkgoT().Context())
 		Expect(err).ToNot(HaveOccurred())
 
-		DeferCleanup(func() {
-			_ = manager.Stop()
+		DeferCleanup(func(ctx SpecContext) {
+			_ = manager.Stop(ctx)
 			_ = os.RemoveAll(tmpDir)
-		})
-	})
-
-	Describe("Plugin Loading", func() {
-		It("should load plugin with artwork permission", func() {
-			manager.mu.RLock()
-			p, ok := manager.plugins["test-artwork"]
-			manager.mu.RUnlock()
-			Expect(ok).To(BeTrue())
-			Expect(p.manifest.Permissions).ToNot(BeNil())
-			Expect(p.manifest.Permissions.Artwork).ToNot(BeNil())
 		})
 	})
 
@@ -120,7 +80,10 @@ var _ = Describe("ArtworkService", Ordered, func() {
 				ID:          id,
 				Size:        size,
 			}
-			inputBytes, _ := json.Marshal(input)
+			inputBytes, err := json.Marshal(input)
+			if err != nil {
+				return "", err
+			}
 			_, outputBytes, err := instance.CallWithContext(ctx, "nd_test_artwork", inputBytes)
 			if err != nil {
 				return "", err
@@ -136,47 +99,22 @@ var _ = Describe("ArtworkService", Ordered, func() {
 			return output.URL, nil
 		}
 
-		It("should generate artist artwork URL", func() {
-			url, err := callTestArtwork(GinkgoT().Context(), "artist", "ar-123", 0)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(url).To(ContainSubstring("/img/"))
-			Expect(url).ToNot(ContainSubstring("size="))
+		DescribeTable("should generate an artwork URL for each type",
+			func(artworkType, id string, kind model.Kind) {
+				url, err := callTestArtwork(GinkgoT().Context(), artworkType, id, 0)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(url).To(ContainSubstring("/img/"))
+				Expect(url).ToNot(ContainSubstring("size="))
 
-			// Decode JWT and verify artwork ID
-			artID := decodeArtworkURL(url)
-			Expect(artID.Kind).To(Equal(model.KindArtistArtwork))
-			Expect(artID.ID).To(Equal("ar-123"))
-		})
-
-		It("should generate album artwork URL", func() {
-			url, err := callTestArtwork(GinkgoT().Context(), "album", "al-456", 0)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(url).To(ContainSubstring("/img/"))
-
-			artID := decodeArtworkURL(url)
-			Expect(artID.Kind).To(Equal(model.KindAlbumArtwork))
-			Expect(artID.ID).To(Equal("al-456"))
-		})
-
-		It("should generate track artwork URL", func() {
-			url, err := callTestArtwork(GinkgoT().Context(), "track", "mf-789", 0)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(url).To(ContainSubstring("/img/"))
-
-			artID := decodeArtworkURL(url)
-			Expect(artID.Kind).To(Equal(model.KindMediaFileArtwork))
-			Expect(artID.ID).To(Equal("mf-789"))
-		})
-
-		It("should generate playlist artwork URL", func() {
-			url, err := callTestArtwork(GinkgoT().Context(), "playlist", "pl-abc", 0)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(url).To(ContainSubstring("/img/"))
-
-			artID := decodeArtworkURL(url)
-			Expect(artID.Kind).To(Equal(model.KindPlaylistArtwork))
-			Expect(artID.ID).To(Equal("pl-abc"))
-		})
+				artID := decodeArtworkURL(url)
+				Expect(artID.Kind).To(Equal(kind))
+				Expect(artID.ID).To(Equal(id))
+			},
+			Entry("artist", "artist", "ar-123", model.KindArtistArtwork),
+			Entry("album", "album", "al-456", model.KindAlbumArtwork),
+			Entry("track", "track", "mf-789", model.KindMediaFileArtwork),
+			Entry("playlist", "playlist", "pl-abc", model.KindPlaylistArtwork),
+		)
 
 		It("should include size parameter when specified", func() {
 			url, err := callTestArtwork(GinkgoT().Context(), "album", "al-456", 300)
@@ -204,7 +142,7 @@ var _ = Describe("ArtworkService", Ordered, func() {
 	})
 })
 
-// Errorf creates an error from a format string (helper for tests)
+// Errorf returns an error with format as its text. It ignores args.
 func Errorf(format string, args ...any) error {
 	return &errorString{s: format}
 }
@@ -220,7 +158,7 @@ func (e *errorString) Error() string {
 // decodeArtworkURL extracts and decodes the JWT token from an artwork URL,
 // returning the parsed ArtworkID. Panics on error (test helper).
 func decodeArtworkURL(artworkURL string) model.ArtworkID {
-	// URL format: http://localhost/img/<token>?size=...
+	// URL format: http://localhost/share/img/<token>?size=...
 	// Extract token from path after /img/
 	idx := strings.Index(artworkURL, "/img/")
 	Expect(idx).To(BeNumerically(">=", 0), "URL should contain /img/")

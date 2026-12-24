@@ -1,0 +1,24 @@
+type: array
+description: |
+  Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
+  match. Use `between` for a range and `notIn` to exclude several values.
+
+  Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+  to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+  Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+
+  `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+  In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+  and backslashes as plain text.
+
+  `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+  `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+  `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+  A null number or text field matches no filter, even `ne`.
+
+  A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+  problem on the parameter.
+maxItems: 32
+items:
+  type: string
+  maxLength: 1024

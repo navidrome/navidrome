@@ -9,15 +9,15 @@ import (
 )
 
 type Radio struct {
-	ItemImage `structs:"-"`
+	ItemImage `db:",readonly"`
 
-	ID            string    `structs:"id"              json:"id"`
-	StreamUrl     string    `structs:"stream_url"      json:"streamUrl"`
-	Name          string    `structs:"name"            json:"name"`
-	HomePageUrl   string    `structs:"home_page_url"   json:"homePageUrl"`
-	UploadedImage string    `structs:"uploaded_image"   json:"uploadedImage,omitempty"`
-	CreatedAt     time.Time `structs:"created_at"      json:"createdAt"`
-	UpdatedAt     time.Time `structs:"updated_at"      json:"updatedAt"`
+	ID            string    `db:"id" json:"id"`
+	StreamUrl     string    `db:"stream_url" json:"streamUrl"`
+	Name          string    `db:"name" json:"name"`
+	HomePageUrl   string    `db:"home_page_url" json:"homePageUrl"`
+	UploadedImage string    `db:"uploaded_image" json:"uploadedImage,omitempty"`
+	CreatedAt     time.Time `db:"created_at,noupdate" json:"createdAt"`
+	UpdatedAt     time.Time `db:"updated_at" json:"updatedAt"`
 }
 
 func (r Radio) CoverArtID() ArtworkID {

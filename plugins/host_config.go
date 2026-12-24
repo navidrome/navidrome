@@ -11,7 +11,7 @@ import (
 )
 
 // configServiceImpl implements the host.ConfigService interface.
-// It provides access to plugin configuration values set in the Navidrome config file.
+// It provides access to the plugin configuration values stored in the database.
 type configServiceImpl struct {
 	pluginName string
 	config     map[string]string

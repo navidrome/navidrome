@@ -18,7 +18,7 @@ var _ = Describe("TranscodingRepository", func() {
 	BeforeEach(func() {
 		ctx = request.WithUser(log.NewContext(GinkgoT().Context()), regularUser)
 		adminCtx = request.WithUser(ctx, adminUser)
-		repo = NewTranscodingRepository(GetDBXBuilder())
+		repo = newSQLStore(testDB()).Transcoding()
 	})
 
 	AfterEach(func() {
@@ -31,18 +31,6 @@ var _ = Describe("TranscodingRepository", func() {
 	})
 
 	Describe("Admin User", func() {
-		It("creates a new transcoding", func() {
-			base, err := repo.CountAll(adminCtx)
-			Expect(err).ToNot(HaveOccurred())
-
-			err = repo.Put(adminCtx, &model.Transcoding{ID: "new", Name: "new", TargetFormat: "test_format", DefaultBitRate: 320, Command: "ffmpeg"})
-			Expect(err).ToNot(HaveOccurred())
-
-			count, err := repo.CountAll(adminCtx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(count).To(Equal(base + 1))
-		})
-
 		It("updates an existing transcoding", func() {
 			tr := &model.Transcoding{ID: "upd", Name: "old", TargetFormat: "test_format", DefaultBitRate: 100, Command: "ffmpeg"}
 			Expect(repo.Put(adminCtx, tr)).To(Succeed())
@@ -52,6 +40,62 @@ var _ = Describe("TranscodingRepository", func() {
 			res, err := repo.FindByFormat(adminCtx, "test_format")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(res.Name).To(Equal("updated"))
+		})
+
+		It("creates a transcoding without the client's id", func() {
+			adminRepo := repo.(*transcodingRepository)
+			id, err := adminRepo.Save(adminCtx, &model.Transcoding{ID: "client-picked", Name: "saved", TargetFormat: "test_format", DefaultBitRate: 128, Command: "ffmpeg"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(id).ToNot(Equal("client-picked"))
+
+			_, err = repo.Get(adminCtx, "client-picked")
+			Expect(err).To(MatchError(model.ErrNotFound))
+			saved, err := repo.Get(adminCtx, id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(saved.Name).To(Equal("saved"))
+		})
+
+		It("only writes the fields sent by the client", func() {
+			tr := model.Transcoding{ID: "partial", Name: "old", TargetFormat: "test_format", DefaultBitRate: 100, Command: "ffmpeg"}
+			Expect(repo.Put(adminCtx, &tr)).To(Succeed())
+
+			Expect(repo.Update(adminCtx, tr.ID, model.Transcoding{DefaultBitRate: 192}, "defaultBitRate", "target_format")).To(Succeed())
+
+			tr.DefaultBitRate = 192
+			Expect(repo.Get(adminCtx, tr.ID)).To(HaveValue(Equal(tr)))
+		})
+
+		It("writes every editable field", func() {
+			tr := model.Transcoding{ID: "all-fields", Name: "old", TargetFormat: "old_format", DefaultBitRate: 100, Command: "ffmpeg"}
+			Expect(repo.Put(adminCtx, &tr)).To(Succeed())
+			sent := model.Transcoding{Name: "new", TargetFormat: "test_format", DefaultBitRate: 192, Command: "new-command"}
+
+			Expect(repo.Update(adminCtx, tr.ID, sent, "name", "targetFormat", "defaultBitRate", "command")).To(Succeed())
+
+			sent.ID = tr.ID
+			Expect(repo.Get(adminCtx, tr.ID)).To(HaveValue(Equal(sent)))
+		})
+
+		DescribeTable("changes nothing when the client sends no known field",
+			func(cols ...string) {
+				tr := model.Transcoding{ID: "unknown", Name: "old", TargetFormat: "test_format", DefaultBitRate: 100, Command: "ffmpeg"}
+				Expect(repo.Put(adminCtx, &tr)).To(Succeed())
+
+				Expect(repo.Update(adminCtx, tr.ID, model.Transcoding{}, cols...)).To(Succeed())
+
+				Expect(repo.Get(adminCtx, tr.ID)).To(HaveValue(Equal(tr)))
+			},
+			Entry("empty body"),
+			Entry("column name instead of the JSON name", "target_format"),
+		)
+
+		It("does not create a transcoding when updating an unknown id", func() {
+			adminRepo := repo.(*transcodingRepository)
+			err := adminRepo.Update(adminCtx, "unknown-id", model.Transcoding{Name: "upd", TargetFormat: "test_format", DefaultBitRate: 128, Command: "ffmpeg"})
+			Expect(err).To(MatchError(model.ErrNotFound))
+
+			_, err = repo.Get(adminCtx, "unknown-id")
+			Expect(err).To(MatchError(model.ErrNotFound))
 		})
 
 		It("deletes a transcoding", func() {
@@ -100,12 +144,6 @@ var _ = Describe("TranscodingRepository", func() {
 			for _, t := range list {
 				Expect(t.Command).To(BeEmpty())
 			}
-		})
-
-		It("counts transcodings", func() {
-			count, err := repo.Count(ctx)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(count).To(BeNumerically(">=", 0))
 		})
 
 		It("can still resolve a transcoding for streaming via Get (Command not redacted)", func() {

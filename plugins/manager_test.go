@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/navidrome/navidrome/core/agents"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/server/events"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -17,6 +18,7 @@ var _ = Describe("Manager", Ordered, func() {
 
 	BeforeAll(func() {
 		ctx = GinkgoT().Context()
+		newTestDataStore(testManagerPlugins...)
 	})
 
 	Describe("Plugin Loading", func() {
@@ -30,7 +32,7 @@ var _ = Describe("Manager", Ordered, func() {
 	Describe("unloadPlugin", func() {
 		It("removes a loaded plugin", func() {
 			// Plugin is already loaded from Start
-			err := testManager.unloadPlugin("test-metadata-agent")
+			err := testManager.unloadPlugin(ctx, "test-metadata-agent")
 			Expect(err).ToNot(HaveOccurred())
 
 			names := testManager.PluginNames(string(CapabilityMetadataAgent))
@@ -38,7 +40,7 @@ var _ = Describe("Manager", Ordered, func() {
 		})
 
 		It("returns error when plugin not found", func() {
-			err := testManager.unloadPlugin("nonexistent")
+			err := testManager.unloadPlugin(ctx, "nonexistent")
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("not found"))
 		})
@@ -70,6 +72,59 @@ var _ = Describe("Manager", Ordered, func() {
 
 			names := testManager.PluginNames(string(CapabilityMetadataAgent))
 			Expect(names).ToNot(ContainElement("test-metadata-agent"))
+		})
+	})
+
+	Describe("UpdatePluginHosts", func() {
+		const id = "test-metadata-agent"
+		var repo model.PluginRepository
+
+		BeforeEach(func() {
+			newTestDataStore(testManagerPlugins...)
+			repo = testManager.ds.Plugin()
+			Expect(testManager.UpdatePluginHosts(ctx, id, `[" API.Example.com "]`, true)).To(Succeed())
+		})
+
+		It("stores the normalized list and the flag", func() {
+			stored, err := repo.Get(adminContext(ctx), id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.AllowedHosts).To(Equal(`["api.example.com"]`))
+			Expect(stored.RestrictHosts).To(BeTrue())
+		})
+
+		It("saves nothing when an entry is invalid", func() {
+			err := testManager.UpdatePluginHosts(ctx, id, `["other.com","http://bad"]`, false)
+			Expect(err).To(MatchError(model.ErrValidation))
+
+			stored, err := repo.Get(adminContext(ctx), id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.AllowedHosts).To(Equal(`["api.example.com"]`))
+			Expect(stored.RestrictHosts).To(BeTrue())
+		})
+	})
+
+	Describe("UpdatePluginSQLiteMaxSize", func() {
+		const id = "test-metadata-agent"
+		var repo model.PluginRepository
+
+		BeforeEach(func() {
+			newTestDataStore(testManagerPlugins...)
+			repo = testManager.ds.Plugin()
+			Expect(testManager.UpdatePluginSQLiteMaxSize(ctx, id, 1000)).To(Succeed())
+		})
+
+		It("stores the size", func() {
+			stored, err := repo.Get(adminContext(ctx), id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.SQLiteMaxSize).To(BeEquivalentTo(1000))
+		})
+
+		It("refuses a negative size and saves nothing", func() {
+			Expect(testManager.UpdatePluginSQLiteMaxSize(ctx, id, -1)).To(MatchError(model.ErrValidation))
+
+			stored, err := repo.Get(adminContext(ctx), id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(stored.SQLiteMaxSize).To(BeEquivalentTo(1000))
 		})
 	})
 
@@ -135,34 +190,14 @@ var _ = Describe("Manager", Ordered, func() {
 			}
 		})
 
-		It("sends refresh event with single plugin ID", func() {
-			manager.sendPluginRefreshEvent(ctx, "test-plugin")
-
-			Expect(broker.broadcastCalled).To(BeTrue())
-			Expect(broker.lastEvent).ToNot(BeNil())
-			Expect(broker.lastEventCtx).To(Equal(ctx))
-
-			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
-			Expect(ok).To(BeTrue(), "event should be a RefreshResource")
-			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["test-plugin"]}`))
-		})
-
 		It("sends refresh event with multiple plugin IDs", func() {
 			manager.sendPluginRefreshEvent(ctx, "plugin-1", "plugin-2", "plugin-3")
 
 			Expect(broker.broadcastCalled).To(BeTrue())
+			Expect(broker.lastEventCtx).To(Equal(ctx))
 			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
 			Expect(ok).To(BeTrue())
 			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["plugin-1","plugin-2","plugin-3"]}`))
-		})
-
-		It("sends refresh event with wildcard when using events.Any", func() {
-			manager.sendPluginRefreshEvent(ctx, events.Any)
-
-			Expect(broker.broadcastCalled).To(BeTrue())
-			refreshEvent, ok := broker.lastEvent.(*events.RefreshResource)
-			Expect(ok).To(BeTrue())
-			Expect(refreshEvent.Data(refreshEvent)).To(Equal(`{"plugin":["*"]}`))
 		})
 
 		It("does not panic when broker is nil", func() {

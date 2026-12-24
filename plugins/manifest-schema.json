@@ -84,6 +84,9 @@
         "kvstore": {
           "$ref": "#/$defs/KVStorePermission"
         },
+        "sqlite": {
+          "$ref": "#/$defs/SQLitePermission"
+        },
         "users": {
           "$ref": "#/$defs/UsersPermission"
         },
@@ -98,6 +101,9 @@
         },
         "scrobbleRetriever": {
           "$ref": "#/$defs/ScrobbleRetrieverPermission"
+        },
+        "auth": {
+          "$ref": "#/$defs/AuthPermission"
         }
       }
     },
@@ -212,6 +218,47 @@
         }
       }
     },
+    "SQLitePermission": {
+      "type": "object",
+      "description": "Private SQLite database permissions",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "Explanation for why a database is needed"
+        },
+        "maxSize": {
+          "type": "string",
+          "description": "Maximum database size (e.g., '10MB', '1GB'). An admin can change it. Default: 1MB"
+        },
+        "migrations": {
+          "type": "array",
+          "description": "Schema migrations, applied when the plugin loads. Entry i is the SQL for schema version i+1 and may hold several statements; the version is kept in PRAGMA user_version. The list is append-only: never edit, remove or reorder an entry already released",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "options": {
+          "$ref": "#/$defs/SQLiteOptions"
+        }
+      }
+    },
+    "SQLiteOptions": {
+      "type": "object",
+      "description": "Settings applied to every connection to the database",
+      "additionalProperties": false,
+      "properties": {
+        "foreignKeys": {
+          "type": "boolean",
+          "description": "Enforce foreign key constraints. Default: true"
+        },
+        "recursiveTriggers": {
+          "type": "boolean",
+          "description": "Let a trigger fire itself again, directly or through other triggers. Default: false"
+        }
+      }
+    },
     "TaskQueuePermission": {
       "type": "object",
       "description": "Task queue permissions for background task processing",
@@ -226,6 +273,23 @@
           "description": "Maximum total concurrent workers across all queues. Default: 1",
           "minimum": 1,
           "default": 1
+        },
+        "maxTaskDuration": {
+          "type": "integer",
+          "description": "Maximum run time of one task execution, in seconds. Capped by the server option Plugins.MaxTaskDuration. Default: 30",
+          "minimum": 1,
+          "default": 30
+        }
+      }
+    },
+    "AuthPermission": {
+      "type": "object",
+      "description": "Auth permission for logging users in through an external identity provider. Requires the 'users' permission",
+      "additionalProperties": false,
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "Explanation for why login access is needed"
         }
       }
     },

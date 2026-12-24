@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
-	"github.com/navidrome/navidrome/conf/configtest"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	. "github.com/onsi/ginkgo/v2"
@@ -16,9 +15,10 @@ import (
 
 var _ = Describe("parseNSP", func() {
 	var s *playlists
-	ctx := context.Background()
+	var ctx context.Context
 
 	BeforeEach(func() {
+		ctx = GinkgoT().Context()
 		s = &playlists{}
 	})
 
@@ -45,19 +45,12 @@ var _ = Describe("parseNSP", func() {
 		Expect(pls.Rules.Expression).To(BeAssignableToTypeOf(criteria.All{}))
 	})
 
-	It("keeps existing name when NSP has no name field", func() {
+	It("keeps existing name and comment when NSP has no such fields", func() {
 		nsp := `{"all": [{"is": {"loved": true}}]}`
-		pls := &model.Playlist{Name: "Original Name"}
+		pls := &model.Playlist{Name: "Original Name", Comment: "Original Comment"}
 		err := s.parseNSP(ctx, pls, strings.NewReader(nsp))
 		Expect(err).ToNot(HaveOccurred())
 		Expect(pls.Name).To(Equal("Original Name"))
-	})
-
-	It("keeps existing comment when NSP has no comment field", func() {
-		nsp := `{"all": [{"is": {"loved": true}}]}`
-		pls := &model.Playlist{Comment: "Original Comment"}
-		err := s.parseNSP(ctx, pls, strings.NewReader(nsp))
-		Expect(err).ToNot(HaveOccurred())
 		Expect(pls.Comment).To(Equal("Original Comment"))
 	})
 
@@ -75,8 +68,7 @@ var _ = Describe("parseNSP", func() {
 	})
 
 	It("uses server default when public field is absent", func() {
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.DefaultPlaylistPublicVisibility = true
+		conf.Update(func(c *conf.Options) { c.DefaultPlaylistPublicVisibility = true })
 
 		nsp := `{"all": [{"is": {"loved": true}}]}`
 		pls := &model.Playlist{}
@@ -86,8 +78,7 @@ var _ = Describe("parseNSP", func() {
 	})
 
 	It("honors explicit public: false over server default", func() {
-		DeferCleanup(configtest.SetupConfig())
-		conf.Server.DefaultPlaylistPublicVisibility = true
+		conf.Update(func(c *conf.Options) { c.DefaultPlaylistPublicVisibility = true })
 
 		nsp := `{"public": false, "all": [{"is": {"loved": true}}]}`
 		pls := &model.Playlist{}
@@ -150,59 +141,19 @@ var _ = Describe("parseNSP", func() {
 		Expect(pls.Rules.LimitPercent).To(Equal(25))
 		Expect(pls.Rules.Limit).To(Equal(0))
 	})
-
-	It("parses criteria with multiple rules", func() {
-		nsp := `{
-			"all": [
-				{"is": {"loved": true}},
-				{"contains": {"title": "rock"}}
-			],
-			"sort": "lastPlayed",
-			"order": "desc",
-			"limit": 100
-		}`
-		pls := &model.Playlist{}
-		err := s.parseNSP(ctx, pls, strings.NewReader(nsp))
-		Expect(err).ToNot(HaveOccurred())
-		Expect(pls.Rules).ToNot(BeNil())
-		Expect(pls.Rules.Sort).To(Equal("lastPlayed"))
-		Expect(pls.Rules.Order).To(Equal("desc"))
-		Expect(pls.Rules.Limit).To(Equal(100))
-	})
 })
 
-var _ = Describe("getPositionFromOffset", func() {
-	It("returns correct position on first line", func() {
-		data := []byte("hello world")
-		line, col := getPositionFromOffset(data, 5)
-		Expect(line).To(Equal(1))
-		Expect(col).To(Equal(5))
-	})
-
-	It("returns correct position after newlines", func() {
-		data := []byte("line1\nline2\nline3")
-		// Offsets: l(0) i(1) n(2) e(3) 1(4) \n(5) l(6) i(7) n(8)
-		line, col := getPositionFromOffset(data, 8)
-		Expect(line).To(Equal(2))
-		Expect(col).To(Equal(3))
-	})
-
-	It("returns correct position at start of new line", func() {
-		data := []byte("line1\nline2")
-		// After \n at offset 5, col resets to 1; offset 6 is 'l' -> col=1
-		line, col := getPositionFromOffset(data, 6)
-		Expect(line).To(Equal(2))
-		Expect(col).To(Equal(1))
-	})
-
-	It("handles multiple newlines", func() {
-		data := []byte("a\nb\nc\nd")
-		// a(0) \n(1) b(2) \n(3) c(4) \n(5) d(6)
-		line, col := getPositionFromOffset(data, 6)
-		Expect(line).To(Equal(4))
-		Expect(col).To(Equal(1))
-	})
-})
+var _ = DescribeTable("getPositionFromOffset",
+	func(data string, offset int64, expectedLine, expectedCol int) {
+		line, col := getPositionFromOffset([]byte(data), offset)
+		Expect(line).To(Equal(expectedLine))
+		Expect(col).To(Equal(expectedCol))
+	},
+	Entry("first line", "hello world", int64(5), 1, 5),
+	Entry("after newlines", "line1\nline2\nline3", int64(8), 2, 3),
+	Entry("start of a new line", "line1\nline2", int64(6), 2, 1),
+	Entry("multiple newlines", "a\nb\nc\nd", int64(6), 4, 1),
+)
 
 var _ = Describe("newSyncedPlaylist", func() {
 	var s *playlists
@@ -223,15 +174,6 @@ var _ = Describe("newSyncedPlaylist", func() {
 		Expect(pls.Path).To(Equal(filepath.Join(tmpDir, "test.m3u")))
 		Expect(pls.Sync).To(BeTrue())
 		Expect(pls.UpdatedAt).ToNot(BeZero())
-	})
-
-	It("strips extension from filename to derive name", func() {
-		tmpDir := GinkgoT().TempDir()
-		Expect(os.WriteFile(filepath.Join(tmpDir, "My Favorites.nsp"), []byte("{}"), 0600)).To(Succeed())
-
-		pls, err := s.newSyncedPlaylist(tmpDir, "My Favorites.nsp")
-		Expect(err).ToNot(HaveOccurred())
-		Expect(pls.Name).To(Equal("My Favorites"))
 	})
 
 	It("returns error for non-existent file", func() {

@@ -14,10 +14,10 @@ import (
 
 // TestLibraryInput is the input for nd_test_library callback.
 type TestLibraryInput struct {
-	Operation  string `json:"operation"` // "get_library", "get_all_libraries", "read_file", "list_dir", "write_file", "symlink"
+	Operation  string `json:"operation"` // "get_library", "get_all_libraries", "read_file", "list_dir", "write_file", "symlink", "truncate_file", "create_file"
 	LibraryID  int32  `json:"library_id,omitempty"`
 	MountPoint string `json:"mount_point,omitempty"` // For filesystem operations
-	FilePath   string `json:"file_path,omitempty"`   // For read_file operation (relative to mount point)
+	FilePath   string `json:"file_path,omitempty"`   // For all file operations except list_dir (relative to mount point)
 	Content    string `json:"content,omitempty"`     // For write_file operation
 	Target     string `json:"target,omitempty"`      // For symlink operation
 }
@@ -109,6 +109,19 @@ func ndTestLibrary() int32 {
 			pdk.OutputJSON(TestLibraryOutput{Error: &errStr})
 			return 0
 		}
+		pdk.OutputJSON(TestLibraryOutput{})
+		return 0
+
+	case "truncate_file", "create_file":
+		// Opens for reading only, with a flag that still changes the file
+		flag := map[string]int{"truncate_file": os.O_TRUNC, "create_file": os.O_CREATE}[input.Operation]
+		f, err := os.OpenFile(filepath.Join(input.MountPoint, input.FilePath), os.O_RDONLY|flag, 0600)
+		if err != nil {
+			errStr := err.Error()
+			pdk.OutputJSON(TestLibraryOutput{Error: &errStr})
+			return 0
+		}
+		f.Close()
 		pdk.OutputJSON(TestLibraryOutput{})
 		return 0
 
