@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -98,6 +99,11 @@ func (r *userRepository) GetAll(ctx context.Context, options ...model.QueryOptio
 }
 
 func (r *userRepository) Put(ctx context.Context, u *model.User) error {
+	return r.putUser(ctx, u)
+}
+
+// putUser updates the user, or inserts it if there is none. colsToUpdate limits only the update.
+func (r *userRepository) putUser(ctx context.Context, u *model.User, colsToUpdate ...string) error {
 	if u.ID == "" {
 		u.ID = id.NewRandom()
 	}
@@ -108,7 +114,7 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 	}
 	// The epoch bump rides the password UPDATE: as two statements they can interleave with a
 	// concurrent change and leave a session valid that the other change should have revoked.
-	update := Update(r.tableName).Where(Eq{"id": u.ID}).Model(u)
+	update := Update(r.tableName).Where(Eq{"id": u.ID}).Model(u, colsToUpdate...)
 	var isNewUser bool
 	var epoch int
 	if u.NewPassword != "" {
@@ -136,6 +142,21 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 		}
 	}
 
+	if err := r.assignLibraries(ctx, u, isNewUser); err != nil {
+		return err
+	}
+
+	// Only the caller's own token can be refreshed in-flight; an admin resetting another
+	// user must keep their own epoch.
+	if u.NewPassword != "" && !isNewUser && loggedUser(ctx).ID == u.ID {
+		request.SetTokenEpoch(ctx, epoch)
+	}
+
+	return nil
+}
+
+// assignLibraries gives an admin every library, and a new regular user the default ones.
+func (r *userRepository) assignLibraries(ctx context.Context, u *model.User, isNewUser bool) error {
 	// Auto-assign all libraries to admin users in a single SQL operation
 	if u.IsAdmin {
 		sql := Expr(
@@ -155,13 +176,6 @@ func (r *userRepository) Put(ctx context.Context, u *model.User) error {
 			return fmt.Errorf("failed to assign default libraries to new user: %w", err)
 		}
 	}
-
-	// Only the caller's own token can be refreshed in-flight; an admin resetting another
-	// user must keep their own epoch.
-	if u.NewPassword != "" && !isNewUser && loggedUser(ctx).ID == u.ID {
-		request.SetTokenEpoch(ctx, epoch)
-	}
-
 	return nil
 }
 
@@ -249,7 +263,10 @@ func (r *userRepository) Save(ctx context.Context, u *model.User) (string, error
 	return u.ID, err
 }
 
-func (r *userRepository) Update(ctx context.Context, id string, entity model.User, _ ...string) error {
+// userRESTFields are the only fields a REST client may write. The others are server-managed.
+var userRESTFields = []string{"userName", "name", "email", "isAdmin", "scrobbleFilter", "password"}
+
+func (r *userRepository) Update(ctx context.Context, id string, entity model.User, cols ...string) error {
 	u := &entity
 	u.ID = id
 	usr := loggedUser(ctx)
@@ -274,13 +291,19 @@ func (r *userRepository) Update(ctx context.Context, id string, entity model.Use
 	if err := validatePasswordChange(u, usr); err != nil {
 		return err
 	}
-	if err := validateUsernameUnique(ctx, r, u); err != nil {
-		return err
+	fields := sentFields(userRESTFields, cols)
+	if len(fields) == 0 {
+		return nil
+	}
+	if slices.Contains(fields, "userName") {
+		if err := validateUsernameUnique(ctx, r, u); err != nil {
+			return err
+		}
 	}
 	if err := validateScrobbleFilter(u); err != nil {
 		return err
 	}
-	return r.Put(ctx, u)
+	return r.putUser(ctx, u, append(fields, "updatedAt")...)
 }
 
 // hasAutogenPassword needs a user with the password already decrypted

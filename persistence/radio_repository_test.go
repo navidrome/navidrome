@@ -126,6 +126,32 @@ var _ = Describe("RadioRepository", func() {
 				Expect(item.HomePageUrl).To(Equal(radio.HomePageUrl))
 			})
 
+			It("writes every editable field", func() {
+				radio := radioWithHomePage
+				Expect(repo.Put(ctx, &radio)).To(Succeed())
+				sent := model.Radio{Name: "New", StreamUrl: "https://example.com/new", HomePageUrl: "https://example.com/new-home"}
+
+				Expect(repo.Update(ctx, radio.ID, sent, "name", "streamUrl", "homePageUrl")).To(Succeed())
+
+				item, err := repo.Get(ctx, radio.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(item.Name).To(Equal("New"))
+				Expect(item.StreamUrl).To(Equal("https://example.com/new"))
+				Expect(item.HomePageUrl).To(Equal("https://example.com/new-home"))
+			})
+
+			It("does not blank a field sent with its column name", func() {
+				radio := radioWithHomePage
+				Expect(repo.Put(ctx, &radio)).To(Succeed())
+
+				Expect(repo.Update(ctx, radio.ID, model.Radio{Name: "Renamed"}, "name", "stream_url")).To(Succeed())
+
+				item, err := repo.Get(ctx, radio.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(item.Name).To(Equal("Renamed"))
+				Expect(item.StreamUrl).To(Equal(radio.StreamUrl))
+			})
+
 			Context("when the client sends an uploaded image", func() {
 				var radio model.Radio
 				planted := model.Radio{Name: "Renamed", StreamUrl: "https://example.com/new", UploadedImage: "../../navidrome.db"}
@@ -154,13 +180,13 @@ var _ = Describe("RadioRepository", func() {
 					Expect(item.UploadedImage).To(Equal("cover.png"))
 				})
 
-				It("ignores it when no columns are listed", func() {
+				It("changes nothing when no columns are listed", func() {
 					Expect(repo.Update(ctx, radio.ID, planted)).To(Succeed())
 
 					item, err := repo.Get(ctx, radio.ID)
 					Expect(err).ToNot(HaveOccurred())
-					Expect(item.Name).To(Equal("Renamed"))
-					Expect(item.StreamUrl).To(Equal("https://example.com/new"))
+					Expect(item.Name).To(Equal(radio.Name))
+					Expect(item.StreamUrl).To(Equal(radio.StreamUrl))
 					Expect(item.UploadedImage).To(Equal("cover.png"))
 				})
 			})

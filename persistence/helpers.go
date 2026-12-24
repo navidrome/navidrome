@@ -2,12 +2,14 @@ package persistence
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 var matchFirstCap = regexp.MustCompile("(.)([A-Z][a-z]+)")
@@ -17,6 +19,14 @@ func toSnakeCase(str string) string {
 	snake := matchFirstCap.ReplaceAllString(str, "${1}_${2}")
 	snake = matchAllCap.ReplaceAllString(snake, "${1}_${2}")
 	return strings.ToLower(snake)
+}
+
+// sentFields returns the writable fields found in cols, the JSON keys of a REST update, in any case as the
+// decoder accepts them. If it returns none, skip the update: with no columns, put writes the whole row.
+func sentFields(writable, cols []string) []string {
+	return slice.Filter(writable, func(field string) bool {
+		return slices.ContainsFunc(cols, func(c string) bool { return strings.EqualFold(c, field) })
+	})
 }
 
 var matchUnderscore = regexp.MustCompile("_([A-Za-z])")
