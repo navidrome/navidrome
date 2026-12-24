@@ -19,8 +19,8 @@ func (r *albumRepository) GroupsByCriteria(ctx context.Context, c criteria.Crite
 
 type groupQuery struct {
 	smartPlaylistCriteria
-	base       SelectBuilder
-	unfiltered bool
+	base  SelectBuilder
+	scope trackScope
 }
 
 func (r sqlRepository) listGroups(ctx context.Context, c criteria.Criteria, entity criteriaEntity, g criteria.Grouping) (criteria.GroupCursor, error) {
@@ -37,17 +37,15 @@ func (r sqlRepository) listGroups(ctx context.Context, c criteria.Criteria, enti
 
 func (r sqlRepository) groupSource(ctx context.Context, c criteria.Criteria, entity criteriaEntity, aggregate bool, leadSort []criteria.SortField) (groupQuery, error) {
 	q := newSmartPlaylistCriteria(c, withCriteriaEntity(entity), withSmartPlaylistOwner(*loggedUser(ctx)))
-	var sq SelectBuilder
-	var err error
-	unfiltered := aggregate && leadSort == nil && r.tableName == "media_file" &&
-		q.Text == "" && isEmptyCriteriaExpr(q.Expression) && r.skipsLibraryFilter(ctx)
-	if unfiltered {
-		// Excluding missing rows by rowid lets SQLite scan single-column covering indexes (year, duration, etc.).
-		sq = r.newSelect(ctx).Where(Expr("media_file.rowid NOT IN (SELECT rowid FROM media_file WHERE missing = 1)"))
-	} else {
-		sq, err = whereCriteria(r.applyLibraryFilter(ctx, r.newSelect(ctx)), q, leadSort)
+	scope := someTracks
+	if r.tableName == "media_file" && q.Text == "" && isEmptyCriteriaExpr(q.Expression) {
+		scope = libraryTracks
 	}
-	return groupQuery{smartPlaylistCriteria: q, base: sq, unfiltered: unfiltered}, err
+	if aggregate && leadSort == nil && scope == libraryTracks && r.skipsLibraryFilter(ctx) {
+		return groupQuery{smartPlaylistCriteria: q, base: r.newSelect(ctx), scope: allTracks}, nil
+	}
+	sq, err := whereCriteria(r.applyLibraryFilter(ctx, r.newSelect(ctx)), q, leadSort)
+	return groupQuery{smartPlaylistCriteria: q, base: sq, scope: scope}, err
 }
 
 func (r *artistRepository) GroupsByCriteria(ctx context.Context, c criteria.Criteria, g criteria.Grouping) (criteria.GroupCursor, error) {
@@ -149,7 +147,9 @@ func facetOrderSQL(order string) SQL {
 
 // facetSource delays reference lookups until each item has been counted once per non-empty key.
 type facetSource struct {
-	rows         SelectBuilder
+	rows SelectBuilder
+	// missing has the links of missing tracks, to subtract when rows has them too. It needs a lookup.
+	missing      *SelectBuilder
 	key, label   SQL
 	nonEmpty     bool
 	distinctItem SQL
@@ -177,52 +177,68 @@ func (s facetSource) matches(mode criteria.GroupMode) SelectBuilder {
 	return matches
 }
 
-func (s facetSource) distinctCount() SelectBuilder {
-	matches := s.matches(criteria.GroupDistinctCount)
-	if s.lookup == "" {
-		return matches.Columns("count(DISTINCT key) AS count")
+// visibleCounts subtracts the missing tracks from the count of each key.
+func (s facetSource) visibleCounts() SelectBuilder {
+	return Select("key", "sum(n) AS count").
+		With("parts AS (? UNION ALL ?)",
+			s.rows.Columns(s.key+" AS key", "count(*) AS n").GroupBy(s.key),
+			s.missing.Columns(s.key+" AS key", "-count(*) AS n").GroupBy(s.key)).
+		From("parts").GroupBy("key").Having(Expr("sum(n) > 0"))
+}
+
+// grouped returns each key once, with its count unless only the number of keys matters.
+func (s facetSource) grouped(mode criteria.GroupMode) SelectBuilder {
+	if s.missing != nil {
+		return s.visibleCounts()
 	}
-	keys := matches.Columns("key").GroupBy("key")
-	return Select("count(*) AS count").With("agg AS (?)", keys).From("agg").Join(s.lookup, s.args...)
+	keys := s.matches(mode).Columns("key").GroupBy("key")
+	switch {
+	case mode == criteria.GroupDistinctCount:
+		return keys
+	case s.distinctItem != "":
+		return keys.Columns("count(DISTINCT item_id) AS count")
+	default:
+		return keys.Columns("count(*) AS count")
+	}
+}
+
+func (s facetSource) distinctCount() SelectBuilder {
+	if s.lookup == "" {
+		return s.matches(criteria.GroupDistinctCount).Columns("count(DISTINCT key) AS count")
+	}
+	return Select("count(*) AS count").With("agg AS (?)", s.grouped(criteria.GroupDistinctCount)).
+		From("agg").Join(s.lookup, s.args...)
 }
 
 func (s facetSource) counts() SelectBuilder {
-	grouped := s.matches(criteria.GroupCounts).Columns("key").GroupBy("key")
-	count := SQL("count(*) AS count")
-	if s.distinctItem != "" {
-		count = "count(DISTINCT item_id) AS count"
-	}
+	grouped := s.grouped(criteria.GroupCounts)
 	switch {
 	case s.lookup != "":
 		return Select("agg.key AS key", "coalesce("+s.label+", '') AS label", "agg.count AS count", "0 AS variants").
-			With("agg AS (?)", grouped.Columns(count)).From("agg").Join(s.lookup, s.args...)
+			With("agg AS (?)", grouped).From("agg").Join(s.lookup, s.args...)
 	case s.label == "":
-		return grouped.Columns("key AS label", count, "0 AS variants")
+		return grouped.Columns("key AS label", "0 AS variants")
 	default:
-		return grouped.Columns("min(label) AS label", count, "min(label) != max(label) AS variants")
+		return grouped.Columns("min(label) AS label", "min(label) != max(label) AS variants")
 	}
 }
 
 func (q groupQuery) facetSource(f criteria.GroupField) (facetSource, error) {
 	table := q.entity.table
-	s := facetSource{rows: q.base}
-	joins := q.expressionJoins()
+	s := facetSource{rows: q.visible()}
 	switch {
 	case q.isIndexedTag(f):
-		s.rows = q.groupLinks("_tags", "bt")
-		s.key, s.nonEmpty = "bt.tag_id", q.unfiltered
-		s.lookup, s.args = "tag t ON t.id = agg.key AND t.tag_name = ?", []any{f.Name}
-		s.label = "t.tag_value"
+		return q.tagSource(f), nil
 	case q.isParticipant(f):
 		filter, err := q.subRoleFilter(f.Name)
 		if err != nil {
 			return s, err
 		}
-		s.rows = q.groupLinks("_artists", "ba").
+		s.rows = q.artistLinks().
 			Where(Eq{"ba.role": f.Name}).Where(NotEq{"ba.artist_id": consts.UnknownArtistID}).Where(filter)
 		s.key, s.nonEmpty = "ba.artist_id", true
 		s.distinctItem = table + ".rowid"
-		if q.unfiltered {
+		if q.scope == allTracks {
 			s.distinctItem = "ba." + table + "_id"
 		}
 		s.lookup, s.args = "artist ON artist.id = agg.key AND artist.name != ?", []any{consts.UnknownArtist}
@@ -246,31 +262,66 @@ func (q groupQuery) facetSource(f criteria.GroupField) (facetSource, error) {
 		s.lookup, s.args = "album ON album.id = agg.key AND album.name != ?", []any{consts.UnknownAlbum}
 		s.label, s.refEntity = "album.name", &albumEntity
 	default:
-		col, err := q.entity.scalarGroup(f)
-		if err != nil {
-			return s, err
-		}
-		joins |= col.joins
-		switch {
-		case f.Granularity == "" || f.Granularity == "value":
-			s.key, s.label = col.valueKey(f), col.label
-		case f.Granularity == "decade" && f.NullZero && !f.Timestamp:
-			s.rows = s.rows.Where(GtOrEq{col.sort: 1000})
-			s.key, s.nonEmpty = "("+col.sort+" / 10) * 10", true
-		default:
-			s.key = col.granularityKey(f, criteria.GroupCounts)
-		}
+		return q.scalarSource(f)
 	}
-	s.rows = q.withJoins(s.rows, joins)
+	s.rows = q.withJoins(s.rows, q.expressionJoins())
 	return s, nil
 }
 
-// groupLinks skips the parent table only when filters and library permissions allow every visible track.
-func (q groupQuery) groupLinks(suffix, alias SQL) SelectBuilder {
+func (q groupQuery) scalarSource(f criteria.GroupField) (facetSource, error) {
+	col, err := q.entity.scalarGroup(f)
+	if err != nil {
+		return facetSource{}, err
+	}
+	s := facetSource{rows: q.visible()}
+	switch {
+	case f.Granularity == "" || f.Granularity == "value":
+		s.rows, s.key, s.label = q.visible(f.Name), col.valueKey(f), col.label
+		if s.key == s.label {
+			s.label = ""
+		}
+	case f.Granularity == "decade" && f.NullZero && !f.Timestamp:
+		year := col.sort
+		if q.scope != someTracks {
+			// The + stops SQLite from using the year index, which would read every full track.
+			s.rows, year = q.visible(f.Name), "+"+year
+		}
+		s.rows = s.rows.Where(GtOrEq{year: 1000})
+		s.key, s.nonEmpty = "("+col.sort+" / 10) * 10", true
+	default:
+		s.key = col.granularityKey(f, criteria.GroupCounts)
+	}
+	s.rows = q.withJoins(s.rows, q.expressionJoins()|col.joins)
+	return s, nil
+}
+
+// tagSource picks the links by item id, because joining the items can make SQLite look up one item for every link.
+func (q groupQuery) tagSource(f criteria.GroupField) facetSource {
 	table := q.entity.table
-	id := alias + "." + table + "_id"
-	links := table + suffix + " " + alias
-	if q.unfiltered {
+	links := Select().From(table + "_tags bt")
+	linksOf := func(items SelectBuilder) SelectBuilder {
+		return links.Where(Expr("bt."+table+"_id IN (?)", items.Columns(table+".id")))
+	}
+	s := facetSource{key: "bt.tag_id", nonEmpty: true, label: "t.tag_value",
+		lookup: "tag t ON t.id = agg.key AND t.tag_name = ?", args: []any{f.Name}}
+	switch q.scope {
+	case allTracks:
+		s.rows, s.missing = links, new(linksOf(q.base.Where(Expr("media_file.missing = 1"))))
+	case libraryTracks:
+		// This condition is always true. It makes SQLite read the ids in order, so it builds the list faster.
+		s.rows = linksOf(q.base.Where(Expr("media_file.id >= ''")))
+	case someTracks:
+		s.rows = linksOf(q.withJoins(q.base, q.expressionJoins()))
+	}
+	return s
+}
+
+// artistLinks skips the parent table only when filters and library permissions allow every visible track.
+func (q groupQuery) artistLinks() SelectBuilder {
+	table := q.entity.table
+	id := "ba." + table + "_id"
+	links := table + "_artists ba"
+	if q.scope == allTracks {
 		return Select().From(links).Where(Expr(id + " NOT IN (SELECT id FROM media_file WHERE missing = 1)"))
 	}
 	return q.base.Join(links + " ON " + id + " = " + table + ".id")

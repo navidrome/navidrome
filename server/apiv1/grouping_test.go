@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
@@ -302,6 +303,49 @@ var _ = Describe("Grouped API lists", func() {
 		Expect(b[1].Filter).To(BeNil())
 	})
 
+	It("indexes titles by letter in both directions within the user's libraries", func() {
+		track := func(id, title string, library int, missing bool) model.MediaFile {
+			return model.MediaFile{ID: id, Title: title, OrderTitle: title, LibraryID: library, Missing: missing}
+		}
+		persistencetest.PutMediaFiles(ctx, realDS,
+			track("empty", "", 1, false), track("digit", "1st", 1, false), track("symbol", "_x", 1, false),
+			track("a", "alpha", 1, false), track("hidden", "beta", 2, false), track("missing", "cat", 1, true),
+			track("Z", "Zed", 1, false), track("z", "zulu", 1, false), track("brace", "{", 1, false), track("accent", "éclair", 1, false))
+		bucket := func(label *string, offset, count int) any {
+			return SatisfyAll(HaveField("Label", Equal(label)), HaveField("Offset", HaveValue(Equal(offset))), HaveField("Count", count))
+		}
+
+		Expect(tracks("index=title:letter&limit=0").Index.Buckets).To(HaveExactElements(
+			bucket(nil, 0, 1), bucket(new("#"), 1, 2), bucket(new("A"), 3, 1), bucket(new("B"), 4, 1), bucket(new("Z"), 5, 2), bucket(new("#"), 7, 2)))
+
+		grant = defaultLibraryUserGrant(ctx, api)
+		page := tracks("index=title:letter&sort=-title")
+		Expect(ids(page)).To(Equal([]string{"accent", "brace", "z", "Z", "a", "symbol", "digit", "empty"}))
+		Expect(page.Index.Buckets).To(HaveExactElements(
+			bucket(new("#"), 0, 2), bucket(new("Z"), 2, 2), bucket(new("A"), 4, 1), bucket(new("#"), 5, 2), bucket(nil, 7, 1)))
+	})
+
+	It("counts only the composers and genres of the user's libraries", func() {
+		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "c1", Name: "Bach"}, model.Artist{ID: "c2", Name: "Holst"})
+		for library, composer := range map[int]model.Participant{1: {ID: "c1", Name: "Bach"}, 2: {ID: "c2", Name: "Holst"}} {
+			persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: composer.ID + "-track", LibraryID: library,
+				Tags: model.Tags{"genre": {"By " + composer.Name}}, Participants: model.Participants{model.RoleComposer: {composer}}})
+		}
+		grant = defaultLibraryUserGrant(ctx, api)
+		p := tracks("limit=0&facets=participants.composer,genres")
+		Expect((*p.Facets)["participants.composer"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "c1"), HaveField("Count", 1))))
+		Expect((*p.Facets)["genres"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Label", HaveValue(Equal("By Bach"))), HaveField("Count", 1))))
+	})
+
+	It("indexes titles by their sort tag when the server prefers sort tags", func() {
+		conf.Update(func(c *conf.Options) { c.PreferSortTags = true })
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "tagged", Title: "Alpha", OrderTitle: "alpha", SortTitle: "Zeta"},
+			model.MediaFile{ID: "plain", Title: "Beta", OrderTitle: "beta"})
+		Expect(tracks("index=title:letter&limit=0").Index.Buckets).To(HaveExactElements(
+			HaveField("Label", HaveValue(Equal("B"))), HaveField("Label", HaveValue(Equal("Z")))))
+	})
+
 	It("aggregates filtered artist credit counts once per artist across libraries", func() {
 		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "a", Name: "Ann", OrderArtistName: "ann"}, model.Artist{ID: "b", Name: "Bob", OrderArtistName: "bob"})
 		Expect(realDS.Library().AddArtist(ctx, 2, "a")).To(Succeed())
@@ -330,21 +374,31 @@ var _ = Describe("Grouped API lists", func() {
 	It("excludes missing tracks from unfiltered facets, multi-field stats, and covering-index jumps", func() {
 		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "c1", Name: "Bach"})
 		persistencetest.PutMediaFiles(ctx, realDS,
-			model.MediaFile{ID: "a", Title: "Alpha", OrderTitle: "alpha", Year: 1995, Duration: 10, Size: 100,
+			model.MediaFile{ID: "a", Title: "Alpha", OrderTitle: "alpha", Year: 1995, Duration: 10, Size: 100, Codec: "flac", Channels: 2,
 				Tags: model.Tags{"genre": {"Rock"}}, Participants: model.Participants{model.RoleComposer: {{ID: "c1", Name: "Bach"}}}},
-			model.MediaFile{ID: "m", Title: "Missing", OrderTitle: "missing", Year: 1985, Duration: 90, Size: 900, Missing: true,
+			model.MediaFile{ID: "m", Title: "Missing", OrderTitle: "missing", Year: 1985, Duration: 90, Size: 900, Codec: "mp3", Channels: 6, Missing: true,
 				Tags: model.Tags{"genre": {"Rock", "Ghost"}}, Participants: model.Participants{model.RoleComposer: {{ID: "c1", Name: "Bach"}}}},
 		)
-		p := tracks("limit=0&stats=duration,year,file.size&facets=genres,year:decade,participants.composer&index=title:letter")
+		p := tracks("limit=0&stats=duration,year,file.size&facets=genres,audio.codec,audio.channels,year:decade,participants.composer&index=title:letter")
 		Expect(p.Total).To(HaveValue(Equal(1)))
 		Expect((*p.Stats)["duration"].Sum).To(HaveValue(Equal(10.0)))
 		Expect((*p.Stats)["year"].Min).To(Equal(1995.0))
 		Expect((*p.Stats)["file.size"].Max).To(Equal(100.0))
 		Expect((*p.Facets)["genres"].Total).To(Equal(1))
 		Expect((*p.Facets)["genres"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Count", 1), HaveField("Label", HaveValue(Equal("Rock"))))))
+		Expect((*p.Facets)["audio.codec"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "flac"), HaveField("Count", 1))))
+		Expect((*p.Facets)["audio.channels"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "2"), HaveField("Count", 1))))
 		Expect((*p.Facets)["year:decade"].Total).To(Equal(1))
 		Expect((*p.Facets)["participants.composer"].Buckets).To(HaveExactElements(HaveField("Count", 1)))
 		Expect(p.Index.Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "A"), HaveField("Count", 1))))
+
+		missing := tracks("limit=0&stats=duration&facets=audio.codec&filter=missing:true")
+		Expect((*missing.Stats)["duration"].Sum).To(HaveValue(Equal(90.0)))
+		Expect((*missing.Facets)["audio.codec"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "mp3"), HaveField("Count", 1))))
+
+		w := api.call(http.MethodGet, "/api/v1/tracks/facets/genres?offset=9", grant, nil)
+		Expect(w.Code).To(Equal(200), w.Body.String())
+		Expect(bodyMap(w)).To(HaveKeyWithValue("total", 1.0))
 	})
 
 	It("reconstructs exact section counts and offsets on deep pages past offset 500", func() {

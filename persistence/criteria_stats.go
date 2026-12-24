@@ -7,6 +7,7 @@ import (
 
 	. "github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/model/criteria"
+	"github.com/navidrome/navidrome/utils/slice"
 )
 
 func (r *mediaFileRepository) StatsByCriteria(ctx context.Context, c criteria.Criteria, fields []criteria.StatField) (criteria.Stats, error) {
@@ -35,7 +36,7 @@ func (r *artistRepository) StatsByCriteria(ctx context.Context, c criteria.Crite
 
 // queryStats computes count and min/max/sum for all requested fields in one scan.
 func (r sqlRepository) queryStats(ctx context.Context, q groupQuery, fields []criteria.StatField) (criteria.Stats, error) {
-	sq := q.base
+	sq := q.visible(slice.Map(fields, func(f criteria.StatField) string { return f.Name })...)
 	joins := q.expressionJoins()
 	for i, field := range fields {
 		col, ok := q.entity.fieldFor(field.Name)
