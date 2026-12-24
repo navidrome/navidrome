@@ -47,7 +47,6 @@ var fieldMap = map[string]FieldInfo{
 	"discsubtitle":         {Nullable: true},
 	"comment":              {Nullable: true},
 	"lyrics":               {Nullable: true},
-	"haslyrics":            {Boolean: true},
 	"lyricstiming":         {Nullable: true},
 	"sorttitle":            {Nullable: true},
 	"sortalbum":            {Nullable: true},

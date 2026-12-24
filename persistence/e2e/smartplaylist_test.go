@@ -75,10 +75,10 @@ var _ = Describe("Smart Playlists", func() {
 			func(rule string, titles ...string) {
 				Expect(evaluateRule(`{"all":[` + rule + `]}`)).To(ConsistOf(titles))
 			},
-			Entry("with lyrics", `{"is":{"haslyrics":true}}`, "Come Together", "Something", "Black Dog", "So What", "Bohemian Rhapsody"),
-			Entry("without lyrics", `{"is":{"haslyrics":false}}`,
+			Entry("with lyrics", `{"isPresent":{"lyrics":true}}`, "Come Together", "Something", "Black Dog", "So What", "Bohemian Rhapsody"),
+			Entry("without lyrics", `{"isMissing":{"lyrics":true}}`,
 				"Stairway To Heaven", "All Along the Watchtower", "We Are the Champions"),
-			Entry("only a sidecar", `{"is":{"haslyrics":true}},{"isMissing":{"lyrics":true}}`, "Come Together"),
+			Entry("words in the embedded lyrics", `{"contains":{"lyrics":"la la"}}`, "Something", "So What", "Bohemian Rhapsody"),
 			Entry("plain", `{"is":{"lyricstiming":"plain"}}`, "Something", "Black Dog"),
 			Entry("line by line", `{"is":{"lyricstiming":"line"}}`, "Come Together", "Bohemian Rhapsody"),
 			Entry("word by word, in any case", `{"is":{"lyricsTiming":"Word"}}`, "So What"),
@@ -90,7 +90,7 @@ var _ = Describe("Smart Playlists", func() {
 		DescribeTable("follows the current LyricsPriority",
 			func(priority string, titles ...string) {
 				conf.Update(func(c *conf.Options) { c.LyricsPriority = priority })
-				Expect(evaluateRule(`{"all":[{"is":{"haslyrics":true}}]}`)).To(ConsistOf(titles))
+				Expect(evaluateRule(`{"all":[{"isPresent":{"lyrics":true}}]}`)).To(ConsistOf(titles))
 			},
 			Entry("only sidecars", ".lrc", "Come Together"),
 			Entry("only embedded", "embedded", "Something", "Black Dog", "So What", "Bohemian Rhapsody"),
@@ -99,7 +99,14 @@ var _ = Describe("Smart Playlists", func() {
 		It("still matches embedded lyrics in folders not scanned for lyrics files", func() {
 			_, err := db.Db().ExecContext(ctx, "update folder set lyrics_files = null")
 			Expect(err).ToNot(HaveOccurred())
-			Expect(evaluateRule(`{"all":[{"is":{"haslyrics":true}}]}`)).To(ConsistOf("Something", "Black Dog", "So What", "Bohemian Rhapsody"))
+			Expect(evaluateRule(`{"all":[{"isPresent":{"lyrics":true}}]}`)).To(ConsistOf("Something", "Black Dog", "So What", "Bohemian Rhapsody"))
+		})
+
+		It("matches tracks with an empty lyrics column as without lyrics", func() {
+			_, err := db.Db().ExecContext(ctx, "update media_file set lyrics = '' where title = 'Something'")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(evaluateRule(`{"all":[{"isMissing":{"lyrics":true}}]}`)).To(
+				ConsistOf("Something", "Stairway To Heaven", "All Along the Watchtower", "We Are the Champions"))
 		})
 	})
 

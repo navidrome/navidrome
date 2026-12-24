@@ -109,11 +109,6 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			"(media_file.catalog_num IS NULL OR media_file.catalog_num = ?)", ""),
 		Entry("isMissing albumcomment [true]", criteria.IsMissing{"albumcomment": true},
 			"(media_file.mbz_album_comment IS NULL OR media_file.mbz_album_comment = ?)", ""),
-		// lyrics: absence is encoded as '' or '[]' (empty serialized LyricList)
-		Entry("isMissing lyrics [true]", criteria.IsMissing{"lyrics": true},
-			"(media_file.lyrics IS NULL OR media_file.lyrics = ? OR media_file.lyrics = ?)", "", "[]"),
-		Entry("isPresent lyrics [true]", criteria.IsPresent{"lyrics": true},
-			"(media_file.lyrics IS NOT NULL AND media_file.lyrics <> ? AND media_file.lyrics <> ?)", "", "[]"),
 		// isMissing/isPresent — nullable numeric columns
 		Entry("isMissing bitdepth [true]", criteria.IsMissing{"bitdepth": true},
 			"(media_file.bit_depth IS NULL)"),
