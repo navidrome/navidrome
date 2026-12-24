@@ -210,6 +210,8 @@ linters:
           msg: "get repositories from the DataStore, like ds.Album(). If a repository needs another one, pass it in newSQLStore"
         - pattern: '^panic$'
           msg: "don't panic: return an error, or Expect(...)/Fail(...) in tests; log.Fatal only for startup failures that must stop the server"
+        - pattern: '^rest\.Put$'
+          msg: "use putItem, which writes only the fields sent by the client"
     nolintlint:
       require-specific: true
       allow-unused: false
@@ -236,6 +238,11 @@ linters:
           - forbidigo
         path: ^persistence/persistence\.go$
         text: "get repositories from the DataStore"
+      # putItem wraps rest.Put
+      - linters:
+          - forbidigo
+        path: ^server/nativeapi/rest_put\.go$
+        text: "use putItem"
       # the base that the tag and genre repositories embed
       - linters:
           - forbidigo

@@ -144,7 +144,7 @@ func rx[T any](r chi.Router, pathPrefix string, repo rest.Repository[T], persist
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
 			if persistable {
-				r.With(limitRESTBody).Put("/", rest.Put(repo))
+				r.With(limitRESTBody).Put("/", putItem(repo))
 				r.Delete("/", rest.Delete(repo))
 			}
 		})
@@ -168,7 +168,7 @@ func (api *Router) addPlaylistRoute(r chi.Router) {
 		r.Route("/{id}", func(r chi.Router) {
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
-			r.With(limitJSONBody(maxPlaylistJSONBody)).Put("/", rest.Put(repo))
+			r.With(limitJSONBody(maxPlaylistJSONBody)).Put("/", putItem(repo))
 			r.Delete("/", rest.Delete(repo))
 			r.Post("/image", uploadPlaylistImage(api.playlists))
 			r.Delete("/image", deletePlaylistImage(api.playlists))
