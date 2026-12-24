@@ -272,7 +272,8 @@ export const playerReducer = (previousState = initialState, payload) => {
           ...(renew ? withNewIdentity(item) : item),
           musicSrc: item.isRadio
             ? item.musicSrc
-            : resolvedUrls[item.trackId] || subsonic.streamUrl(item.trackId),
+            : subsonic.withCurrentCredentials(resolvedUrls[item.trackId]) ||
+              subsonic.streamUrl(item.trackId),
           cover: subsonic.withCurrentCredentials(item.cover),
         })),
         clear: true,

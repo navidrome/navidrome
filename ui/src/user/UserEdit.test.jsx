@@ -168,27 +168,48 @@ describe('<UserEdit />', () => {
     })
 
     describe('player queue', () => {
+      const values = { id: 'user1', password: 'new' }
+      // The data provider stores the new token
+      const storeNewToken = () =>
+        localStorage.setItem('subsonic-token', 'new-token')
+
       beforeEach(() => {
-        localStorage.setItem('userId', 'user1')
-        hooks.mutate.mockResolvedValue({ data: defaultUser })
+        localStorage.setItem('subsonic-token', 'old-token')
       })
 
       afterEach(() => {
-        localStorage.removeItem('userId')
+        localStorage.removeItem('subsonic-token')
       })
 
-      it('gets the new credentials when users change their own password', async () => {
-        render(<UserEdit id="user1" permissions="user" />)
-        await hooks.save({ id: 'user1', password: 'new' })
+      it.each([
+        ['the update succeeds', async () => storeNewToken()],
+        [
+          'only the library update fails',
+          async () => {
+            storeNewToken()
+            throw new Error('Forbidden')
+          },
+        ],
+      ])('gets the new credentials when %s', async (_, update) => {
+        hooks.mutate.mockImplementation(update)
+        render(<UserEdit id="user1" permissions="admin" />)
+        await hooks.save(values)
         expect(hooks.dispatch).toHaveBeenCalledWith(renewQueueCredentials())
       })
 
       it.each([
-        ['the password does not change', 'user1', { name: 'New Name' }],
-        ['another user gets a new password', 'user2', { password: 'new' }],
-      ])('stays the same when %s', async (_, id, values) => {
-        render(<UserEdit id={id} permissions="admin" />)
-        await hooks.save({ id, ...values })
+        ['the credentials do not change', async () => {}],
+        [
+          'the session ends',
+          async () => {
+            localStorage.removeItem('subsonic-token')
+            throw new Error('Unauthorized')
+          },
+        ],
+      ])('stays the same when %s', async (_, update) => {
+        hooks.mutate.mockImplementation(update)
+        render(<UserEdit id="user1" permissions="admin" />)
+        await hooks.save(values)
         expect(hooks.notify).toHaveBeenCalled()
         expect(hooks.dispatch).not.toHaveBeenCalled()
       })

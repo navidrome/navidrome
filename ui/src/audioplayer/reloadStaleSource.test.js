@@ -26,7 +26,7 @@ describe('reloadStaleSource', () => {
       audio.currentTime = 0
     })
 
-    reloadStaleSource(audio)
+    reloadStaleSource(audio, true)
 
     expect(audio.getAttribute('src')).toBe(streamUrl('new-token'))
     expect(audio.currentTime).toBe(42)
@@ -39,7 +39,7 @@ describe('reloadStaleSource', () => {
     ['the audio has no error', streamUrl('old-token'), null],
   ])('does not load the source again when %s', (_, src, error) => {
     const audio = makeAudio(src, error)
-    reloadStaleSource(audio)
+    reloadStaleSource(audio, true)
     expect(audio.getAttribute('src')).toBe(src)
     expect(audio.play).not.toHaveBeenCalled()
   })

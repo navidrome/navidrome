@@ -376,7 +376,7 @@ const PlayerInstance = () => {
   const onAudioError = useCallback(
     (error, currentPlayId, audioLists, audioInfo) => {
       if (audioInstance) {
-        reloadStaleSource(audioInstance)
+        reloadStaleSource(audioInstance, heartbeatTrackId !== null)
       }
 
       // Invalidate all cached decisions — token may be stale
@@ -396,7 +396,7 @@ const PlayerInstance = () => {
         }
       }
     },
-    [audioInstance, playerState.queue],
+    [audioInstance, heartbeatTrackId, playerState.queue],
   )
 
   const onBeforeDestroy = useCallback(() => {

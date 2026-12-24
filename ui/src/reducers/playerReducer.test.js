@@ -256,11 +256,19 @@ describe('playerReducer', () => {
       expect(second.instanceKey).not.toBe(first.instanceKey)
     })
 
-    it('also renews the covers of a queue restored by a page load', () => {
-      const result = playerReducer(makeState(oldAuth), refreshQueue())
-      expect(result.queue.map((item) => item.cover)).toEqual(
-        makeState(newAuth).queue.map((item) => item.cover),
+    it('also renews the URLs of a queue restored by a page load', () => {
+      const resolvedUrls = {
+        'song-2': storedUrl('getTranscodeStream', 'song-2', oldAuth),
+      }
+      const result = playerReducer(
+        makeState(oldAuth),
+        refreshQueue(resolvedUrls),
       )
+      const expected = makeState(newAuth).queue
+      expect(result.queue.map((item) => item.cover)).toEqual(
+        expected.map((item) => item.cover),
+      )
+      expect(result.queue[1].musicSrc).toBe(expected[1].musicSrc)
     })
   })
 

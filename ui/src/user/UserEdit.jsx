@@ -86,6 +86,7 @@ const UserEdit = (props) => {
 
   const save = useCallback(
     async (values) => {
+      const oldToken = localStorage.getItem('subsonic-token')
       try {
         await mutate(
           {
@@ -95,9 +96,6 @@ const UserEdit = (props) => {
           },
           { returnPromise: true },
         )
-        if (isMyself && values.password) {
-          dispatch(renewQueueCredentials())
-        }
         notify('resources.user.notifications.updated', 'info', {
           smart_count: 1,
         })
@@ -107,9 +105,15 @@ const UserEdit = (props) => {
           return error.body.errors
         }
         notify('ra.page.error', 'warning')
+      } finally {
+        // The password can change even when the library update fails
+        const token = localStorage.getItem('subsonic-token')
+        if (token && token !== oldToken) {
+          dispatch(renewQueueCredentials())
+        }
       }
     },
-    [mutate, notify, permissions, redirect, refresh, dispatch, isMyself],
+    [mutate, notify, permissions, redirect, refresh, dispatch],
   )
 
   // Custom validation function

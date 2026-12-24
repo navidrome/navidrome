@@ -6,6 +6,7 @@ import { combineReducers, legacy_createStore as createStore } from 'redux'
 import { Player } from './Player'
 import { playerReducer } from '../reducers/playerReducer'
 import { currentPlaying, renewQueueCredentials } from '../actions'
+import subsonic from '../subsonic'
 
 const music = vi.hoisted(() => ({ mounts: 0, props: null }))
 
@@ -81,15 +82,38 @@ describe('<Player />', () => {
     expect(music.mounts).toBe(1)
   })
 
-  it('loads the song again when it fails with an old token', async () => {
-    const audio = document.createElement('audio')
-    audio.setAttribute('src', '/rest/stream?t=old-token&s=salt')
-    audio.play = vi.fn().mockResolvedValue()
-    Object.defineProperty(audio, 'error', { value: { code: 2 } })
-    await act(async () => music.props.getAudioInstance(audio))
+  describe('when a song fails with an old token', () => {
+    const info = { trackId: 'song-1', duration: 100, currentTime: 42, song: {} }
+    let audio
 
-    await act(async () => music.props.onAudioError(audio.error, 'a', [], {}))
+    beforeEach(async () => {
+      vi.spyOn(subsonic, 'reportPlayback').mockResolvedValue()
+      audio = document.createElement('audio')
+      audio.setAttribute('src', '/rest/stream?t=old-token&s=salt')
+      audio.play = vi.fn().mockResolvedValue()
+      Object.defineProperty(audio, 'error', { value: { code: 2 } })
+      await act(async () => music.props.getAudioInstance(audio))
+      await act(async () => music.props.onAudioPlay(info))
+    })
 
-    expect(audio.getAttribute('src')).toBe('/rest/stream?t=new-token&s=salt')
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    const fail = () =>
+      act(async () => music.props.onAudioError(audio.error, 'a', [], info))
+
+    it('loads it again and goes on playing', async () => {
+      await fail()
+      expect(audio.getAttribute('src')).toBe('/rest/stream?t=new-token&s=salt')
+      expect(audio.play).toHaveBeenCalled()
+    })
+
+    it('loads it again but does not play it when the user paused it', async () => {
+      await act(async () => music.props.onAudioPause(info))
+      await fail()
+      expect(audio.getAttribute('src')).toBe('/rest/stream?t=new-token&s=salt')
+      expect(audio.play).not.toHaveBeenCalled()
+    })
   })
 })
