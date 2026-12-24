@@ -319,6 +319,117 @@ var _ = Describe("UserRepository", func() {
 			_, err = adminRepo.FindByUsername(adminCtx, "update-unknown-id")
 			Expect(err).To(MatchError(model.ErrNotFound))
 		})
+
+		Context("when the client sends only some fields", func() {
+			const scrobbleFilter = `{"all":[{"is":{"loved":true}}]}`
+			var adminCtx context.Context
+			var target model.User
+
+			createUser := func(u model.User) model.User {
+				GinkgoHelper()
+				Expect(repo.Put(ctx, &u)).To(Succeed())
+				DeferCleanup(func() { _, _ = sqlb.Delete("user").Where(sqlb.Eq{"id": u.ID}).Exec(ctx, testDB()) })
+				stored, err := repo.Get(ctx, u.ID)
+				Expect(err).ToNot(HaveOccurred())
+				return *stored
+			}
+			reload := func() model.User {
+				GinkgoHelper()
+				stored, err := repo.Get(ctx, target.ID)
+				Expect(err).ToNot(HaveOccurred())
+				return *stored
+			}
+			expectOnlyChanged := func(change func(u *model.User)) {
+				GinkgoHelper()
+				actual, expected := reload(), target
+				change(&expected)
+				expected.UpdatedAt = actual.UpdatedAt
+				Expect(actual).To(Equal(expected))
+			}
+
+			BeforeEach(func() {
+				admin := createUser(model.User{UserName: "partial-admin", NewPassword: "adminpass", IsAdmin: true})
+				adminCtx = request.WithUser(ctx, admin)
+				lastLogin := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+				target = createUser(model.User{UserName: "partial-target", Name: "Old", Email: "old@example.com", IsAdmin: true,
+					NewPassword: "oldpass", ScrobbleFilter: scrobbleFilter, LastLoginAt: &lastLogin})
+				_, err := sqlb.Update("user").Set("updated_at", lastLogin).Where(sqlb.Eq{"id": target.ID}).Exec(ctx, testDB())
+				Expect(err).ToNot(HaveOccurred())
+				target = reload()
+			})
+
+			It("keeps the fields that were not sent, including the admin permission", func() {
+				Expect(repo.Update(adminCtx, target.ID, model.User{Name: "New"}, "name")).To(Succeed())
+				expectOnlyChanged(func(u *model.User) { u.Name = "New" })
+			})
+
+			It("writes every editable field", func() {
+				const newFilter = `{"all":[{"is":{"title":"x"}}]}`
+				sent := model.User{UserName: "partial-renamed", Name: "New", Email: "new@example.com", ScrobbleFilter: newFilter}
+				Expect(repo.Update(adminCtx, target.ID, sent, "userName", "name", "email", "isAdmin", "scrobbleFilter")).To(Succeed())
+				expectOnlyChanged(func(u *model.User) {
+					u.UserName, u.Name, u.Email = "partial-renamed", "New", "new@example.com"
+					u.IsAdmin, u.ScrobbleFilter = false, newFilter
+				})
+			})
+
+			It("records the time of the update", func() {
+				Expect(repo.Update(adminCtx, target.ID, model.User{Name: "New"}, "name")).To(Succeed())
+				Expect(reload().UpdatedAt).To(BeTemporally("~", time.Now(), time.Minute))
+			})
+
+			It("removes the admin permission when isAdmin is sent", func() {
+				Expect(repo.Update(adminCtx, target.ID, model.User{IsAdmin: false}, "isAdmin")).To(Succeed())
+				expectOnlyChanged(func(u *model.User) { u.IsAdmin = false })
+			})
+
+			It("matches the field names in any case, as the JSON decoder does", func() {
+				Expect(repo.Update(adminCtx, target.ID, model.User{Name: "New", Email: "new@example.com"}, "NAME", "eMail")).To(Succeed())
+				expectOnlyChanged(func(u *model.User) { u.Name, u.Email = "New", "new@example.com" })
+			})
+
+			It("changes nothing when no field was sent", func() {
+				Expect(repo.Update(adminCtx, target.ID, model.User{})).To(Succeed())
+				Expect(reload()).To(Equal(target))
+			})
+
+			It("ignores server-managed and unknown fields", func() {
+				sent := model.User{LastLoginAt: new(time.Now()), LastAccessAt: new(time.Now())}
+				Expect(repo.Update(adminCtx, target.ID, sent, "lastLoginAt", "lastAccessAt", "changePassword")).To(Succeed())
+				Expect(reload()).To(Equal(target))
+			})
+
+			It("changes only the password, and revokes the issued tokens", func() {
+				Expect(repo.Update(adminCtx, target.ID, model.User{NewPassword: "newpass"}, "password")).To(Succeed())
+
+				actual, err := repo.FindByUsernameWithPassword(ctx, "partial-target")
+				Expect(err).ToNot(HaveOccurred())
+				expected := target
+				expected.Password, expected.UpdatedAt = "newpass", actual.UpdatedAt
+				expected.TokenEpoch++
+				Expect(*actual).To(Equal(expected))
+			})
+
+			It("does not check an unsent userName against other users", func() {
+				createUser(model.User{UserName: "", Name: "Blank"})
+				Expect(repo.Update(adminCtx, target.ID, model.User{Name: "New"}, "name")).To(Succeed())
+			})
+
+			It("rejects a userName that belongs to another user", func() {
+				err := repo.Update(adminCtx, target.ID, model.User{UserName: "partial-admin"}, "userName")
+				var verr *rest.ValidationError
+				Expect(errors.As(err, &verr)).To(BeTrue())
+				Expect(verr.Errors).To(HaveKeyWithValue("userName", "ra.validation.unique"))
+			})
+
+			It("does not let a regular user change their own userName or admin permission", func() {
+				target = createUser(model.User{UserName: "partial-regular", Name: "Old", Email: "old@example.com", NewPassword: "pass",
+					ScrobbleFilter: scrobbleFilter})
+				sent := model.User{UserName: "taken-over", Name: "New", IsAdmin: true}
+				Expect(repo.Update(request.WithUser(ctx, target), target.ID, sent, "userName", "name", "isAdmin")).To(Succeed())
+				expectOnlyChanged(func(u *model.User) { u.Name = "New" })
+			})
+		})
 	})
 
 	Describe("Read", func() {
