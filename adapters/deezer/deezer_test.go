@@ -121,6 +121,84 @@ var _ = Describe("deezerAgent", func() {
 		})
 	})
 
+	Describe("resolveArtist", func() {
+		var agent *deezerAgent
+		var httpClient *fakeHttpClient
+
+		const eveMBID = "66bdd1c9-d1c5-40b7-a487-5061fffbd87d"
+
+		BeforeEach(func() {
+			httpClient = &fakeHttpClient{}
+			agent = &deezerAgent{
+				client: newClient(httpClient, httpClient),
+			}
+		})
+
+		It("resolves via MusicBrainz Deezer link instead of the higher-fan homonym", func() {
+			httpClient.mock("https://musicbrainz.org/ws/2/artist/"+eveMBID, http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(`{"relations":[
+					{"url":{"resource":"https://open.spotify.com/artist/example"}},
+					{"url":{"resource":"https://www.deezer.com/artist/69128312"}}
+				]}`)),
+			})
+			httpClient.mock("https://api.deezer.com/artist/69128312", http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(bytes.NewBufferString(`{"id":69128312,"name":"Eve","nb_fan":70000}`)),
+			})
+			// Name search would have picked the US rapper (issue #6734).
+			httpClient.mock("https://api.deezer.com/search/artist", http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(`{"data":[
+					{"id":837,"name":"Eve","nb_fan":157000},
+					{"id":69128312,"name":"Eve","nb_fan":70000}
+				],"total":2}`)),
+			})
+
+			artist, err := agent.resolveArtist(ctx, "Eve", eveMBID)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(artist.ID).To(Equal(69128312))
+			Expect(httpClient.lastRequest.URL.Host).To(Equal("api.deezer.com"))
+			Expect(httpClient.lastRequest.URL.Path).To(Equal("/artist/69128312"))
+		})
+
+		It("falls back to name search when the MBID has no Deezer relation", func() {
+			httpClient.mock("https://musicbrainz.org/ws/2/artist/"+eveMBID, http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(`{"relations":[
+					{"url":{"resource":"https://open.spotify.com/artist/example"}}
+				]}`)),
+			})
+			httpClient.mock("https://api.deezer.com/search/artist", http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(`{"data":[
+					{"id":412,"name":"Queen","nb_fan":12744378}
+				],"total":1}`)),
+			})
+
+			artist, err := agent.resolveArtist(ctx, "Queen", eveMBID)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(artist.ID).To(Equal(412))
+			Expect(httpClient.lastRequest.URL.Path).To(Equal("/search/artist"))
+		})
+
+		It("falls back to name search when no MBID is provided", func() {
+			httpClient.mock("https://api.deezer.com/search/artist", http.Response{
+				StatusCode: http.StatusOK,
+				Body: io.NopCloser(bytes.NewBufferString(`{"data":[
+					{"id":412,"name":"Queen","nb_fan":12744378}
+				],"total":1}`)),
+			})
+
+			artist, err := agent.resolveArtist(ctx, "Queen", "")
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(artist.ID).To(Equal(412))
+		})
+	})
+
 	Describe("GetArtistImages", func() {
 		var agent *deezerAgent
 		var httpClient *fakeHttpClient

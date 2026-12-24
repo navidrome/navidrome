@@ -54,8 +54,8 @@ func (s *deezerAgent) AgentName() string {
 	return deezerAgentName
 }
 
-func (s *deezerAgent) GetArtistImages(ctx context.Context, _, name, _ string) ([]agents.ExternalImage, error) {
-	artist, err := s.searchArtist(ctx, name)
+func (s *deezerAgent) GetArtistImages(ctx context.Context, _, name, mbid string) ([]agents.ExternalImage, error) {
+	artist, err := s.resolveArtist(ctx, name, mbid)
 	var images []agents.ExternalImage
 	if err == nil {
 		images, err = s.realImages(ctx, artist.PictureXl, artist.PictureBig, artist.PictureMedium, artist.PictureSmall)
@@ -135,6 +135,23 @@ func (s *deezerAgent) realImages(ctx context.Context, xl, big, medium, small str
 	return res, nil
 }
 
+func (s *deezerAgent) resolveArtist(ctx context.Context, name, mbid string) (*Artist, error) {
+	if mbid != "" {
+		deezerID, err := s.client.deezerArtistIDForMBID(ctx, mbid)
+		if err != nil {
+			log.Debug(ctx, "MusicBrainz lookup for Deezer artist failed, falling back to name search", "artist", name, "mbid", mbid, err)
+		} else if deezerID > 0 {
+			artist, err := s.client.getArtist(ctx, deezerID)
+			if err == nil {
+				log.Trace(ctx, "Resolved Deezer artist via MusicBrainz", "name", artist.Name, "id", artist.ID, "mbid", mbid)
+				return artist, nil
+			}
+			log.Debug(ctx, "Deezer artist from MusicBrainz link not found, falling back to name search", "artist", name, "mbid", mbid, "deezer_id", deezerID, err)
+		}
+	}
+	return s.searchArtist(ctx, name)
+}
+
 func (s *deezerAgent) searchArtist(ctx context.Context, name string) (*Artist, error) {
 	artists, err := s.client.searchArtists(ctx, name, deezerArtistSearchLimit)
 	if err != nil {
@@ -177,8 +194,8 @@ func (s *deezerAgent) searchArtist(ctx context.Context, name string) (*Artist, e
 	return new(best), nil
 }
 
-func (s *deezerAgent) GetSimilarArtists(ctx context.Context, _, name, _ string, limit int) ([]agents.Artist, error) {
-	artist, err := s.searchArtist(ctx, name)
+func (s *deezerAgent) GetSimilarArtists(ctx context.Context, _, name, mbid string, limit int) ([]agents.Artist, error) {
+	artist, err := s.resolveArtist(ctx, name, mbid)
 	if err != nil {
 		return nil, err
 	}
@@ -199,8 +216,8 @@ func (s *deezerAgent) GetSimilarArtists(ctx context.Context, _, name, _ string, 
 	return res, nil
 }
 
-func (s *deezerAgent) GetArtistTopSongs(ctx context.Context, _, artistName, _ string, count int) ([]agents.Song, error) {
-	artist, err := s.searchArtist(ctx, artistName)
+func (s *deezerAgent) GetArtistTopSongs(ctx context.Context, _, artistName, mbid string, count int) ([]agents.Song, error) {
+	artist, err := s.resolveArtist(ctx, artistName, mbid)
 	if err != nil {
 		return nil, err
 	}
@@ -220,8 +237,8 @@ func (s *deezerAgent) GetArtistTopSongs(ctx context.Context, _, artistName, _ st
 	return res, nil
 }
 
-func (s *deezerAgent) GetArtistBiography(ctx context.Context, _, name, _ string) (string, error) {
-	artist, err := s.searchArtist(ctx, name)
+func (s *deezerAgent) GetArtistBiography(ctx context.Context, _, name, mbid string) (string, error) {
+	artist, err := s.resolveArtist(ctx, name, mbid)
 	if err != nil {
 		return "", err
 	}

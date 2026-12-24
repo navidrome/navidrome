@@ -52,6 +52,20 @@ func newClient(hc, probe httpDoer) *client {
 	}
 }
 
+func (c *client) getArtist(ctx context.Context, artistID int) (*Artist, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/artist/%d", apiBaseURL, artistID), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var artist Artist
+	err = c.makeRequest(req, &artist)
+	if err != nil {
+		return nil, err
+	}
+	return &artist, nil
+}
+
 func (c *client) searchArtists(ctx context.Context, name string, limit int) ([]Artist, error) {
 	params := url.Values{}
 	params.Add("q", name)
