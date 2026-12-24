@@ -32,9 +32,9 @@ func (r sentFieldsRepository[T]) Update(ctx context.Context, id string, entity T
 	sent := slice.Filter(r.fields, func(field string) bool {
 		return slices.ContainsFunc(keys, func(key string) bool { return strings.EqualFold(key, field) })
 	})
-	// Repositories take no fields as all of them
+	// Repositories take no fields as all of them. The id never changes, and Update still checks permissions.
 	if len(sent) == 0 {
-		return nil
+		sent = []string{"id"}
 	}
 	return r.Persistable.Update(ctx, id, entity, sent...)
 }

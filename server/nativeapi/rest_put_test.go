@@ -25,15 +25,20 @@ import (
 var _ = Describe("PUT with only some fields", func() {
 	var ctx context.Context
 	var router http.Handler
-	var token string
+	var token, regularToken string
 	libraryPath := filepath.Clean(os.TempDir())
 	// The API returns local times
 	expiration := time.Date(2030, 1, 1, 0, 0, 0, 0, time.Local).Format(time.RFC3339)
 
-	do := func(method, path, body string) map[string]any {
-		GinkgoHelper()
+	send := func(method, path, body, token string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, createAuthenticatedRequest(method, path, bytes.NewBufferString(body), token))
+		return w
+	}
+
+	do := func(method, path, body string) map[string]any {
+		GinkgoHelper()
+		w := send(method, path, body, token)
 		Expect(w.Code).To(Equal(http.StatusOK), w.Body.String())
 		var item map[string]any
 		Expect(json.Unmarshal(w.Body.Bytes(), &item)).To(Succeed())
@@ -51,9 +56,12 @@ var _ = Describe("PUT with only some fields", func() {
 		router = server.JWTVerifier(newTestRouter(ds, nil, nil, nil))
 
 		admin := model.User{ID: "admin-1", UserName: "admin", IsAdmin: true, NewPassword: "pw"}
-		putUsers(ctx, ds, &admin, &model.User{ID: "item", UserName: "target", Name: "Target", Email: "t@example.com", IsAdmin: true, NewPassword: "pw"})
+		regular := model.User{ID: "regular-1", UserName: "regular", NewPassword: "pw"}
+		putUsers(ctx, ds, &admin, &regular, &model.User{ID: "item", UserName: "target", Name: "Target", Email: "t@example.com", IsAdmin: true, NewPassword: "pw"})
 		var err error
 		token, err = auth.CreateToken(&admin)
+		Expect(err).ToNot(HaveOccurred())
+		regularToken, err = auth.CreateToken(&regular)
 		Expect(err).ToNot(HaveOccurred())
 
 		ctx = request.WithUser(ctx, admin)
@@ -75,12 +83,28 @@ var _ = Describe("PUT with only some fields", func() {
 			}
 		},
 		Entry("user", "/user/item", `{"user_name":"x"}`),
-		Entry("library", "/library/2", `{"remote_path":"x"}`),
 		Entry("radio", "/radio/item", `{"stream_url":"x"}`),
 		Entry("transcoding", "/transcoding/item", `{"target_format":"x"}`),
 		Entry("player", "/player/item", `{"max_bit_rate":64}`),
 		Entry("playlist", "/playlist/item", `{"owner_id":"x"}`),
 		Entry("share", "/share/item", `{"resource_ids":"x"}`),
+	)
+
+	DescribeTable("checks the update even when the body has no known field",
+		func(path string, asAdmin bool, status int) {
+			sender := regularToken
+			if asAdmin {
+				sender = token
+			}
+			for _, body := range []string{`{}`, `{"unknown":"x"}`} {
+				Expect(send(http.MethodPut, path, body, sender).Code).To(Equal(status), "body: "+body)
+			}
+		},
+		Entry("radio, not an admin", "/radio/item", false, http.StatusForbidden),
+		Entry("transcoding, not an admin", "/transcoding/item", false, http.StatusForbidden),
+		Entry("player, not the owner", "/player/item", false, http.StatusForbidden),
+		Entry("playlist, not the owner", "/playlist/item", false, http.StatusForbidden),
+		Entry("library, without the required name and path", "/library/2", true, http.StatusBadRequest),
 	)
 
 	DescribeTable("changes only the known fields in the body, in any case",
