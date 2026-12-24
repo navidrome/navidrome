@@ -40,7 +40,7 @@ type smartPlaylistField struct {
 	order           sqlb.SQL
 	sortKey         string // a key of the entity's sorts, so the field sorts like the entity's list
 	joinType        smartPlaylistJoinType
-	emptyValues     []string // additional values that encode "missing" for string columns (e.g. '[]' for lyrics)
+	presence        sqlb.SQL // what isMissing/isPresent check instead of expr: never NULL, and empty when missing
 	coalesceDefault any      // missing-row default for a nullable annotation column; nil = none. See annotationCond.
 	lowercase       bool     // the column is stored lowercase, so string operands match in any case
 	// members selects the ids of the tracks linked to any of ids, for a field kept in a join table.
@@ -203,7 +203,8 @@ var smartPlaylistFields = map[string]smartPlaylistField{
 	"datemodified":         {expr: "media_file.updated_at"},
 	"discsubtitle":         {expr: "media_file.disc_subtitle"},
 	"comment":              {expr: "media_file.comment"},
-	"lyrics":               {expr: "media_file.lyrics", emptyValues: []string{"[]"}},
+	"lyrics":               {expr: "media_file.lyrics", presence: lyricsTiming},
+	"lyricstiming":         {expr: lyricsTiming, presence: lyricsTiming, lowercase: true},
 	"sorttitle":            {expr: "media_file.sort_title"},
 	"sortalbum":            {expr: "media_file.sort_album_name"},
 	"sortartist":           {expr: "media_file.sort_artist_name"},
@@ -324,6 +325,15 @@ var normalizedAlbumPlayCount sqlb.SQL = "cast(" + normalizedAlbumPlayCountExpr("
 func namedAlbumValue(expr sqlb.SQL) sqlb.SQL {
 	return "(CASE WHEN media_file.album != '" + consts.UnknownAlbum + "' THEN " + expr + " END)"
 }
+
+// lyricsTiming is empty for a track without lyrics. The patterns can't match inside the lyrics text, where JSON
+// escapes the quotes. A join with folder would make unqualified columns ambiguous.
+const lyricsTiming sqlb.SQL = `LYRICS_TIMING(media_file.path,
+	COALESCE((SELECT folder.lyrics_files FROM folder WHERE folder.id = media_file.folder_id), '{}'),
+	CASE WHEN media_file.lyrics IN ('', '[]') THEN ''
+		WHEN instr(media_file.lyrics, '"cue":[') > 0 THEN 'word'
+		WHEN instr(media_file.lyrics, '"synced":true') > 0 THEN 'line'
+		ELSE 'plain' END)`
 
 // fieldFor resolves the fields whose SQL value depends on server configuration.
 func (e criteriaEntity) fieldFor(name string) (smartPlaylistField, bool) {
@@ -532,23 +542,23 @@ func (e criteriaEntity) missingExpr(values map[string]any, checkAbsence bool) (s
 		// Nullable column fields are stored in dedicated columns, not in the tags JSON, so
 		// "missing" maps to a column check rather than a json_tree lookup. Numeric/boolean
 		// columns (e.g. ReplayGain, BPM) encode absence as NULL only; string columns (e.g.
-		// mbz_* IDs, lyrics) additionally treat empty string — and any field-specific empty
-		// encodings (e.g. '[]' for lyrics) — as missing. The unified flow below handles both:
-		// numeric/boolean fields simply have no empties, so the loops are no-ops.
+		// mbz_* IDs) additionally treat empty string as missing.
 		f, ok := e.fieldFor(info.Name())
 		if !ok || f.expr == "" {
 			return nil, fmt.Errorf("invalid field in criteria: %s", field)
 		}
-		col := f.expr
-		var empties []string
-		if !info.Numeric && !info.Boolean {
-			empties = append([]string{""}, f.emptyValues...)
+		if f.presence != "" {
+			if negate {
+				return sqlb.Eq{f.presence: ""}, nil
+			}
+			return sqlb.NotEq{f.presence: ""}, nil
 		}
+		col := f.expr
 		missing := sqlb.Or{sqlb.Eq{col: nil}}
 		present := sqlb.And{sqlb.NotEq{col: nil}}
-		for _, e := range empties {
-			missing = append(missing, sqlb.Eq{col: e})
-			present = append(present, sqlb.NotEq{col: e})
+		if !info.Numeric && !info.Boolean {
+			missing = append(missing, sqlb.Eq{col: ""})
+			present = append(present, sqlb.NotEq{col: ""})
 		}
 		if negate {
 			return missing, nil

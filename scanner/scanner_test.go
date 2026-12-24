@@ -666,7 +666,7 @@ var _ = Describe("Scanner", func() {
 		})
 
 		Context("lyrics files", func() {
-			lyricsOf := func(folder string) []string {
+			lyricsOf := func(folder string) map[string]model.LyricsTiming {
 				GinkgoHelper()
 				f, err := ds.Folder().GetByPath(ctx, lib, folder)
 				Expect(err).ToNot(HaveOccurred())
@@ -676,36 +676,58 @@ var _ = Describe("Scanner", func() {
 				return &fstest.MapFile{Data: []byte("[00:01.00]Let me tell you how it will be"), ModTime: modTime}
 			}
 
-			It("records lyrics files matching LyricsPriority suffixes", func() {
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{}))
+			It("records lyrics files matching LyricsPriority suffixes, with their timing", func() {
+				Expect(lyricsOf("The Beatles/Revolver")).To(Equal(map[string]model.LyricsTiming{}))
 
 				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now()))
-				fsys.Add("The Beatles/Revolver/02 - Eleanor Rigby.TXT", lrc(time.Now()))
+				fsys.Add("The Beatles/Revolver/02 - Eleanor Rigby.TXT", &fstest.MapFile{Data: []byte("Ah, look at all the lonely people")})
 				fsys.Add("The Beatles/Revolver/notes.nfo", &fstest.MapFile{Data: []byte("x")})
 
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{"01 - Taxman.lrc", "02 - Eleanor Rigby.TXT"}))
-				Expect(lyricsOf("The Beatles/Help!")).To(Equal([]string{}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(Equal(map[string]model.LyricsTiming{
+					"01 - Taxman.lrc": model.LyricsTimingLine, "02 - Eleanor Rigby.TXT": model.LyricsTimingPlain,
+				}))
+				Expect(lyricsOf("The Beatles/Help!")).To(Equal(map[string]model.LyricsTiming{}))
 			})
 
 			It("forgets a removed lyrics file even when the folder mtime is unchanged", func() {
 				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now().Add(-time.Hour)))
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{"01 - Taxman.lrc"}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKey("01 - Taxman.lrc"))
 
 				fsys.Remove("The Beatles/Revolver/01 - Taxman.lrc", time.Unix(0, 0))
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(Equal(map[string]model.LyricsTiming{}))
+			})
+
+			It("updates the timing when only the lyrics file is edited", func() {
+				const taxmanLrc = "The Beatles/Revolver/01 - Taxman.lrc"
+				fsys.Add(taxmanLrc, &fstest.MapFile{Data: []byte("Let me tell you"), ModTime: time.Now().Add(-time.Hour)})
+				Expect(runScanner(ctx, false)).To(Succeed())
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKeyWithValue("01 - Taxman.lrc", model.LyricsTimingPlain))
+
+				fsys.Add(taxmanLrc, lrc(time.Now()))
+				Expect(runScanner(ctx, false)).To(Succeed())
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKeyWithValue("01 - Taxman.lrc", model.LyricsTimingLine))
+			})
+
+			It("records the lyrics files of a folder with an unreadable track", func() {
+				fsys.Add("The Beatles/Revolver/05 - Broken.mp3", revolver(track(5, "Broken")))
+				fsys.SetError("The Beatles/Revolver/05 - Broken.mp3", errors.New("read error"))
+				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now()))
+
+				Expect(runScanner(ctx, false)).To(Succeed())
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKeyWithValue("01 - Taxman.lrc", model.LyricsTimingLine))
 			})
 
 			It("picks up lyrics files with new suffixes when LyricsPriority changes", func() {
 				fsys.Add("The Beatles/Revolver/01 - Taxman.lyr", lrc(time.Now().Add(-time.Hour)))
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(Equal(map[string]model.LyricsTiming{}))
 
 				conf.Update(func(c *conf.Options) { c.LyricsPriority = ".lyr,embedded" })
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{"01 - Taxman.lyr"}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKey("01 - Taxman.lyr"))
 			})
 
 			It("keeps folders up to date when LyricsPriority only changes order or case", func() {
