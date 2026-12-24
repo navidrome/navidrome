@@ -142,6 +142,21 @@ func (r *userRepository) putUser(ctx context.Context, u *model.User, colsToUpdat
 		}
 	}
 
+	if err := r.assignLibraries(ctx, u, isNewUser); err != nil {
+		return err
+	}
+
+	// Only the caller's own token can be refreshed in-flight; an admin resetting another
+	// user must keep their own epoch.
+	if u.NewPassword != "" && !isNewUser && loggedUser(ctx).ID == u.ID {
+		request.SetTokenEpoch(ctx, epoch)
+	}
+
+	return nil
+}
+
+// assignLibraries gives an admin every library, and a new regular user the default ones.
+func (r *userRepository) assignLibraries(ctx context.Context, u *model.User, isNewUser bool) error {
 	// Auto-assign all libraries to admin users in a single SQL operation
 	if u.IsAdmin {
 		sql := Expr(
@@ -161,13 +176,6 @@ func (r *userRepository) putUser(ctx context.Context, u *model.User, colsToUpdat
 			return fmt.Errorf("failed to assign default libraries to new user: %w", err)
 		}
 	}
-
-	// Only the caller's own token can be refreshed in-flight; an admin resetting another
-	// user must keep their own epoch.
-	if u.NewPassword != "" && !isNewUser && loggedUser(ctx).ID == u.ID {
-		request.SetTokenEpoch(ctx, epoch)
-	}
-
 	return nil
 }
 
