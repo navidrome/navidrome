@@ -30,20 +30,25 @@ var _ = Describe("Criteria grouping", func() {
 		Expect(rows).To(Equal([]criteria.GroupRow{{Key: "abbey road", Label: "Abbey Road", Count: 2}}))
 	})
 
-	It("counts only the genres of the user's loved tracks", func() {
+	DescribeTable("groups only the tracks that match the user's annotations of the track and its album", func(field criteria.GroupField, mode criteria.GroupMode, label string) {
 		repo := newSQLStore(testDB()).MediaFile()
-		for id, genre := range map[string]string{"loved-track": "Loved Genre", "other-track": "Other Genre"} {
-			tags := model.Tags{model.TagGenre: {genre}}
+		for _, name := range []string{"loved", "other"} {
+			tags := model.Tags{model.TagGenre: {name + " genre"}}
 			Expect(newSQLStore(testDB()).Tag().Add(ctx, 1, tags.FlattenAll()...)).To(Succeed())
-			Expect(repo.Put(ctx, &model.MediaFile{ID: id, LibraryID: 1, Path: id, Tags: tags})).To(Succeed())
-			DeferCleanup(func() { _ = repo.Delete(ctx, id) })
+			Expect(repo.Put(ctx, &model.MediaFile{ID: name, LibraryID: 1, Path: name, Title: name, OrderTitle: name, Codec: name, Tags: tags})).To(Succeed())
+			DeferCleanup(func() { _ = repo.Delete(ctx, name) })
 		}
-		Expect(repo.SetStar(ctx, true, "loved-track")).To(Succeed())
+		Expect(repo.SetStar(ctx, true, "loved")).To(Succeed())
 
-		c := criteria.Criteria{Expression: criteria.All{criteria.Is{"loved": true}, criteria.Is{"id": []string{"loved-track", "other-track"}}}}
-		rows := collectCursor(repo.GroupsByCriteria(ctx, c, criteria.Grouping{Field: criteria.GroupField{Name: "genre", Multi: true}}))
-		Expect(rows).To(HaveExactElements(SatisfyAll(HaveField("Label", "Loved Genre"), HaveField("Count", 1))))
-	})
+		c := criteria.Criteria{Sort: field.Name, Expression: criteria.All{
+			criteria.Is{"loved": true}, criteria.Is{"albumloved": false}, criteria.Is{"id": []string{"loved", "other"}}}}
+		rows := collectCursor(repo.GroupsByCriteria(ctx, c, criteria.Grouping{Field: field, Mode: mode}))
+		Expect(rows).To(HaveExactElements(SatisfyAll(HaveField("Label", label), HaveField("Count", 1))))
+	},
+		Entry("genre facet", criteria.GroupField{Name: "genre", Multi: true}, criteria.GroupCounts, "loved genre"),
+		Entry("codec facet", criteria.GroupField{Name: "codec"}, criteria.GroupCounts, "loved"),
+		Entry("title letter index", criteria.GroupField{Name: "title", Granularity: "letter"}, criteria.GroupIndex, "L"),
+	)
 
 	DescribeTable("counts a field of the statistics index without reading the full tracks", func(name, granularity string, mode criteria.GroupMode, userCtx func() context.Context) {
 		ctx, spy := userCtx(), analyzedSpy()

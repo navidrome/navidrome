@@ -20,7 +20,7 @@ func (r sqlRepository) queryGroupIndex(ctx context.Context, q groupQuery, f crit
 	}
 	dir := groupDirection(f)
 	// A filter would run once for each letter.
-	if q.matchesAll && f.Granularity == "letter" && col.sort == titleSort {
+	if q.scope != someTracks && f.Granularity == "letter" && col.sort == titleSort {
 		return q.titleLetterIndex(f, dir).Iter[criteria.GroupRow](ctx, r.db)
 	}
 	sq := q.withJoins(q.visible(f.Name), q.expressionJoins()|col.joins)

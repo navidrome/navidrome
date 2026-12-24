@@ -325,6 +325,18 @@ var _ = Describe("Grouped API lists", func() {
 			bucket(new("#"), 0, 2), bucket(new("Z"), 2, 2), bucket(new("A"), 4, 1), bucket(new("#"), 5, 2), bucket(nil, 7, 1)))
 	})
 
+	It("counts only the composers and genres of the user's libraries", func() {
+		persistencetest.PutArtists(ctx, realDS, 1, model.Artist{ID: "c1", Name: "Bach"}, model.Artist{ID: "c2", Name: "Holst"})
+		for library, composer := range map[int]model.Participant{1: {ID: "c1", Name: "Bach"}, 2: {ID: "c2", Name: "Holst"}} {
+			persistencetest.PutMediaFiles(ctx, realDS, model.MediaFile{ID: composer.ID + "-track", LibraryID: library,
+				Tags: model.Tags{"genre": {"By " + composer.Name}}, Participants: model.Participants{model.RoleComposer: {composer}}})
+		}
+		grant = defaultLibraryUserGrant(ctx, api)
+		p := tracks("limit=0&facets=participants.composer,genres")
+		Expect((*p.Facets)["participants.composer"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Key", "c1"), HaveField("Count", 1))))
+		Expect((*p.Facets)["genres"].Buckets).To(HaveExactElements(SatisfyAll(HaveField("Label", HaveValue(Equal("By Bach"))), HaveField("Count", 1))))
+	})
+
 	It("indexes titles by their sort tag when the server prefers sort tags", func() {
 		conf.Update(func(c *conf.Options) { c.PreferSortTags = true })
 		persistencetest.PutMediaFiles(ctx, realDS,
