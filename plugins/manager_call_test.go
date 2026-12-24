@@ -184,6 +184,20 @@ var _ = Describe("callPluginFunction time limits", Ordered, func() {
 		Expect(calls[0].ok).To(BeFalse())
 	})
 
+	It("pauses a sleeping plugin instead of letting it spin", func() {
+		out, err := callPluginFunction[streamsInput, streamsOutput](ctx, p, "wait", streamsInput{TimeoutMs: 300})
+		Expect(err).ToNot(HaveOccurred())
+		Expect(out.Count).To(BeNumerically("<=", 31), "each 10ms sleep must take at least 10ms")
+		Expect(out.Size).To(BeNumerically(">=", 290), "the monotonic clock must keep up with the wall clock")
+	})
+
+	It("interrupts a sleeping plugin when its time limit passes", func() {
+		start := time.Now()
+		_, err := callPluginFunctionWithTimeout[struct{}, struct{}](ctx, p, "sleep_an_hour", 200*time.Millisecond, struct{}{})
+		Expect(err).To(MatchError(context.DeadlineExceeded))
+		Expect(time.Since(start)).To(BeNumerically("<", 5*time.Second))
+	})
+
 	It("leaves the time limit out of the Extism manifest", func() {
 		m := buildExtismManifest(&ndpPackage{Manifest: &Manifest{}}, nil)
 		Expect(m.Timeout).To(BeZero())
