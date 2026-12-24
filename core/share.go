@@ -192,6 +192,9 @@ func (r *shareRepositoryWrapper) contentsLabelFromMediaFiles(ctx context.Context
 		log.Error(ctx, "Error retrieving media files for share", "share", shareID, err)
 		return ""
 	}
+	if len(mfs) == 0 {
+		return ""
+	}
 
 	if len(mfs) == 1 {
 		return mfs[0].Title

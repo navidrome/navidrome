@@ -87,6 +87,21 @@ var _ = Describe("Share", func() {
 				_, err := repo.Save(ctx, entity)
 				Expect(err).To(HaveOccurred())
 			})
+
+			It("creates a share with empty contents when all shared songs are missing", func() {
+				Expect(ds.MediaFile().Put(ctx, &model.MediaFile{
+					ID:        "missing-song",
+					LibraryID: model.DefaultLibraryID,
+					Path:      "gone.mp3",
+					Title:     "Gone",
+					Missing:   true,
+				})).To(Succeed())
+				entity := &model.Share{Description: "test", ResourceIDs: "missing-song"}
+				id, err := repo.Save(ctx, entity)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(id).ToNot(BeEmpty())
+				Expect(entity.Contents).To(BeEmpty())
+			})
 		})
 
 		Describe("Update", func() {
