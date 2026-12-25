@@ -23,6 +23,9 @@ func streamCopy(dst, src int64) int64
 //go:wasmimport extism:host/user stream_close
 func streamClose(handle int64) int64
 
+//go:wasmimport extism:host/user stream_buffer
+func streamBuffer() int64
+
 //go:wasmimport extism:host/user stream_error
 func streamError() int64
 
@@ -42,6 +45,16 @@ type Stream struct {
 func New(handle uint32) *Stream { return &Stream{handle: handle} }
 
 func (s *Stream) Handle() uint32 { return s.handle }
+
+// NewBuffer creates an empty stream held in Navidrome's memory: writes append and reads consume. Write bytes to
+// it, then pass it to a host function, which only accepts streams from Navidrome.
+func NewBuffer() (*Stream, error) {
+	h := streamBuffer()
+	if h < 0 {
+		return nil, lastError()
+	}
+	return New(uint32(h)), nil
+}
 
 // buffer checks the allocation because Extism returns offset 0 when memory runs out, and storing there
 // would corrupt Extism's block memory.

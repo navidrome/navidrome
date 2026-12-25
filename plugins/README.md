@@ -521,6 +521,8 @@ Make HTTP requests to external services, with timeouts, redirect control, and pr
 - A request with a body does not follow `307`/`308` redirects, since the body cannot be sent twice. The plugin gets the redirect response. A body declared with `Content-Length: 0` counts as no body.
 - Headers map to a list of values, as in Go's `http.Header`, so repeated headers such as `Set-Cookie` keep every value. `http_send` keeps only the first.
 
+**Go `net/http`:** Go plugins, and SDKs they use, can make requests with `http.Client` through `http_execute`, with the `nethttp` transport in the Go PDK. See [Using `net/http`](pdk/go/README.md#using-nethttp).
+
 **Usage:**
 
 ```go
@@ -888,7 +890,9 @@ Some host functions return a **stream**: a handle to bytes that stay in Navidrom
 
 - A host function can return a stream (`io.ReadCloser`/`io.WriteCloser` in Go, `Option<Stream>` in Rust). It belongs to the current call like any other stream. It can be `nil` in Go or `None` in Rust when there is no stream.
 - Passing a stream *to* a host function hands it over: Navidrome closes it when done, and the plugin can no longer use it.
-- Only streams that came from Navidrome can be passed. A reader the plugin made itself (for example `io.NopCloser(strings.NewReader(...))`) is rejected.
+- Only streams that came from Navidrome can be passed. A reader the plugin made itself (for example `io.NopCloser(strings.NewReader(...))`) is rejected. To pass bytes the plugin has, write them to a buffer stream.
+
+**Buffer streams:** a plugin can create a stream held in Navidrome's memory, for example to send a JSON body with `http_execute`. Writes append to it and reads consume it; reading past the end returns end of stream until more is written. It counts toward the 64 open streams and is closed with the call like any other stream. It has no size limit of its own, so write only what you would hold in plugin memory. A buffer cannot be copied into itself with `stream_copy`.
 
 **Go:**
 
@@ -898,6 +902,10 @@ import "github.com/navidrome/navidrome/plugins/pdk/go/stream"
 s := stream.New(handle) // implements io.ReadCloser and io.WriteCloser
 data, err := io.ReadAll(s)
 n, err := stream.Copy(dst, src) // bytes never enter plugin memory
+
+buf, err := stream.NewBuffer() // a buffer stream, to pass to a host function
+_, err = buf.Write(payload)
+resp, err := host.HTTPExecute(host.HTTPStreamRequest{Method: "POST", URL: url, Body: buf})
 ```
 
 Use one `Stream` per handle; `Close` frees its buffer.
@@ -906,12 +914,15 @@ Use one `Stream` per handle; `Close` frees its buffer.
 
 ```rust
 use nd_pdk::types::stream::{self, Stream};
-use std::io::Read;
+use std::io::{Read, Write};
 
 let mut s = Stream::from_handle(handle); // std::io::Read + Write
 let mut data = Vec::new();
 s.read_to_end(&mut data)?;
 let n = stream::copy(&dst, &src)?; // bytes never enter plugin memory
+
+let mut buf = Stream::new_buffer()?; // a buffer stream, to pass to a host function
+buf.write_all(&payload)?;
 ```
 
 **Raw functions** (for Python, JavaScript, and other languages). Namespace `extism:host/user`; all params and results are `i64`. `buf` is an Extism memory block the plugin allocated; `len` must be between 1 and the block length.
@@ -922,6 +933,7 @@ let n = stream::copy(&dst, &src)?; // bytes never enter plugin memory
 | `stream_write` | handle, buf, len | bytes written; `-1` = error; less than `len` = error, see `stream_error` |
 | `stream_copy` | dst, src | bytes copied; then call `stream_error` to check for an error |
 | `stream_close` | handle | `0` = OK; `-1` = error |
+| `stream_buffer` | (none) | handle of a new, empty [buffer stream](#streams), readable and writable; `-1` = error |
 | `stream_error` | (none) | pointer to the error message of the most recent stream call (free it after reading); `0` = that call succeeded; `-1` = it failed, but no message could be allocated |
 
 Call `stream_error` right after the call you are checking.

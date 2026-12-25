@@ -23,8 +23,8 @@ func Writer(h uint32) io.WriteCloser {
 	return New(h)
 }
 
-// HandleOf returns the handle to pass to a host function, which takes the stream over. Streams a plugin made
-// itself cannot cross.
+// HandleOf returns the handle to pass to a host function, which takes the stream over. Readers a plugin made
+// itself cannot cross; write their bytes to a NewBuffer stream instead.
 func HandleOf(v any) (uint32, error) {
 	switch s := v.(type) {
 	case nil:

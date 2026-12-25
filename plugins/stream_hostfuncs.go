@@ -76,6 +76,10 @@ func streamHostFunctions() []extism.HostFunction {
 			func(_ context.Context, s *callScope, _ guestMemory, stack []uint64) uint64 {
 				return uint64(s.hostClose(int64(stack[0])))
 			}),
+		streamHostFunction("stream_buffer", nil,
+			func(_ context.Context, s *callScope, _ guestMemory, _ []uint64) uint64 {
+				return uint64(s.hostBuffer())
+			}),
 		streamHostFunction("stream_error", nil,
 			func(_ context.Context, s *callScope, mem guestMemory, _ []uint64) uint64 {
 				return uint64(s.hostError(mem))
@@ -98,7 +102,10 @@ func streamHostFunction(name string, params []extism.ValueType, op func(context.
 
 const maxStreamChunk = 1 << 20
 
-var errBadBuffer = errors.New("invalid stream buffer")
+var (
+	errBadBuffer  = errors.New("invalid stream buffer")
+	errCopyToSelf = errors.New("cannot copy a stream to itself")
+)
 
 // guestMemory is the part of Extism memory the stream host functions use, so they can be tested without WASM.
 type guestMemory interface {
@@ -194,9 +201,23 @@ func (s *callScope) hostCopy(dstHandle, srcHandle int64) int64 {
 		s.lastErr = err
 		return 0
 	}
+	// A buffer would read back what it just appended, forever.
+	if dst == src {
+		s.lastErr = errCopyToSelf
+		return 0
+	}
 	n, err := io.Copy(dst, src)
 	s.lastErr = err
 	return n
+}
+
+func (s *callScope) hostBuffer() int64 {
+	h, err := s.register(newBufferStream())
+	if err != nil {
+		return s.fail(err)
+	}
+	s.lastErr = nil
+	return int64(h)
 }
 
 func (s *callScope) hostClose(handle int64) int64 {

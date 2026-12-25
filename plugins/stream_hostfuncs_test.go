@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -201,11 +202,63 @@ var _ = Describe("callScope host operations", func() {
 			Expect(lastError()).To(Equal(errStreamNotWritable.Error()))
 		})
 
+		It("refuses to copy a buffer to itself instead of looping", func() {
+			h := scope.hostBuffer()
+			Expect(scope.hostWrite(ctx, mem, h, mem.alloc(3), 3)).To(Equal(int64(3)))
+			done := make(chan int64, 1)
+			go func() { done <- scope.hostCopy(h, h) }()
+			Eventually(done).WithTimeout(2 * time.Second).Should(Receive(BeZero()))
+			Expect(lastError()).To(Equal(errCopyToSelf.Error()))
+		})
+
 		It("stops copying from a reader that never makes progress", func() {
 			dst := register(newWriteStream(&trackingWriter{}))
 			src := register(newReadStream(io.NopCloser(noProgressReader{})))
 			Expect(scope.hostCopy(dst, src)).To(Equal(int64(0)))
 			Expect(lastError()).To(Equal(io.ErrNoProgress.Error()))
+		})
+	})
+
+	Describe("hostBuffer", func() {
+		It("reads back what was written, then the end, then data written after the end", func() {
+			h := scope.hostBuffer()
+			Expect(h).To(BeNumerically(">", 0))
+			buf := mem.alloc(2)
+			copy(mem.blocks[buf], "ab")
+			Expect(scope.hostWrite(ctx, mem, h, buf, 2)).To(Equal(int64(2)))
+			first := mem.alloc(8)
+			Expect(scope.hostRead(ctx, mem, h, first, 8)).To(Equal(int64(2)))
+			Expect(string(mem.blocks[first][:2])).To(Equal("ab"))
+			Expect(scope.hostRead(ctx, mem, h, mem.alloc(8), 8)).To(BeZero())
+
+			Expect(scope.hostWrite(ctx, mem, h, buf, 1)).To(Equal(int64(1)))
+			out := mem.alloc(8)
+			Expect(scope.hostRead(ctx, mem, h, out, 8)).To(Equal(int64(1)))
+			Expect(string(mem.blocks[out][:1])).To(Equal("a"))
+		})
+
+		It("gives host code exactly the bytes written", func() {
+			h := scope.hostBuffer()
+			buf := mem.alloc(6)
+			copy(mem.blocks[buf], "abcdef")
+			Expect(scope.hostWrite(ctx, mem, h, buf, 4)).To(Equal(int64(4)))
+			r, err := scope.TakeReader(uint32(h))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(io.ReadAll(r)).To(Equal([]byte("abcd")))
+		})
+
+		It("counts toward the open-stream limit", func() {
+			for range maxOpenStreams {
+				Expect(scope.hostBuffer()).To(BeNumerically(">", 0))
+			}
+			Expect(scope.hostBuffer()).To(Equal(int64(-1)))
+			Expect(lastError()).To(Equal(errTooManyStreams.Error()))
+		})
+
+		It("fails once the call has ended", func() {
+			scope.close()
+			Expect(scope.hostBuffer()).To(Equal(int64(-1)))
+			Expect(scope.lastErr).To(MatchError(errCallEnded))
 		})
 	})
 
