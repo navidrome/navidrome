@@ -120,24 +120,34 @@ func (s *Service) Authenticate(ctx context.Context, secret, ip string) (*Princip
 	if err != nil {
 		return nil, err
 	}
-	if idleSince := s.now().Add(-IdleExpiry); g.LastActivity().Before(idleSince) {
-		s.dropIdle(ctx, g.ID, idleSince)
-		return nil, model.ErrInvalidAuth
-	}
-	u, err := s.ds.User().Get(ctx, g.UserID)
-	if errors.Is(err, model.ErrNotFound) {
-		return nil, model.ErrInvalidAuth
-	}
+	p, g, err := s.principal(ctx, g)
 	if err != nil {
 		return nil, err
 	}
+	s.touch(ctx, g, ip)
+	return p, nil
+}
+
+// principal runs the checks every credential of a grant passes (idle expiry, user, epoch), returning the
+// grant as re-read when its epoch had to be settled.
+func (s *Service) principal(ctx context.Context, g *model.Grant) (*Principal, *model.Grant, error) {
+	if idleSince := s.now().Add(-IdleExpiry); g.LastActivity().Before(idleSince) {
+		s.dropIdle(ctx, g.ID, idleSince)
+		return nil, nil, model.ErrInvalidAuth
+	}
+	u, err := s.ds.User().Get(ctx, g.UserID)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, nil, model.ErrInvalidAuth
+	}
+	if err != nil {
+		return nil, nil, err
+	}
 	if g.UserEpoch != u.TokenEpoch {
 		if g, u, err = s.settleEpoch(ctx, g.ID); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	s.touch(ctx, g, ip)
-	return &Principal{User: *u, GrantID: g.ID, Scopes: Expand(g.Scopes, u.IsAdmin)}, nil
+	return &Principal{User: *u, GrantID: g.ID, Scopes: Expand(g.Scopes, u.IsAdmin)}, g, nil
 }
 
 // dropIdle deletes every grant still idle at idleSince, of any user, sparing one renewed meanwhile.

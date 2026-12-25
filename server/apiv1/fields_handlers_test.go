@@ -32,7 +32,7 @@ var _ = Describe("GET /fields", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 	})
 

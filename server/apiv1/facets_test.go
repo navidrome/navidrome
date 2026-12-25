@@ -12,7 +12,7 @@ import (
 var _ = Describe("Facets on lists", func() {
 	It("pins a filtered-out initial only when the selected title is in a visible library", func() {
 		ctx := GinkgoT().Context()
-		api := testClient{ctx: ctx, router: New(realDS)}
+		api := testClient{ctx: ctx, router: New(realDS, nil)}
 		api.setup()
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		persistencetest.PutMediaFiles(ctx, realDS,
@@ -31,7 +31,7 @@ var _ = Describe("Facets on lists", func() {
 
 	It("pins selected initials even when the year or missing status excludes the track", func() {
 		ctx := GinkgoT().Context()
-		api := testClient{ctx: ctx, router: New(realDS)}
+		api := testClient{ctx: ctx, router: New(realDS, nil)}
 		grant := api.setup().Secret
 		persistencetest.PutMediaFiles(ctx, realDS,
 			model.MediaFile{ID: "lost", Title: "Lost", OrderTitle: "lost", Year: 1990, Missing: true},
@@ -48,7 +48,7 @@ var _ = Describe("Facets on lists", func() {
 
 	It("counts alternatives and pins selected values, including zero matches only within visible libraries", func() {
 		ctx := GinkgoT().Context()
-		api := testClient{ctx: ctx, router: New(realDS)}
+		api := testClient{ctx: ctx, router: New(realDS, nil)}
 		api.setup()
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		persistencetest.PutMediaFiles(ctx, realDS,

@@ -22,6 +22,9 @@ info:
     Operations that need a grant declare `security: [{bearerAuth: []}]` and the scope they need in
     `x-scope` (OpenAPI 3.0 does not allow scopes on bearer schemes). Clients send the grant secret as
     `Authorization: Bearer <secret>`. A revoked grant stops working within one minute at most.
+
+    Operations that serve media to tags like `<img>` also declare `{mediaToken: []}`: they accept a media token
+    (`POST /auth/media-tokens`) as the `access_token` query parameter instead of the header.
   license:
     name: GPL-3.0
     url: https://www.gnu.org/licenses/gpl-3.0.html
@@ -46,6 +49,8 @@ tags:
     description: Distinct tag values in the libraries the caller can access.
   - name: fields
     description: What each entity's lists can include, sort and filter by.
+  - name: artwork
+    description: Images of tracks, releases and artists.
 paths:
   /server:
     $ref: ./paths/server.yaml
@@ -67,6 +72,8 @@ paths:
     $ref: ./paths/auth.yaml#/setup
   /auth/password:
     $ref: ./paths/auth.yaml#/password
+  /auth/media-tokens:
+    $ref: ./paths/auth.yaml#/mediaTokens
   /tracks:
     $ref: ./paths/tracks.yaml#/tracks
   /tracks/{id}:
@@ -91,9 +98,16 @@ paths:
     $ref: ./paths/tags.yaml
   /fields:
     $ref: ./paths/fields.yaml#/fields
+  /images/{id}:
+    $ref: ./paths/images.yaml#/image
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       description: "Grant secret from a login method (`POST /auth/login`, `POST /auth/setup`). Opaque. The required scope is in each operation's `x-scope`."
+    mediaToken:
+      type: apiKey
+      in: query
+      name: access_token
+      description: "Media token from `POST /auth/media-tokens`, for URLs that cannot carry a header. Accepted only by operations whose `security` lists it; a grant secret is never read from the query."

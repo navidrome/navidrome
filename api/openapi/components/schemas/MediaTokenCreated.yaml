@@ -1,0 +1,17 @@
+type: object
+description: A new media token.
+required: [token, scopes, expiresAt]
+properties:
+  token:
+    type: string
+    description: "The token. Opaque. Send it as `?access_token=` on operations that accept `mediaToken`, such as `GET /images/{id}`."
+  scopes:
+    type: array
+    description: The scopes the token carries.
+    items:
+      $ref: ./MediaScope.yaml
+  expiresAt:
+    type: string
+    format: date-time
+    nullable: true
+    description: When the token expires. Null when it does not.

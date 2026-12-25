@@ -21,21 +21,26 @@ import (
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/apiauth"
 	"github.com/navidrome/navidrome/log"
+	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/server"
 )
 
 type authenticator interface {
 	Authenticate(ctx context.Context, secret, ip string) (*apiauth.Principal, error)
+	AuthenticateMedia(ctx context.Context, token string) (*apiauth.Principal, error)
 }
 
 type gateOp struct {
 	route   *routers.Route
 	public  bool
+	media   bool // also takes a media token, in the header or as access_token
 	scope   string
 	limited bool
 	noStore bool
 }
+
+const mediaTokenParam = "access_token"
 
 func (o *gateOp) id() string { return o.route.Operation.OperationID }
 
@@ -120,10 +125,18 @@ func buildGateOp(doc *openapi3.T, path string, item *openapi3.PathItem, method s
 		return nil, fmt.Errorf("operation %s: x-scope must be a non-empty string", id)
 	}
 	module, _ := op.Extensions["x-module"].(string)
-	switch reqs := *op.Security; {
-	case len(reqs) == 0:
+	schemes, ok := schemeNames(*op.Security)
+	switch {
+	case !ok:
+		return nil, fmt.Errorf("operation %s has a security requirement outside the allowed forms", id)
+	case len(schemes) == 0:
 		gop.public = true
-	case len(reqs) == 1 && isScheme(reqs[0], "bearerAuth"):
+	case slices.Equal(schemes, []string{"bearerAuth"}):
+	case slices.Equal(schemes, []string{"bearerAuth", "mediaToken"}):
+		if !slices.Contains(apiauth.MediaScopes, scope) {
+			return nil, fmt.Errorf("operation %s: mediaToken is only for the media scopes %v", id, apiauth.MediaScopes)
+		}
+		gop.media = true
 	default:
 		return nil, fmt.Errorf("operation %s has a security requirement outside the allowed forms", id)
 	}
@@ -146,10 +159,22 @@ func buildGateOp(doc *openapi3.T, path string, item *openapi3.PathItem, method s
 	return gop, nil
 }
 
-// isScheme requires the scheme alone with an empty scope list, as OpenAPI 3.0.3 demands for http schemes.
-func isScheme(req openapi3.SecurityRequirement, name string) bool {
-	scopes, ok := req[name]
-	return ok && len(req) == 1 && len(scopes) == 0
+// schemeNames lists the scheme of each alternative, which must name it alone with an empty scope list, as
+// OpenAPI 3.0.3 demands for http and apiKey schemes.
+func schemeNames(reqs openapi3.SecurityRequirements) ([]string, bool) {
+	names := make([]string, 0, len(reqs))
+	for _, req := range reqs {
+		if len(req) != 1 {
+			return nil, false
+		}
+		for name, scopes := range req {
+			if len(scopes) != 0 {
+				return nil, false
+			}
+			names = append(names, name)
+		}
+	}
+	return names, true
 }
 
 // checkRoutes fails when a routed pattern has no spec operation or a spec operation has no route.
@@ -214,12 +239,7 @@ func (g *gate) authorize(w http.ResponseWriter, r *http.Request, op *gateOp) (*h
 	if op.public {
 		return r, true
 	}
-	secret, ok := bearerToken(r)
-	if !ok {
-		writeProblemStatus(w, r, http.StatusUnauthorized, ProblemCodeUnauthorized, "")
-		return r, false
-	}
-	p, err := g.auth.Authenticate(r.Context(), secret, server.ClientAddr(r))
+	p, err := g.authenticate(r, op)
 	if err != nil {
 		writeProblem(w, r, err)
 		return r, false
@@ -230,6 +250,23 @@ func (g *gate) authorize(w http.ResponseWriter, r *http.Request, op *gateOp) (*h
 	}
 	ctx := apiauth.WithPrincipal(request.WithUser(r.Context(), p.User), p)
 	return r.WithContext(ctx), true
+}
+
+// authenticate never takes a grant secret from the query, nor a media token on an operation that does not list it.
+func (g *gate) authenticate(r *http.Request, op *gateOp) (*apiauth.Principal, error) {
+	ctx := r.Context()
+	credential, inHeader := bearerToken(r)
+	switch {
+	case inHeader && op.media && !apiauth.IsGrantSecret(credential):
+		return g.auth.AuthenticateMedia(ctx, credential)
+	case inHeader:
+		return g.auth.Authenticate(ctx, credential, server.ClientAddr(r))
+	case op.media:
+		if token := r.URL.Query().Get(mediaTokenParam); token != "" {
+			return g.auth.AuthenticateMedia(ctx, token)
+		}
+	}
+	return nil, model.ErrInvalidAuth
 }
 
 func bearerToken(r *http.Request) (string, bool) {

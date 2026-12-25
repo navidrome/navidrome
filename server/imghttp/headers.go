@@ -21,9 +21,18 @@ const (
 	sniffLen         = 512
 )
 
+// Visibility is the Cache-Control directive that says whether a shared cache may store the response.
+type Visibility string
+
+const (
+	Public Visibility = "public"
+	// Private keeps a shared cache from serving one user's image to another request.
+	Private Visibility = "private"
+)
+
 // WriteImageHeaders applies the artwork caching contract and reports whether a 304 was written
 // (the caller must then not write a body). requestedHash is the hash the client asserted, or "".
-func WriteImageHeaders(w http.ResponseWriter, r *http.Request, img *artwork.Image, requestedHash string) (wrote304 bool) {
+func WriteImageHeaders(w http.ResponseWriter, r *http.Request, img *artwork.Image, requestedHash string, vis Visibility) (wrote304 bool) {
 	h := w.Header()
 	// Placeholders are transient stand-ins for unresolved art: never cached, no validators.
 	if img.Placeholder {
@@ -47,9 +56,9 @@ func WriteImageHeaders(w http.ResponseWriter, r *http.Request, img *artwork.Imag
 	// Immutable only when the client asked for the current pixel hash; anything else revalidates,
 	// so art that gets re-resolved is never pinned.
 	if requestedHash != "" && requestedHash == img.Hash {
-		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		h.Set("Cache-Control", string(vis)+", max-age=31536000, immutable")
 	} else {
-		h.Set("Cache-Control", "public, no-cache")
+		h.Set("Cache-Control", string(vis)+", no-cache")
 	}
 
 	if etag != "" && req.IfNoneMatch(r, etag) {
@@ -79,6 +88,7 @@ func WriteImage(w http.ResponseWriter, r *http.Request, img *artwork.Image) erro
 	h := w.Header()
 	h.Set("Content-Type", imageContentType(head))
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
 	if size >= 0 {
 		h.Set("Content-Length", strconv.FormatInt(size, 10))
 	}

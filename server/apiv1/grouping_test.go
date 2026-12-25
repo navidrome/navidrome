@@ -24,7 +24,7 @@ var _ = Describe("Grouped API lists", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 	})
@@ -453,7 +453,7 @@ var _ = Describe("Grouped API lists", func() {
 			MediaFile: func(repo model.MediaFileRepository) model.MediaFileRepository {
 				return countingPositionRepo{MediaFileRepository: repo, rowsRead: &rowsRead}
 			},
-		}))
+		}), nil)
 		p := tracks("sections=release&index=release&limit=2")
 		// The next release proves there are more buckets. One further row can establish the section boundary.
 		Expect(rowsRead).To(BeElementOf(501, 502))

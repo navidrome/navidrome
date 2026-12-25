@@ -26,6 +26,8 @@ var (
 	TokenAuth *jwtauth.JWTAuth
 	// PublicTokenAuth signs public-link tokens (artwork, share streams), on a separate secret that survives the rotation.
 	PublicTokenAuth *jwtauth.JWTAuth
+	// MediaTokenAuth signs API v1 media tokens.
+	MediaTokenAuth *jwtauth.JWTAuth
 )
 
 // Audiences a session token can be scoped to. A token with no audience is accepted anywhere.
@@ -43,6 +45,7 @@ func Init(ctx context.Context, ds model.DataStore) {
 
 		TokenAuth = jwtauth.New("HS256", []byte(loadOrCreateSecret(ctx, ds, consts.JWTSecretKey)), nil)
 		PublicTokenAuth = jwtauth.New("HS256", []byte(loadOrCreateSecret(ctx, ds, consts.JWTPublicSecretKey)), nil)
+		MediaTokenAuth = jwtauth.New("HS256", []byte(loadOrCreateSecret(ctx, ds, consts.JWTMediaSecretKey)), nil)
 	})
 }
 

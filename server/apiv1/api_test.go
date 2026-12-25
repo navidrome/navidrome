@@ -21,7 +21,7 @@ var _ = Describe("Router", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		router = New(persistence.New(db.Db()))
+		router = New(persistence.New(db.Db()), nil)
 	})
 
 	It("routes every operation in the embedded spec", func() {

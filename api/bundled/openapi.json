@@ -3,7 +3,7 @@
   "info": {
     "title": "Navidrome API",
     "version": "1.0.0",
-    "description": "Navidrome API v1. Spec-first, additive within v1. Clients discover implemented\ncapability modules through `GET /capabilities` and never sniff versions.\n\nEnums are open: new values may be added to any enum within v1. Clients must\naccept values they do not recognise instead of failing.\n\nTimestamps are RFC 3339 in UTC, in milliseconds with exactly 3 fraction digits, for example\n`2026-12-07T03:29:33.806Z`.\n\nEvery operation declares `x-stability-level`: `alpha` operations may change or\ndisappear without notice, `beta` and `stable` operations only change additively.\nA level is only ever raised, never lowered.\n\n`HEAD` is accepted wherever `GET` is. A `405` response lists the allowed methods\nin its `Allow` header.\n\nOperations that need a grant declare `security: [{bearerAuth: []}]` and the scope they need in\n`x-scope` (OpenAPI 3.0 does not allow scopes on bearer schemes). Clients send the grant secret as\n`Authorization: Bearer \u003csecret\u003e`. A revoked grant stops working within one minute at most.\n",
+    "description": "Navidrome API v1. Spec-first, additive within v1. Clients discover implemented\ncapability modules through `GET /capabilities` and never sniff versions.\n\nEnums are open: new values may be added to any enum within v1. Clients must\naccept values they do not recognise instead of failing.\n\nTimestamps are RFC 3339 in UTC, in milliseconds with exactly 3 fraction digits, for example\n`2026-12-07T03:29:33.806Z`.\n\nEvery operation declares `x-stability-level`: `alpha` operations may change or\ndisappear without notice, `beta` and `stable` operations only change additively.\nA level is only ever raised, never lowered.\n\n`HEAD` is accepted wherever `GET` is. A `405` response lists the allowed methods\nin its `Allow` header.\n\nOperations that need a grant declare `security: [{bearerAuth: []}]` and the scope they need in\n`x-scope` (OpenAPI 3.0 does not allow scopes on bearer schemes). Clients send the grant secret as\n`Authorization: Bearer \u003csecret\u003e`. A revoked grant stops working within one minute at most.\n\nOperations that serve media to tags like `\u003cimg\u003e` also declare `{mediaToken: []}`: they accept a media token\n(`POST /auth/media-tokens`) as the `access_token` query parameter instead of the header.\n",
     "license": {
       "name": "GPL-3.0",
       "url": "https://www.gnu.org/licenses/gpl-3.0.html"
@@ -50,6 +50,10 @@
     {
       "name": "fields",
       "description": "What each entity's lists can include, sort and filter by."
+    },
+    {
+      "name": "artwork",
+      "description": "Images of tracks, releases and artists."
     }
   ],
   "paths": {
@@ -118,6 +122,9 @@
                     "version": 1
                   },
                   "grouping": {
+                    "version": 1
+                  },
+                  "artwork": {
                     "version": 1
                   }
                 }
@@ -506,6 +513,73 @@
         }
       }
     },
+    "/auth/media-tokens": {
+      "post": {
+        "operationId": "createMediaToken",
+        "x-module": "core",
+        "x-stability-level": "alpha",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create a media token",
+        "description": "Mints a token for URLs a client cannot attach a header to, such as an `\u003cimg\u003e` `src`. It authenticates only\noperations whose `security` lists `mediaToken`, sent as the `access_token` query parameter (or as a Bearer\ntoken). It acts for the calling grant: it carries only the scopes that grant still holds, and stops working\nwhen the grant is revoked, idles out or loses its user's password epoch. Using it does not count as use of\nthe grant. Needs no scope of its own; a token can only carry media scopes the grant holds.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "The token's scopes and lifetime. Optional.",
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new media token.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTokenCreated"
+                },
+                "example": {
+                  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJnaWQiOiJ4In0.c2ln",
+                  "scopes": [
+                    "artwork"
+                  ],
+                  "expiresAt": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/tracks": {
       "get": {
         "operationId": "listTracks",
@@ -598,7 +672,16 @@
                       "year": 1959,
                       "duration": 562.4,
                       "addedAt": "2026-12-07T03:29:33.806Z",
-                      "updatedAt": "2026-11-30T18:02:11.000Z"
+                      "updatedAt": "2026-11-30T18:02:11.000Z",
+                      "image": {
+                        "id": "al-2X5BgBNyjPAbR6ufzrv2IR_9f86d081884c7d65",
+                        "type": "front",
+                        "disc": null,
+                        "width": 1400,
+                        "height": 1400,
+                        "dominantColor": "#2b4a6f",
+                        "thumbHash": "1QcSHQRnh493V4dIh4eXh1h4kJUI"
+                      }
                     }
                   ],
                   "total": 1,
@@ -683,6 +766,15 @@
                     "duration": 562.4,
                     "addedAt": "2026-12-07T03:29:33.806Z",
                     "updatedAt": "2026-11-30T18:02:11.000Z",
+                    "image": {
+                      "id": "al-2X5BgBNyjPAbR6ufzrv2IR_9f86d081884c7d65",
+                      "type": "front",
+                      "disc": null,
+                      "width": 1400,
+                      "height": 1400,
+                      "dominantColor": "#2b4a6f",
+                      "thumbHash": "1QcSHQRnh493V4dIh4eXh1h4kJUI"
+                    },
                     "dates": {
                       "recordingDate": "1959-03-02",
                       "originalDate": "1959-08-17",
@@ -916,7 +1008,16 @@
                       "compilation": false,
                       "explicitStatus": null,
                       "addedAt": "2026-12-07T03:29:33.806Z",
-                      "updatedAt": "2026-11-30T18:02:11.000Z"
+                      "updatedAt": "2026-11-30T18:02:11.000Z",
+                      "image": {
+                        "id": "al-2X5BgBNyjPAbR6ufzrv2IR_9f86d081884c7d65",
+                        "type": "front",
+                        "disc": null,
+                        "width": 1400,
+                        "height": 1400,
+                        "dominantColor": "#2b4a6f",
+                        "thumbHash": "1QcSHQRnh493V4dIh4eXh1h4kJUI"
+                      }
                     }
                   ],
                   "total": 1,
@@ -1004,6 +1105,15 @@
                     "explicitStatus": null,
                     "addedAt": "2026-12-07T03:29:33.806Z",
                     "updatedAt": "2026-11-30T18:02:11.000Z",
+                    "image": {
+                      "id": "al-2X5BgBNyjPAbR6ufzrv2IR_9f86d081884c7d65",
+                      "type": "front",
+                      "disc": null,
+                      "width": 1400,
+                      "height": 1400,
+                      "dominantColor": "#2b4a6f",
+                      "thumbHash": "1QcSHQRnh493V4dIh4eXh1h4kJUI"
+                    },
                     "dates": {
                       "recordingDate": "1959-03-02",
                       "originalDate": "1959-08-17",
@@ -1209,7 +1319,16 @@
                       "id": "4vLb4XLgaVgMsdpXHzdVIA",
                       "name": "Miles Davis",
                       "addedAt": "2026-12-07T03:29:33.806Z",
-                      "updatedAt": "2026-12-07T03:29:33.806Z"
+                      "updatedAt": "2026-12-07T03:29:33.806Z",
+                      "image": {
+                        "id": "ar-4vLb4XLgaVgMsdpXHzdVIA",
+                        "type": "portrait",
+                        "disc": null,
+                        "width": null,
+                        "height": null,
+                        "dominantColor": null,
+                        "thumbHash": null
+                      }
                     }
                   ],
                   "total": 1,
@@ -1281,6 +1400,15 @@
                     "trackCount": 5,
                     "addedAt": "2026-12-07T03:29:33.806Z",
                     "updatedAt": "2026-12-07T03:29:33.806Z",
+                    "image": {
+                      "id": "ar-4vLb4XLgaVgMsdpXHzdVIA",
+                      "type": "portrait",
+                      "disc": null,
+                      "width": null,
+                      "height": null,
+                      "dominantColor": null,
+                      "thumbHash": null
+                    },
                     "roles": [
                       "artist",
                       "releaseartist"
@@ -1652,6 +1780,87 @@
           }
         }
       }
+    },
+    "/images/{id}": {
+      "get": {
+        "operationId": "getImage",
+        "x-module": "artwork",
+        "x-scope": "artwork",
+        "x-stability-level": "alpha",
+        "tags": [
+          "artwork"
+        ],
+        "summary": "Get an image",
+        "description": "The bytes of an image, by the `id` of an `Image` object. `Content-Type` comes from the bytes, and the format is\nthe server's choice. When the requested id names the bytes the server has now, the response is cacheable for a\nyear (`immutable`); otherwise it carries `no-cache` and an `ETag` to revalidate. Answers 404 when the id is\nunknown, the caller cannot see the item, or the item has no image: never a placeholder image.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "mediaToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Image id, from an `Image` object.",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          {
+            "$ref": "#/components/parameters/imageSize"
+          },
+          {
+            "$ref": "#/components/parameters/imageFit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlImage"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              },
+              "Last-Modified": {
+                "$ref": "#/components/headers/LastModified"
+              }
+            },
+            "content": {
+              "image/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "$ref": "#/components/responses/NotModified"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1660,6 +1869,12 @@
         "type": "http",
         "scheme": "bearer",
         "description": "Grant secret from a login method (`POST /auth/login`, `POST /auth/setup`). Opaque. The required scope is in each operation's `x-scope`."
+      },
+      "mediaToken": {
+        "type": "apiKey",
+        "in": "query",
+        "name": "access_token",
+        "description": "Media token from `POST /auth/media-tokens`, for URLs that cannot carry a header. Accepted only by operations whose `security` lists it; a grant secret is never read from the query."
       }
     },
     "schemas": {
@@ -1800,6 +2015,9 @@
           },
           "grouping": {
             "$ref": "#/components/schemas/GroupingCapability"
+          },
+          "artwork": {
+            "$ref": "#/components/schemas/ArtworkCapability"
           }
         }
       },
@@ -1858,6 +2076,19 @@
       "GroupingCapability": {
         "type": "object",
         "description": "Sections, index, facets and stats on lists, and the facet endpoints.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Module version. Bumped only on semantic change."
+          }
+        }
+      },
+      "ArtworkCapability": {
+        "type": "object",
+        "description": "The artwork module (`GET /images/{id}`).",
         "required": [
           "version"
         ],
@@ -2020,6 +2251,55 @@
           }
         }
       },
+      "MediaTokenRequest": {
+        "type": "object",
+        "description": "What the new media token may do, and for how long.",
+        "properties": {
+          "scopes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "description": "The media scopes the token carries. Default: every media scope the grant holds. Asking for one the grant does not hold is a 403 `insufficient_scope`.",
+            "items": {
+              "$ref": "#/components/schemas/ScopeRequest"
+            }
+          },
+          "expiresIn": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 315360000,
+            "description": "Seconds until the token expires. Default: never, though it still dies with its grant."
+          }
+        }
+      },
+      "MediaTokenCreated": {
+        "type": "object",
+        "description": "A new media token.",
+        "required": [
+          "token",
+          "scopes",
+          "expiresAt"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token. Opaque. Send it as `?access_token=` on operations that accept `mediaToken`, such as `GET /images/{id}`."
+          },
+          "scopes": {
+            "type": "array",
+            "description": "The scopes the token carries.",
+            "items": {
+              "$ref": "#/components/schemas/MediaScope"
+            }
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "When the token expires. Null when it does not."
+          }
+        }
+      },
       "Grant": {
         "type": "object",
         "description": "A long-lived grant held by one client of one user.",
@@ -2093,7 +2373,8 @@
           "all",
           "read",
           "password",
-          "grants"
+          "grants",
+          "artwork"
         ]
       },
       "ScopeRequest": {
@@ -2134,6 +2415,13 @@
             "description": "Whether `POST /auth/password` can change this user's password. Clients hide \"change password\" when false."
           }
         }
+      },
+      "MediaScope": {
+        "type": "string",
+        "description": "A scope a media token can carry: one whose operations accept `mediaToken`. Open enum: `streaming` and `download` will join it.",
+        "enum": [
+          "artwork"
+        ]
       },
       "TrackList": {
         "type": "object",
@@ -2275,7 +2563,8 @@
           "year",
           "duration",
           "addedAt",
-          "updatedAt"
+          "updatedAt",
+          "image"
         ],
         "properties": {
           "id": {
@@ -2291,6 +2580,15 @@
               "letter"
             ],
             "description": "Track title. Falls back to the file name when the file has no title tag."
+          },
+          "image": {
+            "description": "The track's image: its own embedded art, else its disc's art, else the release cover. Type `front`, or `disc` with `disc` set. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Image"
+              }
+            ]
           },
           "release": {
             "description": "The release (album) the track belongs to. Null when the file has no album tag.",
@@ -2817,6 +3115,66 @@
           }
         }
       },
+      "Image": {
+        "type": "object",
+        "description": "One image of an item. Fetch it with `GET /images/{id}`. Clients key their caches on `id` and never parse it.\n",
+        "required": [
+          "id",
+          "type",
+          "disc",
+          "width",
+          "height",
+          "dominantColor",
+          "thumbHash"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Opaque image id, and the cache key. It changes when the server learns the bytes changed. A response for an\nolder id still serves the current bytes, so a stale list keeps showing art.\n"
+          },
+          "type": {
+            "type": "string",
+            "description": "What the image shows. Open enum.",
+            "enum": [
+              "front",
+              "back",
+              "booklet",
+              "disc",
+              "portrait",
+              "background",
+              "banner",
+              "logo",
+              "other"
+            ]
+          },
+          "disc": {
+            "type": "integer",
+            "nullable": true,
+            "description": "The disc number, for type `disc`. Null otherwise."
+          },
+          "width": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Width of the original in pixels. Null when the server has not resolved the image yet: its `id` still works,\nand answers 404 if resolution finds nothing.\n"
+          },
+          "height": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Height of the original in pixels. Null when `width` is."
+          },
+          "dominantColor": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^#[0-9a-f]{6}$",
+            "description": "A flat placeholder color, `#rrggbb`, that needs no decode. Null when unknown."
+          },
+          "thumbHash": {
+            "type": "string",
+            "nullable": true,
+            "description": "A base64 ThumbHash: a blurred placeholder with the image's aspect ratio. Null when unknown."
+          }
+        }
+      },
       "EntityRef": {
         "type": "object",
         "description": "A reference to another resource by id, with its display name.",
@@ -3125,7 +3483,8 @@
           "compilation",
           "explicitStatus",
           "addedAt",
-          "updatedAt"
+          "updatedAt",
+          "image"
         ],
         "properties": {
           "id": {
@@ -3188,6 +3547,22 @@
               "max"
             ],
             "description": "The latest year of the release's tracks. Null when none has a date."
+          },
+          "image": {
+            "description": "The release's primary image, its front cover. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Image"
+              }
+            ]
+          },
+          "images": {
+            "type": "array",
+            "description": "Every image the server has for the release, primary first. Empty when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/Image"
+            }
           },
           "genres": {
             "type": "array",
@@ -3439,7 +3814,8 @@
           "id",
           "name",
           "addedAt",
-          "updatedAt"
+          "updatedAt",
+          "image"
         ],
         "properties": {
           "id": {
@@ -3455,6 +3831,22 @@
               "letter"
             ],
             "description": "Artist name."
+          },
+          "image": {
+            "description": "The artist's primary image, a portrait. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Image"
+              }
+            ]
+          },
+          "images": {
+            "type": "array",
+            "description": "Every image the server has for the artist, primary first. Empty when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/Image"
+            }
           },
           "releaseCount": {
             "type": "integer",
@@ -3989,6 +4381,15 @@
           "min",
           "max"
         ]
+      },
+      "ImageFit": {
+        "type": "string",
+        "description": "How an image fits a `size`×`size` box: `contain` (the default) keeps the aspect ratio, `cover` crops to a square. Open enum.",
+        "enum": [
+          "contain",
+          "cover"
+        ],
+        "default": "contain"
       }
     },
     "responses": {
@@ -4465,7 +4866,7 @@
       "releaseInclude": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,\n`dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for\nexample `include=dates.releaseDate,library.name`; `tags.\u003cname\u003e` sends a single release-level tag and\n`participants.\u003crole\u003e` a single role, for example `include=tags.releasetype,participants.composer`. Base fields\nare always sent and are not valid here. An unknown value is a `validation` problem on field `include`.\n",
+        "description": "Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,\n`dates`, `library`, `size`, `missing` and `images`. An object extra followed by `.` and a member name sends only that member, for\nexample `include=dates.releaseDate,library.name`; `tags.\u003cname\u003e` sends a single release-level tag and\n`participants.\u003crole\u003e` a single role, for example `include=tags.releasetype,participants.composer`. Base fields\nare always sent and are not valid here. An unknown value is a `validation` problem on field `include`.\n",
         "required": false,
         "style": "form",
         "explode": false,
@@ -4510,7 +4911,7 @@
       "artistInclude": {
         "name": "include",
         "in": "query",
-        "description": "Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,\n`libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.\n`include=libraries` returns the id and name of each accessible library that matches the role and library filters.\n`include=roles` returns all of the artist's roles in those libraries.\nBase fields are always sent. Naming a base field or an unknown field returns a validation error.\n",
+        "description": "Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,\n`libraries`, `sortName`, `biography`, `musicBrainzId`, `missing`, and `images`.\n`include=libraries` returns the id and name of each accessible library that matches the role and library filters.\n`include=roles` returns all of the artist's roles in those libraries.\nBase fields are always sent. Naming a base field or an unknown field returns a validation error.\n",
         "required": false,
         "style": "form",
         "explode": false,
@@ -4526,6 +4927,25 @@
             "type": "string",
             "maxLength": 64
           }
+        }
+      },
+      "imageSize": {
+        "name": "size",
+        "in": "query",
+        "description": "Fit the image in a `size`×`size` box. Omit for the original. The server never upscales and may round `size` to\na nearby value it caches: read the real size from the bytes.\n",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "imageFit": {
+        "name": "fit",
+        "in": "query",
+        "description": "How the image fits the `size` box: `contain` keeps the aspect ratio, `cover` crops to a square. Ignored without `size`. Open enum.",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/ImageFit"
         }
       }
     },
@@ -4549,6 +4969,18 @@
           "enum": [
             "no-store"
           ]
+        }
+      },
+      "CacheControlImage": {
+        "description": "`private, max-age=31536000, immutable` when the requested id names the current bytes, else `private, no-cache`.\n",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "LastModified": {
+        "description": "When the server last resolved the image.",
+        "schema": {
+          "type": "string"
         }
       }
     }

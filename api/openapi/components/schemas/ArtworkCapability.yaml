@@ -1,0 +1,5 @@
+type: object
+description: The artwork module (`GET /images/{id}`).
+required: [version]
+properties:
+  version: {type: integer, description: Module version. Bumped only on semantic change.}

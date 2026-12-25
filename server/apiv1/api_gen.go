@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -175,6 +176,60 @@ func (e Granularity) Valid() bool {
 	}
 }
 
+// Defines values for ImageType.
+const (
+	ImageTypeBack       ImageType = "back"
+	ImageTypeBackground ImageType = "background"
+	ImageTypeBanner     ImageType = "banner"
+	ImageTypeBooklet    ImageType = "booklet"
+	ImageTypeDisc       ImageType = "disc"
+	ImageTypeFront      ImageType = "front"
+	ImageTypeLogo       ImageType = "logo"
+	ImageTypeOther      ImageType = "other"
+	ImageTypePortrait   ImageType = "portrait"
+)
+
+// Valid indicates whether the value is a known member of the ImageType enum.
+func (e ImageType) Valid() bool {
+	switch e {
+	case ImageTypeBack:
+		return true
+	case ImageTypeBackground:
+		return true
+	case ImageTypeBanner:
+		return true
+	case ImageTypeBooklet:
+		return true
+	case ImageTypeDisc:
+		return true
+	case ImageTypeFront:
+		return true
+	case ImageTypeLogo:
+		return true
+	case ImageTypeOther:
+		return true
+	case ImageTypePortrait:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MediaScope.
+const (
+	MediaScopeArtwork MediaScope = "artwork"
+)
+
+// Valid indicates whether the value is a known member of the MediaScope enum.
+func (e MediaScope) Valid() bool {
+	switch e {
+	case MediaScopeArtwork:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProblemCode.
 const (
 	ProblemCodeForbidden                 ProblemCode = "forbidden"
@@ -226,6 +281,7 @@ func (e ProblemCode) Valid() bool {
 // Defines values for Scope.
 const (
 	ScopeAll      Scope = "all"
+	ScopeArtwork  Scope = "artwork"
 	ScopeGrants   Scope = "grants"
 	ScopePassword Scope = "password"
 	ScopeRead     Scope = "read"
@@ -235,6 +291,8 @@ const (
 func (e Scope) Valid() bool {
 	switch e {
 	case ScopeAll:
+		return true
+	case ScopeArtwork:
 		return true
 	case ScopeGrants:
 		return true
@@ -320,6 +378,12 @@ type Artist struct {
 	// Id Artist id, as used in track and release credits.
 	Id string `json:"id"`
 
+	// Image The artist's primary image, a portrait. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.
+	Image *Image `json:"image"`
+
+	// Images Every image the server has for the artist, primary first. Empty when it has none.
+	Images *[]Image `json:"images,omitempty"`
+
 	// Libraries Accessible libraries that match the library filter and credit the artist in a selected role.
 	Libraries *[]EntityRef `json:"libraries,omitempty"`
 
@@ -394,6 +458,12 @@ type ArtistResponse struct {
 // `GET /fields?entity=track` or `GET /fields?entity=release`.
 type ArtistRole = string
 
+// ArtworkCapability The artwork module (`GET /images/{id}`).
+type ArtworkCapability struct {
+	// Version Module version. Bumped only on semantic change.
+	Version int `json:"version"`
+}
+
 // AuthUser The user a grant belongs to.
 type AuthUser struct {
 	// Id User id.
@@ -465,6 +535,9 @@ type BucketIndex struct {
 // module is not implemented. New modules are added as new optional keys. These are server facts, not what
 // the calling grant may use.
 type Capabilities struct {
+	// Artwork The artwork module (`GET /images/{id}`).
+	Artwork *ArtworkCapability `json:"artwork,omitempty"`
+
 	// Core The mandatory core module.
 	Core *CoreCapability `json:"core,omitempty"`
 
@@ -773,6 +846,35 @@ type GroupingCapability struct {
 	Version int `json:"version"`
 }
 
+// Image One image of an item. Fetch it with `GET /images/{id}`. Clients key their caches on `id` and never parse it.
+type Image struct {
+	// Disc The disc number, for type `disc`. Null otherwise.
+	Disc *int `json:"disc"`
+
+	// DominantColor A flat placeholder color, `#rrggbb`, that needs no decode. Null when unknown.
+	DominantColor *string `json:"dominantColor"`
+
+	// Height Height of the original in pixels. Null when `width` is.
+	Height *int `json:"height"`
+
+	// Id Opaque image id, and the cache key. It changes when the server learns the bytes changed. A response for an
+	// older id still serves the current bytes, so a stale list keeps showing art.
+	Id string `json:"id"`
+
+	// ThumbHash A base64 ThumbHash: a blurred placeholder with the image's aspect ratio. Null when unknown.
+	ThumbHash *string `json:"thumbHash"`
+
+	// Type What the image shows. Open enum.
+	Type ImageType `json:"type"`
+
+	// Width Width of the original in pixels. Null when the server has not resolved the image yet: its `id` still works,
+	// and answers 404 if resolution finds nothing.
+	Width *int `json:"width"`
+}
+
+// ImageType What the image shows. Open enum.
+type ImageType string
+
 // LoginMethods Login methods this server accepts, keyed by method. A missing key means the method is not offered.
 // Keys are optional on purpose: discovery is read by clients of any version against servers of any
 // version, so new methods are added as new optional keys. Clients ignore keys they do not know.
@@ -785,6 +887,30 @@ type LoginMethods struct {
 type LogoutResponse struct {
 	// LogoutUrl Where to send the browser to finish logging out of an external provider. Null when there is nothing more to do.
 	LogoutUrl *string `json:"logoutUrl"`
+}
+
+// MediaScope A scope a media token can carry: one whose operations accept `mediaToken`. Open enum: `streaming` and `download` will join it.
+type MediaScope string
+
+// MediaTokenCreated A new media token.
+type MediaTokenCreated struct {
+	// ExpiresAt When the token expires. Null when it does not.
+	ExpiresAt *time.Time `json:"expiresAt"`
+
+	// Scopes The scopes the token carries.
+	Scopes []MediaScope `json:"scopes"`
+
+	// Token The token. Opaque. Send it as `?access_token=` on operations that accept `mediaToken`, such as `GET /images/{id}`.
+	Token string `json:"token"`
+}
+
+// MediaTokenRequest What the new media token may do, and for how long.
+type MediaTokenRequest struct {
+	// ExpiresIn Seconds until the token expires. Default: never, though it still dies with its grant.
+	ExpiresIn *int `json:"expiresIn,omitempty"`
+
+	// Scopes The media scopes the token carries. Default: every media scope the grant holds. Asking for one the grant does not hold is a 403 `insufficient_scope`.
+	Scopes *[]ScopeRequest `json:"scopes,omitempty"`
 }
 
 // Participant An artist credited in a given role.
@@ -882,6 +1008,12 @@ type Release struct {
 
 	// Id Release id.
 	Id string `json:"id"`
+
+	// Image The release's primary image, its front cover. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.
+	Image *Image `json:"image"`
+
+	// Images Every image the server has for the release, primary first. Empty when it has none.
+	Images *[]Image `json:"images,omitempty"`
 
 	// Library The library holding the release.
 	Library *ReleaseLibrary `json:"library,omitempty"`
@@ -1149,6 +1281,9 @@ type Track struct {
 
 	// Id Track id.
 	Id string `json:"id"`
+
+	// Image The track's image: its own embedded art, else its disc's art, else the release cover. Type `front`, or `disc` with `disc` set. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`.
+	Image *Image `json:"image"`
 
 	// Library The library holding the track.
 	Library *TrackLibrary `json:"library,omitempty"`
@@ -1580,7 +1715,7 @@ type ListArtistsParams struct {
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+	// `libraries`, `sortName`, `biography`, `musicBrainzId`, `missing`, and `images`.
 	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
 	// `include=roles` returns all of the artist's roles in those libraries.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
@@ -1701,7 +1836,7 @@ type ListArtistFacetValuesParams struct {
 // GetArtistParams defines parameters for GetArtist.
 type GetArtistParams struct {
 	// Include Extras to add to each artist, comma-separated. Choose from `trackCount`, `releaseCount`, `roles`,
-	// `libraries`, `sortName`, `biography`, `musicBrainzId`, and `missing`.
+	// `libraries`, `sortName`, `biography`, `musicBrainzId`, `missing`, and `images`.
 	// `include=libraries` returns the id and name of each accessible library that matches the role and library filters.
 	// `include=roles` returns all of the artist's roles in those libraries.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
@@ -1804,7 +1939,7 @@ type ListReleasesParams struct {
 	Q *Q `form:"q,omitempty" json:"q,omitempty"`
 
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
-	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+	// `dates`, `library`, `size`, `missing` and `images`. An object extra followed by `.` and a member name sends only that member, for
 	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
 	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
 	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
@@ -1925,7 +2060,7 @@ type ListReleaseFacetValuesParams struct {
 // GetReleaseParams defines parameters for GetRelease.
 type GetReleaseParams struct {
 	// Include Extras to add to each release, comma-separated: `genres`, `tags`, `participants`, `musicBrainz`, `replayGain`,
-	// `dates`, `library`, `size` and `missing`. An object extra followed by `.` and a member name sends only that member, for
+	// `dates`, `library`, `size`, `missing` and `images`. An object extra followed by `.` and a member name sends only that member, for
 	// example `include=dates.releaseDate,library.name`; `tags.<name>` sends a single release-level tag and
 	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
 	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
@@ -2147,6 +2282,9 @@ type GetTrackParams struct {
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = CredentialsRequest
 
+// CreateMediaTokenJSONRequestBody defines body for CreateMediaToken for application/json ContentType.
+type CreateMediaTokenJSONRequestBody = MediaTokenRequest
+
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = PasswordChangeRequest
 
@@ -2238,6 +2376,9 @@ type ServerInterface interface {
 	// Logout Log out
 	// (POST /auth/logout)
 	Logout(w http.ResponseWriter, r *http.Request)
+	// CreateMediaToken Create a media token
+	// (POST /auth/media-tokens)
+	CreateMediaToken(w http.ResponseWriter, r *http.Request)
 	// ChangePassword Change my password
 	// (POST /auth/password)
 	ChangePassword(w http.ResponseWriter, r *http.Request)
@@ -2321,6 +2462,12 @@ func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
 // Logout Log out
 // (POST /auth/logout)
 func (_ Unimplemented) Logout(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMediaToken Create a media token
+// (POST /auth/media-tokens)
+func (_ Unimplemented) CreateMediaToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2944,6 +3091,20 @@ func (siw *ServerInterfaceWrapper) Logout(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Logout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMediaToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateMediaToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMediaToken(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4241,6 +4402,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/auth/logout", wrapper.Logout)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/media-tokens", wrapper.CreateMediaToken)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/password", wrapper.ChangePassword)
 	})
 	r.Group(func(r chi.Router) {
@@ -5080,6 +5244,142 @@ type Logout500ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response Logout500ApplicationProblemPlusJSONResponse) VisitLogoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaTokenRequestObject struct {
+	Body *CreateMediaTokenJSONRequestBody
+}
+
+type CreateMediaTokenResponseObject interface {
+	VisitCreateMediaTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateMediaToken201ResponseHeaders struct {
+	CacheControl *string
+}
+
+type CreateMediaToken201JSONResponse struct {
+	Body    MediaTokenCreated
+	Headers CreateMediaToken201ResponseHeaders
+}
+
+func (response CreateMediaToken201JSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken400ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken401ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken403ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken413ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaToken500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response CreateMediaToken500ApplicationProblemPlusJSONResponse) VisitCreateMediaTokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
@@ -6468,6 +6768,9 @@ type StrictServerInterface interface {
 	// Logout Log out
 	// (POST /auth/logout)
 	Logout(ctx context.Context, request LogoutRequestObject) (LogoutResponseObject, error)
+	// CreateMediaToken Create a media token
+	// (POST /auth/media-tokens)
+	CreateMediaToken(ctx context.Context, request CreateMediaTokenRequestObject) (CreateMediaTokenResponseObject, error)
 	// ChangePassword Change my password
 	// (POST /auth/password)
 	ChangePassword(ctx context.Context, request ChangePasswordRequestObject) (ChangePasswordResponseObject, error)
@@ -6731,6 +7034,40 @@ func (sh *strictHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(LogoutResponseObject); ok {
 		if err := validResponse.VisitLogoutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateMediaToken operation middleware
+func (sh *strictHandler) CreateMediaToken(w http.ResponseWriter, r *http.Request) {
+	var request CreateMediaTokenRequestObject
+
+	var body CreateMediaTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateMediaToken(ctx, request.(CreateMediaTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMediaToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateMediaTokenResponseObject); ok {
+		if err := validResponse.VisitCreateMediaTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

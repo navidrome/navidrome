@@ -62,6 +62,8 @@ var redacted = &Hook{
 		// at a JWT's first '.' and leak its payload and signature. Case-insensitive with an
 		// optional underscore: the API accepts api_key, apikey and ApiKey alike.
 		"(?i)([^\\w]api_?key=)[^&\\s]+",
+		// API v1 media tokens (JWTs)
+		"([^\\w]access_token=)[^&\\s]+",
 	},
 }
 
