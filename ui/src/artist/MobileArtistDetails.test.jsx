@@ -24,5 +24,6 @@ describe('MobileArtistDetails', () => {
     fireEvent.click(biography)
 
     expect(biography).toHaveStyle({ whiteSpace: 'pre-line' })
+    expect(biography.textContent).toBe('One.\n\nTwo.')
   })
 })

@@ -169,5 +169,6 @@ describe('AlbumDetails notes', () => {
 
     const notes = screen.getByText(/One\./).closest('[class*="-notes"]')
     expect(notes).toHaveStyle({ whiteSpace: 'pre-line' })
+    expect(notes.textContent).toContain('One.\n\nTwo.')
   })
 })

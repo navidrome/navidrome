@@ -23,5 +23,6 @@ describe('DesktopArtistDetails', () => {
       .getByText(/One\./)
       .closest('[class*="NDDesktopArtistDetails-biography"]')
     expect(biography).toHaveStyle({ whiteSpace: 'pre-line' })
+    expect(biography.textContent).toBe('One.\n\nTwo.')
   })
 })
