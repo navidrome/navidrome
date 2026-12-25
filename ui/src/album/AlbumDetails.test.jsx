@@ -1,5 +1,5 @@
 import { describe, test, expect, beforeEach, afterEach } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { RecordContextProvider } from 'react-admin'
 import { useMediaQuery } from '@material-ui/core'
 import { createTheme, ThemeProvider } from '@material-ui/core/styles'
@@ -148,5 +148,26 @@ describe('AlbumDetails cover animation', () => {
 
     expect(cover).not.toBeNull()
     expect(cover.className).not.toMatch(/noCoverAnimation/)
+  })
+})
+
+describe('AlbumDetails notes', () => {
+  test.each([
+    ['desktop', true],
+    ['mobile', false],
+  ])('shows the line breaks of the notes on %s', (_, matches) => {
+    vi.mocked(useMediaQuery).mockReturnValue(matches)
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <RecordContextProvider
+          value={{ id: '123', name: 'Test Album', notes: 'One.\n\nTwo.' }}
+        >
+          <AlbumDetails />
+        </RecordContextProvider>
+      </ThemeProvider>,
+    )
+
+    const notes = screen.getByText(/One\./).closest('[class*="-notes"]')
+    expect(notes).toHaveStyle({ whiteSpace: 'pre-line' })
   })
 })
