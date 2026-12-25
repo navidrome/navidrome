@@ -284,7 +284,8 @@ func (c *client) getArtistBio(ctx context.Context, artistID int, lang string) (s
 	return cleanBio(result.Data.Artist.Bio.Full), nil
 }
 
+var bioLineBreaks = strings.NewReplacer("</p>", "\n\n", "<br>", "\n", "<br/>", "\n", "<br />", "\n")
+
 func cleanBio(bio string) string {
-	bio = strings.ReplaceAll(bio, "</p>", "\n")
-	return strictPolicy.Sanitize(bio)
+	return strings.TrimSpace(strictPolicy.Sanitize(bioLineBreaks.Replace(bio)))
 }
