@@ -49,6 +49,9 @@ func (s Share) CoverArtID() ArtworkID {
 	case "playlist":
 		return Playlist{ID: ids[0]}.CoverArtID()
 	case "artist":
+		if len(s.Albums) == 0 {
+			return ArtworkID{}
+		}
 		return Artist{ID: ids[0]}.CoverArtID()
 	}
 	rnd := random.Int64N(len(s.Tracks))

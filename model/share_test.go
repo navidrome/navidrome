@@ -35,6 +35,11 @@ var _ = Describe("Share.CoverArtID", func() {
 		Expect(s.CoverArtID()).To(Equal(model.ArtworkID{}))
 	})
 
+	It("returns an empty artwork ID for an artist share with visible tracks but no visible album", func() {
+		s := model.Share{ResourceType: "artist", ResourceIDs: "ar-1", Tracks: model.MediaFiles{{ID: "mf-1"}}}
+		Expect(s.CoverArtID()).To(Equal(model.ArtworkID{}))
+	})
+
 	It("uses the artist's cover when the owner can still see one of the artist's albums", func() {
 		s := model.Share{ResourceType: "artist", ResourceIDs: "ar-1", Tracks: model.MediaFiles{{ID: "mf-1"}}, Albums: model.Albums{{ID: "al-1"}}}
 		Expect(s.CoverArtID()).To(Equal(model.Artist{ID: "ar-1"}.CoverArtID()))
