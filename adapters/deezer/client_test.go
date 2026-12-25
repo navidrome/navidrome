@@ -200,6 +200,7 @@ var _ = Describe("client", func() {
 			Entry("paragraphs", "<p>One <em>two</em>.</p><p>Three.</p>", "One two.\n\nThree."),
 			Entry("<br /> tags", "<p>One.<br />Two.</p>", "One.\nTwo."),
 			Entry("<br> tags", "One.<br><br>Two.", "One.\n\nTwo."),
+			Entry("newlines between tags", "One. <br />\n<br />\nTwo.", "One.\n\nTwo."),
 		)
 
 		It("includes the JWT token in the request", func() {

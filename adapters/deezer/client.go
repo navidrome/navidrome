@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -285,7 +286,9 @@ func (c *client) getArtistBio(ctx context.Context, artistID int, lang string) (s
 }
 
 var bioLineBreaks = strings.NewReplacer("</p>", "\n\n", "<br>", "\n", "<br/>", "\n", "<br />", "\n")
+var bioParagraphBreak = regexp.MustCompile(`\s*\n\s*\n\s*`)
 
 func cleanBio(bio string) string {
-	return strings.TrimSpace(strictPolicy.Sanitize(bioLineBreaks.Replace(bio)))
+	bio = strictPolicy.Sanitize(bioLineBreaks.Replace(bio))
+	return strings.TrimSpace(bioParagraphBreak.ReplaceAllString(bio, "\n\n"))
 }

@@ -8,8 +8,6 @@ vi.mock('../common', () => ({
   RatingField: () => null,
   ImageUploadOverlay: () => null,
 }))
-vi.mock('../common/Artwork', () => ({ Artwork: () => null }))
-vi.mock('../subsonic', () => ({ default: { getCoverArtUrl: vi.fn() } }))
 
 describe('MobileArtistDetails', () => {
   it('shows the line breaks of the biography only when expanded', () => {
