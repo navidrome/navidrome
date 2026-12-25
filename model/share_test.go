@@ -33,9 +33,9 @@ var _ = Describe("Share.CoverArtID", func() {
 		Expect(s.CoverArtID()).To(Equal(model.ArtworkID{Kind: model.KindAlbumArtwork, ID: "al-1"}))
 	})
 
-	It("falls back to a visible album when the first shared album is no longer visible", func() {
+	It("returns an empty artwork ID when only a later shared album is still visible", func() {
 		s := model.Share{ResourceType: "album", ResourceIDs: "al-1,al-2", Albums: model.Albums{{ID: "al-2"}}}
-		Expect(s.CoverArtID()).To(Equal(model.Album{ID: "al-2"}.CoverArtID()))
+		Expect(s.CoverArtID()).To(Equal(model.ArtworkID{}))
 	})
 
 	It("uses the artist's cover when the owner can still see one of the artist's albums", func() {
