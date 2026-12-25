@@ -34,9 +34,18 @@ type Share struct {
 
 func (s Share) CoverArtID() ArtworkID {
 	ids := strings.SplitN(s.ResourceIDs, ",", 2)
+	// Albums holds only what the owner can still see, so a revoked album must not lend its cover.
+	if (s.ResourceType == "album" || s.ResourceType == "artist") && len(s.Albums) == 0 {
+		return ArtworkID{}
+	}
 	switch s.ResourceType {
 	case "album":
-		return Album{ID: ids[0]}.CoverArtID()
+		for _, al := range s.Albums {
+			if al.ID == ids[0] {
+				return al.CoverArtID()
+			}
+		}
+		return s.Albums[0].CoverArtID()
 	case "playlist":
 		return Playlist{ID: ids[0]}.CoverArtID()
 	case "artist":
