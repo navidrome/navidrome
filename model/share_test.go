@@ -12,9 +12,9 @@ var _ = Describe("Share.CoverArtID", func() {
 		Expect(s.CoverArtID()).To(Equal(model.MediaFile{ID: "mf-1"}.CoverArtID()))
 	})
 
-	DescribeTable("returns an empty artwork ID when the owner can see none of the shared tracks",
+	DescribeTable("returns an empty artwork ID when the owner can see none of the shared tracks or albums",
 		func(resourceType string) {
-			s := model.Share{ResourceType: resourceType, ResourceIDs: "id-1", Albums: model.Albums{{ID: "id-1"}}}
+			s := model.Share{ResourceType: resourceType, ResourceIDs: "id-1"}
 			Expect(s.CoverArtID()).To(Equal(model.ArtworkID{}))
 		},
 		Entry("media file share", "media_file"),
