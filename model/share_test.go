@@ -26,11 +26,11 @@ var _ = Describe("Share.CoverArtID", func() {
 		Entry("artist share", "artist"),
 	)
 
-	It("uses the first shared album's cover, with its image hash, when the owner can see it", func() {
+	It("uses the first shared album's cover, without its image hash, when the owner can see it", func() {
 		s := model.Share{ResourceType: "album", ResourceIDs: "al-1,al-2", Albums: model.Albums{
 			{ID: "al-2", ImageHash: "h2"}, {ID: "al-1", ImageHash: "h1"},
 		}}
-		Expect(s.CoverArtID()).To(Equal(model.ArtworkID{Kind: model.KindAlbumArtwork, ID: "al-1", Hash: "h1"}))
+		Expect(s.CoverArtID()).To(Equal(model.ArtworkID{Kind: model.KindAlbumArtwork, ID: "al-1"}))
 	})
 
 	It("falls back to a visible album when the first shared album is no longer visible", func() {

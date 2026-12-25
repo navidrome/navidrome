@@ -3,6 +3,7 @@ package model
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,12 +41,12 @@ func (s Share) CoverArtID() ArtworkID {
 	}
 	switch s.ResourceType {
 	case "album":
-		for _, al := range s.Albums {
-			if al.ID == ids[0] {
-				return al.CoverArtID()
-			}
+		id := s.Albums[0].ID
+		if slices.ContainsFunc(s.Albums, func(al Album) bool { return al.ID == ids[0] }) {
+			id = ids[0]
 		}
-		return s.Albums[0].CoverArtID()
+		// No image hash: a hashed public image is cached as immutable and would outlive a revocation.
+		return Album{ID: id}.CoverArtID()
 	case "playlist":
 		return Playlist{ID: ids[0]}.CoverArtID()
 	case "artist":
