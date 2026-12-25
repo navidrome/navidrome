@@ -283,7 +283,7 @@ var _ = Describe("ShareRepository", func() {
 		It("gives no cover for an album share whose album is outside the owner's libraries", func() {
 			share, err := newSQLStore(testDB()).Share().Get(log.NewContext(GinkgoT().Context()), "art-revoked-share")
 			Expect(err).ToNot(HaveOccurred())
-			Expect(share.Tracks).To(BeEmpty())
+			Expect(share.Albums).To(BeEmpty())
 			Expect(share.CoverArtID()).To(Equal(model.ArtworkID{}))
 		})
 
