@@ -139,7 +139,7 @@ var _ = Describe("ShareRepository", func() {
 				"a track outside the owner's libraries must not appear in the share")
 		})
 
-		It("returns no tracks when the playlist is not visible to the owner", func() {
+		It("returns no tracks and no cover when the playlist is not visible to the owner", func() {
 			// A private playlist owned by someone else: the share owner can no longer
 			// see it, so Tracks() returns nil. The share must render with no tracks
 			// instead of panicking.
@@ -170,6 +170,7 @@ var _ = Describe("ShareRepository", func() {
 			share, err := adminRepo.Get(adminCtx, "share-private")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(share.Tracks).To(BeEmpty())
+			Expect(share.CoverArtID()).To(Equal(model.ArtworkID{}))
 		})
 	})
 
