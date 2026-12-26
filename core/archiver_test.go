@@ -105,6 +105,19 @@ var _ = Describe("Archiver", func() {
 			Expect(err).ToNot(HaveOccurred())
 			Expect(zr.File[0].Name).To(HaveSuffix("01 - track1.opus"))
 		})
+
+		It("replaces an uppercase file extension when transcoding", func() {
+			putTracks(model.MediaFile{Path: "test_data/01 - track1.FLAC", Suffix: "flac", AlbumID: "1", Album: "Album"})
+			ms.On("NewStream", mock.Anything, mock.Anything, stream.Request{Format: "opus", BitRate: 128}).Return(io.NopCloser(strings.NewReader("test")), nil).Once()
+
+			out := new(bytes.Buffer)
+			Expect(arch.ZipAlbum(ctx, "1", "opus", 128, out)).To(Succeed())
+
+			zr, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(zr.File).To(HaveLen(1))
+			Expect(zr.File[0].Name).To(Equal("Album/01 - track1.opus"))
+		})
 	})
 
 	Context("ZipArtist", func() {
