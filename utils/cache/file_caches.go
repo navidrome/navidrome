@@ -83,6 +83,7 @@ func NewFileCache(name, cacheSize, cacheFolder string, maxItems int, getReader R
 		maxItems:    maxItems,
 		getReader:   getReader,
 		mutex:       &sync.RWMutex{},
+		opening:     make(map[string]*openCall),
 	}
 
 	go func() {
@@ -106,6 +107,13 @@ func NewFileCache(name, cacheSize, cacheFolder string, maxItems int, getReader R
 	return fc
 }
 
+type openCall struct {
+	done        chan struct{}
+	err         error
+	ctxCanceled bool
+	waiters     int
+}
+
 type fileCache struct {
 	name        string
 	cacheSize   string
@@ -117,6 +125,8 @@ type fileCache struct {
 	disabled    bool
 	ready       atomic.Bool
 	mutex       *sync.RWMutex
+	openMu      sync.Mutex
+	opening     map[string]*openCall
 }
 
 func (fc *fileCache) Available(_ context.Context) bool {
@@ -159,14 +169,7 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 	}
 
 	key := arg.Key()
-	r, w, err := fc.cache.Get(key)
-	if errors.Is(err, fs.ErrNotExist) {
-		// The entry outlived its data file. Drop it and retry, or every future Get
-		// for this key fails for the rest of the process's life.
-		log.Debug(ctx, "Cache entry lost its data file. Re-fetching", "cache", fc.name, "key", key)
-		_ = fc.invalidate(ctx, key)
-		r, w, err = fc.cache.Get(key)
-	}
+	r, w, call, err := fc.acquire(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -175,13 +178,23 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 
 	if !cached {
 		log.Trace(ctx, "Cache MISS", "cache", fc.name, "key", key)
-		reader, err := fc.getReader(ctx, arg)
-		if err != nil {
-			_ = r.Close()
-			_ = w.Close()
-			_ = fc.invalidate(ctx, key)
-			return nil, err
+		var reader io.Reader
+		var openErr error
+		handedOff := false
+		defer func() {
+			if !handedOff {
+				if openErr == nil {
+					openErr = errors.New("cache reader panicked")
+				}
+				fc.abortOpen(ctx, key, r, w, call, openErr)
+			}
+		}()
+
+		reader, openErr = fc.getReader(ctx, arg)
+		if openErr != nil {
+			return nil, openErr
 		}
+		handedOff = true
 		go func() {
 			if err := fc.copyAndClose(ctx, key, w, reader); err != nil {
 				log.Debug(ctx, "Error storing file in cache", "cache", fc.name, "key", key, err)
@@ -190,6 +203,7 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 				log.Trace(ctx, "File successfully stored in cache", "cache", fc.name, "key", key)
 			}
 		}()
+		fc.finishOpen(key, call, nil)
 	}
 
 	// If it is in the cache, check if the stream is done being written. If so, return a ReadSeeker
@@ -211,6 +225,73 @@ func (fc *fileCache) Get(ctx context.Context, arg Item) (*CachedStream, error) {
 
 	// All other cases, just return the cache reader, without Seek capabilities
 	return &CachedStream{Reader: r, Cached: cached}, nil
+}
+
+// acquire coordinates concurrent Gets while a miss is still running getReader, so waiters
+// either attach to a live stream or receive the open error directly instead of an empty EOF.
+func (fc *fileCache) acquire(ctx context.Context, key string) (fscache.ReadAtCloser, io.WriteCloser, *openCall, error) {
+	retriedMissing := false
+	for {
+		fc.openMu.Lock()
+		if call, ok := fc.opening[key]; ok {
+			call.waiters++
+			fc.openMu.Unlock()
+			select {
+			case <-call.done:
+			case <-ctx.Done():
+				return nil, nil, nil, ctx.Err()
+			}
+			if call.err != nil {
+				if call.ctxCanceled && ctx.Err() == nil {
+					continue
+				}
+				return nil, nil, nil, call.err
+			}
+			continue
+		}
+
+		r, w, err := fc.cache.Get(key)
+		if errors.Is(err, fs.ErrNotExist) && !retriedMissing {
+			// The entry outlived its data file. Drop it and retry, or every future Get
+			// for this key fails for the rest of the process's life.
+			fc.openMu.Unlock()
+			retriedMissing = true
+			log.Debug(ctx, "Cache entry lost its data file. Re-fetching", "cache", fc.name, "key", key)
+			_ = fc.invalidate(ctx, key)
+			continue
+		}
+		if err != nil {
+			fc.openMu.Unlock()
+			return nil, nil, nil, err
+		}
+		var call *openCall
+		if w != nil {
+			call = &openCall{done: make(chan struct{})}
+			fc.opening[key] = call
+		}
+		fc.openMu.Unlock()
+		return r, w, call, nil
+	}
+}
+
+func (fc *fileCache) abortOpen(ctx context.Context, key string, r io.Closer, w io.WriteCloser, call *openCall, err error) {
+	if cw, ok := w.(interface{ CloseWithError(error) error }); ok {
+		_ = cw.CloseWithError(err)
+	} else {
+		_ = w.Close()
+	}
+	_ = r.Close()
+	_ = fc.invalidate(ctx, key)
+	call.ctxCanceled = ctx.Err() != nil
+	fc.finishOpen(key, call, err)
+}
+
+func (fc *fileCache) finishOpen(key string, call *openCall, err error) {
+	call.err = err
+	fc.openMu.Lock()
+	delete(fc.opening, key)
+	fc.openMu.Unlock()
+	close(call.done)
 }
 
 // CachedStream is a wrapper around an io.ReadCloser that allows reading from a cache.
