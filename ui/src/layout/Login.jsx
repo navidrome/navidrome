@@ -158,6 +158,20 @@ const pluginLoginErrors = {
   failed: 'ra.auth.pluginLoginFailed',
 }
 
+const AUTO_LOGIN_KEY = 'auto-login-ts'
+const AUTO_LOGIN_INTERVAL = 30000
+
+// A login can come back with no usable session and no error (blocked cookies): a recent try means a loop
+const openPluginLogin = ({ url }, returnState) => {
+  const now = Date.now()
+  if (now - sessionStorage.getItem(AUTO_LOGIN_KEY) < AUTO_LOGIN_INTERVAL) {
+    return
+  }
+  sessionStorage.setItem(AUTO_LOGIN_KEY, now)
+  saveReturnPath(returnState)
+  window.location.assign(url)
+}
+
 const FormLogin = ({ loading, handleSubmit, validate, hidePassword }) => {
   const translate = useTranslate()
   const classes = useStyles()
@@ -377,13 +391,32 @@ const Login = ({ location }) => {
   const checkAuth = useCheckAuth()
   const history = useHistory()
 
+  // Opening #/login?password shows the form anyway, for when the identity provider is down
+  const hidePassword =
+    config.hidePasswordLogin &&
+    config.pluginLogins?.length > 0 &&
+    !new URLSearchParams(location.search).has('password')
+
+  // No page to return to means a logout or a direct visit: a redirect would undo the logout.
+  // Decided once, as loginError is deleted after it is shown.
+  const [autoLogin] = useState(
+    () =>
+      hidePassword &&
+      config.pluginLogins.length === 1 &&
+      !config.firstTime &&
+      !config.loginError &&
+      location.state?.nextPathname &&
+      config.pluginLogins[0],
+  )
+
   // Signed-in users opening #/login go straight to the app;
   // replace keeps Back from bouncing.
   useEffect(() => {
-    checkAuth({}, false)
-      .then(() => history.replace('/'))
-      .catch(() => {})
-  }, [checkAuth, history])
+    checkAuth({}, false).then(
+      () => history.replace('/'),
+      () => autoLogin && openPluginLogin(autoLogin, location.state),
+    )
+  }, [checkAuth, history, autoLogin, location.state])
 
   useEffect(() => {
     if (!config.loginError) {
@@ -459,11 +492,6 @@ const Login = ({ location }) => {
       />
     )
   }
-  // Opening #/login?password shows the form anyway, for when the identity provider is down
-  const hidePassword =
-    config.hidePasswordLogin &&
-    config.pluginLogins?.length > 0 &&
-    !new URLSearchParams(location.search).has('password')
   return (
     <FormLogin
       handleSubmit={handleSubmit}
