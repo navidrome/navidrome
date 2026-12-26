@@ -101,6 +101,7 @@ const useStyles = makeStyles(
       marginTop: '1em',
       float: 'left',
       wordBreak: 'break-word',
+      whiteSpace: 'pre-line',
       cursor: 'pointer',
     },
     recordName: {},
