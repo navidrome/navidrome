@@ -24,6 +24,7 @@ import (
 	"github.com/navidrome/navidrome/model/request"
 	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/persistence/persistencetest"
+	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -637,6 +638,33 @@ var _ = Describe("Middlewares", func() {
 				wg.Wait()
 			})
 		})
+
+		DescribeTable("logs which client failed to log in",
+			func(limit int, expectedMsg string, params ...string) {
+				conf.Update(func(c *conf.Options) { c.AuthRequestLimit = limit })
+				hook, cleanup := tests.LogHook()
+				DeferCleanup(func() {
+					cleanup()
+					log.SetLevel(log.LevelFatal)
+				})
+				cp := checkRequiredParameters(authenticate(ds)(next))
+
+				for range 2 {
+					cp.ServeHTTP(w, newGetRequest(append(params, "v=1.16.1", "c=MyClient")...))
+				}
+
+				Expect(hook.AllEntries()).To(ContainElement(And(
+					HaveField("Message", expectedMsg),
+					HaveField("Data", HaveKeyWithValue("client", "MyClient")),
+				)))
+			},
+			Entry("wrong password", 5, "API: Invalid login", "u=admin", "p=WRONG"),
+			Entry("error response", 5, "API: Failed response", "u=admin", "p=WRONG"),
+			Entry("blocked username", 1, "API: Too many failed login attempts", "u=admin", "p=WRONG"),
+			Entry("unknown API key", 5, "API: Invalid API key", "apiKey=nds_unknown"),
+			Entry("blocked API key", 1, "API: Too many failed API key attempts", "apiKey=nds_unknown"),
+			Entry("API key mixed with a username", 5, "API: apiKey sent with other credentials", "apiKey=nds_unknown", "u=admin"),
+		)
 	})
 
 	Describe("AdminOnly", func() {

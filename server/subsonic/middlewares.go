@@ -97,7 +97,8 @@ func checkRequiredParameters(next http.Handler) http.Handler {
 		ctx = request.WithUsername(ctx, username)
 		ctx = request.WithClient(ctx, client)
 		ctx = request.WithVersion(ctx, version)
-		log.Debug(ctx, "API: New request "+r.URL.Path, "username", username, "client", client, "version", version)
+		ctx = log.NewContext(ctx, "client", client)
+		log.Debug(ctx, "API: New request "+r.URL.Path, "username", username, "version", version)
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
