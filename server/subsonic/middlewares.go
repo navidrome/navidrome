@@ -71,6 +71,9 @@ func checkRequiredParameters(next http.Handler) http.Handler {
 		var requiredParameters []string
 
 		p := req.Params(r)
+		client, _ := p.String("c")
+		ctx := log.NewContext(r.Context(), "client", client)
+		r = r.WithContext(ctx)
 		username, _ := fromInternalOrProxyAuth(r)
 		apiKey, _ := p.String("apiKey")
 		if username != "" || apiKey != "" {
@@ -90,14 +93,12 @@ func checkRequiredParameters(next http.Handler) http.Handler {
 		if username == "" {
 			username, _ = p.String("u")
 		}
-		client, _ := p.String("c")
 		version, _ := p.String("v")
 
-		ctx := r.Context()
 		ctx = request.WithUsername(ctx, username)
 		ctx = request.WithClient(ctx, client)
 		ctx = request.WithVersion(ctx, version)
-		log.Debug(ctx, "API: New request "+r.URL.Path, "username", username, "client", client, "version", version)
+		log.Debug(ctx, "API: New request "+r.URL.Path, "username", username, "version", version)
 
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
