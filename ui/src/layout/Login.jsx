@@ -26,6 +26,7 @@ import config from '../config'
 import { clearQueue } from '../actions'
 import { INSIGHTS_DOC_URL } from '../consts.js'
 import { saveReturnPath } from '../loginReturnPath'
+import { hasLoggedOut } from '../authProvider'
 
 const useStyles = makeStyles(
   (theme) => ({
@@ -397,17 +398,17 @@ const Login = ({ location }) => {
     config.pluginLogins?.length > 0 &&
     !new URLSearchParams(location.search).has('password')
 
-  // No page to return to means a logout or a direct visit: a redirect would undo the logout.
-  // Decided once, as loginError is deleted after it is shown.
-  const [autoLogin] = useState(
-    () =>
-      hidePassword &&
-      config.pluginLogins.length === 1 &&
-      !config.firstTime &&
-      !config.loginError &&
-      location.state?.nextPathname &&
-      config.pluginLogins[0],
-  )
+  // Kept, as loginError is deleted after it is shown
+  const [loginFailed] = useState(() => !!config.loginError)
+  // No page to return to: the user opened or reloaded the login page itself, or came Back from the provider
+  const autoLogin =
+    hidePassword &&
+    config.pluginLogins.length === 1 &&
+    !config.firstTime &&
+    !loginFailed &&
+    !hasLoggedOut() &&
+    location.state?.nextPathname &&
+    config.pluginLogins[0]
 
   // Signed-in users opening #/login go straight to the app;
   // replace keeps Back from bouncing.

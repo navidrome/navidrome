@@ -8,6 +8,7 @@ import { createMuiTheme } from '@material-ui/core/styles'
 import Login from './Login'
 import config from '../config'
 import { restoreReturnPath } from '../loginReturnPath'
+import { rememberLogout } from '../authProvider'
 
 const mocks = vi.hoisted(() => ({
   checkAuth: vi.fn(),
@@ -241,6 +242,7 @@ describe('<Login />', () => {
         afterEach(() => {
           vi.useRealTimers()
           sessionStorage.clear()
+          localStorage.clear()
           delete config.session
           window.location.hash = ''
         })
@@ -254,7 +256,7 @@ describe('<Login />', () => {
         })
 
         it.each([
-          ['after a logout', {}, {}],
+          ['when the login page itself was opened', {}, {}],
           [
             'when the URL asks for the password form',
             { ...visit, search: '?password' },
@@ -287,6 +289,32 @@ describe('<Login />', () => {
           mocks.checkAuth.mockResolvedValue()
 
           expect(await openLogin(visit)).toBe('')
+        })
+
+        it('waits for a click after a logout in another tab', async () => {
+          rememberLogout()
+
+          expect(await openLogin(visit)).toBe('')
+        })
+
+        it('stays on the page when the URL is changed to ask for the password form', async () => {
+          vi.useFakeTimers({ toFake: ['Date'] })
+          await openLogin(visit)
+          const store = createStore(() => ({}))
+          const page = (location) => (
+            <Provider store={store}>
+              <Login location={location} />
+            </Provider>
+          )
+          const { rerender } = render(page(visit))
+          await act(async () => {})
+
+          vi.advanceTimersByTime(60_000)
+          rerender(page({ search: '?password' }))
+          await act(async () => {})
+
+          expect(window.location.hash).toBe('')
+          expect(screen.getByText('ra.auth.sign_in')).toBeInTheDocument()
         })
 
         it('does not loop when the login comes back without a session', async () => {
