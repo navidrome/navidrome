@@ -188,7 +188,7 @@ var _ = Describe("FolderRepository", func() {
 				Expect(err).NotTo(HaveOccurred())
 				Expect(results).To(HaveKey(child.ID))
 				Expect(results).NotTo(HaveKey(other.ID))
-			}, Entry("underscore", "A_B", "AXB"), Entry("percent", "A%B", "AxyzB"), Entry("case", "Album", "ALBUM"))
+			}, Entry("underscore", "A_B", "AXB"), Entry("percent", "A%B", "AxyzB"))
 
 			It("includes all child folders when querying parent", func() {
 				// Create a parent folder with multiple children

@@ -161,8 +161,7 @@ func (r folderRepository) getFolderUpdateInfoBatch(ctx context.Context, lib mode
 		// Include all descendants: folders whose path field equals or starts with the target path
 		// Note: Folder.Path is the directory path, so children have path = targetPath
 		pathConditions = append(pathConditions, Eq{"path": cleanPath})
-		// LIKE folds ASCII case and treats % and _ as wildcards. Unvisited matches are marked missing.
-		pathConditions = append(pathConditions, Expr("instr(path, ?) = 1", cleanPath+"/"))
+		pathConditions = append(pathConditions, Expr(`path LIKE ? ESCAPE '\'`, escapeLikePrefix(cleanPath)+"/%"))
 	}
 
 	// Combine conditions: exact folder IDs OR descendant path patterns
