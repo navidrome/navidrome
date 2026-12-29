@@ -594,7 +594,7 @@ func (r *mediaFileRepository) Read(ctx context.Context, id string) (*model.Media
 // the index on missing and library_id is faster.
 func withoutMissingIndex(filters Sqlizer) Sqlizer {
 	conds, ok := filters.(And)
-	if !ok {
+	if !ok || slices.ContainsFunc(conds, filtersByLibrary) {
 		return filters
 	}
 	return And(slice.Map(conds, func(cond Sqlizer) Sqlizer {
@@ -605,9 +605,14 @@ func withoutMissingIndex(filters Sqlizer) Sqlizer {
 	}))
 }
 
+func filtersByLibrary(cond Sqlizer) bool {
+	eq, ok := cond.(Eq)
+	return ok && eq["library_id"] != nil
+}
+
 func (r *mediaFileRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.MediaFile, error) {
 	opts := r.parseRestOptions(ctx, options...)
-	if len(options) > 0 && options[0].Filters["library_id"] == nil && r.skipsLibraryFilter(ctx) {
+	if r.skipsLibraryFilter(ctx) {
 		opts.Filters = withoutMissingIndex(opts.Filters)
 	}
 	sq := r.selectMediaFile(ctx, opts)

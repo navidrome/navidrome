@@ -273,16 +273,17 @@ var _ = Describe("MediaRepository", func() {
 			Entry("only missing tracks", "true", true, 1),
 		)
 
-		DescribeTable("reads visible tracks in sort order instead of sorting the library", func(sort string) {
+		DescribeTable("reads visible tracks in sort order instead of sorting the library", func(sort string, filters map[string]any) {
 			spy := analyzedSpy()
 			_, err := newSQLStore(spy).MediaFile().ReadAll(adminCtx,
-				rest.QueryOptions{Sort: sort, Max: 2, Filters: map[string]any{"missing": "false"}})
+				rest.QueryOptions{Sort: sort, Max: 2, Filters: filters})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(spy.plan(spy.statements[0])).ToNot(ContainElement("USE TEMP B-TREE FOR ORDER BY"))
 		},
-			Entry("by title", "title"),
-			Entry("by artist", "artist"),
-			Entry("by date added", "recently_added"),
+			Entry("by title", "title", map[string]any{"missing": "false"}),
+			Entry("by artist", "artist", map[string]any{"missing": "false"}),
+			Entry("by date added", "recently_added", map[string]any{"missing": "false"}),
+			Entry("with an empty library filter", "title", map[string]any{"missing": "false", "library_id": ""}),
 		)
 
 		DescribeTable("reads only the tracks of the libraries it lists", func(user func() context.Context, filters map[string]any) {
@@ -301,6 +302,7 @@ var _ = Describe("MediaRepository", func() {
 		},
 			Entry("user of one library", asRestricted, map[string]any{"missing": "false"}),
 			Entry("admin with a library filter", asAdmin, map[string]any{"missing": "false", "library_id": "1"}),
+			Entry("admin with an uppercase library filter", asAdmin, map[string]any{"missing": "false", "LIBRARY_ID": "1"}),
 		)
 
 		It("lists and counts starred tracks from the user's stars", func() {
