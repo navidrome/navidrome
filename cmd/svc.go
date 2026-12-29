@@ -90,7 +90,7 @@ var svcInstance = sync.OnceValue(func() service.Service {
 		options["LogDirectory"] = conf.Server().DataFolder.String()
 	}
 	svcConfig := &service.Config{
-		UserName:    installUser,
+		UserName:    serviceUser(installUser),
 		Name:        "navidrome",
 		DisplayName: "Navidrome",
 		Description: "Your Personal Streaming Service",
@@ -113,6 +113,14 @@ var svcInstance = sync.OnceValue(func() service.Service {
 	}
 	return svc
 })
+
+// serviceUser maps root to no user, so the unit omits the settings that only apply to non-root users.
+func serviceUser(user string) string {
+	if user == "root" {
+		return ""
+	}
+	return user
+}
 
 func runServiceCmd(cmd *cobra.Command, _ []string) {
 	_ = cmd.Help()
@@ -256,16 +264,28 @@ RestartSec=120
 EnvironmentFile=-/etc/sysconfig/{{Name}}
 Environment="ND_SYSTEMD_PRIORITY_LOGGING=1"
 
+{{if UserName}}CapabilityBoundingSet={{end}}
 DevicePolicy=closed
+LockPersonality=yes
 NoNewPrivileges=yes
 PrivateTmp=yes
+ProcSubset=pid
+ProtectClock=yes
 ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
+ProtectProc=invisible
+RemoveIPC=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictNamespaces=yes
 RestrictRealtime=yes
-SystemCallFilter=~@clock @debug @module @mount @obsolete @reboot @setuid @swap
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+{{if UserName}}SystemCallFilter=~@privileged @setuid{{end}}
+UMask=0077
 {{if WorkingDirectory}}ReadWritePaths={{WorkingDirectory | cmdEscape}}{{end}}
 ProtectSystem=full
 

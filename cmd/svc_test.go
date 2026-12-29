@@ -8,6 +8,16 @@ import (
 	. "github.com/onsi/gomega"
 )
 
+var _ = Describe("serviceUser", func() {
+	It("treats root like no user", func() {
+		Expect(serviceUser("root")).To(BeEmpty())
+	})
+
+	It("keeps a non-root user", func() {
+		Expect(serviceUser("navidrome")).To(Equal("navidrome"))
+	})
+})
+
 var _ = Describe("systemdScript template", func() {
 	systemdKeys := map[string]bool{
 		"Description": true, "Path": true, "Name": true, "Dependencies": true,
