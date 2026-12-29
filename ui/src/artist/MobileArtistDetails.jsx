@@ -41,7 +41,7 @@ const useStyles = makeStyles(
       marginTop: '-2em',
       zIndex: '1',
       '& p': {
-        whiteSpace: ({ expanded }) => (expanded ? 'unset' : 'nowrap'),
+        whiteSpace: ({ expanded }) => (expanded ? 'pre-line' : 'nowrap'),
         overflow: 'hidden',
         width: '95vw',
         textOverflow: 'ellipsis',

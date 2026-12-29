@@ -147,6 +147,21 @@ var _ = Describe("Provider - UpdateArtistInfo", func() {
 		Expect(updatedArtist.Biography).To(Equal("R&B"))
 	})
 
+	It("keeps the line breaks of the biography", func() {
+		persistencetest.PutArtists(ctx, ds, model.DefaultLibraryID, model.Artist{ID: "ar-paragraphs", Name: "Paragraphs Artist"})
+
+		ag.On("GetArtistMBID", ctx, "ar-paragraphs", "Paragraphs Artist").Return("", nil).Maybe()
+		ag.On("GetArtistImages", ctx, "ar-paragraphs", "Paragraphs Artist", "").Return(nil, nil).Maybe()
+		ag.On("GetArtistBiography", ctx, "ar-paragraphs", "Paragraphs Artist", "").Return("One.\n\nTwo.", nil).Once()
+		ag.On("GetArtistURL", ctx, "ar-paragraphs", "Paragraphs Artist", "").Return("", nil).Maybe()
+		ag.On("GetSimilarArtists", ctx, "ar-paragraphs", "Paragraphs Artist", "", 100).Return(nil, nil).Maybe()
+
+		updatedArtist, err := p.UpdateArtistInfo(ctx, "ar-paragraphs", 10, false)
+
+		Expect(err).NotTo(HaveOccurred())
+		Expect(updatedArtist.Biography).To(Equal("One.\n\nTwo."))
+	})
+
 	It("returns cached info when artist exists and info is not expired", func() {
 		now := time.Now().Truncate(time.Millisecond) // as stored
 		originalArtist := &model.Artist{

@@ -1,0 +1,18 @@
+name: stats
+in: query
+description: |
+  Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+  maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+  list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+  positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+  aggregates is a `validation` problem on field `stats`.
+required: false
+style: form
+explode: false
+schema:
+  type: array
+  maxItems: 10
+  items:
+    type: string
+    maxLength: 64
+example: [duration]

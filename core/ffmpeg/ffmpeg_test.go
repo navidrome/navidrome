@@ -503,10 +503,9 @@ var _ = Describe("ffmpeg", func() {
 
 			It("ProbeAudioStream returns a not-found ProbeError for a missing file", func() {
 				_, err := ff.ProbeAudioStream(GinkgoT().Context(), "/no/such/dir/really-missing.flac")
-				Expect(err).To(HaveOccurred())
-				Expect(errors.Is(err, os.ErrNotExist)).To(BeTrue())
+				Expect(err).To(MatchError(os.ErrNotExist))
 				var pe *ProbeError
-				Expect(errors.As(err, &pe)).To(BeTrue())
+				Expect(err).To(BeAssignableToError(&pe))
 				Expect(pe.SafeReason()).To(Equal("file not found"))
 				Expect(pe.NotFound).To(BeTrue())
 			})

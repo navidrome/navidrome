@@ -17,11 +17,11 @@ func (api *Router) addRadioRoute(r chi.Router) {
 	repo := api.ds.Radio()
 	r.Route("/radio", func(r chi.Router) {
 		r.Get("/", rest.GetAll(repo))
-		r.Post("/", rest.Post(repo))
+		r.With(limitRESTBody).Post("/", rest.Post(repo))
 		r.Route("/{id}", func(r chi.Router) {
 			r.Use(server.URLParamsMiddleware)
 			r.Get("/", rest.Get(repo))
-			r.Put("/", rest.Put(repo))
+			r.With(limitRESTBody).Put("/", putItem(repo))
 			r.Delete("/", rest.Delete(repo))
 			// Check admin before the image handlers touch the disk.
 			r.With(adminOnlyMiddleware).Route("/image", func(r chi.Router) {

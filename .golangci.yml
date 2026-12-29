@@ -22,7 +22,6 @@ linters:
     - forbidigo
     - ginkgolinter
     - gocritic
-    - gocyclo
     - godoclint
     - goprintffuncname
     - gosec
@@ -135,6 +134,17 @@ linters:
               desc: *api_isolation
             - pkg: github.com/navidrome/navidrome/server/apiv1
               desc: *api_isolation
+        browse-storage:
+          list-mode: lax
+          files:
+            - "**/server/apiv1/**"
+            - "**/core/browse/**"
+            - "!$test"
+          deny:
+            - pkg: github.com/navidrome/navidrome/persistence
+              desc: &browse_storage "Use the model repositories for library queries. Keep SQL in persistence."
+            - pkg: github.com/navidrome/navidrome/db/sqlb
+              desc: *browse_storage
         persistence-layer:
           list-mode: lax
           files:
@@ -172,10 +182,15 @@ linters:
       options:
         start-with-name:
           include-unexported: true
+    # gocognit and gocyclo are not enabled above: check-complexity.sh runs them with these caps against the PR base
+    gocognit:
+      min-complexity: 20
     gocritic:
       disable-all: true
       enabled-checks:
         - deprecatedComment
+    gocyclo:
+      min-complexity: 15
     gosec:
       excludes:
         - G501
@@ -195,6 +210,8 @@ linters:
           msg: "get repositories from the DataStore, like ds.Album(). If a repository needs another one, pass it in newSQLStore"
         - pattern: '^panic$'
           msg: "don't panic: return an error, or Expect(...)/Fail(...) in tests; log.Fatal only for startup failures that must stop the server"
+        - pattern: '^rest\.Put$'
+          msg: "use putItem, which writes only the fields sent by the client"
     nolintlint:
       require-specific: true
       allow-unused: false
@@ -221,6 +238,11 @@ linters:
           - forbidigo
         path: ^persistence/persistence\.go$
         text: "get repositories from the DataStore"
+      # putItem wraps rest.Put
+      - linters:
+          - forbidigo
+        path: ^server/nativeapi/rest_put\.go$
+        text: "use putItem"
       # the base that the tag and genre repositories embed
       - linters:
           - forbidigo
@@ -243,6 +265,10 @@ linters:
         text: "log->parseArgs` should pass the context parameter"
       # tests build SQL from their own fixtures, and migrations are frozen once released
       - path: (_test\.go|^db/migrations/)
+        linters:
+          - sqltext
+      # plugins run their own SQL in their own sandboxed database
+      - path: ^plugins/host_sqlite\.go$
         linters:
           - sqltext
       # a fresh request ctx keeps the caller's chi route ctx out of the internal Subsonic call

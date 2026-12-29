@@ -2,7 +2,6 @@ package subsonic
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 
@@ -89,7 +88,7 @@ var _ = Describe("LibraryScanning", func() {
 				response, err := startScan(query)
 				Expect(response).To(BeNil())
 				var subErr subError
-				Expect(errors.As(err, &subErr)).To(BeTrue())
+				Expect(err).To(BeAssignableToError(&subErr))
 				Expect(subErr.code).To(Equal(code))
 			},
 			Entry("invalid target format", "?target=1MusicRock", responses.ErrorGeneric),

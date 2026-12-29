@@ -876,14 +876,21 @@ func generateRustClientCode(svc internal.Service, outputDir string, dryRun, verb
 
 // generateRustLibFile generates the lib.rs file that exposes all Rust modules.
 func generateRustLibFile(services []internal.Service, outputDir string, dryRun, verbose bool) error {
-	code, err := internal.GenerateRustLib(services)
-	if err != nil {
-		return fmt.Errorf("generating lib.rs: %w", err)
-	}
-
 	// lib.rs goes in src/ subdirectory (standard Rust convention)
 	srcDir := filepath.Join(outputDir, "src")
 	libFile := filepath.Join(srcDir, "lib.rs")
+
+	extended := map[string]bool{}
+	for _, svc := range services {
+		ext := filepath.Join(srcDir, "nd_host_"+strings.ToLower(svc.Name)+"_ext.rs")
+		if _, err := os.Stat(ext); err == nil {
+			extended[svc.Name] = true
+		}
+	}
+	code, err := internal.GenerateRustLib(services, extended)
+	if err != nil {
+		return fmt.Errorf("generating lib.rs: %w", err)
+	}
 
 	if dryRun {
 		fmt.Printf("=== %s ===\n%s\n", libFile, code)

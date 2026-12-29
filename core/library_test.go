@@ -2,7 +2,6 @@ package core_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -126,9 +125,8 @@ var _ = Describe("Library Service", func() {
 
 				_, err := repo.Save(ctx, library)
 
-				Expect(err).To(HaveOccurred())
 				var validationErr *rest.ValidationError
-				Expect(errors.As(err, &validationErr)).To(BeTrue())
+				Expect(err).To(BeAssignableToError(&validationErr))
 				Expect(validationErr.Errors["path"]).To(Equal("library path must be absolute"))
 			})
 
@@ -148,9 +146,8 @@ var _ = Describe("Library Service", func() {
 
 					_, err = repo.Save(ctx, library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["name"]).To(Equal("ra.validation.unique"))
 				})
 
@@ -159,9 +156,8 @@ var _ = Describe("Library Service", func() {
 
 					_, err := repo.Save(ctx, library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["path"]).To(Equal("ra.validation.unique"))
 				})
 			})
@@ -244,9 +240,8 @@ var _ = Describe("Library Service", func() {
 
 					err = repo.Update(ctx, "3", *library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["name"]).To(Equal("ra.validation.unique"))
 				})
 
@@ -264,9 +259,8 @@ var _ = Describe("Library Service", func() {
 
 					err = repo.Update(ctx, "3", *library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["path"]).To(Equal("ra.validation.unique"))
 				})
 			})
@@ -275,7 +269,7 @@ var _ = Describe("Library Service", func() {
 		Describe("PID validation", func() {
 			pidError := func(err error, field string) string {
 				var validationErr *rest.ValidationError
-				Expect(errors.As(err, &validationErr)).To(BeTrue())
+				Expect(err).To(BeAssignableToError(&validationErr))
 				return validationErr.Errors[field]
 			}
 
@@ -310,9 +304,8 @@ var _ = Describe("Library Service", func() {
 
 					_, err := repo.Save(ctx, library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["path"]).To(Equal("library path must be absolute"))
 				})
 
@@ -322,9 +315,8 @@ var _ = Describe("Library Service", func() {
 
 					_, err := repo.Save(ctx, library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["path"]).To(Equal("resources.library.validation.pathNotFound"))
 				})
 
@@ -337,9 +329,8 @@ var _ = Describe("Library Service", func() {
 
 					_, err = repo.Save(ctx, library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["path"]).To(Equal("resources.library.validation.pathNotDirectory"))
 				})
 
@@ -348,9 +339,8 @@ var _ = Describe("Library Service", func() {
 
 					_, err := repo.Save(ctx, library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors).To(HaveKey("name"))
 					Expect(validationErr.Errors).To(HaveKey("path"))
 					Expect(validationErr.Errors["name"]).To(Equal("ra.validation.required"))
@@ -368,9 +358,8 @@ var _ = Describe("Library Service", func() {
 
 					err := repo.Update(ctx, "2", *library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["path"]).To(Equal("library path must be absolute"))
 				})
 
@@ -380,9 +369,8 @@ var _ = Describe("Library Service", func() {
 
 					err := repo.Update(ctx, "2", *library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["path"]).To(Equal("resources.library.validation.pathNotFound"))
 					Expect(storedLibrary(2).Path).To(Equal(tempDir))
 				})
@@ -396,9 +384,8 @@ var _ = Describe("Library Service", func() {
 
 					err = repo.Update(ctx, "2", *library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors["path"]).To(Equal("resources.library.validation.pathNotDirectory"))
 					Expect(storedLibrary(2).Path).To(Equal(tempDir))
 				})
@@ -409,9 +396,8 @@ var _ = Describe("Library Service", func() {
 
 					err := repo.Update(ctx, "2", *library)
 
-					Expect(err).To(HaveOccurred())
 					var validationErr *rest.ValidationError
-					Expect(errors.As(err, &validationErr)).To(BeTrue())
+					Expect(err).To(BeAssignableToError(&validationErr))
 					Expect(validationErr.Errors).To(HaveKey("name"))
 					Expect(validationErr.Errors).To(HaveKey("path"))
 					Expect(validationErr.Errors["name"]).To(Equal("ra.validation.required"))

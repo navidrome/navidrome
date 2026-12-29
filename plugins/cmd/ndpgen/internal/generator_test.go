@@ -364,6 +364,21 @@ var _ = Describe("Generator", func() {
 		})
 	})
 
+	Describe("GenerateRustLib", func() {
+		It("exports a service's hand-written extension module only when it has one", func() {
+			services := []Service{{Name: "SQLite"}, {Name: "Cache"}}
+
+			code, err := GenerateRustLib(services, map[string]bool{"SQLite": true})
+			Expect(err).NotTo(HaveOccurred())
+
+			codeStr := string(code)
+			Expect(codeStr).To(ContainSubstring("mod nd_host_sqlite_ext;"))
+			Expect(codeStr).To(ContainSubstring("pub mod sqlite {\n    pub use super::nd_host_sqlite::*;\n    pub use super::nd_host_sqlite_ext::*;\n}"))
+			Expect(codeStr).To(ContainSubstring("pub mod cache {\n    pub use super::nd_host_cache::*;\n}"))
+			Expect(codeStr).NotTo(ContainSubstring("nd_host_cache_ext"))
+		})
+	})
+
 	Describe("GenerateClientGoStub", func() {
 		It("should generate valid mock code with testify/mock", func() {
 			svc := Service{
@@ -1163,6 +1178,27 @@ var _ = Describe("Rust Generation", func() {
 				Expect(codeStr).To(ContainSubstring("var r0 map[string]string"))
 				Expect(codeStr).NotTo(ContainSubstring("args.Get(0).([]Item)"))
 				Expect(codeStr).NotTo(ContainSubstring("args.Get(1).(*PageOptions)"))
+			})
+
+			It("does not shadow a parameter named args", func() {
+				svc := Service{
+					Name:      "DB",
+					Interface: "DBService",
+					Methods: []Method{{
+						Name:     "Exec",
+						HasError: true,
+						Params:   []Param{NewParam("query", "string"), NewParam("args", "[]any")},
+						Returns:  []Param{NewParam("rows", "[]string"), NewParam("count", "int")},
+					}},
+				}
+
+				code, err := GenerateClientGoStub(svc, "host")
+				Expect(err).NotTo(HaveOccurred())
+
+				codeStr := string(code)
+				Expect(codeStr).To(ContainSubstring("mockArgs := m.Called(query, args)"))
+				Expect(codeStr).To(ContainSubstring("if v := mockArgs.Get(0); v != nil {"))
+				Expect(codeStr).To(ContainSubstring("return r0, mockArgs.Int(1), mockArgs.Error(2)"))
 			})
 
 			It("keeps non-nilable returns as inline accessors", func() {

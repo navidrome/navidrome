@@ -3,7 +3,6 @@ package persistence
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"reflect"
 	"strings"
 
@@ -20,7 +19,7 @@ const testAPIKey = "nds_0123456789abcdefghijkl"
 
 func expectAPIKeyError(err error, msg string) {
 	var verr *rest.ValidationError
-	ExpectWithOffset(1, errors.As(err, &verr)).To(BeTrue())
+	ExpectWithOffset(1, err).To(BeAssignableToError(&verr))
 	ExpectWithOffset(1, verr.Errors).To(HaveKeyWithValue("apiKey", msg))
 }
 

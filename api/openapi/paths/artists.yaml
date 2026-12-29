@@ -20,7 +20,7 @@ artists:
     security: [{bearerAuth: []}]
     parameters:
       - $ref: ../components/parameters/offset.yaml
-      - $ref: ../components/parameters/limit.yaml
+      - $ref: ../components/parameters/listLimit.yaml
       - $ref: ../components/parameters/total.yaml
       - $ref: ../components/parameters/artistSort.yaml
       - $ref: ../components/parameters/seed.yaml
@@ -28,6 +28,12 @@ artists:
       - $ref: ../components/parameters/artistFilter.yaml
       - $ref: ../components/parameters/q.yaml
       - $ref: ../components/parameters/artistInclude.yaml
+      - $ref: ../components/parameters/sections.yaml
+      - $ref: ../components/parameters/index.yaml
+      - $ref: ../components/parameters/facets.yaml
+      - $ref: ../components/parameters/facetLimit.yaml
+      - $ref: ../components/parameters/facetMode.yaml
+      - $ref: ../components/parameters/stats.yaml
     responses:
       '200':
         description: A page of artists.
@@ -98,5 +104,62 @@ artist:
         $ref: ../components/responses/Forbidden.yaml
       '404':
         $ref: ../components/responses/NotFound.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml
+facets:
+  get:
+    operationId: listArtistFacetValues
+    x-module: grouping
+    x-scope: read
+    x-stability-level: alpha
+    tags: [grouping]
+    summary: List the values of an artist field
+    description: |
+      Pages the values of one bucket field over the artist list that `listFilter`, `listIds` and `listQ` describe, each
+      with the number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct
+      items, null values are left out, each value ignores the list's filters on its own field unless
+      `facetMode=conjunctive`, and `selected` marks the values an active filter picks. With `sort=list`, the values
+      follow the list order and carry offsets instead.
+    security: [{bearerAuth: []}]
+    parameters:
+      - $ref: ../components/parameters/facetField.yaml
+      - $ref: ../components/parameters/granularity.yaml
+      - $ref: ../components/parameters/listFilter.yaml
+      - $ref: ../components/parameters/listIds.yaml
+      - $ref: ../components/parameters/listQ.yaml
+      - $ref: ../components/parameters/facetQ.yaml
+      - $ref: ../components/parameters/facetSort.yaml
+      - $ref: ../components/parameters/listSort.yaml
+      - $ref: ../components/parameters/facetValueMode.yaml
+      - $ref: ../components/parameters/offset.yaml
+      - $ref: ../components/parameters/limit.yaml
+      - $ref: ../components/parameters/total.yaml
+      - $ref: ../components/parameters/facetInclude.yaml
+    responses:
+      '200':
+        description: A page of values.
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/FacetValueList.yaml
+            example:
+              items:
+                - key: '2026'
+                  label: '2026'
+                  value: 2026
+                  ref: null
+                  count: 1
+                  offset: null
+                  filter: addedAt:between:2026-01-01,2026-12-31T23:59:59.999Z
+                  selected: false
+              total: 1
+              offset: 0
+              limit: 100
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
       '500':
         $ref: ../components/responses/InternalError.yaml

@@ -251,6 +251,23 @@ var _ = Describe("MediaRepository", func() {
 		Expect(plan).To(ContainElement(ContainSubstring("media_file_visible_title")))
 	})
 
+	DescribeTable("lists visible tracks with the same plan as without the statistics index", func(sort string) {
+		spy := analyzedSpy()
+		_, err := newSQLStore(spy).MediaFile().GetAll(request.WithUser(ctx, adminUser),
+			model.QueryOptions{Filters: sqlb.Eq{"missing": false}, Sort: sort, Max: 15})
+		Expect(err).ToNot(HaveOccurred())
+
+		spy.statements = spy.statements[:1]
+		steps := trackSteps(spy)
+		_, err = spy.DBTX.ExecContext(ctx, "DROP INDEX media_file_stats")
+		Expect(err).ToNot(HaveOccurred())
+		Expect(trackSteps(spy)).To(Equal(steps))
+	},
+		Entry("by duration", "duration"),
+		Entry("by year", "year"),
+		Entry("by codec", "codec"),
+	)
+
 	It("counts a genre without fetching full tracks to check missing files", func() {
 		tx, err := testDB().BeginTx(ctx, nil)
 		Expect(err).ToNot(HaveOccurred())

@@ -107,7 +107,7 @@ var _ = Describe("Album Lists", func() {
 
 			Expect(err).To(MatchError(errSubsonic))
 			var subErr subError
-			errors.As(err, &subErr)
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
 
@@ -157,6 +157,20 @@ var _ = Describe("Album Lists", func() {
 				Expect(childIDs(resp.AlbumList.Album)).To(ConsistOf("al-1", "al-2", "al-3"))
 			})
 		})
+
+		DescribeTable("returns no albums but the full count for a size of zero or less",
+			func(size string) {
+				putTwelveAlbums()
+				r := newGetRequest("type=newest", "size="+size)
+				resp, err := router.GetAlbumList(w, r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(resp.AlbumList.Album).To(BeEmpty())
+				Expect(w.Header().Get("x-total-count")).To(Equal("12"))
+			},
+			Entry("zero", "0"),
+			Entry("negative", "-1"),
+		)
 	})
 
 	Describe("GetAlbumList2", func() {
@@ -177,7 +191,7 @@ var _ = Describe("Album Lists", func() {
 
 			Expect(err).To(MatchError(errSubsonic))
 			var subErr subError
-			errors.As(err, &subErr)
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
 
@@ -289,6 +303,20 @@ var _ = Describe("Album Lists", func() {
 				Expect(childIDs(resp.RandomSongs.Songs)).To(ConsistOf("mf-1", "mf-2", "mf-3"))
 			})
 		})
+
+		DescribeTable("returns no songs for a size of zero or less",
+			func(size string) {
+				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "1", Title: "Song 1"})
+				r := newGetRequest("size=" + size)
+
+				resp, err := router.GetRandomSongs(r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(resp.RandomSongs.Songs).To(BeEmpty())
+			},
+			Entry("zero", "0"),
+			Entry("negative", "-1"),
+		)
 	})
 
 	Describe("GetSongsByGenre", func() {
@@ -355,6 +383,22 @@ var _ = Describe("Album Lists", func() {
 				Expect(childIDs(resp.SongsByGenre.Songs)).To(ConsistOf("mf-1", "mf-2", "mf-3"))
 			})
 		})
+
+		DescribeTable("returns no songs for a count of zero or less",
+			func(count string) {
+				rock := model.NewTag(model.TagGenre, "rock")
+				Expect(ds.Tag().Add(ctx, model.DefaultLibraryID, rock)).To(Succeed())
+				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: "1", Title: "Song 1", Tags: model.Tags{model.TagGenre: {"rock"}}})
+				r := newGetRequest("count="+count, "genre=rock")
+
+				resp, err := router.GetSongsByGenre(r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(resp.SongsByGenre.Songs).To(BeEmpty())
+			},
+			Entry("zero", "0"),
+			Entry("negative", "-1"),
+		)
 	})
 
 	// putStarredAndPlain stores ar-1, al-1 and mf-1 starred by test-user, and unstarred ar-2, al-2 and mf-2.

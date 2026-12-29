@@ -139,7 +139,7 @@ var _ = Describe("ShareRepository", func() {
 				"a track outside the owner's libraries must not appear in the share")
 		})
 
-		It("returns no tracks when the playlist is not visible to the owner", func() {
+		It("returns no tracks and no cover when the playlist is not visible to the owner", func() {
 			// A private playlist owned by someone else: the share owner can no longer
 			// see it, so Tracks() returns nil. The share must render with no tracks
 			// instead of panicking.
@@ -170,6 +170,7 @@ var _ = Describe("ShareRepository", func() {
 			share, err := adminRepo.Get(adminCtx, "share-private")
 			Expect(err).ToNot(HaveOccurred())
 			Expect(share.Tracks).To(BeEmpty())
+			Expect(share.CoverArtID()).To(Equal(model.ArtworkID{}))
 		})
 	})
 
@@ -216,6 +217,7 @@ var _ = Describe("ShareRepository", func() {
 			for _, s := range []struct{ id, typ, ids string }{
 				{"art-share", "artist", secondaryID},
 				{"art-album-share", "album", "art-album-ok,art-album-other"},
+				{"art-revoked-share", "album", "art-album-other"},
 				{"art-mf-share", "media_file", "art-ok,art-other"},
 			} {
 				_, err := sqlb.Expr(`
@@ -238,7 +240,7 @@ var _ = Describe("ShareRepository", func() {
 			adminCtx := request.WithUser(log.NewContext(GinkgoT().Context()), adminUser)
 			b := testDB()
 			ds := newSQLStore(b)
-			_, _ = sqlb.Expr(`DELETE FROM share WHERE id IN ('art-share', 'art-album-share', 'art-mf-share')`).Exec(ctx, b)
+			_, _ = sqlb.Expr(`DELETE FROM share WHERE id IN ('art-share', 'art-album-share', 'art-revoked-share', 'art-mf-share')`).Exec(ctx, b)
 			mr := ds.MediaFile().(*mediaFileRepository)
 			_, _ = mr.executeSQL(adminCtx, sqlb.Delete("media_file").Where(sqlb.Eq{"id": []string{"art-ok", "art-other"}}))
 			alr := ds.Album().(*albumRepository)
@@ -277,6 +279,13 @@ var _ = Describe("ShareRepository", func() {
 			Expect(share.Albums).ToNot(ContainElement(HaveField("ID", "art-album-other")))
 			Expect(share.Tracks).To(ContainElement(HaveField("ID", "art-ok")))
 			Expect(share.Tracks).ToNot(ContainElement(HaveField("ID", "art-other")))
+		})
+
+		It("gives no cover for an album share whose album is outside the owner's libraries", func() {
+			share, err := newSQLStore(testDB()).Share().Get(log.NewContext(GinkgoT().Context()), "art-revoked-share")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(share.Albums).To(BeEmpty())
+			Expect(share.CoverArtID()).To(Equal(model.ArtworkID{}))
 		})
 
 		It("excludes tracks outside the owner's libraries from a media file share", func() {

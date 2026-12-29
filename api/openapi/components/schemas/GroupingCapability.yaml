@@ -1,0 +1,5 @@
+type: object
+description: Sections, index, facets and stats on lists, and the facet endpoints.
+required: [version]
+properties:
+  version: {type: integer, description: Module version. Bumped only on semantic change.}

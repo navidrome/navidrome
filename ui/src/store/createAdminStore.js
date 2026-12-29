@@ -10,6 +10,7 @@ import { all, fork } from 'redux-saga/effects'
 import { adminReducer, adminSaga, USER_LOGOUT } from 'react-admin'
 import throttle from 'lodash.throttle'
 import { loadState, saveState } from './persistState'
+import config from '../config'
 
 const createAdminStore = ({
   authProvider,
@@ -50,7 +51,12 @@ const createAdminStore = ({
     compose
 
   const persistedState = loadState()
-  if (persistedState?.player?.savedPlayIndex) {
+  // The saved queue may belong to another user: a plugin login drops it, like a password login does
+  if (config.session && persistedState?.player) {
+    persistedState.player.queue = []
+    persistedState.player.savedPlayIndex = 0
+  }
+  if (persistedState?.player?.savedPlayIndex > 0) {
     persistedState.player.playIndex = persistedState.player.savedPlayIndex
   }
   const store = createStore(

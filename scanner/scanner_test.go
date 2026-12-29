@@ -666,7 +666,7 @@ var _ = Describe("Scanner", func() {
 		})
 
 		Context("lyrics files", func() {
-			lyricsOf := func(folder string) []string {
+			lyricsOf := func(folder string) map[string]model.LyricsTiming {
 				GinkgoHelper()
 				f, err := ds.Folder().GetByPath(ctx, lib, folder)
 				Expect(err).ToNot(HaveOccurred())
@@ -676,36 +676,58 @@ var _ = Describe("Scanner", func() {
 				return &fstest.MapFile{Data: []byte("[00:01.00]Let me tell you how it will be"), ModTime: modTime}
 			}
 
-			It("records lyrics files matching LyricsPriority suffixes", func() {
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{}))
+			It("records lyrics files matching LyricsPriority suffixes, with their timing", func() {
+				Expect(lyricsOf("The Beatles/Revolver")).To(Equal(map[string]model.LyricsTiming{}))
 
 				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now()))
-				fsys.Add("The Beatles/Revolver/02 - Eleanor Rigby.TXT", lrc(time.Now()))
+				fsys.Add("The Beatles/Revolver/02 - Eleanor Rigby.TXT", &fstest.MapFile{Data: []byte("Ah, look at all the lonely people")})
 				fsys.Add("The Beatles/Revolver/notes.nfo", &fstest.MapFile{Data: []byte("x")})
 
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{"01 - Taxman.lrc", "02 - Eleanor Rigby.TXT"}))
-				Expect(lyricsOf("The Beatles/Help!")).To(Equal([]string{}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(Equal(map[string]model.LyricsTiming{
+					"01 - Taxman.lrc": model.LyricsTimingLine, "02 - Eleanor Rigby.TXT": model.LyricsTimingPlain,
+				}))
+				Expect(lyricsOf("The Beatles/Help!")).To(Equal(map[string]model.LyricsTiming{}))
 			})
 
 			It("forgets a removed lyrics file even when the folder mtime is unchanged", func() {
 				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now().Add(-time.Hour)))
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{"01 - Taxman.lrc"}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKey("01 - Taxman.lrc"))
 
 				fsys.Remove("The Beatles/Revolver/01 - Taxman.lrc", time.Unix(0, 0))
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(Equal(map[string]model.LyricsTiming{}))
+			})
+
+			It("updates the timing when only the lyrics file is edited", func() {
+				const taxmanLrc = "The Beatles/Revolver/01 - Taxman.lrc"
+				fsys.Add(taxmanLrc, &fstest.MapFile{Data: []byte("Let me tell you"), ModTime: time.Now().Add(-time.Hour)})
+				Expect(runScanner(ctx, false)).To(Succeed())
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKeyWithValue("01 - Taxman.lrc", model.LyricsTimingPlain))
+
+				fsys.Add(taxmanLrc, lrc(time.Now()))
+				Expect(runScanner(ctx, false)).To(Succeed())
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKeyWithValue("01 - Taxman.lrc", model.LyricsTimingLine))
+			})
+
+			It("records the lyrics files of a folder with an unreadable track", func() {
+				fsys.Add("The Beatles/Revolver/05 - Broken.mp3", revolver(track(5, "Broken")))
+				fsys.SetError("The Beatles/Revolver/05 - Broken.mp3", errors.New("read error"))
+				fsys.Add("The Beatles/Revolver/01 - Taxman.lrc", lrc(time.Now()))
+
+				Expect(runScanner(ctx, false)).To(Succeed())
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKeyWithValue("01 - Taxman.lrc", model.LyricsTimingLine))
 			})
 
 			It("picks up lyrics files with new suffixes when LyricsPriority changes", func() {
 				fsys.Add("The Beatles/Revolver/01 - Taxman.lyr", lrc(time.Now().Add(-time.Hour)))
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(Equal(map[string]model.LyricsTiming{}))
 
 				conf.Update(func(c *conf.Options) { c.LyricsPriority = ".lyr,embedded" })
 				Expect(runScanner(ctx, false)).To(Succeed())
-				Expect(lyricsOf("The Beatles/Revolver")).To(Equal([]string{"01 - Taxman.lyr"}))
+				Expect(lyricsOf("The Beatles/Revolver")).To(HaveKey("01 - Taxman.lyr"))
 			})
 
 			It("keeps folders up to date when LyricsPriority only changes order or case", func() {
@@ -875,6 +897,59 @@ var _ = Describe("Scanner", func() {
 
 			By("Checking the new file has the same ID as the original")
 			Expect(mf.ID).To(Equal(originalId))
+		})
+
+		It("keeps the time a track went missing when its folder is rescanned", func() {
+			By("Removing a file")
+			fsys.Remove("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+
+			By("Rescanning the library")
+			Expect(runScanner(ctx, false)).To(Succeed())
+			missing, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(missing.Missing).To(BeTrue())
+
+			By("Changing the same folder and rescanning")
+			fsys.Add("The Beatles/Revolver/03 - I'm Only Sleeping.mp3", revolver(track(3, "I'm Only Sleeping")))
+			Expect(runScanner(ctx, false)).To(Succeed())
+
+			By("Running a full scan")
+			Expect(runScanner(ctx, true)).To(Succeed())
+
+			By("Checking the track is still missing, with its original time")
+			mf, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(mf.Missing).To(BeTrue())
+			Expect(mf.UpdatedAt).To(Equal(missing.UpdatedAt))
+		})
+
+		It("refreshes an album with an already missing track when its other tracks move to another album", func() {
+			By("Removing a file")
+			fsys.Remove("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			Expect(runScanner(ctx, false)).To(Succeed())
+			// Both backdated, so only the next scan's album touch can make the old album newer than last_scan_at,
+			// and the two cannot tie on Windows' coarse clock.
+			_, err := sqlb.Expr("UPDATE album SET imported_at = ?", time.Now().Add(-2*time.Hour)).Exec(ctx, db.Db())
+			Expect(err).ToNot(HaveOccurred())
+			_, err = sqlb.Expr("UPDATE library SET last_scan_at = ?", time.Now().Add(-time.Hour)).Exec(ctx, db.Db())
+			Expect(err).ToNot(HaveOccurred())
+			missing, err := findByPath("The Beatles/Revolver/02 - Eleanor Rigby.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(missing.Missing).To(BeTrue())
+			oldAlbumID := missing.AlbumID
+
+			By("Retagging the remaining track to a different album")
+			fsys.UpdateTags("The Beatles/Revolver/01 - Taxman.mp3", _t{"album": "Revolver (Remastered)"})
+			Expect(runScanner(ctx, false)).To(Succeed())
+			taxman, err := findByPath("The Beatles/Revolver/01 - Taxman.mp3")
+			Expect(err).ToNot(HaveOccurred())
+			Expect(taxman.AlbumID).ToNot(Equal(oldAlbumID))
+
+			By("Checking the old album was refreshed and is now missing")
+			albums, err := ds.Album().GetAll(ctx, model.QueryOptions{Filters: sqlb.Eq{"album.id": oldAlbumID}})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(albums).To(HaveLen(1))
+			Expect(albums[0].Missing).To(BeTrue())
 		})
 
 		It("detects old missing tracks being added back", func() {

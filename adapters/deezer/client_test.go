@@ -185,6 +185,24 @@ var _ = Describe("client", func() {
 			Expect(bio).ToNot(ContainSubstring("</p>"))
 		})
 
+		DescribeTable("keeps the line breaks of the bio",
+			func(full, expected string) {
+				body := fmt.Sprintf(`{"data":{"artist":{"bio":{"full":%q}}}}`, full)
+				httpClient.mock("https://pipe.deezer.com/api", http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(bytes.NewBufferString(body)),
+				})
+
+				bio, err := client.getArtistBio(GinkgoT().Context(), 27, "en")
+				Expect(err).ToNot(HaveOccurred())
+				Expect(bio).To(Equal(expected))
+			},
+			Entry("paragraphs", "<p>One <em>two</em>.</p><p>Three.</p>", "One two.\n\nThree."),
+			Entry("<br /> tags", "<p>One.<br />Two.</p>", "One.\nTwo."),
+			Entry("<br> tags", "One.<br><br>Two.", "One.\n\nTwo."),
+			Entry("newlines between tags", "One. <br />\n<br />\nTwo.", "One.\n\nTwo."),
+		)
+
 		It("includes the JWT token in the request", func() {
 			f, err := os.Open("tests/fixtures/deezer.artist.bio.en.json")
 			Expect(err).ToNot(HaveOccurred())

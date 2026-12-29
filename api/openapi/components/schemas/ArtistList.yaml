@@ -20,3 +20,20 @@ properties:
   seed:
     type: string
     description: "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+  sections:
+    type: array
+    description: "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page."
+    items:
+      $ref: ./Section.yaml
+  index:
+    $ref: ./BucketIndex.yaml
+  facets:
+    type: object
+    description: "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values."
+    additionalProperties:
+      $ref: ./Facet.yaml
+  stats:
+    type: object
+    description: "With `stats`: each requested field with its aggregates."
+    additionalProperties:
+      $ref: ./FieldStats.yaml

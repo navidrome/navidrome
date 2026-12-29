@@ -210,6 +210,23 @@ var _ = Describe("Manifest", func() {
 			Expect(err.Error()).To(ContainSubstring("users"))
 		})
 
+		DescribeTable("auth capability and permission",
+			func(perms *Permissions, caps []Capability, wantErr string) {
+				m := &Manifest{Name: "Test", Author: "Author", Version: "1.0.0", Permissions: perms}
+				err := ValidateWithCapabilities(m, caps)
+				if wantErr == "" {
+					Expect(err).ToNot(HaveOccurred())
+				} else {
+					Expect(err).To(MatchError(ContainSubstring(wantErr)))
+				}
+			},
+			Entry("accepts the capability with auth and users", &Permissions{Auth: &AuthPermission{}, Users: &UsersPermission{}}, []Capability{CapabilityAuth}, ""),
+			Entry("rejects the capability without permissions", nil, []Capability{CapabilityAuth}, "auth capability requires"),
+			Entry("rejects the capability without users", &Permissions{Auth: &AuthPermission{}}, []Capability{CapabilityAuth}, "auth capability requires"),
+			Entry("rejects the capability without auth", &Permissions{Users: &UsersPermission{}}, []Capability{CapabilityAuth}, "auth capability requires"),
+			Entry("rejects the permission without the capability", &Permissions{Auth: &AuthPermission{}, Users: &UsersPermission{}}, nil, "'auth' permission requires"),
+		)
+
 		It("validates non-scrobbler capability without users permission", func() {
 			m := &Manifest{
 				Name:    "Test",

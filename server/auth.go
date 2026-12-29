@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"slices"
@@ -56,14 +57,23 @@ func doLogin(ds model.DataStore, username string, password string, w http.Respon
 		return
 	}
 
-	tokenString, err := auth.CreateToken(user)
+	payload, err := sessionPayload(user)
 	if err != nil {
 		_ = rest.RespondWithError(w, http.StatusInternalServerError, "Unknown error authenticating user. Please try again")
 		return
 	}
-	payload := buildAuthPayload(user)
-	payload["token"] = tokenString
 	_ = rest.RespondWithJSON(w, http.StatusOK, payload)
+}
+
+// sessionPayload is what the web UI stores to start a session: the user's auth payload and a token.
+func sessionPayload(user *model.User) (map[string]any, error) {
+	token, err := auth.CreateToken(user)
+	if err != nil {
+		return nil, err
+	}
+	payload := buildAuthPayload(user)
+	payload["token"] = token
+	return payload, nil
 }
 
 func buildAuthPayload(user *model.User) map[string]any {
@@ -373,20 +383,25 @@ func handleLoginFromHeaders(ds model.DataStore, r *http.Request) map[string]any 
 	userRepo := ds.User()
 	user, err := userRepo.FindByUsernameWithPassword(ctx, username)
 	if user == nil || err != nil {
-		log.Info(r, "User passed in header not found", "user", username)
-		// Check if this is the first user being created
-		count, _ := userRepo.CountAll(ctx)
-		isFirstUser := count == 0
-
-		newUser := model.User{
-			ID:          id.NewRandom(),
-			UserName:    username,
-			Name:        username,
-			Email:       "",
-			NewPassword: consts.PasswordAutogenPrefix + id.NewRandom(),
-			IsAdmin:     isFirstUser, // Make the first user an admin
+		if !conf.Server().AutoCreateUsers {
+			log.Warn(r, "User not found, and AutoCreateUsers is off", "user", username, err)
+			return nil
 		}
-		err := userRepo.Put(ctx, &newUser)
+		log.Info(r, "User passed in header not found", "user", username)
+		// Locked so two racing first logins cannot both become admin
+		err = ds.WithTxImmediate(func(tx model.DataStore) error {
+			count, err := tx.User().CountAll(ctx)
+			if err != nil {
+				return fmt.Errorf("counting users: %w", err)
+			}
+			return tx.User().Put(ctx, &model.User{
+				ID:          id.NewRandom(),
+				UserName:    username,
+				Name:        username,
+				NewPassword: consts.PasswordAutogenPrefix + id.NewRandom(),
+				IsAdmin:     count == 0,
+			})
+		})
 		if err != nil {
 			log.Error(r, "Could not create new user", "user", username, err)
 			return nil

@@ -1,12 +1,14 @@
 import { jwtDecode } from 'jwt-decode'
+import md5 from 'blueimp-md5'
 import { baseUrl } from './utils'
 import config from './config'
 
-// config sent from server may contain authentication info, for example when the user is authenticated
-// by a reverse proxy request header
-if (config.auth) {
+// config sent from server may contain authentication info: `auth` when the user is authenticated by a
+// reverse proxy request header, `session` when a plugin login just finished
+const pageAuth = config.auth || config.session
+if (pageAuth) {
   try {
-    storeAuthenticationInfo(config.auth)
+    storeAuthenticationInfo(pageAuth)
   } catch (e) {
     // eslint-disable-next-line no-console
     console.log(e)
@@ -23,6 +25,12 @@ function storeAuthenticationInfo(authInfo) {
   localStorage.setItem('subsonic-salt', authInfo.subsonicSalt)
   localStorage.setItem('subsonic-token', authInfo.subsonicToken)
   localStorage.setItem('is-authenticated', 'true')
+}
+
+// updateSubsonicToken is for a password change: the token is a hash of the password.
+export const updateSubsonicToken = (password) => {
+  const salt = localStorage.getItem('subsonic-salt')
+  localStorage.setItem('subsonic-token', md5(password + salt))
 }
 
 const isNetworkError = (error) => {

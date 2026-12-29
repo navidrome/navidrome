@@ -38,6 +38,8 @@ tags:
     description: Releases (albums), the tracks grouped by their album tags.
   - name: artists
     description: Artists credited on tracks and releases.
+  - name: grouping
+    description: Values of a list's bucket fields, with their counts.
   - name: genres
     description: Genres of the tracks the caller can access.
   - name: tags
@@ -69,14 +71,20 @@ paths:
     $ref: ./paths/tracks.yaml#/tracks
   /tracks/{id}:
     $ref: ./paths/tracks.yaml#/track
+  /tracks/facets/{field}:
+    $ref: ./paths/tracks.yaml#/facets
   /releases:
     $ref: ./paths/releases.yaml#/releases
   /releases/{id}:
     $ref: ./paths/releases.yaml#/release
+  /releases/facets/{field}:
+    $ref: ./paths/releases.yaml#/facets
   /artists:
     $ref: ./paths/artists.yaml#/artists
   /artists/{id}:
     $ref: ./paths/artists.yaml#/artist
+  /artists/facets/{field}:
+    $ref: ./paths/artists.yaml#/facets
   /genres:
     $ref: ./paths/genres.yaml
   /tags/{name}:

@@ -561,6 +561,16 @@ var _ = Describe("Middlewares", func() {
 				Expect(next.called).To(BeTrue())
 			})
 
+			It("does not lock out valid logins after many unknown usernames and keys from the same IP", func() {
+				for i := range 40 {
+					failTimes(1, fmt.Sprintf("u=nobody%d", i), "p=x")
+					Expect(serve(newGetRequest(fmt.Sprintf("apiKey=nds_bad%d", i))).Body.String()).To(ContainSubstring(`code="44"`))
+				}
+
+				serve(newGetRequest("u=admin", "p=wordpass"))
+				Expect(next.called).To(BeTrue())
+			})
+
 			It("is disabled when AuthRequestLimit is 0", func() {
 				conf.Update(func(c *conf.Options) { c.AuthRequestLimit = 0 })
 				cp = authenticate(ds)(next)

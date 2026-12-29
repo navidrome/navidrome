@@ -83,7 +83,8 @@
         "mood": "Stimmung",
         "date": "Aufnahmedatum",
         "missing": "Fehlend",
-        "libraryName": "Bibliothek"
+        "libraryName": "Bibliothek",
+        "played": "Gespielt"
       },
       "actions": {
         "playAll": "Abspielen",
@@ -142,9 +143,9 @@
       }
     },
     "user": {
-      "name": "Nutzer |||| Nutzer",
+      "name": "Benutzer |||| Benutzer",
       "fields": {
-        "userName": "Nutzername",
+        "userName": "Benutzername",
         "isAdmin": "Ist Admin",
         "lastLoginAt": "Letzer Login am",
         "updatedAt": "Aktualisiert am",
@@ -162,7 +163,8 @@
       "helperTexts": {
         "name": "Die Änderung wird erst nach dem nächsten Login gültig",
         "libraries": "Wähle spezifische Bibliotheken für diesen Benutzer, oder leer lassen für Standard Bibliotheken",
-        "scrobbleFilter": "Titel, die diesen Regeln für intelligente Wiedergabelisten entsprechen, werden nicht an Last.fm, ListenBrainz oder Scrobbler-Plugins übermittelt. Es werden dieselbe JSON-Syntax und dasselbe Verhalten wie bei intelligenten Wiedergabelisten verwendet. Beispiel: {\"all\":[{\"lt\":{\"rating\":4}}]}. Ist das Feld leer, wird alles gescrobbelt. Lokale Wiedergabezahlen bleiben davon unberührt."
+        "scrobbleFilter": "Titel, die diesen Regeln für intelligente Wiedergabelisten entsprechen, werden nicht an Last.fm, ListenBrainz oder Scrobbler-Plugins übermittelt. Es werden dieselbe JSON-Syntax und dasselbe Verhalten wie bei intelligenten Wiedergabelisten verwendet. Beispiel: {\"all\":[{\"lt\":{\"rating\":4}}]}. Ist das Feld leer, wird alles gescrobbelt. Lokale Wiedergabezahlen bleiben davon unberührt.",
+        "librariesEdit": "Wähle auf welche Bibliotheken dieser Benutzer zugreifen kann"
       },
       "notifications": {
         "created": "Benutzer erstellt",
@@ -187,10 +189,33 @@
         "transcodingId": "Transkodierungs-ID",
         "maxBitRate": "Max. Bitrate",
         "client": "Client",
-        "userName": "Nutzername",
+        "userName": "Benutzername",
         "lastSeen": "Zuletzt gesehen am",
         "reportRealPath": "Echten Pfad anzeigen",
-        "scrobbleEnabled": "An externe Dienstleister scrobblen"
+        "scrobbleEnabled": "An externe Dienstleister scrobblen",
+        "hasApiKey": "API Key"
+      },
+      "menuName": "Player & API keys",
+      "actions": {
+        "generateApiKey": "API Key generieren",
+        "regenerateApiKey": "Erneuern",
+        "revokeApiKey": "Zurückziehen",
+        "copyApiKey": "Kopieren"
+      },
+      "message": {
+        "apiKeyActive": "Dieser player hat einen API Key. Verwende diesen in der App als API Key, oder als passwort wenn die App keinen API Key unterstützt.",
+        "apiKeyNone": "Kein API Key. Generieren einen um deine App mit diesem Player zu verbinden.",
+        "apiKeyNoneOther": "Kein API Key.",
+        "apiKeyPending": "Kopiere diesen Key jetzt. Er wird gespeichert wenn du Speichern drückst, aber nicht mehr angezeigt.",
+        "apiKeyRevokePending": "Der API Key wird entfernt wenn du speicherst.",
+        "deleteWithKeyTitle": "Player entfernen",
+        "deleteWithKeyContent": "Dieser Player hat einen API Key. Apps die diese verwenden werden nicht mehr funktionieren."
+      },
+      "notifications": {
+        "apiKeyCopied": "API Key in die Zwischenablage kopiert"
+      },
+      "validation": {
+        "apiKeyFormat": "Ungültiges API Key Format"
       }
     },
     "transcoding": {
@@ -305,11 +330,14 @@
         "totalDuration": "Dauer",
         "defaultNewUsers": "Standard für neue Benutzer",
         "createdAt": "Erstellt",
-        "updatedAt": "Geändert"
+        "updatedAt": "Geändert",
+        "pidAlbum": "Album Gruppierung",
+        "pidTrack": "Song Gruppierung"
       },
       "sections": {
         "basic": "Basis Informationen",
-        "statistics": "Statistik"
+        "statistics": "Statistik",
+        "pid": "Persistente IDs"
       },
       "actions": {
         "scan": "Bibliothek scannen",
@@ -337,9 +365,19 @@
         "pathInvalid": "Bibliothekspfad ungültig"
       },
       "messages": {
-        "deleteConfirm": "Möchtest du diese Bibliothek wirklich löschen? Zugriffsrechte und Daten werden entfernt. ",
+        "deleteConfirm": "Möchtest du diese Bibliothek wirklich löschen? Zugriffsrechte und Daten werden entfernt.",
         "scanInProgress": "Bibliothek Scan läuft...",
-        "noLibrariesAssigned": "Keine Bibliotheken zugeordnet"
+        "noLibrariesAssigned": "Keine Bibliotheken zugeordnet",
+        "pidChangeTitle": "Persistente IDs ändern?",
+        "pidChangeConfirm": "Dies gruppiert Alben und Songs in dieser Bibliothek neu. Ein kompletter Scan dieser Bibliothek startet jetzt. Song Favoriten, Bewertungen und Anzahl Wiedergaben werden behalten. Album Favoriten und Bewertungen werden auf das neue Album übertragen wenn es zugeordnet werden konnte."
+      },
+      "pid": {
+        "global": "Globale Einstellung verwenden (%{value})",
+        "folder": "Ordner (Ein Album pro Ordner)",
+        "custom": "Benutzerdefiniert",
+        "spec": "PID Spezifikation",
+        "help": "Tags und Attribute, die ein Element identifizieren. Siehe die Dokumentation zur Syntax:",
+        "docs": "Persistente IDs"
       }
     },
     "plugin": {
@@ -365,7 +403,12 @@
         "selectedUsers": "Ausgewählte Benutzer",
         "allLibraries": "Alle Bibliotheken",
         "selectedLibraries": "Ausgewählte Bibliotheken",
-        "allowWriteAccess": "Schreibzugriff erlauben"
+        "allowWriteAccess": "Schreibzugriff erlauben",
+        "linkByUsername": "Existierende Benutzer verknüpfen",
+        "createUsers": "Neue Benutzer erstellen",
+        "restrictHosts": "Netzwerkzugriff einschränken",
+        "allowedHosts": "Erlaubte Hosts (einer pro Zeile)",
+        "sqliteMaxSize": "Größen Limit"
       },
       "sections": {
         "status": "Status",
@@ -373,7 +416,10 @@
         "configuration": "Konfiguration",
         "manifest": "Manifest",
         "usersPermission": "Benutzer Zugriff",
-        "libraryPermission": "Bibliotheken Zugriff"
+        "libraryPermission": "Bibliotheken Zugriff",
+        "authPermission": "Login Berechtigung",
+        "networkPermission": "Netzwerkzugriff Berechtigung",
+        "sqlitePermission": "Datenbank Berechtigung"
       },
       "status": {
         "enabled": "Aktiv",
@@ -398,7 +444,6 @@
         "invalidJson": "Konfiguration muss valides JSON sein"
       },
       "messages": {
-        "idHelp": "Die Plugin-ID, abgeleitet vom Dateinamen. Verwende diese, um in Konfigurationen (z. B. bei Agents) auf dieses Plugin zu verweisen.",
         "configHelp": "Plugin mit Schlüssel-Werte Paaren konfigurieren. Leer lassen wenn das Plugin keine Konfiguration benötigt.",
         "clickPermissions": "Berechtigung anklicken für mehr Details",
         "noConfig": "Keine Konfiguration gesetzt",
@@ -412,7 +457,13 @@
         "requiredHosts": "Benötigte Hosts",
         "configValidationError": "Validierung der Konfiguration fehlgeschlagen:",
         "schemaRenderError": "Rendern der Konfiguration fehlgeschlagen. Das Schema das Plugins ist eventuell nicht korrekt.",
-        "allowWriteAccessHelp": "Wenn aktiviert, kann das Plugin Dateien in den Bibliotheken verändern. Als Standard haben Plugins nur Lesezugriff."
+        "allowWriteAccessHelp": "Wenn aktiviert, kann das Plugin Dateien in den Bibliotheken verändern. Als Standard haben Plugins nur Lesezugriff.",
+        "idHelp": "Die Plugin-ID, abgeleitet vom Dateinamen. Verwende diese, um in Konfigurationen (z. B. bei Agents) auf dieses Plugin zu verweisen.",
+        "linkByUsernameHelp": "Bei der Ersten Anmeldung mit diesem Plugin, verwende einen existierenden Benutzer mit dem Selben Benutzernamen. Aktiviere diese Einstellung nur wenn du alle Benutzernamen dieses Plugins vertraust: Wenn der Benutzername im Plugin frei gewählt werden kann, kann jemand Benutzer übernehmen - inklusive Benutzern mit Administratorrechten.",
+        "createUsersHelp": "Bei der Ersten Anmeldung mit diesem Plugin, erstelle den Benutzer wenn der Benutzername noch nicht vergeben ist. Neue Benutzer erhalten nie Administratorrechte. Benötigt 'Alle Benutzer'.",
+        "restrictHostsHelp": "Erlaubt nur Verbindungen zu den untenstehenden Hosts, *.example.com, IP--Addressen oder CIDR ranges. Lasse die Liste leer um allen Netzwerkzugriff zu blockieren.",
+        "sqliteRequestedSize": "Angeforderte Größe",
+        "sqliteMaxSizeHelp": "Setze eine abweichende Größe gegenüber der Größe die das Plugin erfragt, zum Beispiel 512KB oder 2GB. Leer lassen um die Größe vom Plugin zu verwenden.\n"
       },
       "placeholders": {
         "configKey": "Schlüssel",
@@ -428,12 +479,14 @@
       "buttonCreateAdmin": "Admin erstellen",
       "auth_check_error": "Bitte einloggen um fortzufahren",
       "user_menu": "Profil",
-      "username": "Nutzername",
+      "username": "Benutzername",
       "password": "Passwort",
       "sign_in": "Anmelden",
-      "sign_in_error": "Fehler bei der Anmeldung",
+      "sign_in_error": "Fehler bei der Anmeldung, bitte versuche es erneut",
       "logout": "Abmelden",
-      "insightsCollectionNote": "Navidrome sammelt anonyme Statistiken \num die Entwicklung des Projekts zu unterstützen. \n[here] klicken für mehr Informationen oder um \"Insights\" abzuschalten"
+      "insightsCollectionNote": "Navidrome sammelt anonyme Statistiken \num die Entwicklung des Projekts zu unterstützen. \n[here] klicken für mehr Informationen oder um \"Insights\" abzuschalten",
+      "pluginLoginFailed": "Anmeldung fehlgeschlagen, bitte versuche es erneut",
+      "pluginLoginNotAllowed": "Dieser Account darf sich hier nicht einloggen. Bitte frage deinen Administrator nach Zugriff"
     },
     "validation": {
       "invalidChars": "Bitte nur Buchstaben und Zahlen verwenden",
@@ -609,7 +662,10 @@
     "coverRemoved": "Cover entfernt",
     "coverUploadError": "Fehler beim Hochladen des Covers",
     "coverRemoveError": "Fehler beim Entfernen des Covers",
-    "metadataRefreshStarted": "Aktualisiert Metadaten im Hintergrund"
+    "metadataRefreshStarted": "Aktualisiert Metadaten im Hintergrund",
+    "quickConnectApproved": "%{app} auf %{device} ist jetzt eingeloggt",
+    "quickConnectInvalidCode": "Code ungültig oder abgelaufen",
+    "quickConnectError": "Code nicht akzeptiert"
   },
   "menu": {
     "library": "Bibliothek",
@@ -632,7 +688,12 @@
           "album": "Album Gain verwenden",
           "track": "Titel Gain verwenden"
         },
-        "lastfmNotConfigured": "Last.fm API-Key ist nicht konfiguriert"
+        "lastfmNotConfigured": "Last.fm API-Key ist nicht konfiguriert",
+        "dateFormat": "Datumsformat",
+        "dateFormats": {
+          "language": "Der Sprache anpassen",
+          "browser": "Dem Browser anpassen"
+        }
       }
     },
     "albumList": "Alben",
@@ -645,7 +706,15 @@
       "selectLibraries": "Bibliotheken auswählen",
       "none": "Keine"
     },
-    "onlyFavourites": "Nur Favoriten anzeigen"
+    "onlyFavourites": "Nur Favoriten anzeigen",
+    "quickConnect": {
+      "name": "Quick Connect",
+      "code": "Code",
+      "help": "Gib den Code aus deiner Jellyfin App ein um dich in deinen Account einzuloggen",
+      "confirm": "%{app} %{version} auf %{device} in deinen Account enloggen?",
+      "continue": "Fortfahren",
+      "approve": "Akzeptieren"
+    }
   },
   "player": {
     "playListsText": "Warteschlange abspielen",

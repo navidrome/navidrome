@@ -44,8 +44,8 @@ var proxyFunc = http.ProxyFromEnvironment
 
 type proxyAddrKey struct{}
 
-// NewExternal is New for URLs from untrusted sources: it refuses to dial private, loopback,
-// link-local and unspecified addresses, except those covered by allowed.
+// NewExternal is New for URLs from untrusted sources: it refuses to dial addresses that are not
+// globally routable, except those covered by allowed.
 func NewExternal(timeout time.Duration, allowed ...netip.Prefix) *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = proxyFunc
