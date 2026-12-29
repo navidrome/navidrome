@@ -2,9 +2,11 @@ package persistence
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/deluan/rest"
+	"github.com/navidrome/navidrome/db/sqlb"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -220,6 +222,95 @@ var _ = Describe("RadioRepository", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(existing.Name).To(Equal(radioWithHomePage.Name))
 			})
+		})
+	})
+
+	Describe("Annotations", func() {
+		var id string
+		var tx *sql.Tx
+
+		BeforeEach(func() {
+			ctx = request.WithUser(log.NewContext(ctx), model.User{ID: "userid", UserName: "userid"})
+			var err error
+			tx, err = testDB().BeginTx(ctx, nil)
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(func() { _ = tx.Rollback() })
+			repo = newSQLStore(tx).Radio()
+			id = radioWithHomePage.ID
+		})
+
+		It("returns the user's star, rating and plays from Get and GetAll", func() {
+			playedAt := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			Expect(repo.SetStar(ctx, true, id)).To(Succeed())
+			Expect(repo.SetRating(ctx, 4, id)).To(Succeed())
+			Expect(repo.IncPlayCount(ctx, id, playedAt)).To(Succeed())
+			Expect(repo.IncPlayCount(ctx, id, playedAt)).To(Succeed())
+
+			annotated := SatisfyAll(
+				HaveField("ID", id),
+				HaveField("Starred", BeTrue()),
+				HaveField("Rating", 4),
+				HaveField("AverageRating", 4.0),
+				HaveField("PlayCount", int64(2)),
+				HaveField("PlayDate", HaveValue(BeTemporally("==", playedAt))),
+			)
+			Expect(repo.Get(ctx, id)).To(HaveValue(annotated))
+			all, err := repo.GetAll(ctx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(all).To(HaveLen(len(testRadios)))
+			Expect(all).To(ContainElement(annotated))
+		})
+
+		It("keeps the star and rating of each user apart, but shares the average", func() {
+			otherCtx := request.WithUser(ctx, model.User{ID: "2222", UserName: "regular-user"})
+			Expect(repo.SetStar(ctx, true, id)).To(Succeed())
+			Expect(repo.SetRating(ctx, 5, id)).To(Succeed())
+			Expect(repo.SetRating(otherCtx, 2, id)).To(Succeed())
+
+			other, err := repo.Get(otherCtx, id)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(other.Starred).To(BeFalse())
+			Expect(other.Rating).To(Equal(2))
+			Expect(other.AverageRating).To(Equal(3.5))
+		})
+
+		DescribeTable("filters and counts by the starred REST filter",
+			func(starred, expectedID string) {
+				Expect(repo.SetStar(ctx, true, id)).To(Succeed())
+				options := rest.QueryOptions{Filters: map[string]any{"starred": starred}}
+
+				res, err := repo.ReadAll(ctx, options)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(res).To(HaveExactElements(HaveField("ID", expectedID)))
+				Expect(repo.Count(ctx, options)).To(Equal(int64(1)))
+			},
+			Entry("starred", "true", radioWithHomePage.ID),
+			Entry("not starred", "false", radioWithoutHomePage.ID),
+		)
+
+		It("sorts by play count", func() {
+			Expect(repo.IncPlayCount(ctx, id, time.Now())).To(Succeed())
+
+			res, err := repo.ReadAll(ctx, rest.QueryOptions{Sort: "playCount", Order: "desc"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(res[0].ID).To(Equal(id))
+			res, err = repo.ReadAll(ctx, rest.QueryOptions{Sort: "playCount", Order: "asc"})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(res[len(res)-1].ID).To(Equal(id))
+		})
+
+		It("removes the annotations of deleted radios in the garbage collection", func() {
+			adminCtx := request.WithUser(ctx, model.User{ID: "userid", UserName: "userid", IsAdmin: true})
+			radio := model.Radio{Name: "Short lived", StreamUrl: "https://example.com/short"}
+			Expect(repo.Put(adminCtx, &radio)).To(Succeed())
+			Expect(repo.SetStar(ctx, true, radio.ID, id)).To(Succeed())
+			Expect(repo.Delete(adminCtx, radio.ID)).To(Succeed())
+
+			Expect(repo.(*radioRepository).cleanAnnotations(ctx)).To(Succeed())
+
+			left, err := sqlb.Select("item_id").From("annotation").Where(sqlb.Eq{"item_type": "radio"}).Column[string](ctx, tx)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(left).To(ConsistOf(id))
 		})
 	})
 

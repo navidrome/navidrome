@@ -57,8 +57,9 @@ const useStyles = makeStyles((theme) => ({
 
 const PlayerToolbar = ({ id, isRadio }) => {
   const dispatch = useDispatch()
-  const { data, loading } = useGetOne('song', id, { enabled: !!id && !isRadio })
-  const [toggleLove, toggling] = useToggleLove('song', data)
+  const resource = isRadio ? 'radio' : 'song'
+  const { data, loading } = useGetOne(resource, id, { enabled: !!id })
+  const [toggleLove, toggling] = useToggleLove(resource, data)
   const isDesktop = useMediaQuery('(min-width:810px)')
   const classes = useStyles()
 
@@ -92,9 +93,9 @@ const PlayerToolbar = ({ id, isRadio }) => {
   const loveButton = (
     <LoveButton
       record={data}
-      resource={'song'}
+      resource={resource}
       size={isDesktop ? undefined : 'inherit'}
-      disabled={loading || toggling || !id || isRadio}
+      disabled={loading || toggling || !id}
       className={buttonClass}
     />
   )

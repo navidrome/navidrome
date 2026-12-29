@@ -20,6 +20,9 @@ import (
 // maxRating is the highest value accepted by the Subsonic spec for setRating. 0 clears the rating.
 const maxRating = 5
 
+// mediaTypeRadio is a Navidrome extension to reportPlayback: the spec only lists song and podcast.
+const mediaTypeRadio = "radio"
+
 func (api *Router) SetRating(r *http.Request) (*responses.Subsonic, error) {
 	p := req.Params(r)
 	id, err := p.String("id")
@@ -47,28 +50,28 @@ func (api *Router) SetRating(r *http.Request) (*responses.Subsonic, error) {
 	return newResponse(), nil
 }
 
-func (api *Router) setRating(ctx context.Context, id string, rating int) error {
-	var repo model.AnnotatedRepository
-	var resource string
+// annotatedRepo returns the repository that stores the entity's annotations, and its resource name in refresh events.
+func annotatedRepo(ds model.DataStore, entity any) (model.AnnotatedRepository, string) {
+	switch entity.(type) {
+	case *model.Artist:
+		return ds.Artist(), "artist"
+	case *model.Album:
+		return ds.Album(), "album"
+	case *model.Playlist:
+		return ds.Playlist(), "playlist"
+	case *model.Radio:
+		return ds.Radio(), "radio"
+	default:
+		return ds.MediaFile(), "song"
+	}
+}
 
+func (api *Router) setRating(ctx context.Context, id string, rating int) error {
 	entity, err := model.GetEntityByID(ctx, api.ds, id)
 	if err != nil {
 		return err
 	}
-	switch entity.(type) {
-	case *model.Artist:
-		repo = api.ds.Artist()
-		resource = "artist"
-	case *model.Album:
-		repo = api.ds.Album()
-		resource = "album"
-	case *model.Playlist:
-		repo = api.ds.Playlist()
-		resource = "playlist"
-	default:
-		repo = api.ds.MediaFile()
-		resource = "song"
-	}
+	repo, resource := annotatedRepo(api.ds, entity)
 	err = repo.SetRating(ctx, rating, id)
 	if err != nil {
 		return err
@@ -126,8 +129,6 @@ func (api *Router) setStar(ctx context.Context, star bool, ids ...string) error 
 		event := &events.RefreshResource{}
 		changed := false
 		for _, id := range ids {
-			var repo model.AnnotatedRepository
-			var resource string
 			entity, err := model.GetEntityByID(ctx, tx, id)
 			if err != nil {
 				if !errors.Is(err, model.ErrNotFound) {
@@ -136,20 +137,7 @@ func (api *Router) setStar(ctx context.Context, star bool, ids ...string) error 
 				log.Warn(ctx, "Cannot star/unstar unknown id, skipping", "id", id)
 				continue
 			}
-			switch entity.(type) {
-			case *model.Artist:
-				repo = tx.Artist()
-				resource = "artist"
-			case *model.Album:
-				repo = tx.Album()
-				resource = "album"
-			case *model.Playlist:
-				repo = tx.Playlist()
-				resource = "playlist"
-			default:
-				repo = tx.MediaFile()
-				resource = "song"
-			}
+			repo, resource := annotatedRepo(tx, entity)
 			if err := repo.SetStar(ctx, star, id); err != nil {
 				return err
 			}
@@ -279,7 +267,7 @@ func (api *Router) ReportPlayback(r *http.Request) (*responses.Subsonic, error) 
 	ignoreScrobble := p.BoolOr("ignoreScrobble", false)
 
 	ctx := r.Context()
-	if mediaType != "song" {
+	if mediaType != "song" && mediaType != mediaTypeRadio {
 		log.Warn(ctx, "reportPlayback received unsupported mediaType", "mediaType", mediaType, "mediaId", mediaId)
 	}
 
@@ -290,7 +278,11 @@ func (api *Router) ReportPlayback(r *http.Request) (*responses.Subsonic, error) 
 		clientId = player.ID
 	}
 
-	err = api.scrobbler.ReportPlayback(ctx, scrobbler.ReportPlaybackParams{
+	report := api.scrobbler.ReportPlayback
+	if mediaType == mediaTypeRadio {
+		report = api.scrobbler.ReportRadioPlayback
+	}
+	err = report(ctx, scrobbler.ReportPlaybackParams{
 		MediaId:        mediaId,
 		PositionMs:     positionMs,
 		State:          state,

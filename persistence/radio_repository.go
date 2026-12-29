@@ -13,6 +13,7 @@ import (
 
 type radioRepository struct {
 	sqlRepository
+	annotations
 	artwork      model.ArtworkRepository
 	artworkQueue model.ArtworkQueueRepository
 }
@@ -20,10 +21,11 @@ type radioRepository struct {
 func newRadioRepository(db DBTX, artwork model.ArtworkRepository, artworkQueue model.ArtworkQueueRepository) model.RadioRepository {
 	r := newRepository[model.Radio](db, "radio", tableConfig{
 		filters: map[string]filterFunc{
-			"name": containsFilter("name"),
+			"name":    containsFilter("name"),
+			"starred": starredFilter,
 		},
 	})
-	return &radioRepository{r, artwork, artworkQueue}
+	return &radioRepository{r, annotations{r}, artwork, artworkQueue}
 }
 
 func (r *radioRepository) isPermitted(ctx context.Context) bool {
@@ -32,8 +34,11 @@ func (r *radioRepository) isPermitted(ctx context.Context) bool {
 }
 
 func (r *radioRepository) CountAll(ctx context.Context, options ...model.QueryOptions) (int64, error) {
-	sql := r.newSelect(ctx)
-	return r.count(ctx, sql, options...)
+	query := r.newSelect(ctx)
+	if filtersNeedAnnotation(r.applyFilters(query, options...)) {
+		query = r.withAnnotation(ctx, query, "radio.id")
+	}
+	return r.count(ctx, query, options...)
 }
 
 // Exists needs no library or ownership filter: radios are visible to every user.
@@ -54,8 +59,12 @@ func (r *radioRepository) Delete(ctx context.Context, ids ...string) error {
 	return nil
 }
 
+func (r *radioRepository) selectRadio(ctx context.Context, options ...model.QueryOptions) SelectBuilder {
+	return r.withAnnotation(ctx, r.newSelect(ctx, options...).Columns("radio.*"), "radio.id")
+}
+
 func (r *radioRepository) Get(ctx context.Context, id string) (*model.Radio, error) {
-	sel := r.newSelect(ctx).Where(Eq{"id": id}).Columns("*")
+	sel := r.selectRadio(ctx).Where(Eq{"radio.id": id})
 	res, err := r.queryOne[model.Radio](ctx, sel)
 	if err != nil {
 		return &res, err
@@ -66,7 +75,7 @@ func (r *radioRepository) Get(ctx context.Context, id string) (*model.Radio, err
 }
 
 func (r *radioRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Radios, error) {
-	sel := r.newSelect(ctx, options...).Columns("*")
+	sel := r.selectRadio(ctx, options...)
 	res, err := r.queryAll[model.Radios](ctx, sel)
 	if err != nil {
 		return res, err

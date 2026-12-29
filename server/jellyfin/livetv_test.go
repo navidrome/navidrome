@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/navidrome/navidrome/core/auth"
+	"github.com/navidrome/navidrome/core/scrobbler"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/request"
@@ -57,7 +58,7 @@ var _ = Describe("Live TV radio", func() {
 
 		pt = &fakePlayTracker{}
 		art = &fakeArtwork{}
-		api = New(ds, art, nil, nil, &fakePlayers{}, pt, nil, nil, nil, nil, nil, nil)
+		api = New(ds, art, nil, nil, &fakePlayers{}, pt, nil, nil, nil, nil, &fakeEventBroker{}, nil)
 
 		putRadio(model.Radio{ID: testID("r-zeta"), Name: "Zeta FM", StreamUrl: "https://zeta.example.org/live.aac"})
 		putRadio(model.Radio{ID: testID("r-alpha"), Name: "Alpha Radio", StreamUrl: "https://alpha.example.org/stream.mp3", UploadedImage: "alpha.png"})
@@ -189,6 +190,30 @@ var _ = Describe("Live TV radio", func() {
 		Entry("progress", "/Sessions/Playing/Progress"),
 		Entry("stopped", "/Sessions/Playing/Stopped"),
 	)
+
+	It("reports a stopped station as radio playback", func() {
+		w := call(http.MethodPost, "/Sessions/Playing/Stopped", `{"ItemId":"`+stationID("r-zeta")+`","PositionTicks":450000000}`)
+
+		Expect(w.Code).To(Equal(http.StatusNoContent))
+		Expect(pt.radio).To(HaveExactElements(SatisfyAll(
+			HaveField("MediaId", testID("r-zeta")),
+			HaveField("PositionMs", int64(45_000)),
+			HaveField("State", scrobbler.StateStopped),
+		)))
+	})
+
+	It("stores a favorite and a rating for a station, and lists them", func() {
+		Expect(call(http.MethodPost, "/UserFavoriteItems/"+stationID("r-zeta"), "").Code).To(Equal(http.StatusOK))
+		Expect(call(http.MethodPost, "/UserItems/"+stationID("r-zeta")+"/Rating?likes=true", "").Code).To(Equal(http.StatusOK))
+
+		w := call(http.MethodGet, "/LiveTv/Channels", "")
+		var res dto.QueryResult
+		Expect(json.Unmarshal(w.Body.Bytes(), &res)).To(Succeed())
+		Expect(res.Items).To(HaveExactElements(
+			HaveField("UserData", HaveValue(SatisfyAll(HaveField("IsFavorite", BeFalse()), HaveField("Likes", BeNil())))),
+			HaveField("UserData", HaveValue(SatisfyAll(HaveField("IsFavorite", BeTrue()), HaveField("Likes", HaveValue(BeTrue()))))),
+		))
+	})
 
 	It("still reports song playback to the scrobbler", func() {
 		persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: testID("s1"), Title: "Song", Suffix: "mp3", LibraryID: 1})

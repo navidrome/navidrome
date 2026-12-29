@@ -661,6 +661,43 @@ var _ = Describe("PlayTracker", func() {
 		})
 	})
 
+	Describe("ReportRadioPlayback", func() {
+		BeforeEach(func() {
+			adminCtx := request.WithUser(ctx, model.User{ID: "u-1", IsAdmin: true})
+			Expect(ds.Radio().Put(adminCtx, &model.Radio{ID: "ra-1", Name: "Station", StreamUrl: "https://example.com/live"})).To(Succeed())
+		})
+
+		DescribeTable("counts a play only when the station stops after 30 seconds",
+			func(state string, positionMs int64, ignoreScrobble bool, expected int64) {
+				Expect(tracker.ReportRadioPlayback(ctx, ReportPlaybackParams{
+					MediaId: "ra-1", PositionMs: positionMs, State: state, IgnoreScrobble: ignoreScrobble,
+				})).To(Succeed())
+
+				Expect(playCount("radio", "ra-1")).To(Equal(expected))
+				Expect(eventBroker.getEvents()).To(HaveLen(int(expected)))
+			},
+			Entry("stopped at the threshold", StateStopped, int64(30_000), false, int64(1)),
+			Entry("stopped too early", StateStopped, int64(29_999), false, int64(0)),
+			Entry("stopped, but not to be counted", StateStopped, int64(60_000), true, int64(0)),
+			Entry("still playing", StatePlaying, int64(60_000), false, int64(0)),
+			Entry("paused", StatePaused, int64(60_000), false, int64(0)),
+		)
+
+		It("does not send the station to the scrobblers", func() {
+			Expect(tracker.ReportRadioPlayback(ctx, ReportPlaybackParams{MediaId: "ra-1", PositionMs: 60_000, State: StateStopped})).To(Succeed())
+
+			Expect(fake.ScrobbleCalled.Load()).To(BeFalse())
+			Expect(recordedScrobbles()).To(BeEmpty())
+		})
+
+		It("rejects an unknown station without storing a play", func() {
+			err := tracker.ReportRadioPlayback(ctx, ReportPlaybackParams{MediaId: "nope", PositionMs: 60_000, State: StateStopped})
+
+			Expect(err).To(MatchError(model.ErrNotFound))
+			Expect(playCount("radio", "nope")).To(BeZero())
+		})
+	})
+
 	Describe("ReportPlayback", func() {
 		const defaultClientId = "client-1"
 

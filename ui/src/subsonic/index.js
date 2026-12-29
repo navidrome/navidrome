@@ -53,14 +53,14 @@ const withCurrentCredentials = (value) => {
 
 const ping = () => httpClient(url('ping'))
 
-const reportPlaybackUrl = (mediaId, positionMs, state) =>
-  url('reportPlayback', null, { mediaId, mediaType: 'song', positionMs, state })
+const reportPlaybackUrl = (mediaId, positionMs, state, mediaType = 'song') =>
+  url('reportPlayback', null, { mediaId, mediaType, positionMs, state })
 
-const reportPlayback = (mediaId, positionMs, state) =>
-  httpClient(reportPlaybackUrl(mediaId, positionMs, state))
+const reportPlayback = (mediaId, positionMs, state, mediaType) =>
+  httpClient(reportPlaybackUrl(mediaId, positionMs, state, mediaType))
 
-const reportPlaybackKeepalive = (mediaId, positionMs, state) => {
-  const u = reportPlaybackUrl(mediaId, positionMs, state)
+const reportPlaybackKeepalive = (mediaId, positionMs, state, mediaType) => {
+  const u = reportPlaybackUrl(mediaId, positionMs, state, mediaType)
   if (u) {
     fetch(baseUrl(u), {
       keepalive: true,

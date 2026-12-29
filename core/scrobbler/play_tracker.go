@@ -28,6 +28,9 @@ const (
 	StateExpired  = "expired"
 )
 
+// minRadioPlayMs is how long a station must play to count as a play. A stream has no duration to take a share of.
+const minRadioPlayMs = 30_000
+
 var ValidStates = map[string]bool{
 	StateStarting: true,
 	StatePlaying:  true,
@@ -84,6 +87,7 @@ type PlayTracker interface {
 	GetNowPlaying(ctx context.Context) ([]PlaybackSession, error)
 	Submit(ctx context.Context, submissions []Submission) error
 	ReportPlayback(ctx context.Context, params ReportPlaybackParams) error
+	ReportRadioPlayback(ctx context.Context, params ReportPlaybackParams) error
 }
 
 // PluginLoader is a minimal interface for plugin manager usage in PlayTracker
@@ -455,6 +459,26 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		}
 	}
 
+	return nil
+}
+
+// ReportRadioPlayback counts a play when a station stops. Stations never reach now playing or the scrobblers.
+func (p *playTracker) ReportRadioPlayback(ctx context.Context, params ReportPlaybackParams) error {
+	if params.State != StateStopped || params.IgnoreScrobble || params.PositionMs < minRadioPlayMs {
+		return nil
+	}
+	exists, err := p.ds.Radio().Exists(ctx, params.MediaId)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return model.ErrNotFound
+	}
+	if err := p.ds.Radio().IncPlayCount(ctx, params.MediaId, time.Now()); err != nil {
+		return err
+	}
+	event := &events.RefreshResource{}
+	p.broker.SendMessage(ctx, event.With("radio", params.MediaId))
 	return nil
 }
 

@@ -172,6 +172,44 @@ var _ = Describe("MediaAnnotationController", func() {
 		})
 	})
 
+	Describe("Radio stations", func() {
+		BeforeEach(func() {
+			putUsers(ctx, ds, model.User{ID: "u1", UserName: "u1"})
+			userCtx = request.WithUser(ctx, model.User{ID: "u1", UserName: "u1"})
+			adminCtx := request.WithUser(ctx, model.User{ID: "u1", IsAdmin: true})
+			Expect(ds.Radio().Put(adminCtx, &model.Radio{ID: "ra-1", Name: "Station", StreamUrl: "https://example.com/live"})).To(Succeed())
+		})
+
+		It("stars and unstars a station", func() {
+			_, err := router.Star(newGetRequest("id=ra-1").WithContext(userCtx))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ds.Radio().Get(userCtx, "ra-1")).To(HaveField("Starred", BeTrue()))
+
+			_, err = router.Unstar(newGetRequest("id=ra-1").WithContext(userCtx))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(ds.Radio().Get(userCtx, "ra-1")).To(HaveField("Starred", BeFalse()))
+			Expect(eventBroker.Events).To(HaveEach(Equal((&events.RefreshResource{}).With("radio", "ra-1"))))
+		})
+
+		It("rates a station", func() {
+			_, err := router.SetRating(newGetRequest("id=ra-1", "rating=4").WithContext(userCtx))
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(ds.Radio().Get(userCtx, "ra-1")).To(HaveField("Rating", 4))
+			Expect(eventBroker.Events).To(HaveExactElements(Equal((&events.RefreshResource{}).With("radio", "ra-1"))))
+		})
+
+		It("reports radio playback apart from songs", func() {
+			_, err := router.ReportPlayback(newGetRequest("mediaId=ra-1", "mediaType=radio", "positionMs=45000", "state=stopped"))
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(playTracker.ReportedPlayback).To(BeEmpty())
+			Expect(playTracker.ReportedRadio).To(HaveExactElements(SatisfyAll(
+				HaveField("MediaId", "ra-1"), HaveField("PositionMs", int64(45000)), HaveField("State", scrobbler.StateStopped),
+			)))
+		})
+	})
+
 	Describe("SetRating range validation", func() {
 		BeforeEach(func() {
 			putOwnedPlaylist()
@@ -233,6 +271,7 @@ var _ = Describe("MediaAnnotationController", func() {
 type fakePlayTracker struct {
 	Submissions      []scrobbler.Submission
 	ReportedPlayback []scrobbler.ReportPlaybackParams
+	ReportedRadio    []scrobbler.ReportPlaybackParams
 	Error            error
 }
 
@@ -254,6 +293,11 @@ func (f *fakePlayTracker) ReportPlayback(_ context.Context, params scrobbler.Rep
 	}
 	f.ReportedPlayback = append(f.ReportedPlayback, params)
 	return nil
+}
+
+func (f *fakePlayTracker) ReportRadioPlayback(_ context.Context, params scrobbler.ReportPlaybackParams) error {
+	f.ReportedRadio = append(f.ReportedRadio, params)
+	return f.Error
 }
 
 var _ scrobbler.PlayTracker = (*fakePlayTracker)(nil)

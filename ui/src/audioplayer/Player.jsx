@@ -46,6 +46,7 @@ const PlayerInstance = () => {
   const [currentTrackId, setCurrentTrackId] = useState(null)
   const [heartbeatTrackId, setHeartbeatTrackId] = useState(null)
   const lastPositionMsRef = useRef(0)
+  const radioRef = useRef(null) // { id, positionMs } of the station being played
   const currentTrackIdRef = useRef(null)
   const stoppedRef = useRef(false)
   const [audioInstance, setAudioInstance] = useState(null)
@@ -56,6 +57,14 @@ const PlayerInstance = () => {
     )
 
   const { authenticated } = useAuthState()
+
+  const stopRadio = useCallback((report = subsonic.reportPlayback) => {
+    const radio = radioRef.current
+    radioRef.current = null
+    if (radio) {
+      report(radio.id, radio.positionMs, 'stopped', 'radio')
+    }
+  }, [])
 
   // Keep a ref to playerState so the mount effect can read the latest value
   // without re-triggering on every queue/position change
@@ -193,6 +202,7 @@ const PlayerInstance = () => {
           // fetch/sendBeacon may throw; ignore
         }
       }
+      stopRadio(subsonic.reportPlaybackKeepalive)
     }
 
     window.addEventListener('beforeunload', handleBeforeUnload)
@@ -201,7 +211,7 @@ const PlayerInstance = () => {
       window.removeEventListener('beforeunload', handleBeforeUnload)
       window.removeEventListener('pagehide', handlePageHide)
     }
-  }, [playerState, audioInstance])
+  }, [playerState, audioInstance, stopRadio])
 
   const defaultOptions = useMemo(
     () => ({
@@ -272,6 +282,14 @@ const PlayerInstance = () => {
     if (!info.isRadio && info.currentTime != null) {
       lastPositionMsRef.current = Math.floor(info.currentTime * 1000)
     }
+    const radio = radioRef.current
+    if (radio && radio.id === info.trackId) {
+      // The clock of a stream goes back to zero when it reconnects
+      radio.positionMs = Math.max(
+        radio.positionMs,
+        Math.floor((info.currentTime || 0) * 1000),
+      )
+    }
   }, [])
 
   const onAudioVolumeChange = useCallback(
@@ -287,6 +305,12 @@ const PlayerInstance = () => {
       }
 
       dispatch(currentPlaying(info))
+      if (radioRef.current?.id !== info.trackId) {
+        stopRadio()
+        if (info.isRadio) {
+          radioRef.current = { id: info.trackId, positionMs: 0 }
+        }
+      }
       if (info.duration) {
         const song = info.song
         document.title = `${song.title} - ${song.artist} - Navidrome`
@@ -322,10 +346,11 @@ const PlayerInstance = () => {
         }
       }
     },
-    [context, dispatch, showNotifications, currentTrackId],
+    [context, dispatch, showNotifications, currentTrackId, stopRadio],
   )
 
   const onAudioPlayTrackChange = useCallback(() => {
+    stopRadio()
     if (currentTrackId) {
       subsonic.reportPlayback(
         currentTrackId,
@@ -335,7 +360,7 @@ const PlayerInstance = () => {
     }
     setHeartbeatTrackId(null)
     setCurrentTrackId(null)
-  }, [currentTrackId])
+  }, [currentTrackId, stopRadio])
 
   const onAudioPause = useCallback(
     (info) => {
@@ -352,6 +377,7 @@ const PlayerInstance = () => {
 
   const onAudioEnded = useCallback(
     (currentPlayId, audioLists, info) => {
+      stopRadio()
       if (currentTrackId && !info.isRadio) {
         const posMs = Math.floor((info.duration || 0) * 1000)
         subsonic.reportPlayback(currentTrackId, posMs, 'stopped')
@@ -364,7 +390,7 @@ const PlayerInstance = () => {
         // eslint-disable-next-line no-console
         .catch((e) => console.log('Keepalive error:', e))
     },
-    [dispatch, dataProvider, currentTrackId],
+    [dispatch, dataProvider, currentTrackId, stopRadio],
   )
 
   const onCoverClick = useCallback((mode, audioLists, audioInfo) => {
@@ -401,6 +427,7 @@ const PlayerInstance = () => {
 
   const onBeforeDestroy = useCallback(() => {
     return new Promise((resolve, reject) => {
+      stopRadio()
       if (currentTrackId && !playerStateRef.current?.current?.isRadio) {
         subsonic.reportPlayback(
           currentTrackId,
@@ -413,7 +440,7 @@ const PlayerInstance = () => {
       dispatch(clearQueue())
       reject()
     })
-  }, [dispatch, currentTrackId])
+  }, [dispatch, currentTrackId, stopRadio])
 
   if (!visible) {
     document.title = 'Navidrome'

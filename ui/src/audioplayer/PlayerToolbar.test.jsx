@@ -25,8 +25,13 @@ vi.mock('react-redux', () => ({
 }))
 
 vi.mock('../common', () => ({
-  LoveButton: ({ className, disabled }) => (
-    <button data-testid="love-button" className={className} disabled={disabled}>
+  LoveButton: ({ className, disabled, resource, record }) => (
+    <button
+      data-testid="love-button"
+      data-target={`${resource}/${record?.id}`}
+      className={className}
+      disabled={disabled}
+    >
       Love
     </button>
   ),
@@ -81,6 +86,20 @@ describe('<PlayerToolbar />', () => {
 
       const saveQueueButton = screen.getByTestId('save-queue-button')
       expect(saveQueueButton).toBeDisabled()
+    })
+
+    it('loves the station when isRadio is true', () => {
+      useGetOne.mockImplementation((resource, id, { enabled }) =>
+        enabled ? { data: { id, resource } } : {},
+      )
+
+      render(<PlayerToolbar id="radio-1" isRadio={true} />)
+
+      const station = { id: 'radio-1', resource: 'radio' }
+      expect(useToggleLove).toHaveBeenLastCalledWith('radio', station)
+      const loveButton = screen.getByTestId('love-button')
+      expect(loveButton).toBeEnabled()
+      expect(loveButton).toHaveAttribute('data-target', 'radio/radio-1')
     })
 
     it('disables love button when conditions are met', () => {

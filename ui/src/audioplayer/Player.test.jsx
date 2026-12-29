@@ -24,7 +24,7 @@ vi.mock('navidrome-music-player', async () => {
 vi.mock('react-admin', async () => ({
   ...(await vi.importActual('react-admin')),
   useAuthState: () => ({ authenticated: true }),
-  useDataProvider: () => ({}),
+  useDataProvider: () => ({ getOne: () => Promise.resolve({}) }),
   useTranslate: () => (key) => key,
 }))
 vi.mock('../themes/useCurrentTheme', () => ({ default: () => ({}) }))
@@ -80,6 +80,68 @@ describe('<Player />', () => {
     await act(async () => store.dispatch(currentPlaying({ uuid })))
     await renew()
     expect(music.mounts).toBe(1)
+  })
+
+  describe('when a radio plays', () => {
+    const radio = {
+      trackId: 'radio-1',
+      isRadio: true,
+      duration: Infinity,
+      currentTime: 0,
+      song: {},
+    }
+    const song = { trackId: 'song-1', duration: 100, currentTime: 0, song: {} }
+    const fire = (event, ...args) =>
+      act(async () => void music.props[event]?.(...args))
+
+    beforeEach(async () => {
+      vi.spyOn(subsonic, 'reportPlayback').mockResolvedValue()
+      vi.spyOn(subsonic, 'reportPlaybackKeepalive').mockReturnValue()
+      await fire('onAudioPlay', radio)
+      await fire('onAudioProgress', { ...radio, currentTime: 45.6 })
+    })
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it.each([
+      ['the track changes', () => fire('onAudioPlayTrackChange')],
+      ['the stream ends', () => fire('onAudioEnded', 'a', [], radio)],
+      [
+        'the player is closed',
+        () =>
+          act(async () => {
+            await music.props.onBeforeDestroy().catch(() => {})
+          }),
+      ],
+      ['a song starts', () => fire('onAudioPlay', song)],
+    ])('reports one stop when %s', async (_, stop) => {
+      expect(subsonic.reportPlayback).not.toHaveBeenCalled()
+      await stop()
+      await fire('onAudioPlayTrackChange')
+      const stops = subsonic.reportPlayback.mock.calls.filter(
+        ([id]) => id === 'radio-1',
+      )
+      expect(stops).toEqual([['radio-1', 45600, 'stopped', 'radio']])
+    })
+
+    it('reports the stop when the page closes', () => {
+      window.dispatchEvent(new Event('pagehide'))
+      expect(subsonic.reportPlaybackKeepalive.mock.calls).toEqual([
+        ['radio-1', 45600, 'stopped', 'radio'],
+      ])
+    })
+
+    it('keeps the time already played after a pause and a reconnect', async () => {
+      await fire('onAudioPause', radio)
+      await fire('onAudioPlay', radio)
+      await fire('onAudioProgress', { ...radio, currentTime: 2 })
+      await fire('onAudioPlayTrackChange')
+      expect(subsonic.reportPlayback.mock.calls).toEqual([
+        ['radio-1', 45600, 'stopped', 'radio'],
+      ])
+    })
   })
 
   describe('when a song fails with an old token', () => {

@@ -120,13 +120,13 @@ func (api *Router) reportPlaybackProgress(w http.ResponseWriter, r *http.Request
 func (api *Router) reportPlaybackStopped(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	body := api.decodeReport(r)
+	report := api.scrobbler.ReportPlayback
 	if api.isStation(ctx, body.ItemId) {
-		w.WriteHeader(http.StatusNoContent)
-		return
+		report = api.scrobbler.ReportRadioPlayback
 	}
 	clientId, clientName := clientIdentity(ctx)
 
-	err := api.scrobbler.ReportPlayback(ctx, scrobbler.ReportPlaybackParams{
+	err := report(ctx, scrobbler.ReportPlaybackParams{
 		MediaId:    body.ItemId,
 		PositionMs: dto.MillisFromTicks(body.PositionTicks),
 		State:      scrobbler.StateStopped,

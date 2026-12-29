@@ -23,11 +23,17 @@ import (
 type fakePlayTracker struct {
 	scrobbler.PlayTracker
 	reported  []scrobbler.ReportPlaybackParams
+	radio     []scrobbler.ReportPlaybackParams
 	submitted []scrobbler.Submission
 }
 
 func (f *fakePlayTracker) ReportPlayback(_ context.Context, p scrobbler.ReportPlaybackParams) error {
 	f.reported = append(f.reported, p)
+	return nil
+}
+
+func (f *fakePlayTracker) ReportRadioPlayback(_ context.Context, p scrobbler.ReportPlaybackParams) error {
+	f.radio = append(f.radio, p)
 	return nil
 }
 
