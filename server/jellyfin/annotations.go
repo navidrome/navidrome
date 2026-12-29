@@ -20,7 +20,7 @@ type annotatedItem struct {
 }
 
 // resolveAnnotated finds id's repo and the caller's annotations. Only albums and songs are library-gated
-// (artists span libraries; playlists gate in Get). When !ok, the response has already been written.
+// (artists span libraries; playlists gate in Get; radios are visible to every user). When !ok, the response has already been written.
 func (api *Router) resolveAnnotated(w http.ResponseWriter, r *http.Request, id string) (item annotatedItem, ok bool) {
 	ctx := r.Context()
 	entity, err := model.GetEntityByID(ctx, api.ds, id)
@@ -42,8 +42,10 @@ func (api *Router) resolveAnnotated(w http.ResponseWriter, r *http.Request, id s
 		}
 	case *model.Playlist:
 		return annotatedItem{api.ds.Playlist(), "playlist", e.Annotations}, true
+	case *model.Radio:
+		return annotatedItem{api.ds.Radio(), "radio", e.Annotations}, true
 	}
-	// Unknown ids, inaccessible-library items and non-annotatable entities (radios) all read as absent.
+	// Unknown ids and inaccessible-library items both read as absent.
 	http.Error(w, "Not Found", http.StatusNotFound)
 	return annotatedItem{}, false
 }

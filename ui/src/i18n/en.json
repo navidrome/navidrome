@@ -270,7 +270,11 @@
         "streamUrl": "Stream URL",
         "homePageUrl": "Home Page URL",
         "updatedAt": "Updated at",
-        "createdAt": "Created at"
+        "createdAt": "Created at",
+        "playCount": "Plays",
+        "playDate": "Last Played",
+        "rating": "Rating",
+        "starred": "Favourite"
       },
       "actions": {
         "playNow": "Play Now"

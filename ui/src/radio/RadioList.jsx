@@ -1,10 +1,13 @@
 import { Avatar, makeStyles, useMediaQuery } from '@material-ui/core'
 import React, { cloneElement } from 'react'
+import PropTypes from 'prop-types'
 import {
   CreateButton,
   Datagrid,
   EditButton,
   Filter,
+  NullableBooleanInput,
+  NumberField,
   sanitizeListRestProps,
   SearchInput,
   SimpleList,
@@ -16,9 +19,12 @@ import {
 import {
   DateField,
   List,
+  LoveButton,
+  RatingField,
   defaultRowsPerPageOptions,
   getStoredPerPage,
   ToggleFieldsMenu,
+  useResourceRefresh,
   useSelectedFields,
 } from '../common'
 import { Artwork } from '../common/Artwork'
@@ -27,6 +33,8 @@ import { setTrack } from '../actions'
 import { songFromRadio } from './helper'
 import { RADIO_PLACEHOLDER_IMAGE } from '../consts'
 import { useDispatch } from 'react-redux'
+import FavoriteIcon from '@material-ui/icons/Favorite'
+import config from '../config'
 
 const useStyles = makeStyles({
   row: {
@@ -34,9 +42,15 @@ const useStyles = makeStyles({
       '& $contextMenu': {
         visibility: 'visible',
       },
+      '& $ratingField': {
+        visibility: 'visible',
+      },
     },
   },
   contextMenu: {
+    visibility: 'hidden',
+  },
+  ratingField: {
     visibility: 'hidden',
   },
 })
@@ -44,6 +58,12 @@ const useStyles = makeStyles({
 const RadioFilter = (props) => (
   <Filter {...props} variant={'outlined'}>
     <SearchInput id="search" source="name" alwaysOn />
+    {config.enableFavourites && (
+      <NullableBooleanInput
+        source="starred"
+        label={<FavoriteIcon fontSize={'small'} />}
+      />
+    )}
   </Filter>
 )
 
@@ -112,11 +132,19 @@ const CoverArtField = ({ record }) => {
 }
 CoverArtField.defaultProps = { label: '' }
 
+// Datagrid reads `source` and `sortByOrder` off this element for the column header
+const RadioLove = ({ record }) => (
+  <LoveButton record={record} resource={'radio'} />
+)
+RadioLove.propTypes = { record: PropTypes.object }
+RadioLove.defaultProps = { source: 'starred', sortByOrder: 'DESC' }
+
 const RadioList = ({ permissions, ...props }) => {
   const classes = useStyles()
   const isXsmall = useMediaQuery((theme) => theme.breakpoints.down('xs'))
   const dispatch = useDispatch()
   const isAdmin = permissions === 'admin'
+  useResourceRefresh('radio')
 
   const toggleableFields = {
     coverArt: <CoverArtField source="id" sortable={false} />,
@@ -132,12 +160,23 @@ const RadioList = ({ permissions, ...props }) => {
     streamUrl: <TextField source="streamUrl" />,
     updatedAt: <DateField source="updatedAt" showTime />,
     createdAt: <DateField source="createdAt" showTime />,
+    playCount: <NumberField source="playCount" sortByOrder={'DESC'} />,
+    playDate: <DateField source="playDate" sortByOrder={'DESC'} showTime />,
+    rating: config.enableStarRating && (
+      <RatingField
+        source="rating"
+        sortByOrder={'DESC'}
+        resource={'radio'}
+        className={classes.ratingField}
+      />
+    ),
+    starred: config.enableFavourites && <RadioLove />,
   }
 
   const columns = useSelectedFields({
     resource: 'radio',
     columns: toggleableFields,
-    defaultOff: ['streamUrl', 'createdAt'],
+    defaultOff: ['streamUrl', 'createdAt', 'playDate'],
   })
 
   const handleRowClick = async (id, basePath, record) => {
@@ -173,6 +212,11 @@ const RadioList = ({ permissions, ...props }) => {
               }}
             />
           )}
+          rightIcon={
+            config.enableFavourites
+              ? (r) => <RadioLove record={r} />
+              : undefined
+          }
           primaryText={(r) => r.name}
           secondaryText={(r) => r.homePageUrl}
         />

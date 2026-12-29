@@ -2,9 +2,11 @@ package subsonic
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/auth"
@@ -60,6 +62,22 @@ var _ = Describe("Radio", func() {
 			Expect(response.InternetRadioStations.Radios[0].HomepageUrl).To(Equal("http://home1.example.com"))
 			Expect(response.InternetRadioStations.Radios[1].ID).To(Equal("rd-2"))
 			Expect(response.InternetRadioStations.Radios[1].HomepageUrl).To(BeEmpty())
+		})
+
+		It("does not expose the star, rating or plays of a station", func() {
+			user := model.User{ID: "u1", UserName: "u1"}
+			putUsers(ctx, ds, user)
+			ctx = request.WithUser(ctx, user)
+			Expect(ds.Radio().SetStar(ctx, true, "rd-2")).To(Succeed())
+			Expect(ds.Radio().SetRating(ctx, 5, "rd-2")).To(Succeed())
+			Expect(ds.Radio().IncPlayCount(ctx, "rd-2", time.Now())).To(Succeed())
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/rest/getInternetRadios", nil)
+
+			response, err := api.GetInternetRadios(r)
+
+			Expect(err).ToNot(HaveOccurred())
+			Expect(json.Marshal(response.InternetRadioStations.Radios[1])).To(MatchJSON(
+				`{"id":"rd-2","name":"Radio 2","streamUrl":"http://stream2.example.com"}`))
 		})
 
 		Context("with a non-legacy client", func() {

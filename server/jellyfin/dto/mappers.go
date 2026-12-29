@@ -507,6 +507,7 @@ func RadioToBaseItem(rd model.Radio) BaseItemDto {
 		MediaType:         "Audio",
 		LocationType:      "Remote",
 		BackdropImageTags: []string{},
+		UserData:          UserData(rd.Annotations, rd.ID),
 	}
 	// An uploaded image is a station's only art source, as in Subsonic's getInternetRadioStations.
 	if rd.UploadedImage != "" && !rd.ImageAbsent {

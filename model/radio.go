@@ -9,7 +9,8 @@ import (
 )
 
 type Radio struct {
-	ItemImage `db:",readonly"`
+	Annotations `db:",readonly"`
+	ItemImage   `db:",readonly"`
 
 	ID            string    `db:"id" json:"id"`
 	StreamUrl     string    `db:"stream_url" json:"streamUrl"`
@@ -31,6 +32,7 @@ func (r Radio) UploadedImagePath() string {
 type Radios []Radio
 
 type RadioRepository interface {
+	AnnotatedRepository
 	rest.Repository[Radio]
 	rest.Persistable[Radio]
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
