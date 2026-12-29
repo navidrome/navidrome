@@ -626,7 +626,7 @@ var _ = Describe("ArtistRepository", func() {
 				It("counts starred artists when an annotation filter is present", func() {
 					// The Beatles (id 3) is starred for the admin user in the seed data
 					count, err := repo.CountAll(ctx, model.QueryOptions{
-						Filters: annotationBoolFilter("starred")("starred", "true"),
+						Filters: starredFilter("starred", "true"),
 					})
 					Expect(err).ToNot(HaveOccurred())
 					Expect(count).To(Equal(int64(1)))

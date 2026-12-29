@@ -116,7 +116,7 @@ var mediaFileRestFilters = sync.OnceValue(func() map[string]filterFunc {
 	filters := map[string]filterFunc{
 		"id":         idFilter("media_file"),
 		"title":      fullTextFilter("media_file", "mbz_recording_id", "mbz_release_track_id"),
-		"starred":    annotationBoolFilter("starred"),
+		"starred":    starredFilter,
 		"has_rating": annotationBoolFilter("rating"),
 		"genre_id":   genreFilter(SongFilters),
 		"missing":    booleanFilter,
@@ -590,8 +590,31 @@ func (r *mediaFileRepository) Read(ctx context.Context, id string) (*model.Media
 	return mf, nil
 }
 
+// withoutMissingIndex uses a unary + so SQLite reads visible tracks from the index of the sort. In a small library,
+// the index on missing and library_id is faster.
+func withoutMissingIndex(filters Sqlizer) Sqlizer {
+	conds, ok := filters.(And)
+	if !ok || slices.ContainsFunc(conds, filtersByLibrary) {
+		return filters
+	}
+	return And(slice.Map(conds, func(cond Sqlizer) Sqlizer {
+		if eq, ok := cond.(Eq); ok && eq["missing"] == false {
+			return Eq{"+media_file.missing": false}
+		}
+		return cond
+	}))
+}
+
+func filtersByLibrary(cond Sqlizer) bool {
+	eq, ok := cond.(Eq)
+	return ok && eq["library_id"] != nil
+}
+
 func (r *mediaFileRepository) ReadAll(ctx context.Context, options ...rest.QueryOptions) ([]model.MediaFile, error) {
 	opts := r.parseRestOptions(ctx, options...)
+	if r.skipsLibraryFilter(ctx) {
+		opts.Filters = withoutMissingIndex(opts.Filters)
+	}
 	sq := r.selectMediaFile(ctx, opts)
 	// The outer query for deep pages can lose the title index's rowid order, especially in reverse.
 	if len(options) > 0 && (opts.Sort == "title" || opts.Sort == "order_title") && !filtersByTrackID(options[0].Filters) {
