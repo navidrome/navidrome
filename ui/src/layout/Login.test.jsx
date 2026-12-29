@@ -1,5 +1,5 @@
 import React from 'react'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, it, beforeEach, afterEach, vi } from 'vitest'
 import { Provider } from 'react-redux'
@@ -8,6 +8,7 @@ import { createMuiTheme } from '@material-ui/core/styles'
 import Login from './Login'
 import config from '../config'
 import { restoreReturnPath } from '../loginReturnPath'
+import { rememberLogout } from '../authProvider'
 
 const mocks = vi.hoisted(() => ({
   checkAuth: vi.fn(),
@@ -192,12 +193,7 @@ describe('<Login />', () => {
     describe('with hidePasswordLogin', () => {
       beforeEach(() => {
         config.hidePasswordLogin = true
-        config.pluginLogins = [
-          {
-            label: 'Sign in with Google',
-            url: '/auth/plugin/oidc/google/login',
-          },
-        ]
+        config.pluginLogins = [{ label: 'Sign in with Google', url: '#idp' }]
       })
 
       it('shows only the plugin logins', async () => {
@@ -228,6 +224,109 @@ describe('<Login />', () => {
         expect(
           screen.getByRole('link', { name: 'Sign in with Google' }),
         ).toBeInTheDocument()
+      })
+
+      describe('and a single plugin login', () => {
+        const visit = { state: { nextPathname: '/song', nextSearch: '?a=b' } }
+
+        // Settles the promise chain that starts the redirect
+        const openLogin = async (location) => {
+          const { unmount } = renderLogin(location)
+          await act(async () => {})
+          const { hash } = window.location
+          unmount()
+          window.location.hash = ''
+          return hash
+        }
+
+        afterEach(() => {
+          vi.useRealTimers()
+          sessionStorage.clear()
+          localStorage.clear()
+          delete config.session
+          window.location.hash = ''
+        })
+
+        it('opens it without a click, then returns to the page', async () => {
+          expect(await openLogin(visit)).toBe('#idp')
+
+          config.session = { id: '1' }
+          restoreReturnPath()
+          expect(window.location.hash).toBe('#/song?a=b')
+        })
+
+        it.each([
+          ['when the login page itself was opened', {}, {}],
+          [
+            'when the URL asks for the password form',
+            { ...visit, search: '?password' },
+            {},
+          ],
+          ['after a failed login', visit, { loginError: 'failed' }],
+          [
+            'when the password form is shown',
+            visit,
+            { hidePasswordLogin: false },
+          ],
+          ['on the first-time admin form', visit, { firstTime: true }],
+          [
+            'when there is another plugin login',
+            visit,
+            {
+              pluginLogins: [
+                { label: 'Sign in with Google', url: '#idp' },
+                { label: 'Sign in with GitHub', url: '#other' },
+              ],
+            },
+          ],
+        ])('waits for a click %s', async (_, location, overrides) => {
+          Object.assign(config, overrides)
+
+          expect(await openLogin(location)).toBe('')
+        })
+
+        it('waits for a click when a user already signed in opens the page', async () => {
+          mocks.checkAuth.mockResolvedValue()
+
+          expect(await openLogin(visit)).toBe('')
+        })
+
+        it('waits for a click after a logout in another tab', async () => {
+          rememberLogout()
+
+          expect(await openLogin(visit)).toBe('')
+        })
+
+        it('stays on the page when the URL is changed to ask for the password form', async () => {
+          vi.useFakeTimers({ toFake: ['Date'] })
+          await openLogin(visit)
+          const store = createStore(() => ({}))
+          const page = (location) => (
+            <Provider store={store}>
+              <Login location={location} />
+            </Provider>
+          )
+          const { rerender } = render(page(visit))
+          await act(async () => {})
+
+          vi.advanceTimersByTime(60_000)
+          rerender(page({ search: '?password' }))
+          await act(async () => {})
+
+          expect(window.location.hash).toBe('')
+          expect(screen.getByText('ra.auth.sign_in')).toBeInTheDocument()
+        })
+
+        it('does not loop when the login comes back without a session', async () => {
+          vi.useFakeTimers({ toFake: ['Date'] })
+          expect(await openLogin(visit)).toBe('#idp')
+
+          vi.advanceTimersByTime(5_000)
+          expect(await openLogin(visit)).toBe('')
+
+          vi.advanceTimersByTime(60_000)
+          expect(await openLogin(visit)).toBe('#idp')
+        })
       })
     })
 

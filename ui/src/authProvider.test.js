@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import config from './config'
-import authProvider from './authProvider'
+import authProvider, { hasLoggedOut, rememberLogout } from './authProvider'
 
 vi.mock('./config', () => ({ default: {} }))
 
@@ -194,6 +194,17 @@ describe('auth info sent with the page', () => {
     expect(localStorage.getItem('username')).toBe('jane')
     await expect(provider.logout()).resolves.toBeUndefined()
     expect(window.location.href).toBe('')
+  })
+
+  it('forgets an earlier logout, so an expired session is not taken for one', async () => {
+    rememberLogout()
+
+    const provider = await loadWithConfig({
+      session: { ...payload, token: 'jwt' },
+    })
+    await provider.logout()
+
+    expect(hasLoggedOut()).toBe(false)
   })
 
   it('stores a reverse proxy login', async () => {

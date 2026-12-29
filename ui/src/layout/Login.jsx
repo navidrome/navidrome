@@ -26,6 +26,7 @@ import config from '../config'
 import { clearQueue } from '../actions'
 import { INSIGHTS_DOC_URL } from '../consts.js'
 import { saveReturnPath } from '../loginReturnPath'
+import { hasLoggedOut } from '../authProvider'
 
 const useStyles = makeStyles(
   (theme) => ({
@@ -156,6 +157,20 @@ PluginLogins.propTypes = {
 const pluginLoginErrors = {
   not_allowed: 'ra.auth.pluginLoginNotAllowed',
   failed: 'ra.auth.pluginLoginFailed',
+}
+
+const AUTO_LOGIN_KEY = 'auto-login-ts'
+const AUTO_LOGIN_INTERVAL = 30000
+
+// A login can come back with no usable session and no error (blocked cookies): a recent try means a loop
+const openPluginLogin = ({ url }, returnState) => {
+  const now = Date.now()
+  if (now - sessionStorage.getItem(AUTO_LOGIN_KEY) < AUTO_LOGIN_INTERVAL) {
+    return
+  }
+  sessionStorage.setItem(AUTO_LOGIN_KEY, now)
+  saveReturnPath(returnState)
+  window.location.assign(url)
 }
 
 const FormLogin = ({ loading, handleSubmit, validate, hidePassword }) => {
@@ -377,13 +392,32 @@ const Login = ({ location }) => {
   const checkAuth = useCheckAuth()
   const history = useHistory()
 
+  // Opening #/login?password shows the form anyway, for when the identity provider is down
+  const hidePassword =
+    config.hidePasswordLogin &&
+    config.pluginLogins?.length > 0 &&
+    !new URLSearchParams(location.search).has('password')
+
+  // Kept, as loginError is deleted after it is shown
+  const [loginFailed] = useState(() => !!config.loginError)
+  // No page to return to: the user opened or reloaded the login page itself, or came Back from the provider
+  const autoLogin =
+    hidePassword &&
+    config.pluginLogins.length === 1 &&
+    !config.firstTime &&
+    !loginFailed &&
+    !hasLoggedOut() &&
+    location.state?.nextPathname &&
+    config.pluginLogins[0]
+
   // Signed-in users opening #/login go straight to the app;
   // replace keeps Back from bouncing.
   useEffect(() => {
-    checkAuth({}, false)
-      .then(() => history.replace('/'))
-      .catch(() => {})
-  }, [checkAuth, history])
+    checkAuth({}, false).then(
+      () => history.replace('/'),
+      () => autoLogin && openPluginLogin(autoLogin, location.state),
+    )
+  }, [checkAuth, history, autoLogin, location.state])
 
   useEffect(() => {
     if (!config.loginError) {
@@ -459,11 +493,6 @@ const Login = ({ location }) => {
       />
     )
   }
-  // Opening #/login?password shows the form anyway, for when the identity provider is down
-  const hidePassword =
-    config.hidePasswordLogin &&
-    config.pluginLogins?.length > 0 &&
-    !new URLSearchParams(location.search).has('password')
   return (
     <FormLogin
       handleSubmit={handleSubmit}

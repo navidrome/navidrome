@@ -3,6 +3,8 @@ import md5 from 'blueimp-md5'
 import { baseUrl } from './utils'
 import config from './config'
 
+const LOGGED_OUT_KEY = 'logged-out'
+
 // config sent from server may contain authentication info: `auth` when the user is authenticated by a
 // reverse proxy request header, `session` when a plugin login just finished
 const pageAuth = config.auth || config.session
@@ -16,6 +18,7 @@ if (pageAuth) {
 }
 
 function storeAuthenticationInfo(authInfo) {
+  localStorage.removeItem(LOGGED_OUT_KEY)
   authInfo.token && localStorage.setItem('token', authInfo.token)
   localStorage.setItem('userId', authInfo.id)
   localStorage.setItem('name', authInfo.name)
@@ -26,6 +29,12 @@ function storeAuthenticationInfo(authInfo) {
   localStorage.setItem('subsonic-token', authInfo.subsonicToken)
   localStorage.setItem('is-authenticated', 'true')
 }
+
+// Tells a logout from an expired session, in every tab: a redirect to the provider would undo the logout
+export const rememberLogout = () => localStorage.setItem(LOGGED_OUT_KEY, 'true')
+
+export const hasLoggedOut = () =>
+  localStorage.getItem(LOGGED_OUT_KEY) === 'true'
 
 // updateSubsonicToken is for a password change: the token is a hash of the password.
 export const updateSubsonicToken = (password) => {
