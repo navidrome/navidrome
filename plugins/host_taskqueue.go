@@ -148,7 +148,7 @@ func createTaskQueueSchema(ctx context.Context, db *sql.DB) error {
 			message TEXT NOT NULL DEFAULT ''
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_tasks_dequeue ON tasks(queue_name, status, next_run_at)`,
-	})
+	}, nil)
 }
 
 // applyConfigDefaults fills zero-value config fields with sensible defaults

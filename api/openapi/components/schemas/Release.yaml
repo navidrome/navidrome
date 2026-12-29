@@ -3,7 +3,8 @@ description: |
   A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
   The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
   as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-  properties a release list can sort and filter by, with the same rules as on `Track`.
+  properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
+  sum up, with the same rules as on `Track`.
 required:
   - id
   - name
@@ -24,16 +25,19 @@ properties:
     type: string
     x-sortable: true
     x-filterable: true
+    x-granularities: [value, letter]
     description: Release name, from the album tag.
   displayArtist:
     type: string
     nullable: true
     x-sortable: true
+    x-granularities: [value, letter]
     description: "Release artists as one display string, for example `Artist A & Artist B`. Null when the release has no release artist."
   artists:
     type: array
     x-sortable: [name]
     x-filterable: {id: [eq, ne, in, notIn], name: true}
+    x-granularities: [value]
     description: "Release artists, in tag order. Empty when the release has none. The same list as `participants.releaseartist`; the artists of its tracks are in `participants.artist`."
     items:
       $ref: ./EntityRef.yaml
@@ -42,11 +46,14 @@ properties:
     nullable: true
     x-sortable: true
     x-filterable: true
+    x-granularities: [value, decade]
+    x-aggregates: [min, max]
     description: "The latest year of the release's tracks. Null when none has a date."
   genres:
     type: array
     x-sortable: [name]
     x-filterable: {id: [eq, ne, in, notIn], name: true}
+    x-granularities: [value]
     description: |
       Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
       `notIn` ignores case.
@@ -56,12 +63,14 @@ properties:
     type: integer
     x-sortable: true
     x-filterable: true
+    x-aggregates: [sum, min, max]
     description: Number of tracks.
   duration:
     type: number
     format: float
     x-sortable: true
     x-filterable: true
+    x-aggregates: [sum, min, max]
     description: Total duration in seconds.
   compilation:
     type: boolean
@@ -72,24 +81,30 @@ properties:
     nullable: true
     description: "Explicit-content advisory of the release. Null when its tracks have none. Open enum."
     x-filterable: [eq, ne, in, notIn]
-    enum: [explicit, clean]
+    x-granularities: [value]
+    enum: [explicit, clean, null]
   addedAt:
     type: string
     format: date-time
     x-sortable: true
     x-filterable: true
+    x-granularities: [year, month, day]
+    x-aggregates: [min, max]
     description: "When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead."
   updatedAt:
     type: string
     format: date-time
     x-sortable: true
     x-filterable: true
+    x-granularities: [year, month, day]
+    x-aggregates: [min, max]
     description: When the newest of its files was last modified.
   tags:
     type: object
     x-module: tags
     x-sortable: true
     x-filterable: true
+    x-granularities: [value]
     description: |
       Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored
       tag; `include=tags.<name>` sends only the named tags, with an empty array for a tag the release does not
@@ -110,6 +125,7 @@ properties:
       `releaseartist` role holds the same list as `artists`, and filters the same way.
     x-sortable: [name]
     x-filterable: {id: [eq, ne, in, notIn], name: true, subRole: true}
+    x-granularities: [value]
     additionalProperties:
       type: array
       items:
@@ -129,13 +145,16 @@ properties:
       - $ref: ./ReleaseReplayGain.yaml
   dates:
     description: Dates from the tracks' tags.
+    x-sortable: [recordingDate, originalDate, releaseDate]
     x-filterable: {recordingDate: true, originalDate: true, releaseDate: true}
+    x-granularities: {recordingDate: [decade, year], originalDate: [decade, year], releaseDate: [decade, year]}
     allOf:
       - $ref: ./ReleaseDates.yaml
   library:
     description: The library holding the release.
     x-filterable:
       id: [eq, ne, in, notIn]
+    x-granularities: [value]
     allOf:
       - $ref: ./ReleaseLibrary.yaml
   size:
@@ -143,6 +162,7 @@ properties:
     format: int64
     x-sortable: true
     x-filterable: true
+    x-aggregates: [sum, min, max]
     description: Total size of the release's files in bytes.
   missing:
     type: boolean

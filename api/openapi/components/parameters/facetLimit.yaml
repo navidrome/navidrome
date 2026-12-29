@@ -1,0 +1,9 @@
+name: facetLimit
+in: query
+description: Values per facet in `facets`, besides the selected ones.
+required: false
+schema:
+  type: integer
+  minimum: 1
+  maximum: 100
+  default: 10

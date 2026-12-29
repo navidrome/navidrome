@@ -10,57 +10,60 @@ import (
 	"sync"
 
 	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/navidrome/navidrome/db/sqlb"
+	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
-	"github.com/navidrome/navidrome/persistence"
 	"github.com/navidrome/navidrome/utils/gg"
 )
 
-// entityConfig is what the Go side adds to a spec schema: how its paths reach the criteria SQL.
+// entityConfig is what the Go side adds to a spec schema: how its paths map to criteria.
 type entityConfig struct {
 	schema string
 	// criteria maps each sortable or filterable spec path to its criteria field. tags.<name> maps to the tag <name>,
 	// and participants.<role>.<member> to the role's field plus the suffix held under participants.*.<member>.
 	criteria     map[string]string
+	queryOnly    map[string]FieldType
 	aliases      map[string]string
 	validTag     func(name string) bool // which names tags.<name> accepts
-	knows        func(field string) bool
 	placeholders map[string]criteria.Expression
 	defaultSort  string
+	baseFilter   criteria.Expression
+}
+
+type criteriaFieldChecker interface {
+	HasCriteriaField(name string) bool
 }
 
 // entityFields is what a spec schema declares. Paths are dotted, and "<map>.*" stands for any key of a map property.
 type entityFields struct {
 	entityConfig
+	repo   criteriaFieldChecker
 	extras map[string]map[string]bool // each optional property, with its object members
 	// types holds every scalar path: top-level scalars, and the scalar members of objects and lists of objects.
-	types    map[string]FieldType
-	sortable map[string]bool
-	nullable map[string]bool // scalar paths the response sends as null when the value is zero
-	float32  map[string]bool // number paths the database stores as float32
+	types         map[string]FieldType
+	sortable      map[string]bool
+	granularities map[string][]Granularity
+	aggregates    map[string][]Aggregate
+	multi         map[string]bool
+	nullable      map[string]bool // scalar paths the response sends as null when the value is zero
+	float32       map[string]bool // number paths the database stores as float32
 	// filterable holds the operators an x-filterable mark lists, or nil for all of the field type's.
 	filterable map[string][]FilterOperator
 }
 
 var trackConfig = entityConfig{
-	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName, knows: persistence.TrackCriteriaField,
+	schema: "Track", criteria: trackCriteriaFields, validTag: validTagName,
+	queryOnly:    map[string]FieldType{"release.year": FieldTypeInteger, "release.addedAt": FieldTypeDateTime},
 	placeholders: trackPlaceholders, defaultSort: "title",
 }
 
-func newTrackFields(doc *openapi3.T) (entityFields, error) { return newEntityFields(doc, trackConfig) }
-
 var releaseConfig = entityConfig{
-	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName, knows: persistence.AlbumCriteriaField,
-	defaultSort: "album",
-}
-
-func newReleaseFields(doc *openapi3.T) (entityFields, error) {
-	return newEntityFields(doc, releaseConfig)
+	schema: "Release", criteria: releaseCriteriaFields, validTag: releaseTagName,
+	defaultSort: "name", baseFilter: criteria.IsNot{"album": consts.UnknownAlbum},
 }
 
 var artistConfig = entityConfig{
-	schema: "Artist", knows: persistence.ArtistCriteriaField, defaultSort: "artistname",
+	schema: "Artist", defaultSort: "name",
 	validTag: func(string) bool { return false },
 	aliases:  map[string]string{"role": "roles", "library.id": "libraries.id"},
 	criteria: map[string]string{
@@ -77,23 +80,25 @@ var artistConfig = entityConfig{
 	},
 }
 
-func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
+func newEntityFields(doc *openapi3.T, cfg entityConfig, repo criteriaFieldChecker) (entityFields, error) {
 	ref := doc.Components.Schemas[cfg.schema]
 	if ref == nil || ref.Value == nil {
 		return entityFields{}, fmt.Errorf("the spec has no %s schema", cfg.schema)
 	}
 	schema := ref.Value
 	f := entityFields{
-		entityConfig: cfg,
-		extras:       map[string]map[string]bool{}, types: map[string]FieldType{},
+		entityConfig: cfg, repo: repo,
+		extras: map[string]map[string]bool{}, types: map[string]FieldType{},
 		sortable: map[string]bool{}, nullable: map[string]bool{}, float32: map[string]bool{},
-		filterable: map[string][]FilterOperator{},
+		filterable:    map[string][]FilterOperator{},
+		granularities: map[string][]Granularity{}, aggregates: map[string][]Aggregate{}, multi: map[string]bool{},
 	}
 	for name, prop := range schema.Properties {
 		if !slices.Contains(schema.Required, name) {
 			f.extras[name] = objectMembers(prop.Value)
 		}
 		f.addTypes(name, prop.Value)
+		f.groupFields(name, prop.Value)
 		if err := f.addSortable(name, prop.Value); err != nil {
 			return entityFields{}, err
 		}
@@ -101,8 +106,10 @@ func newEntityFields(doc *openapi3.T, cfg entityConfig) (entityFields, error) {
 			return entityFields{}, err
 		}
 	}
+	maps.Copy(f.types, cfg.queryOnly)
 	if _, ok := f.filterable["tags.*"]; ok {
 		f.filterable["tags.*.id"] = tagIDOperators
+		f.multi["tags.*.id"] = f.multi["tags.*"]
 	}
 	return f, errors.Join(f.checkFieldMap(cfg.criteria), f.checkCriteria())
 }
@@ -124,6 +131,7 @@ func (f entityFields) addTypes(path string, s *openapi3.Schema) {
 	if entries {
 		path, s = path+".*", unwrap(s.AdditionalProperties.Schema.Value)
 	}
+	f.multi[path] = entries || s.Type.Is("array")
 	if s.Type.Is("array") && s.Items != nil {
 		s = unwrap(s.Items.Value)
 	}
@@ -134,6 +142,7 @@ func (f entityFields) addTypes(path string, s *openapi3.Schema) {
 	}
 	for member, ms := range s.Properties {
 		value := unwrap(ms.Value)
+		f.multi[path+"."+member] = f.multi[path] || isMap(value) || value.Type.Is("array")
 		if isMap(value) {
 			value = value.AdditionalProperties.Schema.Value
 		}
@@ -225,6 +234,31 @@ func (f entityFields) operators(path string, t FieldType) ([]FilterOperator, boo
 	return slices.DeleteFunc(slices.Clone(ops), func(op FilterOperator) bool { return !slices.Contains(listed, op) }), true
 }
 
+func (f entityFields) groupFields(name string, s *openapi3.Schema) {
+	key := name
+	if isMap(s) {
+		key += ".*"
+	}
+	readGroupMarks(f.granularities, key, s.Extensions["x-granularities"])
+	readGroupMarks(f.aggregates, key, s.Extensions["x-aggregates"])
+	if len(f.granularities[key]) > 0 && key != "tags.*" && f.types[key] == "" {
+		f.types[key] = FieldTypeRef
+	}
+}
+
+func readGroupMarks[T ~string](dst map[string][]T, path string, mark any) {
+	switch m := mark.(type) {
+	case []any:
+		for _, v := range m {
+			dst[path] = append(dst[path], T(v.(string)))
+		}
+	case map[string]any:
+		for member, sub := range m {
+			readGroupMarks(dst, path+"."+member, sub)
+		}
+	}
+}
+
 // catalog describes every scalar field, and tags.<name> for each of tags.
 func (f entityFields) catalog(tags []model.TagName) []Field {
 	fields := make([]Field, 0, len(f.types)+len(tags))
@@ -232,13 +266,24 @@ func (f entityFields) catalog(tags []model.TagName) []Field {
 		ops, filterable := f.operators(key, t)
 		top, member, _ := strings.Cut(name, ".")
 		_, extra := f.extras[top]
-		fields = append(fields, Field{
+		_, queryOnly := f.queryOnly[key]
+		field := Field{
 			Name: name, Type: t, Operators: gg.If(usable, ops, []FilterOperator{}), Filterable: filterable && usable,
-			Sortable: sortable && usable, Base: !extra,
+			Sortable: sortable && usable, Base: !extra && !queryOnly, MultiValued: f.multi[key],
 			Browsable: key == "tags.*" && usable && !strings.Contains(member, "/") && (model.TagName(member) == model.TagGenre || model.TagMappings()[model.TagName(member)].Browsable),
-		})
+		}
+		if usable {
+			field.Granularities, field.Aggregates = f.granularities[key], f.aggregates[key]
+		}
+		fields = append(fields, field)
 	}
 	for path, t := range f.types {
+		if path == "participants.*" {
+			for role := range apiRoles() {
+				add("participants."+role, path, t, false, true)
+			}
+			continue
+		}
 		if prefix, member, entries := strings.Cut(path, ".*."); entries {
 			for role := range apiRoles() {
 				add(prefix+"."+role+"."+member, path, t, f.sortable[path], true)
@@ -376,6 +421,8 @@ var trackCriteriaFields = map[string]string{
 	"title":                      "title",
 	"release.id":                 "album_id",
 	"release.name":               "album",
+	"release.year":               "albumyear",
+	"release.addedAt":            "albumadded",
 	"displayArtist":              "artist",
 	"displayReleaseArtist":       "albumartist",
 	"artists.id":                 "artist_id",
@@ -471,6 +518,23 @@ var apiRoles = sync.OnceValue(func() map[string]model.Role {
 	return roles
 })
 
+// queryField resolves a list field to its spec path, criteria field and scalar type.
+func (f entityFields) queryField(path string) (key, field string, t FieldType) {
+	key, field, dynamic := f.expand(path)
+	if !dynamic {
+		key, field = path, f.criteria[path]
+	}
+	switch key {
+	case "tags.*":
+		t = tagType(field)
+	case "tags.*.id":
+		t = FieldTypeString
+	default:
+		t = f.types[key]
+	}
+	return key, field, t
+}
+
 // expand resolves a tags.<name>[.name|.id] or participants.<role>.<member> path to its spec path, empty when
 // unusable, and its criteria field.
 func (f entityFields) expand(path string) (key, field string, dynamic bool) {
@@ -506,11 +570,11 @@ func (f entityFields) checkFieldMap(m map[string]string) error {
 	return fmt.Errorf("sortable or filterable in the spec but not mapped: %v; mapped but neither in the spec: %v", notInMap, notInSpec)
 }
 
-// checkCriteria fails on a criteria field the entity's SQL does not know, which a sort or filter would fail on.
+// checkCriteria fails on a criteria field the repository does not support, which a sort or filter would fail on.
 func (f entityFields) checkCriteria() error {
 	var unknown []string
 	check := func(path, name string) {
-		if !f.knows(name) {
+		if !f.repo.HasCriteriaField(name) {
 			unknown = append(unknown, path+": "+name)
 		}
 	}
@@ -536,7 +600,7 @@ func (f entityFields) checkCriteria() error {
 // parseSort returns the criteria sort of raw.
 func (f entityFields) parseSort(raw string) (string, error) {
 	if raw == "" {
-		return f.defaultSort, nil
+		return f.criteria[f.defaultSort], nil
 	}
 	if raw == "random" {
 		return raw, nil
@@ -544,13 +608,10 @@ func (f entityFields) parseSort(raw string) (string, error) {
 	keys := strings.Split(raw, ",")
 	fields := make([]string, 0, len(keys))
 	seen := make(map[string]bool, len(keys))
-	for _, key := range keys {
+	for i, key := range keys {
 		name, desc := strings.CutPrefix(key, "-")
 		name = cmp.Or(f.aliases[name], name)
-		spec, field, dynamic := f.expand(name)
-		if !dynamic {
-			spec, field = name, f.criteria[name]
-		}
+		spec, field, _ := f.queryField(name)
 		switch {
 		case name == "random":
 			return "", invalidSort("random must be the only key, without -")
@@ -561,17 +622,25 @@ func (f entityFields) parseSort(raw string) (string, error) {
 			return "", invalidSort("repeated sort key")
 		}
 		seen[name] = true
-		fields = append(fields, gg.If(desc, "-", "")+field)
+		direction := gg.If(desc, "-", "")
+		fields = append(fields, direction+field)
+		// A final release.name already orders by release id, disc and track.
+		if strings.HasPrefix(name, "release.") {
+			if i+1 < len(keys) && strings.HasPrefix(strings.TrimPrefix(keys[i+1], "-"), "release.") {
+				continue
+			}
+			if i+1 < len(keys) || name != "release.name" {
+				fields = append(fields, direction+"album_id")
+			}
+		}
 	}
 	return strings.Join(fields, ","), nil
 }
 
-// queryableTagName reports whether sort and filter can use the tag, which needs its name in a JSON path.
 func (f entityFields) queryableTagName(name string) bool {
-	_, err := sqlb.JSONPath(name)
-	return f.validTag(name) && err == nil
+	return f.validTag(name) && f.repo.HasCriteriaField(name)
 }
 
-func invalidSort(msg string) error {
-	return validationFailed(ValidationError{Field: "sort", Message: msg})
+func invalidSort(msg rule) error {
+	return validationFailed(ValidationError{Field: "sort", Message: string(msg)})
 }

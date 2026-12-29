@@ -1,0 +1,3 @@
+type: string
+description: A statistic over a field's values in a list. New aggregates may be added.
+enum: [sum, min, max]

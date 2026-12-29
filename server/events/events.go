@@ -76,6 +76,7 @@ type RefreshResource struct {
 	resources map[string][]string
 }
 
+// NowPlayingCount covers playback in every library, so send it only with ToAdmins.
 type NowPlayingCount struct {
 	baseEvent
 	Count int `json:"count"`

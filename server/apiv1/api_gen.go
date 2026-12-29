@@ -6,6 +6,7 @@ package apiv1
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,45 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for Aggregate.
+const (
+	AggregateMax Aggregate = "max"
+	AggregateMin Aggregate = "min"
+	AggregateSum Aggregate = "sum"
+)
+
+// Valid indicates whether the value is a known member of the Aggregate enum.
+func (e Aggregate) Valid() bool {
+	switch e {
+	case AggregateMax:
+		return true
+	case AggregateMin:
+		return true
+	case AggregateSum:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FacetMode.
+const (
+	FacetModeConjunctive FacetMode = "conjunctive"
+	FacetModeDisjunctive FacetMode = "disjunctive"
+)
+
+// Valid indicates whether the value is a known member of the FacetMode enum.
+func (e FacetMode) Valid() bool {
+	switch e {
+	case FacetModeConjunctive:
+		return true
+	case FacetModeDisjunctive:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FieldType.
 const (
 	FieldTypeBoolean  FieldType = "boolean"
@@ -22,6 +62,7 @@ const (
 	FieldTypeDateTime FieldType = "dateTime"
 	FieldTypeInteger  FieldType = "integer"
 	FieldTypeNumber   FieldType = "number"
+	FieldTypeRef      FieldType = "ref"
 	FieldTypeString   FieldType = "string"
 	FieldTypeUuid     FieldType = "uuid"
 )
@@ -38,6 +79,8 @@ func (e FieldType) Valid() bool {
 	case FieldTypeInteger:
 		return true
 	case FieldTypeNumber:
+		return true
+	case FieldTypeRef:
 		return true
 	case FieldTypeString:
 		return true
@@ -102,6 +145,36 @@ func (e FilterOperator) Valid() bool {
 	}
 }
 
+// Defines values for Granularity.
+const (
+	GranularityDay    Granularity = "day"
+	GranularityDecade Granularity = "decade"
+	GranularityLetter Granularity = "letter"
+	GranularityMonth  Granularity = "month"
+	GranularityValue  Granularity = "value"
+	GranularityYear   Granularity = "year"
+)
+
+// Valid indicates whether the value is a known member of the Granularity enum.
+func (e Granularity) Valid() bool {
+	switch e {
+	case GranularityDay:
+		return true
+	case GranularityDecade:
+		return true
+	case GranularityLetter:
+		return true
+	case GranularityMonth:
+		return true
+	case GranularityValue:
+		return true
+	case GranularityYear:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProblemCode.
 const (
 	ProblemCodeForbidden                 ProblemCode = "forbidden"
@@ -144,24 +217,6 @@ func (e ProblemCode) Valid() bool {
 	case ProblemCodeUnavailable:
 		return true
 	case ProblemCodeValidation:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ReleaseExplicitStatus.
-const (
-	ReleaseExplicitStatusClean    ReleaseExplicitStatus = "clean"
-	ReleaseExplicitStatusExplicit ReleaseExplicitStatus = "explicit"
-)
-
-// Valid indicates whether the value is a known member of the ReleaseExplicitStatus enum.
-func (e ReleaseExplicitStatus) Valid() bool {
-	switch e {
-	case ReleaseExplicitStatusClean:
-		return true
-	case ReleaseExplicitStatusExplicit:
 		return true
 	default:
 		return false
@@ -249,6 +304,9 @@ func (e ListTagValuesParamsSort) Valid() bool {
 	}
 }
 
+// Aggregate A statistic over a field's values in a list. New aggregates may be added.
+type Aggregate string
+
 // Artist An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
 // roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
 // to request optional fields. Sorting or filtering by a count does not add it to the response.
@@ -292,6 +350,12 @@ type Artist struct {
 
 // ArtistList A page of artists.
 type ArtistList struct {
+	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
+	Facets *map[string]Facet `json:"facets,omitempty"`
+
+	// Index The buckets of the whole list, in list order, each with the offset of its first item.
+	Index *BucketIndex `json:"index,omitempty"`
+
 	// Items Artists on this page, in the requested order.
 	Items []Artist `json:"items"`
 
@@ -301,8 +365,14 @@ type ArtistList struct {
 	// Offset Zero-based index of the first returned item.
 	Offset int `json:"offset"`
 
+	// Sections With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.
+	Sections *[]Section `json:"sections,omitempty"`
+
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
+
+	// Stats With `stats`: each requested field with its aggregates.
+	Stats *map[string]FieldStats `json:"stats,omitempty"`
 
 	// Total Total number of artists matching the request, ignoring pagination. Null when the request has `total=false`.
 	Total *int `json:"total"`
@@ -338,8 +408,57 @@ type AuthUser struct {
 	// PasswordChangeable Whether `POST /auth/password` can change this user's password. Clients hide "change password" when false.
 	PasswordChangeable bool `json:"passwordChangeable"`
 
-	// UserName Login name.
-	UserName string `json:"userName"`
+	// Username Login name.
+	Username string `json:"username"`
+}
+
+// Bucket A group of a list's items by a bucket field: one value, ref, letter or period. In `sections` and `index`, the
+// buckets follow the list order and are contiguous: rows `offset` to `offset + count - 1` are exactly the bucket.
+type Bucket struct {
+	// Count Items in the bucket, or rows in an expanded list.
+	Count int `json:"count"`
+
+	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
+	// `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
+	// `letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field
+	// the list cannot filter by (`GET /fields` lists the filterable ones).
+	Filter *string `json:"filter"`
+
+	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+	// empty string for the bucket of items without a value.
+	Key string `json:"key"`
+
+	// Label Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value.
+	Label *string `json:"label"`
+
+	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
+	Offset *int `json:"offset"`
+
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
+
+	// Selected For facets, whether an active filter selects this bucket.
+	Selected *bool `json:"selected,omitempty"`
+
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
+}
+
+// BucketIndex The buckets of the whole list, in list order, each with the offset of its first item.
+type BucketIndex struct {
+	// Buckets At most 500 buckets, in list order.
+	Buckets []Bucket `json:"buckets"`
+
+	// Field The bucket field, as requested.
+	Field string `json:"field"`
+
+	// Granularity How a bucket field groups its values: `value` gives one bucket per distinct value or ref id, `letter` one per
+	// first letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a
+	// number or date. New granularities may be added.
+	Granularity Granularity `json:"granularity"`
+
+	// HasMore Whether the list has more buckets than `buckets` holds.
+	HasMore bool `json:"hasMore"`
 }
 
 // Capabilities Capability modules this server implements, keyed by module. Keys are optional; a missing key means the
@@ -351,6 +470,9 @@ type Capabilities struct {
 
 	// Grants The grants module (listing and revoking the user's own grants). Logout stays in core and needs no scope.
 	Grants *GrantsCapability `json:"grants,omitempty"`
+
+	// Grouping Sections, index, facets and stats on lists, and the facet endpoints.
+	Grouping *GroupingCapability `json:"grouping,omitempty"`
 
 	// Password The password login module (login, first-admin setup, password change).
 	Password *PasswordCapability `json:"password,omitempty"`
@@ -395,9 +517,89 @@ type EntityRef struct {
 	Name string `json:"name"`
 }
 
+// Facet The top values of a bucket field over the list, by count, with the values an active filter selects wherever they
+// rank. Buckets have a null `offset`, since they do not follow the list order, and say whether a filter selects them
+// in `selected`.
+type Facet struct {
+	// Buckets At most `facetLimit` values, most items first and ties by label, then each selected value past them. A
+	// selected value that items in the user's libraries have, but none under the current filters, comes last with
+	// `count` 0. A selected value that no item in the user's libraries has is left out.
+	Buckets []Bucket `json:"buckets"`
+
+	// HasMore Whether some values with items are not in `buckets`.
+	HasMore bool `json:"hasMore"`
+
+	// Total Values with at least one item.
+	Total int `json:"total"`
+}
+
+// FacetMode `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the
+// remaining filters, including items already selected. `conjunctive` counts within the filtered list.
+type FacetMode string
+
+// FacetValue A value of the field, with the number of the base list's items that have it.
+type FacetValue struct {
+	// Count Items in the bucket, or rows in an expanded list.
+	Count int `json:"count"`
+
+	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
+	// `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
+	// `letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field
+	// the list cannot filter by (`GET /fields` lists the filterable ones).
+	Filter *string `json:"filter"`
+
+	// Item With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for
+	// the null value.
+	Item *FacetValue_Item `json:"item,omitempty"`
+
+	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+	// empty string for the bucket of items without a value.
+	Key string `json:"key"`
+
+	// Label Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value.
+	Label *string `json:"label"`
+
+	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
+	Offset *int `json:"offset"`
+
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
+
+	// Selected For facets, whether an active filter selects this bucket.
+	Selected *bool `json:"selected,omitempty"`
+
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
+}
+
+// FacetValue_Item With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for
+// the null value.
+type FacetValue_Item struct {
+	union json.RawMessage
+}
+
+// FacetValueList A page of the values of one bucket field over a list.
+type FacetValueList struct {
+	// Items Values on this page, in the requested order.
+	Items []FacetValue `json:"items"`
+
+	// Limit Maximum number of values in this page.
+	Limit int `json:"limit"`
+
+	// Offset Zero-based index of the first returned value.
+	Offset int `json:"offset"`
+
+	// Total Number of distinct values, ignoring pagination. Null when the request has `total=false`.
+	Total *int `json:"total"`
+}
+
 // Field A field of an entity, by the name `include`, `sort` and `filter` use for it.
 type Field struct {
-	// Base Whether every item carries the field. Other fields are sent only when named in `include`.
+	// Aggregates The statistics the field supports. Empty when it has none.
+	Aggregates []Aggregate `json:"aggregates"`
+
+	// Base Whether every item carries the field. Use `include` for optional response fields.
+	// On tracks, `release.year` and `release.addedAt` are sort keys only. `include` rejects both.
 	Base bool `json:"base"`
 
 	// Browsable For a `tags.<name>` field, whether `GET /tags/{name}` lists its values. False for other fields.
@@ -405,6 +607,12 @@ type Field struct {
 
 	// Filterable Whether `filter` accepts the field.
 	Filterable bool `json:"filterable"`
+
+	// Granularities The granularities the field supports as a bucket field. Empty when it cannot be one.
+	Granularities []Granularity `json:"granularities"`
+
+	// MultiValued Whether an item can have more than one value of the field. Sections on it expand the list.
+	MultiValued bool `json:"multiValued"`
 
 	// Name Dotted path of the field in the entity, for example `release.name` or `tags.mood`.
 	Name string `json:"name"`
@@ -418,7 +626,8 @@ type Field struct {
 	// Type The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
 	// is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
 	// `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
-	// as a UUID. New types may be added.
+	// as a UUID. A `ref` is a reference to another resource, an object with `id` and `name`: it is only a bucket field,
+	// and its `.id` and `.name` fields sort and filter. New types may be added.
 	Type FieldType `json:"type"`
 }
 
@@ -428,17 +637,31 @@ type FieldList struct {
 	Items []Field `json:"items"`
 }
 
+// FieldStats The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's
+// type: a number, or a string for dates and times. Each is null when no item has a value.
+type FieldStats struct {
+	// Max The highest value. Null when no item has a value.
+	Max any `json:"max"`
+
+	// Min The lowest value. Null when no item has a value.
+	Min any `json:"min"`
+
+	// Sum The total of the field's values.
+	Sum *float64 `json:"sum,omitempty"`
+}
+
 // FieldType The type of a field's values, which decides its filter operators and the form of a filter value: `string` as
 // is, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,
 // `dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`
-// as a UUID. New types may be added.
+// as a UUID. A `ref` is a reference to another resource, an object with `id` and `name`: it is only a bucket field,
+// and its `.id` and `.name` fields sort and filter. New types may be added.
 type FieldType string
 
 // FilterOperator A filter operator. Which ones a field allows depends on its type, and a field can allow fewer: `GET /fields`
 // lists each field's operators. New operators may be added.
 type FilterOperator string
 
-// Filters Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// Filters Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -455,7 +678,7 @@ type FilterOperator string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type Filters = []string
 
 // GenreList A page of genres.
@@ -539,6 +762,17 @@ type GrantsCapability struct {
 	Version int `json:"version"`
 }
 
+// Granularity How a bucket field groups its values: `value` gives one bucket per distinct value or ref id, `letter` one per
+// first letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a
+// number or date. New granularities may be added.
+type Granularity string
+
+// GroupingCapability Sections, index, facets and stats on lists, and the facet endpoints.
+type GroupingCapability struct {
+	// Version Module version. Bumped only on semantic change.
+	Version int `json:"version"`
+}
+
 // LoginMethods Login methods this server accepts, keyed by method. A missing key means the method is not offered.
 // Keys are optional on purpose: discovery is read by clients of any version against servers of any
 // version, so new methods are added as new optional keys. Clients ignore keys they do not know.
@@ -618,7 +852,8 @@ type ProblemCode string
 // Release A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 // The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
 // as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-// properties a release list can sort and filter by, with the same rules as on `Track`.
+// properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
+// sum up, with the same rules as on `Track`.
 type Release struct {
 	// AddedAt When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead.
 	AddedAt time.Time `json:"addedAt"`
@@ -639,7 +874,7 @@ type Release struct {
 	Duration float32 `json:"duration"`
 
 	// ExplicitStatus Explicit-content advisory of the release. Null when its tracks have none. Open enum.
-	ExplicitStatus *ReleaseExplicitStatus `json:"explicitStatus"`
+	ExplicitStatus *string `json:"explicitStatus"`
 
 	// Genres Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or
 	// `notIn` ignores case.
@@ -690,9 +925,6 @@ type Release struct {
 	Year *int `json:"year"`
 }
 
-// ReleaseExplicitStatus Explicit-content advisory of the release. Null when its tracks have none. Open enum.
-type ReleaseExplicitStatus string
-
 // ReleaseDates Dates from the tracks' tags: `YYYY`, `YYYY-MM` or `YYYY-MM-DD`. Each is null when the release has none.
 type ReleaseDates struct {
 	// OriginalDate Original release date.
@@ -719,6 +951,17 @@ type ReleaseLibrary struct {
 
 // ReleaseList A page of releases.
 type ReleaseList struct {
+	// ExpandedBy The multi-valued field that expands the list, such as `genres` or `participants.composer`. A release appears
+	// once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+	// these rows. Facet counts and statistics still use distinct releases.
+	ExpandedBy *string `json:"expandedBy,omitempty"`
+
+	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
+	Facets *map[string]Facet `json:"facets,omitempty"`
+
+	// Index The buckets of the whole list, in list order, each with the offset of its first item.
+	Index *BucketIndex `json:"index,omitempty"`
+
 	// Items Releases on this page, in the requested order.
 	Items []Release `json:"items"`
 
@@ -728,8 +971,14 @@ type ReleaseList struct {
 	// Offset Zero-based index of the first returned item.
 	Offset int `json:"offset"`
 
+	// Sections With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.
+	Sections *[]Section `json:"sections,omitempty"`
+
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
+
+	// Stats With `stats`: each requested field with its aggregates.
+	Stats *map[string]FieldStats `json:"stats,omitempty"`
 
 	// Total Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`.
 	Total *int `json:"total"`
@@ -761,7 +1010,8 @@ type ReleaseResponse struct {
 	// Item A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.
 	// The optional ones are extras, sent only when named in `include`. An object extra sends only the members named,
 	// as in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the
-	// properties a release list can sort and filter by, with the same rules as on `Track`.
+	// properties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and
+	// sum up, with the same rules as on `Track`.
 	Item Release `json:"item"`
 }
 
@@ -772,6 +1022,40 @@ type Scope string
 // ScopeRequest A requested scope. Scopes the server does not know are dropped, not rejected, so newer clients keep working.
 type ScopeRequest = string
 
+// Section A bucket that overlaps the page, with its whole `count` and the `offset` of its first item, even when it started on an earlier page.
+type Section struct {
+	// Count Items in the bucket, or rows in an expanded list.
+	Count int `json:"count"`
+
+	// Filter A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or
+	// `year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every
+	// `letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field
+	// the list cannot filter by (`GET /fields` lists the filterable ones).
+	Filter *string `json:"filter"`
+
+	// Key Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The
+	// empty string for the bucket of items without a value.
+	Key string `json:"key"`
+
+	// Label Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value.
+	Label *string `json:"label"`
+
+	// Offset Position in the list of the bucket's first item. Null when the bucket does not follow the list order.
+	Offset *int `json:"offset"`
+
+	// Ref The ref of a ref bucket field. Null for scalar fields and the null bucket.
+	Ref *EntityRef `json:"ref"`
+
+	// Sections The second level of a two-level `sections`, inside this section.
+	Sections *[]Bucket `json:"sections,omitempty"`
+
+	// Selected For facets, whether an active filter selects this bucket.
+	Selected *bool `json:"selected,omitempty"`
+
+	// Value The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket.
+	Value any `json:"value"`
+}
+
 // ServerInfo Public server description. Everything an add-server screen needs before login.
 type ServerInfo struct {
 	// LoginMethods Login methods this server accepts, keyed by method. A missing key means the method is not offered.
@@ -779,8 +1063,8 @@ type ServerInfo struct {
 	// version, so new methods are added as new optional keys. Clients ignore keys they do not know.
 	LoginMethods LoginMethods `json:"loginMethods"`
 
-	// Name Human-readable server product name.
-	Name string `json:"name"`
+	// Product Name of the server software, for example `Navidrome`. Not the name of this server instance.
+	Product string `json:"product"`
 
 	// ServerVersion Version of the running server build.
 	ServerVersion string `json:"serverVersion"`
@@ -819,7 +1103,9 @@ type TagsCapability struct {
 // sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 // of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
 // maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-// entry, as in `participants.<role>.name`.
+// entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
+// field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
+// an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
 type Track struct {
 	// AddedAt When the track was added: its first scan time by default; the server can use the file's modification or creation time instead.
 	AddedAt time.Time `json:"addedAt"`
@@ -968,6 +1254,17 @@ type TrackLibrary struct {
 
 // TrackList A page of tracks.
 type TrackList struct {
+	// ExpandedBy The multi-valued field that expands the list, such as `genres` or `participants.composer`. A track appears
+	// once per value, in each value's section. Pagination, `total`, section counts and index counts refer to
+	// these rows. Facet counts and statistics still use distinct tracks.
+	ExpandedBy *string `json:"expandedBy,omitempty"`
+
+	// Facets With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.
+	Facets *map[string]Facet `json:"facets,omitempty"`
+
+	// Index The buckets of the whole list, in list order, each with the offset of its first item.
+	Index *BucketIndex `json:"index,omitempty"`
+
 	// Items Tracks on this page, in the requested order.
 	Items []Track `json:"items"`
 
@@ -977,8 +1274,14 @@ type TrackList struct {
 	// Offset Zero-based index of the first returned item.
 	Offset int `json:"offset"`
 
+	// Sections With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.
+	Sections *[]Section `json:"sections,omitempty"`
+
 	// Seed The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages.
 	Seed *string `json:"seed,omitempty"`
+
+	// Stats With `stats`: each requested field with its aggregates.
+	Stats *map[string]FieldStats `json:"stats,omitempty"`
 
 	// Total Total number of tracks matching the request, ignoring pagination. Null when the request has `total=false`.
 	Total *int `json:"total"`
@@ -1025,7 +1328,9 @@ type TrackResponse struct {
 	// sort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list
 	// of operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`
 	// maps each to `true` or its operators. On a map of objects (`participants`), they name the members of each
-	// entry, as in `participants.<role>.name`.
+	// entry, as in `participants.<role>.name`. `x-granularities` lists the granularities a field supports as a bucket
+	// field, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on
+	// an object property. A ref property (one whose objects have `id` and `name`) is keyed by id.
 	Item Track `json:"item"`
 }
 
@@ -1038,7 +1343,7 @@ type ValidationError struct {
 	Message string `json:"message"`
 }
 
-// ArtistFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// ArtistFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1055,7 +1360,7 @@ type ValidationError struct {
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type ArtistFilter = Filters
 
 // ArtistInclude Example: ["trackCount","releaseCount","roles"]
@@ -1064,7 +1369,29 @@ type ArtistInclude = []string
 // ArtistSort defines model for artistSort.
 type ArtistSort = string
 
-// Filter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// FacetField defines model for facetField.
+type FacetField = string
+
+// FacetInclude Example: ["item.dates"]
+type FacetInclude = []string
+
+// FacetLimit defines model for facetLimit.
+type FacetLimit = int
+
+// FacetQ defines model for facetQ.
+type FacetQ = string
+
+// FacetSort defines model for facetSort.
+type FacetSort = string
+
+// FacetValueMode `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the
+// remaining filters, including items already selected. `conjunctive` counts within the filtered list.
+type FacetValueMode = FacetMode
+
+// Facets defines model for facets.
+type Facets = []string
+
+// Filter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1081,7 +1408,7 @@ type ArtistSort = string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
 type Filter = Filters
 
 // Ids defines model for ids.
@@ -1090,16 +1417,13 @@ type Ids = []string
 // Include defines model for include.
 type Include = []string
 
+// Index defines model for index.
+type Index = string
+
 // LimitParam defines model for limit.
 type LimitParam = int
 
-// OffsetParam defines model for offset.
-type OffsetParam = int
-
-// Q defines model for q.
-type Q = string
-
-// ReleaseFilter Repeat `filter` for each condition. All fields must match, but only one condition per field needs to
+// ListFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
 // match. Use `between` for a range and `notIn` to exclude several values.
 //
 // Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
@@ -1116,7 +1440,45 @@ type Q = string
 // A null number or text field matches no filter, even `ne`.
 //
 // A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
-// problem on `filter`.
+// problem on the parameter.
+type ListFilter = Filters
+
+// ListIds defines model for listIds.
+type ListIds = []string
+
+// ListLimit defines model for listLimit.
+type ListLimit = int
+
+// ListQ defines model for listQ.
+type ListQ = string
+
+// ListSort defines model for listSort.
+type ListSort = string
+
+// OffsetParam defines model for offset.
+type OffsetParam = int
+
+// Q defines model for q.
+type Q = string
+
+// ReleaseFilter Repeat the parameter for each condition. All fields must match, but only one condition per field needs to
+// match. Use `between` for a range and `notIn` to exclude several values.
+//
+// Write `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`
+// to everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.
+// Encode `&` as `%26`, `+` as `%2B`, and `%` as `%25`.
+//
+// `in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.
+// In these lists, write a literal comma as `\,` and a backslash as `\\`. Other operators treat commas
+// and backslashes as plain text.
+//
+// `FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes
+// `2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.
+// `contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.
+// A null number or text field matches no filter, even `ne`.
+//
+// A malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`
+// problem on the parameter.
 type ReleaseFilter = Filters
 
 // ReleaseInclude Example: ["dates","participants.composer"]
@@ -1125,11 +1487,17 @@ type ReleaseInclude = []string
 // ReleaseSort defines model for releaseSort.
 type ReleaseSort = string
 
+// Sections defines model for sections.
+type Sections = []string
+
 // Seed defines model for seed.
 type Seed = string
 
 // Sort defines model for sort.
 type Sort = string
+
+// Stats defines model for stats.
+type Stats = []string
 
 // Total defines model for total.
 type Total = bool
@@ -1163,8 +1531,8 @@ type ListArtistsParams struct {
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// LimitParam Maximum number of items to return.
-	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit Maximum number of items to return. `0` returns no items, only `total` and the blocks the request asks for.
+	Limit *ListLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
@@ -1217,6 +1585,117 @@ type ListArtistsParams struct {
 	// `include=roles` returns all of the artist's roles in those libraries.
 	// Base fields are always sent. Naming a base field or an unknown field returns a validation error.
 	Include *ArtistInclude `form:"include,omitempty" json:"include,omitempty"`
+
+	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
+	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+	// so same-name groups stay apart. Items with no value, such as tracks without a release, share one section with a
+	// null `label`. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
+	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
+	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
+	// direction, and without one the server puts them first, ascending. A second field, as in
+	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
+	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// After a first level with a granularity, such as `year:decade`, the second level must be the same field, as in
+	// `sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.
+	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
+	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
+
+	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
+	// first item, so a client can jump to a letter by paging from its offset with the same `sort` and `sections`. A
+	// descending sort returns the buckets in descending order. The field must be the first `sections` field, or else the
+	// first sort key (a key through the ref, such as `release.year`, for a ref field). A multi-valued field must be the
+	// `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have
+	// more than one `#` bucket, each with its own `key`. Ask for it on the first page only. Another field, `sort=random`,
+	// or an unknown field or granularity is a `validation` problem on field `index`.
+	Index *Index `form:"index,omitempty" json:"index,omitempty"`
+
+	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+	// out. `selected` marks the values an active filter picks, which are returned even past the top values, unless no
+	// item in the user's libraries has them (see `Facet`). Facets are not positional, so
+	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+	// is a `validation` problem on field `facets`.
+	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`
+
+	// FacetLimit Values per facet in `facets`, besides the selected ones.
+	FacetLimit *FacetLimit `form:"facetLimit,omitempty" json:"facetLimit,omitempty"`
+
+	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
+	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// Stats Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+	// maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+	// list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+	// positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+	// aggregates is a `validation` problem on field `stats`.
+	Stats *Stats `form:"stats,omitempty" json:"stats,omitempty"`
+}
+
+// ListArtistFacetValuesParams defines parameters for ListArtistFacetValues.
+type ListArtistFacetValuesParams struct {
+	// Granularity How the field groups its values; `value` by default. A granularity the field lacks is a `validation` problem on
+	// field `granularity`.
+	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
+
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
+
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
+
+	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
+	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
+
+	// Q Returns only values whose label matches this text: each word of `q` must match the start of a word in the label,
+	// ignoring case and accents. For example, `bea` matches `The Beatles`. To filter the base list's items, use `listQ`.
+	Q *FacetQ `form:"q,omitempty" json:"q,omitempty"`
+
+	// Sort The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal
+	// counts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,
+	// comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
+	// `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
+	// order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
+	// size; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it
+	// counts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value
+	// is a `validation` problem on field `sort`.
+	Sort *FacetSort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// ListSort With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
+	// lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
+	// `release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the
+	// list's default sort, which must also meet the rule. A sort that breaks the rule, or `listSort` without `sort=list`,
+	// is a `validation` problem on field `listSort`.
+	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
+
+	// FacetMode How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+	// ignores them, so it counts the items that have it, as if this field were not filtered. `conjunctive` counts within
+	// the filtered list. Ignored with `sort=list`, which always counts within it.
+	FacetMode *FacetValueMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
+	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
+	Total *Total `form:"total,omitempty" json:"total,omitempty"`
+
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
+	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
 // GetArtistParams defines parameters for GetArtist.
@@ -1274,17 +1753,20 @@ type ListReleasesParams struct {
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// LimitParam Maximum number of items to return.
-	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit Maximum number of items to return. `0` returns no items, only `total` and the blocks the request asks for.
+	Limit *ListLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
 	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,
-	// `artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre,
-	// `tags.<name>` for a single release-level tag, and `participants.<role>.name` for the first artist in a role.
-	// For example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`.
+	// `artists.name`, `year`, `dates.recordingDate`, `dates.originalDate`, `dates.releaseDate`, `trackCount`,
+	// `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre, `tags.<name>` for a single
+	// release-level tag, and `participants.<role>.name` for the first artist in a role.
+	// For example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`. The
+	// `dates` keys sort dates as tagged: a date with only a year comes before the full dates of that year, and releases
+	// without the date come first in ascending order.
 	// `artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.
 	// `name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the
 	// server prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by
@@ -1327,6 +1809,117 @@ type ListReleasesParams struct {
 	// `participants.<role>` a single role, for example `include=tags.releasetype,participants.composer`. Base fields
 	// are always sent and are not valid here. An unknown value is a `validation` problem on field `include`.
 	Include *ReleaseInclude `form:"include,omitempty" json:"include,omitempty"`
+
+	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
+	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+	// so same-name groups stay apart. Items with no value, such as tracks without a release, share one section with a
+	// null `label`. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
+	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
+	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
+	// direction, and without one the server puts them first, ascending. A second field, as in
+	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
+	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// After a first level with a granularity, such as `year:decade`, the second level must be the same field, as in
+	// `sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.
+	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
+	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
+
+	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
+	// first item, so a client can jump to a letter by paging from its offset with the same `sort` and `sections`. A
+	// descending sort returns the buckets in descending order. The field must be the first `sections` field, or else the
+	// first sort key (a key through the ref, such as `release.year`, for a ref field). A multi-valued field must be the
+	// `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have
+	// more than one `#` bucket, each with its own `key`. Ask for it on the first page only. Another field, `sort=random`,
+	// or an unknown field or granularity is a `validation` problem on field `index`.
+	Index *Index `form:"index,omitempty" json:"index,omitempty"`
+
+	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+	// out. `selected` marks the values an active filter picks, which are returned even past the top values, unless no
+	// item in the user's libraries has them (see `Facet`). Facets are not positional, so
+	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+	// is a `validation` problem on field `facets`.
+	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`
+
+	// FacetLimit Values per facet in `facets`, besides the selected ones.
+	FacetLimit *FacetLimit `form:"facetLimit,omitempty" json:"facetLimit,omitempty"`
+
+	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
+	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// Stats Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+	// maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+	// list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+	// positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+	// aggregates is a `validation` problem on field `stats`.
+	Stats *Stats `form:"stats,omitempty" json:"stats,omitempty"`
+}
+
+// ListReleaseFacetValuesParams defines parameters for ListReleaseFacetValues.
+type ListReleaseFacetValuesParams struct {
+	// Granularity How the field groups its values; `value` by default. A granularity the field lacks is a `validation` problem on
+	// field `granularity`.
+	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
+
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
+
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
+
+	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
+	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
+
+	// Q Returns only values whose label matches this text: each word of `q` must match the start of a word in the label,
+	// ignoring case and accents. For example, `bea` matches `The Beatles`. To filter the base list's items, use `listQ`.
+	Q *FacetQ `form:"q,omitempty" json:"q,omitempty"`
+
+	// Sort The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal
+	// counts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,
+	// comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
+	// `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
+	// order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
+	// size; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it
+	// counts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value
+	// is a `validation` problem on field `sort`.
+	Sort *FacetSort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// ListSort With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
+	// lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
+	// `release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the
+	// list's default sort, which must also meet the rule. A sort that breaks the rule, or `listSort` without `sort=list`,
+	// is a `validation` problem on field `listSort`.
+	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
+
+	// FacetMode How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+	// ignores them, so it counts the items that have it, as if this field were not filtered. `conjunctive` counts within
+	// the filtered list. Ignored with `sort=list`, which always counts within it.
+	FacetMode *FacetValueMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
+	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
+	Total *Total `form:"total,omitempty" json:"total,omitempty"`
+
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
+	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
 // GetReleaseParams defines parameters for GetRelease.
@@ -1366,27 +1959,30 @@ type ListTracksParams struct {
 	// OffsetParam Zero-based index of the first item to return.
 	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
 
-	// LimitParam Maximum number of items to return.
-	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit Maximum number of items to return. `0` returns no items, only `total` and the blocks the request asks for.
+	Limit *ListLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
 	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
 	Total *Total `form:"total,omitempty" json:"total,omitempty"`
 
 	// Sort Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,
-	// `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,
-	// `duration`, `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,
-	// `audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag (a
-	// lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
-	// `sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort
-	// the same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as
-	// `displayReleaseArtist`.
-	// `title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and
-	// accents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort
-	// tags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and
-	// `displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total
-	// and stable. The default is `title`. `random` gives a
-	// random order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
+	// `release.year`, `release.addedAt`, `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`,
+	// `trackNumber`, `discNumber`, `year`, `dates.recordingDate`, `dates.originalDate`, `dates.releaseDate`, `duration`,
+	// `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,
+	// `audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.<name>` for a single tag
+	// (a lowercase tag name the server maps), and `participants.<role>.name` for the first artist in a role, for example
+	// `sort=tags.mood,-year`. A key does not need to be in `include`. The `dates` keys sort dates as tagged: a date with
+	// only a year comes before the full dates of that year, and items without the date come first in ascending order.
+	// `artists.name` and `participants.artist.name` sort the same as `displayArtist`, and `releaseArtists.name` and
+	// `participants.releaseartist.name` the same as `displayReleaseArtist`. `release.year` and `release.addedAt` sort by
+	// the release's year and added time as `/releases` sorts them. `title`, `release.name`, `displayArtist` and
+	// `displayReleaseArtist` sort by normalized names that ignore case and accents (release and artist names also ignore
+	// leading articles); when the server prefers sort tags, by the sort tags. As the last key, `release.name` also orders
+	// each release by disc and track number, and `displayArtist` and `displayReleaseArtist` by release, disc and track
+	// number. Keys through `release` keep each release's tracks together. The server adds a hidden final key, so every
+	// order is total and stable. The default is `title`. `random` gives a random order and must be the only key; see
+	// `seed`. An unknown or repeated key is a `validation` problem on field `sort`.
 	Sort *Sort `form:"sort,omitempty" json:"sort,omitempty"`
 
 	// Seed Seed of a `sort=random` order. The same seed gives the same order on every page and every server instance.
@@ -1424,6 +2020,117 @@ type ListTracksParams struct {
 	// `participants.<role>` a single role, for example `include=genres,tags.mood,participants.composer`. Base fields are always sent and are not valid here. An unknown value is a
 	// `validation` problem on field `include`.
 	Include *Include `form:"include,omitempty" json:"include,omitempty"`
+
+	// Sections Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The
+	// response's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the
+	// `offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar
+	// field, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a
+	// ref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order
+	// the sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,
+	// so same-name groups stay apart. Items with no value, such as tracks without a release, share one section with a
+	// null `label`. A multi-valued field, such as `genres` or `participants.composer`, expands the list:
+	// each item appears once per value, in each value's section, and the response's `expandedBy` names the field. The
+	// sections then follow the values' names: a leading `<field>.name` key (`tags.<name>` for a tag) sets their
+	// direction, and without one the server puts them first, ascending. A second field, as in
+	// `sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level
+	// follows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.
+	// After a first level with a granularity, such as `year:decade`, the second level must be the same field, as in
+	// `sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.
+	// A field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or
+	// granularity is a `validation` problem on field `sections`.
+	Sections *Sections `form:"sections,omitempty" json:"sections,omitempty"`
+
+	// Index A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example
+	// `index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its
+	// first item, so a client can jump to a letter by paging from its offset with the same `sort` and `sections`. A
+	// descending sort returns the buckets in descending order. The field must be the first `sections` field, or else the
+	// first sort key (a key through the ref, such as `release.year`, for a ref field). A multi-valued field must be the
+	// `sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have
+	// more than one `#` bucket, each with its own `key`. Ask for it on the first page only. Another field, `sort=random`,
+	// or an unknown field or granularity is a `validation` problem on field `index`.
+	Index *Index `form:"index,omitempty" json:"index,omitempty"`
+
+	// Facets Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example
+	// `facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by
+	// item count. Each count is of distinct items: a track with two genres counts once in each. Null values are left
+	// out. `selected` marks the values an active filter picks, which are returned even past the top values, unless no
+	// item in the user's libraries has them (see `Facet`). Facets are not positional, so
+	// they work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity
+	// is a `validation` problem on field `facets`.
+	Facets *Facets `form:"facets,omitempty" json:"facets,omitempty"`
+
+	// FacetLimit Values per facet in `facets`, besides the selected ones.
+	FacetLimit *FacetLimit `form:"facetLimit,omitempty" json:"facetLimit,omitempty"`
+
+	// FacetMode How `facets` count. By default each facet ignores the list's filters on its own field.
+	FacetMode *FacetMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// Stats Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`
+	// maps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole
+	// list: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not
+	// positional, so they work with any sort, `random` included. Ask for them on the first page only. A field without
+	// aggregates is a `validation` problem on field `stats`.
+	Stats *Stats `form:"stats,omitempty" json:"stats,omitempty"`
+}
+
+// ListTrackFacetValuesParams defines parameters for ListTrackFacetValues.
+type ListTrackFacetValuesParams struct {
+	// Granularity How the field groups its values; `value` by default. A granularity the field lacks is a `validation` problem on
+	// field `granularity`.
+	Granularity *Granularity `form:"granularity,omitempty" json:"granularity,omitempty"`
+
+	// ListFilter The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+	// condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+	ListFilter *ListFilter `form:"listFilter,omitempty" json:"listFilter,omitempty"`
+
+	// ListIds The base list's `ids`, with the same rules as the list's own `ids`.
+	ListIds *ListIds `form:"listIds,omitempty" json:"listIds,omitempty"`
+
+	// ListQ The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.
+	ListQ *ListQ `form:"listQ,omitempty" json:"listQ,omitempty"`
+
+	// Q Returns only values whose label matches this text: each word of `q` must match the start of a word in the label,
+	// ignoring case and accents. For example, `bea` matches `The Beatles`. To filter the base list's items, use `listQ`.
+	Q *FacetQ `form:"q,omitempty" json:"q,omitempty"`
+
+	// Sort The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal
+	// counts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,
+	// comma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or
+	// `updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the
+	// order of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any
+	// size; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it
+	// counts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value
+	// is a `validation` problem on field `sort`.
+	Sort *FacetSort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// ListSort With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
+	// lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
+	// `release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the
+	// list's default sort, which must also meet the rule. A sort that breaks the rule, or `listSort` without `sort=list`,
+	// is a `validation` problem on field `listSort`.
+	ListSort *ListSort `form:"listSort,omitempty" json:"listSort,omitempty"`
+
+	// FacetMode How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+	// ignores them, so it counts the items that have it, as if this field were not filtered. `conjunctive` counts within
+	// the filtered list. Ignored with `sort=list`, which always counts within it.
+	FacetMode *FacetValueMode `form:"facetMode,omitempty" json:"facetMode,omitempty"`
+
+	// OffsetParam Zero-based index of the first item to return.
+	OffsetParam *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// LimitParam Maximum number of items to return.
+	LimitParam *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Total Whether to count the matches. With `false`, the list's `total` is null and the server skips the count,
+	// which makes a page faster to get. Use it when you only show the first page, or page until a short page.
+	Total *Total `form:"total,omitempty" json:"total,omitempty"`
+
+	// Include For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or
+	// `/artists` returns it. `item.<extra>` adds it with that extra, as the `include` of `/releases` or `/artists` takes
+	// it, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a
+	// `validation` problem on field `include`.
+	Include *FacetInclude `form:"include,omitempty" json:"include,omitempty"`
 }
 
 // GetTrackParams defines parameters for GetTrack.
@@ -1446,11 +2153,76 @@ type ChangePasswordJSONRequestBody = PasswordChangeRequest
 // SetupFirstAdminJSONRequestBody defines body for SetupFirstAdmin for application/json ContentType.
 type SetupFirstAdminJSONRequestBody = CredentialsRequest
 
+// AsRelease returns the union data inside the FacetValue_Item as a Release
+func (t FacetValue_Item) AsRelease() (Release, error) {
+	var body Release
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRelease overwrites any union data inside the FacetValue_Item as the provided Release
+func (t *FacetValue_Item) FromRelease(v Release) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeRelease performs a merge with any union data inside the FacetValue_Item, using the provided Release
+func (t *FacetValue_Item) MergeRelease(v Release) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsArtist returns the union data inside the FacetValue_Item as a Artist
+func (t FacetValue_Item) AsArtist() (Artist, error) {
+	var body Artist
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromArtist overwrites any union data inside the FacetValue_Item as the provided Artist
+func (t *FacetValue_Item) FromArtist(v Artist) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeArtist performs a merge with any union data inside the FacetValue_Item, using the provided Artist
+func (t *FacetValue_Item) MergeArtist(v Artist) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t FacetValue_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *FacetValue_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListArtists List artists
 	// (GET /artists)
 	ListArtists(w http.ResponseWriter, r *http.Request, params ListArtistsParams)
+	// ListArtistFacetValues List the values of an artist field
+	// (GET /artists/facets/{field})
+	ListArtistFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListArtistFacetValuesParams)
 	// GetArtist Get an artist
 	// (GET /artists/{id})
 	GetArtist(w http.ResponseWriter, r *http.Request, id string, params GetArtistParams)
@@ -1484,6 +2256,9 @@ type ServerInterface interface {
 	// ListReleases List releases
 	// (GET /releases)
 	ListReleases(w http.ResponseWriter, r *http.Request, params ListReleasesParams)
+	// ListReleaseFacetValues List the values of a release field
+	// (GET /releases/facets/{field})
+	ListReleaseFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListReleaseFacetValuesParams)
 	// GetRelease Get a release
 	// (GET /releases/{id})
 	GetRelease(w http.ResponseWriter, r *http.Request, id string, params GetReleaseParams)
@@ -1496,6 +2271,9 @@ type ServerInterface interface {
 	// ListTracks List tracks
 	// (GET /tracks)
 	ListTracks(w http.ResponseWriter, r *http.Request, params ListTracksParams)
+	// ListTrackFacetValues List the values of a track field
+	// (GET /tracks/facets/{field})
+	ListTrackFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListTrackFacetValuesParams)
 	// GetTrack Get a track
 	// (GET /tracks/{id})
 	GetTrack(w http.ResponseWriter, r *http.Request, id string, params GetTrackParams)
@@ -1507,6 +2285,12 @@ type Unimplemented struct{}
 // ListArtists List artists
 // (GET /artists)
 func (_ Unimplemented) ListArtists(w http.ResponseWriter, r *http.Request, params ListArtistsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListArtistFacetValues List the values of an artist field
+// (GET /artists/facets/{field})
+func (_ Unimplemented) ListArtistFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListArtistFacetValuesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1576,6 +2360,12 @@ func (_ Unimplemented) ListReleases(w http.ResponseWriter, r *http.Request, para
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListReleaseFacetValues List the values of a release field
+// (GET /releases/facets/{field})
+func (_ Unimplemented) ListReleaseFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListReleaseFacetValuesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetRelease Get a release
 // (GET /releases/{id})
 func (_ Unimplemented) GetRelease(w http.ResponseWriter, r *http.Request, id string, params GetReleaseParams) {
@@ -1597,6 +2387,12 @@ func (_ Unimplemented) ListTagValues(w http.ResponseWriter, r *http.Request, nam
 // ListTracks List tracks
 // (GET /tracks)
 func (_ Unimplemented) ListTracks(w http.ResponseWriter, r *http.Request, params ListTracksParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTrackFacetValues List the values of a track field
+// (GET /tracks/facets/{field})
+func (_ Unimplemented) ListTrackFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListTrackFacetValuesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1639,7 +2435,7 @@ func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Re
 
 	// ------------- Optional query parameter "limit" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -1741,8 +2537,271 @@ func (siw *ServerInterfaceWrapper) ListArtists(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// ------------- Optional query parameter "sections" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "sections", r.URL.Query(), &params.Sections, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sections"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sections", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "index" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "index", r.URL.Query(), &params.Index, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "index"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facets" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "facets", r.URL.Query(), &params.Facets, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facets"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facets", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetLimit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetLimit", r.URL.Query(), &params.FacetLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetLimit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetLimit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stats" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "stats", r.URL.Query(), &params.Stats, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stats"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stats", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListArtists(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListArtistFacetValues operation middleware
+func (siw *ServerInterfaceWrapper) ListArtistFacetValues(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "field" -------------
+	var field FacetField
+
+	err = runtime.BindStyledParameterWithOptions("simple", "field", chi.URLParam(r, "field"), &field, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "field", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListArtistFacetValuesParams
+
+	// ------------- Optional query parameter "granularity" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "granularity", r.URL.Query(), &params.Granularity, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "granularity"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "granularity", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listFilter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listIds" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listQ" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listQ", r.URL.Query(), &params.ListQ, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listQ"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listQ", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listSort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listSort", r.URL.Query(), &params.ListSort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listSort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listSort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "total" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "total", r.URL.Query(), &params.Total, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "total"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "total", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListArtistFacetValues(w, r, field, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2078,7 +3137,7 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 
 	// ------------- Optional query parameter "limit" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -2180,8 +3239,271 @@ func (siw *ServerInterfaceWrapper) ListReleases(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// ------------- Optional query parameter "sections" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "sections", r.URL.Query(), &params.Sections, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sections"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sections", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "index" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "index", r.URL.Query(), &params.Index, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "index"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facets" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "facets", r.URL.Query(), &params.Facets, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facets"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facets", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetLimit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetLimit", r.URL.Query(), &params.FacetLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetLimit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetLimit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stats" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "stats", r.URL.Query(), &params.Stats, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stats"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stats", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListReleases(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListReleaseFacetValues operation middleware
+func (siw *ServerInterfaceWrapper) ListReleaseFacetValues(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "field" -------------
+	var field FacetField
+
+	err = runtime.BindStyledParameterWithOptions("simple", "field", chi.URLParam(r, "field"), &field, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "field", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListReleaseFacetValuesParams
+
+	// ------------- Optional query parameter "granularity" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "granularity", r.URL.Query(), &params.Granularity, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "granularity"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "granularity", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listFilter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listIds" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listQ" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listQ", r.URL.Query(), &params.ListQ, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listQ"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listQ", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listSort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listSort", r.URL.Query(), &params.ListSort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listSort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listSort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "total" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "total", r.URL.Query(), &params.Total, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "total"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "total", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListReleaseFacetValues(w, r, field, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2365,7 +3687,7 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 
 	// ------------- Optional query parameter "limit" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -2467,8 +3789,271 @@ func (siw *ServerInterfaceWrapper) ListTracks(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "sections" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "sections", r.URL.Query(), &params.Sections, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sections"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sections", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "index" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "index", r.URL.Query(), &params.Index, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "index"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "index", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facets" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "facets", r.URL.Query(), &params.Facets, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facets"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facets", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetLimit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetLimit", r.URL.Query(), &params.FacetLimit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetLimit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetLimit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "stats" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "stats", r.URL.Query(), &params.Stats, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "stats"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "stats", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListTracks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTrackFacetValues operation middleware
+func (siw *ServerInterfaceWrapper) ListTrackFacetValues(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "field" -------------
+	var field FacetField
+
+	err = runtime.BindStyledParameterWithOptions("simple", "field", chi.URLParam(r, "field"), &field, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "field", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTrackFacetValuesParams
+
+	// ------------- Optional query parameter "granularity" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "granularity", r.URL.Query(), &params.Granularity, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "granularity"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "granularity", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listFilter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listFilter", r.URL.Query(), &params.ListFilter, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listFilter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listFilter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listIds" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "listIds", r.URL.Query(), &params.ListIds, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listIds"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listIds", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listQ" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listQ", r.URL.Query(), &params.ListQ, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listQ"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listQ", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "listSort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "listSort", r.URL.Query(), &params.ListSort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "listSort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "listSort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "facetMode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "facetMode", r.URL.Query(), &params.FacetMode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "facetMode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "facetMode", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.OffsetParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.LimitParam, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "total" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "total", r.URL.Query(), &params.Total, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "total"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "total", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "include" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "include", r.URL.Query(), &params.Include, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "include"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "include", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTrackFacetValues(w, r, field, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2638,6 +4223,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/artists", wrapper.ListArtists)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/artists/facets/{field}", wrapper.ListArtistFacetValues)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/artists/{id}", wrapper.GetArtist)
 	})
 	r.Group(func(r chi.Router) {
@@ -2671,6 +4259,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/releases", wrapper.ListReleases)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/releases/facets/{field}", wrapper.ListReleaseFacetValues)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/releases/{id}", wrapper.GetRelease)
 	})
 	r.Group(func(r chi.Router) {
@@ -2681,6 +4272,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tracks", wrapper.ListTracks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/tracks/facets/{field}", wrapper.ListTrackFacetValues)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tracks/{id}", wrapper.GetTrack)
@@ -2819,6 +4413,111 @@ type ListArtists500ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ListArtists500ApplicationProblemPlusJSONResponse) VisitListArtistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistFacetValuesRequestObject struct {
+	Field  FacetField `json:"field"`
+	Params ListArtistFacetValuesParams
+}
+
+type ListArtistFacetValuesResponseObject interface {
+	VisitListArtistFacetValuesResponse(w http.ResponseWriter) error
+}
+
+type ListArtistFacetValues200JSONResponse FacetValueList
+
+func (response ListArtistFacetValues200JSONResponse) VisitListArtistFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistFacetValues400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListArtistFacetValues400ApplicationProblemPlusJSONResponse) VisitListArtistFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistFacetValues401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListArtistFacetValues401ApplicationProblemPlusJSONResponse) VisitListArtistFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistFacetValues403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListArtistFacetValues403ApplicationProblemPlusJSONResponse) VisitListArtistFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListArtistFacetValues500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListArtistFacetValues500ApplicationProblemPlusJSONResponse) VisitListArtistFacetValuesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
@@ -4048,6 +5747,111 @@ func (response ListReleases500ApplicationProblemPlusJSONResponse) VisitListRelea
 	return err
 }
 
+type ListReleaseFacetValuesRequestObject struct {
+	Field  FacetField `json:"field"`
+	Params ListReleaseFacetValuesParams
+}
+
+type ListReleaseFacetValuesResponseObject interface {
+	VisitListReleaseFacetValuesResponse(w http.ResponseWriter) error
+}
+
+type ListReleaseFacetValues200JSONResponse FacetValueList
+
+func (response ListReleaseFacetValues200JSONResponse) VisitListReleaseFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleaseFacetValues400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListReleaseFacetValues400ApplicationProblemPlusJSONResponse) VisitListReleaseFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleaseFacetValues401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListReleaseFacetValues401ApplicationProblemPlusJSONResponse) VisitListReleaseFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleaseFacetValues403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListReleaseFacetValues403ApplicationProblemPlusJSONResponse) VisitListReleaseFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReleaseFacetValues500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListReleaseFacetValues500ApplicationProblemPlusJSONResponse) VisitListReleaseFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetReleaseRequestObject struct {
 	Id     string `json:"id"`
 	Params GetReleaseParams
@@ -4415,6 +6219,111 @@ func (response ListTracks500ApplicationProblemPlusJSONResponse) VisitListTracksR
 	return err
 }
 
+type ListTrackFacetValuesRequestObject struct {
+	Field  FacetField `json:"field"`
+	Params ListTrackFacetValuesParams
+}
+
+type ListTrackFacetValuesResponseObject interface {
+	VisitListTrackFacetValuesResponse(w http.ResponseWriter) error
+}
+
+type ListTrackFacetValues200JSONResponse FacetValueList
+
+func (response ListTrackFacetValues200JSONResponse) VisitListTrackFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackFacetValues400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListTrackFacetValues400ApplicationProblemPlusJSONResponse) VisitListTrackFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackFacetValues401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListTrackFacetValues401ApplicationProblemPlusJSONResponse) VisitListTrackFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackFacetValues403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListTrackFacetValues403ApplicationProblemPlusJSONResponse) VisitListTrackFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackFacetValues500ApplicationProblemPlusJSONResponse struct {
+	InternalErrorApplicationProblemPlusJSONResponse
+}
+
+func (response ListTrackFacetValues500ApplicationProblemPlusJSONResponse) VisitListTrackFacetValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.InternalErrorApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTrackRequestObject struct {
 	Id     string `json:"id"`
 	Params GetTrackParams
@@ -4541,6 +6450,9 @@ type StrictServerInterface interface {
 	// ListArtists List artists
 	// (GET /artists)
 	ListArtists(ctx context.Context, request ListArtistsRequestObject) (ListArtistsResponseObject, error)
+	// ListArtistFacetValues List the values of an artist field
+	// (GET /artists/facets/{field})
+	ListArtistFacetValues(ctx context.Context, request ListArtistFacetValuesRequestObject) (ListArtistFacetValuesResponseObject, error)
 	// GetArtist Get an artist
 	// (GET /artists/{id})
 	GetArtist(ctx context.Context, request GetArtistRequestObject) (GetArtistResponseObject, error)
@@ -4574,6 +6486,9 @@ type StrictServerInterface interface {
 	// ListReleases List releases
 	// (GET /releases)
 	ListReleases(ctx context.Context, request ListReleasesRequestObject) (ListReleasesResponseObject, error)
+	// ListReleaseFacetValues List the values of a release field
+	// (GET /releases/facets/{field})
+	ListReleaseFacetValues(ctx context.Context, request ListReleaseFacetValuesRequestObject) (ListReleaseFacetValuesResponseObject, error)
 	// GetRelease Get a release
 	// (GET /releases/{id})
 	GetRelease(ctx context.Context, request GetReleaseRequestObject) (GetReleaseResponseObject, error)
@@ -4586,6 +6501,9 @@ type StrictServerInterface interface {
 	// ListTracks List tracks
 	// (GET /tracks)
 	ListTracks(ctx context.Context, request ListTracksRequestObject) (ListTracksResponseObject, error)
+	// ListTrackFacetValues List the values of a track field
+	// (GET /tracks/facets/{field})
+	ListTrackFacetValues(ctx context.Context, request ListTrackFacetValuesRequestObject) (ListTrackFacetValuesResponseObject, error)
 	// GetTrack Get a track
 	// (GET /tracks/{id})
 	GetTrack(ctx context.Context, request GetTrackRequestObject) (GetTrackResponseObject, error)
@@ -4652,6 +6570,33 @@ func (sh *strictHandler) ListArtists(w http.ResponseWriter, r *http.Request, par
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListArtistsResponseObject); ok {
 		if err := validResponse.VisitListArtistsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListArtistFacetValues operation middleware
+func (sh *strictHandler) ListArtistFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListArtistFacetValuesParams) {
+	var request ListArtistFacetValuesRequestObject
+
+	request.Field = field
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListArtistFacetValues(ctx, request.(ListArtistFacetValuesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListArtistFacetValues")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListArtistFacetValuesResponseObject); ok {
+		if err := validResponse.VisitListArtistFacetValuesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4957,6 +6902,33 @@ func (sh *strictHandler) ListReleases(w http.ResponseWriter, r *http.Request, pa
 	}
 }
 
+// ListReleaseFacetValues operation middleware
+func (sh *strictHandler) ListReleaseFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListReleaseFacetValuesParams) {
+	var request ListReleaseFacetValuesRequestObject
+
+	request.Field = field
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListReleaseFacetValues(ctx, request.(ListReleaseFacetValuesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListReleaseFacetValues")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListReleaseFacetValuesResponseObject); ok {
+		if err := validResponse.VisitListReleaseFacetValuesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetRelease operation middleware
 func (sh *strictHandler) GetRelease(w http.ResponseWriter, r *http.Request, id string, params GetReleaseParams) {
 	var request GetReleaseRequestObject
@@ -5054,6 +7026,33 @@ func (sh *strictHandler) ListTracks(w http.ResponseWriter, r *http.Request, para
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListTracksResponseObject); ok {
 		if err := validResponse.VisitListTracksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTrackFacetValues operation middleware
+func (sh *strictHandler) ListTrackFacetValues(w http.ResponseWriter, r *http.Request, field FacetField, params ListTrackFacetValuesParams) {
+	var request ListTrackFacetValuesRequestObject
+
+	request.Field = field
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTrackFacetValues(ctx, request.(ListTrackFacetValuesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTrackFacetValues")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTrackFacetValuesResponseObject); ok {
+		if err := validResponse.VisitListTrackFacetValuesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

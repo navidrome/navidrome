@@ -1,0 +1,11 @@
+name: listFilter
+in: query
+description: |
+  The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each
+  condition, for example `listFilter=year:gte:2000&listFilter=tags.mood:calm`.
+required: false
+style: form
+explode: true
+example: ["year:gte:2000"]
+schema:
+  $ref: ../schemas/Filters.yaml

@@ -69,6 +69,9 @@ var _ = Describe("walk_dir_tree", func() {
 						"root/f/legit.mp3":       {Mode: fs.ModeSymlink, Data: []byte("realsong.mp3")},
 						"root/f/secret":          {Data: []byte("TOPSECRET")},
 						"root/f/evil.mp3":        {Mode: fs.ModeSymlink, Data: []byte("secret")},
+						"root/f/realsong.lrc":    {Data: []byte("[00:01.00]Line")},
+						"root/f/legit.lrc":       {Mode: fs.ModeSymlink, Data: []byte("realsong.lrc")},
+						"root/f/evil.lrc":        {Mode: fs.ModeSymlink, Data: []byte("secret")},
 						"root/g/.Hack Sign Original Soundtrack/track.mp3": {},
 						"root/h/.hidden.mp3":                              {},
 						"root/i/.git/config":                              {},
@@ -79,8 +82,9 @@ var _ = Describe("walk_dir_tree", func() {
 					},
 				}
 				job = &scanJob{
-					fs:  fsys,
-					lib: model.Library{Path: "/music"},
+					fs:             fsys,
+					lib:            model.Library{Path: "/music"},
+					lyricsSuffixes: lyrics.FileSuffixes(),
 				}
 			})
 
@@ -123,6 +127,9 @@ var _ = Describe("walk_dir_tree", func() {
 						Expect(folders["root/f"].audioFiles).To(HaveKey("legit.mp3"))
 						Expect(folders["root/f"].audioFiles).To(HaveKey("realsong.mp3"))
 						Expect(folders["root/f"].audioFiles).ToNot(HaveKey("evil.mp3"))
+						Expect(folders["root/f"].lyricsFiles).To(HaveKey("legit.lrc"))
+						Expect(folders["root/f"].lyricsFiles).To(HaveKey("realsong.lrc"))
+						Expect(folders["root/f"].lyricsFiles).ToNot(HaveKey("evil.lrc"))
 					} else {
 						Expect(folders).ToNot(HaveKey("root/e/symlink"))
 						Expect(folders["root/f"].audioFiles).To(HaveKey("realsong.mp3"))

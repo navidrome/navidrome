@@ -33,7 +33,7 @@ jobs:
               return core.error(`No matching pull request found`);
             }
 
-            const {data: {artifacts}} = await github.rest.actions.listWorkflowRunArtifacts({owner, repo, run_id});
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {owner, repo, run_id, per_page: 100});
             const downloadable = artifacts.filter((art) => !art.name.startsWith('octocov-'));
             if (!downloadable.length) {
               return core.error(`No artifacts found`);
@@ -43,6 +43,14 @@ jobs:
             for (const art of downloadable) {
               body += `\n* [${art.name}.zip](https://nightly.link/${owner}/${repo}/actions/artifacts/${art.id}.zip)`;
             }
+
+            // Pull requests from forks have no registry credentials, so their pipeline skips this job.
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {owner, repo, run_id, per_page: 100});
+            if (jobs.some((job) => job.name === 'Push to GHCR' && job.conclusion === 'success')) {
+              body += `\n\nOr use the Docker image:\n\n\`\`\`\ndocker pull ghcr.io/${owner}/${repo}:pr-${issue_number}\n\`\`\``;
+            }
+
+            body += `\n\n> [!WARNING]\n> [Back up your database](https://www.navidrome.org/docs/usage/admin/backup/) before you try this build. It may change the database in ways that a released version cannot use.`;
 
             const {data: comments} = await github.rest.issues.listComments({repo, owner, issue_number});
             // Match on the body too: octocov also comments as github-actions[bot].

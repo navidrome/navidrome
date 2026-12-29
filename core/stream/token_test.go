@@ -93,6 +93,14 @@ var _ = Describe("Token", func() {
 			Expect(req.Format).To(BeEmpty()) // direct play has no target format
 		})
 
+		It("accepts a token for a file modified at the Unix epoch", func() {
+			mf := &model.MediaFile{ID: "song-1", UpdatedAt: time.Unix(0, 0)}
+			token := createTokenForMedia("song-1", mf.UpdatedAt)
+
+			_, err := svc.ResolveRequestFromToken(ctx, token, mf, 0)
+			Expect(err).ToNot(HaveOccurred())
+		})
+
 		It("returns the transcode parameters from a transcode token", func() {
 			mf := &model.MediaFile{ID: "song-1", UpdatedAt: sourceTime}
 			token, err := svc.CreateTranscodeParams(&TranscodeDecision{

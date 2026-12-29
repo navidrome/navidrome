@@ -2,6 +2,7 @@ import * as React from 'react'
 import { render, screen } from '@testing-library/react'
 import UserEdit from './UserEdit'
 import { describe, it, expect, vi } from 'vitest'
+import { renewQueueCredentials } from '../actions'
 
 const defaultUser = {
   id: 'user1',
@@ -29,11 +30,15 @@ const adminUser = {
 
 const hooks = vi.hoisted(() => ({
   save: null,
+  formData: {},
   mutate: vi.fn(),
   notify: vi.fn(),
   redirect: vi.fn(),
   refresh: vi.fn(),
+  dispatch: vi.fn(),
 }))
+
+vi.mock('react-redux', () => ({ useDispatch: () => hooks.dispatch }))
 
 // Mock React-Admin completely with simpler implementations
 vi.mock('react-admin', () => ({
@@ -56,7 +61,7 @@ vi.mock('react-admin', () => ({
   ),
   Toolbar: ({ children }) => <div data-testid="toolbar">{children}</div>,
   SaveButton: () => <button data-testid="save-button">Save</button>,
-  FormDataConsumer: ({ children }) => children({ formData: {} }),
+  FormDataConsumer: ({ children }) => children({ formData: hooks.formData }),
   Typography: ({ children }) => <p>{children}</p>,
   required: () => () => null,
   email: () => () => null,
@@ -112,6 +117,36 @@ describe('<UserEdit />', () => {
     expect(screen.getByTestId('text-input-email')).toBeInTheDocument()
   })
 
+  describe('current password', () => {
+    beforeEach(() => {
+      localStorage.setItem('userId', 'user1')
+    })
+
+    afterEach(() => {
+      hooks.formData = {}
+      localStorage.removeItem('userId')
+    })
+
+    it('is asked when users change a password they know', () => {
+      hooks.formData = { changePassword: true }
+      render(<UserEdit id="user1" permissions="user" />)
+
+      expect(
+        screen.getByTestId('password-input-currentPassword'),
+      ).toBeInTheDocument()
+    })
+
+    it('is not asked when the password was auto-generated', () => {
+      hooks.formData = { changePassword: true, autogenPassword: true }
+      render(<UserEdit id="user1" permissions="user" />)
+
+      expect(
+        screen.queryByTestId('password-input-currentPassword'),
+      ).not.toBeInTheDocument()
+      expect(screen.getByTestId('password-input-password')).toBeInTheDocument()
+    })
+  })
+
   describe('save', () => {
     beforeEach(() => {
       vi.clearAllMocks()
@@ -130,6 +165,54 @@ describe('<UserEdit />', () => {
         { smart_count: 1 },
       )
       expect(hooks.redirect).toHaveBeenCalledWith('/user')
+    })
+
+    describe('player queue', () => {
+      const values = { id: 'user1', password: 'new' }
+      // The data provider stores the new token
+      const storeNewToken = () =>
+        localStorage.setItem('subsonic-token', 'new-token')
+
+      beforeEach(() => {
+        localStorage.setItem('subsonic-token', 'old-token')
+      })
+
+      afterEach(() => {
+        localStorage.removeItem('subsonic-token')
+      })
+
+      it.each([
+        ['the update succeeds', async () => storeNewToken()],
+        [
+          'only the library update fails',
+          async () => {
+            storeNewToken()
+            throw new Error('Forbidden')
+          },
+        ],
+      ])('gets the new credentials when %s', async (_, update) => {
+        hooks.mutate.mockImplementation(update)
+        render(<UserEdit id="user1" permissions="admin" />)
+        await hooks.save(values)
+        expect(hooks.dispatch).toHaveBeenCalledWith(renewQueueCredentials())
+      })
+
+      it.each([
+        ['the credentials do not change', async () => {}],
+        [
+          'the session ends',
+          async () => {
+            localStorage.removeItem('subsonic-token')
+            throw new Error('Unauthorized')
+          },
+        ],
+      ])('stays the same when %s', async (_, update) => {
+        hooks.mutate.mockImplementation(update)
+        render(<UserEdit id="user1" permissions="admin" />)
+        await hooks.save(values)
+        expect(hooks.notify).toHaveBeenCalled()
+        expect(hooks.dispatch).not.toHaveBeenCalled()
+      })
     })
 
     it('returns field errors when the update fails validation', async () => {

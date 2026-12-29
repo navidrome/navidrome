@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/agents"
 	"github.com/navidrome/navidrome/core/ffmpeg"
+	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/persistence"
 )
@@ -349,27 +351,19 @@ func (r *resolver) resolvePlaylist(ctx context.Context, playlistID string) (reso
 	}
 
 	var extErr error
-	for _, src := range []struct{ path, source string }{
-		{pl.UploadedImagePath(), "upload"},
-		{findPlaylistSidecarPath(ctx, pl.Path), "folder"},
+	// A local ExternalImageURL is file-backed and served in place; only http(s) needs the gated fetch.
+	localImg, remoteImg := classifyPlaylistImage(pl.ExternalImageURL)
+	for _, step := range []func() (resolution, bool){
+		func() (resolution, bool) { return resolveLocalFile(pl.UploadedImagePath(), "upload") },
+		func() (resolution, bool) { return r.resolvePlaylistFile(ctx, findPlaylistSidecarPath(ctx, pl.Path)) },
+		func() (resolution, bool) { return r.resolvePlaylistFile(ctx, localImg) },
 	} {
-		res, ok := resolveLocalFile(src.path, src.source)
+		res, ok := step()
 		if ok {
 			return res, nil
 		}
 		if res.localError {
 			// These outrank the generated grid; falling through would replace them with it.
-			return res, nil
-		}
-	}
-	// A local ExternalImageURL is file-backed and served in place; only http(s) needs the gated fetch.
-	localImg, remoteImg := classifyPlaylistImage(pl.ExternalImageURL)
-	if localImg != "" {
-		res, ok := resolveLocalFile(localImg, "folder")
-		if ok {
-			return res, nil
-		}
-		if res.localError {
 			return res, nil
 		}
 	}
@@ -503,6 +497,53 @@ func resolveExternalStep(gate gateFunc, name string, sf sourceFunc) (resolution,
 		return resolution{}, false, nil
 	}
 	return resolution{}, false, err
+}
+
+func (r *resolver) resolvePlaylistFile(ctx context.Context, path string) (resolution, bool) {
+	f, err := openPlaylistImage(ctx, r.ds, path)
+	if err != nil {
+		return resolution{source: "folder", localError: !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, model.ErrOutsideLibrary)}, false
+	}
+	return resolution{reader: f, source: "folder", sourcePath: path, refMtime: openedMtime(f)}, true
+}
+
+// openPlaylistImage opens a playlist image from disk only if it stays inside its library or its own folder.
+func openPlaylistImage(ctx context.Context, ds model.DataStore, path string) (*os.File, error) {
+	if path == "" || !model.IsImageFile(path) {
+		return nil, fs.ErrNotExist
+	}
+	libs, err := ds.Library().GetAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Paths can be relative, like the default ./music, so both sides are made absolute before matching.
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	for i := range libs {
+		if libs[i].Path == "" {
+			continue
+		}
+		if abs, err := filepath.Abs(libs[i].Path); err == nil {
+			libs[i].Path = abs
+		}
+	}
+	var libPath string
+	if lib, ok := model.NewLibraryMatcher(libs).FindLibrary(path); ok {
+		libPath = lib.Path
+	}
+	f, target, err := model.OpenInLibrary(libPath, path)
+	if err == nil && !model.IsImageFile(target) {
+		f.Close()
+		err = model.ErrOutsideLibrary
+	}
+	if err != nil {
+		if errors.Is(err, model.ErrOutsideLibrary) {
+			log.Warn(ctx, "Artwork: Ignoring playlist image that links outside the library", "path", path)
+		}
+		return nil, err
+	}
+	return f, nil
 }
 
 // classifyPlaylistImage splits a playlist ExternalImageURL into a local filesystem path or a

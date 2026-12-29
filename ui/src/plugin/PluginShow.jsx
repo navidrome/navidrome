@@ -21,7 +21,43 @@ import { InfoCard } from './InfoCard'
 import { ManifestSection } from './ManifestSection'
 import { ConfigCard } from './ConfigCard'
 import { UsersPermissionCard } from './UsersPermissionCard'
+import { AuthPermissionCard } from './AuthPermissionCard'
 import { LibraryPermissionCard } from './LibraryPermissionCard'
+import { NetworkPermissionCard } from './NetworkPermissionCard'
+import { SQLitePermissionCard } from './SQLitePermissionCard'
+
+const hostsToText = (hostsJson) => {
+  try {
+    return JSON.parse(hostsJson).join('\n')
+  } catch {
+    return ''
+  }
+}
+
+const textToHosts = (text) =>
+  JSON.stringify(
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean),
+  )
+
+const sizeUnits = [
+  ['GiB', 2 ** 30],
+  ['GB', 1e9],
+  ['MiB', 2 ** 20],
+  ['MB', 1e6],
+  ['KiB', 2 ** 10],
+  ['KB', 1e3],
+  ['B', 1],
+]
+
+// sizeToText writes bytes in the largest unit that divides them, so the server parses the text back to the same bytes
+const sizeToText = (bytes) => {
+  if (!bytes) return ''
+  const [unit, size] = sizeUnits.find(([, size]) => bytes % size === 0)
+  return `${bytes / size}${unit}`
+}
 
 // Main show layout component
 const PluginShowLayout = () => {
@@ -45,6 +81,10 @@ const PluginShowLayout = () => {
   const [lastRecordUsers, setLastRecordUsers] = useState(null)
   const [lastRecordAllUsers, setLastRecordAllUsers] = useState(null)
 
+  // Auth permission state
+  const [linkByUsername, setLinkByUsername] = useState(false)
+  const [createUsers, setCreateUsers] = useState(false)
+
   // Libraries permission state
   const [selectedLibraries, setSelectedLibraries] = useState([])
   const [allLibraries, setAllLibraries] = useState(false)
@@ -53,6 +93,10 @@ const PluginShowLayout = () => {
   const [lastRecordAllLibraries, setLastRecordAllLibraries] = useState(null)
   const [lastRecordAllowWriteAccess, setLastRecordAllowWriteAccess] =
     useState(null)
+
+  const [restrictHosts, setRestrictHosts] = useState(false)
+  const [allowedHostsText, setAllowedHostsText] = useState('')
+  const [sqliteMaxSizeText, setSqliteMaxSizeText] = useState('')
 
   // Parse JSON config to object
   const jsonToObject = useCallback((jsonString) => {
@@ -97,6 +141,14 @@ const PluginShowLayout = () => {
     }
   }, [record, lastRecordUsers, lastRecordAllUsers, isDirty])
 
+  // Initialize/update auth permission state when record loads or changes
+  React.useEffect(() => {
+    if (record && !isDirty) {
+      setLinkByUsername(record.linkByUsername || false)
+      setCreateUsers(record.createUsers || false)
+    }
+  }, [record, isDirty])
+
   // Initialize/update libraries permission state when record loads or changes
   React.useEffect(() => {
     if (record && !isDirty) {
@@ -131,6 +183,14 @@ const PluginShowLayout = () => {
     isDirty,
   ])
 
+  React.useEffect(() => {
+    if (record && !isDirty) {
+      setRestrictHosts(record.restrictHosts || false)
+      setAllowedHostsText(hostsToText(record.allowedHosts))
+      setSqliteMaxSizeText(sizeToText(record.sqliteMaxSize))
+    }
+  }, [record, isDirty])
+
   const handleConfigDataChange = useCallback(
     (newData, errors) => {
       setConfigData(newData)
@@ -155,6 +215,16 @@ const PluginShowLayout = () => {
     setIsDirty(true)
   }, [])
 
+  const handleLinkByUsernameChange = useCallback((newLinkByUsername) => {
+    setLinkByUsername(newLinkByUsername)
+    setIsDirty(true)
+  }, [])
+
+  const handleCreateUsersChange = useCallback((newCreateUsers) => {
+    setCreateUsers(newCreateUsers)
+    setIsDirty(true)
+  }, [])
+
   const handleSelectedLibrariesChange = useCallback((newSelectedLibraries) => {
     setSelectedLibraries(newSelectedLibraries)
     setIsDirty(true)
@@ -167,6 +237,21 @@ const PluginShowLayout = () => {
 
   const handleAllowWriteAccessChange = useCallback((newAllowWriteAccess) => {
     setAllowWriteAccess(newAllowWriteAccess)
+    setIsDirty(true)
+  }, [])
+
+  const handleRestrictHostsChange = useCallback((newRestrictHosts) => {
+    setRestrictHosts(newRestrictHosts)
+    setIsDirty(true)
+  }, [])
+
+  const handleAllowedHostsChange = useCallback((newAllowedHosts) => {
+    setAllowedHostsText(newAllowedHosts)
+    setIsDirty(true)
+  }, [])
+
+  const handleSqliteMaxSizeChange = useCallback((newSqliteMaxSize) => {
+    setSqliteMaxSizeText(newSqliteMaxSize)
     setIsDirty(true)
   }, [])
 
@@ -214,11 +299,29 @@ const PluginShowLayout = () => {
       data.allUsers = allUsers
     }
 
+    // Include login settings if auth permission is present
+    if (parsedManifest?.permissions?.auth) {
+      data.linkByUsername = linkByUsername
+      data.createUsers = createUsers && allUsers
+    }
+
     // Include libraries data if library permission is present
     if (parsedManifest?.permissions?.library) {
       data.libraries = JSON.stringify(selectedLibraries)
       data.allLibraries = allLibraries
       data.allowWriteAccess = allowWriteAccess
+    }
+
+    if (
+      parsedManifest?.permissions?.http ||
+      parsedManifest?.permissions?.websocket
+    ) {
+      data.restrictHosts = restrictHosts
+      data.allowedHosts = textToHosts(allowedHostsText)
+    }
+
+    if (parsedManifest?.permissions?.sqlite) {
+      data.sqliteMaxSize = sqliteMaxSizeText.trim()
     }
 
     updatePlugin('plugin', record.id, data, record)
@@ -228,9 +331,14 @@ const PluginShowLayout = () => {
     configData,
     selectedUsers,
     allUsers,
+    linkByUsername,
+    createUsers,
     selectedLibraries,
     allLibraries,
     allowWriteAccess,
+    restrictHosts,
+    allowedHostsText,
+    sqliteMaxSizeText,
   ])
 
   // Parse manifest
@@ -310,6 +418,16 @@ const PluginShowLayout = () => {
           onAllUsersChange={handleAllUsersChange}
         />
 
+        <AuthPermissionCard
+          manifest={manifest}
+          classes={classes}
+          allUsers={allUsers}
+          linkByUsername={linkByUsername}
+          createUsers={createUsers}
+          onLinkByUsernameChange={handleLinkByUsernameChange}
+          onCreateUsersChange={handleCreateUsersChange}
+        />
+
         <LibraryPermissionCard
           manifest={manifest}
           classes={classes}
@@ -319,6 +437,22 @@ const PluginShowLayout = () => {
           onSelectedLibrariesChange={handleSelectedLibrariesChange}
           onAllLibrariesChange={handleAllLibrariesChange}
           onAllowWriteAccessChange={handleAllowWriteAccessChange}
+        />
+
+        <NetworkPermissionCard
+          manifest={manifest}
+          classes={classes}
+          restrictHosts={restrictHosts}
+          allowedHosts={allowedHostsText}
+          onRestrictHostsChange={handleRestrictHostsChange}
+          onAllowedHostsChange={handleAllowedHostsChange}
+        />
+
+        <SQLitePermissionCard
+          manifest={manifest}
+          classes={classes}
+          maxSize={sqliteMaxSizeText}
+          onMaxSizeChange={handleSqliteMaxSizeChange}
         />
 
         <Box display="flex" justifyContent="flex-end">

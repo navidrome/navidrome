@@ -253,6 +253,10 @@ func (r *artistRepository) Get(ctx context.Context, id string) (*model.Artist, e
 	return &res[0], nil
 }
 
+func (r *artistRepository) GetByIDs(ctx context.Context, ids []string) (model.Artists, error) {
+	return r.GetAll(ctx, model.QueryOptions{Filters: Eq{"artist.id": ids}})
+}
+
 func (r *artistRepository) GetAll(ctx context.Context, options ...model.QueryOptions) (model.Artists, error) {
 	sel := r.selectArtist(ctx, options...)
 	res, err := r.queryModels[dbArtist](ctx, sel)
@@ -508,89 +512,67 @@ const (
 	namedReleaseID SQL = "CASE WHEN mf.album_id NOT IN unnamed THEN mf.album_id END"
 )
 
-// RefreshStats recalculates the per-library stats in library_artist, in batches, for the artists updated
-// after the oldest library scan time, or for every artist when allArtists is true.
+// RefreshStats updates all artists or just those changed since the oldest library scan.
+// It returns the number of library_artist rows whose stats changed.
 func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (int64, error) {
-	var allTouchedArtistIDs []string
-	var err error
-	if allArtists {
-		// Refresh stats for all artists
-		sq := Select("DISTINCT id").From("artist").Where(NotEq{"id": ""})
-		if allTouchedArtistIDs, err = sq.Column[string](ctx, r.db); err != nil {
-			return 0, fmt.Errorf("fetching all artist IDs: %w", err)
-		}
-		log.Debug(ctx, "RefreshStats: Refreshing all artists.", "count", len(allTouchedArtistIDs))
-	} else {
-		// Only refresh artists with updated timestamps
-		sq := Select("DISTINCT id").From("artist").
-			Where(Expr("updated_at > " + lastScanOrNever("(SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)")))
-		if allTouchedArtistIDs, err = sq.Column[string](ctx, r.db); err != nil {
-			return 0, fmt.Errorf("fetching touched artist IDs: %w", err)
-		}
-		log.Debug(ctx, "RefreshStats: Refreshing touched artists.", "count", len(allTouchedArtistIDs))
+	var touched SQL
+	artistFilter := SQL("<> ''")
+	eligible := "id " + artistFilter
+	if !allArtists {
+		eligible = "updated_at > " + lastScanOrNever("(SELECT last_scan_at FROM library ORDER BY last_scan_at ASC LIMIT 1)")
+		touched = "touched AS MATERIALIZED (SELECT id FROM artist WHERE " + eligible + "), "
+		artistFilter = "IN (SELECT id FROM touched)"
 	}
 
-	if len(allTouchedArtistIDs) == 0 {
-		log.Debug(ctx, "RefreshStats: No artists to update.")
+	hasArtists, err := Expr("SELECT EXISTS (SELECT 1 FROM artist WHERE " + eligible + ")").Value[bool](ctx, r.db)
+	if err != nil {
+		return 0, fmt.Errorf("checking artists to refresh: %w", err)
+	}
+	if !hasArtists {
 		return 0, nil
 	}
 
-	const batchUpdateStatsSQL SQL = `
-    WITH ` + unnamedAlbums + `,
-    credits AS MATERIALIZED (
-        SELECT mfa.artist_id, mf.library_id, mfa.role, mf.id AS track_id, mf.size, mf.album_id,
-               ` + namedReleaseID + ` AS release_id
-        FROM media_file_artists mfa
-        JOIN media_file mf ON mf.id = mfa.media_file_id
-        WHERE mfa.artist_id IN (?)
+	updateStats := `
+    WITH ` + touched + unnamedAlbums + `,
+    tracks AS (
+        -- A performer can have several sub-roles on the same track.
+        SELECT artist_id, media_file_id, jsonb_group_array(DISTINCT role) AS roles,
+               max(role IN ('artist', 'albumartist')) AS main_credit
+        FROM media_file_artists
+        WHERE artist_id ` + artistFilter + `
+        GROUP BY artist_id, media_file_id
     ),
-    combined_counters AS (
-        SELECT artist_id, library_id, role, count(DISTINCT album_id) AS album_count,
-               count(DISTINCT release_id) AS release_count, count(DISTINCT track_id) AS track_count, sum(size) AS size
-        FROM credits
-        GROUP BY artist_id, library_id, role
-        UNION ALL
-        SELECT artist_id, library_id, 'total', count(DISTINCT album_id),
-               count(DISTINCT release_id), count(DISTINCT track_id), sum(size)
-        FROM credits
-        GROUP BY artist_id, library_id
-        UNION ALL
-        SELECT artist_id, library_id, 'maincredit', count(DISTINCT album_id),
-               count(DISTINCT release_id), count(DISTINCT track_id), sum(size)
-        FROM credits
-        WHERE role IN ('albumartist', 'artist')
-        GROUP BY artist_id, library_id
+    counters AS (
+        SELECT t.artist_id, mf.library_id, j.value AS role,
+               count(DISTINCT mf.album_id) AS albums,
+               count(DISTINCT mf.album_id) FILTER (WHERE mf.album_id IN unnamed) AS unnamed_albums,
+               count(*) AS tracks, sum(mf.size) AS bytes
+        FROM tracks t
+        JOIN media_file mf ON mf.id = t.media_file_id
+        -- Append the aggregate roles once per track so overlapping credits never double its size.
+        CROSS JOIN json_each(
+            CASE WHEN t.main_credit THEN jsonb_insert(t.roles, '$[#]', 'total', '$[#]', 'maincredit')
+                 ELSE jsonb_insert(t.roles, '$[#]', 'total') END
+        ) j
+        GROUP BY t.artist_id, mf.library_id, j.value
     ),
-    library_artist_counters AS (
-        SELECT artist_id,
-               library_id,
-               json_group_object(
-                       role,
-                       json_object('a', album_count, 'r', release_count, 'm', track_count, 's', size)
-               ) AS counters
-        FROM combined_counters
+    stats_by_artist AS (
+        SELECT artist_id, library_id, json_group_object(
+            role, json_object('a', albums, 'r', albums - unnamed_albums, 'm', tracks, 's', bytes)
+        ) AS data
+        FROM counters
         GROUP BY artist_id, library_id
     )
-    UPDATE library_artist
-    SET stats = coalesce((SELECT counters FROM library_artist_counters lac
-                         WHERE lac.artist_id = library_artist.artist_id
-                         AND lac.library_id = library_artist.library_id), '{}')
-    WHERE library_artist.artist_id IN (?);`
+    UPDATE library_artist AS dest
+    SET stats = coalesce(src.data, '{}')
+    FROM library_artist AS la
+    LEFT JOIN stats_by_artist AS src USING (artist_id, library_id)
+    WHERE dest.rowid = la.rowid AND la.artist_id ` + artistFilter + `
+      AND la.stats IS NOT coalesce(src.data, '{}')`
 
-	var totalRowsAffected int64 = 0
-	const batchSize = 1000
-
-	batchCounter := 0
-	for artistIDBatch := range slice.CollectChunks(slices.Values(allTouchedArtistIDs), batchSize) {
-		batchCounter++
-		log.Trace(ctx, "RefreshStats: Processing batch", "batchNum", batchCounter, "batchSize", len(artistIDBatch))
-
-		ids := List(artistIDBatch)
-		rowsAffected, err := r.executeSQL(ctx, Expr(batchUpdateStatsSQL, consts.UnknownAlbum, ids, ids))
-		if err != nil {
-			return totalRowsAffected, fmt.Errorf("executing batch update for artist stats (batch %d): %w", batchCounter, err)
-		}
-		totalRowsAffected += rowsAffected
+	totalRowsAffected, err := r.executeSQL(ctx, Expr(updateStats, consts.UnknownAlbum))
+	if err != nil {
+		return 0, fmt.Errorf("updating artist stats: %w", err)
 	}
 
 	// Remove library_artist entries for artists that no longer have any content in a library.
@@ -611,7 +593,7 @@ func (r *artistRepository) RefreshStats(ctx context.Context, allArtists bool) (i
 		}
 	}
 
-	log.Debug(ctx, "RefreshStats: Successfully updated stats.", "totalArtistsProcessed", len(allTouchedArtistIDs), "totalDBRowsAffected", totalRowsAffected)
+	log.Debug(ctx, "RefreshStats: Successfully updated stats.", "totalDBRowsAffected", totalRowsAffected)
 	return totalRowsAffected, nil
 }
 
