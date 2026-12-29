@@ -31,13 +31,15 @@ var _ = Describe("FileHaunter", func() {
 
 		// Use a short haunter period so cleanup runs promptly; the assertions
 		// below poll with Eventually instead of racing a fixed sleep.
-		fsCache, err = fscache.NewCacheWithHaunter(fs, fscache.NewLRUHaunterStrategy(
-			cache.NewFileHaunter("", maxItems, maxSize, 100*time.Millisecond),
-		))
+		haunter := cache.NewFileHaunter("", maxItems, maxSize, 100*time.Millisecond)
+		fsCache, err = fscache.NewCacheWithHaunter(fs, fscache.NewLRUHaunterStrategy(haunter))
 		Expect(err).ToNot(HaveOccurred())
 		DeferCleanup(fsCache.Clean)
 
 		Expect(createTestFiles(fsCache)).To(Succeed())
+		for range 5 {
+			haunter.AddWritten(5)
+		}
 	})
 
 	Context("When maxSize is defined", func() {
@@ -62,6 +64,48 @@ var _ = Describe("FileHaunter", func() {
 		})
 	})
 
+	Context("When entries are in use", func() {
+		BeforeEach(func() {
+			maxSize = 20
+		})
+
+		It("counts them towards maxSize, but only removes idle files", func() {
+			r := createCachedStream(fsCache, "playing", "123456789012345678901234567890")
+			DeferCleanup(r.Close)
+
+			Eventually(func(g Gomega) {
+				for i := range 6 {
+					g.Expect(fsCache.Exists(fmt.Sprintf("stream-%d", i))).To(BeFalse())
+				}
+			}).WithTimeout(5 * time.Second).WithPolling(50 * time.Millisecond).Should(Succeed())
+			Expect(fsCache.Exists("playing")).To(BeTrue())
+		})
+	})
+
+	It("only reads the cache when a limit is exceeded", func() {
+		h := cache.NewFileHaunter("", 3, 20, time.Second)
+		accessor := &countingAccessor{}
+		scans := func() int {
+			accessor.scans = 0
+			h.Scrub(accessor)
+			return accessor.scans
+		}
+		Expect(scans()).To(Equal(1), "the first run must count the existing files")
+		Expect(scans()).To(Equal(0))
+
+		h.AddWritten(20)
+		Expect(scans()).To(Equal(0), "exactly at maxSize")
+		h.AddWritten(1)
+		Expect(scans()).To(Equal(1), "over maxSize")
+
+		for range 3 {
+			h.AddWritten(1)
+		}
+		Expect(scans()).To(Equal(0), "exactly at maxItems")
+		h.AddWritten(1)
+		Expect(scans()).To(Equal(1), "over maxItems")
+	})
+
 	Context("When maxItems is defined", func() {
 		BeforeEach(func() {
 			maxItems = 3
@@ -82,6 +126,14 @@ var _ = Describe("FileHaunter", func() {
 		})
 	})
 })
+
+// countingAccessor is an empty cache that counts how many times its entries are listed.
+type countingAccessor struct {
+	fscache.CacheAccessor
+	scans int
+}
+
+func (a *countingAccessor) EnumerateEntries(func(string, fscache.Entry) bool) { a.scans++ }
 
 func createTestFiles(c *fscache.FSCache) error {
 	// Create 5 normal files and 1 empty
