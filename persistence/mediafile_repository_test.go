@@ -130,7 +130,7 @@ var _ = Describe("MediaRepository", func() {
 		It("counts starred songs when an annotation filter is present", func() {
 			// Come Together (id 1002) is starred for the admin user in the seed data
 			count, err := adminRepo.CountAll(adminCtx, model.QueryOptions{
-				Filters: annotationBoolFilter("starred")("starred", "true"),
+				Filters: starredFilter("starred", "true"),
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(count).To(Equal(int64(1)))
@@ -138,7 +138,7 @@ var _ = Describe("MediaRepository", func() {
 
 		It("counts with starred=false without a 'no such column' error (join kept)", func() {
 			count, err := adminRepo.CountAll(adminCtx, model.QueryOptions{
-				Filters: annotationBoolFilter("starred")("starred", "false"),
+				Filters: starredFilter("starred", "false"),
 			})
 			Expect(err).ToNot(HaveOccurred())
 			// All songs except the one starred one
@@ -249,6 +249,74 @@ var _ = Describe("MediaRepository", func() {
 		plan, err := queryPlan(testDB(), stmt.query, stmt.args...)
 		Expect(err).ToNot(HaveOccurred())
 		Expect(plan).To(ContainElement(ContainSubstring("media_file_visible_title")))
+	})
+
+	Describe("native API song list", func() {
+		var adminCtx context.Context
+
+		BeforeEach(func() {
+			adminCtx = request.WithUser(ctx, adminUser)
+			gone := model.MediaFile{ID: "list-missing", Path: "list-missing", LibraryID: 1, Title: "A", OrderTitle: "a", Missing: true}
+			Expect(mr.Put(adminCtx, &gone)).To(Succeed())
+			DeferCleanup(func() { _ = mr.Delete(adminCtx, gone.ID) })
+		})
+
+		DescribeTable("filters by missing", func(value string, wantMissing bool, wantCount int) {
+			opts := rest.QueryOptions{Sort: "title", Filters: map[string]any{"missing": value}}
+			tracks, err := mr.ReadAll(adminCtx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(tracks).To(HaveLen(wantCount))
+			Expect(tracks).To(HaveEach(HaveField("Missing", wantMissing)))
+			Expect(mr.Count(adminCtx, opts)).To(BeEquivalentTo(wantCount))
+		},
+			Entry("only visible tracks", "false", false, 13),
+			Entry("only missing tracks", "true", true, 1),
+		)
+
+		DescribeTable("reads visible tracks in sort order instead of sorting the library", func(sort string) {
+			spy := analyzedSpy()
+			_, err := newSQLStore(spy).MediaFile().ReadAll(adminCtx,
+				rest.QueryOptions{Sort: sort, Max: 2, Filters: map[string]any{"missing": "false"}})
+			Expect(err).ToNot(HaveOccurred())
+			Expect(spy.plan(spy.statements[0])).ToNot(ContainElement("USE TEMP B-TREE FOR ORDER BY"))
+		},
+			Entry("by title", "title"),
+			Entry("by artist", "artist"),
+			Entry("by date added", "recently_added"),
+		)
+
+		DescribeTable("reads only the tracks of the libraries it lists", func(user func() context.Context, filters map[string]any) {
+			userCtx, spy := user(), analyzedSpy()
+			repo := newSQLStore(spy).MediaFile()
+			opts := rest.QueryOptions{Sort: "title", Max: 2, Filters: filters}
+			_, err := repo.ReadAll(userCtx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(repo.Count(userCtx, opts)).To(BeNumerically(">", 0))
+
+			lists := slices.DeleteFunc(slices.Clone(spy.statements), func(s spiedStatement) bool { return !strings.Contains(s.query, "FROM media_file") })
+			Expect(lists).To(HaveLen(2))
+			for _, stmt := range lists {
+				Expect(spy.plan(stmt)).To(ContainElement(MatchRegexp(`SEARCH media_file .*\(missing=\? AND library_id=\?\)`)))
+			}
+		},
+			Entry("user of one library", asRestricted, map[string]any{"missing": "false"}),
+			Entry("admin with a library filter", asAdmin, map[string]any{"missing": "false", "library_id": "1"}),
+		)
+
+		It("lists and counts starred tracks from the user's stars", func() {
+			spy := analyzedSpy()
+			repo := newSQLStore(spy).MediaFile()
+			opts := rest.QueryOptions{Sort: "title", Max: 2, Filters: map[string]any{"missing": "false", "starred": "true"}}
+			tracks, err := repo.ReadAll(adminCtx, opts)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(tracks).To(HaveExactElements(HaveField("ID", songComeTogether.ID)))
+			list := spy.statements[0]
+			Expect(repo.Count(adminCtx, opts)).To(BeEquivalentTo(1))
+
+			for _, stmt := range []spiedStatement{list, spy.last()} {
+				Expect(spy.plan(stmt)).To(ContainElement(ContainSubstring("annotation_user_starred (user_id=? AND item_type=? AND starred>?)")))
+			}
+		})
 	})
 
 	DescribeTable("lists visible tracks with the same plan as without the statistics index", func(sort string) {

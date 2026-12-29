@@ -111,6 +111,14 @@ func annotationBoolFilter(field SQL) filterFunc {
 	}
 }
 
+// starredFilter compares the bare column when true, so SQLite can start from annotation_user_starred.
+func starredFilter(field SQL, value any) Sqlizer {
+	if v, ok := value.(string); ok && strings.EqualFold(v, "true") {
+		return Gt{"starred": 0}
+	}
+	return annotationBoolFilter("starred")(field, value)
+}
+
 func (r annotations) annId(ctx context.Context, itemID ...string) And {
 	userID := loggedUser(ctx).ID
 	return And{
