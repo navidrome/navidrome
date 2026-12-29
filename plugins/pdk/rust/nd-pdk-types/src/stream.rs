@@ -9,6 +9,7 @@ extern "C" {
     fn stream_write(handle: i64, buf: u64, len: i64) -> i64;
     fn stream_copy(dst: i64, src: i64) -> i64;
     fn stream_close(handle: i64) -> i64;
+    fn stream_buffer() -> i64;
     fn stream_error() -> i64;
 }
 
@@ -25,6 +26,16 @@ pub struct Stream {
 impl Stream {
     pub fn from_handle(handle: u32) -> Self {
         Stream { handle, buf: None }
+    }
+
+    /// Creates an empty stream held in Navidrome's memory: writes append and reads consume. Write bytes to it,
+    /// then pass it to a host function, which only accepts streams from Navidrome.
+    pub fn new_buffer() -> io::Result<Stream> {
+        let handle = unsafe { stream_buffer() };
+        if handle < 0 {
+            return Err(last_error());
+        }
+        Ok(Stream::from_handle(handle as u32))
     }
 
     pub fn handle(&self) -> u32 {

@@ -2,7 +2,8 @@
 
 use extism_pdk::*;
 use serde::{Deserialize, Serialize};
-use std::io::Read;
+use nd_pdk_types::stream::{self, Stream};
+use std::io::{Read, Write};
 
 use crate::streamtest;
 
@@ -72,6 +73,57 @@ pub fn wrap(Json(input): Json<Input>) -> FnResult<Json<Output>> {
             }
         }
         Ok(None) => out.error = "no response".to_string(),
+        Err(e) => out.error = e.to_string(),
+    }
+    Ok(Json(out))
+}
+
+fn new_buffer(text: &str) -> std::io::Result<Stream> {
+    let mut buf = Stream::new_buffer()?;
+    buf.write_all(text.as_bytes())?;
+    Ok(buf)
+}
+
+// Writes and reads back a buffer twice, so the second read follows an end of stream.
+#[plugin_fn]
+pub fn buffer_roundtrip(Json(input): Json<Input>) -> FnResult<Json<Output>> {
+    let mut out = Output::default();
+    let result = Stream::new_buffer().and_then(|mut buf| {
+        let mut parts = Vec::new();
+        for _ in 0..2 {
+            buf.write_all(input.text.as_bytes())?;
+            let mut data = String::new();
+            buf.read_to_string(&mut data)?;
+            parts.push(data);
+        }
+        buf.close()?;
+        Ok(parts.join("|"))
+    });
+    match result {
+        Ok(data) => out.data = data,
+        Err(e) => out.error = e.to_string(),
+    }
+    Ok(Json(out))
+}
+
+#[plugin_fn]
+pub fn buffer_drain(Json(input): Json<Input>) -> FnResult<Json<Output>> {
+    let mut out = Output::default();
+    let result = new_buffer(&input.text)
+        .map_err(Error::from)
+        .and_then(|buf| streamtest::drain(Some(buf)));
+    match result {
+        Ok(data) => out.data = data,
+        Err(e) => out.error = e.to_string(),
+    }
+    Ok(Json(out))
+}
+
+#[plugin_fn]
+pub fn buffer_copy_self(Json(input): Json<Input>) -> FnResult<Json<Output>> {
+    let mut out = Output::default();
+    match new_buffer(&input.text).and_then(|buf| stream::copy(&buf, &buf)) {
+        Ok(n) => out.size = n as i64,
         Err(e) => out.error = e.to_string(),
     }
     Ok(Json(out))

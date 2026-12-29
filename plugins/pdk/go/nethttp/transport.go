@@ -1,0 +1,176 @@
+// Package nethttp lets plugins use net/http clients: &http.Client{Transport: nethttp.Transport{}}. The PDK README
+// describes its timeouts and TinyGo limits.
+package nethttp
+
+import (
+	"cmp"
+	"context"
+	"io"
+	"math"
+	"net/http"
+	"reflect"
+	"runtime"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/navidrome/navidrome/plugins/pdk/go/host"
+	"github.com/navidrome/navidrome/plugins/pdk/go/stream"
+)
+
+// Transport is an http.RoundTripper over host.HTTPExecute. The zero value is ready to use.
+type Transport struct{}
+
+func (Transport) RoundTrip(req *http.Request) (*http.Response, error) {
+	timeoutMs, err := headerTimeout(req.Context())
+	if err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+	body, length, err := requestBody(req)
+	if err != nil {
+		return nil, err
+	}
+	headers := req.Header.Clone()
+	if headers == nil {
+		headers = http.Header{}
+	}
+	// Like net/http, the request decides the length, not a header the caller set.
+	headers.Del("Content-Length")
+	if length > 0 {
+		headers.Set("Content-Length", strconv.FormatInt(length, 10))
+	}
+	resp, err := host.HTTPExecute(host.HTTPStreamRequest{
+		Method:  cmp.Or(req.Method, http.MethodGet),
+		URL:     req.URL.String(),
+		Headers: headers,
+		// TinyGo's http.Client calls the Transport once and never follows redirects, so Navidrome does.
+		NoFollowRedirects: runtime.Compiler != "tinygo",
+		Body:              body,
+		TimeoutMs:         timeoutMs,
+	})
+	if err != nil {
+		// net/http reports a passed deadline as the ctx error, which callers check with errors.Is.
+		if deadline, ok := req.Context().Deadline(); ok && untilWall(deadline) <= 0 {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, err
+	}
+	return newResponse(req, resp), nil
+}
+
+func headerTimeout(ctx context.Context) (int32, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return 0, nil
+	}
+	left := untilWall(deadline)
+	if left <= 0 {
+		return 0, context.DeadlineExceeded
+	}
+	// Rounded up, so the host gives up at or after the deadline, never before it.
+	ms := (left + time.Millisecond - 1) / time.Millisecond
+	return int32(min(ms, math.MaxInt32)), nil
+}
+
+// untilWall reads the wall clock: Navidrome gives plugins a fake monotonic clock that does not follow real time.
+func untilWall(t time.Time) time.Duration {
+	return time.Until(t.Round(0))
+}
+
+// requestBody consumes req.Body and returns the body for the host, with its length, or 0 when unknown.
+func requestBody(req *http.Request) (io.ReadCloser, int64, error) {
+	if req.Body == nil || req.Body == http.NoBody {
+		return nil, 0, nil
+	}
+	if s := hostStream(req.Body); s != nil {
+		return s, max(req.ContentLength, 0), nil
+	}
+	defer req.Body.Close()
+	buf, err := stream.NewBuffer()
+	if err != nil {
+		return nil, 0, err
+	}
+	n, err := io.Copy(buf, req.Body)
+	if err != nil || n == 0 {
+		_ = buf.Close()
+		return nil, 0, err
+	}
+	return buf, n, nil
+}
+
+// recent maps recent responses to their body streams: http.Client with a Timeout wraps resp.Body, and a relay that
+// sends the wrapper on must still pass the stream, not buffer it whole. Older responses fall back to buffering.
+var recent struct {
+	sync.Mutex
+	ring [64]sentBody
+	next int
+}
+
+type sentBody struct {
+	resp *http.Response
+	body *stream.Stream
+}
+
+func remember(resp *http.Response, body *stream.Stream) {
+	recent.Lock()
+	defer recent.Unlock()
+	recent.ring[recent.next] = sentBody{resp, body}
+	recent.next = (recent.next + 1) % len(recent.ring)
+}
+
+// hostStream returns the host stream behind body, or nil.
+func hostStream(body io.ReadCloser) *stream.Stream {
+	if s, ok := body.(*stream.Stream); ok {
+		return s
+	}
+	// Comparing interfaces panics when both hold the same uncomparable type.
+	if !reflect.TypeOf(body).Comparable() {
+		return nil
+	}
+	recent.Lock()
+	defer recent.Unlock()
+	for i, r := range recent.ring {
+		if r.resp != nil && r.resp.Body == body {
+			recent.ring[i] = sentBody{}
+			return r.body
+		}
+	}
+	return nil
+}
+
+func newResponse(req *http.Request, r *host.HTTPStreamResponse) *http.Response {
+	header := http.Header(r.Headers)
+	if header == nil {
+		header = http.Header{}
+	}
+	length := int64(-1)
+	if n, err := strconv.ParseInt(header.Get("Content-Length"), 10, 64); err == nil && n >= 0 {
+		length = n
+	}
+	code := int(r.StatusCode)
+	resp := &http.Response{
+		Status:        strconv.Itoa(code) + " " + http.StatusText(code),
+		StatusCode:    code,
+		Proto:         "HTTP/1.1",
+		ProtoMajor:    1,
+		ProtoMinor:    1,
+		Header:        header,
+		Body:          http.NoBody,
+		ContentLength: length,
+		Request:       req,
+	}
+	if s, ok := r.Body.(*stream.Stream); ok {
+		resp.Body = s
+		// Only Go's http.Client with a Timeout wraps the body, and it then gives the request a deadline.
+		if _, timed := req.Context().Deadline(); timed && runtime.Compiler != "tinygo" {
+			remember(resp, s)
+		}
+	}
+	return resp
+}

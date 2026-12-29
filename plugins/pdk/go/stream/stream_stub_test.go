@@ -19,4 +19,6 @@ func TestStubStreamFailsOutsideWasm(t *testing.T) {
 	assert.ErrorIs(t, s.Close(), errNotWasm)
 	_, err = Copy(s, New(8))
 	assert.ErrorIs(t, err, errNotWasm)
+	_, err = NewBuffer()
+	assert.ErrorIs(t, err, errNotWasm)
 }

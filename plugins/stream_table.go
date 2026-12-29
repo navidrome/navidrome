@@ -1,12 +1,14 @@
 package plugins
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"math"
+	"os"
 	"slices"
 	"sync"
 
@@ -375,6 +377,44 @@ func newWriteStream(wc io.WriteCloser) *streamBackend {
 	return &streamBackend{w: wc, c: wc, rights: streamWrite}
 }
 
+func newBufferStream() *streamBackend {
+	b := &bufferStream{}
+	return &streamBackend{r: b, w: b, c: b, rights: streamRead | streamWrite}
+}
+
+// bufferStream is a stream a plugin creates: writes append and reads consume. The mutex is there because the
+// host may close it (call end, aborted request) while another goroutine reads it.
+type bufferStream struct {
+	mu     sync.Mutex
+	buf    bytes.Buffer
+	closed bool
+}
+
+func (b *bufferStream) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return 0, os.ErrClosed
+	}
+	return b.buf.Read(p)
+}
+
+func (b *bufferStream) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return 0, os.ErrClosed
+	}
+	return b.buf.Write(p)
+}
+
+func (b *bufferStream) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed, b.buf = true, bytes.Buffer{}
+	return nil
+}
+
 func (b *streamBackend) Read(p []byte) (int, error) {
 	if err := b.readErr(); err != nil {
 		return 0, err
@@ -388,7 +428,7 @@ func (b *streamBackend) Read(p []byte) (int, error) {
 	for range maxEmptyReads {
 		n, err := b.r.Read(p)
 		if errors.Is(err, io.EOF) {
-			b.setEOF()
+			b.setEOF(true)
 			if n > 0 {
 				return n, nil
 			}
@@ -417,6 +457,9 @@ func (b *streamBackend) Write(p []byte) (int, error) {
 		return 0, errStreamNotWritable
 	}
 	n, err := b.w.Write(p)
+	if n > 0 && b.r != nil {
+		b.setEOF(false) // a buffer has data to read again
+	}
 	if err == nil && n < len(p) {
 		err = io.ErrShortWrite
 	}
@@ -458,10 +501,10 @@ func (b *streamBackend) retain(err error) {
 	}
 }
 
-func (b *streamBackend) setEOF() {
+func (b *streamBackend) setEOF(eof bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.eof = true
+	b.eof = eof
 }
 
 func (b *streamBackend) readErr() error {

@@ -288,6 +288,23 @@ func generatedClientSpecs(call func(fn, text string) streamsOutput) {
 	})
 }
 
+// bufferSpecs are the specs for streams a plugin creates, shared by Go and Rust.
+func bufferSpecs(call func(fn, text string) streamsOutput) {
+	Describe("a buffer the plugin creates", func() {
+		It("reads back what was written, also after reaching the end", func() {
+			Expect(call("buffer_roundtrip", "abc")).To(HaveField("Data", "abc|abc"))
+		})
+
+		It("hands exactly the written bytes to a host function", func() {
+			Expect(call("buffer_drain", "sent by plugin")).To(HaveField("Data", "sent by plugin"))
+		})
+
+		It("refuses to copy itself into itself", func() {
+			Expect(call("buffer_copy_self", "x")).To(HaveField("Error", errCopyToSelf.Error()))
+		})
+	})
+}
+
 var _ = Describe("Plugin streams", func() {
 	Describe("in Go", Ordered, func() {
 		var (
@@ -303,6 +320,8 @@ var _ = Describe("Plugin streams", func() {
 		BeforeEach(func() {
 			ctx = GinkgoT().Context()
 		})
+
+		bufferSpecs(func(fn, text string) streamsOutput { return callText(ctx, p, fn, text) })
 
 		Describe("reading and writing", func() {
 			call := func(fn string, prepare func(*callScope) (streamsInput, error)) streamsOutput {
@@ -549,6 +568,8 @@ var _ = Describe("Plugin streams", func() {
 		BeforeEach(func() {
 			ctx = GinkgoT().Context()
 		})
+
+		bufferSpecs(func(fn, text string) streamsOutput { return callText(ctx, p, fn, text) })
 
 		It("reads a host stream with std::io::Read", func() {
 			out, err := callStreams(ctx, p, "read_all", defaultTimeout,

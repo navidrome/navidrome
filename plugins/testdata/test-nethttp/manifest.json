@@ -1,0 +1,12 @@
+{
+  "name": "Test net/http",
+  "author": "Navidrome Test",
+  "version": "1.0.0",
+  "description": "Test plugin for the Go PDK net/http transport",
+  "permissions": {
+    "http": {
+      "reason": "net/http client tests against a local server",
+      "requiredHosts": ["127.0.0.1"]
+    }
+  }
+}
