@@ -21,6 +21,7 @@ var _ = Describe("FileHaunter", func() {
 	var err error
 	var maxItems int
 	var maxSize uint64
+	var addWritten func(size int64)
 
 	JustBeforeEach(func() {
 		tempDir, _ := os.MkdirTemp("", "spread_fs")
@@ -32,13 +33,14 @@ var _ = Describe("FileHaunter", func() {
 		// Use a short haunter period so cleanup runs promptly; the assertions
 		// below poll with Eventually instead of racing a fixed sleep.
 		haunter := cache.NewFileHaunter("", maxItems, maxSize, 100*time.Millisecond)
+		addWritten = haunter.AddWritten
 		fsCache, err = fscache.NewCacheWithHaunter(fs, fscache.NewLRUHaunterStrategy(haunter))
 		Expect(err).ToNot(HaveOccurred())
 		DeferCleanup(fsCache.Clean)
 
 		Expect(createTestFiles(fsCache)).To(Succeed())
 		for range 5 {
-			haunter.AddWritten(5)
+			addWritten(5)
 		}
 	})
 
@@ -72,6 +74,7 @@ var _ = Describe("FileHaunter", func() {
 		It("counts them towards maxSize, but only removes idle files", func() {
 			r := createCachedStream(fsCache, "playing", "123456789012345678901234567890")
 			DeferCleanup(r.Close)
+			addWritten(30)
 
 			Eventually(func(g Gomega) {
 				for i := range 6 {
