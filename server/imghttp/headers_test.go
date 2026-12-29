@@ -2,6 +2,7 @@ package imghttp_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"io"
 	"io/fs"
@@ -68,6 +69,7 @@ var _ = Describe("WriteImageHeaders", func() {
 		wantCache     string
 		wantETag      string
 		wantLastMod   bool
+		vis           imghttp.Visibility
 	}
 
 	DescribeTable("applies the artwork caching contract",
@@ -78,7 +80,7 @@ var _ = Describe("WriteImageHeaders", func() {
 				r.Header.Set("If-None-Match", c.ifNoneMatch)
 			}
 
-			Expect(imghttp.WriteImageHeaders(w, r, c.img, c.requestedHash)).To(Equal(c.want304))
+			Expect(imghttp.WriteImageHeaders(w, r, c.img, c.requestedHash, cmp.Or(c.vis, imghttp.Public))).To(Equal(c.want304))
 
 			h := w.Header()
 			Expect(h.Get("Cache-Control")).To(Equal(c.wantCache))
@@ -103,6 +105,8 @@ var _ = Describe("WriteImageHeaders", func() {
 			testCase{img: found(), requestedHash: testHash, wantCache: "public, max-age=31536000, immutable", wantETag: `"` + testHash + `"`, wantLastMod: true}),
 		Entry("found with bare id revalidates via no-cache",
 			testCase{img: found(), wantCache: "public, no-cache", wantETag: `"` + testHash + `"`, wantLastMod: true}),
+		Entry("private and immutable for an authenticated response naming the current hash",
+			testCase{img: found(), requestedHash: testHash, vis: imghttp.Private, wantCache: "private, max-age=31536000, immutable", wantETag: `"` + testHash + `"`, wantLastMod: true}),
 		Entry("found with mismatched requested hash revalidates",
 			testCase{img: found(), requestedHash: "ffffffffffffffff", wantCache: "public, no-cache", wantETag: `"` + testHash + `"`, wantLastMod: true}),
 		Entry("resized keeps pixel-hash immutable but serves the representation ETag",
@@ -241,6 +245,7 @@ var _ = Describe("WriteImage", func() {
 
 			Expect(w.Header().Get("Content-Type")).To(Equal(contentType))
 			Expect(w.Header().Get("Content-Security-Policy")).To(Equal("sandbox; default-src 'none'"))
+			Expect(w.Header().Get("X-Content-Type-Options")).To(Equal("nosniff"))
 			Expect(w.Body.Bytes()).To(Equal(data))
 		},
 		Entry("PNG", unknownSize, pngBytes, "image/png"),
@@ -272,7 +277,7 @@ var _ = Describe("WriteImage", func() {
 		func(rc func() io.ReadCloser) {
 			img := found()
 			img.ReadCloser = rc()
-			Expect(imghttp.WriteImageHeaders(w, r, img, testHash)).To(BeFalse())
+			Expect(imghttp.WriteImageHeaders(w, r, img, testHash, imghttp.Public)).To(BeFalse())
 
 			Expect(writeImage(img)).To(MatchError(io.ErrUnexpectedEOF))
 			h := w.Header()

@@ -3,7 +3,7 @@ description: |
   An artist credited in one or more of the caller's libraries. Each artist appears once, even with several
   roles or libraries. Counts use the roles and libraries selected by the filters. Use `include`
   to request optional fields. Sorting or filtering by a count does not add it to the response.
-required: [id, name, addedAt, updatedAt]
+required: [id, name, addedAt, updatedAt, image]
 properties:
   id:
     type: string
@@ -14,6 +14,16 @@ properties:
     x-filterable: true
     x-granularities: [value, letter]
     description: Artist name.
+  image:
+    description: "The artist's primary image, a portrait. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`."
+    nullable: true
+    allOf:
+      - $ref: ./Image.yaml
+  images:
+    type: array
+    description: "Every image the server has for the artist, primary first. Empty when it has none."
+    items:
+      $ref: ./Image.yaml
   releaseCount:
     type: integer
     x-sortable: true

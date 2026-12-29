@@ -18,7 +18,7 @@ var _ = Describe("GET /tags/{name}", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		Expect(realDS.Tag().SyncBrowsableTags(ctx)).To(Succeed())
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 	})
 

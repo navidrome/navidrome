@@ -1,0 +1,4 @@
+description: |
+  `private, max-age=31536000, immutable` when the requested id names the current bytes, else `private, no-cache`.
+schema:
+  type: string

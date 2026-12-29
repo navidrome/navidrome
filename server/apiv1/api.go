@@ -13,9 +13,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/navidrome/navidrome/api"
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/apiauth"
+	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/server"
 )
 
 const maxBodyBytes = 1 << 20
@@ -23,6 +26,7 @@ const maxBodyBytes = 1 << 20
 type Router struct {
 	http.Handler
 	ds       model.DataStore
+	artwork  artwork.Artwork
 	auth     *apiauth.Service
 	tracks   entityFields
 	releases entityFields
@@ -30,17 +34,17 @@ type Router struct {
 	fields   map[ListFieldsParamsEntity][]Field // fixed once the spec and tag mappings load
 }
 
-func New(ds model.DataStore) *Router {
+func New(ds model.DataStore, aw artwork.Artwork) *Router {
 	useAPIJSONCodec()
-	rt := &Router{ds: ds, auth: apiauth.New(ds)}
+	rt := &Router{ds: ds, artwork: aw, auth: apiauth.New(ds)}
 	rt.Handler = rt.routes()
 	return rt
 }
 
 var gateRulesV1 = gateRules{
 	limited: map[string]bool{"login": true, "setupFirstAdmin": true, "changePassword": true},
-	noScope: map[string]bool{"getCapabilities": true, "logout": true},
-	noStore: map[string]bool{"login": true, "setupFirstAdmin": true},
+	noScope: map[string]bool{"getCapabilities": true, "logout": true, "createMediaToken": true},
+	noStore: map[string]bool{"login": true, "setupFirstAdmin": true, "createMediaToken": true},
 }
 
 func (rt *Router) routes() http.Handler {
@@ -82,6 +86,8 @@ func (rt *Router) routes() http.Handler {
 
 	r.Get("/openapi.json", specHandler(withBasePath(api.SpecJSON(), `"url": `, true), "application/json"))
 	r.Get("/openapi.yaml", specHandler(withBasePath(api.SpecYAML(), "url: ", false), "application/yaml"))
+	r.With(server.ThrottleBacklog(conf.Server().DevArtworkMaxRequests, conf.Server().DevArtworkThrottleBacklogLimit,
+		conf.Server().DevArtworkThrottleBacklogTimeout)).Get("/images/{id}", rt.getImage)
 
 	strict := NewStrictHandlerWithOptions(rt, nil, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, req *http.Request, err error) {

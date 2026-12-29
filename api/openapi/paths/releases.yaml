@@ -45,6 +45,7 @@ releases:
                   explicitStatus: null
                   addedAt: '2026-12-07T03:29:33.806Z'
                   updatedAt: '2026-11-30T18:02:11.000Z'
+                  image: {id: al-2X5BgBNyjPAbR6ufzrv2IR_9f86d081884c7d65, type: front, disc: null, width: 1400, height: 1400, dominantColor: '#2b4a6f', thumbHash: 1QcSHQRnh493V4dIh4eXh1h4kJUI}
               total: 1
               offset: 0
               limit: 100
@@ -98,6 +99,7 @@ release:
                 explicitStatus: null
                 addedAt: '2026-12-07T03:29:33.806Z'
                 updatedAt: '2026-11-30T18:02:11.000Z'
+                image: {id: al-2X5BgBNyjPAbR6ufzrv2IR_9f86d081884c7d65, type: front, disc: null, width: 1400, height: 1400, dominantColor: '#2b4a6f', thumbHash: 1QcSHQRnh493V4dIh4eXh1h4kJUI}
                 dates: {recordingDate: '1959-03-02', originalDate: '1959-08-17', releaseDate: null}
       '400':
         $ref: ../components/responses/BadRequest.yaml

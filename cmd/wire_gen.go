@@ -152,7 +152,11 @@ func CreateJellyfinAPIRouter(ctx context.Context) *jellyfin.Router {
 func CreateAPIv1Router(ctx context.Context) *apiv1.Router {
 	sqlDB := db.Db()
 	dataStore := persistence.New(sqlDB)
-	router := apiv1.New(dataStore)
+	fileCache := artwork.GetImageCache()
+	imageStore := artwork.GetImageStore()
+	fFmpeg := ffmpeg.New()
+	artworkArtwork := artwork.NewArtwork(dataStore, fileCache, imageStore, fFmpeg)
+	router := apiv1.New(dataStore, artworkArtwork)
 	return router
 }
 

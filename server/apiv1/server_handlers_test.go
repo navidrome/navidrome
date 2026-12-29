@@ -27,7 +27,7 @@ var _ = Describe("GET /server", func() {
 	})
 
 	get := func() (*httptest.ResponseRecorder, ServerInfo) {
-		w := serve(New(ds), httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/server", nil))
+		w := serve(New(ds, nil), httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/server", nil))
 		var info ServerInfo
 		if w.Code == http.StatusOK {
 			ExpectWithOffset(1, json.Unmarshal(w.Body.Bytes(), &info)).To(Succeed())
@@ -69,7 +69,7 @@ var _ = Describe("GET /capabilities", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 	})
 
 	It("needs a grant", func() {
@@ -91,6 +91,7 @@ var _ = Describe("GET /capabilities", func() {
 		Expect(caps.Grants.Version).To(Equal(1))
 		Expect(caps.Tags).To(HaveValue(HaveField("Version", 1)))
 		Expect(caps.Grouping).To(HaveValue(HaveField("Version", 1)))
+		Expect(caps.Artwork).To(HaveValue(HaveField("Version", 1)))
 	})
 })
 

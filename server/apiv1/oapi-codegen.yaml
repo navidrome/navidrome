@@ -8,6 +8,7 @@ output-options:
   exclude-operation-ids:
     - getOpenAPISpecJSON
     - getOpenAPISpecYAML
+    - getImage
   overlay:
     path: server/apiv1/oapi-codegen-overlay.yaml
 compatibility:

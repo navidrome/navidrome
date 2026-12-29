@@ -3,6 +3,7 @@ package apiauth
 import (
 	"context"
 
+	"github.com/navidrome/navidrome/core/auth"
 	"github.com/navidrome/navidrome/db"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
@@ -15,6 +16,7 @@ var realDS model.DataStore
 
 var _ = BeforeSuite(func() {
 	realDS = persistence.New(db.Db())
+	auth.Init(GinkgoT().Context(), realDS)
 })
 
 func createUser(ctx context.Context, password string, admin bool) model.User {

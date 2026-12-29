@@ -17,7 +17,7 @@ var _ = Describe("GET /genres", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 	})
 
@@ -85,7 +85,7 @@ var _ = Describe("GET /genres", func() {
 		genre := mappings[model.TagGenre]
 		DeferCleanup(func() { mappings[model.TagGenre] = genre })
 		delete(mappings, model.TagGenre)
-		api.router = New(realDS)
+		api.router = New(realDS, nil)
 
 		Expect(list("", grant).Items).To(ConsistOf(HaveField("Name", "Jazz")))
 	})

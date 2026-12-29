@@ -1,0 +1,3 @@
+description: When the server last resolved the image.
+schema:
+  type: string

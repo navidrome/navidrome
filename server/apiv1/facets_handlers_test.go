@@ -18,7 +18,7 @@ var _ = Describe("API facet values", func() {
 	var grant string
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 	})

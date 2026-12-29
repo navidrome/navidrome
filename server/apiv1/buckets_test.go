@@ -13,7 +13,7 @@ var _ = Describe("Bucket filters", func() {
 	section := func(field string, tracks ...model.MediaFile) Section {
 		GinkgoHelper()
 		ctx := GinkgoT().Context()
-		api := testClient{ctx: ctx, router: New(realDS)}
+		api := testClient{ctx: ctx, router: New(realDS, nil)}
 		grant := api.setup().Secret
 		persistencetest.PutMediaFiles(ctx, realDS, tracks...)
 		w := api.call(http.MethodGet, "/api/v1/tracks?sections="+field, grant, nil)

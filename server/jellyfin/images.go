@@ -57,7 +57,7 @@ func (api *Router) getItemImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer img.Close()
-	if imghttp.WriteImageHeaders(w, r, img, hashFromTag(r)) {
+	if imghttp.WriteImageHeaders(w, r, img, hashFromTag(r), imghttp.Public) {
 		return
 	}
 	if err := imghttp.WriteImage(w, r, img); err != nil {

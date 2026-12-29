@@ -36,7 +36,7 @@ var _ = Describe("GET /releases/{id}", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		lib1Path = GinkgoT().TempDir()
 		persistencetest.SetLibraries(ctx, realDS, lib1Path, GinkgoT().TempDir())
@@ -68,6 +68,7 @@ var _ = Describe("GET /releases/{id}", func() {
 			"year":       1959.0,
 			"trackCount": 5.0, "duration": 2766.5, "compilation": true, "explicitStatus": "clean",
 			"addedAt": "2026-01-02T03:04:05.678Z", "updatedAt": "2025-01-01T00:00:00.000Z",
+			"image": map[string]any{"id": "al-r1", "type": "front", "disc": nil, "width": nil, "height": nil, "dominantColor": nil, "thumbHash": nil},
 		}))
 
 		b = releaseItem(api.call(http.MethodGet, "/api/v1/releases/r2", grant, nil))
@@ -191,7 +192,7 @@ var _ = Describe("GET /releases", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		var albums []model.Album
@@ -342,7 +343,7 @@ var _ = Describe("GET /releases filters", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		Expect(realDS.Tag().Add(ctx, model.DefaultLibraryID, model.NewTag("genre", "Rock"), model.NewTag("genre", "Jazz"))).To(Succeed())

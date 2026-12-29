@@ -1,0 +1,4 @@
+type: string
+description: "How an image fits a `size`×`size` box: `contain` (the default) keeps the aspect ratio, `cover` crops to a square. Open enum."
+enum: [contain, cover]
+default: contain

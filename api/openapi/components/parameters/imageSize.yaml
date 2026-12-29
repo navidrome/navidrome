@@ -1,0 +1,9 @@
+name: size
+in: query
+description: |
+  Fit the image in a `size`×`size` box. Omit for the original. The server never upscales and may round `size` to
+  a nearby value it caches: read the real size from the bytes.
+required: false
+schema:
+  type: integer
+  minimum: 1

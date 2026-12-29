@@ -185,3 +185,48 @@ password:
         $ref: ../components/responses/TooManyRequests.yaml
       '500':
         $ref: ../components/responses/InternalError.yaml
+mediaTokens:
+  post:
+    operationId: createMediaToken
+    x-module: core
+    x-stability-level: alpha
+    tags: [auth]
+    summary: Create a media token
+    description: |
+      Mints a token for URLs a client cannot attach a header to, such as an `<img>` `src`. It authenticates only
+      operations whose `security` lists `mediaToken`, sent as the `access_token` query parameter (or as a Bearer
+      token). It acts for the calling grant: it carries only the scopes that grant still holds, and stops working
+      when the grant is revoked, idles out or loses its user's password epoch. Using it does not count as use of
+      the grant. Needs no scope of its own; a token can only carry media scopes the grant holds.
+    security: [{bearerAuth: []}]
+    requestBody:
+      description: The token's scopes and lifetime. Optional.
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/MediaTokenRequest.yaml
+    responses:
+      '201':
+        description: The new media token.
+        headers:
+          Cache-Control:
+            $ref: ../components/headers/CacheControlNoStore.yaml
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/MediaTokenCreated.yaml
+            example:
+              token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJnaWQiOiJ4In0.c2ln
+              scopes: [artwork]
+              expiresAt: null
+      '400':
+        $ref: ../components/responses/BadRequest.yaml
+      '401':
+        $ref: ../components/responses/Unauthorized.yaml
+      '403':
+        $ref: ../components/responses/Forbidden.yaml
+      '413':
+        $ref: ../components/responses/PayloadTooLarge.yaml
+      '500':
+        $ref: ../components/responses/InternalError.yaml

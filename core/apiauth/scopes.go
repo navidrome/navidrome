@@ -11,10 +11,11 @@ const (
 	ScopePassword = "password"
 	ScopeGrants   = "grants"
 	ScopeAdmin    = "admin"
+	ScopeArtwork  = "artwork"
 )
 
 // KnownScopes lists the scopes of modules this server implements; `all` expands to these.
-var KnownScopes = []string{ScopeRead, ScopePassword, ScopeGrants}
+var KnownScopes = []string{ScopeRead, ScopePassword, ScopeGrants, ScopeArtwork}
 
 func known(s string) bool {
 	return slices.Contains(KnownScopes, s)

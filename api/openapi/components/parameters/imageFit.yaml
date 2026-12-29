@@ -1,0 +1,6 @@
+name: fit
+in: query
+description: "How the image fits the `size` box: `contain` keeps the aspect ratio, `cover` crops to a square. Ignored without `size`. Open enum."
+required: false
+schema:
+  $ref: ../schemas/ImageFit.yaml

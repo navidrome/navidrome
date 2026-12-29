@@ -17,6 +17,7 @@ required:
   - explicitStatus
   - addedAt
   - updatedAt
+  - image
 properties:
   id:
     type: string
@@ -49,6 +50,16 @@ properties:
     x-granularities: [value, decade]
     x-aggregates: [min, max]
     description: "The latest year of the release's tracks. Null when none has a date."
+  image:
+    description: "The release's primary image, its front cover. Null when the server knows the item has no image. Fetch it with `GET /images/{id}`."
+    nullable: true
+    allOf:
+      - $ref: ./Image.yaml
+  images:
+    type: array
+    description: "Every image the server has for the release, primary first. Empty when it has none."
+    items:
+      $ref: ./Image.yaml
   genres:
     type: array
     x-sortable: [name]

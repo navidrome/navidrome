@@ -55,9 +55,18 @@ paths:
     get: {operationId: caps, x-module: core, security: [{bearerAuth: []}], responses: {'200': {description: ok}}}
   /limited:
     post: {operationId: limited, x-module: core, security: [], responses: {'200': {description: ok}}}
+  /pics/{id}:
+    get:
+      operationId: getPic
+      x-module: artwork
+      x-scope: artwork
+      security: [{bearerAuth: []}, {mediaToken: []}]
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: ok}}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
+    mediaToken: {type: apiKey, in: query, name: access_token}
 `
 
 // thing is the createThing body, bound the way the generated strict handlers bind theirs.
@@ -75,10 +84,16 @@ type fakeAuth struct {
 	err       error
 	gotSecret string
 	gotIP     string
+	gotMedia  string
 }
 
 func (f *fakeAuth) Authenticate(_ context.Context, secret, ip string) (*apiauth.Principal, error) {
 	f.gotSecret, f.gotIP = secret, ip
+	return f.principal, f.err
+}
+
+func (f *fakeAuth) AuthenticateMedia(_ context.Context, token string) (*apiauth.Principal, error) {
+	f.gotMedia = token
 	return f.principal, f.err
 }
 
@@ -127,6 +142,7 @@ var _ = Describe("spec gate", func() {
 		})
 		m.Get("/caps", ok("caps"))
 		m.Post("/limited", ok("limited"))
+		m.Get("/pics/{id}", ok("getPic"))
 		return m, nil
 	}
 
@@ -188,6 +204,48 @@ var _ = Describe("spec gate", func() {
 		Expect(w.Code).To(Equal(http.StatusForbidden))
 		Expect(w.Header().Get("WWW-Authenticate")).To(Equal(`Bearer error="insufficient_scope", scope="password"`))
 		Expect(decodeProblem(w).Code).To(Equal(ProblemCodeInsufficientScope))
+	})
+
+	Describe("media tokens", func() {
+		BeforeEach(func() { fa.principal.Scopes = []string{"artwork"} })
+
+		It("takes one as access_token on an operation that lists mediaToken", func() {
+			Expect(do(http.MethodGet, "/pics/1?access_token=tok", "", "").Code).To(Equal(http.StatusOK))
+			Expect(fa.gotMedia).To(Equal("tok"))
+			Expect(fa.gotSecret).To(BeEmpty())
+			Expect(reached).To(Equal("getPic"))
+		})
+
+		It("takes one in the header there, and still takes a grant secret", func() {
+			Expect(do(http.MethodGet, "/pics/1", "Bearer tok", "").Code).To(Equal(http.StatusOK))
+			Expect([]string{fa.gotMedia, fa.gotSecret}).To(Equal([]string{"tok", ""}))
+			fa.gotMedia = ""
+			Expect(do(http.MethodGet, "/pics/1", "Bearer ndg_secret", "").Code).To(Equal(http.StatusOK))
+			Expect([]string{fa.gotMedia, fa.gotSecret}).To(Equal([]string{"", "ndg_secret"}))
+		})
+
+		It("never reads a grant secret from the query", func() {
+			fa.err = model.ErrInvalidAuth
+			Expect(do(http.MethodGet, "/pics/1?access_token=ndg_secret", "", "").Code).To(Equal(http.StatusUnauthorized))
+			Expect([]string{fa.gotMedia, fa.gotSecret}).To(Equal([]string{"ndg_secret", ""}))
+		})
+
+		It("never offers one to an operation that does not list mediaToken", func() {
+			fa.principal.Scopes = []string{"read"}
+			w := do(http.MethodGet, "/things/1?access_token=tok", "", "")
+			Expect(w.Code).To(Equal(http.StatusUnauthorized))
+			Expect([]string{fa.gotMedia, fa.gotSecret}).To(Equal([]string{"", ""}))
+
+			Expect(do(http.MethodGet, "/things/1", "Bearer tok", "").Code).To(Equal(http.StatusOK))
+			Expect([]string{fa.gotMedia, fa.gotSecret}).To(Equal([]string{"", "tok"}))
+		})
+
+		It("checks the operation's scope against the token's", func() {
+			fa.principal.Scopes = nil
+			w := do(http.MethodGet, "/pics/1?access_token=tok", "", "")
+			Expect(w.Code).To(Equal(http.StatusForbidden))
+			Expect(decodeProblem(w).Code).To(Equal(ProblemCodeInsufficientScope))
+		})
 	})
 
 	It("lets any valid grant through an operation with no x-scope", func() {
@@ -368,6 +426,10 @@ var _ = Describe("spec gate", func() {
 		Entry("x-scope on a public operation", strings.Replace(gateSpec, "operationId: open, x-module: core, security: [],", "operationId: open, x-module: core, x-scope: read, security: [],", 1)),
 		Entry("x-scope that is not a string", strings.Replace(gateSpec, "x-scope: read", "x-scope: [read]", 1)),
 		Entry("x-scope not in KnownScopes", strings.Replace(gateSpec, "x-module: password\n      x-scope: password", "x-module: admin\n      x-scope: admin", 1)),
+		Entry("mediaToken outside the media modules", strings.Replace(gateSpec,
+			"operationId: caps, x-module: core, security: [{bearerAuth: []}]", "operationId: caps, x-module: core, security: [{bearerAuth: []}, {mediaToken: []}]", 1)),
+		Entry("mediaToken alone", strings.Replace(gateSpec, "security: [{bearerAuth: []}, {mediaToken: []}]", "security: [{mediaToken: []}]", 1)),
+		Entry("mediaToken and bearerAuth in one alternative", strings.Replace(gateSpec, "security: [{bearerAuth: []}, {mediaToken: []}]", "security: [{bearerAuth: [], mediaToken: []}]", 1)),
 	)
 
 	DescribeTable("refuses rules that name an operation missing from the spec",

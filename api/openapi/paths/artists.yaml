@@ -47,6 +47,7 @@ artists:
                   name: Miles Davis
                   addedAt: '2026-12-07T03:29:33.806Z'
                   updatedAt: '2026-12-07T03:29:33.806Z'
+                  image: {id: ar-4vLb4XLgaVgMsdpXHzdVIA, type: portrait, disc: null, width: null, height: null, dominantColor: null, thumbHash: null}
               total: 1
               offset: 0
               limit: 100
@@ -95,6 +96,7 @@ artist:
                 trackCount: 5
                 addedAt: '2026-12-07T03:29:33.806Z'
                 updatedAt: '2026-12-07T03:29:33.806Z'
+                image: {id: ar-4vLb4XLgaVgMsdpXHzdVIA, type: portrait, disc: null, width: null, height: null, dominantColor: null, thumbHash: null}
                 roles: [artist, releaseartist]
       '400':
         $ref: ../components/responses/BadRequest.yaml

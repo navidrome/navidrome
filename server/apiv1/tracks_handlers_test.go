@@ -56,7 +56,7 @@ var _ = Describe("GET /tracks/{id}", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		lib2Path = GinkgoT().TempDir()
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), lib2Path)
@@ -251,7 +251,7 @@ var _ = Describe("GET /tracks", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		albums := []string{"Alpha", "beta", "Gamma"}
@@ -475,7 +475,7 @@ var _ = Describe("GET /tracks filters", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir(), GinkgoT().TempDir())
 		persistencetest.PutArtists(ctx, realDS, model.DefaultLibraryID, model.Artist{ID: "ann", Name: "Ann"}, model.Artist{ID: "bob", Name: "Bob"})
@@ -778,7 +778,7 @@ var _ = Describe("GET /tracks?q", func() {
 
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
-		api = testClient{ctx: ctx, router: New(realDS)}
+		api = testClient{ctx: ctx, router: New(realDS, nil)}
 		grant = api.setup().Secret
 		persistencetest.SetLibraries(ctx, realDS, GinkgoT().TempDir())
 		// Title order: s1, s2, s3.

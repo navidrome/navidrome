@@ -258,6 +258,11 @@ var _ = Describe("Logger", func() {
 			Expect(Redact(msg)).To(Equal("/jellyfin/Audio/abc/universal?static=true&api_key=[REDACTED]&other=1"))
 		})
 
+		It("redacts an API v1 media token in access_token", func() {
+			msg := "/api/v1/images/al-1?size=100&access_token=eyJhbGciOiJIUzI1NiJ9.eyJnaWQiOiJ4In0.c2ln-X_1&fit=cover"
+			Expect(Redact(msg)).To(Equal("/api/v1/images/al-1?size=100&access_token=[REDACTED]&fit=cover"))
+		})
+
 		DescribeTable("redacts every api_key spelling the Jellyfin API accepts",
 			func(param string) {
 				msg := "/jellyfin/Audio/abc/File?" + param + "=SECRET&other=1"

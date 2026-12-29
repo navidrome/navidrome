@@ -1,0 +1,37 @@
+type: object
+description: |
+  One image of an item. Fetch it with `GET /images/{id}`. Clients key their caches on `id` and never parse it.
+required: [id, type, disc, width, height, dominantColor, thumbHash]
+properties:
+  id:
+    type: string
+    description: |
+      Opaque image id, and the cache key. It changes when the server learns the bytes changed. A response for an
+      older id still serves the current bytes, so a stale list keeps showing art.
+  type:
+    type: string
+    description: "What the image shows. Open enum."
+    enum: [front, back, booklet, disc, portrait, background, banner, logo, other]
+  disc:
+    type: integer
+    nullable: true
+    description: The disc number, for type `disc`. Null otherwise.
+  width:
+    type: integer
+    nullable: true
+    description: |
+      Width of the original in pixels. Null when the server has not resolved the image yet: its `id` still works,
+      and answers 404 if resolution finds nothing.
+  height:
+    type: integer
+    nullable: true
+    description: Height of the original in pixels. Null when `width` is.
+  dominantColor:
+    type: string
+    nullable: true
+    pattern: '^#[0-9a-f]{6}$'
+    description: "A flat placeholder color, `#rrggbb`, that needs no decode. Null when unknown."
+  thumbHash:
+    type: string
+    nullable: true
+    description: "A base64 ThumbHash: a blurred placeholder with the image's aspect ratio. Null when unknown."

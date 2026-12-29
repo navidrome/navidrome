@@ -31,6 +31,7 @@ const (
 	UIClientUniqueIDHeader = "X-ND-Client-Unique-Id"
 	JWTSecretKey           = "JWTSecret"
 	JWTPublicSecretKey     = "JWTPublicSecret"
+	JWTMediaSecretKey      = "JWTMediaSecret"
 	JWTIssuer              = "ND"
 	DefaultSessionTimeout  = 48 * time.Hour
 	APIv1GrantIdleExpiry   = 90 * 24 * time.Hour

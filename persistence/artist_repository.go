@@ -317,7 +317,12 @@ func (r *artistRepository) GetAllByCriteria(ctx context.Context, c criteria.Crit
 		// PostScan would otherwise add the per-library totals to the SQL sums a second time.
 		sq = sq.Columns("json_group_object(library_artist.library_id, jsonb_remove(library_artist.stats, '$.total', '$.maincredit')) AS library_stats_json")
 	}
-	return r.queryModels[dbArtist](ctx, sq.Columns("artist.*"))
+	artists, err := r.queryModels[dbArtist](ctx, sq.Columns("artist.*"))
+	if err != nil {
+		return nil, err
+	}
+	r.hydrateArtwork(ctx, artists)
+	return artists, nil
 }
 
 func (r *artistRepository) CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error) {

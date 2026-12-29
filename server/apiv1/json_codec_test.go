@@ -38,7 +38,7 @@ var _ = Describe("apiJSONCodec", func() {
 	})
 
 	It("is the codec generated handlers write responses with once a router exists", func() {
-		New(realDS)
+		New(realDS, nil)
 		var buf bytes.Buffer
 		Expect(runtime.JSONMarshalWrite(&buf, sample{})).To(Succeed())
 		Expect(buf.String()).To(HavePrefix(`{"list":[]`))
