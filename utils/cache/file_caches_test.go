@@ -3,14 +3,18 @@ package cache
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/navidrome/navidrome/conf"
+	"github.com/navidrome/navidrome/consts"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 )
@@ -302,6 +306,26 @@ var _ = Describe("File Caches", func() {
 			})
 		})
 
+		It("fetches again after an empty result", func() {
+			var calls atomic.Int32
+			fc := callNewFileCache("test", "10MB", "test", 0, func(ctx context.Context, arg Item) (io.Reader, error) {
+				if calls.Add(1) == 1 {
+					return strings.NewReader(""), nil
+				}
+				return strings.NewReader("GOOD"), nil
+			})
+			get := func(g Gomega) string {
+				s, err := fc.Get(ctx, &testArg{"empty"})
+				g.Expect(err).ToNot(HaveOccurred())
+				data, err := io.ReadAll(s)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(s.Close()).To(Succeed())
+				return string(data)
+			}
+			Expect(get(Default)).To(BeEmpty())
+			Eventually(get).Should(Equal("GOOD"))
+		})
+
 		Context("entry outliving its data file", func() {
 			It("re-fetches when the data file vanished behind the cache's back", func() {
 				var calls atomic.Int32
@@ -386,6 +410,49 @@ var _ = Describe("File Caches", func() {
 		})
 	})
 })
+
+func TestFileCacheEnforcesMaxSize(t *testing.T) {
+	t.Cleanup(conf.SnapshotConfig())
+	cacheRoot := t.TempDir()
+	conf.Update(func(c *conf.Options) { c.CacheFolder = conf.NewDir(cacheRoot) })
+
+	synctest.Test(t, func(t *testing.T) {
+		g := NewWithT(t)
+		const maxSize = 1000
+		fc := NewFileCache("test", "1000B", "test", 0, func(context.Context, Item) (io.Reader, error) {
+			return strings.NewReader(strings.Repeat("x", 100)), nil
+		}).(*fileCache)
+		synctest.Wait()
+
+		add := func(from, to int) {
+			for i := from; i < to; i++ {
+				s, err := fc.Get(t.Context(), &testArg{fmt.Sprintf("track-%d", i)})
+				g.Expect(err).ToNot(HaveOccurred())
+				_, err = io.Copy(io.Discard, s)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(s.Close()).To(Succeed())
+			}
+			time.Sleep(consts.DefaultCacheSizeCheckInterval)
+			synctest.Wait()
+		}
+		cachedBytes := func() (total int64) {
+			g.Expect(fc.fs.walkDataFiles(func(path string) {
+				info, err := os.Stat(path)
+				g.Expect(err).ToNot(HaveOccurred())
+				total += info.Size()
+			})).To(Succeed())
+			return total
+		}
+
+		add(0, 10)
+		g.Expect(cachedBytes()).To(BeEquivalentTo(maxSize), "a cache within its limit must keep every entry")
+
+		for batch := 1; batch <= 3; batch++ {
+			add(batch*10, (batch+1)*10)
+			g.Expect(cachedBytes()).To(BeEquivalentTo(maxSize*9/10), "a cleanup must leave 10% of headroom")
+		}
+	})
+}
 
 type testArg struct{ s string }
 

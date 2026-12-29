@@ -30,11 +30,12 @@ import (
 var _ = Describe("MediaStreamer", func() {
 	var streamer stream.MediaStreamer
 	var ds model.DataStore
-	ffmpeg := tests.NewMockFFmpeg("fake data")
+	var ffmpeg *tests.MockFFmpeg
 	var ctx context.Context
 
 	BeforeEach(func() {
 		ctx = log.NewContext(GinkgoT().Context())
+		ffmpeg = tests.NewMockFFmpeg("fake data")
 		cacheDir, _ := os.MkdirTemp("", "file_caches")
 		conf.Update(func(c *conf.Options) {
 			c.CacheFolder = conf.NewDir(cacheDir)
