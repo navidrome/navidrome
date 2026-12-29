@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,12 +60,15 @@ var _ = Describe("Plugin API", func() {
 
 		// Create test plugins
 		testPlugin1 = model.Plugin{
-			ID:       "test-plugin-1",
-			Path:     "/plugins/test1.wasm",
-			Manifest: `{"name":"Test Plugin 1","version":"1.0.0"}`,
-			Users:    `["stored"]`,
-			SHA256:   "abc123",
-			Enabled:  false,
+			ID:             "test-plugin-1",
+			Path:           "/plugins/test1.wasm",
+			Manifest:       `{"name":"Test Plugin 1","version":"1.0.0"}`,
+			Users:          `["stored"]`,
+			LinkByUsername: true,
+			AllowedHosts:   `["stored.com"]`,
+			RestrictHosts:  true,
+			SHA256:         "abc123",
+			Enabled:        false,
 		}
 		testPlugin2 = model.Plugin{
 			ID:       "test-plugin-2",
@@ -188,6 +192,69 @@ var _ = Describe("Plugin API", func() {
 					Entry("users and allUsers", `{"users":"[\"user1\"]","allUsers":false}`, `["user1"]`, false),
 					Entry("empty users", `{"users":""}`, "", false),
 				)
+
+				DescribeTable("forwards the login settings, keeping the stored value for an omitted field",
+					func(body string, linkByUsername, createUsers bool) {
+						Expect(put(body).Code).To(Equal(http.StatusOK))
+						Expect(mockManager.UpdatePluginAuthCalls).To(HaveLen(1))
+						Expect(mockManager.UpdatePluginAuthCalls[0].LinkByUsername).To(Equal(linkByUsername))
+						Expect(mockManager.UpdatePluginAuthCalls[0].CreateUsers).To(Equal(createUsers))
+					},
+					Entry("createUsers only", `{"createUsers":true}`, true, true),
+					Entry("linkByUsername only", `{"linkByUsername":false}`, false, false),
+				)
+
+				DescribeTable("forwards the allowed hosts, keeping the stored value for an omitted field",
+					func(body, hosts string, restrict bool) {
+						Expect(put(body).Code).To(Equal(http.StatusOK))
+						Expect(mockManager.UpdatePluginHostsCalls).To(HaveLen(1))
+						Expect(mockManager.UpdatePluginHostsCalls[0].HostsJSON).To(Equal(hosts))
+						Expect(mockManager.UpdatePluginHostsCalls[0].Restrict).To(Equal(restrict))
+					},
+					Entry("allowedHosts only", `{"allowedHosts":"[\"new.com\"]"}`, `["new.com"]`, true),
+					Entry("restrictHosts only", `{"restrictHosts":false}`, `["stored.com"]`, false),
+				)
+
+				It("returns 400 and saves nothing else when an allowed host is invalid", func() {
+					mockManager.HostsError = fmt.Errorf("%w: invalid allowed host", model.ErrValidation)
+
+					w := put(`{"allowedHosts":"[\"*\"]","config":"{}","allUsers":true,"allLibraries":true,"createUsers":true,"enabled":true}`)
+
+					Expect(w.Code).To(Equal(http.StatusBadRequest))
+					Expect(w.Body.String()).To(MatchJSON(`{"message":"validation error: invalid allowed host"}`))
+					Expect(mockManager.UpdatePluginConfigCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginUsersCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginLibrariesCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginAuthCalls).To(BeEmpty())
+					Expect(mockManager.EnablePluginCalls).To(BeEmpty())
+				})
+
+				DescribeTable("parses the SQLite max size into bytes",
+					func(body string, expected int64) {
+						Expect(put(body).Code).To(Equal(http.StatusOK))
+						Expect(mockManager.UpdatePluginSQLiteMaxSizeCalls).To(HaveLen(1))
+						Expect(mockManager.UpdatePluginSQLiteMaxSizeCalls[0].MaxSize).To(Equal(expected))
+					},
+					Entry("a size with a unit", `{"sqliteMaxSize":"1MB"}`, int64(1000*1000)),
+					Entry("an empty value removes the cap", `{"sqliteMaxSize":""}`, int64(0)),
+				)
+
+				It("does not touch the SQLite max size when the field is omitted", func() {
+					Expect(put(`{"config":"{}"}`).Code).To(Equal(http.StatusOK))
+					Expect(mockManager.UpdatePluginSQLiteMaxSizeCalls).To(BeEmpty())
+				})
+
+				It("returns 400 and saves nothing when the SQLite max size is invalid", func() {
+					w := put(`{"sqliteMaxSize":"lots","allowedHosts":"[]","config":"{}","allUsers":true,"enabled":true}`)
+
+					Expect(w.Code).To(Equal(http.StatusBadRequest))
+					Expect(w.Body.String()).To(ContainSubstring(`SQLite max size: invalid size \"lots\"`))
+					Expect(mockManager.UpdatePluginSQLiteMaxSizeCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginHostsCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginConfigCalls).To(BeEmpty())
+					Expect(mockManager.UpdatePluginUsersCalls).To(BeEmpty())
+					Expect(mockManager.EnablePluginCalls).To(BeEmpty())
+				})
 
 				DescribeTable("rejects invalid JSON",
 					func(body string) {

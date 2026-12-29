@@ -12,6 +12,12 @@ func Walk(expr Expression, visit Visitor) error {
 		return err
 	}
 	switch e := expr.(type) {
+	case *Credit:
+		for _, filter := range e.Filters {
+			if err := Walk(filter, visit); err != nil {
+				return err
+			}
+		}
 	case All:
 		for _, child := range e {
 			if err := Walk(child, visit); err != nil {

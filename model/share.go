@@ -3,6 +3,7 @@ package model
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,18 +34,25 @@ type Share struct {
 }
 
 func (s Share) CoverArtID() ArtworkID {
+	// Tracks and Albums hold only what the owner can still see, so a lost resource must not lend its cover.
+	if len(s.Tracks) == 0 {
+		return ArtworkID{}
+	}
 	ids := strings.SplitN(s.ResourceIDs, ",", 2)
 	switch s.ResourceType {
 	case "album":
+		if !slices.ContainsFunc(s.Albums, func(al Album) bool { return al.ID == ids[0] }) {
+			return ArtworkID{}
+		}
+		// No image hash: a hashed public image is cached as immutable and would outlive a revocation.
 		return Album{ID: ids[0]}.CoverArtID()
 	case "playlist":
 		return Playlist{ID: ids[0]}.CoverArtID()
 	case "artist":
+		if len(s.Albums) == 0 {
+			return ArtworkID{}
+		}
 		return Artist{ID: ids[0]}.CoverArtID()
-	}
-	// Tracks can be empty when they went missing or the owner lost access to their library.
-	if len(s.Tracks) == 0 {
-		return ArtworkID{}
 	}
 	rnd := random.Int64N(len(s.Tracks))
 	return s.Tracks[rnd].CoverArtID()

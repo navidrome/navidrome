@@ -454,6 +454,8 @@ var _ = Describe("GET /releases filters", func() {
 			model.Album{ID: "x2", Name: "B", Participants: model.Participants{model.RoleAlbumArtist: {voice, guitar}, model.RoleArtist: {voice}}},
 			model.Album{ID: "x3", Name: "C", Participants: model.Participants{model.RoleAlbumArtist: {unknown}, model.RoleArtist: {alias}}})
 		Expect(filtered("participants.releaseartist.subRole:in:Drums,Guitar")).To(Equal([]string{"x2"}))
+		Expect(filtered("artists.id:"+bob.ID, "participants.releaseartist.subRole:contains:gui")).To(BeEmpty())
+		Expect(filtered("artists.name:"+ann.Name, "participants.releaseartist.subRole:contains:gui")).To(Equal([]string{"x2"}))
 		Expect(filtered("participants.releaseartist.subRole:ne:Guitar")).To(Equal([]string{"x1", "x3"}))
 		Expect(filtered("participants.artist.subRole:startsWith:gui", "participants.artist.subRole:endsWith:als")).To(Equal([]string{"x1", "x2"}))
 	})
@@ -529,7 +531,7 @@ var _ = Describe("GET /releases filters", func() {
 		Entry("sortable but not filterable", "displayArtist:Ann", "unknown field"),
 		Entry("a track-level tag", "tags.musicbrainz_workid:0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e", "unknown field"),
 		Entry("the criteria name", "album:x", "unknown field"),
-		Entry("operator the field's mark leaves out", "artists.id:contains:a", "artists.id does not allow contains"),
+		Entry("operator the field's mark leaves out", "artists.id:contains:a", "does not allow this operator"),
 		Entry("role no release has", "participants.maincredit.name:x", "unknown field"),
 	)
 })

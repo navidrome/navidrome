@@ -26,6 +26,10 @@ type LevelFunc = func(ctx any, msg any, keyValuePairs ...any)
 var redacted = &Hook{
 	AcceptedLevels: logrus.AllLevels,
 	RedactionList: []string{
+		// Sensitive request headers, logged as a JSON blob at trace level. Keep this first: the patterns
+		// below can remove the closing quote it needs. Values may hold escaped quotes.
+		`(?i)("(?:Authorization|X-Emby-Authorization|X-Emby-Token|X-MediaBrowser-Token|X-Nd-Authorization|Cookie)":\[")(?:[^"\\]|\\.|",")*("\])`,
+
 		// Keys from the config
 		"(ApiKey:[\\s]*\")[\\w]*",
 		"(Secret:[\\s]*\")[\\w]*",
@@ -42,6 +46,7 @@ var redacted = &Hook{
 		"(subsonicToken:)[\\w]+(\\s)",
 		"(subsonicSalt:)[\\w]+(\\s)",
 		"(token:)[^\\s]+",
+		`("(?:subsonicToken|subsonicSalt|token)":")[^"]*`, // the same keys, logged as JSON
 
 		// Subsonic query params
 		"([^\\w]t=)[\\w]+",
@@ -49,15 +54,14 @@ var redacted = &Hook{
 		"([^\\w]p=)[^&]+",
 		"([^\\w]jwt=)[^&]+",
 
+		// Authorization codes of plugin logins, and Quick Connect codes
+		`([?&]code=)[^&\s]+`,
+
 		// External services query params. Values can be JWTs (dots, dashes), so match everything up
 		// to the next query separator or whitespace, not just word chars. A [\w]+ class would stop
 		// at a JWT's first '.' and leak its payload and signature. Case-insensitive with an
 		// optional underscore: the API accepts api_key, apikey and ApiKey alike.
 		"(?i)([^\\w]api_?key=)[^&\\s]+",
-
-		// Sensitive request headers, logged as a JSON blob at trace level and never matched by the
-		// query-param patterns above. Blank the whole value array; values may hold escaped quotes.
-		`(?i)("(?:Authorization|X-Emby-Token|X-MediaBrowser-Token|X-Nd-Authorization)":\[")[^\]]*("\])`,
 	},
 }
 

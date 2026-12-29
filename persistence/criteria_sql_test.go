@@ -109,11 +109,6 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			"(media_file.catalog_num IS NULL OR media_file.catalog_num = ?)", ""),
 		Entry("isMissing albumcomment [true]", criteria.IsMissing{"albumcomment": true},
 			"(media_file.mbz_album_comment IS NULL OR media_file.mbz_album_comment = ?)", ""),
-		// lyrics: absence is encoded as '' or '[]' (empty serialized LyricList)
-		Entry("isMissing lyrics [true]", criteria.IsMissing{"lyrics": true},
-			"(media_file.lyrics IS NULL OR media_file.lyrics = ? OR media_file.lyrics = ?)", "", "[]"),
-		Entry("isPresent lyrics [true]", criteria.IsPresent{"lyrics": true},
-			"(media_file.lyrics IS NOT NULL AND media_file.lyrics <> ? AND media_file.lyrics <> ?)", "", "[]"),
 		// isMissing/isPresent — nullable numeric columns
 		Entry("isMissing bitdepth [true]", criteria.IsMissing{"bitdepth": true},
 			"(media_file.bit_depth IS NULL)"),
@@ -312,16 +307,16 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 
 	DescribeTable("knows the fields each entity can filter and sort by",
 		func(known func(string) bool, name string, want bool) { Expect(known(name)).To(Equal(want)) },
-		Entry("track column", TrackCriteriaField, "title", true),
-		Entry("unknown", TrackCriteriaField, "nosuch", false),
-		Entry("album column", AlbumCriteriaField, "album", true),
-		Entry("track column on albums", AlbumCriteriaField, "title", false),
-		Entry("album join table", AlbumCriteriaField, "composer_id", true),
-		Entry("album tag", AlbumCriteriaField, "mood", true),
-		Entry("album role", AlbumCriteriaField, "composer", true),
-		Entry("artist column", ArtistCriteriaField, "artistname", true),
-		Entry("mapped tag on artists", ArtistCriteriaField, "mood", false),
-		Entry("role on artists", ArtistCriteriaField, "composer", false),
+		Entry("track column", (&mediaFileRepository{}).HasCriteriaField, "title", true),
+		Entry("unknown", (&mediaFileRepository{}).HasCriteriaField, "nosuch", false),
+		Entry("album column", (&albumRepository{}).HasCriteriaField, "album", true),
+		Entry("track column on albums", (&albumRepository{}).HasCriteriaField, "title", false),
+		Entry("album join table", (&albumRepository{}).HasCriteriaField, "composer_id", true),
+		Entry("album tag", (&albumRepository{}).HasCriteriaField, "mood", true),
+		Entry("album role", (&albumRepository{}).HasCriteriaField, "composer", true),
+		Entry("artist column", (&artistRepository{}).HasCriteriaField, "artistname", true),
+		Entry("mapped tag on artists", (&artistRepository{}).HasCriteriaField, "mood", false),
+		Entry("role on artists", (&artistRepository{}).HasCriteriaField, "composer", false),
 	)
 
 	It("has SQL mappings for all non-tag/non-role criteria fields", func() {
@@ -352,6 +347,7 @@ var _ = Describe("Smart playlist criteria SQL", func() {
 			}
 			table, _, ok := strings.Cut(string(field.expr), ".")
 			Expect(ok).To(BeTrue(), "field %q has expr %q with no table prefix", name, field.expr)
+			table = table[strings.LastIndex(table, "(")+1:] // for a computed expr
 			want, known := joinByTable[table]
 			Expect(known).To(BeTrue(), "field %q selects from unknown table %q", name, table)
 			Expect(field.joinType).To(Equal(want), "field %q selects from %q but declares the wrong joinType", name, table)

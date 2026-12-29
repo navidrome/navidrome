@@ -1,0 +1,13 @@
+name: listSort
+in: query
+description: |
+  With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must
+  lead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as
+  `release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the
+  list's default sort, which must also meet the rule. A sort that breaks the rule, or `listSort` without `sort=list`,
+  is a `validation` problem on field `listSort`.
+required: false
+schema:
+  type: string
+  maxLength: 512
+example: -release.year

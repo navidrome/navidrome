@@ -1,0 +1,9 @@
+name: facetMode
+in: query
+description: |
+  How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value
+  ignores them, so it counts the items that have it, as if this field were not filtered. `conjunctive` counts within
+  the filtered list. Ignored with `sort=list`, which always counts within it.
+required: false
+schema:
+  $ref: ../schemas/FacetMode.yaml

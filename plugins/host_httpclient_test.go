@@ -36,7 +36,7 @@ var _ = Describe("httpServiceImpl", func() {
 
 	Context("without host restrictions (default SSRF protection)", func() {
 		BeforeEach(func() {
-			svc = newHTTPService("test-plugin", nil)
+			svc = newHTTPService("test-plugin", nil, hostLimit{})
 		})
 
 		It("should block requests to loopback IPs", func() {
@@ -85,12 +85,22 @@ var _ = Describe("httpServiceImpl", func() {
 			Entry("IPv6 loopback without port", "http://[::1]/test"),
 		)
 
+		DescribeTable("should block loopback and link-local IPs that carry an IPv6 zone",
+			func(hostname string) {
+				_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: "http://" + hostname + ":12345", TimeoutMs: 1000})
+				Expect(err).To(MatchError(ContainSubstring("private/loopback")))
+			},
+			Entry("IPv4-mapped loopback", "[::ffff:127.0.0.1%25lo]"),
+			Entry("IPv6 loopback", "[::1%25lo]"),
+			Entry("IPv4-mapped link-local", "[::ffff:169.254.169.254%250]"),
+		)
+
 		It("should allow requests to public hostnames", func() {
 			// This will fail at the network level (connection refused or timeout),
 			// but it should NOT fail with a "private/loopback" error
 			_, err := svc.Send(ctx, host.HTTPRequest{
 				Method:    "GET",
-				URL:       "http://203.0.113.1:1/test", // TEST-NET-3, non-routable but not private
+				URL:       "http://93.184.216.34:1/test",
 				TimeoutMs: 100,
 			})
 			// Should get a network error, not a permission error
@@ -121,7 +131,7 @@ var _ = Describe("httpServiceImpl", func() {
 		BeforeEach(func() {
 			svc = newHTTPService("test-plugin", &HTTPPermission{
 				RequiredHosts: []string{"127.0.0.1"},
-			})
+			}, hostLimit{})
 		})
 
 		It("should handle GET requests", func() {
@@ -263,7 +273,7 @@ var _ = Describe("httpServiceImpl", func() {
 		BeforeEach(func() {
 			svc = newHTTPService("test-plugin", &HTTPPermission{
 				RequiredHosts: []string{"allowed.example.com", "*.allowed.org"},
-			})
+			}, hostLimit{})
 		})
 
 		It("should block requests to non-allowed hosts", func() {
@@ -334,6 +344,11 @@ var _ = Describe("httpServiceImpl", func() {
 			Expect(resp).To(BeNil())
 		})
 
+		It("blocks an IP whose zone matches a wildcard entry", func() {
+			_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: "http://[::ffff:127.0.0.1%25x.allowed.org]:12345", TimeoutMs: 1000})
+			Expect(err).To(MatchError(ContainSubstring("not allowed")))
+		})
+
 		It("blocks a private IP reached via a hostname allowlist entry (rebinding protection)", func() {
 			// Allowlisting a name authorizes the external service, not whatever private
 			// IP it may resolve or rebind to. Only literal IP/CIDR entries do that.
@@ -402,11 +417,62 @@ var _ = Describe("httpServiceImpl", func() {
 		})
 	})
 
+	Context("with a host limit set by the admin", func() {
+		var port string
+
+		BeforeEach(func() {
+			ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "local service")
+			}))
+			port = ts.URL[strings.LastIndex(ts.URL, ":"):]
+		})
+
+		DescribeTable("allows",
+			func(hostname string, limit hostLimit) {
+				svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"*"}}, limit)
+				DeferCleanup(svc.Close)
+
+				resp, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: "http://" + hostname + port, TimeoutMs: 1000})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(string(resp.Body)).To(Equal("local service"))
+			},
+			Entry("a listed IP address", "127.0.0.1", hostLimit{true, []string{"127.0.0.1"}}),
+			Entry("a listed name that resolves to a private address", "localhost.", hostLimit{true, []string{"localhost."}}),
+			Entry("every manifest host when the limit is off", "127.0.0.1", hostLimit{false, []string{"example.com"}}),
+		)
+
+		DescribeTable("blocks",
+			func(hostname string, requiredHosts []string, limit hostLimit, message string) {
+				svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: requiredHosts}, limit)
+				DeferCleanup(svc.Close)
+
+				_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: "http://" + hostname + port, TimeoutMs: 1000})
+				Expect(err).To(MatchError(ContainSubstring(message)))
+			},
+			Entry("a name that resolves to a listed IP address", "localhost.", []string{"*"}, hostLimit{true, []string{"127.0.0.1"}}, notInAllowedHosts),
+			Entry("every host when the list is empty", "127.0.0.1", []string{"*"}, hostLimit{true, nil}, notInAllowedHosts),
+			Entry("a listed host that is not in the manifest", "127.0.0.1", []string{"127.0.0.2"}, hostLimit{true, []string{"127.0.0.1"}}, "is not allowed"),
+			Entry("a listed name that resolves to a private address, without requiredHosts", "localhost.", nil, hostLimit{true, []string{"localhost."}}, "private/loopback"),
+		)
+
+		It("applies to redirect targets", func() {
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, "http://localhost."+port, http.StatusFound)
+			}))
+			DeferCleanup(origin.Close)
+			svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"*"}}, hostLimit{true, []string{"127.0.0.1"}})
+			DeferCleanup(svc.Close)
+
+			_, err := svc.Send(ctx, host.HTTPRequest{Method: "GET", URL: origin.URL})
+			Expect(err).To(MatchError(ContainSubstring(notInAllowedHosts)))
+		})
+	})
+
 	Context("response body size limit", func() {
 		BeforeEach(func() {
 			svc = newHTTPService("test-plugin", &HTTPPermission{
 				RequiredHosts: []string{"127.0.0.1"},
-			})
+			}, hostLimit{})
 		})
 
 		It("should truncate response body at the size limit", func() {
@@ -460,9 +526,9 @@ var _ = DescribeTable("isPrivateOrLoopback",
 	Entry("IPv6 link-local fe80::/10", "fe80::1", true),
 	Entry("IPv4 unspecified, which dials the local host", "0.0.0.0", true),
 	Entry("IPv6 unspecified", "::", true),
+	Entry("TEST-NET-3", "203.0.113.1", true),
 	Entry("public IPv4", "8.8.8.8", false),
-	Entry("TEST-NET-3", "203.0.113.1", false),
-	Entry("public IPv6", "2001:db8::1", false),
+	Entry("public IPv6", "2606:4700:4700::1111", false),
 	Entry("DNS name", "example.com", false),
 	Entry("DNS subdomain", "api.example.com", false),
 	Entry("172.32.x is outside 172.16/12", "172.32.0.1", false),
@@ -537,7 +603,7 @@ var _ = Describe("httpServiceImpl.Execute", func() {
 	BeforeEach(func() {
 		ctx = GinkgoT().Context()
 		table = newStreamTable()
-		svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"127.0.0.1"}})
+		svc = newHTTPService("test-plugin", &HTTPPermission{RequiredHosts: []string{"127.0.0.1"}}, hostLimit{})
 		body = &trackingReader{Reader: strings.NewReader("body")}
 	})
 

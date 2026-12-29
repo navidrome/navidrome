@@ -1,0 +1,6 @@
+type: string
+description: |
+  `disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the
+  remaining filters, including items already selected. `conjunctive` counts within the filtered list.
+enum: [disjunctive, conjunctive]
+default: disjunctive

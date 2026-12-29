@@ -53,7 +53,7 @@ func toGrantCreated(i *apiauth.Issued) GrantCreated {
 		Grant:  toGrant(i.Grant, i.Grant.ID),
 		User: AuthUser{
 			Id:                 i.User.ID,
-			UserName:           i.User.UserName,
+			Username:           i.User.UserName,
 			Name:               i.User.Name,
 			IsAdmin:            i.User.IsAdmin,
 			PasswordChangeable: apiauth.PasswordChangeable(i.User),
@@ -195,7 +195,7 @@ func toRelease(al model.Album, inc includeSet, mbzArtistIDs map[string]string) R
 		TrackCount:     al.SongCount,
 		Duration:       al.Duration,
 		Compilation:    al.Compilation,
-		ExplicitStatus: (*ReleaseExplicitStatus)(toExplicitStatus(al.ExplicitStatus)),
+		ExplicitStatus: toExplicitStatus(al.ExplicitStatus),
 		AddedAt:        al.RecentlyAddedAt(),
 		UpdatedAt:      al.UpdatedAt,
 	}

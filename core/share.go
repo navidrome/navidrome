@@ -138,14 +138,19 @@ func (r *shareRepositoryWrapper) resourceType(ctx context.Context, resourceIDs s
 	return resourceType, nil
 }
 
-func (r *shareRepositoryWrapper) Update(ctx context.Context, id string, entity model.Share, _ ...string) error {
-	cols := []string{"description", "downloadable"}
+func (r *shareRepositoryWrapper) Update(ctx context.Context, id string, entity model.Share, cols ...string) error {
+	editable := slice.Filter([]string{"description", "downloadable"}, func(col string) bool {
+		return updatesColumn(cols, col)
+	})
 
 	// TODO Better handling of Share expiration
 	if !gg.V(entity.ExpiresAt).IsZero() {
-		cols = append(cols, "expires_at")
+		editable = append(editable, "expiresAt")
 	}
-	return r.ShareRepository.Update(ctx, id, entity, cols...)
+	if len(editable) == 0 {
+		return nil
+	}
+	return r.ShareRepository.Update(ctx, id, entity, editable...)
 }
 
 func (r *shareRepositoryWrapper) contentsLabelFromArtist(ctx context.Context, shareID string, ids string) string {

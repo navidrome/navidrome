@@ -8,9 +8,11 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/navidrome/navidrome/core/storage"
 	"github.com/navidrome/navidrome/core/storage/storagetest"
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
+	"github.com/navidrome/navidrome/tests"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/sirupsen/logrus"
@@ -235,6 +237,124 @@ var _ = Describe("sources", func() {
 			Expect(lyrics[0].Line[0].Value).To(Equal("UTF16 line one"))
 			Expect(lyrics[0].Line[1].Start).To(Equal(new(int64(22801))))
 			Expect(lyrics[0].Line[1].Value).To(Equal("UTF16 line two"))
+		})
+	})
+
+	Describe("FileTiming", func() {
+		var libDir string
+
+		BeforeEach(func() {
+			libDir = GinkgoT().TempDir()
+		})
+
+		timingOf := func(name string) model.LyricsTiming {
+			GinkgoHelper()
+			store, err := storage.For(libDir)
+			Expect(err).ToNot(HaveOccurred())
+			fsys, err := store.FS()
+			Expect(err).ToNot(HaveOccurred())
+			return FileTiming(ctx, fsys, name)
+		}
+
+		DescribeTable("classifies the lyrics in a sidecar",
+			func(name, contents string, want model.LyricsTiming) {
+				Expect(os.WriteFile(filepath.Join(libDir, name), []byte(contents), 0600)).To(Succeed())
+				Expect(timingOf(name)).To(Equal(want))
+			},
+			Entry("enhanced LRC", "song.lrc", "[00:01.00]<00:01.00>La <00:01.50>la", model.LyricsTimingWord),
+			Entry("LRC", "song.lrc", "[00:01.00]La la", model.LyricsTimingLine),
+			Entry("SRT, by its suffix", "song.srt", "1\n00:00:01,000 --> 00:00:02,000\nLa la\n", model.LyricsTimingLine),
+			Entry("text", "song.txt", "La la", model.LyricsTimingPlain),
+			Entry("empty file", "song.lrc", "", model.LyricsTiming("")),
+		)
+
+		It("returns no timing for a sidecar that links outside the library", func() {
+			tests.SkipOnWindows("symlink semantics")
+			outside := filepath.Join(GinkgoT().TempDir(), "canary.txt")
+			Expect(os.WriteFile(outside, []byte("outside the library"), 0600)).To(Succeed())
+			Expect(os.Symlink(outside, filepath.Join(libDir, "song.txt"))).To(Succeed())
+
+			Expect(timingOf("song.txt")).To(BeEmpty())
+		})
+	})
+
+	Describe("fromExternalFile with a symlinked sidecar", func() {
+		var libDir, outsideDir string
+
+		BeforeEach(func() {
+			tests.SkipOnWindows("symlink semantics")
+			libDir = GinkgoT().TempDir()
+			outsideDir = GinkgoT().TempDir()
+			Expect(os.WriteFile(filepath.Join(outsideDir, "canary.txt"), []byte("outside the library"), 0600)).To(Succeed())
+		})
+
+		lyricsOf := func(trackPath string, folderFiles []string) model.LyricList {
+			mf := &model.MediaFile{LibraryPath: libDir, Path: trackPath}
+			lyrics, err := fromExternalFile(ctx, mf, folderFiles, ".txt")
+			Expect(err).ToNot(HaveOccurred())
+			return lyrics
+		}
+
+		DescribeTable("does not read a sidecar that links outside the library",
+			func(folderFiles []string) {
+				Expect(os.Symlink(filepath.Join(outsideDir, "canary.txt"), filepath.Join(libDir, "song.txt"))).To(Succeed())
+
+				Expect(lyricsOf("song.mp3", folderFiles)).To(BeEmpty())
+			},
+			Entry("when the scan listed it", []string{"song.txt"}),
+			Entry("when the folder was not scanned yet", nil),
+		)
+
+		It("does not read a sidecar that links outside the library through a relative path", func() {
+			rel, err := filepath.Rel(libDir, filepath.Join(outsideDir, "canary.txt"))
+			Expect(err).ToNot(HaveOccurred())
+			Expect(os.Symlink(rel, filepath.Join(libDir, "song.txt"))).To(Succeed())
+
+			Expect(lyricsOf("song.mp3", nil)).To(BeEmpty())
+		})
+
+		DescribeTable("reads a sidecar that links to a file in the same library",
+			func(absolute bool) {
+				Expect(os.MkdirAll(filepath.Join(libDir, "lyrics"), 0700)).To(Succeed())
+				Expect(os.MkdirAll(filepath.Join(libDir, "album"), 0700)).To(Succeed())
+				target := filepath.Join(libDir, "lyrics", "song.txt")
+				Expect(os.WriteFile(target, []byte("inside the library"), 0600)).To(Succeed())
+				if !absolute {
+					target = filepath.Join("..", "lyrics", "song.txt")
+				}
+				Expect(os.Symlink(target, filepath.Join(libDir, "album", "song.txt"))).To(Succeed())
+
+				lyrics := lyricsOf("album/song.mp3", []string{"song.txt"})
+
+				Expect(lyrics).To(HaveLen(1))
+				Expect(lyrics[0].Line[0].Value).To(Equal("inside the library"))
+			},
+			Entry("relative link", false),
+			Entry("absolute link", true),
+		)
+
+		It("rejects an open file that is not the one the sidecar path resolves to now", func() {
+			Expect(os.WriteFile(filepath.Join(libDir, "song.txt"), []byte("inside the library"), 0600)).To(Succeed())
+			// The file opened while song.txt still linked outside, before the link was swapped back.
+			opened, err := os.Open(filepath.Join(outsideDir, "canary.txt"))
+			Expect(err).ToNot(HaveOccurred())
+			DeferCleanup(opened.Close)
+			store, err := storage.For(libDir)
+			Expect(err).ToNot(HaveOccurred())
+			fsys, err := store.FS()
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(insideLibrary(fsys, "song.txt", opened)).To(BeFalse())
+		})
+
+		It("reads a sidecar in a linked album folder outside the library", func() {
+			Expect(os.WriteFile(filepath.Join(outsideDir, "song.txt"), []byte("linked album"), 0600)).To(Succeed())
+			Expect(os.Symlink(outsideDir, filepath.Join(libDir, "album"))).To(Succeed())
+
+			lyrics := lyricsOf("album/song.mp3", []string{"song.txt"})
+
+			Expect(lyrics).To(HaveLen(1))
+			Expect(lyrics[0].Line[0].Value).To(Equal("linked album"))
 		})
 	})
 

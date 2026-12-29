@@ -7,6 +7,8 @@
 #                  past it, so the server does not start.
 #   2. Uniqueness - no two migration files may share a timestamp.
 #   3. Naming     - files must match YYYYMMDDHHMMSS_lower_snake_name.(sql|go).
+#   4. Count      - a pull request adds at most one migration. PRs are squash-merged,
+#                  so no released database ever needs the steps in between.
 #
 # On failure it prints a human-readable message and, when running in GitHub
 # Actions, emits an error annotation bound to the offending file so the message
@@ -86,6 +88,7 @@ while IFS= read -r f; do
 done < <(git ls-tree -r --name-only "$BASE_REF" -- "$MIGRATIONS_DIR" 2>/dev/null)
 
 # --- Ordering + naming on files added by this PR ---
+added=()
 while IFS= read -r f; do
   [ -z "$f" ] && continue
   b="$(basename "$f")"
@@ -94,6 +97,7 @@ while IFS= read -r f; do
     *.go) [[ "$b" == [0-9]* ]] || continue ;;  # non-timestamped .go = helper (e.g. migration.go), skip
     *) continue ;;
   esac
+  added+=("$f")
   if [ "${f%/*}" != "$MIGRATIONS_DIR" ]; then
     report "$f" "❌ Migration file in a subdirectory: $f
    Migrations must live directly in $MIGRATIONS_DIR/ — only $MIGRATIONS_DIR/*.sql (and
@@ -122,6 +126,14 @@ while IFS= read -r f; do
   fi
 done < <(git diff --diff-filter=A --name-only "$BASE_REF"...HEAD -- "$MIGRATIONS_DIR" 2>/dev/null)
 
+# --- One migration per PR ---
+for f in "${added[@]:1}"; do
+  report "$f" "❌ This PR adds ${#added[@]} migrations, but only one is allowed: $f
+   Merge them into one valid migration file and delete the others.
+   A development database that already ran these migrations will not run the merged one:
+   test it on a new database, or on one from ${BASE_REF#origin/}."
+done
+
 # --- Duplicate timestamps across the merged set (HEAD) ---
 all_migs="$(git ls-tree -r --name-only HEAD -- "$MIGRATIONS_DIR" 2>/dev/null)"
 dups="$(printf '%s\n' "$all_migs" | while IFS= read -r f; do
@@ -145,6 +157,6 @@ if [ -n "$dups" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-  echo "✅ DB migrations OK (ordering, uniqueness, naming)."
+  echo "✅ DB migrations OK (ordering, uniqueness, naming, count)."
 fi
 exit "$status"

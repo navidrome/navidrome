@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/deluan/rest"
@@ -10,7 +9,6 @@ import (
 	"github.com/navidrome/navidrome/log"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/id"
-	"github.com/navidrome/navidrome/utils/slice"
 )
 
 type radioRepository struct {
@@ -122,8 +120,8 @@ func (r *radioRepository) ReadAll(ctx context.Context, options ...rest.QueryOpti
 	return r.GetAll(ctx, r.parseRestOptions(ctx, options...))
 }
 
-// radioRESTColumns are the only columns a REST client may write. The others are server-managed.
-var radioRESTColumns = []string{"name", "stream_url", "home_page_url"}
+// radioRESTFields are the only fields a REST client may write. The others are server-managed.
+var radioRESTFields = []string{"name", "streamUrl", "homePageUrl"}
 
 func (r *radioRepository) Save(ctx context.Context, t *model.Radio) (string, error) {
 	if !r.isPermitted(ctx) {
@@ -145,16 +143,11 @@ func (r *radioRepository) Update(ctx context.Context, id string, entity model.Ra
 	if err := r.requireRow(ctx, id); err != nil {
 		return err
 	}
-	if len(cols) == 0 {
-		cols = radioRESTColumns
-	}
-	allowed := slice.Filter(cols, func(c string) bool {
-		return slices.Contains(radioRESTColumns, toSnakeCase(c))
-	})
-	if len(allowed) == 0 {
+	fields := sentFields(radioRESTFields, cols)
+	if len(fields) == 0 {
 		return nil
 	}
-	return r.Put(ctx, t, allowed...)
+	return r.Put(ctx, t, fields...)
 }
 
 var _ model.RadioRepository = (*radioRepository)(nil)

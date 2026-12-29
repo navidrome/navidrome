@@ -46,7 +46,8 @@ type searchFunc[T any] func(ctx context.Context, q string, options ...model.Quer
 
 func callSearch[T any](ctx context.Context, s searchFunc[T], q string, options model.QueryOptions, result *T) func() error {
 	return func() error {
-		if options.Max == 0 {
+		// To the repository a Max of 0 or less means no limit, not an empty result.
+		if options.Max <= 0 {
 			return nil
 		}
 		typ := strings.TrimPrefix(reflect.TypeOf(*result).String(), "model.")

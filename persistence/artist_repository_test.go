@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -1590,6 +1591,215 @@ var _ = Describe("ArtistRepository", func() {
 			Expect(err).ToNot(HaveOccurred())
 
 			Expect(missing(legacyOrphan.ID)).To(BeTrue())
+		})
+
+		It("reads credited track sizes from the covering index during refresh", func() {
+			tx, err := testDB().BeginTx(ctx, nil)
+			Expect(err).NotTo(HaveOccurred())
+			DeferCleanup(func() {
+				Expect(tx.Rollback()).To(Succeed())
+				_, err := testDB().ExecContext(ctx, "ANALYZE sqlite_schema")
+				Expect(err).NotTo(HaveOccurred())
+			})
+			_, err = tx.ExecContext(ctx, "ANALYZE media_file; ANALYZE media_file_artists")
+			Expect(err).NotTo(HaveOccurred())
+			spy := &querySpy{DBTX: tx}
+			_, err = newSQLStore(spy).Artist().RefreshStats(ctx, true)
+			Expect(err).NotTo(HaveOccurred())
+			i := slices.IndexFunc(spy.statements, func(s spiedStatement) bool {
+				return strings.Contains(s.query, "UPDATE library_artist")
+			})
+			Expect(i).To(BeNumerically(">=", 0))
+			stmt := spy.statements[i]
+			plan, err := queryPlan(tx, stmt.query, stmt.args...)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(plan).To(ContainElement(ContainSubstring("USING COVERING INDEX media_file_id_missing")))
+		})
+
+		Describe("when an artist has several credits on the same file", func() {
+			var artist model.Artist
+
+			credits := func(roles ...model.Role) model.Participants {
+				p := model.Participants{}
+				for _, role := range roles {
+					p.Add(role, artist)
+				}
+				return p
+			}
+
+			putFile := func(id string, libID int, albumID string, size int64, participants model.Participants) {
+				mf := model.MediaFile{ID: "refresh-multi-" + id, LibraryID: libID, AlbumID: albumID,
+					Path: "/multi/" + id + ".mp3", Size: size, Participants: participants}
+				Expect(newSQLStore(testDB()).MediaFile().Put(ctx, &mf)).To(Succeed())
+			}
+
+			refreshAndGet := func() *model.Artist {
+				_, err := repo.RefreshStats(ctx, true)
+				Expect(err).ToNot(HaveOccurred())
+				got, err := repo.Get(ctx, artist.ID)
+				Expect(err).ToNot(HaveOccurred())
+				return got
+			}
+
+			BeforeEach(func() {
+				artist = model.Artist{ID: "refresh-multi-role", Name: "Multi Role Artist"}
+				Expect(createArtistWithLibrary(ctx, repo, &artist, 1)).To(Succeed())
+				DeferCleanup(func() {
+					_, _ = repo.executeSQL(ctx, sqlb.Delete("media_file").Where(sqlb.Like{"id": "refresh-multi-%"}))
+					_, _ = repo.executeSQL(ctx, sqlb.Delete("library_artist").Where(sqlb.Eq{"artist_id": artist.ID}))
+					_ = repo.delete(ctx, sqlb.Eq{"id": artist.ID})
+				})
+			})
+
+			It("counts the file once in total and maincredit", func() {
+				putFile("1", 1, "al-1", 1000, credits(model.RoleAlbumArtist, model.RoleArtist, model.RoleComposer))
+				putFile("2", 1, "al-1", 300, credits(model.RoleArtist))
+
+				got := refreshAndGet()
+				Expect(got.Size).To(Equal(int64(1300)))
+				Expect(got.SongCount).To(Equal(2))
+				Expect(got.AlbumCount).To(Equal(1))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RoleMainCredit, model.ArtistStats{SongCount: 2, AlbumCount: 1, Size: 1300}))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RoleAlbumArtist, model.ArtistStats{SongCount: 1, AlbumCount: 1, Size: 1000}))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RoleArtist, model.ArtistStats{SongCount: 2, AlbumCount: 1, Size: 1300}))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RoleComposer, model.ArtistStats{SongCount: 1, AlbumCount: 1, Size: 1000}))
+			})
+
+			It("counts the file once for a role with several sub-roles", func() {
+				p := model.Participants{}
+				p.AddWithSubRole(model.RolePerformer, "guitar", artist)
+				p.AddWithSubRole(model.RolePerformer, "vocals", artist)
+				putFile("1", 1, "al-1", 1000, p)
+
+				got := refreshAndGet()
+				Expect(got.Size).To(Equal(int64(1000)))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RolePerformer, model.ArtistStats{SongCount: 1, AlbumCount: 1, Size: 1000}))
+			})
+
+			It("has no maincredit stats when the artist has no album artist or artist credits", func() {
+				putFile("1", 1, "al-1", 1000, credits(model.RoleComposer, model.RoleLyricist))
+
+				got := refreshAndGet()
+				Expect(got.Size).To(Equal(int64(1000)))
+				Expect(got.SongCount).To(Equal(1))
+				Expect(got.Stats).ToNot(HaveKey(model.RoleMainCredit))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RoleComposer, model.ArtistStats{SongCount: 1, AlbumCount: 1, Size: 1000}))
+			})
+
+			It("leaves files and albums with only other credits out of maincredit", func() {
+				putFile("1", 1, "al-1", 1000, credits(model.RoleArtist, model.RoleComposer))
+				putFile("2", 1, "al-2", 300, credits(model.RoleComposer))
+
+				got := refreshAndGet()
+				Expect(got.Size).To(Equal(int64(1300)))
+				Expect(got.AlbumCount).To(Equal(2))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RoleMainCredit, model.ArtistStats{SongCount: 1, AlbumCount: 1, Size: 1000}))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RoleComposer, model.ArtistStats{SongCount: 2, AlbumCount: 2, Size: 1300}))
+			})
+
+			It("counts every file for each artist credited on it, even when the files have the same size", func() {
+				other := model.Artist{ID: "refresh-multi-other", Name: "Multi Role Guest"}
+				Expect(createArtistWithLibrary(ctx, repo, &other, 1)).To(Succeed())
+				DeferCleanup(func() {
+					_, _ = repo.executeSQL(ctx, sqlb.Delete("library_artist").Where(sqlb.Eq{"artist_id": other.ID}))
+					_ = repo.delete(ctx, sqlb.Eq{"id": other.ID})
+				})
+				p := credits(model.RoleAlbumArtist, model.RoleArtist)
+				p.Add(model.RoleArtist, other)
+				putFile("1", 1, "al-1", 1000, p)
+				putFile("2", 1, "al-1", 1000, p)
+
+				got := refreshAndGet()
+				Expect(got.Size).To(Equal(int64(2000)))
+				Expect(got.SongCount).To(Equal(2))
+				guest, err := repo.Get(ctx, other.ID)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(guest.Size).To(Equal(int64(2000)))
+				Expect(guest.Stats).To(HaveKeyWithValue(model.RoleMainCredit, model.ArtistStats{SongCount: 2, AlbumCount: 1, Size: 2000}))
+			})
+
+			It("counts the file once in each library", func() {
+				_, lib2, _ := restrictedFixture("refresh-multi")
+				Expect(newSQLStore(testDB()).Library().AddArtist(ctx, lib2.ID, artist.ID)).To(Succeed())
+				putFile("1", 1, "al-1", 1000, credits(model.RoleAlbumArtist, model.RoleArtist))
+				putFile("2", lib2.ID, "al-2", 300, credits(model.RoleAlbumArtist, model.RoleArtist))
+
+				got := refreshAndGet()
+				Expect(got.Size).To(Equal(int64(1300)))
+				Expect(got.Stats).To(HaveKeyWithValue(model.RoleMainCredit, model.ArtistStats{SongCount: 2, AlbumCount: 2, Size: 1300}))
+
+				sizes, err := sqlb.Select("json_extract(stats, '$.total.s')").From("library_artist").
+					Where(sqlb.Eq{"artist_id": artist.ID}).OrderBy("library_id").Column[int64](ctx, repo.db)
+				Expect(err).ToNot(HaveOccurred())
+				Expect(sizes).To(Equal([]int64{1000, 300}))
+			})
+
+			It("counts repeated tracks on an unnamed album without adding a named release", func() {
+				unnamed := model.Album{ID: "refresh-unnamed", Name: consts.UnknownAlbum, LibraryID: 1}
+				Expect(newSQLStore(testDB()).Album().Put(ctx, &unnamed)).To(Succeed())
+				DeferCleanup(func() {
+					_, _ = repo.executeSQL(ctx, sqlb.Delete("album").Where(sqlb.Eq{"id": unnamed.ID}))
+				})
+				putFile("named", 1, "al-1", 100, credits(model.RoleArtist))
+				putFile("unnamed-1", 1, unnamed.ID, 200, credits(model.RoleArtist))
+				putFile("unnamed-2", 1, unnamed.ID, 300, credits(model.RoleArtist))
+
+				got := refreshAndGet()
+				Expect(got.AlbumCount).To(Equal(2))
+				stats, err := sqlb.Select("stats").From("library_artist").
+					Where(sqlb.Eq{"artist_id": artist.ID, "library_id": 1}).Value[string](ctx, repo.db)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(stats).To(MatchJSON(`{
+					"artist": {"a":2,"r":1,"m":3,"s":600},
+					"maincredit": {"a":2,"r":1,"m":3,"s":600},
+					"total": {"a":2,"r":1,"m":3,"s":600}
+				}`))
+			})
+
+			It("skips unchanged rows on a repeated refresh", func() {
+				putFile("1", 1, "al-1", 1000, credits(model.RoleArtist))
+				n, err := repo.RefreshStats(ctx, true)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(n).To(BeNumerically(">", 0))
+
+				n, err = repo.RefreshStats(ctx, true)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(n).To(BeZero())
+			})
+
+			It("refreshes only artists changed since the last scan", func() {
+				putFile("1", 1, "al-1", 1000, credits(model.RoleAlbumArtist, model.RoleArtist))
+				tx, err := testDB().BeginTx(ctx, nil)
+				Expect(err).NotTo(HaveOccurred())
+				DeferCleanup(func() { Expect(tx.Rollback()).To(Succeed()) })
+				artists := newSQLStore(tx).Artist()
+				other := model.Artist{ID: "refresh-untouched", Name: "Untouched"}
+				Expect(artists.Put(ctx, &other)).To(Succeed())
+				const cached = `{"total":{"a":1,"r":1,"m":1,"s":99}}`
+				_, err = sqlb.Insert("library_artist").Columns("library_id", "artist_id", "stats").
+					Values(1, other.ID, cached).Exec(ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+
+				scanned := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+				_, err = sqlb.Update("library").Set("last_scan_at", scanned).Exec(ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = sqlb.Update("artist").Set("updated_at", scanned).Exec(ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+				_, err = sqlb.Update("artist").Set("updated_at", scanned.Add(time.Second)).
+					Where(sqlb.Eq{"id": artist.ID}).Exec(ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+
+				n, err := artists.RefreshStats(ctx, false)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(n).To(Equal(int64(1)))
+				got, err := artists.Get(ctx, artist.ID)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(got.Size).To(Equal(int64(1000)))
+				stats, err := sqlb.Select("stats").From("library_artist").
+					Where(sqlb.Eq{"artist_id": other.ID}).Value[string](ctx, tx)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(stats).To(Equal(cached))
+			})
 		})
 	})
 })

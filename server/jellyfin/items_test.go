@@ -578,6 +578,36 @@ var _ = Describe("Items", func() {
 			Entry("near the int limit", math.MaxInt),
 		)
 
+		DescribeTable("bounds the multi-type window however large StartIndex or Limit is",
+			func(query string) {
+				persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One"})
+				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: testID("s1"), Title: "Song"})
+				code, _ := getItems("/Items?IncludeItemTypes=Audio,MusicAlbum&"+query, ctxUser())
+				Expect(code).To(Equal(http.StatusOK))
+				Expect(rec.songs.Options.Max).To(Equal(maxMergeWindow))
+				Expect(rec.albums.Options.Max).To(Equal(maxMergeWindow))
+			},
+			Entry("large StartIndex", "StartIndex=500000&Limit=1"),
+			Entry("StartIndex near the int limit", fmt.Sprintf("StartIndex=%d&Limit=1", math.MaxInt)),
+			Entry("large Limit", fmt.Sprintf("Limit=%d", math.MaxInt)),
+		)
+
+		DescribeTable("serves a negative Limit like an absent one",
+			func(types string) {
+				persistencetest.PutMediaFiles(ctx, ds, model.MediaFile{ID: testID("s1"), Title: "Song"})
+				persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One"}, model.Album{ID: testID("a2"), Name: "Two"})
+				_, absent := getItems("/Items?IncludeItemTypes="+types, ctxUser())
+				absentQuery := rec.albums.Options
+
+				code, res := getItems("/Items?IncludeItemTypes="+types+"&Limit=-1", ctxUser())
+				Expect(code).To(Equal(http.StatusOK))
+				Expect(res).To(Equal(absent))
+				Expect(rec.albums.Options).To(Equal(absentQuery))
+			},
+			Entry("single type", "MusicAlbum"),
+			Entry("multi-type merge", "Audio,MusicAlbum"),
+		)
+
 		// The specs in each container only read, so they share one seeding of n songs and an album.
 		withSongsAndAnAlbum := func(n int, specs func(songs func() []string)) {
 			Describe(fmt.Sprintf("with %d matching songs and an album", n), Ordered, func() {
@@ -1069,10 +1099,10 @@ var _ = Describe("Items", func() {
 	})
 
 	Describe("getLatest", func() {
-		latest := func(ctx context.Context) []dto.BaseItemDto {
+		latest := func(ctx context.Context, query string) []dto.BaseItemDto {
 			GinkgoHelper()
 			w := httptest.NewRecorder()
-			invoke(api.getLatest, w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/Users/u1/Items/Latest", nil))
+			invoke(api.getLatest, w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/Users/u1/Items/Latest?"+query, nil))
 			Expect(w.Code).To(Equal(http.StatusOK))
 			var items []dto.BaseItemDto
 			Expect(json.Unmarshal(w.Body.Bytes(), &items)).To(Succeed())
@@ -1081,14 +1111,27 @@ var _ = Describe("Items", func() {
 
 		It("returns a bare array of the newest albums", func() {
 			persistencetest.PutAlbums(ctx, ds, model.Album{ID: testID("a1"), Name: "One", LibraryID: 1})
-			items := latest(ctxUser())
+			items := latest(ctxUser(), "")
 			Expect(items).To(HaveLen(1))
 			Expect(items[0].Id).To(Equal(dto.EncodeID(testID("a1"))))
 		})
 
+		DescribeTable("returns the default 20 albums for a Limit of zero or less",
+			func(limit string) {
+				albums := make([]model.Album, 21)
+				for i := range albums {
+					albums[i] = model.Album{ID: testID(fmt.Sprintf("a%02d", i)), Name: fmt.Sprintf("Album %02d", i), LibraryID: 1}
+				}
+				persistencetest.PutAlbums(ctx, ds, albums...)
+				Expect(latest(ctxUser(), "Limit="+limit)).To(HaveLen(20))
+			},
+			Entry("zero", "0"),
+			Entry("negative", "-1"),
+		)
+
 		It("scopes to the user's accessible libraries", func() {
 			albumsPerLibrary()
-			items := latest(ctxUserWithLibraries(model.Libraries{{ID: 1}, {ID: 2}}))
+			items := latest(ctxUserWithLibraries(model.Libraries{{ID: 1}, {ID: 2}}), "")
 			Expect(itemNames(dto.QueryResult{Items: items})).To(ConsistOf("One", "Two"))
 		})
 	})

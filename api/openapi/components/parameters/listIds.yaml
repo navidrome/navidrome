@@ -1,0 +1,13 @@
+name: listIds
+in: query
+description: The base list's `ids`, with the same rules as the list's own `ids`.
+required: false
+style: form
+explode: false
+example: [7Hc1q5H3nJcQbV6jZxW0aL, 2X5BgBNyjPAbR6ufzrv2IR]
+schema:
+  type: array
+  maxItems: 200
+  items:
+    type: string
+    maxLength: 64
