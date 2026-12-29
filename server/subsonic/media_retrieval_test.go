@@ -173,6 +173,29 @@ var _ = Describe("MediaRetrievalController", func() {
 				Expect(w.Body.String()).To(Equal(artwork.data))
 			})
 		})
+
+		When("Subsonic.NoCoverArtPlaceholder is true", func() {
+			BeforeEach(func() {
+				conf.Update(func(c *conf.Options) { c.Subsonic.NoCoverArtPlaceholder = true })
+			})
+
+			It("returns a not found error instead of the placeholder", func() {
+				artwork.placeholder = true
+				r := newGetRequest("id=al-missing")
+				_, err := router.GetCoverArt(w, r)
+
+				Expect(err).To(MatchError("Artwork not found"))
+				Expect(w.Body.Len()).To(BeZero())
+			})
+
+			It("still returns existing artwork", func() {
+				r := newGetRequest("id=al-34")
+				_, err := router.GetCoverArt(w, r)
+
+				Expect(err).ToNot(HaveOccurred())
+				Expect(w.Body.String()).To(Equal(artwork.data))
+			})
+		})
 	})
 
 	Describe("GetAvatar", func() {
